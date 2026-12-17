@@ -438,6 +438,9 @@ mod rival_mod_rules_tests;
 #[cfg(test)]
 mod domestic_tourist_tests;
 
+#[cfg(test)]
+mod military_power_tests;
+
 /// Put `district` on a free tile of a test city and register it.
 ///
 /// One copy for the whole repository: `src/ai/advanced/tests.rs` carried a
@@ -613,6 +616,8 @@ pub(crate) use policy_cards::PolicyCatalog;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
+pub(crate) use power::terrestrial_laser_key;
+pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod religion;
@@ -762,6 +767,9 @@ mod specialist_tests;
 
 #[cfg(test)]
 mod power_tests;
+
+#[cfg(test)]
+mod terrestrial_laser_power_tests;
 
 #[cfg(test)]
 mod maintenance_tests;
@@ -1195,6 +1203,14 @@ pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
 /// the blow before it, and the largest blows on health and on walls alike
 /// stopped at exactly 200 (a Jet Bomber's walls 300 to 100).
 pub const CITY_BLOW_CAP: i32 = 200;
+
+/// The share of a player's Gold the live host folds into its military
+/// strength. Each rival row carries the host's figure with and without the
+/// treasury (`GetMilitaryStrength`, `GetMilitaryStrengthWithoutTreasury`);
+/// across 28,898 rival rows of live 6-player Deity games (2026-12-08..15) the
+/// difference over the rival's Gold has a median 0.0835 (0.08 before turn
+/// 100, 0.10 after turn 125), and 0.0835 x Gold misses it by a median 4.4.
+pub const MILITARY_TREASURY_SHARE: f64 = 0.0835;
 
 /// [`damage`] for a blow on a city: the same roll and the same draw, capped
 /// at [`CITY_BLOW_CAP`] instead of a unit's 100.
@@ -2375,6 +2391,10 @@ impl GovernorEffectTable {
 /// percentages, cached once on `Rules` via `DerivedRuleCache`.
 pub(crate) struct UnitPowerTable {
     strength: Vec<f64>,
+    /// The rating the live host's military strength counts for each unit:
+    /// the stronger of its melee and ranged strength (see
+    /// [`Game::military_power`]).
+    military_strength: Vec<f64>,
     is_land: Vec<bool>,
     pub(in crate::game) combat: combat::CombatRuleTables,
     defend_promo_slot: Vec<u8>,
@@ -2393,14 +2413,17 @@ impl UnitPowerTable {
 
     fn build(rules: &Rules) -> Self {
         let mut strength = Vec::new();
+        let mut military_strength = Vec::new();
         let mut is_land = Vec::new();
         for (&name, spec) in &rules.units {
             let id = name.id() as usize;
             if id >= strength.len() {
                 strength.resize(id + 1, 0.0);
+                military_strength.resize(id + 1, 0.0);
                 is_land.resize(id + 1, true);
             }
             strength[id] = spec.strength;
+            military_strength[id] = Game::unit_military_strength(spec);
             is_land[id] = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
         }
         let combat = combat::CombatRuleTables::build(rules);
@@ -2452,6 +2475,7 @@ impl UnitPowerTable {
             .map(|spec| spec.ai_yield_pct);
         Self {
             strength,
+            military_strength,
             is_land,
             combat,
             defend_promo_slot,
@@ -17536,6 +17560,27 @@ impl Game {
         (score, parts)
     }
 
+    /// The rating a unit adds to [`Game::military_power`]: the stronger of
+    /// its melee and ranged strength, as the live host counts it. A siege
+    /// unit's bombard is left out, as the host's unit rows report no ranged
+    /// strength for one (Catapult, Trebuchet and Bombard read 0).
+    pub(crate) fn unit_military_strength(spec: &crate::rules::UnitSpec) -> f64 {
+        spec.strength.max(spec.ranged_strength)
+    }
+
+    /// A player's military strength, read the way the live host's World
+    /// Rankings figure is (the `military` this seat's AI is handed for every
+    /// player it has met): each unit's stronger rating (melee or ranged), its
+    /// corps or army bonus, scaled by its health, plus a share of the
+    /// treasury ([`MILITARY_TREASURY_SHARE`]).
+    ///
+    /// Fitted on live 6-player Deity games, 2026-12-08..15, against our own
+    /// seat's host figure on 2,173 turns: the melee-only sum this used to be
+    /// missed it by a median 15.6% (within 5% on 10% of turns); the stronger
+    /// rating with corps and army bonuses and the treasury share misses by
+    /// 1.8% (within 5% on 70%). An Archer counts 25, not 15.
+    /// Where the host reports a figure (live), the larger of it and this sum
+    /// is read, as before.
     pub fn military_power(&self, pid: usize) -> f64 {
         let power_table = UnitPowerTable::get(&self.rules);
         let represented = self.units.with_owner_ids(pid, |uids| {
@@ -17543,10 +17588,10 @@ impl Game {
             for &uid in uids {
                 let u = &self.units[&uid];
                 let base = power_table
-                    .strength
+                    .military_strength
                     .get(u.kind.id() as usize)
                     .copied()
-                    .unwrap_or_else(|| self.rules.units[u.kind].strength);
+                    .unwrap_or_else(|| Self::unit_military_strength(&self.rules.units[u.kind]));
                 let bonus = if u.formation == 0 {
                     0.0
                 } else {
@@ -17556,6 +17601,11 @@ impl Game {
             }
             sum
         });
+        let treasury = self
+            .players
+            .get(pid)
+            .map_or(0.0, |player| player.gold.max(0.0) * MILITARY_TREASURY_SHARE);
+        let represented = represented + treasury;
         self.observed_military_power
             .get(&pid)
             .copied()
@@ -19100,6 +19150,16 @@ impl Game {
 
     /// Native flight speed for the interval starting on this turn. Speculative
     /// play uses the model even if the host supplied a speed for the rankings.
+    ///
+    /// A Lagrange station adds its light year wherever it was built. A
+    /// Terrestrial station adds its light year only while its own city is
+    /// fully powered, and it adds `TERRESTRIAL_LASER_POWER` to that city's
+    /// demand. Live Deity: in civvis-t11-20261208T163606Z-cont1 three pad
+    /// cities with too little Power (Addis Ababa 8 free of 24 required)
+    /// completed seven Terrestrial stations from t169 to t177 and World
+    /// Rankings read 1 light year a turn throughout. The race was lost at
+    /// 23 of 25. In the ten Deity Science wins read alongside it, every pad
+    /// was fully powered and each completion raised the speed by one.
     fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
@@ -19110,11 +19170,27 @@ impl Game {
             .get("project:lagrange_laser_station")
             .copied()
             .unwrap_or(0) as f64
-            + p.counters
-                .get("project:terrestrial_laser_station")
-                .copied()
-                .unwrap_or(0) as f64
+            + self.powered_terrestrial_laser_stations(pid) as f64
             + self.station_flight_bonus(pid, interval_start)
+    }
+
+    /// Terrestrial Laser Stations standing in `pid`'s cities that are fully
+    /// powered now.
+    fn powered_terrestrial_laser_stations(&self, pid: usize) -> i64 {
+        if self.players[pid]
+            .counters
+            .get("project:terrestrial_laser_station")
+            .is_none_or(|built| *built <= 0)
+        {
+            return 0;
+        }
+        self.cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| (city, self.terrestrial_laser_stations_in(city)))
+            .filter(|(city, stations)| *stations > 0 && self.city_is_powered_uncached(city))
+            .map(|(_, stations)| stations)
+            .sum()
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {

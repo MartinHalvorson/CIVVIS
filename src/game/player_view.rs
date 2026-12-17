@@ -525,6 +525,10 @@ struct CachedRivalPublicStats {
     mil_observer: usize,
     mil_foreign_epoch: u64,
     mil_seat_epoch: u64,
+    /// The rival's Gold when `military_power` was read: the figure folds in
+    /// a share of the treasury (`MILITARY_TREASURY_SHARE`), and no unit or
+    /// seat epoch moves when only Gold does.
+    mil_gold_bits: u64,
     military_power: f64,
 }
 
@@ -889,6 +893,7 @@ impl ViewRivalStampCtx {
 }
 
 impl ViewRatesContext {
+    #[inline(never)]
     fn populate(&mut self, game: &Game, global_stamp: u64) {
         let n = game.players.len();
         self.global_stamp = global_stamp;
@@ -1314,6 +1319,7 @@ impl Game {
     /// replaces, clears, or filters (`units`, `cities`, `occ`, `city_by_pos`,
     /// `wars`, `barb_*`, `storms`, `droughts`, `fires`, `log`, `chronicle`
     /// records, `spies`, `routes`, deals, `at_war`, `peace_treaties`).
+    #[inline(never)]
     fn clone_for_decision_view(&self, pid: usize, visible: &impl SightSet) -> Self {
         let seed = (self.turn as u64).wrapping_mul(0x9e3779b9) ^ pid as u64;
         let pending_deals: Vec<DiplomaticDeal> = self
@@ -2130,6 +2136,7 @@ impl Game {
             view.players.replace_arc(other, player_arc);
             if known {
                 let (mil_power, score, tech_era, foreign_t, domestic_t) = if can_cache_rival_stats {
+                    let gold_bits = self.players.get(other).map_or(0, |p| p.gold.to_bits());
                     let (cached_stats, cached_mil) = {
                         let cache = self.query_memo.public_city_rates.borrow();
                         let entry = cache.rival_public_stats.get(other).and_then(Option::as_ref);
@@ -2149,6 +2156,7 @@ impl Game {
                         });
                         let mil_hit = entry.and_then(|e| {
                             (e.mil_rules_ptr == rules_ptr
+                                && e.mil_gold_bits == gold_bits
                                 && e.mil_seat_epoch == seat_epoch
                                 && (e.mil_vision_epoch == units_vision_epoch
                                     || (e.mil_observer == pid
@@ -2201,6 +2209,7 @@ impl Game {
                             mil_observer: pid,
                             mil_foreign_epoch: units_foreign_epoch,
                             mil_seat_epoch: seat_epoch,
+                            mil_gold_bits: gold_bits,
                             military_power: mil_power,
                         });
                         (score, tech_era, foreign_t, domestic_t)
@@ -2214,6 +2223,7 @@ impl Game {
                             entry.mil_observer = pid;
                             entry.mil_foreign_epoch = units_foreign_epoch;
                             entry.mil_seat_epoch = seat_epoch;
+                            entry.mil_gold_bits = gold_bits;
                             entry.military_power = mil_power;
                         }
                     }
@@ -3271,6 +3281,7 @@ impl Game {
         h.finish()
     }
 
+    #[inline(never)]
     fn public_city_rates_player_stamp(&self, other: usize) -> (u64, u64) {
         let mut h = StampMix::new(0x7073_7461_6d70);
         let player = &self.players[other];
@@ -3474,6 +3485,7 @@ impl Game {
         (h.finish(), pch.finish())
     }
 
+    #[inline(never)]
     fn public_city_rates_cities_stamp(
         &self,
         other: usize,
@@ -3529,9 +3541,11 @@ impl Game {
                 }
                 if any_reg {
                     shared_h.usize(c.districts.len());
-                    for (&d, &dpos) in &c.districts {
-                        shared_h.u64(u64::from(d.id()));
-                        shared_h.pos(dpos);
+                    for &(d, ref positions) in &c.districts.0 {
+                        for &dpos in positions {
+                            shared_h.u64(u64::from(d.id()));
+                            shared_h.pos(dpos);
+                        }
                     }
                 }
                 if !c.wonders.is_empty() {
@@ -3567,9 +3581,11 @@ impl Game {
                     ch.u64(u64::from(b.id()));
                 }
                 ch.usize(c.districts.len());
-                for (&d, &dpos) in &c.districts {
-                    ch.u64(u64::from(d.id()));
-                    ch.pos(dpos);
+                for &(d, ref positions) in &c.districts.0 {
+                    for &dpos in positions {
+                        ch.u64(u64::from(d.id()));
+                        ch.pos(dpos);
+                    }
                 }
                 ch.usize(c.wonders.len());
                 for (&w, &wpos) in &c.wonders {
@@ -3925,6 +3941,7 @@ impl Game {
         }
     }
 
+    #[inline(never)]
     fn preseed_own_city_cache(&self, pid: usize, stamp: u64) -> bool {
         let cached = {
             let cache = self.query_memo.public_city_rates.borrow();
@@ -4002,6 +4019,7 @@ impl Game {
         true
     }
 
+    #[inline(never)]
     fn preseed_own_city_cache_partial(
         &self,
         pid: usize,
@@ -4713,13 +4731,15 @@ impl Game {
                     ch.u64(0);
                 }
             }
-            if !city.districts.is_empty() && !dist_loyalty.is_empty() {
-                for (&d, &dpos) in &city.districts {
+            if !city.districts.0.is_empty() && !dist_loyalty.is_empty() {
+                for &(d, ref positions) in &city.districts.0 {
                     if let Some(&(base, foreign)) = dist_loyalty.get(d.id() as usize) {
                         if base != 0.0 || foreign != 0.0 {
-                            ch.u64(u64::from(d.id()));
-                            ch.pos(dpos);
-                            ch.bool(self.district_is_active(city, d, dpos));
+                            for &dpos in positions {
+                                ch.u64(u64::from(d.id()));
+                                ch.pos(dpos);
+                                ch.bool(self.district_is_active(city, d, dpos));
+                            }
                         }
                     }
                 }
@@ -4753,6 +4773,7 @@ impl Game {
         shared_stamp
     }
 
+    #[inline(never)]
     fn resolve_observed_city_loyalty(
         &self,
         pid: usize,
@@ -4917,6 +4938,7 @@ impl Game {
         values
     }
 
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn populate_redacted_view_tiles<'a>(
         &self,
@@ -5250,6 +5272,7 @@ impl Game {
         false
     }
 
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn try_delta_patch_view_tiles(
         &self,
@@ -5797,6 +5820,7 @@ impl Game {
         })
     }
 
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn build_redacted_view_tiles_fresh<'a>(
         &self,
@@ -6294,9 +6318,11 @@ impl Game {
         h.u64(c.occupied_from.map_or(u64::MAX, |o| o as u64));
         h.bool(c.encampment_pillaged);
         h.usize(c.districts.len());
-        for (&d, &dpos) in &c.districts {
-            h.u64(u64::from(d.id()));
-            h.pos(dpos);
+        for &(d, ref positions) in &c.districts.0 {
+            for &dpos in positions {
+                h.u64(u64::from(d.id()));
+                h.pos(dpos);
+            }
         }
         h.usize(c.defending_districts.len());
         for d in &c.defending_districts {
@@ -6569,9 +6595,11 @@ impl Game {
                 return false;
             }
         }
-        for (_, &dpos) in &city.districts {
-            if !check_with_nbrs(dpos) {
-                return false;
+        for (_, positions) in &city.districts.0 {
+            for &dpos in positions {
+                if !check_with_nbrs(dpos) {
+                    return false;
+                }
             }
         }
         for &wpos in city.wonders.values() {
@@ -6582,6 +6610,7 @@ impl Game {
         true
     }
 
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn compute_or_reuse_view_modeled(
         &self,

@@ -11,6 +11,20 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// The Power one Terrestrial Laser Station draws from its city, for as long
+/// as the city stands. Read off live Deity boards: every completion raised its
+/// city's `power.required` by exactly 5 and the figure never came down
+/// (civvis-t11-20261208T163606Z-cont1: Addis Ababa 24, 29, 34, 39, 44 over
+/// four stations; Harar 8, 13, 18; civvis-20261119T105154Z: Lisbon 3, 8, 13,
+/// 18 and Viseu 5, 10, 15, 20).
+pub const TERRESTRIAL_LASER_POWER: f64 = 5.0;
+
+/// The counter a city's Terrestrial Laser Stations are kept under, on its
+/// builder's `counters`.
+pub(crate) fn terrestrial_laser_key(city: u32) -> String {
+    format!("terrestrial_laser:{city}")
+}
+
 impl Game {
     pub fn city_power_demand(&self, city: &City) -> f64 {
         city.buildings
@@ -20,7 +34,84 @@ impl Game {
                     && self.building_district_is_active(city, building)
             })
             .map(|building| self.rules.buildings[building].power)
+            .sum::<f64>()
+            + TERRESTRIAL_LASER_POWER * self.terrestrial_laser_stations_in(city) as f64
+    }
+
+    /// Whether this city's Terrestrial Laser Stations need more Power than it
+    /// has outside an active project. On a mirrored board this is the host's
+    /// own verdict (`host_laser_power_shortfalls`). On a native board the model
+    /// decides. A native city running Industrial Zone Logistics is judged by
+    /// the Power it would have without the project: its renewables plus the
+    /// fuel its reachable plants could burn. The host judges it the same way,
+    /// so the project is not dropped the turn after it starts.
+    pub fn laser_power_shortfall(&self, city: u32) -> bool {
+        if self.host_laser_power_shortfalls.contains(&city) {
+            return true;
+        }
+        if !self.host_buildable.is_empty() {
+            return false;
+        }
+        let Some(city) = self.cities.get(&city) else {
+            return false;
+        };
+        if self.terrestrial_laser_stations_in(city) <= 0 {
+            return false;
+        }
+        let supply = if self.city_project_fully_powers(city) {
+            self.city_renewable_power(city) + self.reachable_fuel_power(city)
+        } else {
+            self.players[city.owner]
+                .city_power
+                .get(&city.id)
+                .copied()
+                .unwrap_or_else(|| self.city_renewable_power(city))
+        };
+        supply + 1e-9 < self.city_power_demand(city)
+    }
+
+    /// The Power this city's owner could burn for it from its stockpiles, at
+    /// plants whose Industrial Zone lies within six tiles of it.
+    fn reachable_fuel_power(&self, city: &City) -> f64 {
+        ["uranium", "oil", "coal"]
+            .into_iter()
+            .filter_map(|resource| {
+                let (plant, power, _, _) = self.fuel_resource_profile(resource)?;
+                let reachable = self.cities.values().any(|source| {
+                    source.owner == city.owner
+                        && self.city_has_active_building_family(source, Name::new(plant))
+                        && self
+                            .city_active_district_family_position(
+                                source,
+                                crate::name!("industrial_zone"),
+                            )
+                            .is_some_and(|position| self.wdist(position, city.pos) <= 6)
+                });
+                reachable.then(|| {
+                    self.strategic_stockpile(city.owner, Name::new(resource))
+                        .floor()
+                        .max(0.0)
+                        * power
+                })
+            })
             .sum()
+    }
+
+    /// Terrestrial Laser Stations this city has completed for its owner.
+    /// Zero without a map lookup for an empire that has built none.
+    pub fn terrestrial_laser_stations_in(&self, city: &City) -> i64 {
+        let counters = &self.players[city.owner].counters;
+        if counters
+            .get("project:terrestrial_laser_station")
+            .is_none_or(|built| *built <= 0)
+        {
+            return 0;
+        }
+        counters
+            .get(&terrestrial_laser_key(city.id))
+            .copied()
+            .unwrap_or(0)
+            .max(0)
     }
 
     pub(super) fn city_renewable_power(&self, city: &City) -> f64 {

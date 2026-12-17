@@ -131,7 +131,7 @@ impl AdvancedAi {
                     if LAUNCHES.contains(&project.as_str())
                         || LASERS.contains(&project.as_str())
                         || (project == LOGISTICS
-                            && g.host_laser_power_shortfalls.contains(&city)
+                            && g.laser_power_shortfall(city)
                             && g.players[pid].science_projects.contains("exoplanet_expedition"))
             )
     }
@@ -146,7 +146,7 @@ impl AdvancedAi {
         city: u32,
         head: Option<&Item>,
     ) -> bool {
-        if !g.host_laser_power_shortfalls.contains(&city) {
+        if !g.laser_power_shortfall(city) {
             return false;
         }
         // The mirror has already checked the native commitment. A bid
@@ -164,7 +164,11 @@ impl AdvancedAi {
         let item = Item::Project {
             project: Name::new(LOGISTICS),
         };
-        g.host_production_turns(city, &item)?;
+        // A mirrored board asks the host's menu; a native one has none, and
+        // `can_produce` is the whole answer there.
+        if !g.host_buildable.is_empty() {
+            g.host_production_turns(city, &item)?;
+        }
         g.can_produce(pid, city, &item).then_some(item)
     }
 
@@ -179,7 +183,7 @@ impl AdvancedAi {
         choice: &Item,
     ) -> Item {
         if matches!(choice, Item::Project { project } if project == LASERS[1])
-            && g.host_laser_power_shortfalls.contains(&city)
+            && g.laser_power_shortfall(city)
             && g.players[pid]
                 .science_projects
                 .contains("exoplanet_expedition")
