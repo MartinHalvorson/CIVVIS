@@ -13583,6 +13583,61 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
 }
 
 #[test]
+fn a_wonder_under_construction_takes_no_improvement() {
+    let board = |wonder: Option<&str>| {
+        let mut plots: Vec<Plot> = (0..8)
+            .flat_map(|x| (0..8).map(move |y| plot(x, y, "TERRAIN_GRASS")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (2, 2) => {
+                    tile.o = 0;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (3, 2) => {
+                    tile.o = 0;
+                    tile.d = wonder.map(|_| "DISTRICT_WONDER".to_string());
+                    tile.wo = wonder.map(str::to_string);
+                }
+                (2, 3) => tile.o = 0,
+                _ => {}
+            }
+        }
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 140,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots,
+        }]);
+        let mut state = StateSnapshot {
+            turn: 140,
+            ..StateSnapshot::default()
+        };
+        // The city names no wonder: the Great Library completed on t145.
+        state.cities.push(StateCity {
+            id: 1,
+            name: "Apu".to_string(),
+            x: 2,
+            y: 2,
+            pop: 5,
+            capital: true,
+            loyalty: 100.0,
+            ..StateCity::default()
+        });
+        rebuild_from_state(&snapshot, &state, 2, 1, 250, 0).game
+    };
+    let farm = crate::name!("farm");
+    let site = crate::hex::offset_to_axial(3, 2);
+    let beside = crate::hex::offset_to_axial(2, 3);
+    let building = board(Some("BUILDING_GREAT_LIBRARY"));
+    assert!(building.valid_improvements(0, site).is_empty());
+    assert!(building.valid_improvements(0, beside).contains(&farm));
+    // A rival finished it first, and the host gave the ground back.
+    assert!(board(None).valid_improvements(0, site).contains(&farm));
+}
+
+#[test]
 fn a_visible_rival_encampment_adds_its_second_city_strike() {
     let side = 16;
     let mut plots: Vec<Plot> = (0..side)

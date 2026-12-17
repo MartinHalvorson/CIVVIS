@@ -7616,11 +7616,30 @@ fn step_policy_choices(ctx: &mut HostStepCtx<'_>) {
     apply_host_policy_choices(ctx.game, ctx.state);
 }
 
+/// Plots that hold a wonder, from the turn its construction starts. A city
+/// record names a wonder only once it is complete, so until then our board shows
+/// open ground, and the host refuses every improvement there: 416 Builder orders
+/// in 60 live games to 2026-12-17, most after a walk of some turns.
+fn wonder_sites(snapshot: &Snapshot) -> impl Iterator<Item = crate::Pos> + '_ {
+    snapshot
+        .revealed
+        .values()
+        .filter(|plot| plot.wo.is_some())
+        .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
     // Sites the host engine has already rejected, so the planner stops re-deriving
     // them. See `refused_sites_of_kind_through`.
     ctx.game.blocked_city_sites = Arc::new(ctx.state.refused_sites.clone());
-    ctx.game.blocked_improvement_sites = Arc::new(ctx.state.refused_improves.clone());
+    ctx.game.blocked_improvement_sites = Arc::new(
+        ctx.state
+            .refused_improves
+            .iter()
+            .copied()
+            .chain(wonder_sites(ctx.snapshot))
+            .collect(),
+    );
     ctx.game.blocked_improvements = Arc::new(ctx.state.refused_improvement_names.clone());
     ctx.game.blocked_trade_routes = Arc::new(ctx.state.refused_trade_routes.clone());
     let policies = blocked_policies_from(&ctx.state.refused_policy_names, &ctx.game.rules);
@@ -9601,8 +9620,13 @@ impl LiveMirror {
         // directly — and a forgotten refusal is a settler back in the same loop.
         Arc::make_mut(&mut self.game.blocked_city_sites)
             .extend(state.refused_sites.iter().copied());
-        Arc::make_mut(&mut self.game.blocked_improvement_sites)
-            .extend(state.refused_improves.iter().copied());
+        Arc::make_mut(&mut self.game.blocked_improvement_sites).extend(
+            state
+                .refused_improves
+                .iter()
+                .copied()
+                .chain(wonder_sites(snapshot)),
+        );
         let blocked = Arc::make_mut(&mut self.game.blocked_improvements);
         for (pos, names) in &state.refused_improvement_names {
             blocked
