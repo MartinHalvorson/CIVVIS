@@ -330,8 +330,18 @@ pub(crate) fn death_chance(hp: i32, hazard: f64, blows: &[(f32, f32, f64)]) -> f
     if start <= 0 {
         return 1.0;
     }
+    if blows.is_empty() {
+        return 0.0;
+    }
     let mut dist = VolleyDist::new(start);
     for &(att, def_base, p) in blows {
+        if p == 0.0 {
+            continue;
+        }
+        if p == 1.0 {
+            dist.strike(att, def_base);
+            continue;
+        }
         let mut struck = dist.clone();
         struck.strike(att, def_base);
         for (stood, hit) in dist.hp.iter_mut().zip(struck.hp.iter()) {
@@ -402,15 +412,22 @@ impl Striker {
 
     /// One unit of ours at `at`, under the pair this striker resolves on it:
     /// (target utility, strength edge, in reach without moving).
-    fn target(&self, g: &Game, uid: u32, at: Pos, att: f64, def: f64) -> (f32, f32, bool) {
-        let unit = &g.units[&uid];
-        let spec = &g.rules.units[unit.kind];
+    #[inline]
+    fn target_with(
+        &self,
+        g: &Game,
+        unit_hp: i32,
+        is_shooter: bool,
+        at: Pos,
+        att: f64,
+        def: f64,
+    ) -> (f32, f32, bool) {
         let distance = g.wdist(self.pos, at);
         let still = distance <= self.range;
         let utility = target_utility(&TargetFeatures {
-            hp: unit.hp.clamp(0, 100) as i16,
+            hp: unit_hp.clamp(0, 100) as i16,
             dealt: expected_damage(att, def) as f32,
-            shooter: spec.has_ranged_attack(),
+            shooter: is_shooter,
             distance: distance.clamp(0, 255) as u8,
             still,
         });
@@ -419,8 +436,18 @@ impl Striker {
 
     /// The chance this striker lands its blow on `uid` standing at `at`: it
     /// strikes at all, and it picks `uid` over the others in its reach.
-    fn lands_on(&self, g: &Game, uid: u32, at: Pos, att: f64, def: f64) -> f64 {
-        let (utility, edge, still) = self.target(g, uid, at, att, def);
+    #[allow(clippy::too_many_arguments)]
+    fn lands_on_with(
+        &self,
+        g: &Game,
+        uid: u32,
+        unit_hp: i32,
+        is_shooter: bool,
+        at: Pos,
+        att: f64,
+        def: f64,
+    ) -> f64 {
+        let (utility, edge, still) = self.target_with(g, unit_hp, is_shooter, at, att, def);
         let others = self.targets.iter().filter(|(other, ..)| *other != uid);
         let mut features = self.features;
         features.edge = edge;
@@ -459,7 +486,7 @@ impl Frame {
         for &id in hostiles {
             strikers.insert(id, Striker::read(g, id));
         }
-        let has_unit_reaches = field.has_unit_reaches();
+        let check_strikers = field.has_unit_reaches() && !strikers.is_empty();
         let mut exposed = Vec::new();
         g.units.with_owner_ids(pid, |own_ids| {
             for &uid in own_ids {
@@ -474,16 +501,18 @@ impl Frame {
                     continue;
                 }
                 exposed.push((uid, unit.pos));
-                if !has_unit_reaches {
+                if !check_strikers {
                     continue;
                 }
+                let is_shooter = spec.has_ranged_attack();
                 field.blow_pairs_at_hp_into(unit.pos, uid, unit.hp, pairs_buf);
                 for &(source, pair) in pairs_buf.iter() {
                     let (Some(id), BlowPair::Strike { att, def }) = (source, pair) else {
                         continue;
                     };
                     if let Some(striker) = strikers.get_mut(&id) {
-                        let (utility, edge, still) = striker.target(g, uid, unit.pos, att, def);
+                        let (utility, edge, still) =
+                            striker.target_with(g, unit.hp, is_shooter, unit.pos, att, def);
                         striker.targets.push((uid, utility, edge, still));
                     }
                 }
@@ -511,8 +540,9 @@ impl Frame {
 impl TileRisk {
     fn read(
         g: &Game,
-        frame: &Frame,
+        frame: Option<&Frame>,
         uid: u32,
+        is_shooter: bool,
         tile: Pos,
         pairs: &[(Option<u32>, BlowPair)],
         hp: i32,
@@ -528,12 +558,16 @@ impl TileRisk {
                     };
                     let (source, p) = if id & STRUCTURE_SOURCE != 0 {
                         let cid = id & CITY_ID_MASK;
-                        (Source::City(cid), frame.city_lands_on(g, cid, uid, tile))
+                        (
+                            Source::City(cid),
+                            frame.map_or(0.0, |f| f.city_lands_on(g, cid, uid, tile)),
+                        )
                     } else {
                         let p = frame
-                            .strikers
-                            .get(&id)
-                            .map_or(0.0, |striker| striker.lands_on(g, uid, tile, att, def));
+                            .and_then(|f| f.strikers.get(&id))
+                            .map_or(0.0, |striker| {
+                                striker.lands_on_with(g, uid, hp, is_shooter, tile, att, def)
+                            });
                         (Source::Unit(id), p)
                     };
                     blows.push(Blow {
@@ -654,14 +688,16 @@ fn unit_price_with_spec(
     let cost = spec.cost;
     let mut price = cost * f64::from(unit.hp.clamp(0, 100)) / 100.0
         + PROMOTION_PREMIUM * cost * unit.promotions.len() as f64;
-    let melee = g.unit_strength(unit, false);
-    let strength = if spec.has_ranged_attack() {
-        melee.max(g.unit_ranged_attack_strength(unit))
-    } else {
-        melee
-    };
-    if strongest_hostile - strength >= OBSOLETE_STRENGTH_GAP {
-        price *= OBSOLETE_PRICE_SHARE;
+    if strongest_hostile >= OBSOLETE_STRENGTH_GAP {
+        let melee = g.unit_strength(unit, false);
+        let strength = if spec.has_ranged_attack() {
+            melee.max(g.unit_ranged_attack_strength(unit))
+        } else {
+            melee
+        };
+        if strongest_hostile - strength >= OBSOLETE_STRENGTH_GAP {
+            price *= OBSOLETE_PRICE_SHARE;
+        }
     }
     price
 }
@@ -728,10 +764,12 @@ fn covered_unit(g: &Game, uid: u32) -> bool {
     let Some(unit) = g.units.get(&uid) else {
         return false;
     };
+    if unit.moves_left <= 0.0 {
+        return false;
+    }
     let spec = &g.rules.units[unit.kind];
     spec.class == "military"
         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-        && unit.moves_left > 0.0
         && !g.is_embarked(unit)
 }
 
@@ -1044,7 +1082,7 @@ impl AdvancedAi {
     /// military unit with movement left, and not one the battle planner or
     /// the battle solver ordered.
     pub(super) fn priced_risk_covers(&self, g: &Game, uid: u32) -> bool {
-        self.risk_is_priced && covered_unit(g, uid) && !self.battle_planner_ordered.contains(&uid)
+        self.risk_is_priced && !self.battle_planner_ordered.contains(&uid) && covered_unit(g, uid)
     }
 
     /// The last frame's reading goes before anything moves this frame.
@@ -1201,24 +1239,27 @@ impl AdvancedAi {
             .map(|id| fighting_strength(g, *id))
             .fold(0.0_f64, f64::max);
         let mut contested = Vec::new();
-        g.cities.with_ids_for_owner(pid, |cids| {
-            for &cid in cids {
-                let Some(city) = g.cities.get(&cid) else {
-                    continue;
-                };
-                if hostiles.iter().any(|id| {
-                    g.wdist_capped(g.units[id].pos, city.pos, HOME_THREAT_RADIUS + 1)
-                        <= HOME_THREAT_RADIUS
-                }) {
-                    contested.push(city.pos);
+        if !hostiles.is_empty() {
+            g.cities.with_ids_for_owner(pid, |cids| {
+                for &cid in cids {
+                    let Some(city) = g.cities.get(&cid) else {
+                        continue;
+                    };
+                    if hostiles.iter().any(|id| {
+                        g.wdist_capped(g.units[id].pos, city.pos, HOME_THREAT_RADIUS + 1)
+                            <= HOME_THREAT_RADIUS
+                    }) {
+                        contested.push(city.pos);
+                    }
                 }
-            }
-        });
+            });
+        }
         let mut field = self.danger_field(g, pid, true);
         let _memo = g.movement_query_memo();
         let mut pairs_buf: Vec<(Option<u32>, BlowPair)> = Vec::new();
-        let frame = Frame::read(g, pid, &hostiles, &mut field, &mut pairs_buf);
         let has_combat_threat = field.has_any_combat_threat();
+        let frame =
+            has_combat_threat.then(|| Frame::read(g, pid, &hostiles, &mut field, &mut pairs_buf));
         let (any_map_hazard, mut min_step) = priced_risk_map_scan_cached(g);
         let (zero_cost_terrain, min_terrain_step) = terrain_step_bounds(&g.rules);
         if min_terrain_step < min_step {
@@ -1234,6 +1275,7 @@ impl AdvancedAi {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
+            let is_shooter = spec.has_ranged_attack();
             let cost = spec.cost.max(1.0);
             let price = unit_price_with_spec(g, unit, spec, strongest);
             let mut tiles = crate::fast_map::FastMap::default();
@@ -1256,7 +1298,10 @@ impl AdvancedAi {
                     if pairs_buf.is_empty() {
                         continue;
                     }
-                    tiles.insert(tile, TileRisk::read(g, &frame, uid, tile, &pairs_buf, hp));
+                    tiles.insert(
+                        tile,
+                        TileRisk::read(g, frame.as_ref(), uid, is_shooter, tile, &pairs_buf, hp),
+                    );
                 }
             }
             map.insert(

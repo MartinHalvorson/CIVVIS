@@ -1416,10 +1416,13 @@ impl AdvancedAi {
             self.ordering(OrderStep::Hold);
             return acted;
         }
-        let unit = g.units[&uid].clone();
+        let (unit_kind, unit_pos, unit_hp, unit_charges, unit_linked_to) = {
+            let u = &g.units[&uid];
+            (u.kind, u.pos, u.hp, u.charges, u.linked_to)
+        };
         let rules = std::sync::Arc::clone(&g.rules);
-        let spec = &rules.units[unit.kind];
-        let special_improver = unit.charges > 0 && !spec.builds.is_empty();
+        let spec = &rules.units[unit_kind];
+        let special_improver = unit_charges > 0 && !spec.builds.is_empty();
         let doctrine = BasicAi::unit_doctrine(g, uid);
         if self.base.unit_objective_memory && spec.class == "military" {
             if let Some(city) = plan.target_city {
@@ -1436,36 +1439,40 @@ impl AdvancedAi {
             None
         };
         let mut practical_site_cache: Option<bool> = None;
-        let adjacent_rival_major_settler = decline_settlers
-            && g.nbrs(unit.pos).into_iter().any(|position| {
-                g.unit_ids_at(position).iter().any(|other| {
-                    let other = &g.units[other];
-                    other.owner != pid
-                        && g.is_at_war(pid, other.owner)
-                        && other.kind == "settler"
-                        && !self.base.minor
+        let war_mask = g.war_mask_cached(pid);
+        let mut adjacent_rival_major_settler = false;
+        let mut unwanted_settler_adjacent = false;
+        if decline_settlers && war_mask != Some(0) {
+            let settler_name = crate::name!("settler");
+            g.map.for_each_disk(unit_pos, 1, |position| {
+                if position == unit_pos
+                    || (adjacent_rival_major_settler && unwanted_settler_adjacent)
+                {
+                    return;
+                }
+                for other_id in g.unit_ids_at(position) {
+                    let other = &g.units[other_id];
+                    if other.owner == pid
+                        || other.kind != settler_name
+                        || !g.is_at_war(pid, other.owner)
+                    {
+                        continue;
+                    }
+                    let is_major_rival = !self.base.minor
                         && !g.players[other.owner].is_minor
-                        && !g.players[other.owner].is_barbarian
-                        && *practical_site_cache
-                            .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid))
-                })
-            });
-        let unwanted_settler_adjacent = decline_settlers
-            && g.nbrs(unit.pos).into_iter().any(|position| {
-                g.unit_ids_at(position).iter().any(|other| {
-                    let other = &g.units[other];
-                    let wants_major = !self.base.minor
-                        && !g.players[other.owner].is_minor
-                        && !g.players[other.owner].is_barbarian
+                        && !g.players[other.owner].is_barbarian;
+                    let wants_major = is_major_rival
                         && *practical_site_cache
                             .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
-                    other.owner != pid
-                        && g.is_at_war(pid, other.owner)
-                        && other.kind == "settler"
-                        && barb_rescue != Some(other.owner)
-                        && !wants_major
-                })
+                    if wants_major {
+                        adjacent_rival_major_settler = true;
+                    }
+                    if barb_rescue != Some(other.owner) && !wants_major {
+                        unwanted_settler_adjacent = true;
+                    }
+                }
             });
+        }
         if !unwanted_settler_adjacent
             && self.victory_planning
             && spec.class == "military"
@@ -1477,7 +1484,7 @@ impl AdvancedAi {
         let holding_threatened_city = plan.threatened_city.is_some_and(|cid| {
             g.cities
                 .get(&cid)
-                .is_some_and(|city| g.wdist(unit.pos, city.pos) <= 3)
+                .is_some_and(|city| g.wdist(unit_pos, city.pos) <= 3)
         });
         let protect_threatened_rescue =
             self.base.barbarian_settler_capture && holding_threatened_city;
@@ -1536,7 +1543,7 @@ impl AdvancedAi {
         // were still held by this evacuation at 7-8 tiles and never reached
         // the siege step.
         let siege_post_holds = spec.class == "military"
-            && unit.hp >= battle_planner::ROTATE_HP
+            && unit_hp >= battle_planner::ROTATE_HP
             && (self.active_siege_member(g, pid, uid) || self.staging_siege_member(g, pid, uid));
         if !unwanted_settler_adjacent && !holding_threatened_city && !siege_post_holds {
             if let Some(acted) = self.base.healing_step(g, pid, uid) {
@@ -1612,30 +1619,66 @@ impl AdvancedAi {
         // counts on (see `siege_train::siege_needs_the_unit`); live Emperor
         // game 219's Knight 49 marched off after a civilian the turn its
         // train closed on the Maori capital.
-        let reach = g.units[&uid].moves_left.floor() as i32;
-        let reachable_rival_major_settler = decline_settlers
-            && reach >= 2
-            && g.units.values().any(|other| {
-                other.owner != pid
-                    && other.kind == "settler"
-                    && g.is_at_war(pid, other.owner)
-                    && (2..=reach).contains(&g.wdist(unit.pos, other.pos))
-                    && !self.base.minor
-                    && !g.players[other.owner].is_minor
-                    && !g.players[other.owner].is_barbarian
-                    && *practical_site_cache
-                        .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid))
-            });
-        let pursue_decline = decline_settlers && !reachable_rival_major_settler;
         if self.base.barbarian_settler_capture
             && !holding_threatened_city
             && !(self.invest_keeps_its_cavalry && self.siege_needs_the_unit(g, pid, uid))
-            && self
+        {
+            let reach = g.units[&uid].moves_left.floor() as i32;
+            let reachable_rival_major_settler =
+                if decline_settlers && reach >= 2 && !self.base.minor {
+                    let settler_name = crate::name!("settler");
+                    let cur_war_mask = g.war_mask_cached(pid);
+                    if let Some(mut mask) = cur_war_mask {
+                        let mut found = false;
+                        while mask != 0 && !found {
+                            let owner = mask.trailing_zeros() as usize;
+                            mask &= mask - 1;
+                            if owner == pid
+                                || g.players[owner].is_minor
+                                || g.players[owner].is_barbarian
+                            {
+                                continue;
+                            }
+                            g.units.with_owner_ids(owner, |uids| {
+                                for other_id in uids {
+                                    let other = &g.units[other_id];
+                                    if other.kind == settler_name
+                                        && (2..=reach).contains(&g.wdist(unit_pos, other.pos))
+                                        && *practical_site_cache.get_or_insert_with(|| {
+                                            self.base.has_practical_settle_site(g, pid)
+                                        })
+                                    {
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                            });
+                        }
+                        found
+                    } else {
+                        g.units.values().any(|other| {
+                            other.owner != pid
+                                && other.kind == settler_name
+                                && !g.players[other.owner].is_minor
+                                && !g.players[other.owner].is_barbarian
+                                && g.is_at_war(pid, other.owner)
+                                && (2..=reach).contains(&g.wdist(unit_pos, other.pos))
+                                && *practical_site_cache.get_or_insert_with(|| {
+                                    self.base.has_practical_settle_site(g, pid)
+                                })
+                        })
+                    }
+                } else {
+                    false
+                };
+            let pursue_decline = decline_settlers && !reachable_rival_major_settler;
+            if self
                 .base
                 .pursue_capturable_civilian(g, pid, uid, pursue_decline)
-        {
-            self.ordering(OrderStep::CivilianCapture);
-            return true;
+            {
+                self.ordering(OrderStep::CivilianCapture);
+                return true;
+            }
         }
         // `science-threat-denial`: the pad raid. It runs ahead of the
         // opportunistic raid because it is the objective a war was declared
@@ -1684,7 +1727,7 @@ impl AdvancedAi {
         if !unwanted_settler_adjacent {
             if let Some(city) = self.occupation_garrison_target(g, pid, uid) {
                 self.ordering(OrderStep::Garrison);
-                if unit.pos != city {
+                if unit_pos != city {
                     return self.base.step_toward(g, pid, uid, city);
                 }
                 return self.base.fortify_or_stop(g, pid, uid);
@@ -1698,12 +1741,24 @@ impl AdvancedAi {
             self.ordering(OrderStep::Garrison);
             return acted;
         }
-        let mut enemies: Vec<usize> = g
-            .players
-            .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_barbarian && g.is_at_war(pid, p.id))
-            .map(|p| p.id)
-            .collect();
+        let mut enemies: Vec<usize> = if let Some(mut mask) = g.war_mask_cached(pid) {
+            let mut out = Vec::new();
+            while mask != 0 {
+                let id = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let p = &g.players[id];
+                if p.id != pid && p.alive && !p.is_barbarian {
+                    out.push(p.id);
+                }
+            }
+            out
+        } else {
+            g.players
+                .iter()
+                .filter(|p| p.id != pid && p.alive && !p.is_barbarian && g.is_at_war(pid, p.id))
+                .map(|p| p.id)
+                .collect()
+        };
         // ★★★★★ A RAIDER PILLAGING INSIDE THE EMPIRE IS A WAR AT HOME.
         //
         // The filter above deliberately keeps the barbarian seat out of the
@@ -1724,16 +1779,13 @@ impl AdvancedAi {
         // very much on the board. The presence check is the liveness test.
         //
         if let Some(barb) = g.barb_pid {
-            let camp_reading = self.base.barbarian_presence_at_home_for_controller(
-                g,
-                pid,
-                crate::ai::HOME_CAMP_RADIUS,
-            );
-            let xp_farm_reading = self.base.has_harmless_naval_xp_shot(g, pid, uid);
             if self.base.barbarian_tactics_enabled()
                 && !enemies.contains(&barb)
-                && (camp_reading
-                    || xp_farm_reading
+                && (self.base.barbarian_presence_at_home_for_controller(
+                    g,
+                    pid,
+                    crate::ai::HOME_CAMP_RADIUS,
+                ) || self.base.has_harmless_naval_xp_shot(g, pid, uid)
                     || self.wonder_clearance.iter().any(|(settler, r)| {
                         r.units.contains(&uid)
                             && self.wonder_clearance_site(g, pid, *settler).is_some()
@@ -1765,7 +1817,7 @@ impl AdvancedAi {
             // with the gene off. See
             // `advanced/opening_escort_stays_with_the_settler.rs`.
             if let Some(acted) = self.opening_escort_step(g, pid, uid) {
-                self.ordering(if g.player_city_ids(pid).is_empty() {
+                self.ordering(if g.cities.with_ids_for_owner(pid, <[u32]>::is_empty) {
                     OrderStep::Escort
                 } else {
                     OrderStep::Garrison
@@ -1792,14 +1844,13 @@ impl AdvancedAi {
                 return true;
             }
             if spec.domain.as_deref() == Some("sea") {
-                if let Some(settler) = unit
-                    .linked_to
+                if let Some(settler) = unit_linked_to
                     .filter(|peer| g.units.get(peer).is_some_and(|peer| peer.kind == "settler"))
                 {
                     self.ordering(OrderStep::Escort);
                     if let Some(target) = self.settler_targets.get(&settler).copied() {
                         let approach = BasicAi::naval_approach(g, uid, target).unwrap_or(target);
-                        if approach != unit.pos && self.base.step_toward(g, pid, uid, approach) {
+                        if approach != unit_pos && self.base.step_toward(g, pid, uid, approach) {
                             return true;
                         }
                     }
@@ -2010,29 +2061,35 @@ impl AdvancedAi {
         // even that one build is a refcount bump rather than a `TileBits`
         // clone.
         let mut vision_frames = None;
-        for pos in g.wdisk(unit.pos, radius) {
+        for pos in g.wdisk(unit_pos, radius) {
             if spec.class != "military" {
                 break;
             }
-            if pos == unit.pos || !self.base.is_enemy_tile(g, pos, &enemies) {
+            if pos == unit_pos || !self.base.is_enemy_tile(g, pos, &enemies) {
                 continue;
             }
-            let unusable_settler = g.unit_ids_at(pos).iter().any(|oid| {
-                let other = &g.units[oid];
-                let wants_major = !self.base.minor
-                    && !g.players[other.owner].is_minor
-                    && !g.players[other.owner].is_barbarian
-                    && *practical_site_cache
-                        .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
-                other.kind == "settler" && decline_settlers && !wants_major
-            });
+            let unusable_settler = decline_settlers && {
+                let settler_name = crate::name!("settler");
+                g.unit_ids_at(pos).iter().any(|oid| {
+                    let other = &g.units[oid];
+                    if other.kind != settler_name {
+                        return false;
+                    }
+                    let wants_major = !self.base.minor
+                        && !g.players[other.owner].is_minor
+                        && !g.players[other.owner].is_barbarian
+                        && *practical_site_cache
+                            .get_or_insert_with(|| self.base.has_practical_settle_site(g, pid));
+                    !wants_major
+                })
+            };
             if unusable_settler && g.city_at(pos).is_none() {
                 continue;
             }
             let city_deferred = g
                 .city_at(pos)
                 .is_some_and(|cid| Self::native_revolt_retaking_would_not_hold(g, pid, cid));
-            let distance = g.wdist(unit.pos, pos);
+            let distance = g.wdist(unit_pos, pos);
             let mut actions = Vec::with_capacity(2);
             // ★★★★★ EVERY CANDIDATE BELOW COSTS TWO SPECULATIVE CLONES AND A
             // NESTED REPLY SEARCH, so a candidate the engine will refuse is an
@@ -2072,7 +2129,7 @@ impl AdvancedAi {
                     target: pos,
                 });
             }
-            if unit.kind == "spec_ops"
+            if unit_kind == "spec_ops"
                 && distance <= g.unit_attack_range(uid)
                 && g.priority_support_target_at(pid, pos).is_some()
             {
@@ -2237,7 +2294,7 @@ impl AdvancedAi {
             let napoleon = self.napoleon_blow(
                 g,
                 pid,
-                &unit,
+                &g.units[&uid],
                 ranged,
                 super::napoleon_maxims::BlowFacts {
                     target: pos,
@@ -2352,7 +2409,7 @@ impl AdvancedAi {
             ..
         }) = best
         {
-            let required_margin = if unit.hp < 55 { 12.0 } else { 0.0 };
+            let required_margin = if unit_hp < 55 { 12.0 } else { 0.0 };
             if lethal_kill || score > required_margin {
                 if self.victory_planning
                     && !lethal_kill
@@ -2391,9 +2448,9 @@ impl AdvancedAi {
                         })
                         .unwrap_or_else(|| "unattached".to_string());
                     think!(self.journal(), Military, Detail,
-                           "{} {verb} {defender}", plain(&unit.kind);
+                           "{} {verb} {defender}", plain(&unit_kind);
                            "worth {score:.0} over a margin of {required_margin:.0}, \
-                            on {} health, {orders}{}", unit.hp,
+                            on {} health, {orders}{}", unit_hp,
                            if lethal_kill { "; finishing it now" } else { "" }; at);
                 }
                 if g.apply(pid, &action).is_ok() {
@@ -2434,11 +2491,11 @@ impl AdvancedAi {
                     })
                     .unwrap_or_else(|| format!("{at:?}"));
                 think!(self.journal(), Military, Detail,
-                       "{} declines {defender}", plain(&unit.kind);
+                       "{} declines {defender}", plain(&unit_kind);
                        "worth {attack_value:.0} against asking {threshold:.0}, \
                         caution {caution:.0}, reply {reply:.0}, volley {volley:.0} — {score:.0} \
                         under a margin of {required_margin:.0}, on {} health",
-                       unit.hp; at);
+                       unit_hp; at);
             }
         }
 
@@ -2467,7 +2524,7 @@ impl AdvancedAi {
         }
 
         let linked_settler = (spec.domain.as_deref() == Some("sea"))
-            .then_some(unit.linked_to)
+            .then_some(unit_linked_to)
             .flatten()
             .filter(|peer| g.units.get(peer).is_some_and(|peer| peer.kind == "settler"));
         let hostile_water_unit = g
@@ -2479,7 +2536,7 @@ impl AdvancedAi {
                 self.ordering(OrderStep::Escort);
                 if let Some(target) = self.settler_targets.get(&settler).copied() {
                     let approach = BasicAi::naval_approach(g, uid, target).unwrap_or(target);
-                    if approach != unit.pos && self.base.step_toward(g, pid, uid, approach) {
+                    if approach != unit_pos && self.base.step_toward(g, pid, uid, approach) {
                         return true;
                     }
                 }
@@ -2564,7 +2621,7 @@ impl AdvancedAi {
                     .base
                     .barbarian_response_objective(g, pid, uid, &barb_only);
                 if let Some(threat) = threat {
-                    if g.wdist(unit.pos, threat) > radius
+                    if g.wdist(unit_pos, threat) > radius
                         && self.base.step_toward(g, pid, uid, threat)
                     {
                         return true;
@@ -2610,7 +2667,7 @@ impl AdvancedAi {
                         && (!protect_threatened_rescue || g.rules.units[u.kind].class == "military")
                         && g.wdist(city.pos, u.pos) <= 7
                 })
-                .min_by_key(|u| (g.wdist(unit.pos, u.pos), u.id))
+                .min_by_key(|u| (g.wdist(unit_pos, u.pos), u.id))
                 .map(|u| u.pos)
         });
         let campaign = if spec.domain.as_deref() == Some("sea") {
@@ -3361,29 +3418,37 @@ impl AdvancedAi {
         // the bodies that hold for it read where it stands. `None` with the
         // gene off, which keeps the shipped order.
         let shield_first = self.shield_moves_first(g, pid);
-        ids.sort_by_key_shared(|uid| {
-            let u = &g.units[uid];
-            let spec = &g.rules.units[u.kind];
-            let order = match u.kind.as_str() {
-                "settler" => 0,
-                "builder" => 1,
-                "naturalist" => 1,
-                "archaeologist" => 1,
-                "trader" => 2,
-                "missionary" => 3,
-                "rock_band" => 3,
-                _ if spec.has_ranged_attack() && !spec.siege => 4,
-                _ if spec.siege => 5,
-                _ => 6,
-            };
-            // Zero for every unit with `fire-plan` off: the shipped key.
-            (
-                self.fire_plan_rank(*uid),
-                Some(*uid) != shield_first,
-                order,
-                *uid,
-            )
-        });
+        if ids.len() > 1 {
+            let mut keyed: Vec<((u32, bool, u8, u32), u32)> = ids
+                .iter()
+                .map(|&uid| {
+                    let u = &g.units[&uid];
+                    let spec = &g.rules.units[u.kind];
+                    let order: u8 = match u.kind.as_str() {
+                        "settler" => 0,
+                        "builder" | "naturalist" | "archaeologist" => 1,
+                        "trader" => 2,
+                        "missionary" | "rock_band" => 3,
+                        _ if spec.has_ranged_attack() && !spec.siege => 4,
+                        _ if spec.siege => 5,
+                        _ => 6,
+                    };
+                    // Zero for every unit with `fire-plan` off: the shipped key.
+                    (
+                        (
+                            self.fire_plan_rank(uid),
+                            Some(uid) != shield_first,
+                            order,
+                            uid,
+                        ),
+                        uid,
+                    )
+                })
+                .collect();
+            keyed.sort_unstable();
+            ids.clear();
+            ids.extend(keyed.into_iter().map(|(_, uid)| uid));
+        }
         let pool = self
             .work_pool
             .clone()

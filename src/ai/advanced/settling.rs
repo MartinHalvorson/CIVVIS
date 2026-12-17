@@ -1690,10 +1690,10 @@ impl AdvancedAi {
         let mut any = false;
         for city in g.cities.values() {
             if city.owner != pid
-                && explored.contains(&city.pos)
                 && g.players
                     .get(city.owner)
                     .is_some_and(|player| player.alive && player.is_minor && !player.is_barbarian)
+                && explored.contains(&city.pos)
             {
                 g.map
                     .for_each_disk(city.pos, CITY_STATE_SETTLEMENT_BUFFER, |pos| {
@@ -2021,17 +2021,12 @@ impl AdvancedAi {
         let mut own_cids_stack = [0u32; 32];
         let mut own_cids_len = 0usize;
         let mut own_cids_overflow = false;
-        for city in g.cities.values() {
-            if city.owner == pid {
-                if own_cids_len < own_cids_stack.len() {
-                    own_cids_stack[own_cids_len] = city.id;
-                    own_cids_len += 1;
-                } else {
-                    own_cids_overflow = true;
-                    break;
-                }
-            }
-        }
+        g.cities.with_ids_for_owner(pid, |ids| {
+            let take = ids.len().min(own_cids_stack.len());
+            own_cids_stack[..take].copy_from_slice(&ids[..take]);
+            own_cids_len = take;
+            own_cids_overflow = ids.len() > own_cids_stack.len();
+        });
         let own_cids = &own_cids_stack[..own_cids_len];
         let has_own_city = own_cids_overflow || own_cids_len > 0;
         let is_own_city = |cid: u32| -> bool {
@@ -2040,19 +2035,6 @@ impl AdvancedAi {
             } else {
                 g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             }
-        };
-        let is_eligible_after_base_and_city_excl = |index: usize| -> bool {
-            if city_state_exclusion.contains(index) {
-                return false;
-            }
-            let tile = &tiles[index];
-            (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
-                && tile.owner_city.is_none_or(is_own_city)
-        };
-        let is_eligible_index = |index: usize| -> bool {
-            settleable_base.contains(index)
-                && !city_exclusion.contains(index)
-                && is_eligible_after_base_and_city_excl(index)
         };
         let full_flat_scan = g.map.sphere().is_none()
             && radius >= g.map.width.saturating_add(g.map.height)
@@ -2167,13 +2149,27 @@ impl AdvancedAi {
                     }
                     let mut min_word = word_count;
                     let mut max_word = 0usize;
+                    let base_words = settleable_base.words();
+                    let city_words = city_exclusion.words();
+                    let cs_words = city_state_exclusion.words();
                     let mut mark_eligible = |index: usize| {
                         let w = index >> 6;
                         let bit = 1u64 << (index & 63);
                         if (words[w] & bit) != 0 {
                             return;
                         }
-                        if is_eligible_index(index) {
+                        if (base_words.get(w).copied().unwrap_or(0) & bit) == 0 {
+                            return;
+                        }
+                        if (city_words.get(w).copied().unwrap_or(0) & bit) != 0
+                            || (cs_words.get(w).copied().unwrap_or(0) & bit) != 0
+                        {
+                            return;
+                        }
+                        let tile = &tiles[index];
+                        if (!has_blocked_sites || !g.blocked_city_sites.contains(&tile.pos))
+                            && tile.owner_city.is_none_or(is_own_city)
+                        {
                             words[w] |= bit;
                             if w < min_word {
                                 min_word = w;
@@ -6329,9 +6325,11 @@ fn settlement_shortlist(ranked: &mut [(Pos, f64)], limit: Option<usize>) -> usiz
     };
     let n = limit.min(ranked.len());
     if n > 0 && n < ranked.len() {
-        ranked.select_nth_unstable_by(n, prefilter_order);
+        ranked.select_nth_unstable_by(n - 1, prefilter_order);
     }
-    ranked[..n].sort_by_shared(prefilter_order);
+    if n > 1 {
+        ranked[..n].sort_unstable_by_shared(prefilter_order);
+    }
     n
 }
 
