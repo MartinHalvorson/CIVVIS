@@ -16,6 +16,9 @@
 #   138/384, +4.4 pp, +33/-16, McNemar p=0.0213, elims 6->6) + 192 Immortal
 #   Science (135/192 -> 136/192, +0.5 pp, elims 0->0).
 #
+# - 2026-12-17: six tags left this list with the 47 `live-force-on.txt` dropped
+#   (1,600 paired Deity maps: 430 -> 484 wins; Science seats 146 -> 159 of 585).
+#
 # Drops `campus-claims-the-free-slot-2` (P(>0)=1.0%, -0.87pp, hurt Science in
 # 2026-12-13 Elo study) and arms the Space Race / power-grid / research ladder
 # genes specifically on Science seats so Culture and Domination seats do not
@@ -26,21 +29,17 @@ aqueduct-claims-the-capped-queue
 science-gold-buys-the-library
 science-heads-keep-their-queue
 science-ladder-reads-the-clock
-science-ladder-takes-the-merchant-republic
 science-lane-outlasts-the-futile-counter
 science-power-buys-fuel
 science-seat-allies
-science-specializes-earlier
 science-victory-drive-2
 
 # Campuses, power grid, and Research Labs.
 campus-above-the-sea
-campus-before-the-army-3
 plant-reads-the-grid
 power-the-laboratory-2
 
 # Research tree, hidden future milestones, and reconnaissance.
-chemistry-before-the-rocket
 rocketry-before-the-landing
 hidden-goal-opens-the-future-tree
 revealed-launch-tech-takes-the-slot
@@ -48,12 +47,10 @@ embassy-finds-the-capital-2
 
 # Spaceport, chops, space-race projects, Great People, and launch trade.
 chop-feeds-the-long-build
-chop-feeds-the-space-race
 first-pad-in-the-forge
 launch-pad-holds-its-queue
 satellite-holds-the-pad
 space-city-leans-on-production
-space-people-call-the-projects
 spaceport-above-the-sea
 trade-production-to-launch
 
