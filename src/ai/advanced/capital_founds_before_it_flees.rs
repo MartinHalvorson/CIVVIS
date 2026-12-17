@@ -67,54 +67,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> bool {
-        if !self.capital_founds_before_it_flees {
-            return false;
-        }
-        if !g.player_city_ids(pid).is_empty() {
-            self.capital_founds_clock = None;
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if unit.owner != pid || unit.kind != "settler" || unit.moves_left <= 0.0 {
-            return false;
-        }
-        let here = unit.pos;
-        let first = *self.capital_founds_clock.get_or_insert(g.turn);
-        let visible = self.battlefront_visibility(g, pid);
-        let reach = self.barbarian_reach(g, pid, here, REACH_SCAN_RADIUS);
-        let raiders = if self.civilian_safe_at(g, pid, uid, here, &reach) {
-            0
-        } else {
-            reach.raiders_covering(g, here)
-        };
-        let risk = self.settlement_tile_risk(g, pid, Some(uid), here, &visible);
-        let threatened = raiders > 0 || risk > SETTLER_STEP_RISK_LIMIT;
-        let overdue = g.turn >= first + CAPITAL_DEADLINE_TURNS;
-        if !threatened && !overdue {
-            return false;
-        }
-        let why = if threatened {
-            let mut reasons = Vec::new();
-            if raiders > 0 {
-                reasons.push(format!("{raiders} raider(s) could take its tile next turn"));
-            }
-            if risk > SETTLER_STEP_RISK_LIMIT {
-                reasons.push(format!(
-                    "its tile's risk is {risk:.0} (limit {SETTLER_STEP_RISK_LIMIT:.0})"
-                ));
-            }
-            format!(
-                "{}; a Settler is taken by a step, a city is not",
-                reasons.join(" and ")
-            )
-        } else {
-            format!(
-                "it has walked since turn {first}, {CAPITAL_DEADLINE_TURNS} turns without a city"
-            )
-        };
-        self.found_here_or_one_step_off(g, pid, uid, &why, threatened)
+        false
     }
 
     /// Rule 3, in the opening branch once its target is known (`planned`
@@ -130,35 +83,7 @@ impl AdvancedAi {
         planned: Option<Pos>,
         target: Option<Pos>,
     ) -> bool {
-        if !self.capital_founds_before_it_flees || !g.player_city_ids(pid).is_empty() {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let here = unit.pos;
-        if unit.owner != pid
-            || unit.kind != "settler"
-            || unit.moves_left <= 0.0
-            || target == Some(here)
-        {
-            return false;
-        }
-        let why = match (planned, target) {
-            (_, None) => "it has no site to walk to".to_string(),
-            (Some(planned), Some(target)) if planned != target => format!(
-                "the approach to {planned:?} is threatened and the detour leads to {target:?}"
-            ),
-            (_, Some(target)) => {
-                let flood = Self::settle_sooner_walk_flood(g, uid, CAPITAL_WALK_TURNS as i32 + 1);
-                match Self::opening_walk_turns(g, uid, here, target, &flood) {
-                    Some(turns) if turns <= CAPITAL_WALK_TURNS => return false,
-                    Some(turns) => format!("{target:?} is {turns} turns away"),
-                    None => format!("{target:?} is more than {CAPITAL_WALK_TURNS} turns away"),
-                }
-            }
-        };
-        self.found_here_or_one_step_off(g, pid, uid, &why, false)
+        false
     }
 
     /// Found where the Settler stands, or, where the engine refuses that
@@ -253,7 +178,6 @@ impl AdvancedAi {
         self.settler_stalls.remove(&uid);
         self.settler_blocked_turns.remove(&uid);
         self.settler_retreats.remove(&uid);
-        self.capital_founds_clock = None;
         think!(self.journal(), Expansion, Decision,
                "Founding the capital at {here:?} before the Settler runs";
                "capital-founds-before-it-flees: the seat holds no city and {why}; the site \

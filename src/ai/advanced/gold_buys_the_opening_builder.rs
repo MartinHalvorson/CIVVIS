@@ -152,11 +152,7 @@ impl AdvancedAi {
             return false;
         }
         let above_floor = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
-        // `opening-builder-keeps-the-defender-gold`: the watched capital's
-        // defender Gold stays in the bank. Zero while the gene is off. See
-        // `advanced/opening_builder_keeps_the_defender_gold.rs`.
-        let defender_reserve = self.opening_builder_defender_reserve(g, pid);
-        let budget = above_floor - defender_reserve;
+        let budget = above_floor;
         if above_floor <= 0.0 {
             return false;
         }
@@ -220,7 +216,7 @@ impl AdvancedAi {
                     &g.cities[&cid].name,
                     price,
                     above_floor,
-                    defender_reserve,
+                    0.0,
                 );
             }
             return false;

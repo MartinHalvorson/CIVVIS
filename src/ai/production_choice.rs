@@ -944,28 +944,6 @@ impl BasicAi {
         } else {
             self.w.mil_per_city * n_cities as f64
         };
-        if self.front_weighted_floor_2
-            && !self.minor
-            && !self.barb
-            && can_add_military
-            && (military as f64) < military_floor
-        {
-            if let Some(objective) = self.front_objective {
-                if let Some(unit) = self
-                    .combined_arms_unit(g, pid, cid, melee, ranged)
-                    .filter(|unit| Self::is_front_city_for(g, pid, cid, unit, objective))
-                {
-                    think!(self.journal, Cities, Detail,
-                           "A city beside the front takes the floor's {unit}";
-                           "{} is {} tiles from the campaign's target and the army holds {military} \
-                            against a floor of {military_floor:.1}", g.cities[&cid].name,
-                           g.wdist(g.cities[&cid].pos, objective));
-                    return Some(Item::Unit {
-                        unit: Name::new(&unit),
-                    });
-                }
-            }
-        }
         if (self.campus_before_the_army_2 || self.campus_before_the_army_3)
             && !self.minor
             && !self.barb

@@ -725,7 +725,7 @@ impl AdvancedAi {
     pub(crate) fn window_yields_to_the_bombers(&self, g: &Game, pid: usize, goal: Name) -> bool {
         use super::air_surge::AIR_SURGE_GOAL_TECH;
         let version_2 = self.siege_tier_yields_to_the_bombers_2;
-        (self.siege_tier_yields_to_the_bombers || version_2)
+        version_2
             && goal.as_str() != AIR_SURGE_GOAL_TECH
             && !g
                 .rules

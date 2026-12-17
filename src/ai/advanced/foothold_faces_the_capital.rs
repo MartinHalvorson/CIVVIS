@@ -41,41 +41,7 @@ impl AdvancedAi {
         city: &City,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.foothold_faces_the_capital
-            || strategy != GrandStrategy::Conquest
-            || city.owner == pid
-            || city.is_capital
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return 0.0;
-        }
-        let Some(owner) = g.players.get(city.owner) else {
-            return 0.0;
-        };
-        if owner.is_minor || owner.is_barbarian {
-            return 0.0;
-        }
-        let ours: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
-            .collect();
-        let faces_an_unreached_capital = g.cities.values().any(|capital| {
-            capital.is_capital
-                && capital.owner != pid
-                && g.players
-                    .get(capital.owner)
-                    .is_some_and(|holder| !holder.is_minor && !holder.is_barbarian)
-                && g.wdist(capital.pos, city.pos) <= FOOTHOLD_REACH
-                && ours
-                    .iter()
-                    .all(|pos| g.wdist(*pos, capital.pos) > FOOTHOLD_REACH)
-        });
-        if faces_an_unreached_capital {
-            FOOTHOLD_VALUE
-        } else {
-            0.0
-        }
+        0.0
     }
 }
 

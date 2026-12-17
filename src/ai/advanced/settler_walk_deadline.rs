@@ -384,7 +384,7 @@ impl AdvancedAi {
         // `settler-walk-clock-runs-all-game` holds every walk to the
         // deadline, however late it began.
         let opening = began <= Self::expansion_band_turn(g);
-        if !(opening || self.settler_walk_clock_runs_all_game) || out < deadline {
+        if !opening || out < deadline {
             return None;
         }
         let here = g.units[&uid].pos;

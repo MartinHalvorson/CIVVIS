@@ -157,14 +157,7 @@ impl BasicAi {
         cid: u32,
         displaced: Option<&Item>,
     ) {
-        if !self.opening_scout_comes_back
-            || !displaced.is_some_and(|item| Self::is_recon_item(g, item))
-        {
-            return;
-        }
-        if let Some(city) = g.cities.get(&cid) {
-            self.opening_scout_owed_at = Some(city.pos);
-        }
+        return;
     }
 
     /// `opening-scout-comes-back`: city `cid` trains the Scout it owes once
@@ -176,71 +169,7 @@ impl BasicAi {
         pid: usize,
         cid: u32,
     ) -> bool {
-        if !self.opening_scout_comes_back
-            || self.minor
-            || self.barb
-            || (self.opening_scout_owed_at.is_none()
-                && (self.opening_scout_replaced
-                    || g.turn >= g.standard_duration(OPENING_SCOUT_LOSS_TURNS)))
-        {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
-            return false;
-        };
-        let (pos, is_capital, head) = (city.pos, city.is_capital, city.queue.first().cloned());
-        let (fielded, queued) = Self::opening_recon(g, pid);
-        if fielded {
-            self.opening_recon_fielded = true;
-        }
-        let item = scout_item();
-        if self.opening_scout_owed_at == Some(pos) {
-            if fielded || queued {
-                // The eyes came another way; nothing is owed.
-                self.opening_scout_owed_at = None;
-                return false;
-            }
-            if head.is_some()
-                || !g.can_produce(pid, cid, &item)
-                || g.apply(pid, &Action::Produce { city: cid, item }).is_err()
-            {
-                return false;
-            }
-            self.opening_scout_owed_at = None;
-            think!(self.journal, Cities, Decision,
-                   "{} trains the Scout the barbarian defence displaced", g.cities[&cid].name;
-                   "opening-scout-comes-back: the defender has left the queue and the empire has \
-                    no recon unit standing or queued");
-            return true;
-        }
-        let defending = head.as_ref().is_some_and(|head| match head {
-            Item::Unit { unit } | Item::Formation { unit, .. } => g
-                .rules
-                .units
-                .get(unit)
-                .is_some_and(|spec| spec.class == "military" && spec.promotion_class != "recon"),
-            _ => false,
-        });
-        if !is_capital
-            || !self.opening_recon_fielded
-            || self.opening_scout_replaced
-            || fielded
-            || queued
-            || defending
-            || g.turn >= g.standard_duration(OPENING_SCOUT_LOSS_TURNS)
-            || Self::rival_capital_charted(g, pid)
-            || !g.can_produce(pid, cid, &item)
-            || g.apply(pid, &Action::Produce { city: cid, item }).is_err()
-        {
-            return false;
-        }
-        self.opening_scout_replaced = true;
-        think!(self.journal, Cities, Decision,
-               "{} replaces the lost Scout at once", g.cities[&cid].name;
-               "opening-scout-comes-back: our Scout is gone before turn {} and no rival capital \
-                is charted; the one replacement this game",
-               g.standard_duration(OPENING_SCOUT_LOSS_TURNS));
-        true
+        false
     }
 }
 

@@ -762,59 +762,7 @@ impl AdvancedAi {
         {
             return f64::NEG_INFINITY;
         }
-        if !self.strike_opening || group.posture != ForcePosture::Engage {
-            return 0.0;
-        }
-        let unit = &g.units[&uid];
-        let spec = &g.rules.units[unit.kind];
-        if spec.class != "military" {
-            return 0.0;
-        }
-        let reach = if spec.has_ranged_attack() {
-            g.unit_attack_range(uid).max(1)
-        } else {
-            1
-        };
-        let attack = crate::game::effective_strength(
-            g.unit_strength(unit, false)
-                .max(g.unit_ranged_attack_strength(unit)),
-            unit.hp,
-        );
-        if attack <= 0.0 {
-            return 0.0;
-        }
-        // The objective the group is prosecuting, plus any hostile standing on
-        // it. Anything else in range is the threat term's business.
-        let focus = group.focus_target.unwrap_or(group.objective);
-        let mut best_defense: Option<f64> = None;
-        if g.wdist(tile, focus) <= reach {
-            if let Some(city) = g.city_at(focus).filter(|city| {
-                enemies.contains(&g.cities[city].owner)
-                    && visible.is_none_or(|visible| g.sees(visible, g.cities[city].pos))
-            }) {
-                best_defense = Some(g.city_strength(city));
-            }
-        }
-        for enemy in g.units.values() {
-            if !enemies.contains(&enemy.owner)
-                || g.rules.units[enemy.kind].class != "military"
-                || g.wdist(tile, enemy.pos) > reach
-            {
-                continue;
-            }
-            if visible.is_some_and(|visible| {
-                !(g.sees(visible, enemy.pos) && self.battlefront_unit_visible(g, pid, enemy.id))
-            }) {
-                continue;
-            }
-            let defense = crate::game::effective_strength(g.unit_strength(enemy, true), enemy.hp);
-            best_defense = Some(best_defense.map_or(defense, |had: f64| had.min(defense)));
-        }
-        let Some(defense) = best_defense else {
-            return 0.0;
-        };
-        let odds = attack / (attack + defense.max(1.0));
-        STRIKE_OPENING_SCALE * 30.0 * odds
+        return 0.0;
     }
 
     pub(super) fn force_domain(g: &Game, uid: u32) -> ForceDomain {
@@ -1556,30 +1504,7 @@ impl AdvancedAi {
         // The production memory path needs the same fog-safe hostile frame
         // and records only the danger this controller was allowed to see at
         // turn start.
-        let danger_hostiles: Vec<u32> = if self.base.unit_objective_memory {
-            let mut out = Vec::new();
-            for &enemy in enemies {
-                g.units.with_owner_ids(enemy, |uids| {
-                    for &oid in uids {
-                        let other = &g.units[&oid];
-                        if g.unit_visible_to(oid, pid)
-                            && visible.as_ref().is_none_or(|visible| {
-                                g.sees(visible, other.pos)
-                                    && self.battlefront_unit_visible(g, pid, oid)
-                            })
-                        {
-                            out.push(oid);
-                        }
-                    }
-                });
-            }
-            if enemies.len() > 1 && out.len() > 1 {
-                out.sort_unstable();
-            }
-            out
-        } else {
-            Vec::new()
-        };
+        let danger_hostiles: Vec<u32> = Vec::new();
         // How an arena prices the two halves of an advance differently, and
         // why it has to.
         //
@@ -1609,7 +1534,7 @@ impl AdvancedAi {
         // `close-as-a-body` and `screen-the-shooters` read the same hostile
         // frame the threat term below reads. Nothing here runs with both
         // genes off; see `advanced/close_as_a_body.rs`.
-        let field_enemies: Vec<Pos> = if self.close_as_a_body || self.screen_the_shooters {
+        let field_enemies: Vec<Pos> = if self.close_as_a_body {
             let mut out = Vec::new();
             for &enemy in enemies {
                 g.units.with_owner_ids(enemy, |uids| {
@@ -1633,7 +1558,6 @@ impl AdvancedAi {
             Vec::new()
         };
         let body_pace = self.body_pace(g, uid, group, target, &field_enemies);
-        let screen_frame = self.screen_frame(g, uid, group, &field_enemies);
         let movement_risk = (!self.base.legacy_movement).then(|| {
             let mut risk =
                 self.base
@@ -1761,9 +1685,6 @@ impl AdvancedAi {
                     }
                 }
             }
-            if let Some(frame) = &screen_frame {
-                value += self.screen_bonus(g, tile, frame);
-            }
             // The posture selector's superiority gate is already arena-off
             // (an army that declines every even fight loses the field to the
             // clock), but this second gate — a per-tile brake on any closing
@@ -1828,18 +1749,6 @@ impl AdvancedAi {
         if let Some(pos) = route_escape {
             let routed = score(g, pos) + crate::ai::LIVELOCK_ESCAPE_VALUE;
             if self.base.move_beats_holding(g, uid, routed, stay) {
-                if self.base.unit_objective_memory {
-                    // `group-steps-read-the-field`: see `group_step_danger`.
-                    let danger = self
-                        .base
-                        .projected_counter_damage(g, uid, pos, &danger_hostiles);
-                    if self.base.remember_dangerous_approach(g, uid, pos, danger) {
-                        return self
-                            .base
-                            .retreat_step(g, pid, uid)
-                            .unwrap_or_else(|| self.base.fortify_or_stop(g, pid, uid));
-                    }
-                }
                 if self
                     .base
                     .tactical_apply_livelock_route_escape(g, pid, uid, pos)
@@ -1885,26 +1794,6 @@ impl AdvancedAi {
             }
         }
         if let Some((candidate, pos)) = best {
-            // Not on an arena: the danger memory exists to walk a world
-            // army around a kill zone it can come back to with more force,
-            // and its retreat floor is `withdraw_hp` — but nothing heals on
-            // an arena and no more force is coming, so after the first
-            // exchange half of both armies sits near the floor and every
-            // approach reads as a reason to turn around. Measured: the
-            // armies touched, traded, separated, and spent 40-62% of the
-            // battle with zero units in contact.
-            if !arena && self.base.unit_objective_memory {
-                let advancing = g.wdist(pos, target) < g.wdist(upos, target);
-                let danger = self
-                    .base
-                    .projected_counter_damage(g, uid, pos, &danger_hostiles);
-                if advancing && self.base.remember_dangerous_approach(g, uid, pos, danger) {
-                    return self
-                        .base
-                        .retreat_step(g, pid, uid)
-                        .unwrap_or_else(|| self.base.fortify_or_stop(g, pid, uid));
-                }
-            }
             let should_move = if holding_role_position {
                 candidate > stay + 1e-9
             } else {
@@ -1940,17 +1829,6 @@ impl AdvancedAi {
                 })
             {
                 if self.base.move_beats_holding(g, uid, score(g, pos), stay) {
-                    if self.base.unit_objective_memory {
-                        let danger =
-                            self.base
-                                .projected_counter_damage(g, uid, pos, &danger_hostiles);
-                        if self.base.remember_dangerous_approach(g, uid, pos, danger) {
-                            return self
-                                .base
-                                .retreat_step(g, pid, uid)
-                                .unwrap_or_else(|| self.base.fortify_or_stop(g, pid, uid));
-                        }
-                    }
                     // Same rule as the local arm above: recorded through
                     // `path_move` so the next same-turn step cannot undo it.
                     return self.base.tactical_apply_move(g, pid, uid, pos);

@@ -76,8 +76,7 @@ impl AdvancedAi {
 
     /// `science-seat-allies` (or version two): on, and aiming at Science.
     pub(super) fn science_seat_allies_on(&self) -> bool {
-        (self.science_seat_allies || self.science_seat_allies_2)
-            && self.victory_target == Some(VictoryTarget::Science)
+        self.science_seat_allies && self.victory_target == Some(VictoryTarget::Science)
     }
 
     /// `science-seat-allies-2`: whether the Science seat asks for a Military
@@ -90,11 +89,7 @@ impl AdvancedAi {
     /// 40, first alliance 144 in 14 of 40, Diplomatic Service 123). The Spy
     /// network decided the lane's one Deity win.
     pub(super) fn science_seat_allies_early(&self, g: &Game, pid: usize) -> bool {
-        self.science_seat_allies_2
-            && self.victory_target == Some(VictoryTarget::Science)
-            && !g.players[pid]
-                .civics
-                .contains(&crate::name!("diplomatic_service"))
+        false
     }
 
     /// Whether either seat gene runs for this seat.

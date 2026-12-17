@@ -4278,14 +4278,10 @@ impl BasicAi {
     }
 
     /// See `bleeding_city_garrisons_for_limitanei`.
-    pub(crate) fn enable_bleeding_city_garrisons_for_limitanei(&mut self) {
-        self.bleeding_city_garrisons_for_limitanei = true;
-    }
+    pub(crate) fn enable_bleeding_city_garrisons_for_limitanei(&mut self) {}
 
     /// The twin of `enable_bleeding_city_garrisons_for_limitanei`.
-    pub(crate) fn disable_bleeding_city_garrisons_for_limitanei(&mut self) {
-        self.bleeding_city_garrisons_for_limitanei = false;
-    }
+    pub(crate) fn disable_bleeding_city_garrisons_for_limitanei(&mut self) {}
 
     /// See `retainers_garrison_the_short_cities`.
     pub(crate) fn enable_retainers_garrison_the_short_cities(&mut self) {
@@ -4798,33 +4794,7 @@ impl BasicAi {
     /// Reconfirming the same job preserves its original start turn, which is
     /// how an observer can distinguish a long-running siege from a retarget.
     pub(crate) fn remember_capture_objective(&self, g: &Game, pid: usize, uid: u32, city: u32) {
-        if !self.unit_objective_memory || !g.units.get(&uid).is_some_and(|unit| unit.owner == pid) {
-            return;
-        }
-        let Some(target_city) = g.cities.get(&city).filter(|city| city.owner != pid) else {
-            return;
-        };
-        let target = target_city.pos;
-        let mut memories = self.unit_memories.borrow_mut();
-        let memory = memories.entry(uid).or_default();
-        match &mut memory.objective {
-            Some(UnitObjective::CaptureCity {
-                city: known_city,
-                target: known_target,
-                last_confirmed_turn,
-                ..
-            }) if *known_city == city && *known_target == target => {
-                *last_confirmed_turn = g.turn;
-            }
-            _ => {
-                memory.objective = Some(UnitObjective::CaptureCity {
-                    city,
-                    target,
-                    started_turn: g.turn,
-                    last_confirmed_turn: g.turn,
-                });
-            }
-        }
+        return;
     }
 
     /// See `envelope_cache_across_own_moves`. Evaluator arm only.
@@ -6180,8 +6150,6 @@ impl BasicAi {
                     if live && displaces_settler {
                         self.opening_defense_preempts += 1;
                     }
-                    // `opening-scout-comes-back`: a displaced Scout is owed.
-                    self.note_opening_scout_displaced(g, *cid, displaced.as_ref());
                     if self.journal.wants(crate::reasoning::Level::Decision) {
                         let city = &g.cities[cid];
                         think!(self.journal, Military, Decision,
@@ -6207,11 +6175,6 @@ impl BasicAi {
                     }
                     continue;
                 }
-            }
-            // `opening-scout-comes-back`: the displaced Scout, or a lost early
-            // Scout's one replacement, before the book. See `ai/scout_first.rs`.
-            if self.play_opening_scout_comes_back(g, pid, *cid) {
-                continue;
             }
             // The held opening-book Settler takes the capital's queue the turn
             // the city reaches the host's floor. See `opening_settler_waits`.

@@ -366,7 +366,6 @@ impl AdvancedAi {
         if let Some(item) = &head {
             if self.early_settler_floor_holds(g, pid, cid, plan)
                 || self.bound_granary_holds(g, pid, cid, plan, item)
-                || self.capital_monument_holds(g, pid, cid, plan, item)
                 || self.deterrence_unit_holds(g, pid, item)
                 || self.idle_route_trader_holds(g, pid, cid, plan, item)
                 || self.backlog_builder_holds(g, pid, cid, plan, item)

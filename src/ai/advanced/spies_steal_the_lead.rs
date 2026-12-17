@@ -101,9 +101,7 @@ impl AdvancedAi {
     /// Whether the gene runs for this seat under `plan`: on, and aiming at
     /// Science, by the seat's victory target or the plan's strategy.
     pub(super) fn spies_steal_the_lead_on(&self, plan: &StrategicPlan) -> bool {
-        self.spies_steal_the_lead
-            && (self.victory_target == Some(VictoryTarget::Science)
-                || plan.strategy == GrandStrategy::Science)
+        false
     }
 
     /// The Steal Tech Boost offered to `spy` where it stands: on the board's
@@ -137,16 +135,7 @@ impl AdvancedAi {
         spy: u32,
         legal: &[Action],
     ) -> Option<Action> {
-        if !self.spies_steal_the_lead_on(plan) {
-            return None;
-        }
-        if self.steal_yields_to_the_disrupt(g, spy, legal) {
-            return None;
-        }
-        if Self::steal_odds(g, spy).is_some_and(|odds| odds < STEAL_MIN_SUCCESS) {
-            return None;
-        }
-        Self::steal_the_lead_offered(g, spy, legal).cloned()
+        None
     }
 
     /// Replace just the fallback Listening Post. At the first sight of a
@@ -163,48 +152,7 @@ impl AdvancedAi {
         let Action::SpyMission { spy, mission, .. } = fallback else {
             return None;
         };
-        if !self.spies_steal_the_lead || mission != "listening_post" {
-            return None;
-        }
-        let spy = *spy;
-        let facts = g.host_unit_facts.get(&spy)?;
-        let quote = facts.spy_targets.as_ref()?.get(STEAL_OPERATION)?;
-        let duration = quote.turns?;
-        if quote.observed_turn != Some(g.turn)
-            || duration == 0
-            || g.turn_limit()
-                .is_some_and(|end| g.turn.saturating_add(duration) >= end)
-            || !(POST_STEAL_MIN_SUCCESS..=1.0).contains(&quote.success?)
-            || !facts.spy_missions.as_ref()?.contains(STEAL_OPERATION)
-            || facts.spy_operation.is_some()
-            || self.steal_yields_to_the_disrupt(g, spy, legal)
-        {
-            return None;
-        }
-        let city = g.cities.get(&g.spies.get(&spy)?.city?)?;
-        let rival = city.owner;
-        if rival == pid
-            || g.shares_the_win(pid, rival)
-            || g.are_allied(pid, rival)
-            || g.is_at_war(pid, rival)
-            // The first mission changes what the next agent can run. Keep
-            // the whole assignment intact at a shared or inbound post.
-            || Self::other_spy_of_ours_in(g, pid, spy, city.id)
-            || g.observed_public_empire_stats.get(&rival)?.techs?
-                < g.players[pid].techs.len() + STEAL_MIN_LACKED
-            || g.host_visible_spaceport_foundations.contains(&city.id)
-            || city.districts.contains_key(crate::name!("spaceport"))
-            || (g.victory_conditions.science
-                && g.players.iter().any(|other| {
-                    other.id != pid && other.alive && Self::science_denial_stages(g, other.id) >= 2
-                }))
-        {
-            return None;
-        }
-        Self::steal_the_lead_offered(g, spy, legal).filter(|action| {
-            matches!(action, Action::SpyMission { spy: id, target, .. }
-                if *id == spy && *target == quote.pos)
-        })
+        return None;
     }
 
     pub(super) fn run_post_or_steal(
@@ -254,7 +202,6 @@ impl AdvancedAi {
     /// under this gene.
     pub(super) fn racer_spy_withholds(&self, plan: &StrategicPlan, mission: &str) -> bool {
         Self::racer_spy_risky(mission)
-            && !(mission == STEAL_OPERATION && self.spies_steal_the_lead_on(plan))
     }
 
     /// Record whether the host's menu for `spy`, standing in a foreign
@@ -380,75 +327,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.spies_steal_the_lead_on(plan) || self.base.spy_training_paused {
-            return;
-        }
-        // Once a racer exists the denial claim trains to our capacity.
-        if self.science_denial_trains_spies && !self.denial_spy_racers(g, pid).is_empty() {
-            return;
-        }
-        let targets = Self::steal_targets(g, pid);
-        let Some(&target) = targets.first() else {
-            return;
-        };
-        let spy = Item::Unit {
-            unit: crate::name!("spy"),
-        };
-        let city_ids = g.player_city_ids(pid);
-        let queued = city_ids
-            .iter()
-            .filter(|cid| g.cities[cid].queue.contains(&spy))
-            .count();
-        let held = g.spy_agents(pid);
-        let capacity = g.spy_capacity(pid).max(0) as usize;
-        // One Spy in training at a time: the host trains them one by one.
-        if queued > 0 || held >= capacity {
-            return;
-        }
-        let mut candidates: Vec<(f64, u32)> = city_ids
-            .iter()
-            .copied()
-            .filter(|cid| {
-                let city = &g.cities[cid];
-                let attacked = city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= STEAL_CLAIM_ATTACK_MEMORY;
-                plan.threatened_city != Some(*cid)
-                    && !attacked
-                    && !self.launch_pad_holds_city(g, pid, *cid)
-                    && city
-                        .queue
-                        .first()
-                        .is_none_or(|head| Self::spy_displaces(g, head))
-                    && g.can_produce(pid, *cid, &spy)
-            })
-            .map(|cid| (g.city_yields(cid).production, cid))
-            .collect();
-        self.rank_spy_producers(g, &mut candidates);
-        let Some((production, city)) = candidates.first().copied() else {
-            return;
-        };
-        let city_name = g.cities[&city].name.clone();
-        let rival = g.players[target].civ.to_string();
-        let others = targets.len() - 1;
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city,
-                item: spy.clone(),
-            },
-        )
-        .is_ok()
-        {
-            *g.players[pid]
-                .counters
-                .entry("steal_spies_trained".to_string())
-                .or_insert(0) += 1;
-            think!(self.journal(), Military, Decision,
-                   "{city_name} trains a Spy to steal Eurekas";
-                   "spies-steal-the-lead: {held} held of {capacity}; {rival} and {others} \
-                    other rival(s) know technologies we lack; {production:.0} Production a \
-                    turn here");
-        }
+        return;
     }
 }
 

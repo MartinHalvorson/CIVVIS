@@ -45,13 +45,7 @@ impl AdvancedAi {
     /// See the module: stamp the turn a city was threatened during a major
     /// war, and forget it at peace. Exact no-op with the gene off.
     pub(super) fn observe_war_threat(&mut self, g: &Game, pid: usize, major_war: bool) {
-        if !self.war_threat_holds_recovery || !major_war {
-            self.war_threat_seen = None;
-            return;
-        }
-        if self.threatened_city(g, pid).is_some() {
-            self.war_threat_seen = Some(g.turn);
-        }
+        return;
     }
 
     /// See the module: whether the war's last threatened turn still holds
@@ -59,20 +53,7 @@ impl AdvancedAi {
     /// journal names only the turns the hold, not a live threat, carries.
     /// `false` with the gene off.
     pub(super) fn war_threat_holds(&self, g: &Game, live: bool) -> bool {
-        if !self.war_threat_holds_recovery {
-            return false;
-        }
-        let window = g.standard_duration(WAR_THREAT_HOLD_TURNS);
-        let held = threat_still_held(self.war_threat_seen, g.turn, window);
-        if held && !live {
-            let seen = self.war_threat_seen.unwrap_or(g.turn);
-            think!(self.journal(), Strategy, Detail,
-                "A threat from turn {seen} still holds the defence";
-                "war-threat-holds-recovery: no city reads threatened this turn, but one did \
-                 {} turn(s) ago in this war; the plan stays home for {window} turns after the \
-                 last threat", g.turn.saturating_sub(seen));
-        }
-        held
+        false
     }
 }
 

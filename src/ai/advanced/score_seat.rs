@@ -129,7 +129,7 @@ pub(super) struct ScoreSeatJournal {
 impl AdvancedAi {
     /// Whether the gene acts: on, on a Score target.
     pub(super) fn score_seat_on(&self) -> bool {
-        self.score_seat_plays_for_points && self.victory_target == Some(VictoryTarget::Score)
+        false
     }
 
     /// Whether the peacetime army hold applies: the gene acts and no major is
@@ -138,7 +138,7 @@ impl AdvancedAi {
         // `score-seat-takes-what-pays`: a paying city the plan names lifts the
         // hold as a war does, from the mustering stage on. `false` with that
         // gene off. See `advanced/score_takes_what_pays.rs`.
-        self.score_seat_on() && !(active_major_war || self.score_take_lifts_the_cap())
+        false
     }
 
     /// The land army target under the hold: one body a city, never above the
@@ -174,13 +174,7 @@ impl AdvancedAi {
         pid: usize,
         active_major_war: bool,
     ) -> bool {
-        self.score_seat_trims_the_idle_army
-            && self.score_seat_holds_the_army(active_major_war)
-            && g.turn >= g.standard_duration(SCORE_TRIM_FROM_STANDARD)
-            && g.player_city_ids(pid).len() >= SCORE_TRIM_MIN_CITIES
-            && self.score_seat_neighbour(g, pid).is_none_or(|(_, theirs)| {
-                g.military_power(pid) >= SCORE_TRIM_NEIGHBOUR_RATIO * theirs
-            })
+        false
     }
 
     /// [`Self::score_seat_trims_the_army`] for one city: a frontier city (a
@@ -193,8 +187,7 @@ impl AdvancedAi {
         cid: u32,
         active_major_war: bool,
     ) -> bool {
-        self.score_seat_trims_the_army(g, pid, active_major_war)
-            && !Self::score_seat_frontier_without_garrison(g, pid, cid)
+        false
     }
 
     /// The strongest met major at peace with us that is not known to stand
@@ -270,20 +263,7 @@ impl AdvancedAi {
     /// Settler also needs [`SCORE_SPRINT_SETTLER_WALK`] turns to found).
     /// Repairs are never priced out: a pillaged district stops its yields.
     pub(super) fn score_seat_misses_the_tally(&self, g: &Game, item: &Item, turns: f64) -> bool {
-        if !self.score_seat_on() || matches!(item, Item::Repair { .. }) {
-            return false;
-        }
-        let Some(left) = Self::score_seat_turns_to_tally(g) else {
-            return false;
-        };
-        if left > SCORE_SPRINT_TURNS {
-            return false;
-        }
-        let walk = match item {
-            Item::Unit { unit } if unit == "settler" => SCORE_SPRINT_SETTLER_WALK,
-            _ => 0.0,
-        };
-        turns.ceil() + walk > left as f64
+        false
     }
 
     /// The land target the stock scorer would ask at peace, for the journal:
@@ -321,11 +301,7 @@ impl AdvancedAi {
     /// Journal what the gene changed this turn. Observation only, after every
     /// production writer has settled the queues. Exact no-op off.
     pub(super) fn journal_score_seat(&mut self, g: &Game, pid: usize, _plan: &StrategicPlan) {
-        if !self.score_seat_on() || pid >= g.players.len() {
-            return;
-        }
-        self.journal_score_seat_army(g, pid);
-        self.journal_score_seat_sprint(g);
+        return;
     }
 
     fn journal_score_seat_army(&mut self, g: &Game, pid: usize) {
@@ -336,55 +312,7 @@ impl AdvancedAi {
                 && !player.is_barbarian
                 && g.is_at_war(pid, player.id)
         });
-        if !self.score_seat_trims_the_army(g, pid, active_major_war) {
-            return;
-        }
-        let cities = g.player_city_ids(pid);
-        let city_count = cities.len();
-        if city_count == 0 {
-            return;
-        }
-        let stock = self.score_seat_stock_army_target(g, pid, city_count);
-        let target = self.score_seat_army_target(city_count, true, stock);
-        if stock <= target {
-            return;
-        }
-        let counts = self.counts(g, pid);
-        let held = counts
-            .military
-            .saturating_sub(counts.naval + counts.aircraft);
-        let repeat = self.score_seat_journal.army.is_none_or(|(t, s, h, turn)| {
-            (t, s, h) != (target, stock, held)
-                || g.turn.saturating_sub(turn) >= SCORE_ARMY_LINE_EVERY
-        });
-        if !repeat {
-            return;
-        }
-        self.score_seat_journal.army = Some((target, stock, held, g.turn));
-        let not_trained = stock.saturating_sub(held.max(target));
-        let unit_cost = cities
-            .iter()
-            .copied()
-            .find(|cid| g.cities[cid].is_capital)
-            .or(cities.first().copied())
-            .and_then(|cid| Self::score_seat_unit_cost(g, pid, cid))
-            .unwrap_or(0.0);
-        let freed = not_trained as f64 * unit_cost;
-        let ours = g.military_power(pid);
-        let (neighbour, theirs) = self
-            .score_seat_neighbour(g, pid)
-            .map(|(other, power)| (g.players[other].civ.clone(), power))
-            .unwrap_or_else(|| ("no neighbour".to_string(), 0.0));
-        think!(self.journal(), Cities, Decision,
-               "The idle army holds at {target} land units, one a city, where the stock \
-                target asks {stock}";
-               "score-seat-trims-the-idle-army: {held} held; military {ours:.0} against \
-                {neighbour}'s {theirs:.0} (the trim needs {SCORE_TRIM_NEIGHBOUR_RATIO}), at \
-                peace with no city named; the {not_trained} more the stock would train \
-                (about {freed:.0} Production at {unit_cost:.0} each) go to buildings, \
-                districts, Settlers and wonders instead, about {:.0} points at \
-                {SCORE_POINTS_PER_HUNDRED_PRODUCTION:.0} a hundred; a unit is 0 points",
-               freed * SCORE_POINTS_PER_HUNDRED_PRODUCTION / 100.0);
+        return;
     }
 
     fn journal_score_seat_sprint(&mut self, g: &Game) {

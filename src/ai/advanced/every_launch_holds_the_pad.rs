@@ -52,40 +52,7 @@ impl AdvancedAi {
     pub(super) fn every_launch_hold(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.every_launch_holds_the_pad || self.base.minor || self.base.barb {
-            return None;
-        }
-        let launches = launch_items();
-        let pads: Vec<u32> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| Self::city_has_spaceport(g, *cid))
-            .collect();
-        if pads.iter().any(|cid| {
-            g.cities[cid]
-                .queue
-                .first()
-                .is_some_and(|head| launches.contains(head))
-        }) {
-            return None;
-        }
-        let item = launches.into_iter().find(|item| {
-            let Item::Project { project } = item else {
-                return false;
-            };
-            !g.players[pid].science_projects.contains(project.as_str())
-                && pads.iter().any(|cid| g.can_produce(pid, *cid, item))
-        })?;
-        let cid = pads
-            .into_iter()
-            .filter(|cid| g.can_produce(pid, *cid, &item))
-            .max_by(|left, right| {
-                g.city_yields(*left)
-                    .production
-                    .total_cmp(&g.city_yields(*right).production)
-                    .then_with(|| right.cmp(left))
-            })?;
-        Some((cid, item))
+        None
     }
 
     /// See the module: put our next launch back at the head of the best pad
@@ -96,45 +63,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some((cid, item)) = self.every_launch_hold(g, pid) else {
-            return;
-        };
-        let city = &g.cities[&cid];
-        let displaced = city.queue.first().cloned();
-        let attacked = city.last_attacked > 0
-            && g.turn.saturating_sub(city.last_attacked) <= SATELLITE_HOLD_ATTACK_MEMORY;
-        if plan.threatened_city == Some(cid)
-            || attacked
-            || Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid))
-        {
-            return;
-        }
-        // The head the host finishes this turn keeps its turn.
-        if let Some(head) = displaced.as_ref() {
-            if g.host_production_turns(cid, head)
-                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 1.0)
-            {
-                return;
-            }
-        }
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city: cid,
-                item: item.clone(),
-            },
-        )
-        .is_ok()
-        {
-            let waits = displaced.map_or_else(
-                || "an empty queue".to_string(),
-                |head| Self::plain_item(&head),
-            );
-            let launch = Self::plain_item(&item);
-            think!(self.journal(), Economy, Decision,
-                "{} keeps {launch} at the head", g.cities[&cid].name;
-                "every-launch-holds-the-pad: our pad stands and {launch} has not landed; {waits} waits");
-        }
+        return;
     }
 }
 

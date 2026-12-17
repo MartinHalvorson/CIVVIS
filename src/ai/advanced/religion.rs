@@ -136,33 +136,6 @@ impl AdvancedAi {
     /// says "no action": `plan_general_unit_turn` breaks its loop, the unit
     /// never sets `acted`, and `end_turn` heals it.
     pub(super) fn religious_unit_holds_to_heal(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.religious_units_heal_first {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if unit.hp >= SPREADER_HEALTH_FLOOR || g.unit_heal_rate(uid) <= 0 {
-            return false;
-        }
-        // `corps-comes-home-alive`: the rate is also positive beside a
-        // Chaplain of ours, where the host heals nothing.
-        if self.corps_comes_home_alive && !Self::heals_in_a_ring_of_ours(g, pid, uid) {
-            return false;
-        }
-        let Some(religion) = unit
-            .religion
-            .clone()
-            .or_else(|| g.players[pid].religion.clone())
-        else {
-            return false;
-        };
-        // `do_spread` accepts a city on this tile or an adjacent one, so this
-        // is exactly the set the unit could convert without moving.
-        let reachable_now = std::iter::once(unit.pos).chain(g.nbrs(unit.pos));
-        !reachable_now
-            .filter_map(|position| g.city_at(position))
-            .filter_map(|cid| g.cities.get(&cid))
-            .any(|city| Self::city_needs_religious_support(g, pid, city, &religion))
+        false
     }
 }

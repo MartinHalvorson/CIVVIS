@@ -104,14 +104,7 @@ impl AdvancedAi {
     /// it is past its Mars base and short of the launch, a pad of its stands,
     /// and no city of ours is falling. `false` with the gene off.
     pub(crate) fn launcher_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.no_peace_with_a_launcher
-            && g.victory_conditions.science
-            && g.players
-                .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            && Self::is_launcher(g, rival)
-            && !Self::standing_pads(g, pid, rival).is_empty()
-            && !Self::our_cities_falling(g, pid)
+        false
     }
 
     /// `war-raids-the-pads`: plan and apply this frame's pad raids. Returns

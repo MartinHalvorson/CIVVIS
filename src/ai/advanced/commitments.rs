@@ -1478,9 +1478,6 @@ impl AdvancedAi {
             .route_step(uid, site, 0)
             .filter(|next| g.can_move(uid, *next));
         let Some(next) = route_step else {
-            if self.route_block_is_a_wait && streak < COMMITMENT_PATIENCE {
-                return OwnerAct::Held("no legal route step toward it this turn");
-            }
             self.release_commitment(g, pid, kind, uid, site);
             return OwnerAct::Released("no legal route step toward it this turn");
         };
@@ -1497,10 +1494,6 @@ impl AdvancedAi {
         }
         if self.base.path_move(g, pid, uid, next) {
             OwnerAct::Stepped(next)
-        } else if self.route_block_is_a_wait && streak < COMMITMENT_PATIENCE {
-            // Same patience as the no-step case above: the mover refused this
-            // turn's step, which the next turn may well allow.
-            OwnerAct::Held("the route step toward it was refused")
         } else {
             self.release_commitment(g, pid, kind, uid, site);
             OwnerAct::Released("the route step toward it was refused")

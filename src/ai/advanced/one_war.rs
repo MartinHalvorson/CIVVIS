@@ -601,27 +601,14 @@ impl AdvancedAi {
         {
             return Some(contender);
         }
-        // See `capital_moves_on_next` (`capital-taken-moves-on`): once the war
-        // on the next capital's owner is open, it is the front.
-        if let Some(next) = self
-            .capital_moves_on_next(g, pid)
-            .filter(|next| enemies.contains(next) && current != Some(*next))
-        {
-            return Some(next);
-        }
         // The declaration gate already admits urgent victory denial. Once
         // that war exists, concentrate on it instead of immediately offering
         // the winning rival peace as a second front. Keep the ordinary rout
         // and sustained losing-tide safeguards on whichever front is chosen.
         if self.forced_target_player.is_none() {
             if let Some((rival, GrandStrategy::Conquest)) = self.actionable_victory_denial(g, pid) {
-                // `counter-war-needs-parity`: an urgent rival under the floor
-                // does not take the army off the front either.
-                let hopeless =
-                    self.counter_war_needs_parity && self.counter_war_hopeless(g, pid, rival);
                 if enemies.contains(&rival)
                     && self.urgent_victory_threat(g, rival)
-                    && !hopeless
                     // See `religious_threat_spares_the_front`.
                     && !self.religious_threat_spares_the_front(g, pid, rival)
                 {
@@ -985,31 +972,7 @@ impl AdvancedAi {
     /// counter Portugal, and declared on Portugal the same turn at 312
     /// against 311. Coimbra's 400 walls stood for the next 23 turns.
     fn one_war_foothold_at_hand(&self, g: &Game, pid: usize, other: usize) -> bool {
-        if !self.peace_waits_for_the_foothold {
-            return false;
-        }
-        let Some(city) = self
-            .plan
-            .as_ref()
-            .and_then(|plan| plan.target_city)
-            .and_then(|cid| g.cities.get(&cid))
-            .filter(|city| city.owner == other && city.wall_hp <= 0)
-        else {
-            return false;
-        };
-        let fresh = city.hp >= super::CITY_MAX_HP;
-        let (least_hp, least_strength) = if fresh { (70, 25.0) } else { (60, 30.0) };
-        g.player_unit_ids(pid).into_iter().any(|uid| {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
-            spec.class == "military"
-                && !spec.has_ranged_attack()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && !g.is_embarked(unit)
-                && unit.hp >= least_hp
-                && g.unit_strength(unit, false) >= least_strength
-                && g.wdist(unit.pos, city.pos) <= ONE_WAR_FOOTHOLD_REACH
-        })
+        false
     }
 
     /// `peace-waits-for-unseen-prey`: a living major at war with a
@@ -1024,14 +987,7 @@ impl AdvancedAi {
     /// recovery plan is fighting" at 381 against 114. Babylon still held six
     /// cities at turn 207.
     pub(crate) fn unseen_prey(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.peace_waits_for_unseen_prey
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && g.is_at_war(pid, other)
-            && g.players[other].alive
-            && !g.players[other].is_minor
-            && !g.players[other].is_barbarian
-            && g.player_city_ids(other).is_empty()
-            && g.military_power(pid) >= ONE_WAR_WINNING_RATIO * g.military_power(other).max(1.0)
+        false
     }
 
     /// `last-capital-war-kept`: the war on the one rival that still holds an
@@ -1246,8 +1202,6 @@ impl AdvancedAi {
             && self.faith_counter_has_the_edge(g, pid, rival)
             // See `faith_at_match_point`.
             && (!self.faith_counter_waits_for_match_point || self.faith_at_match_point(g, rival))
-            // See `counter_war_has_the_emperor_edge`.
-            && self.counter_war_has_the_emperor_edge(g, pid, rival)
     }
 
     /// `counter-out-of-reach-takes-the-weak`: whether the denial counter on
@@ -1331,8 +1285,6 @@ impl AdvancedAi {
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
-            // See `counter_war_has_the_emperor_edge`.
-            && self.counter_war_has_the_emperor_edge(g, pid, rival)
     }
 
     /// `counter-war-needs-the-emperor-edge`: whether a counter war that opens
@@ -1351,9 +1303,7 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> bool {
-        !self.counter_war_needs_the_emperor_edge
-            || g.military_power(pid)
-                >= COUNTER_WAR_EMPEROR_EDGE * self.steady_rival_power(g, rival).max(1.0)
+        true
     }
 
     /// `culture-counter-declares`: a culture rival at match point, at peace
@@ -1373,7 +1323,7 @@ impl AdvancedAi {
     /// and ours at 405, and no siege could follow a war with no objective.
     /// Over October 5-6 the five embargo wars took no city.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.culture_counter_declares || self.counter_war_needs_the_emperor_edge {
+        if !self.culture_counter_declares {
             return None;
         }
         g.players
@@ -1535,8 +1485,6 @@ impl AdvancedAi {
         // `counter-war-needs-parity`: any other clock needs our equal power.
         if religious {
             Some(COUNTER_WAR_POWER_FLOOR)
-        } else if self.counter_war_needs_parity {
-            Some(COUNTER_WAR_PARITY)
         } else {
             None
         }
@@ -1997,9 +1945,7 @@ impl AdvancedAi {
     /// opened a surprise war on the Maya at turn 48 at 196 power against 193
     /// because the army stood staged within reach.
     pub(crate) fn declaration_has_the_edge(&self, g: &Game, pid: usize, target: usize) -> bool {
-        !self.declaration_needs_the_edge
-            || g.military_power(pid)
-                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, target).max(1.0)
+        true
     }
 
     /// `declaration-needs-the-edge-2`: the readings the version-2 edge
@@ -2236,10 +2182,8 @@ impl AdvancedAi {
     pub(crate) fn diplomatic_contender_to_eliminate(&self, g: &Game, pid: usize) -> Option<usize> {
         // See `elimination_yields_to_a_shorter_clock` (`capital-taken-moves-on`)
         // and `elimination_yields_to_a_launch` (`elimination-yields-to-a-launch`).
-        self.diplomatic_contender_base(g, pid).filter(|rival| {
-            !self.elimination_yields_to_a_shorter_clock(g, pid, *rival)
-                && !self.elimination_yields_to_a_launch(g, pid, *rival)
-        })
+        self.diplomatic_contender_base(g, pid)
+            .filter(|rival| !self.elimination_yields_to_a_launch(g, pid, *rival))
     }
 
     /// `diplomatic_contender_to_eliminate` before `capital-taken-moves-on`'s
@@ -2627,7 +2571,6 @@ impl AdvancedAi {
                             || (!fresh_front && !self.one_war_front_crushed(g, pid, other)))
                 })
             && !self.one_war_capture_at_hand(g, pid, other)
-            && !self.one_war_foothold_at_hand(g, pid, other)
         {
             return Some(OneWarPeace::VictoryThreat);
         }
@@ -2923,11 +2866,6 @@ impl AdvancedAi {
             .filter(|blocker| *blocker != front)
         {
             return Some(blocker);
-        }
-        // See `capital_moves_on_second_front` (`capital-taken-moves-on`): the
-        // next capital's owner once the beaten rival refuses its peace.
-        if let Some(next) = self.capital_moves_on_second_front(g, pid) {
-            return Some(next);
         }
         // See `diplomatic_contender`: the Diplomatic Victory leader we crush
         // opens the second front at once, the front's refusal or not.

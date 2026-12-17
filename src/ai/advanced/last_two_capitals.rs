@@ -97,34 +97,7 @@ impl AdvancedAi {
         pid: usize,
         target: Option<usize>,
     ) -> Option<u32> {
-        if !self.the_last_two_capitals_come_first
-            || self.forced_target_player.is_some()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let target = target?;
-        if !g.is_at_war(pid, target) {
-            return None;
-        }
-        let needed = Self::domination_capitals_needed(g, pid)?;
-        if needed.is_empty() || needed.len() > LAST_CAPITALS {
-            return None;
-        }
-        let ours = g.player_city_ids(pid);
-        needed
-            .into_iter()
-            .filter(|cid| g.cities[cid].owner == target)
-            .filter_map(|cid| {
-                let pos = g.cities[&cid].pos;
-                ours.iter()
-                    .map(|city| g.wdist(g.cities[city].pos, pos))
-                    .min()
-                    .filter(|march| *march <= FINISHING_CAPITAL_MARCH)
-                    .map(|march| (march, cid))
-            })
-            .min()
-            .map(|(_, cid)| cid)
+        None
     }
 }
 

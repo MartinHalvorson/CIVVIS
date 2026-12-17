@@ -55,26 +55,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<BTreeSet<u32>> {
-        if !self.war_hold_keeps_the_front_queues || !self.threatened_war_holds_the_claims {
-            return None;
-        }
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
-        if !at_war || !Self::home_city_threatened(g, pid, plan) {
-            return None;
-        }
-        let rear = self.rear_cities_under_the_war_hold(g, pid, plan);
-        Some(
-            g.player_city_ids(pid)
-                .into_iter()
-                .filter(|cid| !rear.contains(cid))
-                .collect(),
-        )
+        None
     }
 
     /// The journal line for a front city a gated claim passed over.

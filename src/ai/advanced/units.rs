@@ -178,9 +178,6 @@ impl AdvancedAi {
         {
             return acted;
         }
-        if self.religious_unit_holds_to_heal(g, pid, uid) {
-            return false;
-        }
         let Some(religion) = g.units[&uid]
             .religion
             .clone()
@@ -612,13 +609,6 @@ impl AdvancedAi {
         // Debater with prey in sight, hunts before anything is spread.
         if let Some(acted) = self.army_apostle_step(g, pid, uid) {
             return acted;
-        }
-
-        // The same hold, after the fight rather than before it: a unit already
-        // in a theological exchange resolves it, and only the spread and the
-        // hunt below wait for the wound to close.
-        if self.religious_unit_holds_to_heal(g, pid, uid) {
-            return false;
         }
 
         if g.rules.units[unit.kind].religious_spread > 0.0 && unit.charges > 0 {
@@ -1355,11 +1345,6 @@ impl AdvancedAi {
         let spec = &rules.units[unit_kind];
         let special_improver = unit_charges > 0 && !spec.builds.is_empty();
         let doctrine = BasicAi::unit_doctrine(g, uid);
-        if self.base.unit_objective_memory && spec.class == "military" {
-            if let Some(city) = plan.target_city {
-                self.base.remember_capture_objective(g, pid, uid, city);
-            }
-        }
         // A barbarian-held settler is not an unwanted one under the
         // `barbarian-settler-capture` gene: it is the capture below.
         // An enemy major's settler is never declined merely because we already
@@ -1468,12 +1453,6 @@ impl AdvancedAi {
         if !unwanted_settler_adjacent && !holding_threatened_city && !siege_post_holds {
             if let Some(acted) = self.base.healing_step(g, pid, uid) {
                 self.ordering(OrderStep::Healing);
-                return acted;
-            }
-        }
-        if self.base.unit_objective_memory && !siege_post_holds {
-            if let Some(acted) = self.base.retreat_step(g, pid, uid) {
-                self.ordering(OrderStep::Retreat);
                 return acted;
             }
         }
@@ -2551,7 +2530,6 @@ impl AdvancedAi {
                     plan.target_city
                         .and_then(|cid| g.cities.get(&cid).map(|c| c.pos))
                 })
-                .or_else(|| self.base.capture_objective_target(g, pid, uid))
                 .or_else(|| {
                     // A threatened-city defender may still join a real fight,
                     // but must not treat a nearby Barbarian Builder as a

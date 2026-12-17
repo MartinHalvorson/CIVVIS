@@ -302,11 +302,7 @@ impl AdvancedAi {
         let held = self
             .edge_upgrade_gold_held(g, pid)
             .max(self.capital_archers_gold_held(g, pid));
-        let floor = if !self.purchases_keep_the_upkeep_reserve {
-            stock
-        } else {
-            upgrade_floor_from(stock, g.unit_gold_maintenance(pid))
-        };
+        let floor = stock;
         if held > 0.0 {
             floor.max(held)
         } else {

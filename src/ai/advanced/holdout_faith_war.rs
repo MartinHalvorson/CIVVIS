@@ -144,12 +144,7 @@ impl AdvancedAi {
             return true;
         }
         let visible = g.player_vision_frame(pid);
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            g.cities
-                .get(&cid)
-                .is_some_and(|city| city.hp <= FALLING_CITY_HP)
-                && self.city_under_fire(g, pid, cid, &visible)
-        })
+        false
     }
 
     /// Our capital hit within [`RECENTLY_HIT_TURNS`] turns, or under fire on
@@ -159,9 +154,8 @@ impl AdvancedAi {
         g.player_city_ids(pid).into_iter().any(|cid| {
             g.cities.get(&cid).is_some_and(|city| {
                 city.is_capital
-                    && ((city.last_attacked > 0
+                    && (city.last_attacked > 0
                         && g.turn.saturating_sub(city.last_attacked) <= RECENTLY_HIT_TURNS)
-                        || self.city_under_fire(g, pid, cid, &visible))
             })
         })
     }

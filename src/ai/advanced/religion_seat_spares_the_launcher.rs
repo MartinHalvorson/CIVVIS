@@ -49,27 +49,6 @@ impl AdvancedAi {
     /// disabled, before the seat owns a religion, or when `rival` already
     /// follows it (the reading `religion-finishes-majorities` uses).
     pub(super) fn launcher_is_spared(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        if !self.religion_seat_spares_the_launcher
-            || !g.victory_conditions.religious
-            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-        {
-            return false;
-        }
-        let Some(religion) = g.players[pid].religion.as_deref() else {
-            return false;
-        };
-        let converted = match g.observed_majority_religion.get(&rival) {
-            Some(faith) => faith == religion,
-            None if g.observed_public_empire_stats.contains_key(&rival) => false,
-            None => g.civ_follows_religion(rival, religion),
-        };
-        if converted {
-            return false;
-        }
-        think!(self.journal(), Military, Detail,
-               "Religion keeps the peace with {}", g.players[rival].civ;
-               "religion-seat-spares-the-launcher: its majority is still needed, and a war \
-                closes its cities to our Apostles and lets its soldiers condemn them");
-        true
+        false
     }
 }

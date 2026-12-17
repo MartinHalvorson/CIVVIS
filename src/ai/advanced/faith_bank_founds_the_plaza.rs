@@ -43,15 +43,7 @@ impl AdvancedAi {
     /// call for the Plaza: the gene, a Conquest or Recovery plan, at least
     /// `bank` Faith, and no soldier already on the Faith menu.
     fn faith_plaza_wanted(&self, g: &Game, pid: usize, plan: &StrategicPlan, bank: f64) -> bool {
-        self.faith_bank_founds_the_plaza
-            && !self.base.minor
-            && !self.base.barb
-            && matches!(
-                plan.strategy,
-                GrandStrategy::Conquest | GrandStrategy::Recovery
-            )
-            && g.players[pid].faith >= bank
-            && !self.faith_buys_a_soldier(g, pid)
+        false
     }
 
     /// The Plaza `faith-bank-founds-the-plaza` would put at the head of a
@@ -63,53 +55,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Item, f64)> {
-        if !self.faith_plaza_wanted(g, pid, plan, CHAPEL_FAITH_BANK)
-            || !BasicAi::plaza_absent(g, pid)
-        {
-            return None;
-        }
-        let cities = g.player_city_ids(pid);
-        let capital = cities.iter().copied().find(|cid| {
-            let city = &g.cities[cid];
-            city.is_capital && city.original_owner == pid
-        });
-        let fit = |cid: u32| -> Option<(u32, Item, f64)> {
-            let item = BasicAi::plaza_site_item(g, pid, cid)?;
-            let city = &g.cities[&cid];
-            let production = g.city_yields(cid).production;
-            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                let remaining =
-                    g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
-                remaining.max(0.0) / production.max(0.5)
-            });
-            if !turns.is_finite() || turns > g.standard_duration(CHAPEL_MAX_STANDARD_TURNS) as f64 {
-                return None;
-            }
-            if let Some(head) = city.queue.first() {
-                let wonder = matches!(head, Item::Wonder { .. })
-                    || matches!(head, Item::Building { building }
-                        if g.rules.buildings[building].wonder);
-                let finishing = city.production + production + f64::EPSILON
-                    >= g.item_cost_for_city(pid, cid, head);
-                let soldier = matches!(head, Item::Unit { unit }
-                    if g.rules.units[unit].class == "military");
-                let attacked =
-                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1;
-                if wonder || finishing || (soldier && attacked) {
-                    return None;
-                }
-            }
-            Some((cid, item, turns))
-        };
-        capital.and_then(fit).or_else(|| {
-            cities
-                .iter()
-                .copied()
-                .filter(|cid| Some(*cid) != capital)
-                .filter_map(|cid| fit(cid).map(|claim| (g.city_yields(cid).production, claim)))
-                .max_by(|a, b| a.0.total_cmp(&b.0).then((b.1).0.cmp(&(a.1).0)))
-                .map(|(_, claim)| claim)
-        })
+        None
     }
 
     /// Whether the queue head `item` of `cid` is a Government Plaza this gene
@@ -130,9 +76,7 @@ impl AdvancedAi {
         let Item::District { district, .. } = item else {
             return false;
         };
-        g.cities.get(&cid).is_some_and(|city| city.owner == pid)
-            && g.district_family(*district) == "government_plaza"
-            && self.faith_plaza_wanted(g, pid, plan, CHAPEL_FAITH_BANK / 2.0)
+        false
     }
 
     /// `faith-bank-founds-the-plaza`: put the claim at the head of its city's
@@ -143,31 +87,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let Some((cid, item, turns)) = self.faith_plaza_claim(g, pid, plan) else {
-            return;
-        };
-        let before = g.cities[&cid].queue.first().cloned();
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city: cid,
-                item: item.clone(),
-            },
-        )
-        .is_err()
-        {
-            return;
-        }
-        let city = &g.cities[&cid];
-        let displaced = before.as_ref().map_or_else(
-            || "an idle queue".to_string(),
-            |head| format!("{} (it keeps its progress)", Self::plain_item(head)),
-        );
-        think!(self.journal(), Economy, Decision,
-               "{} founds the Government Plaza for the Faith bank", city.name;
-               "faith-bank-founds-the-plaza: {:.0} Faith banked, no soldier on the Faith purchase list and no Plaza for the Grand Master's Chapel; {:.1} turns, ahead of {displaced}",
-               g.players[pid].faith, turns;
-               city.pos);
+        return;
     }
 }
 

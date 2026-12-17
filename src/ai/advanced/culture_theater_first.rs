@@ -461,7 +461,6 @@ impl AdvancedAi {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                     // See `advanced/acropolis_before_the_deterrent.rs`.
                     // `culture-seat-builds-past-the-deterrent`: see
@@ -587,7 +586,6 @@ impl AdvancedAi {
                 if let Some(item) = city.queue.first() {
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
-                        || self.capital_monument_holds(g, pid, cid, plan, item)
                         || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                         || self.culture_theater_holds(g, pid, cid, plan, item)
                         || self.deterrent_holds_against_culture(g, pid, item)
@@ -868,7 +866,6 @@ impl AdvancedAi {
                         && self.campus_building_claim_holds(g, pid, cid, plan, head);
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.capital_monument_holds(g, pid, cid, plan, head)
                         || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)

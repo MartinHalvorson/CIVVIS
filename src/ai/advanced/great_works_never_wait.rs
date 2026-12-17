@@ -195,7 +195,6 @@ impl AdvancedAi {
             if let Some(item) = &head {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.culture_monument_holds(g, pid, cid, plan, item)
                     || self.dig_archaeologist_holds(g, pid, cid, plan, item)

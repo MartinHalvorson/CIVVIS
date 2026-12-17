@@ -55,28 +55,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.threatened_war_holds_the_claims {
-            return false;
-        }
-        let enemy = g.players.iter().find(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
-        let Some(enemy) = enemy else {
-            return false;
-        };
-        if !Self::home_city_threatened(g, pid, plan) {
-            return false;
-        }
-        think!(self.journal(), Cities, Detail,
-               "The war holds the economy's claims";
-               "threatened-war-holds-the-claims: at war with player {} and a home city is \
-                threatened ({} plan); idle queues go to the war target, not to Granaries, \
-                Traders, Campus buildings or repairs", enemy.id, plan.strategy.as_str());
-        true
+        false
     }
 }
 

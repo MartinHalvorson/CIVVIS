@@ -59,13 +59,7 @@ impl BasicAi {
     /// Our cities [`Self::city_bleeds_loyalty`] reads as bleeding, in id
     /// order. Empty with the gene off.
     pub(crate) fn bleeding_city_ids(&self, g: &Game, pid: usize) -> Vec<u32> {
-        if !self.bleeding_city_garrisons_for_limitanei || self.minor || self.barb {
-            return Vec::new();
-        }
-        g.player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| Self::city_bleeds_loyalty(g, &g.cities[cid]))
-            .collect()
+        Vec::new()
     }
 
     /// A garrison pays this player Loyalty now (a card or a civ ability), or
@@ -106,22 +100,18 @@ impl BasicAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        let loyalty = self.bleeding_city_garrisons_for_limitanei;
-        if !(self.retainers_garrison_the_short_cities || loyalty) || self.minor || self.barb {
+        if !self.retainers_garrison_the_short_cities || self.minor || self.barb {
             return None;
         }
         let amenity = self.retainers_garrison_the_short_cities
             && g.policy_effect(pid, "garrison_amenity") > 0.0;
-        let loyalty = loyalty && Self::garrison_loyalty_reachable(g, pid);
-        if !amenity && !loyalty {
+        if !amenity {
             self.retainers_garrison_claims.clear();
             return None;
         }
         self.retainers_garrison_claims.retain(|cid, claimant| {
             g.cities.get(cid).is_some_and(|city| {
-                city.owner == pid
-                    && ((amenity && g.city_amenity_surplus(city) <= 0)
-                        || (loyalty && Self::loyalty_garrison_holds(g, city)))
+                city.owner == pid && (amenity && g.city_amenity_surplus(city) <= 0)
             }) && g.units.get(claimant).is_some_and(|unit| unit.owner == pid)
         });
         if !Self::retainers_garrison_soldier(g, &g.units[&uid]) {
@@ -148,12 +138,6 @@ impl BasicAi {
                             return None;
                         }
                         let dist = g.wdist(upos, city.pos);
-                        if loyalty
-                            && dist <= BLEEDING_CITY_GARRISON_RANGE
-                            && Self::city_bleeds_loyalty(g, city)
-                        {
-                            return Some((true, cid, dist));
-                        }
                         (amenity
                             && dist <= RETAINERS_GARRISON_RANGE
                             && g.city_amenity_surplus(city) < 0)

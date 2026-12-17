@@ -106,31 +106,7 @@ impl AdvancedAi {
         rank: u8,
         turns: f64,
     ) -> bool {
-        if !self.science_universities_pass_the_claims
-            || !matches!(rank, 1 | 2)
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
-            || !(turns.is_finite() && turns <= Self::science_university_turns(g))
-        {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
-        if city.owner != pid
-            || plan.threatened_city == Some(cid)
-            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
-        {
-            return false;
-        }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
-        !(at_major_war && self.hint_city_in_reach_of_war(g, pid, cid))
+        false
     }
 
     /// The head `item` of `cid` that the gene's University goes ahead of, as
@@ -194,17 +170,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        self.science_universities_pass_the_claims
-            && matches!(
-                super::campus_building_claims_the_queue::campus_building_rank(g, item),
-                Some(1 | 2)
-            )
-            && self
-                .campus_building_claim_item(g, pid, cid, plan)
-                .is_some_and(|(building, rank, turns)| {
-                    building == *item
-                        && self.science_university_opens(g, pid, cid, plan, rank, turns)
-                })
+        false
     }
 
     /// Keep a started first University ahead of another holdable-land
@@ -218,45 +184,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         cities: &[u32],
     ) -> bool {
-        if !self.science_universities_pass_the_claims
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
-            || pid != crate::game::MIRRORED_SEAT
-        {
-            return false;
-        }
-        let Some(head) = g.cities[&cid].queue.first() else {
-            return false;
-        };
-        let Some(rank @ 1) = super::campus_building_claims_the_queue::campus_building_rank(g, head)
-        else {
-            return false;
-        };
-        let Some(turns) = g.host_production_turns(cid, head) else {
-            return false;
-        };
-        // Eight Online turns. A strict head-to-head comparison leaves the
-        // queue to a genuinely quicker Settler even during the first wave.
-        if !(turns > 0.0 && turns <= g.game_speed.scale(16.0))
-            || !g
-                .host_production_turns(cid, &Self::early_settler_item())
-                .is_some_and(|settler| settler.is_finite() && settler > turns)
-            || g.item_invested_production(cid, head) <= 0.0
-            || !self.science_university_opens(g, pid, cid, plan, rank, turns)
-        {
-            return false;
-        }
-        // Stop reserving queue time after the first set of University yields
-        // is on the board. Recognize the civilization-specific equivalents.
-        !cities.iter().any(|other| {
-            g.cities[other].buildings.iter().any(|building| {
-                super::campus_building_claims_the_queue::campus_building_rank(
-                    g,
-                    &Item::Building {
-                        building: *building,
-                    },
-                ) == Some(1)
-            })
-        })
+        false
     }
 
     /// The journal line for a University the gene put first.

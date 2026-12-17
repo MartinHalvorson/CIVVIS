@@ -301,7 +301,6 @@ impl AdvancedAi {
     /// Enable the independently screenable disciplined variant.
     pub fn enable_expansion_best_idle_city_2(&mut self) {
         self.expansion_best_idle_city_2 = true;
-        self.expansion_best_idle_city = false;
     }
     /// Withhold the disciplined variant.
     pub fn disable_expansion_best_idle_city_2(&mut self) {
@@ -372,13 +371,10 @@ impl AdvancedAi {
     }
     /// Enable `expansion-best-idle-city` for screening.
     pub fn enable_expansion_best_idle_city(&mut self) {
-        self.expansion_best_idle_city = true;
         self.expansion_best_idle_city_2 = false;
     }
     /// Withhold `expansion-best-idle-city`.
-    pub fn disable_expansion_best_idle_city(&mut self) {
-        self.expansion_best_idle_city = false;
-    }
+    pub fn disable_expansion_best_idle_city(&mut self) {}
     /// Enable `research-building-catchup` for screening.
     pub fn enable_research_building_catchup(&mut self) {
         self.research_building_catchup = true;
@@ -416,7 +412,7 @@ impl AdvancedAi {
             || (self.culture_building_catchup
                 || self.culture_building_catchup_2
                 || self.culture_building_catchup_3)
-            || (self.expansion_best_idle_city || self.expansion_best_idle_city_2 || wide_cadence)
+            || (self.expansion_best_idle_city_2 || wide_cadence)
             || (self.research_building_catchup
                 || self.research_building_catchup_2
                 || self.research_building_catchup_3)
@@ -490,7 +486,7 @@ impl AdvancedAi {
             ),
             (
                 Debt::Expansion,
-                (self.expansion_best_idle_city || self.expansion_best_idle_city_2 || wide_cadence)
+                (self.expansion_best_idle_city_2 || wide_cadence)
                     && g.turn <= self.expansion_cadence_horizon(g)
                     && cities.len() < self.expansion_pace_now(g)
                     && cities.len() < self.settlement_target(plan)

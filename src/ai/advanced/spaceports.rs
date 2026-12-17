@@ -694,44 +694,7 @@ impl AdvancedAi {
         let Some(lab @ Item::Building { building }) = g.cities[&cid].queue.first() else {
             return false;
         };
-        if !self.spaceport_surplus_veto
-            || building != "research_lab"
-            || !g.victory_conditions.science
-            || g.players[pid]
-                .science_projects
-                .contains("launch_earth_satellite")
-            || !g.player_city_ids(pid).into_iter().any(|other| {
-                other != cid
-                    && matches!(g.cities[&other].queue.first(), Some(Item::Project { project })
-                        if project == "launch_earth_satellite")
-                    && Self::city_has_spaceport(g, other)
-            })
-        {
-            return false;
-        }
-        let cost = g.item_cost_for_city(pid, cid, lab);
-        let saved = g
-            .host_saved_work
-            .get(&cid)
-            .and_then(|bank| bank.get(&Game::item_progress_key(lab)))
-            .copied()
-            .unwrap_or_default();
-        let paid = g.item_invested_production(cid, lab).max(saved);
-        if !(cost > 0.0 && paid >= cost * 0.5 && paid < cost) {
-            return false;
-        }
-        // In a mirror a missing quote can mean a stalled or illegal build.
-        let turns = if !g.host_observed.is_empty() || !g.host_buildable.is_empty() {
-            let Some(turns) = g.host_production_turns(cid, lab) else {
-                return false;
-            };
-            turns
-        } else {
-            self.production_build_turns(g, pid, cid, lab)
-        };
-        let window = 3.0 * f64::from(g.game_speed.cost_percent())
-            / f64::from(crate::setup::GameSpeed::Online.cost_percent());
-        turns > 0.0 && turns.ceil() <= window
+        return false;
     }
 }
 

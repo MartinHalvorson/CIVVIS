@@ -47,10 +47,7 @@ impl AdvancedAi {
         founded: bool,
         cities: usize,
     ) -> bool {
-        self.religion_core_ends_expansion
-            && target == Some(VictoryTarget::Religion)
-            && founded
-            && cities >= RELIGION_CORE_CITIES
+        false
     }
 }
 

@@ -399,12 +399,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         reserve: f64,
     ) -> f64 {
-        if !self.aluminum_tile_spends_the_war_chest {
-            return reserve;
-        }
-        let upkeep = super::gold_and_cards::upgrade_floor_from(0.0, g.unit_gold_maintenance(pid));
-        self.reserve_for_the_threatened_city(g, pid, plan, upkeep)
-            .min(reserve)
+        reserve
     }
 
     /// `aluminum-buys-the-tile`: buy the cheapest unowned Aluminum tile one
@@ -415,47 +410,7 @@ impl AdvancedAi {
     /// the air wing journalled "waits on aluminum" in every strong run, and 6
     /// of the dry runs had an unowned deposit within 3 tiles of a city.
     pub(super) fn aluminum_tile_purchase(&self, g: &mut Game, pid: usize, reserve: f64) -> bool {
-        if !self.aluminum_buys_the_tile || !self.aluminum_tile_wanted(g, pid) {
-            return false;
-        }
-        let aluminum = crate::name!("aluminum");
-        let best = self
-            .legal_purchase_actions(g, pid)
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::BuyPlot { city, pos, cost }
-                    if g.map.get(pos).is_some_and(|tile| {
-                        tile.resource.as_ref() == Some(&aluminum) && tile.owner_city.is_none()
-                    }) =>
-                {
-                    Some((cost, city, pos, action))
-                }
-                _ => None,
-            })
-            .min_by(|left, right| left.0.total_cmp(&right.0).then(left.2.cmp(&right.2)));
-        let Some((cost, city, pos, action)) = best else {
-            return false;
-        };
-        if g.players[pid].gold + f64::EPSILON < reserve + cost {
-            think!(self.journal(), Economy, Detail,
-                   "The Aluminum tile waits on the treasury";
-                   "aluminum-buys-the-tile: {cost:.0} Gold for the tile at {pos:?} would leave less than the {reserve:.0} reserve";
-                   pos);
-            return false;
-        }
-        if g.apply(pid, &action).is_err() {
-            return false;
-        }
-        let name = g
-            .cities
-            .get(&city)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        think!(self.journal(), Economy, Decision,
-               "{} buys the Aluminum tile", name;
-               "aluminum-buys-the-tile: {cost:.0} Gold; the empire wants Aluminum and draws none";
-               pos);
-        true
+        false
     }
 
     /// The siege guns' wants for the walled campaign target.

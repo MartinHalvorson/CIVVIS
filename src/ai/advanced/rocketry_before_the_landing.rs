@@ -129,26 +129,7 @@ impl AdvancedAi {
         wartime_modernization_goal: Option<&str>,
     ) -> Option<&'static str> {
         let rocketry = crate::name!("rocketry");
-        if !self.rocketry_before_the_landing
-            || self.space_race_excluded()
-            || !g.victory_conditions.science
-            || self.raced_target() != Some(VictoryTarget::Science)
-            || !g.rules.techs.contains_key(rocketry)
-            || g.players[pid].techs.contains(&rocketry)
-        {
-            return None;
-        }
-        let signal = Self::rocketry_race_signal(g, pid)?;
-        let one_step_upgrade = wartime_modernization_goal.is_some_and(|goal| {
-            !g.players[pid].techs.contains(&Name::new(goal))
-                && g.rules.techs.get(goal).is_some_and(|spec| {
-                    spec.requires
-                        .iter()
-                        .all(|need| g.players[pid].techs.contains(need))
-                })
-        });
-        (matches!(signal, RocketryRaceSignal::Landed(..)) || !one_step_upgrade)
-            .then_some("rocketry")
+        None
     }
 
     /// Whether the open Rocketry goal takes the air arm's slot: the gene is

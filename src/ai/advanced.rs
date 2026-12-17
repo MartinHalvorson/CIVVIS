@@ -14509,9 +14509,6 @@ impl AdvancedAi {
         } else {
             self.major_war_since = None;
         }
-        // `war-threat-holds-recovery`: the war's last threatened turn; exact
-        // no-op with the gene off. See `advanced/war_threat_holds_recovery.rs`.
-        self.observe_war_threat(g, pid, major_war);
         // `prey-reads-a-steady-power`: before the front is chosen. See
         // `one_war::steady_rival_power`.
         self.record_rival_power(g, pid);
@@ -15471,7 +15468,7 @@ impl AdvancedAi {
     /// Reported as `100 * ours at the clock / the largest bar at the clock`,
     /// clamped. A seat that already leads reads 100 without the projection.
     fn culture_lane_forecast_score(&self, g: &Game, pid: usize) -> i32 {
-        self.culture_lane_forecast_score_with(g, pid, self.culture_lane_forecast)
+        self.culture_lane_forecast_score_with(g, pid, false)
     }
 
     /// The same public race projection used by the forecast gene, when a
@@ -15964,25 +15961,7 @@ impl AdvancedAi {
     /// never at war with us. The ladder with the gene off.
     fn science_race_pressure(&self, g: &Game, pid: usize) -> i32 {
         let ladder = Self::science_launch_progress(g, pid);
-        if !self.science_ladder_reads_the_clock {
-            return ladder;
-        }
-        let projects = &g.players[pid].science_projects;
-        let turns = if projects.contains("exoplanet_expedition") {
-            SCIENCE_TURNS_AFTER_EXOPLANET
-        } else if projects.contains("launch_mars_colony") {
-            SCIENCE_TURNS_AFTER_MARS
-        } else if projects.contains("launch_moon_landing") {
-            SCIENCE_TURNS_AFTER_MOON
-        } else if projects.contains("launch_earth_satellite") {
-            SCIENCE_TURNS_AFTER_SATELLITE
-        } else {
-            return ladder;
-        };
-        let clock = (100.0 - turns * 100.0 / (4.0 * denial_nearest_finish::DENIAL_FINISH_HORIZON))
-            .round()
-            .clamp(0.0, 100.0) as i32;
-        ladder.max(clock)
+        ladder
     }
 
     /// Public victory-screen information distilled into a single urgency
@@ -16062,15 +16041,7 @@ impl AdvancedAi {
         // `rival_suzerainty_alarm`: the Favor engine behind the points, which
         // `lane_progress_table` already reads when the empire is our own. The
         // weight is that function's, copied rather than chosen.
-        let suzerainties = if enabled.diplomatic && self.rival_suzerainty_alarm {
-            g.players
-                .iter()
-                .filter(|minor| minor.alive && minor.is_minor && !minor.is_barbarian)
-                .filter(|minor| g.suzerain_of(minor.id) == Some(pid))
-                .count() as i64
-        } else {
-            0
-        };
+        let suzerainties = 0;
         let diplomacy = (player.dvp * 5 + suzerainties * 6).clamp(0, 100) as i32;
 
         let foreign_capitals = starting_majors
@@ -16096,27 +16067,7 @@ impl AdvancedAi {
         // somebody; denominator is every city on the board that did not
         // originate with it, so the reading is the share of the foreign world
         // it holds. Folded in with `max`, so it can only raise.
-        let conquered = if self.domination_city_count {
-            let mut held = 0_usize;
-            let mut foreign = 0_usize;
-            for city in g.cities.values() {
-                let born_elsewhere = city.original_owner != pid;
-                let owner_is_major = g
-                    .players
-                    .get(city.original_owner)
-                    .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian);
-                if !born_elsewhere || !owner_is_major {
-                    continue;
-                }
-                foreign += 1;
-                if city.owner == pid {
-                    held += 1;
-                }
-            }
-            (100 * held).checked_div(foreign).unwrap_or(0) as i32
-        } else {
-            0
-        };
+        let conquered = 0;
         let domination = ((100 * controlled_capitals)
             .checked_div(foreign_capitals)
             .unwrap_or(0) as i32)
@@ -16675,7 +16626,7 @@ impl AdvancedAi {
         // assigned to, else the campaign's target city: the plan's target can
         // move on while the board still besieges the old one (live King
         // 2026-10-04T235724Z t108: Siege of Trabzon, plan target elsewhere).
-        self.base.front_objective = ((self.front_weighted_floor || self.front_weighted_floor_2)
+        self.base.front_objective = (self.front_weighted_floor
             && self.victory_target == Some(VictoryTarget::Domination))
         .then(|| {
             self.sieges
@@ -19070,19 +19021,9 @@ impl AdvancedAi {
         // as a tile out of the same reserve. See `gun_resource.rs`.
         // `aluminum-tile-spends-the-war-chest`: out of the upkeep floor
         // instead. `reserve` with the gene off.
-        let aluminum_reserve = self.aluminum_tile_reserve(g, pid, plan, reserve);
-        let bought_aluminum = self.aluminum_tile_purchase(g, pid, aluminum_reserve);
-        // `gun-resource-buys-the-tile`: the deposit the siege guns' Niter or
-        // Oil waits on, or the tile beside it, out of the upkeep floor.
-        // False, and nothing touched, with the gene off. See
-        // `advanced/gun_resource_tile.rs`.
-        let bought_gun_tile = self.gun_resource_tile_purchase(g, pid, plan, reserve);
+        let aluminum_reserve = reserve;
         let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
-        let mut purchased = bought_out_an_outpost
-            || bought_a_first_asset
-            || bought_aluminum
-            || bought_gun_tile
-            || bought_horse_pasture;
+        let mut purchased = bought_out_an_outpost || bought_a_first_asset || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;
@@ -19715,88 +19656,7 @@ impl AdvancedAi {
 
     /// See [`AdvancedAi::founder_temple`]. Inert once any city has a Temple.
     fn founder_temple(&self, g: &mut Game, pid: usize) {
-        if !self.founder_temple {
-            return;
-        }
-        let Some(religion) = g.players[pid].religion.clone() else {
-            return;
-        };
-        let city_ids = g.player_city_ids(pid);
-        let owns = |g: &Game, cid: u32, building: &str| {
-            g.cities[&cid]
-                .buildings
-                .iter()
-                .any(|owned| owned.as_str() == building)
-        };
-        if city_ids.iter().any(|cid| owns(g, *cid, "temple")) {
-            return;
-        }
-        // The strategic governor now honors this defensive commitment. Do
-        // not reserve another city's Temple while the first one is building.
-        if city_ids.iter().any(|cid| {
-            g.cities[cid].queue.first().is_some_and(|item| {
-                self.domination_defensive_temple(g, pid, *cid, item)
-                    && Self::production_commitment_is_legal(g, pid, *cid, item)
-            })
-        }) {
-            return;
-        }
-        let under_pressure = city_ids
-            .iter()
-            .any(|cid| Self::city_needs_religious_support(g, pid, &g.cities[cid], &religion));
-        let holy_city = g.players[pid].holy_city;
-        let mut candidates: Vec<u32> = city_ids
-            .iter()
-            .copied()
-            .filter(|cid| {
-                g.cities[cid]
-                    .districts
-                    .contains_key(crate::name!("holy_site"))
-            })
-            .collect();
-        candidates.sort_by_key_shared(|cid| (Some(*cid) != holy_city, *cid));
-        for building in ["shrine", "temple"] {
-            for &cid in &candidates {
-                if owns(g, cid, building) {
-                    continue;
-                }
-                let item = Item::Building {
-                    building: Name::new(building),
-                };
-                if under_pressure {
-                    // The engine prices it (and says no when the building is
-                    // already queued or not buildable here yet).
-                    if let Some(price) = g.building_purchase_cost(pid, cid, building, "gold") {
-                        if g.players[pid].gold >= price
-                            && g.apply(
-                                pid,
-                                &Action::BuyBuilding {
-                                    city: cid,
-                                    building: Name::new(building),
-                                    currency: "gold".to_string(),
-                                },
-                            )
-                            .is_ok()
-                        {
-                            return;
-                        }
-                    }
-                    // Under pressure the Holy City's queue is preempted: the
-                    // Temple goes to the front (`Produce` keeps the displaced
-                    // item's progress) — traced, the queue was never idle
-                    // while the cities flipped.
-                    if g.can_produce(pid, cid, &item) {
-                        let _ = g.apply(pid, &Action::Produce { city: cid, item });
-                        return;
-                    }
-                } else if g.cities[&cid].queue.is_empty() && g.can_produce(pid, cid, &item) {
-                    let _ = g.apply(pid, &Action::Produce { city: cid, item });
-                    return;
-                }
-            }
-            // The Temple needs the Shrine first: if any Holy Site city lacks
-            // a Shrine and nothing could be started, do not look past it.
-        }
+        return;
     }
 
     /// A rival founder's religion holding the majority in one of our cities.
@@ -19905,11 +19765,7 @@ impl AdvancedAi {
                 }
             }
             // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
-            let band_cities = if self.band_buys_near_the_stage {
-                self.band_purchase_cities(g, pid)
-            } else {
-                g.player_city_ids(pid)
-            };
+            let band_cities = g.player_city_ids(pid);
             for city in band_cities {
                 // Same correction as the religious units above: the shipped rules
                 // cost is the Standard-speed rate, and a Rock Band's price also
@@ -21767,11 +21623,6 @@ impl AdvancedAi {
             });
             let air_resource_colony_commitment =
                 self.air_resource_colony_queue_committed(g, pid, cid, plan);
-            let defensive_temple_commitment = plan.threatened_city != Some(cid)
-                && committed.as_ref().is_some_and(|(_, item)| {
-                    self.domination_defensive_temple(g, pid, cid, item)
-                        && Self::production_commitment_is_legal(g, pid, cid, item)
-                });
             // A founder's Faith building or replacement Holy Site has not
             // banked its first hammer yet; ordinary rescoring lets it start.
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
@@ -21820,10 +21671,9 @@ impl AdvancedAi {
             // `capital-monument-after-the-second-city`: the claimed Monument
             // finishes while the capital still wants it.
             // `monument-first`: so does the Monument a city opened on.
-            let capital_monument_commitment = committed.as_ref().is_some_and(|(_, item)| {
-                self.capital_monument_holds(g, pid, cid, plan, item)
-                    || self.opening_monument_holds(g, pid, cid, plan, item)
-            });
+            let capital_monument_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.opening_monument_holds(g, pid, cid, plan, item));
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
             let culture_theater_commitment = committed
@@ -21943,7 +21793,6 @@ impl AdvancedAi {
                     || science_endgame_commitment
                     || live_gp_commitment
                     || domination_research_commitment
-                    || defensive_temple_commitment
                     || faith_building_commitment
                     || race_shrine_commitment
                     || denial_spy_commitment
@@ -21976,7 +21825,6 @@ impl AdvancedAi {
                     || science_endgame_commitment
                     || live_gp_commitment
                     || domination_research_commitment
-                    || defensive_temple_commitment
                     || faith_building_commitment
                     || race_shrine_commitment
                     || denial_spy_commitment
@@ -22175,8 +22023,7 @@ impl AdvancedAi {
             // foundation before spending the queue on a Theater Square or another unrelated
             // item. Adaptive seats still need the independently screenable
             // gene; only a named Science lane gets this invariant for free.
-            if committed.is_none() && (self.first_research_building_reserve || science_specialized)
-            {
+            if committed.is_none() && science_specialized {
                 let owed = Self::first_owed_campus_building(g, pid, cid);
                 if let Some(building) = owed {
                     let item = self.research_or_industrial_foundation(
@@ -24045,12 +23892,6 @@ impl AdvancedAi {
         // and can reject a build that actually fits the remaining clock.
         // The pinned pre-victory-planning controller keeps its old stream.
         let turns = self.production_build_turns(g, pid, cid, item);
-        // `score-seat-plays-for-points`: in the last turns before the tally an
-        // item that cannot finish is worth no points. Exact no-op off, and
-        // off a Score target. See `advanced/score_seat.rs`.
-        if self.score_seat_misses_the_tally(g, item, turns) {
-            return -10_000.0;
-        }
         let remaining_turns = g.max_turns.saturating_sub(g.turn).max(1) as f64;
         let barbarian_tactics = self.base.barbarian_tactics_enabled();
         let barbarian_pressure = if barbarian_tactics {
@@ -24136,17 +23977,8 @@ impl AdvancedAi {
         // we can field will breach asks only the per-city garrison; a
         // threatened city keeps the full target. See
         // `advanced/hopeless_army_yields_the_queue.rs`.
-        let desired_military =
-            self.hopeless_army_target(g, pid, plan, threatened, city_count, desired_military);
-        // `score-seat-trims-the-idle-army`: from turn 80 (Online), at peace,
-        // with four cities and 0.8 of the strongest neighbour's military, a
-        // Score seat's land army stops at one body a city (four at least),
-        // except in a frontier city with no garrison; the Settler escorts
-        // and the barbarian floor below still add theirs. `false` off. See
-        // `advanced/score_seat.rs`.
-        let score_seat_trims = self.score_seat_trims_here(g, pid, cid, active_major_war);
-        let desired_military =
-            self.score_seat_army_target(city_count, score_seat_trims, desired_military);
+        let desired_military = desired_military;
+        let desired_military = self.score_seat_army_target(city_count, false, desired_military);
         // ★★★★ EVERY WALKER GETS A GUARD AND EVERY CLAIM A GARRISON. See
         // `land_grab`: the peacetime land army wants one body per city plus
         // one per Settler in flight, so a wider pipeline never marches alone
@@ -24508,27 +24340,14 @@ impl AdvancedAi {
                     } else {
                         land_military >= desired_military
                     };
-                    // Saturation is a ceiling, not merely the point where the unit's
-                    // coefficient becomes smaller. Preserve a two-unit role buffer for
-                    // force composition, then stop: the adaptive Conquest plan used to
-                    // keep every unit weakly positive forever, so a rejected Library
-                    // could expose another Warrior on every turn. Threatened cities
-                    // bypass the ceiling, and naval/air have independent targets.
-                    // `score-seat-trims-the-idle-army`: where the trim acts
-                    // (above), no composition buffer above the land and sea
-                    // targets; a unit buys no points. See
-                    // `advanced/score_seat.rs`.
-                    let score_seat_holds = score_seat_trims;
-                    let ceiling_buffer = if (plan.strategy == GrandStrategy::Conquest
-                        && !offensive_conquest)
-                        || score_seat_holds
-                    {
-                        0
-                    } else {
-                        2
-                    };
+                    let ceiling_buffer =
+                        if (plan.strategy == GrandStrategy::Conquest && !offensive_conquest) {
+                            0
+                        } else {
+                            2
+                        };
                     let domain_ceiling = if naval {
-                        desired_naval.saturating_add(if score_seat_holds { 0 } else { 2 })
+                        desired_naval.saturating_add(2)
                     } else if aircraft {
                         desired_aircraft.saturating_add(2)
                     } else {
@@ -24548,7 +24367,7 @@ impl AdvancedAi {
                         self.early_archers_value(g, pid, cid, spec, counts, city_count);
                     let missing_siege =
                         self.missing_domination_siege(g, pid, cid, plan, counts, spec);
-                    if (self.victory_planning || score_seat_holds)
+                    if self.victory_planning
                         && domain_saturated
                         && domain_count >= domain_ceiling
                         && !threatened
@@ -24736,22 +24555,9 @@ impl AdvancedAi {
                 } else {
                     !spec.great_work_slots.is_empty()
                 };
-                // See `lane_release_when_hopeless`: the veto is the assigned
-                // lane refusing to pay for another lane's building. Once the
-                // assigned lane is lost the refusal costs the empire the
-                // Amphitheatre, the Museum, the Broadcast Centre and every
-                // Great Work slot in the game -- and the score they carry.
-                // See `theater_keeps_its_amphitheater`.
-                let amphitheater_owed = self.theater_keeps_its_amphitheater
-                    && g.building_is_family(building, crate::name!("amphitheater"))
-                    && city.districts.keys().any(|district| {
-                        g.district_family(*district) == crate::name!("theater_square")
-                    });
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed
-                    && !amphitheater_owed
-                    && !self.domination_defensive_temple(g, pid, cid, item)
                     && !self.lane_lost
                     && !self.culture_floor_lifts_veto(g, pid, spec)
                     && !(spec.yields.culture > 0.0
@@ -27856,14 +27662,6 @@ impl AdvancedAi {
         // making the named Science lane self-consistent.
         self.base.science_building_first = self.science_building_first
             || (specialization_active && active_victory_target == Some(VictoryTarget::Science));
-        // A targeted Science seat also has to get through the Advanced
-        // governor's reservation path. `science-building-first` only
-        // partitions BasicAi's final building list; districts are ranked
-        // before that list, so an owed Library would otherwise still lose to
-        // a Theater or another unrelated district. Keep the gene opt-in for
-        // adaptive seats while making the named lane self-consistent.
-        self.first_research_building_reserve = self.first_research_building_reserve
-            || (specialization_active && active_victory_target == Some(VictoryTarget::Science));
         // One reading a turn: `Game::victory_races` walks every city of every
         // major, and `production_value` asks this question per item per city.
         self.lane_lost = self.assigned_lane_is_lost(g, pid);
@@ -28085,9 +27883,6 @@ impl AdvancedAi {
         let peacetime_purchases = !emergency_city_defense
             && !surprise_defense_purchase
             && !self.capital_archers_hold_the_chest(g, pid);
-        if peacetime_purchases {
-            self.capital_watch_slinger_upgrade(g, pid);
-        }
         if peacetime_purchases && !besieged_capital_chest {
             // `gold-buys-the-opening-builder`: a builderless opening's Builder
             // before the route slot's Trader. See
@@ -28312,10 +28107,6 @@ impl AdvancedAi {
         let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
-        // `surge-fields-the-bombers`: hold the air plan's reserved airfield
-        // slot from every production writer below, released before the
-        // defence handoff. Nothing is held with the gene off.
-        let held_field_slot = self.surge_hold_field_slot(g, pid);
         let held_recovery_breach = self.reserve_recovery_breach_production(g, pid, &plan);
         let breach_defender = held_recovery_breach
             .as_ref()
@@ -28375,10 +28166,6 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/religion_seat_founds_first.rs`.
         self.claim_religion_seat_holy_site(g, pid, &plan);
-        // `religion-seat-races-the-prophet`: Prayers in the finished Holy Site
-        // city until our Prophet comes. See
-        // `advanced/religion_seat_fields_apostles.rs`.
-        self.claim_religion_seat_prayers(g, pid, &plan);
         // `religion-seat-builds-holy-sites`: a founder's Shrine and Temple
         // ahead of the ordinary claims, then more Holy Sites. See
         // `advanced/religion_seat_fields_apostles.rs`.
@@ -28443,13 +28230,6 @@ impl AdvancedAi {
                 if self.religion_lane_spreads(g, pid) {
                     self.religious_production(g, pid);
                 }
-                // A founder outside the Religion lane still gets its Temple,
-                // or its Apostles and Inquisitors exist only on paper. See
-                // `founder_temple` (exact no-op while that flag is off).
-                self.founder_temple(g, pid);
-                // …and, with no faith of our own, the Holy Site a counterweight
-                // Missionary is bought in. See `counterweight_builds_its_source`.
-                self.counterweight_builds_its_source(g, pid, &plan);
             }
             if self.victory_planning
                 && g.victory_conditions.religious
@@ -28554,11 +28334,6 @@ impl AdvancedAi {
             // the turn still win). Exact no-op while the gene is off. See
             // `advanced/science_denial_trains_spies.rs`.
             self.claim_queues_for_denial_spies(g, pid, &plan);
-            // `spies-steal-the-lead`: before a racer exists, a Science seat
-            // trains the Spies its steals need, one at a time, under the same
-            // displacement rule. Exact no-op while the gene is off. See
-            // `advanced/spies_steal_the_lead.rs`.
-            self.claim_queues_for_steal_spies(g, pid, &plan);
             // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
             // building (the Intelligence Agency's Spy slot and level) under
             // the same displacement rule. Exact no-op while the gene is off.
@@ -28598,10 +28373,6 @@ impl AdvancedAi {
             // while the gene is off. See
             // `advanced/faith_bank_raises_the_chapel.rs`.
             self.claim_queue_for_the_chapel(g, pid, &plan);
-            // `faith-bank-founds-the-plaza`: with no Plaza for that Chapel, the
-            // bank founds one, war or not. Exact no-op while the gene is off.
-            // See `advanced/faith_bank_founds_the_plaza.rs`.
-            self.claim_queue_for_the_faith_plaza(g, pid, &plan);
             if !war_holds {
                 self.claim_capital_campus(g, pid, &plan);
             }
@@ -28679,7 +28450,7 @@ impl AdvancedAi {
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::restore_recovery_breach_production(g, held_recovery_breach);
-        Self::surge_release_field_slot(g, held_field_slot);
+        Self::surge_release_field_slot(g, None);
         // Start only over a fresh Monument or keep an observed first
         // Campus active through a routine Monument or extra Trader claim.
         // Defence wins.
@@ -28783,11 +28554,6 @@ impl AdvancedAi {
         // defence handoffs below. Exact no-op while the gene is off. See
         // `advanced/air_surge_holds_its_queue.rs`.
         self.claim_air_surge_holds_its_queue(g, pid, &plan);
-        // `every-launch-holds-the-pad`: the best pad city keeps our next
-        // unlanded launch at its head, after the air surge's hold and before
-        // the defence handoffs below, which keep the last word. Exact no-op
-        // while the gene is off. See `advanced/every_launch_holds_the_pad.rs`.
-        self.claim_every_launch_holds_the_pad(g, pid, &plan);
         // `score-seat-sprints-to-the-tally`: inside the tally window every
         // queue takes what scores most a Production and finishes in time,
         // after every ordinary writer and the pad holds, before the defence
@@ -28847,10 +28613,6 @@ impl AdvancedAi {
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
-        // `score-seat-plays-for-points`: observes the queues every writer
-        // above has settled and journals what the gene changed. Exact no-op
-        // off. See `advanced/score_seat.rs`.
-        self.journal_score_seat(g, pid, &plan);
         // A delegating lane has already spent through the baseline governor.
         if active_victory_target.is_some()
             && !lane_delegating

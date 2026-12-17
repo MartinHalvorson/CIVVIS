@@ -300,24 +300,7 @@ impl AdvancedAi {
     /// a boost, on `production_value`'s raw scale. Zero when the gene is off
     /// or nothing is chased.
     pub(super) fn eureka_production_premium(&self, g: &Game, pid: usize, item: &Item) -> f64 {
-        if !self.eureka_chasing_production {
-            return 0.0;
-        }
-        let key = match item {
-            Item::Unit { unit } => format!("units_of:{unit}"),
-            Item::Building { building } => format!("building:{building}"),
-            Item::District { district, .. } => {
-                format!("district:{}", g.district_family(*district))
-            }
-            _ => return 0.0,
-        };
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| chase.trigger == key)
-            .map(|chase| chase.per_step() * EUREKA_PRODUCTION_VALUE_PER_POINT)
-            .sum();
-        premium.min(EUREKA_PRODUCTION_VALUE_CAP)
+        0.0
     }
 }
 

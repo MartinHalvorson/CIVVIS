@@ -164,8 +164,7 @@ fn melee_taker(spec: &crate::rules::UnitSpec) -> bool {
 impl AdvancedAi {
     /// The gene is on and the seat plays the Domination lane.
     pub(super) fn hopeless_army_active(&self, g: &Game) -> bool {
-        self.hopeless_army_yields_the_queue
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        false
     }
 
     /// Whether `pid` can lay `kind` down in any of its cities. A unit whose
@@ -289,18 +288,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<HopelessWalls> {
-        if !self.hopeless_army_active(g) {
-            return None;
-        }
-        let target = plan.target_city.and_then(|cid| g.cities.get(&cid))?;
-        if target.owner == pid
-            || !(g.is_at_war(pid, target.owner)
-                || (plan.strategy == GrandStrategy::Conquest
-                    && plan.target_player == Some(target.owner)))
-        {
-            return None;
-        }
-        Self::walls_nothing_breaches(g, pid, target.id)
+        None
     }
 
     /// The strategic scorer's land army target under the gene: the per-city
@@ -316,14 +304,7 @@ impl AdvancedAi {
         city_count: usize,
         desired: usize,
     ) -> usize {
-        if threatened
-            || plan.threatened_city.is_some()
-            || desired <= city_count
-            || self.hopeless_offensive(g, pid, plan).is_none()
-        {
-            return desired;
-        }
-        city_count
+        desired
     }
 }
 

@@ -2961,7 +2961,7 @@ impl AdvancedAi {
                 .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP)
         });
         let mut field = self.danger_field(g, pid, self.strike_reach);
-        field.reads_the_tile_it_leaves = self.field_reads_the_tile_it_leaves;
+        field.reads_the_tile_it_leaves = false;
         if self.shared_danger {
             field.share(g);
         }
@@ -2992,7 +2992,7 @@ impl AdvancedAi {
         }
         if struck {
             field = self.danger_field(g, pid, self.strike_reach);
-            field.reads_the_tile_it_leaves = self.field_reads_the_tile_it_leaves;
+            field.reads_the_tile_it_leaves = false;
             if self.shared_danger {
                 field.share(g);
             }

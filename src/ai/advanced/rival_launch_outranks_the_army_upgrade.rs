@@ -48,16 +48,7 @@ impl AdvancedAi {
     /// space project. `None` otherwise.
     pub(super) fn rival_launch_rocketry_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
         let rocketry = crate::name!("rocketry");
-        if !self.rival_launch_outranks_the_army_upgrade
-            || self.space_race_excluded()
-            || !g.victory_conditions.science
-            || self.raced_target() != Some(VictoryTarget::Science)
-            || !g.rules.techs.contains_key(rocketry)
-            || g.players[pid].techs.contains(&rocketry)
-        {
-            return None;
-        }
-        Self::rival_launch_leader(g, pid).map(|_| "rocketry")
+        None
     }
 
     /// The journal reason for a research step this gene chose.

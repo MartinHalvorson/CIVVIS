@@ -21,59 +21,6 @@ use super::*;
 
 impl AdvancedAi {
     pub(super) fn religion_upkeep_card(&self, g: &Game, pid: usize) -> Option<(&'static str, f64)> {
-        if !self.religion_seat_cuts_the_upkeep
-            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            || g.players[pid].religion.is_none()
-            || g.is_arena()
-        {
-            return None;
-        }
-        let player = &g.players[pid];
-        let available = g.available_policies(pid);
-        for card in ["levee_en_masse", "conscription"] {
-            let name = Name::new(card);
-            if !available.contains(&name) && !player.policies.contains(&name) {
-                continue;
-            }
-            let discount = g.rules.policies[card].effects["unit_maintenance_discount"];
-            let other_discount = (g.policy_effect(pid, "unit_maintenance_discount")
-                - if player.policies.contains(&name) {
-                    discount
-                } else {
-                    0.0
-                })
-            .max(0.0);
-            let saving: f64 = g
-                .player_unit_ids(pid)
-                .into_iter()
-                .map(|uid| {
-                    let unit = &g.units[&uid];
-                    let formation = match unit.formation {
-                        1 => 1.5,
-                        2.. => 2.0,
-                        _ => 1.0,
-                    };
-                    let bill = g
-                        .host_unit_facts
-                        .get(&uid)
-                        .and_then(|facts| facts.maintenance)
-                        .unwrap_or(g.rules.units[unit.kind].maintenance * formation);
-                    (bill - other_discount).max(0.0).min(discount)
-                })
-                .sum();
-            // The base deck runs first and can have removed a turn-start
-            // card while native income still includes its discount.
-            let held = player.policies.contains(&name) || self.turn_start_policies.contains(&name);
-            let needs_relief = if held {
-                player.gold_per_turn < saving
-            } else {
-                player.gold_per_turn < 0.0
-                    && player.gold < -player.gold_per_turn * DRAIN_RUNWAY_TURNS
-            };
-            if saving >= DRAIN_CARD_MIN_GOLD && needs_relief {
-                return Some((card, saving));
-            }
-        }
         None
     }
 

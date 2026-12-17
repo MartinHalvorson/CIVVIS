@@ -55,27 +55,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.capital_monument_after_the_second_city {
-            return None;
-        }
-        let city = g.cities.get(&cid)?;
-        if !city.is_capital
-            || city.owner != pid
-            || g.player_city_ids(pid).len() < CAPITAL_MONUMENT_MIN_CITIES
-            || plan.threatened_city == Some(cid)
-            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-        {
-            return None;
-        }
-        let monument = BasicAi::civ_building(g, pid, cid, "monument")?;
-        let production = g.city_yields(cid).production;
-        let turns = g.host_production_turns(cid, &monument).unwrap_or_else(|| {
-            let remaining = g.item_cost_for_city(pid, cid, &monument)
-                - g.item_invested_production(cid, &monument);
-            remaining.max(0.0) / production.max(0.5)
-        });
-        (turns <= g.standard_duration(CAPITAL_MONUMENT_MAX_STANDARD) as f64)
-            .then_some((monument, turns))
+        None
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene claims
@@ -89,8 +69,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        self.capital_monument_item(g, pid, cid, plan)
-            .is_some_and(|(monument, _)| monument == *item)
+        false
     }
 
     /// Whether the capital's queue head `item` may wait for the Monument:
@@ -122,62 +101,7 @@ impl AdvancedAi {
     /// See the module: the capital claims its Monument once the second city
     /// stands. Exact no-op with the gene off.
     pub(super) fn claim_capital_monument(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.capital_monument_after_the_second_city {
-            return;
-        }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
-        if at_major_war {
-            return;
-        }
-        let Some(cid) = g
-            .player_city_ids(pid)
-            .into_iter()
-            .find(|cid| g.cities[cid].is_capital)
-        else {
-            return;
-        };
-        let Some((monument, turns)) = self.capital_monument_item(g, pid, cid, plan) else {
-            return;
-        };
-        let head = g.cities[&cid].queue.first().cloned();
-        if head.as_ref() == Some(&monument) {
-            return;
-        }
-        if let Some(item) = &head {
-            if !Self::capital_monument_may_defer(g, pid, cid, item)
-                || (self.first_religion_temple_holds_queue(g, pid, cid, plan)
-                    && g.player_city_ids(pid).len() >= 5
-                    && g.player_unit_ids(pid)
-                        .into_iter()
-                        .any(|uid| g.units[&uid].kind == "settler"))
-            {
-                return;
-            }
-        }
-        let name = g.cities[&cid].name.clone();
-        let cities = g.player_city_ids(pid).len();
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city: cid,
-                item: monument,
-            },
-        )
-        .is_ok()
-        {
-            think!(self.journal(), Cities, Decision,
-                   "{name} claims its Monument for the civics";
-                   "capital-monument-after-the-second-city: {cities} cities standing, \
-                    {turns:.1} turns, ahead of {}",
-                   head.map_or_else(|| "an idle queue".to_string(), |item| format!(
-                       "{} (it keeps its progress)", Self::plain_item(&item))));
-        }
+        return;
     }
 }
 

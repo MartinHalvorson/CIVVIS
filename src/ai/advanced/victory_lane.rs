@@ -234,7 +234,7 @@ impl AdvancedAi {
         if self.victory_portfolio {
             return self.portfolio_objective(plan.strategy);
         }
-        self.lane_or_plan(self.lane_policy_deck, g, pid, plan)
+        self.lane_or_plan(false, g, pid, plan)
     }
 
     /// `lane-culture-spending`: the lane the Culture Faith pass and its

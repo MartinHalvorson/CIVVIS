@@ -127,14 +127,7 @@ impl AdvancedAi {
         if !self.diplo_seat_statue_harbor_2 {
             return;
         }
-        let war_holds = self.threatened_war_holds_the_claims_holds(g, pid, plan);
-        if war_holds {
-            // `statue-claims-run-behind-the-front`: the rear cities under
-            // the threatened war's hold. Exact no-op with the gene off.
-            self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
-        } else {
-            self.claim_statue_harbor(g, pid, plan);
-        }
+        self.claim_statue_harbor(g, pid, plan);
     }
 }
 

@@ -35,28 +35,6 @@ impl AdvancedAi {
         rows: &[Objective],
         visible: &crate::world::TileBits,
     ) -> bool {
-        if !self.home_war_calls_off_the_camp {
-            return false;
-        }
-        let short_defences: Vec<Pos> = rows
-            .iter()
-            .filter(|row| row.kind == ObjectiveKind::Defend && row.requirement.strength > 0.0)
-            .map(|row| row.at)
-            .collect();
-        if short_defences.is_empty() {
-            return false;
-        }
-        g.units.values().any(|unit| {
-            unit.owner != pid
-                && g.is_at_war(pid, unit.owner)
-                && g.players.get(unit.owner).is_some_and(|player| {
-                    !player.is_minor && !player.is_barbarian && !player.is_free_city
-                })
-                && g.rules.units[unit.kind].class == "military"
-                && self.observed(g, pid, visible, unit)
-                && short_defences
-                    .iter()
-                    .any(|pos| g.wdist(unit.pos, *pos) <= THREAT_RELIEF_RADIUS)
-        })
+        false
     }
 }

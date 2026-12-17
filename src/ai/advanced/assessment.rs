@@ -879,8 +879,7 @@ impl AdvancedAi {
         // `war-threat-holds-recovery`: a city threatened in the war's last
         // few turns counts as threatened now. `false` with the gene off. See
         // `advanced/war_threat_holds_recovery.rs`.
-        let threat_seen = threatened_city.is_some()
-            || (at_war && self.war_threat_holds(g, threatened_city.is_some()));
+        let threat_seen = threatened_city.is_some();
         let threat_recovery = threat_seen
             && !(self.recovery_needs_the_deficit
                 && my_power >= RECOVERY_THREAT_POWER_RATIO * recovery_opponent_power.max(1.0));
@@ -951,15 +950,6 @@ impl AdvancedAi {
                 // empire-wide change to a competing victory yields the lane.
                 && !(active_victory_target == Some(VictoryTarget::Culture)
                     && *counter == GrandStrategy::Science)
-                // `religion-lane-outlasts-the-denial`: the same for a founded
-                // Religion lane. False with the gene off. See
-                // `advanced/religion_lane_outlasts_the_denial.rs`.
-                && !self.religion_lane_outlasts_the_denial_for(
-                    g,
-                    pid,
-                    active_victory_target,
-                    *counter,
-                )
                 // `science-lane-outlasts-the-futile-counter`: a Science lane
                 // is not turned to a Conquest counter its army lacks the
                 // edge to declare. False with the gene off. See
@@ -1017,15 +1007,6 @@ impl AdvancedAi {
                 // target. False with the gene off. See
                 // `advanced/stalled_expansion_hands_over_the_lane.rs`.
                 && !self.stalled_expansion_hands_over_for(g, target, cities.len())
-                // `religion-core-ends-expansion`: a Religion lane that has
-                // founded and holds its core of cities follows the lane; the
-                // Settlers read the same city target. False with the gene
-                // off. See `advanced/religion_core_ends_expansion.rs`.
-                && !self.religion_core_ends_expansion_for(
-                    Some(target),
-                    g.players[pid].religion.is_some(),
-                    cities.len(),
-                )
                 // `domination-lane-hands-over`: a conquest lane with the opening
                 // band's cities in hand goes to war; it does not wait for a city
                 // target the map cannot meet.
@@ -1407,10 +1388,6 @@ impl AdvancedAi {
                     self.diplomatic_contender_to_eliminate(g, pid)
                         .filter(|rival| active_fronts.contains(rival))
                 })
-                // `denial-target-leads-the-fronts`: the countered rival we are
-                // already fighting, ahead of the second front and the running
-                // front. See `advanced/denial_target_front.rs`.
-                .or_else(|| self.denial_target_front(actionable_denial, active_fronts))
                 .or_else(|| {
                     self.one_war_second_front(g, pid)
                         // See `second_front_waits_for_the_front` and
@@ -1798,7 +1775,7 @@ impl AdvancedAi {
         // left, the target's own is the objective. `None` with the gene off.
         // See `advanced/last_two_capitals.rs`.
         let last_two_capital = if finish_or_racer.is_none() {
-            self.last_two_capitals_objective(g, pid, target_player)
+            None
         } else {
             None
         };

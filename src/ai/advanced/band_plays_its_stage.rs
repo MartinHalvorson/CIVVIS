@@ -274,26 +274,18 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
-        let ordinary = (self.band_stage_needs_three_venues
-            && (self.base.band_plays_at_level_three || self.base.band_plays_what_it_can_reach))
-            .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
-            .flatten();
         let mut reachable_counts = None;
         if self.base.band_plays_at_level_three {
             // `band-stage-needs-three-venues`: see the module notes.
-            let floor = if self.band_stage_needs_three_venues {
-                THREE_VENUES
-            } else {
-                1
-            };
-            let counts = reachable_counts
-                .get_or_insert_with(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()));
+            let floor = 1;
+            let counts =
+                reachable_counts.get_or_insert_with(|| stage_counts(g, pid, Some(uid), None));
             if let Some(promotion) = level_three_promotion(g, uid, offered, floor, counts) {
                 return Some(promotion);
             }
         }
         let counts = if self.base.band_plays_what_it_can_reach {
-            reachable_counts.unwrap_or_else(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()))
+            reachable_counts.unwrap_or_else(|| stage_counts(g, pid, Some(uid), None))
         } else {
             stage_counts(g, pid, None, None)
         };

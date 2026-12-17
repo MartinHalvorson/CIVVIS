@@ -28,14 +28,7 @@ impl AdvancedAi {
         actionable_denial: Option<(usize, GrandStrategy)>,
         active_fronts: &[usize],
     ) -> Option<usize> {
-        if !self.denial_target_leads_the_fronts {
-            return None;
-        }
-        actionable_denial
-            .filter(|(rival, counter)| {
-                *counter == GrandStrategy::Conquest && active_fronts.contains(rival)
-            })
-            .map(|(rival, _)| rival)
+        None
     }
 }
 

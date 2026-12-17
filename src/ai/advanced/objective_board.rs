@@ -1050,20 +1050,7 @@ impl AdvancedAi {
         cid: u32,
         visible: &crate::world::TileBits,
     ) -> bool {
-        if !self.city_under_fire_ranks_first {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        city.owner == pid
-            && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city))
-            && self
-                .objective_board_state
-                .damage_rate
-                .get(&cid)
-                .is_some_and(|rate| *rate > 0.0)
-            && self.capital_defense_contact(g, pid, city.pos, visible)
+        false
     }
 
     /// Hostile military strength within `radius` of `at`, visible in the
@@ -1303,11 +1290,7 @@ impl AdvancedAi {
                 turn,
                 center: city.hp.max(0),
                 walls: city.wall_hp.max(0),
-                native_wall_capacity: if self.city_under_fire_ranks_first {
-                    g.observed_city_max_wall_hp.get(cid).copied()
-                } else {
-                    None
-                },
+                native_wall_capacity: None,
             };
             let health = sample.combined();
             let rate = self
@@ -1333,16 +1316,11 @@ impl AdvancedAi {
                 && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city));
             let contact = adjacent_contact
                 || (damaged && self.native_recovery_capital_contact(g, pid, plan, *cid, visible));
-            // `city-under-fire-ranks-first`: a city losing health with a
-            // hostile beside it keeps its row through the pressure gate. Off,
-            // `under_fire` reads false.
-            let under_fire = self.city_under_fire(g, pid, *cid, visible);
             let breached_capital = Self::native_breached_capital_has_taker(g, pid, *cid);
             let capital_screen = screened_capital == Some(*cid);
             let guarded = duel_guard == Some(*cid);
             if danger < BASTION_PRESSURE
                 && !(contact && damaged)
-                && !under_fire
                 && !capital_screen
                 && !breached_capital
                 && !guarded
@@ -1379,7 +1357,7 @@ impl AdvancedAi {
                     // our next turn is due in one turn, not two. Live Emperor
                     // civvis-20261014T204453Z t51-52: Guayaquil at 32 and 20
                     // of 200 read deadline 2, the same as Bogota untouched.
-                    let floor = if under_fire { 1 } else { DEFEND_DEADLINE_FLOOR };
+                    let floor = DEFEND_DEADLINE_FLOOR;
                     ((f64::from(health) / rate).ceil() as u32).max(floor)
                 }
                 _ => {
@@ -1422,7 +1400,7 @@ impl AdvancedAi {
                 land: true,
                 sea: false,
                 label: city.name.clone(),
-                urgent: breached_capital || capital_under_attack || under_fire || capital_screen,
+                urgent: breached_capital || capital_under_attack || capital_screen,
             });
             // Relieve: what the units within reach cannot supply.
             let local: f64 = pool
@@ -1769,13 +1747,7 @@ impl AdvancedAi {
                 urgent: false,
             });
         }
-
-        // ClearCamp: camps within reach of a city, early.
-        // `home-war-calls-off-the-camp`: no camp is chased while a major's
-        // army stands at a city whose Defend row is short. `false` with the
-        // gene off. See `advanced/home_war_calls_off_the_camp.rs`.
-        let home_war = self.home_war_calls_off_the_camps(g, pid, &rows, visible);
-        if !arena && !home_war && turn < g.standard_duration(CAMP_TURN_LIMIT) {
+        if !arena && turn < g.standard_duration(CAMP_TURN_LIMIT) {
             // `camps-close-the-age`: a seat a camp or two short of a Normal
             // Age raises every ClearCamp row, asks two bodies of each, and
             // dates them to the era's end. See `advanced/camps_close_the_age.rs`.
@@ -2078,9 +2050,6 @@ impl AdvancedAi {
         let burning: BTreeSet<ObjectiveKey> = rows
             .iter()
             .filter_map(|row| match row.key {
-                ObjectiveKey::Defend(cid) if self.city_under_fire(g, pid, cid, visible) => {
-                    Some(row.key)
-                }
                 _ => None,
             })
             .collect();
@@ -2204,9 +2173,6 @@ impl AdvancedAi {
         let screened_capital = robot_threatened_capital.or(siege_pair);
         let mut rows = self.board_rows(g, pid, plan, &visible, &pool, screened_capital);
         Self::rank_rows(g, &mut rows, &pool, &facts);
-        if self.city_under_fire_ranks_first {
-            self.city_under_fire_first(g, pid, &visible, &mut rows);
-        }
         // `safe-capital-yields-the-falling-city`: after the capital's
         // promotion, before the native screens (which still put a capital
         // they see threatened first). A no-op with the gene off.

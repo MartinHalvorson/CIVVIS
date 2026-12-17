@@ -169,40 +169,7 @@ impl AdvancedAi {
         group: &ForceGroup,
         enemies: &[Pos],
     ) -> Option<ScreenFrame> {
-        if !self.screen_the_shooters
-            || group.units.len() < 2
-            || enemies.is_empty()
-            || !matches!(
-                Self::force_role(g, uid),
-                ForceRole::Ranged | ForceRole::Siege
-            )
-        {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if nearest(g, unit.pos, enemies) > SCREEN_BAND {
-            return None;
-        }
-        let melee: Vec<(Pos, i32)> = group
-            .units
-            .iter()
-            .filter(|other| **other != uid)
-            .filter_map(|other| {
-                let stands = g.units.get(other)?;
-                matches!(
-                    Self::force_role(g, *other),
-                    ForceRole::Vanguard | ForceRole::Mobile
-                )
-                .then(|| (stands.pos, nearest(g, stands.pos, enemies)))
-            })
-            .collect();
-        if melee.is_empty() {
-            return None;
-        }
-        Some(ScreenFrame {
-            melee,
-            enemies: enemies.to_vec(),
-        })
+        None
     }
 
     /// The screen a shooter's tile receives: `SHOOTER_SCREEN_WEIGHT` screen

@@ -148,22 +148,7 @@ impl AdvancedAi {
         pid: usize,
         contender: usize,
     ) -> bool {
-        if !self.capital_taken_moves_on || !self.holds_original_capital_of(g, pid, contender) {
-            return false;
-        }
-        let contender_clock = self.moves_on_dvp_clock(g, contender);
-        let margin = f64::from(g.standard_duration(CLOCK_MARGIN_TURNS));
-        g.players
-            .iter()
-            .filter(|rival| {
-                rival.id != pid
-                    && rival.id != contender
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-            })
-            .filter_map(|rival| self.moves_on_race_clock(g, rival.id))
-            .any(|clock| clock + margin < contender_clock)
+        false
     }
 
     /// `elimination-yields-to-a-launch`: whether the elimination front on
@@ -219,37 +204,7 @@ impl AdvancedAi {
     /// we are at war with it yet; `None` with the gene off or while the
     /// front still has a reason to hold the army. See the module docs.
     pub(crate) fn capital_moves_on_next(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.capital_taken_moves_on
-            || !self.one_war_at_a_time
-            || self.forced_target_player.is_some()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let front_state = self.one_war.as_ref()?;
-        let front = front_state.target;
-        if !g.is_at_war(pid, front) || !self.holds_original_capital_of(g, pid, front) {
-            return None;
-        }
-        // Part 2: the yielding contender hands the army to the shortest
-        // clock that holds a capital, else to the cheapest next capital.
-        if self.diplomatic_contender_base(g, pid) == Some(front)
-            && self.elimination_yields_to_a_shorter_clock(g, pid, front)
-        {
-            return self.moves_on_capital_holder(g, pid, front);
-        }
-        // Part 1: a refused CapitalSecured peace.
-        let refused = self.one_war_peace(g, pid, front) == Some(OneWarPeace::CapitalSecured)
-            && front_state.closure_wanted_since.is_some_and(|since| {
-                g.turn.saturating_sub(since) >= g.standard_duration(CAPITAL_MOVES_ON_TURNS).max(1)
-            });
-        if !refused
-            || self.diplomatic_contender_to_eliminate(g, pid) == Some(front)
-            || self.moves_on_shortest_clock(g, pid) == Some(front)
-        {
-            return None;
-        }
-        self.domination_followup_target(g, pid, Some(front))
+        None
     }
 
     /// The next capital's owner after `beaten`: the shortest-clock rival when
@@ -308,12 +263,7 @@ impl AdvancedAi {
     /// legal, and passing the version-2 declaration edge.
     pub(crate) fn capital_moves_on_second_front(&self, g: &Game, pid: usize) -> Option<usize> {
         let front = self.one_war_front()?;
-        self.capital_moves_on_next(g, pid).filter(|next| {
-            *next != front
-                && !g.is_at_war(pid, *next)
-                && self.campaign_target_legal(g, pid, *next)
-                && self.declaration_edge_2(g, pid, *next).passes()
-        })
+        None
     }
 }
 

@@ -1634,12 +1634,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn settler_target_hysteresis_on(&self) -> bool {
-        self.settler_target_hysteresis
-            // The deployment bridge's watchdog (`settler-never-idles`) is
-            // the bounded recovery owner.  Keeping this conjunct means a
-            // screen's explicit hysteresis-withholding arm remains a true
-            // ablation even when it enables the broader live universe.
-            || (self.settler_never_idles && self.settler_routing_recovery_on())
+        (self.settler_never_idles && self.settler_routing_recovery_on())
     }
 
     /// The first six legal founding rings beside a revealed city-state are not
@@ -4010,18 +4005,7 @@ impl AdvancedAi {
         // than the floor allows; the caller keeps the original target and the
         // deferral is rolled back below, exactly as a missing alternate is.
         let fallback = fallback.filter(|candidate| {
-            if !self.detour_keeps_the_site_worth {
-                return true;
-            }
-            let kept = self.settle_value(g, pid, target);
-            // The site being left is one link of the walk, and its worth is
-            // read with today's hostiles on it. The walk standard is the
-            // whole walk: under half the best site this Settler has been
-            // sent to, the alternate is refused too. See
-            // `advanced/settler_walk_standard.rs`.
-            (kept <= 0.0
-                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR)
-                && self.detour_alternate_clears_walk_standard(g, pid, uid, target, *candidate)
+            return true;
         });
         let Some(fallback) = fallback else {
             match previous {
@@ -4894,13 +4878,6 @@ impl AdvancedAi {
         if self.settler_never_idles {
             self.note_settler_idle(g, uid);
         }
-        // `settler-walk-clock-runs-all-game`: the walk clock ticks here, on
-        // every stepped turn, so the turns the branches below spend retreating,
-        // fleeing or walking to shelter count toward the walk limits. See
-        // `advanced/settler_walk_deadline.rs`.
-        if self.settler_walk_clock_runs_all_game {
-            self.note_settler_walk(g, pid, uid);
-        }
         if self.settle_sooner
             || self.fog_yields_to_a_stranded_settler
             || self.fog_yields_to_a_stranded_settler_2
@@ -4964,12 +4941,6 @@ impl AdvancedAi {
                 self.settler_stalls.remove(&uid);
                 self.settler_blocked_turns.remove(&uid);
             }
-        }
-        // `capital-founds-before-it-flees`: a cityless seat's Settler founds
-        // where it stands before any retreat once a threat is in reach or its
-        // walk runs late. `false` with the gene off.
-        if self.capital_founds_before_it_flees_step(g, pid, uid) {
-            return true;
         }
         // An expansion settler can replace its exposed civilian with a city
         // before the retreat rules run, even short of its preferred target.
@@ -5204,12 +5175,6 @@ impl AdvancedAi {
                 self.detour_settler_around_visible_threat(g, pid, uid, target)
                     .unwrap_or(target)
             });
-            // `capital-founds-before-it-flees`: a long walk, a detour or no
-            // site at all gives way to the capital here. `false` with the gene
-            // off.
-            if self.capital_founds_instead_of_walking(g, pid, uid, planned, target) {
-                return true;
-            }
             if target == Some(current) && g.can_found_city(uid) {
                 // `capital-leaves-the-frost`: on snow or tundra, step toward
                 // warmer ground and look before founding, while the speed's

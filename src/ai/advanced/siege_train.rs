@@ -2849,12 +2849,7 @@ impl AdvancedAi {
                 unit.owner == pid
                     && spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && g.wdist(unit.pos, city.pos)
-                        <= if self.stage_musters_out_of_reach {
-                            MUSTER_FAR
-                        } else {
-                            STAGING_FAR
-                        }
+                    && g.wdist(unit.pos, city.pos) <= { STAGING_FAR }
             })
     }
 
@@ -2912,8 +2907,6 @@ impl AdvancedAi {
             .siege_counts_posted_shooters
             .then(|| posted_shooters(g, pid, city.id, force).1);
         let mut users = false;
-        // `guns-enter-together`: see `gun_barred_from_its_post`.
-        let group = self.entry_group(g, pid, city);
         for uid in force {
             let Some(unit) = g.units.get(uid) else {
                 continue;
@@ -2922,12 +2915,6 @@ impl AdvancedAi {
                 continue;
             }
             match arm_of(g, *uid) {
-                Arm::Siege
-                    if self.breach_gun_fit(g, *uid)
-                        && self.gun_barred_from_its_post(g, pid, *uid, city, &group) =>
-                {
-                    reading.barred_guns += 1;
-                }
                 Arm::Siege if self.breach_gun_fit(g, *uid) => reading.guns += 1,
                 Arm::Siege => reading.wounded_guns += 1,
                 Arm::Shooter if self.siege_member_fit(g, *uid) => {
@@ -3341,135 +3328,6 @@ impl AdvancedAi {
                 || dying
                 || designate_taker(g, &city, &force)
                     .is_some_and(|uid| f64::from(city.hp) <= taker_blow(g, pid, uid, cid)));
-        // `stage-musters-out-of-reach`: the train may close on its staging
-        // ring when the Stage -> Invest step below would fire with the
-        // mustered members standing on the ring — the bill met, the walls
-        // answered and no breaker hold read, all over the members within
-        // `MUSTER_BREACH_FAR` (a staging gun holds on its own danger line, and
-        // a muster stand lies out of every ranged and city strike) — so the
-        // body closes only when the siege will invest. The bill read only
-        // `MUSTER_FAR` once: live Emperor civvis-20261006T081907Z (game 210)
-        // held Pella's train from turn 170 to 179 at "0 strength within 8
-        // tiles" while its budget within 10 read entry-ready (1.3 turns
-        // against 5.2 endurance by turn 179) and the walls fell 400 -> 0, the
-        // capital at 55 health when Macedon's culture won at 182.
-        if self.stage_musters_out_of_reach {
-            let mustered: f64 = force
-                .iter()
-                .filter(|uid| g.wdist(g.units[uid].pos, city.pos) <= MUSTER_BREACH_FAR)
-                .map(|uid| unit_power(g, *uid))
-                .sum();
-            let no_breaker_mustered = !arena && self.siege_needs_a_breaker && {
-                let mut reading =
-                    self.breach_reading_within(g, pid, &city, &force, MUSTER_BREACH_FAR);
-                reading.air_walls = self.air_breach_walls(g, pid, cid);
-                if strength >= DOMINANT_BILL_SHARE * bill {
-                    reading.horizon = SHOOTER_BREACH_TURNS_DOMINANT;
-                }
-                reading.leaves_walls_shut(&city)
-            };
-            let budget_mustered =
-                self.conversion_siege_entry_budget(g, pid, cid, &force, MUSTER_BREACH_FAR);
-            let ready_mustered = !self.siege_positive_damage_budget
-                || budget_mustered.is_some_and(|(turns, endurance)| turns <= endurance * 0.8);
-            let continues_mustered = !self.siege_positive_damage_budget
-                || budget_mustered.is_some_and(|(turns, endurance)| turns <= endurance);
-            let entry_mustered = ready_mustered
-                || (self.siege_positive_damage_budget
-                    && city.wall_hp > 0
-                    && city.wall_hp < city.wall_max
-                    && continues_mustered);
-            let billed = (arena && gathered) || mustered >= bill || breach_taker.is_some();
-            let walls_answered = billed && (entry_mustered || grind) && !no_breaker_mustered;
-            // No patience valve: a Stage train cannot step into Invest before
-            // its walls are answered, and Stage guns do not fire, so a train
-            // closed on its ring early only stands under the city's reach.
-            // Live King game 178 (civvis-20261006T010219Z): the valve closed
-            // Munich's train four times with "walls answered false", and 34%
-            // of the land soldiers lost died on the staging ring in Stage.
-            // A muster whose walls are never answered waits at the line until
-            // the commitment clock retargets it.
-            let committed = muster_commitment_holds(
-                self.stage_muster_closed.get(&cid).copied(),
-                turn,
-                g.standard_duration(MUSTER_COMMIT_TURNS),
-                strength >= bill || breach_taker.is_some(),
-                no_breaker_mustered,
-            );
-            // `weak-target-skips-the-muster`: see `MUSTER_WEAK_TARGET_SHARE`.
-            // The train walks to its staging ring as it did before the
-            // muster; Stage -> Invest still waits for the walls answered.
-            let weak_target = self.weak_target_skips_the_muster
-                && g.military_power(city.owner)
-                    <= MUSTER_WEAK_TARGET_SHARE * g.military_power(pid).max(1.0);
-            let ready_stock = dying
-                || walls_answered
-                || committed
-                || weak_target
-                || restored
-                || open_go.is_some();
-            // `siege-goes-on-the-forecast`: the forecast's go closes the
-            // muster too. The shortfall below reads the stock readiness, so
-            // production is left as it was.
-            let ready = ready_stock || forecast_go;
-            // `siege-shortfall-claims-the-projects`: a held train whose whole
-            // force is short of the bill asks the cities for soldiers.
-            self.note_siege_shortfall(cid, turn, !ready_stock && strength < bill);
-            if !ready {
-                self.stage_muster_closed.remove(&cid);
-            }
-            if !ready && self.journal().wants(crate::reasoning::Level::Detail) {
-                // Why the muster holds, read as its readiness reads it: live
-                // King civvis-20261006T021637Z (game 183) held Kish's train
-                // 25 turns at 400 walls with three Bombards and a Trebuchet
-                // six to ten tiles out, and no line said which test failed.
-                let name = g
-                    .cities
-                    .get(&cid)
-                    .map(|c| c.name.clone())
-                    .unwrap_or_default();
-                let budget = budget_mustered.map_or_else(
-                    || "unknown".to_string(),
-                    |(turns, endurance)| format!("{turns:.1} turns / {endurance:.1} endurance"),
-                );
-                think!(self.journal(), Military, Detail,
-                    "Siege of {name}: the mustered train holds";
-                    "{mustered:.0} strength within {MUSTER_BREACH_FAR} tiles against a bill of {bill:.0}; \
-                     budget within {MUSTER_BREACH_FAR}: {budget}; entry {entry_mustered}, grind {grind}, \
-                     breaker hold {no_breaker_mustered}";
-                    city.pos);
-            }
-            let was = self.stage_muster_ready.insert(cid, ready);
-            if ready && was != Some(true) {
-                self.stage_muster_closed.insert(cid, turn);
-            }
-            if ready
-                && was == Some(false)
-                && self.journal().wants(crate::reasoning::Level::Decision)
-            {
-                let reason = if dying {
-                    "dying"
-                } else if walls_answered || committed {
-                    "ready"
-                } else if weak_target || restored {
-                    "weak target"
-                } else if open_go.is_some() {
-                    "open-city-is-the-objective"
-                } else {
-                    "siege-goes-on-the-forecast"
-                };
-                let name = g
-                    .cities
-                    .get(&cid)
-                    .map(|c| c.name.clone())
-                    .unwrap_or_default();
-                think!(self.journal(), Military, Decision,
-                    "Siege of {name}: the mustered train closes: {reason}";
-                    "{mustered:.0} strength within {MUSTER_BREACH_FAR} tiles against a bill of {bill:.0}; \
-                     walls answered {walls_answered}, breaker hold {no_breaker_mustered}";
-                    city.pos);
-            }
-        }
         let held_from = if restored {
             self.phantom_held_from(cid)
         } else {
@@ -3744,7 +3602,7 @@ impl AdvancedAi {
             // `stage-musters-out-of-reach`: the muster's state, at this level
             // so a busy turn's journal budget cannot drop it.
             let muster_note = match (
-                self.stage_musters_out_of_reach && stage == SiegeStage::Stage,
+                false,
                 self.stage_muster_ready.get(&cid),
                 self.stage_muster_closed.get(&cid),
             ) {
@@ -3832,8 +3690,7 @@ impl AdvancedAi {
         // a unit already beside a breached city must not walk away from it.
         // `melee-storms-an-open-city`: the taker joins an open city's assault.
         // `tower-assault`: and through a Siege Tower beside a walled one.
-        let taker_storms = (self.melee_storms_an_open_city && city.wall_hp <= 0)
-            || self.tower_bypasses(g, pid, uid, &city);
+        let taker_storms = self.tower_bypasses(g, pid, uid, &city);
         if self.breach_assault
             && (siege.taker != Some(uid) || taker_storms)
             && arm_of(g, uid) == Arm::Melee
@@ -3980,24 +3837,6 @@ impl AdvancedAi {
         }
         let here = g.units[&uid].pos;
         let distance = g.wdist(here, city.pos);
-        // `stage-musters-out-of-reach`: see `muster_step`.
-        // `siege-guns-take-a-reachable-post`: not once a gun of ours stands
-        // within its range of the city; its escort does not wait at the line.
-        if self.stage_musters_out_of_reach
-            && arm_of(g, uid) != Arm::Siege
-            && distance > CITY_STRIKE_RANGE
-            && !self
-                .stage_muster_ready
-                .get(&city.id)
-                .copied()
-                .unwrap_or(true)
-            && !(self.siege_guns_take_a_reachable_post
-                && reachable_post::gun_stands_in_range(g, pid, city.pos))
-        {
-            if let Some(acted) = self.muster_step(g, pid, uid, city) {
-                return acted;
-            }
-        }
         // `shared-danger`, as the battle planner and the reinforcement step
         // read it: a hostile's one blow a turn is split among the units of
         // ours in its reach. Unshared, a gun inside its own army read every
@@ -4500,27 +4339,7 @@ impl AdvancedAi {
         let shot_here = ranged_reach(g, &mut field, here);
         let distance = g.wdist(here, city.pos);
         let dry = |g: &Game, pos: Pos| dry_stand(g, uid, pos);
-        // `muster-walks-the-road`: wherever a dry road leads from here to
-        // the staging band, a stand is nearer by that road, not by straight
-        // distance. Live Emperor civvis-20261008T192219Z (game 433) held
-        // Taiyuan's Llaneros and Machine Guns 22-25 tiles out from turn 183 at
-        // 2,000 power against China's 861; replayed, 36% of 381 such holds
-        // over six gate passers had every straight-nearer tile in reach water,
-        // or none nearer in reach at all, with a dry road round. A member that
-        // never comes within `MUSTER_BREACH_FAR` never counts toward the
-        // muster, so the train cannot close. `None` reads straight distance.
-        let road = self
-            .muster_walks_the_road
-            .then(|| g.dry_road_steps(uid, city.pos, STAGING_FAR, MUSTER_ROAD_STEPS))
-            .filter(|steps| steps.contains_key(&here));
-        let nearness = |g: &Game, pos: Pos| -> i32 {
-            match &road {
-                Some(steps) => steps
-                    .get(&pos)
-                    .map_or(i32::MAX, |steps| i32::try_from(*steps).unwrap_or(i32::MAX)),
-                None => g.wdist(pos, city.pos),
-            }
-        };
+        let nearness = |g: &Game, pos: Pos| -> i32 { g.wdist(pos, city.pos) };
         let mut here_nearness = nearness(g, here);
         let candidates: Vec<Pos> = g
             .reachable(uid)
@@ -4545,28 +4364,6 @@ impl AdvancedAi {
             let risk = field.rotation_danger(pos, uid);
             if risk <= limit && !ranged_reach(g, &mut field, pos) {
                 stands.push((nearness(g, pos), risk, pos));
-            }
-        }
-        let by_road = road.is_some();
-        // Keep one safe metric throughout a distant approach. Using a detour
-        // only when the terrain metric stalls makes the next turn walk back
-        // to the old local minimum instead of continuing around the fire.
-        let safe_road = (by_road
-            && distance > MUSTER_BREACH_FAR
-            && risk_here <= limit
-            && !shot_here
-            && !stands.is_empty())
-        .then(|| {
-            muster_detour_steps(g, uid, city.pos, |pos| {
-                field.rotation_danger(pos, uid) <= limit && !ranged_reach(g, &mut field, pos)
-            })
-        })
-        .filter(|steps| steps.contains_key(&here));
-        if let Some(steps) = &safe_road {
-            here_nearness = i32::try_from(steps[&here]).unwrap_or(i32::MAX);
-            stands.retain(|(_, _, pos)| steps.contains_key(pos));
-            for (distance, _, pos) in &mut stands {
-                *distance = i32::try_from(steps[pos]).unwrap_or(i32::MAX);
             }
         }
         stands.sort_by_shared(|a, b| {
@@ -4602,28 +4399,11 @@ impl AdvancedAi {
         {
             let kind = g.units[&uid].kind;
             if self.base.path_walk_to(g, pid, uid, dest) {
-                if safe_road.is_some() {
-                    think!(self.journal(), Military, Detail,
-                        "Siege of {name}: the {kind} follows the safe muster road";
-                        "{dest:?} leaves {d} safe road steps to the readiness band \
-                         against {here_nearness} from {here:?}, under the muster danger \
-                         limit of {limit:.0}";
-                        city.pos);
-                } else if by_road {
-                    think!(self.journal(), Military, Detail,
-                        "Siege of {name}: the {kind} musters at {dest:?} by the road";
-                        "{} tiles from the city and {d} steps of dry road from its staging band \
-                         against {here_nearness} from {here:?}, the nearest stand under {limit:.0} \
-                         danger while the train cannot close",
-                        g.wdist(dest, city.pos);
-                        city.pos);
-                } else {
-                    think!(self.journal(), Military, Detail,
+                think!(self.journal(), Military, Detail,
                         "Siege of {name}: the {kind} musters at {dest:?}";
                         "{d} tiles from the city, the nearest stand under {limit:.0} danger while the \
                          train cannot close";
                         city.pos);
-                }
                 return Some(true);
             }
         }
@@ -5074,13 +4854,10 @@ impl AdvancedAi {
         {
             return None;
         }
-        let captures = self.melee_storms_an_open_city
-            && after.cities.get(&city.id).is_some_and(|c| c.owner == pid);
-        if !captures
-            && after
-                .units
-                .get(&uid)
-                .is_none_or(|survivor| survivor.hp < floor)
+        if after
+            .units
+            .get(&uid)
+            .is_none_or(|survivor| survivor.hp < floor)
         {
             return None;
         }
@@ -5128,10 +4905,7 @@ impl AdvancedAi {
         if volley * ASSAULT_TURNS >= to_take {
             return true;
         }
-        self.melee_storms_an_open_city
-            && city.wall_hp <= 0
-            && volley > ASSAULT_HEAL
-            && f64::from(city.hp) / (volley - ASSAULT_HEAL) <= STORM_TURNS
+        false
     }
 
     /// `tower-assault`: whether the melee member `uid` strikes the walled
@@ -5327,12 +5101,7 @@ impl AdvancedAi {
         let mut moved = false;
         // Why the approach stops short of `goal`, journaled for a gun below.
         let mut short: Option<String> = None;
-        // `guns-enter-together`: see `entry_group`. Read once, before the
-        // first step, so a gun's own step cannot change the group it is in.
-        let entering = self.entering_with(g, pid, uid, city_pos);
-        // `guns-post-for-a-near-breach`: see `near_breach`. Read once too.
-        let near = self.near_breach_size(g, pid, uid, city_pos);
-        let entering = entering.max(near);
+        let entering = 0.max(0);
         for _ in 0..4 {
             let unit = g.units.get(&uid)?;
             if unit.pos == goal {
@@ -5394,7 +5163,7 @@ impl AdvancedAi {
                     }
                     Some(dest) => {
                         let (refused, danger) =
-                            self.entry_refused(g, pid, uid, dest, entering, near > 0);
+                            self.entry_refused(g, pid, uid, dest, entering, false);
                         if g.wdist(dest, city_pos) <= CITY_STRIKE_RANGE && refused {
                             format!(
                                 "the pass-through stand {dest:?} is refused at {danger:.0} danger"
@@ -5423,10 +5192,10 @@ impl AdvancedAi {
                 if let Some(dest) = through.filter(|dest| {
                     dry_stand(g, uid, *dest)
                         && (g.wdist(*dest, city_pos) > CITY_STRIKE_RANGE
-                            || !self.entry_refused(g, pid, uid, *dest, entering, near > 0).0)
+                            || !self.entry_refused(g, pid, uid, *dest, entering, false).0)
                 }) {
                     if g.wdist(dest, city_pos) <= CITY_STRIKE_RANGE {
-                        self.note_near_breach_entry(g, pid, uid, dest, city_pos, entering, near);
+                        self.note_near_breach_entry(g, pid, uid, dest, city_pos, entering, 0);
                     }
                     moved = self.base.path_walk_to(g, pid, uid, dest);
                     if !moved {
@@ -5440,7 +5209,7 @@ impl AdvancedAi {
             // where the forward model expects the next volley to finish it.
             let inside = g.wdist(next, city_pos) <= CITY_STRIKE_RANGE;
             if inside {
-                let (refused, danger) = self.entry_refused(g, pid, uid, next, entering, near > 0);
+                let (refused, danger) = self.entry_refused(g, pid, uid, next, entering, false);
                 if refused {
                     short = Some(format!(
                         "the step to {next:?} inside the city's reach is refused at {danger:.0} danger"
@@ -5449,7 +5218,7 @@ impl AdvancedAi {
                 }
             }
             if inside && g.wdist(g.units[&uid].pos, city_pos) > CITY_STRIKE_RANGE {
-                self.note_near_breach_entry(g, pid, uid, next, city_pos, entering, near);
+                self.note_near_breach_entry(g, pid, uid, next, city_pos, entering, 0);
             }
             if !self.base.tactical_apply_move(g, pid, uid, next) {
                 short = Some(format!("the move to {next:?} was refused"));
@@ -5626,60 +5395,13 @@ impl AdvancedAi {
     /// (`group_entry_danger`), and each enters while its health covers the
     /// reply's upper roll.
     fn near_breach(&self, g: &Game, pid: usize, city: &CityView) -> Option<(Vec<u32>, f64)> {
-        if !self.guns_post_for_a_near_breach || city.wall_hp <= 0 {
-            return None;
-        }
-        let siege = self.sieges.get(&city.id)?;
-        if !matches!(siege.stage, SiegeStage::Invest | SiegeStage::Reduce) {
-            return None;
-        }
-        let guns: Vec<u32> = siege
-            .posts
-            .iter()
-            .filter(|(uid, post)| {
-                let Some(unit) = g.units.get(uid) else {
-                    return false;
-                };
-                unit.owner == pid
-                    && !g.is_embarked(unit)
-                    && arm_of(g, **uid) == Arm::Siege
-                    && self.siege_member_fit(g, **uid)
-                    && g.wdist(**post, city.pos) <= CITY_STRIKE_RANGE
-                    && g.wdist(unit.pos, city.pos) <= NEAR_BREACH_REACH
-            })
-            .map(|(uid, _)| *uid)
-            .collect();
-        let per_turn: f64 = guns
-            .iter()
-            .map(|uid| {
-                wall_damage_per_shot_reading(
-                    g,
-                    *uid,
-                    city.id,
-                    self.capital_breach_reads_wing_and_robot,
-                )
-            })
-            .sum();
-        if per_turn <= 0.0 {
-            return None;
-        }
-        let turns = f64::from(city.wall_hp) / per_turn;
-        (turns <= NEAR_BREACH_TURNS).then_some((guns, turns))
+        None
     }
 
     /// `guns-post-for-a-near-breach`: the size of the near-breach group `uid`
     /// belongs to at the city on `city_pos`, or 0.
     fn near_breach_size(&self, g: &Game, pid: usize, uid: u32, city_pos: Pos) -> usize {
-        if !self.guns_post_for_a_near_breach {
-            return 0;
-        }
-        let Some(city) = g.city_at(city_pos).and_then(|cid| CityView::of(g, cid)) else {
-            return 0;
-        };
-        match self.near_breach(g, pid, &city) {
-            Some((group, _)) if group.contains(&uid) => group.len(),
-            _ => 0,
-        }
+        0
     }
 
     /// `guns-post-for-a-near-breach`: one line for a gun that steps inside the
@@ -5707,9 +5429,7 @@ impl AdvancedAi {
         let Some(city) = g.city_at(city_pos).and_then(|cid| CityView::of(g, cid)) else {
             return;
         };
-        let turns = self
-            .near_breach(g, pid, &city)
-            .map_or(f64::INFINITY, |(_, turns)| turns);
+        let turns = f64::INFINITY;
         let name = g
             .cities
             .get(&city.id)
@@ -5727,18 +5447,7 @@ impl AdvancedAi {
     /// it walks toward its post at the city on `city_pos`, or 0 when it walks
     /// alone (the gene off, an unwalled city, or a unit outside the group).
     fn entering_with(&self, g: &Game, pid: usize, uid: u32, city_pos: Pos) -> usize {
-        if !self.guns_enter_together {
-            return 0;
-        }
-        let Some(city) = g.city_at(city_pos).and_then(|cid| CityView::of(g, cid)) else {
-            return 0;
-        };
-        let group = self.entry_group(g, pid, &city);
-        if group.contains(&uid) {
-            group.len()
-        } else {
-            0
-        }
+        0
     }
 
     /// `guns-enter-together`: the fit siege guns of a walled siege whose
@@ -5751,30 +5460,7 @@ impl AdvancedAi {
     /// two, the approach read ~108 on every post against a Bombard, and not
     /// one Bombard fired in twenty turns; the walls went 400 -> 391.
     fn entry_group(&self, g: &Game, pid: usize, city: &CityView) -> Vec<u32> {
-        if !self.guns_enter_together || city.wall_hp <= 0 {
-            return Vec::new();
-        }
-        let Some(siege) = self.sieges.get(&city.id) else {
-            return Vec::new();
-        };
-        siege
-            .posts
-            .iter()
-            .filter(|(uid, post)| {
-                let Some(unit) = g.units.get(uid) else {
-                    return false;
-                };
-                unit.owner == pid
-                    && !g.is_embarked(unit)
-                    && arm_of(g, **uid) == Arm::Siege
-                    && self.siege_member_fit(g, **uid)
-                    && g.wdist(**post, city.pos) <= CITY_STRIKE_RANGE
-                    && (unit.pos == **post
-                        || g.wdist(unit.pos, city.pos) <= CITY_STRIKE_RANGE + 1
-                        || (unit.moves_left > 0.0 && g.reachable(**uid).contains(post)))
-            })
-            .map(|(uid, _)| *uid)
-            .collect()
+        Vec::new()
     }
 
     /// Whether a fit gun near a walled siege serves it whatever row the
@@ -5785,7 +5471,7 @@ impl AdvancedAi {
     /// held five tiles from Krakow from turn 145 to 176 while the siege
     /// counted one or two guns.
     fn nearby_guns_join(&self) -> bool {
-        self.breach_counts_nearby_guns || self.guns_enter_together
+        self.breach_counts_nearby_guns
     }
 
     /// `guns-enter-together`: the Stage march's remembered-hostile terms for
@@ -5798,27 +5484,7 @@ impl AdvancedAi {
     /// hostile seen in the fog ... its blow there reads 48-55 against a limit
     /// of 27", twelve times between turns 150 and 174.
     fn staging_fog_terms(&self, g: &Game, pid: usize, city: &CityView, uid: u32) -> (f64, bool) {
-        if !self.guns_enter_together || arm_of(g, uid) != Arm::Siege {
-            return (1.0, false);
-        }
-        let guns: Vec<i32> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && !g.is_embarked(unit)
-                    && arm_of(g, unit.id) == Arm::Siege
-                    && self.siege_member_fit(g, unit.id)
-            })
-            .map(|unit| g.wdist(unit.pos, city.pos))
-            .filter(|distance| *distance <= STAGING_FAR + 3)
-            .collect();
-        let marching = guns.len().max(1) as f64;
-        let on_ring = guns
-            .iter()
-            .filter(|distance| **distance <= STAGING_FAR)
-            .count();
-        (marching, on_ring >= 2)
+        (1.0, false)
     }
 
     /// `guns-enter-together`: whether a fit gun of the train can put a shot
@@ -5836,32 +5502,7 @@ impl AdvancedAi {
         city: &CityView,
         group: &[u32],
     ) -> bool {
-        if !self.guns_enter_together || city.wall_hp <= 0 {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let range = g.unit_attack_range(uid).max(1);
-        if g.wdist(unit.pos, city.pos) <= range {
-            return false;
-        }
-        let Some(post) = self
-            .sieges
-            .get(&city.id)
-            .and_then(|siege| siege.posts.get(&uid))
-            .copied()
-        else {
-            return false;
-        };
-        if g.wdist(post, city.pos) > CITY_STRIKE_RANGE {
-            return false;
-        }
-        let entering = if group.contains(&uid) { group.len() } else { 0 };
-        // `guns-post-for-a-near-breach`: see `near_breach`.
-        let near = self.near_breach_size(g, pid, uid, city.pos);
-        self.entry_refused(g, pid, uid, post, entering.max(near), near > 0)
-            .0
+        false
     }
 
     /// Walk to the first goal reachable this turn, else one step toward the
@@ -6117,9 +5758,6 @@ impl AdvancedAi {
         self.census.anvil_turns += 1;
         let unit = g.units[&uid].clone();
         if unit.pos == post {
-            if self.anvil_garrison_holds(g, uid, post, city.pos, city.wall_hp) {
-                return Some(self.base.fortify_or_stop(g, pid, uid));
-            }
             if let Some(acted) = self.anvil_blow(g, pid, uid) {
                 return Some(acted);
             }

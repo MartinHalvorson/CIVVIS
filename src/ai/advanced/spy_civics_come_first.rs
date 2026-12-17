@@ -29,17 +29,7 @@ impl AdvancedAi {
     /// The term `civic_value` adds for `civic` under the gene: zero off, off a
     /// Science aim, and for every other civic.
     pub(super) fn spy_civic_value(&self, strategy: GrandStrategy, civic: &str) -> f64 {
-        if !self.spy_civics_come_first
-            || !(strategy == GrandStrategy::Science
-                || self.victory_target == Some(VictoryTarget::Science))
-        {
-            return 0.0;
-        }
-        match civic {
-            "nationalism" | "ideology" | "cold_war" => SPY_CIVIC_VALUE,
-            "the_enlightenment" | "mass_media" | "mobilization" => SPY_CIVIC_VALUE / 2.0,
-            _ => 0.0,
-        }
+        0.0
     }
 }
 

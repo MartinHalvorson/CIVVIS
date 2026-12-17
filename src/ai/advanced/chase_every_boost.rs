@@ -178,7 +178,7 @@ impl AdvancedAi {
             self.chase_current_production_premium(g, pid, cid, item)
                 .min(raw.max(0.0) * CHASE_V2_PRODUCTION_RAW_FRACTION)
         } else {
-            self.eureka_production_premium(g, pid, item)
+            0.0
         }
     }
 

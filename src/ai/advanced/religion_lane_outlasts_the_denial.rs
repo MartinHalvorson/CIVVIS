@@ -42,18 +42,7 @@ impl AdvancedAi {
         target: Option<VictoryTarget>,
         counter: GrandStrategy,
     ) -> bool {
-        let outlasts = self.religion_lane_outlasts_the_denial
-            && target == Some(VictoryTarget::Religion)
-            && counter == GrandStrategy::Science
-            && g.players[pid].religion.is_some();
-        if outlasts {
-            let (converted, living) = self.religious_conversion_tally(g, pid);
-            think!(self.journal(), Strategy, Detail,
-                "Religion lane keeps the plan against a science race";
-                "religion-lane-outlasts-the-denial: racing a rival's launches does not stop them; \
-                 {converted} of {living} living majors follow our religion");
-        }
-        outlasts
+        false
     }
 }
 

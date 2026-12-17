@@ -29,13 +29,7 @@ impl AdvancedAi {
     /// Culture or Domination aim, the Science Victory on, and a racer the
     /// spy network answers.
     pub(super) fn denial_wants_the_rocket_scientist(&self, g: &Game, pid: usize) -> bool {
-        self.space_denial_promotes_the_rocket_scientist
-            && g.victory_conditions.science
-            && matches!(
-                self.active_victory_target(g),
-                Some(VictoryTarget::Culture | VictoryTarget::Domination)
-            )
-            && !self.denial_spy_racers(g, pid).is_empty()
+        false
     }
 
     /// `priority` with Rocket Scientist moved to the front.

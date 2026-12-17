@@ -433,8 +433,6 @@ impl AdvancedAi {
         // six cities. One district is the empire's investment: only the city
         // that already owns, queues or has paid into a Holy Site may build it.
         let invested = |cid: u32| Self::sanctuary_district_investment(g, cid);
-        let empire_invested =
-            self.one_sanctuary && g.player_city_ids(pid).into_iter().any(invested);
         let shrine_buildings: Vec<Name> = g
             .rules
             .buildings
@@ -464,10 +462,8 @@ impl AdvancedAi {
             .collect();
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in eligible {
-            let allow_district = !(empire_invested && !invested(cid));
             let city = &g.cities[&cid];
-            let may_place_holy_site = allow_district
-                && !holy_site_districts.is_empty()
+            let may_place_holy_site = !holy_site_districts.is_empty()
                 && (!g.host_district_sites.is_empty()
                     || holy_site_districts.iter().any(|&d| {
                         g.city_accepts_new_district_site(city, d)

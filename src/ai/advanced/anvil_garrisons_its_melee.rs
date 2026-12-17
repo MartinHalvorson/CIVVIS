@@ -165,77 +165,7 @@ impl AdvancedAi {
         let Some((city, wall_hp)) = g.cities.get(&cid).map(|c| (c.pos, c.wall_hp)) else {
             return;
         };
-        if !self.anvil_garrisons_its_melee || wall_hp > 0 {
-            return;
-        }
-        let holder = self
-            .anvil_orders
-            .iter()
-            .find(|(_, post)| **post == city)
-            .map(|(uid, _)| *uid);
-        // Our melee soldier already inside is the garrison when it is the
-        // Anvil's (posted to the ring, it would walk out); one that is not
-        // the Anvil's holds the city without our help.
-        let inside = g
-            .unit_ids_at(city)
-            .iter()
-            .copied()
-            .find(|id| g.units[id].owner == pid && holds_a_city(g, *id));
-        let candidates: Vec<u32> = match inside {
-            Some(uid) if members.contains(&uid) => vec![uid],
-            Some(_) => return,
-            None => members.to_vec(),
-        };
-        let Some(pick) = melee_garrison(g, pid, city, &candidates, holder) else {
-            return;
-        };
-        let started_inside = g.units[&pick].pos == city;
-        let vacated = self.anvil_orders.insert(pick, city);
-        let mut moved_out = None;
-        if let Some(shooter) = holder {
-            self.anvil_orders.remove(&shooter);
-            let taken: BTreeSet<Pos> = self.anvil_orders.values().copied().collect();
-            if let Some(tile) = behind_the_garrison(g, pid, city, hostiles, &taken) {
-                self.anvil_orders.insert(shooter, tile);
-                moved_out = Some(shooter);
-            }
-        }
-        // A garrison beside the city trades places with whoever stands in
-        // it now, before either spends its movement: waiting for the
-        // occupant's own step leaves the city bare for a turn.
-        if !started_inside {
-            let occupant = g
-                .unit_ids_at(city)
-                .iter()
-                .copied()
-                .find(|id| *id != pick && members.contains(id) && g.units[id].owner == pid);
-            if let Some(other) = occupant {
-                if g.apply(pid, &Action::Swap { unit: pick, other }).is_ok() {
-                    self.force_groups_dirty = true;
-                }
-            }
-        }
-        if self.journal().wants(crate::reasoning::Level::Decision) {
-            let pick_kind = g.units[&pick].kind.to_string();
-            let displaced = moved_out
-                .or(holder)
-                .map(|uid| g.units[&uid].kind.to_string())
-                .unwrap_or_else(|| "nobody".to_string());
-            let strength = garrison_strength(g, pick);
-            let was = if started_inside {
-                "and stays inside"
-            } else if vacated.is_some_and(|pos| g.wdist(pos, city) == 1) {
-                "from the ring"
-            } else {
-                "from beside it"
-            };
-            let name = g.cities[&cid].name.clone();
-            think!(self.journal(), Military, Decision,
-                "Anvil at {name}: the {pick_kind} holds the unwalled city {was}";
-                "anvil-garrisons-its-melee: melee {strength:.0} inside against the {displaced}'s {:.0}; no walls stand",
-                holder.map_or(0.0, |uid| garrison_strength(g, uid));
-                city);
-        }
+        return;
     }
 
     /// `anvil-garrisons-its-melee`: whether `uid`, posted to `post`, is the
@@ -249,7 +179,7 @@ impl AdvancedAi {
         city: Pos,
         wall_hp: i32,
     ) -> bool {
-        self.anvil_garrisons_its_melee && wall_hp <= 0 && post == city && holds_a_city(g, uid)
+        false
     }
 }
 

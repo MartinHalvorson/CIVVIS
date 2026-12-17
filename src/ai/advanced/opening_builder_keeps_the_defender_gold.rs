@@ -31,10 +31,7 @@ impl AdvancedAi {
     /// The Gold the opening Builder purchase leaves for the watched capital's
     /// defenders. Zero with the gene off.
     pub(super) fn opening_builder_defender_reserve(&self, g: &Game, pid: usize) -> f64 {
-        if !self.opening_builder_keeps_the_defender_gold {
-            return 0.0;
-        }
-        self.watched_capital_defender_reserve(g, pid)
+        0.0
     }
 
     /// Journal a Builder the reserve held back: one priced within the bank

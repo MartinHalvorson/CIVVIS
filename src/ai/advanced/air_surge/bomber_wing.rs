@@ -67,14 +67,7 @@ impl AdvancedAi {
     /// bought Aluminum stock raises the goal, so a gun-resource want for it
     /// reopens the gene.
     pub(crate) fn surge_wing_fuelled(&self, g: &Game, pid: usize) -> bool {
-        if !self.surge_fields_the_bombers {
-            return false;
-        }
-        let revealed = Self::air_surge_bomber(g, pid)
-            .and_then(|bomber| g.rules.units[bomber].requires_resource)
-            .and_then(|resource| g.rules.resources.get(&resource).and_then(|spec| spec.tech))
-            .is_none_or(|tech| g.players[pid].techs.contains(&tech));
-        !revealed || self.air_wing_bomber_goal(g, pid) > 0
+        false
     }
 
     /// `surge-fields-the-bombers`: the districts that would take the air
@@ -88,47 +81,6 @@ impl AdvancedAi {
         pid: usize,
     ) -> BTreeMap<u32, Vec<Item>> {
         let mut refusals = BTreeMap::new();
-        if !self.surge_wing_fuelled(g, pid) {
-            return refusals;
-        }
-        // Resolve the immutable reservation once before building a menu.
-        // End the memo before the caller changes production.
-        let _memo = g.query_memo();
-        let Some(field) = self.air_surge_field_slot_requirement(g, pid) else {
-            return refusals;
-        };
-        if !g
-            .player_city_ids(pid)
-            .into_iter()
-            .any(|cid| Self::air_surge_city_needs_field_slot(g, pid, cid))
-        {
-            return refusals;
-        }
-        let Some(cid) = self.air_surge_field_slot_city(g, pid, field) else {
-            return refusals;
-        };
-        if !Self::air_surge_city_needs_field_slot(g, pid, cid) {
-            return refusals;
-        }
-        let founded: BTreeSet<Name> = g.cities[&cid]
-            .owned_tiles
-            .iter()
-            .filter_map(|pos| g.map.tiles[pos].district_foundation.as_ref())
-            .map(|foundation| foundation.district)
-            .collect();
-        let items: Vec<Item> = g
-            .producible_items(pid, cid)
-            .into_iter()
-            .filter(|item| match item {
-                Item::District { district, pos } if !founded.contains(district) => {
-                    Self::air_surge_field_slot_item(g, pid, cid, *district, *pos, field)
-                }
-                _ => false,
-            })
-            .collect();
-        if !items.is_empty() {
-            refusals.insert(cid, items);
-        }
         refusals
     }
 
@@ -140,40 +92,7 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
     ) -> Option<HeldRefusals> {
-        let refusals = self.surge_field_slot_refusals(g, pid);
-        if refusals.is_empty() {
-            return None;
-        }
-        if self.journal().wants(crate::reasoning::Level::Detail) {
-            for (cid, items) in &refusals {
-                think!(self.journal(), Cities, Detail,
-                       "{}'s last district slot waits for the airfield", g.cities[cid].name;
-                       "surge-fields-the-bombers: {} district choice{} held back while the air \
-                        surge has no airfield; the most productive city trains the wing",
-                       items.len(), if items.len() == 1 { "" } else { "s" });
-            }
-        }
-        let held = (
-            Arc::clone(&g.blocked_production),
-            Arc::clone(&g.blocked_districts),
-        );
-        let mut production = (*held.0).clone();
-        let mut districts = (*held.1).clone();
-        for (cid, items) in refusals {
-            for item in items {
-                if let Item::District { district, .. } = item {
-                    districts.entry(cid).or_default().insert(district);
-                }
-                production
-                    .entry(cid)
-                    .or_default()
-                    .insert(Game::production_block_key(&item));
-            }
-        }
-        g.blocked_districts = Arc::new(districts);
-        // Also retires every menu derived before the refusals.
-        g.replace_blocked_production(production);
-        Some(held)
+        None
     }
 
     /// Restore the board's own refusals after the pass.
@@ -188,16 +107,7 @@ impl AdvancedAi {
     /// launch Bombers at the city's own rate for them. `0.0` with the gene
     /// off or no Bomber in the catalogue.
     pub(super) fn surge_launch_wing_turns(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        if !self.surge_wing_fuelled(g, pid) {
-            return 0.0;
-        }
-        let Some(bomber) = Self::air_surge_bomber(g, pid) else {
-            return 0.0;
-        };
-        let item = Item::Unit { unit: bomber };
-        let rate =
-            (g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(&item))).max(0.1);
-        AIR_SURGE_LAUNCH_BOMBERS as f64 * g.item_cost_for_city(pid, cid, &item) / rate
+        0.0
     }
 
     /// The Bombers a second field may be raised for: the launch pair as
@@ -205,11 +115,7 @@ impl AdvancedAi {
     /// zero leaves `goal_missing` zero, so an unfuelled wing raises nothing
     /// beyond the shipped launch pair.
     pub(super) fn surge_wing_missing(&self, launch_missing: usize, goal_missing: usize) -> usize {
-        if self.surge_fields_the_bombers {
-            launch_missing.max(goal_missing)
-        } else {
-            launch_missing
-        }
+        launch_missing
     }
 
     /// `surge-fields-the-bombers`: buy one Bomber in an airfield city when
@@ -222,51 +128,6 @@ impl AdvancedAi {
         pid: usize,
         threatened: Option<u32>,
     ) -> bool {
-        if !self.surge_wing_fuelled(g, pid) {
-            return false;
-        }
-        let (Some(bomber), Some(field)) = (
-            Self::air_surge_bomber(g, pid),
-            Self::air_surge_field(g, pid),
-        ) else {
-            return false;
-        };
-        let field = g.district_family(field);
-        let gold = g.players[pid].gold;
-        let best = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| threatened != Some(*cid))
-            .filter(|cid| g.city_has_district_family(&g.cities[cid], field))
-            .filter_map(|cid| {
-                g.unit_purchase_cost(pid, cid, bomber.as_str(), "gold")
-                    .filter(|cost| gold - cost >= SURGE_BOMBER_BUY_RESERVE)
-                    .map(|cost| (cost, cid))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let Some((cost, city)) = best else {
-            return false;
-        };
-        if g.apply(
-            pid,
-            &Action::Buy {
-                city,
-                unit: bomber,
-                formation: 0,
-                currency: "gold".to_string(),
-            },
-        )
-        .is_err()
-        {
-            return false;
-        }
-        if self.journal().wants(crate::reasoning::Level::Decision) {
-            think!(self.journal(), Military, Decision,
-                   "{} buys a bomber for the air surge", g.cities[&city].name;
-                   "surge-fields-the-bombers: {cost:.0} Gold of {gold:.0}, keeping {:.0}; \
-                    the wing trains only where an airfield stands",
-                   SURGE_BOMBER_BUY_RESERVE);
-        }
-        true
+        false
     }
 }

@@ -46,8 +46,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         head: &Item,
     ) -> bool {
-        self.trade_district_spares_the_claimed_zone
-            && self.producer_zone_claim_holds(g, pid, cid, plan, head)
+        false
     }
 }
 

@@ -330,10 +330,6 @@ impl AdvancedAi {
                 || self.science_drive_active();
             let foundation_goal = self.science_foundation_research_goal(g, pid, plan);
             let first_launch_goal = self.first_launch_research_goal(g, pid);
-            // `rival-launch-outranks-the-army-upgrade`: Rocketry once a rival
-            // has landed a launch. `None` with the gene off. See
-            // `advanced/rival_launch_outranks_the_army_upgrade.rs`.
-            let rival_launch_goal = self.rival_launch_rocketry_goal(g, pid);
             // `chemistry-before-the-rocket`: the Research Lab's technology
             // ahead of the Rocketry goal once a University stands. `None` with
             // the gene off. See `advanced/chemistry_before_the_rocket.rs`.
@@ -430,20 +426,10 @@ impl AdvancedAi {
                 .wartime_modernization_tech(g, pid)
                 .or_else(|| self.outgunned_peace_upgrade_tech(g, pid))
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
-            // `rocketry-before-the-landing`: the same Rocketry goal before any
-            // landing (a seen rival pad, an Industrial-era technology lead),
-            // with a one-step army upgrade keeping its slot. `None` with the
-            // gene off. See `advanced/rocketry_before_the_landing.rs`.
-            let rocketry_race_goal = self.rocketry_before_the_landing_goal(
-                g,
-                pid,
-                wartime_modernization_goal.as_deref(),
-            );
-            let rival_launch_goal = rival_launch_goal.or(rocketry_race_goal);
             // Both alarms can put Rocketry above the usual Campus building
             // goal. Keep the alarm's priority, but once the mines and
             // factories have Industrialization, open Labs on the way.
-            let urgent_rocket_path = match (rival_launch_goal, chemistry_goal) {
+            let urgent_rocket_path = match (None, chemistry_goal) {
                 (Some("rocketry"), Some("chemistry"))
                     if g.players[pid]
                         .techs
@@ -451,7 +437,7 @@ impl AdvancedAi {
                 {
                     chemistry_goal
                 }
-                _ => rival_launch_goal,
+                _ => None,
             };
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
             let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
@@ -694,17 +680,6 @@ impl AdvancedAi {
                         .copied()
                         .flatten()
                         .map(|pick| self.old_tech_pick(g, &pick))
-                }
-                // `rocketry-before-the-landing`: an open Rocketry goal takes
-                // the air surge's Advanced Flight slot (never a ground
-                // recovery hand-off). See `advanced/rocketry_before_the_landing.rs`.
-                _ if rocketry_race_goal.is_some()
-                    && Self::rocketry_outranks_the_air_goal(
-                        rocketry_race_goal,
-                        *air_research.get_or_init(air_research_init),
-                    ) =>
-                {
-                    urgent_rocket_path
                 }
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
@@ -1008,15 +983,6 @@ impl AdvancedAi {
                     }
                 }
             }
-            // `rival-launch-outranks-the-army-upgrade`: the same admission while
-            // its goal owns the slot.
-            if let Some(goal) = rival_launch_goal.filter(|goal| forced_goal == Some(*goal)) {
-                for tech in g.available_techs(pid) {
-                    if self.tech_leads_to(g, &tech, goal) && !available.contains(&tech) {
-                        available.push(tech);
-                    }
-                }
-            }
             // `chemistry-before-the-rocket`: the same admission while its goal
             // owns the slot.
             if let Some(goal) = chemistry_goal.filter(|goal| forced_goal == Some(*goal)) {
@@ -1294,12 +1260,6 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
-                            } else if rival_launch_goal == Some(goal)
-                                && self.rival_launch_rocketry_goal(g, pid).is_none()
-                            {
-                                self.rocketry_before_the_landing_reason(g, pid, step)
-                            } else if rival_launch_goal == Some(goal) {
-                                self.rival_launch_research_reason(g, pid, step)
                             } else if religious_crossing && goal == "cartography" {
                                 format!("religion-seat-charts-the-rivals: the {step} step toward Cartography, with a major still unmet and spreaders ready to cross the ocean")
                             } else if let Some(reason) = wartime_modernization_goal
@@ -2334,24 +2294,6 @@ impl AdvancedAi {
         if strategy == GrandStrategy::Religion && civic == "theology" {
             value += 120.0;
         }
-        // `spies-steal-the-lead`: Spy capacity opens at Diplomatic Service
-        // (through Guilds). Live Deity Korea carriers took it at t108-151 and
-        // a stealing Spy is worth ~+50 Science a turn, so a Science aim that
-        // steals wants the civic sooner. Zero with the gene off.
-        if self.spies_steal_the_lead
-            && (strategy == GrandStrategy::Science
-                || self.victory_target == Some(VictoryTarget::Science))
-        {
-            value += match civic {
-                "diplomatic_service" => STEAL_CIVIC_VALUE,
-                "guilds" => STEAL_CIVIC_VALUE / 2.0,
-                _ => 0.0,
-            };
-        }
-        // `spy-civics-come-first`: Spy capacity past Diplomatic Service
-        // (which `spies-steal-the-lead` already brings forward). Zero with
-        // the gene off. See `advanced/spy_civics_come_first.rs`.
-        value += self.spy_civic_value(strategy, civic);
         value += match civic {
             "foreign_trade" | "craftsmanship" => 25.0,
             "early_empire" | "state_workforce" => 38.0,
