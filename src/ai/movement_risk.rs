@@ -369,6 +369,9 @@ impl BasicAi {
         } else {
             0.0
         };
+        if !burning && g.storms.is_empty() {
+            return damage;
+        }
         let immune = tile
             .owner_city
             .and_then(|cid| g.cities.get(&cid))
@@ -376,10 +379,7 @@ impl BasicAi {
         if immune {
             return damage;
         }
-        if matches!(
-            tile.feature.as_deref(),
-            Some("burning_forest" | "burning_jungle")
-        ) {
+        if burning {
             damage += 75.0;
         }
         for storm in &g.storms {
@@ -403,18 +403,20 @@ impl MovementRiskFrame {
         self.envelopes.retain(visible);
     }
 
-    fn attack_reward(&self, g: &Game, pid: usize, uid: u32, position: Pos) -> f64 {
-        let mut attacker = g.units[&uid].clone();
-        attacker.pos = position;
-        if position != g.units[&uid].pos {
-            attacker.fortify_turns = 0;
-            attacker.fortified = false;
-        }
-        let spec = &g.rules.units[attacker.kind];
-        if spec.class != "military" || g.is_embarked(&attacker) {
+    fn attack_reward(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        unit: &crate::game::Unit,
+        spec: &crate::rules::UnitSpec,
+        position: Pos,
+    ) -> f64 {
+        if spec.class != "military" {
             return 0.0;
         }
-        let range = if spec.has_ranged_attack() {
+        let is_ranged = spec.has_ranged_attack();
+        let range = if is_ranged {
             g.unit_attack_range(uid)
         } else if spec.is_melee_capable() {
             1
@@ -437,16 +439,25 @@ impl MovementRiskFrame {
         else {
             return 0.0;
         };
-        if !spec.has_ranged_attack() && !g.unit_can_melee_target_domain(uid, self.target) {
+        if !is_ranged && !g.unit_can_melee_target_domain(uid, self.target) {
             return 0.0;
         }
-        if spec.has_ranged_attack()
+        if is_ranged
             && distance <= range
             && !g.unit_has_line_of_sight_from(uid, position, self.target)
         {
             return 0.0;
         }
-        let attack = if spec.has_ranged_attack() {
+        let mut attacker = unit.clone();
+        attacker.pos = position;
+        if position != unit.pos {
+            attacker.fortify_turns = 0;
+            attacker.fortified = false;
+        }
+        if g.is_embarked(&attacker) {
+            return 0.0;
+        }
+        let attack = if is_ranged {
             g.unit_ranged_attack_strength(&attacker)
         } else {
             g.unit_strength(&attacker, false)
@@ -464,9 +475,11 @@ impl MovementRiskFrame {
 
     pub(super) fn score(&self, g: &Game, pid: usize, uid: u32, position: Pos, weight: f64) -> f64 {
         let unit = &g.units[&uid];
+        let spec = &g.rules.units[unit.kind];
+        let is_military = spec.class == "military";
         let hazard = BasicAi::movement_hazard_damage(g, pid, position);
         let mut incoming = self.envelopes.damage(g, pid, uid, position);
-        if g.rules.units[unit.kind].class != "military" {
+        if !is_military {
             // A stacked escort that can accompany this step takes the blows
             // first. Do not mistake the protected civilian for a lone unit;
             // a guard that can be killed is not protection from capture.
@@ -529,7 +542,7 @@ impl MovementRiskFrame {
         let loss = ((total - hp * 0.65).max(0.0) / hp).powi(2) * 100.0
             + if worst >= hp { 100.0 } else { 0.0 };
         let escort = if position == self.target
-            && g.rules.units[unit.kind].class == "military"
+            && is_military
             && g.unit_ids_at(position).iter().any(|id| {
                 let civilian = &g.units[id];
                 civilian.owner == pid && g.rules.units[civilian.kind].class != "military"
@@ -538,7 +551,7 @@ impl MovementRiskFrame {
         } else {
             0.0
         };
-        opening + escort + self.attack_reward(g, pid, uid, position)
+        opening + escort + self.attack_reward(g, pid, uid, unit, spec, position)
             - weight.max(0.0) * charged.max(0.0) * wounds
             - loss
     }
