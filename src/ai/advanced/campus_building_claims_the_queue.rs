@@ -248,7 +248,6 @@ impl AdvancedAi {
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
-                        || self.capped_neighborhood_holds(g, pid, cid, plan, item)
                         || self.producer_zone_claim_holds(g, pid, cid, plan, item)
                         || self.factory_claim_holds(g, pid, cid, plan, item)
                         || self.trade_district_claim_holds(g, pid, cid, plan, item)

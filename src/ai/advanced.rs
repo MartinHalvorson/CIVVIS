@@ -8670,11 +8670,6 @@ pub struct AdvancedAi {
     /// `exalted-goddess-buys-the-coastal-guard`: the turn each city last
     /// bought its guard. Empty with the gene off.
     exalted_goddess_guard_bought: BTreeMap<u32, u32>,
-    /// `flower-power-in-the-dark`: a Culture seat in a peaceful Dark Age
-    /// slots Flower Power while it holds or can buy a Rock Band, and drops it
-    /// when the seat needs units. See `advanced/flower_power_in_the_dark.rs`.
-    /// Off by default.
-    flower_power_in_the_dark: bool,
     /// `first-capital-before-the-walls`: a Domination seat opens the early
     /// conquest on the nearest rival capital it can walk to while its walls
     /// are Ancient or none. See `advanced/first_capital_before_the_walls.rs`.
@@ -9380,8 +9375,6 @@ pub struct AdvancedAi {
     /// its last charge and scouts. See `advanced/apostle_army.rs`. Off by
     /// default.
     last_charge_joins_the_army: bool,
-    /// Rank wartime upgrade goals by gain per remaining research. Opt-in.
-    modernization_prices_the_path: bool,
     /// `nusantara-settles-the-shore`: an Indonesian seat's site score prices
     /// the Coast. See `advanced/nusantara_settles_the_shore.rs`. Off by
     /// default.
@@ -9454,12 +9447,6 @@ pub struct AdvancedAi {
     /// wants least, never a production, Builder or Settler card. See
     /// `advanced/medina_quarter.rs`. Off by default.
     medina_quarter_houses_the_districts: bool,
-    /// `neighborhood-houses-the-capped-city`: after Urbanization, the most
-    /// housing-capped city with no Aqueduct left to claim reserves a new
-    /// Neighborhood when it advances the next citizen in time, one in flight
-    /// per five cities. See `advanced/neighborhood_houses_the_capped_city.rs`.
-    /// Off by default.
-    neighborhood_houses_the_capped_city: bool,
     /// `merchant-confederation-earns-its-slot`: the base deck's
     /// counterfactual reads the policy income paid to the player
     /// (`BasicAi::deck_reads_player_income`), and while our placed Envoys
@@ -11008,12 +10995,6 @@ pub struct AdvancedAi {
     /// lead. Live across frames, so a seeker stays one. See
     /// `advanced/religion_seat_seeks_the_unseen_rival.rs`.
     rival_seekers: RefCell<BTreeMap<u32, (Pos, bool)>>,
-    /// `religion-seat-spends-the-whole-bank`: while a rival still owes our
-    /// faith a majority, the Faith the corps caps leave banked buys spreaders
-    /// the same turn in every city that sells one, the most spread for its
-    /// price first. See `advanced/religion_seat_spends_the_whole_bank.rs`. Off
-    /// by default.
-    religion_seat_spends_the_whole_bank: bool,
     /// `religion-seat-second-city-first`: a one-city Religion seat's capital
     /// builds its first Settler once it can, ahead of the Holy Site chain and
     /// routine work, unless one religion slot is left (never for Arabia). See
@@ -12474,9 +12455,6 @@ pub struct AdvancedAi {
     /// defender the city could train, and keeps the Gold otherwise. Runs the
     /// purchase on its own; see `advanced/threatened_city_purchase.rs`.
     threatened_city_buys_its_defender_2: bool,
-    /// Science cities may finish a short University before industrial claims.
-    /// See `advanced/universities_before_the_forge.rs`. Off by default.
-    universities_before_the_forge: bool,
     /// `unwalled-ring-steps-in`: a fit melee siege member off the ring of a
     /// city with no standing wall steps onto a free ring tile it reaches,
     /// sealing the ring the city heals through. See
@@ -12897,10 +12875,6 @@ pub struct AdvancedAi {
     /// `near-rival-deterrence`'s neighbour. See
     /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`. Off by default.
     unfriendly_soldiers_make_a_neighbour: bool,
-    /// `walls-down-stack-keeps-the-melee`: a stack on our walls-down centre
-    /// under threat keeps its melee soldier and steps the Shooter out. See
-    /// `advanced/walls_down_stack_keeps_the_melee.rs`. Off by default.
-    walls_down_stack_keeps_the_melee: bool,
     /// `taken-settler-is-retaken`: each civilian taken from us, by its
     /// captor and identity (`civilian_identity`), and the turn it was taken.
     taken_civilians: BTreeMap<(usize, i64), u32>,
@@ -13342,8 +13316,6 @@ mod doomed_capture_reads_the_host;
 /// `edge-raid-spares-a-richer-neighbour`: see
 /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
 mod edge_raid_spares_a_richer_neighbour;
-/// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
-mod flower_power_in_the_dark;
 /// `founding-waits-out-the-raiders`: see
 /// `advanced/founding_waits_out_the_raiders.rs`.
 mod founding_waits_out_the_raiders;
@@ -14536,7 +14508,6 @@ mod launch_commits_endgame;
 mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.
 mod launcher_war_every_lane;
-mod neighborhood_houses_the_capped_city;
 /// `no-city-limit`: the empire settles every seat that pays, several
 /// Settlers at a time. See `advanced/no_city_limit.rs`.
 mod no_city_limit;
@@ -14685,7 +14656,6 @@ mod tribute_buys_the_friendship;
 /// `advanced/tribute_warms_the_neighbour.rs`.
 mod tribute_warms_the_neighbour;
 mod unbreachable_capital_yields_the_front;
-mod universities_before_the_forge;
 /// `upgrade-card-for-the-backlog`: see
 /// `advanced/upgrade_card_for_the_backlog.rs`.
 mod upgrade_card_for_the_backlog;
@@ -14934,11 +14904,6 @@ mod threatened_war_holds_the_claims;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
-/// `walls-down-stack-keeps-the-melee`: see
-/// `advanced/walls_down_stack_keeps_the_melee.rs`.
-mod walls_down_stack_keeps_the_melee;
-#[cfg(test)]
-mod walls_down_stack_keeps_the_melee_tests;
 /// `war-upgrade-outranks-the-far-rocket`: see
 /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
 mod war_upgrade_outranks_the_far_rocket;
@@ -15033,7 +14998,6 @@ mod fuel_units_wait_for_the_income;
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
 mod mobilization_hears_the_declaration;
-mod modernization_prices_the_path;
 /// `passage-waits-past-the-opening`: no Open Borders bought in the opening,
 /// none after it from a rival over 1.5x our military. See
 /// `advanced/passage_waits_past_the_opening.rs`.
@@ -15723,7 +15687,6 @@ impl AdvancedAi {
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
-            walls_down_stack_keeps_the_melee: false,
             threatened_war_holds_the_claims: false,
             war_upgrade_outranks_the_far_rocket: false,
             world_religion_condemns_the_faith_2: false,
@@ -24298,10 +24261,9 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.backlog_builder_holds(g, pid, cid, plan, item));
             // `aqueduct-claims-the-capped-queue`: the claimed Aqueduct finishes
             // while the city still stands at its housing.
-            let capped_aqueduct_commitment = committed.as_ref().is_some_and(|(_, item)| {
-                self.capped_aqueduct_holds(g, pid, cid, plan, item)
-                    || self.capped_neighborhood_holds(g, pid, cid, plan, item)
-            });
+            let capped_aqueduct_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.capped_aqueduct_holds(g, pid, cid, plan, item));
             // `faith-bank-raises-the-chapel`: the claimed Plaza building
             // finishes while the Faith bank still waits on the Chapel.
             let faith_chapel_commitment = committed
@@ -31785,9 +31747,6 @@ mod religion_seat_spares_the_launcher;
 /// `religion-seat-spends-the-bank`: see
 /// `advanced/religion_seat_spends_the_bank.rs`.
 mod religion_seat_spends_the_bank;
-/// `religion-seat-spends-the-whole-bank`: see
-/// `advanced/religion_seat_spends_the_whole_bank.rs`.
-mod religion_seat_spends_the_whole_bank;
 mod religion_seat_takes_the_debater;
 /// `religion-seat-third-city-first`: see
 /// `advanced/religion_seat_third_city_first.rs`.

@@ -571,8 +571,6 @@ impl AdvancedAi {
                         Some("backlog Builder claim")
                     } else if self.capped_aqueduct_holds(g, pid, cid, plan, item) {
                         Some("capped-city Aqueduct claim")
-                    } else if self.capped_neighborhood_holds(g, pid, cid, plan, item) {
-                        Some("capped-city Neighborhood claim")
                     } else if self.producer_zone_claim_holds(g, pid, cid, plan, item) {
                         Some("producer Industrial Zone claim")
                     } else if self.factory_claim_holds(g, pid, cid, plan, item) {

@@ -220,12 +220,6 @@ impl AdvancedAi {
         if growth_claims {
             self.claim_capped_aqueduct(g, pid, plan);
         }
-        // `neighborhood-houses-the-capped-city`: after the Aqueduct, the
-        // most capped city's Neighborhood. Exact no-op while the gene is
-        // off. See `advanced/neighborhood_houses_the_capped_city.rs`.
-        if growth_claims {
-            self.claim_capped_neighborhood(g, pid, plan);
-        }
         // The Royal Society supports a real launch from a second city. Its
         // idle Plaza goes before geographic development and Campus catch-up.
         self.claim_native_royal_society(g, pid, plan);
