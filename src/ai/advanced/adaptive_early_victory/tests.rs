@@ -42,7 +42,7 @@ fn opt_in_only_and_wired_before_planning() {
 }
 
 #[test]
-fn enabled_assignments_portfolio_and_counter_campaigns_take_precedence() {
+fn enabled_assignments_and_counter_campaigns_take_precedence() {
     let mut g = opening(6);
     let mut ai = adaptive();
     for lane in VictoryTarget::ALL {
@@ -56,11 +56,6 @@ fn enabled_assignments_portfolio_and_counter_campaigns_take_precedence() {
     ai.choose_early_victory(&g, 0);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
     assert_eq!(ai.forced_target_player(), Some(2));
-
-    let mut portfolio = adaptive();
-    portfolio.enable_victory_portfolio();
-    portfolio.choose_early_victory(&g, 0);
-    assert_eq!(portfolio.victory_target(), None);
 }
 
 #[test]

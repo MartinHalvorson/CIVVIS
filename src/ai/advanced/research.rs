@@ -279,11 +279,7 @@ impl AdvancedAi {
         // milestone routing, so a normal spectator AI could correctly assess
         // Science or Culture yet wander through generic unlocks indefinitely.
         let objective = self.decision_objective(plan.strategy);
-        let civic_objective = if self.victory_portfolio {
-            objective
-        } else {
-            plan.strategy
-        };
+        let civic_objective = plan.strategy;
         let revealed_launch_switch = self.revealed_launch_research_switch(g, pid);
         let walls_switch = self.capital_walls_research_switch(g, pid);
         // `capital-archers-before-the-surprise`: Archery interrupts the way
@@ -365,8 +361,6 @@ impl AdvancedAi {
                 .filter(|_| {
                     great_person_goal.is_none()
                         && (self.victory_target == Some(VictoryTarget::Science)
-                            || (self.portfolio_target() == Some(VictoryTarget::Science)
-                                && self.portfolio_specializing() == Some(true))
                             || self.science_drive_active())
                 })
                 .and_then(|goal| {
@@ -2084,7 +2078,6 @@ impl AdvancedAi {
             }
         }
         value += self.science_drive_tech_bonus(g, pid, tech);
-        value += self.portfolio_tech_bonus(g, pid, tech);
         // A device is only a victory beeline when somebody we can actually
         // reach has infrastructure worth breaking.  The old path fired for
         // every Industrial-era Conquest plan, even across a quiet border or

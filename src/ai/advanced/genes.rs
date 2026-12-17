@@ -1873,9 +1873,6 @@ pub const GENES: &[Gene] = &[
     // Version two checks usable building and district unlocks in the capped
     // cities and counts the whole missing research path, including its boosts.
     Gene { tag: "housing-research-2", field: "housing_research_2", kind: Kind::OptIn, enable: AdvancedAi::enable_housing_research_2, disable: AdvancedAi::disable_housing_research_2 },
-    // Persistent primary/secondary objectives, feasibility clocks and phased
-    // investment. Independently measured; no deployment promotion is assumed.
-    Gene { tag: "victory-portfolio", field: "victory_portfolio", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_portfolio, disable: AdvancedAi::disable_victory_portfolio },
     // The treasury successor retains the reserve and puts the first Builder by local work.
     Gene { tag: "treasury-at-work-2-2", field: "treasury_at_work_2_2", kind: Kind::OptIn, enable: AdvancedAi::enable_treasury_at_work_2_2, disable: AdvancedAi::disable_treasury_at_work_2_2 },
     // Price one locally purchasable defender, with the engine's discounts
@@ -7888,7 +7885,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("urgent-denial-needs-the-edge", [Some(-5), Some(4), Some(17)]),
     ("veterans-withdraw-early", [Some(-9), Some(2), Some(-20)]),
     ("victory-deadline-budget", [Some(-5), Some(4), Some(8)]),
-    ("victory-portfolio", [Some(-12), Some(-26), Some(-13)]),
     ("wall-sortie-skips-the-encampment", [Some(4), Some(1), Some(-9)]),
     ("walls-after-districts", [Some(2), Some(-3), Some(-2)]),
     ("walls-for-the-war-front", [Some(1), Some(15), Some(11)]),

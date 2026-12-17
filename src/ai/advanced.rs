@@ -2484,7 +2484,6 @@ pub struct AdvancedAi {
     base: BasicAi,
     plan: Option<StrategicPlan>,
     /// Preserve victory objectives across temporary expansion and war postures.
-    victory_portfolio: bool,
     portfolio: victory_portfolio::PortfolioState,
     /// The single authority for an elective power-spike attack. Every
     /// subsystem consumes this state; none independently retargets, changes
@@ -14955,19 +14954,6 @@ impl AdvancedAi {
                 progress: 100,
             };
         }
-        if let Some(target) = self.portfolio_target() {
-            let readiness = self
-                .portfolio
-                .report
-                .forecasts
-                .iter()
-                .find(|forecast| forecast.target == target)
-                .map_or(0.0, |forecast| forecast.readiness);
-            return VictoryFocus {
-                strategy: target.strategy(),
-                progress: (25.0 + 65.0 * readiness) as i32,
-            };
-        }
         if !self.victory_planning {
             let preferred = if !self.civ_blind && g.players[pid].civ == "Greece" {
                 GrandStrategy::Culture
@@ -18808,10 +18794,8 @@ impl AdvancedAi {
     }
 
     fn culture_spending(&self, g: &mut Game, pid: usize) {
-        let portfolio_budget = self.portfolio_culture_budget(g.players[pid].faith);
-        if self.victory_portfolio && portfolio_budget <= 0.0 {
-            return;
-        }
+        // The Faith held as the pass opens; the purchases below read it.
+        let faith_budget = g.players[pid].faith;
         if self.conversion_culture_purchase(g, pid) {
             return;
         }
@@ -18858,7 +18842,7 @@ impl AdvancedAi {
                 } else {
                     g.rules.units["rock_band"].cost * 2.0
                 };
-                if portfolio_budget + f64::EPSILON < price {
+                if faith_budget + f64::EPSILON < price {
                     continue;
                 }
                 if g.apply(
@@ -18890,7 +18874,7 @@ impl AdvancedAi {
             .count();
         if active_naturalists == 0
             && !g.national_park_sites(pid).is_empty()
-            && portfolio_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid)
+            && faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid)
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
@@ -19325,9 +19309,6 @@ impl AdvancedAi {
     /// so it retains its historical always-specialized behavior and therefore
     /// keeps its pinned decision stream.
     fn phase_specialization_active(&self, g: &Game) -> bool {
-        if let Some(active) = self.portfolio_specializing() {
-            return active;
-        }
         // An assigned Culture lane needs time to fill museums and accumulate
         // tourism before its finishing purchases. Start that buildup after
         // the first third; other lanes retain the shared halfway clock.
@@ -24018,14 +23999,6 @@ impl AdvancedAi {
                 plan,
                 victory_conversion::ProductionQuote { turns, raw },
             );
-        let raw = raw
-            + self.portfolio_production_adjustment(
-                g,
-                pid,
-                item,
-                plan,
-                victory_conversion::ProductionQuote { raw, turns },
-            );
         let raw = if raw > 0.0 {
             raw * self.production_category_gene(item)
         } else {
@@ -26633,7 +26606,6 @@ impl AdvancedAi {
         self.observe_taken_civilians(g, pid);
         self.base.minor = g.players[pid].is_minor;
         self.base.barb = g.players[pid].is_barbarian;
-        self.maintain_victory_portfolio(g, pid);
         // `fresh-war-holds-the-home`: a war declared on us since our last
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.

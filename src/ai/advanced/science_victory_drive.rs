@@ -293,9 +293,6 @@ impl AdvancedAi {
     /// Spaceports); every other read of an assigned lane, the objective
     /// resolutions included, keeps reading `victory_target`.
     pub(super) fn raced_target(&self) -> Option<VictoryTarget> {
-        if self.victory_portfolio && self.portfolio_specializing() == Some(true) {
-            return self.portfolio_target();
-        }
         // `science-drive-answers-the-launch`: while the answer drives, the
         // space race's keys read Science beside the assigned lane.
         if self.science_drive.is_some_and(|drive| drive.answering) {
@@ -401,12 +398,6 @@ impl AdvancedAi {
     /// no-op while the gene is off (the state is cleared). Called once a
     /// turn from `take_turn_inner`, before the plan is assessed.
     pub(super) fn maintain_science_drive(&mut self, g: &Game, pid: usize) {
-        if self.portfolio_specializing().is_some()
-            && self.portfolio_target() != Some(VictoryTarget::Science)
-        {
-            self.science_drive = None;
-            return;
-        }
         if !self.science_drive_enabled() || !g.victory_conditions.science {
             self.science_drive = None;
             return;
@@ -437,15 +428,12 @@ impl AdvancedAi {
         let review = g.standard_duration(SCIENCE_DRIVE_REVIEW).max(1);
         let start = Self::science_drive_start(g);
         let launch_committed = self.adaptive_science_launch_committed(g, pid);
-        let portfolio_science = self.portfolio_specializing() == Some(true)
-            && self.portfolio_target() == Some(VictoryTarget::Science);
         let due = match self.science_drive {
             Some(drive) => g.turn.saturating_sub(drive.reviewed) >= review,
             None => {
                 assigned
                     || answering
                     || leading_open
-                    || portfolio_science
                     || launch_committed
                     || (g.turn >= start && (g.turn - start).is_multiple_of(review))
             }
@@ -460,7 +448,6 @@ impl AdvancedAi {
         // racer's (within one under `-2`), whatever the science reading.
         let from_the_pad = answering && self.answer_holds_the_pad(g, pid);
         let driving = assigned
-            || portfolio_science
             || adaptive_science_plan
             || from_the_pad
             || match self.science_drive {
