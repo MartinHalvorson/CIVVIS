@@ -511,6 +511,11 @@ impl AdvancedAi {
             // technologies. `None` with the gene off. See
             // `advanced/science_seat_writes_first.rs`.
             let science_writes_first_goal = self.science_seat_writes_first_goal(g, pid);
+            let science_writes_before_long_chains = self.science_seat_writes_before_long_chains(
+                g,
+                pid,
+                wartime_modernization_goal.as_deref(),
+            );
             let endgame_goal = self.science_endgame_research_goal(g, pid);
             let endgame_research_preempts_wartime =
                 self.science_endgame_research_preempts_wartime(g, pid, endgame_goal);
@@ -813,6 +818,15 @@ impl AdvancedAi {
                     && self.culture_faith_astrology_first(g, pid) =>
                 {
                     Some("astrology")
+                }
+                // `science-seat-writes-first`: finish the two-tech Ancient
+                // Writing unlock before starting a multi-tech wartime
+                // modernization chain (e.g. Bronze Working -> Machinery) or a
+                // worked-tile production detour (e.g. Construction). One-step
+                // immediate military upgrades, walls, Archery, barbarians, and
+                // fuel still outrank it.
+                _ if science_writes_before_long_chains.is_some() => {
+                    science_writes_before_long_chains
                 }
                 _ if production_technology_goal.is_some() => production_technology_goal
                     .as_ref()
