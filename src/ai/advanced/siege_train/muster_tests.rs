@@ -1,7 +1,4 @@
-//! `stage-musters-out-of-reach`: while a train cannot yet close, its melee and
-//! shooters muster out of the defenders' reach instead of waiting on the
-//! staging ring. Over the 10-04/05 control runs 59% of the land soldiers we
-//! lost died while their siege read Stage, 772 of them on the ring itself.
+//! The Stage step's danger reading and the raids that read the turn's sieges.
 
 use super::tests::{plan_against, walled_city};
 use super::*;

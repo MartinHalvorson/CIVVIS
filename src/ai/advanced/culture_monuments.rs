@@ -43,8 +43,7 @@
 //! - The war holds the claim only for a city that is itself threatened: the
 //!   plan's threatened city, a city attacked within four turns, or one with an
 //!   at-war major's land or naval soldier within
-//!   [`MONUMENT_THREAT_RADIUS`] tiles. `threatened-war-holds-the-claims`
-//!   no longer holds this claim (`advanced/hint_runs_the_claims.rs`).
+//!   [`MONUMENT_THREAT_RADIUS`] tiles.
 //! - A Monument within [`MONUMENT_FINISH_STANDARD`] standard turns of done,
 //!   or with half its cost invested, goes before any head except a Settler
 //!   under the early floor, Walls, a live Great Person commitment, and

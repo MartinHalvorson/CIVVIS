@@ -1,7 +1,4 @@
-//! `guns-enter-together`: fit siege guns of a walled siege step into the
-//! city's strike ring together, sharing its once-a-turn blow. Live King
-//! civvis-20261005T051413Z (game 102) held four fit Bombards three tiles
-//! from walled Toronto from turn 137 to 145; not one fired in twenty turns.
+//! Guns that cannot route to their post: the queue behind the column.
 
 use super::tests::{at_distance, walled_city};
 use super::*;

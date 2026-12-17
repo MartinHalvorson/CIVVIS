@@ -1795,7 +1795,8 @@ impl EmpireCounts {
 const SETTLER_STALL_LIMIT: u32 = 3;
 /// How long (standard turns) a settler target dropped for danger stays out of
 /// the next picks, so a threat that flickers in and out of sight cannot flip
-/// the settler between two sites every frame. See `settler_target_hysteresis`.
+/// the settler between two sites every frame. See
+/// `settler_target_hysteresis_on`.
 const SETTLER_TARGET_HYSTERESIS_TURNS: u32 = 6;
 /// A visible hostile can make the *approach* to an otherwise excellent city
 /// site unsafe without making the site itself unsafe. Keep that corridor out

@@ -70,21 +70,6 @@
 //! A kill is still avoided, and a wounded unit's next blow is lethal again, so
 //! it still retreats.
 //!
-//! **What the race gene does.** Live Khmer Deity shows the founding lost by
-//! a few turns. A Prophet costs 30 points at Online and a Holy Site with Divine
-//! Spark earns 2 a turn; Holy Site Prayers cost 21 Production and pay 10 points.
-//! civvis-20261109T022744Z finished its Holy Site at t15, then built a Settler
-//! and an Archer and founded at t34, as the Prophets ran out at t32.
-//! civvis-20261109T031713Z finished it at t17, had 15 points at t25 when the
-//! class closed, and never founded; 034941Z started it at t20, finished it at
-//! t31 and never founded either (the class closed at t39). In the 98 Deity
-//! games on record the class closes at a median t39, as early as t26.
-//! `religion-seat-founds-first` claims only an idle queue, and Prayers ran only
-//! in an idle queue on a Religion plan. With `religion-seat-races-the-prophet`
-//! a Religion-target seat that has not founded takes any unthreatened queue for
-//! its Holy Site, and its best Holy Site city runs Prayers at the head of its
-//! queue until the Prophet comes.
-//!
 //! Off, or for a seat aiming elsewhere, nothing changes.
 
 use super::*;

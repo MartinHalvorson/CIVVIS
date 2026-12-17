@@ -80,7 +80,7 @@
 //! **The treasury** (`endgame_purchase_reserve`). Inside the window the
 //! delegated governor's Gold pass and `advanced_gold_spending` leave
 //! [`ENDGAME_UPKEEP_RESERVE_TURNS`] turns of the unit bill in the treasury,
-//! twice the 1.5 turns `purchases-keep-the-upkeep-reserve` keeps. The
+//! twice the 1.5 turns `upkeep-reserve` keeps. The
 //! upgrade passes, which run before both, keep their own floor, so the Gold
 //! goes to upgrades and to the army's upkeep before buildings and Builders.
 //!
