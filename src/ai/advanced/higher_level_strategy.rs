@@ -642,11 +642,15 @@ impl AdvancedAi {
                 }) {
                     continue;
                 }
+                // When `settler_site_gate` or `rapid_city_expansion_2` is on,
+                // `production_value` already checked `settler_site_gate` for
+                // this Settler and returned `-10_000.0 <= 0.0` on any hold.
                 if debt == Debt::Expansion
                     && (self.production_value(g, pid, cid, &item, plan, &counts) <= 0.0
-                        || self
-                            .settler_site_gate(g, pid, city.pos, counts.settlers)
-                            .is_err())
+                        || (!(self.settler_site_gate || self.rapid_city_expansion_2)
+                            && self
+                                .settler_site_gate(g, pid, city.pos, counts.settlers)
+                                .is_err()))
                 {
                     continue;
                 }

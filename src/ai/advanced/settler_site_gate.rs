@@ -146,8 +146,68 @@ impl AdvancedAi {
         from: Pos,
         settlers: usize,
     ) -> Result<(Pos, f64), SettlerSiteGateHold> {
-        let (sites, claimed, floor) = self.settler_site_gate_inputs(g, pid, from);
-        Self::settler_site_gate_verdict(g, &sites, &claimed, settlers, floor)
+        let mut sites = self.settle_sites(g, pid, from, 11);
+        if sites.is_empty() && g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
+            sites = self.settle_sites(g, pid, from, g.map.width + g.map.height);
+        }
+        if sites.is_empty() {
+            return Err(SettlerSiteGateHold::NoSite);
+        }
+        let claimed: Vec<Pos> = self
+            .settler_targets
+            .iter()
+            .filter(|(uid, _)| {
+                g.units
+                    .get(uid)
+                    .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
+            })
+            .map(|(_, target)| *target)
+            .collect();
+        let unseated = settlers.saturating_sub(claimed.len());
+        let floor = Self::settler_site_gate_floor(g.player_city_ids(pid).len());
+        let mut seats: Vec<(Pos, f64)> = Vec::new();
+        let mut blocked_unchecked: Vec<Pos> = Vec::new();
+        for &(pos, worth) in &sites {
+            let free = claimed
+                .iter()
+                .chain(seats.iter().map(|(seat, _)| seat))
+                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING);
+            if !free {
+                if seats.is_empty() {
+                    blocked_unchecked.push(pos);
+                }
+                continue;
+            }
+            if self.exhaustion_site_unpriceable(g, pid, pos).is_some()
+                || Self::inside_rival_sphere(g, pid, pos)
+            {
+                continue;
+            }
+            seats.push((pos, worth));
+            if seats.len() > unseated {
+                let best = seats[unseated];
+                return if best.1 < floor {
+                    Err(SettlerSiteGateHold::BelowFloor {
+                        worth: best.1,
+                        floor,
+                    })
+                } else {
+                    Ok(best)
+                };
+            }
+        }
+        if seats.is_empty()
+            && !blocked_unchecked.into_iter().any(|pos| {
+                self.exhaustion_site_unpriceable(g, pid, pos).is_none()
+                    && !Self::inside_rival_sphere(g, pid, pos)
+            })
+        {
+            return Err(SettlerSiteGateHold::NoSite);
+        }
+        Err(SettlerSiteGateHold::AllClaimed {
+            seats: seats.len(),
+            unseated,
+        })
     }
 
     /// The verdict's inputs for one city: its acceptable sites best-first,
@@ -162,10 +222,6 @@ impl AdvancedAi {
         if sites.is_empty() && g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
             sites = self.settle_sites(g, pid, from, g.map.width + g.map.height);
         }
-        sites.retain(|(site, _)| {
-            self.exhaustion_site_unpriceable(g, pid, *site).is_none()
-                && !Self::inside_rival_sphere(g, pid, *site)
-        });
         let claimed: Vec<Pos> = self
             .settler_targets
             .iter()
@@ -177,6 +233,28 @@ impl AdvancedAi {
             .map(|(_, target)| *target)
             .collect();
         let floor = Self::settler_site_gate_floor(g.player_city_ids(pid).len());
-        (sites, claimed, floor)
+        // Only `settler_site_gate_cap` consumes these inputs, and it stops at
+        // the first refused seat (`worth < floor` or spaced out by `claimed` /
+        // earlier accepted seats). Skip below-floor and spaced-out plots before
+        // paying for loyalty/rival-sphere checks.
+        let mut accepted: Vec<(Pos, f64)> = Vec::new();
+        for (site, worth) in sites {
+            if worth < floor {
+                continue;
+            }
+            if !claimed
+                .iter()
+                .chain(accepted.iter().map(|(seat, _)| seat))
+                .all(|taken| g.wdist(*taken, site) >= SETTLEMENT_SPACING)
+            {
+                continue;
+            }
+            if self.exhaustion_site_unpriceable(g, pid, site).is_none()
+                && !Self::inside_rival_sphere(g, pid, site)
+            {
+                accepted.push((site, worth));
+            }
+        }
+        (accepted, claimed, floor)
     }
 }
