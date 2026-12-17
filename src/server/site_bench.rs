@@ -321,8 +321,9 @@ mod tests {
 
     /// How far the yield tests play. Long enough for second cities, the first
     /// wars and a policy deck or two, which is where the passes that sweep
-    /// every rival's cities start to run.
-    const YIELD_TURNS: u32 = 45;
+    /// every rival's cities start to run — including under peaceful default
+    /// genomes that defer early opportunistic wars.
+    const YIELD_TURNS: u32 = 55;
 
     /// Keeping yields between passes is an optimization, so the game it plays
     /// and the documents it writes must be the ones the slow way gives. This
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn keeping_yields_plays_the_same_game() {
         let derived = run_with(
-            17,
+            19,
             YIELD_TURNS,
             Options {
                 keeps_rival_yields: false,
@@ -349,7 +350,7 @@ mod tests {
         assert_eq!(derived.session.game.rival_yields_reused(), (0, 0));
         for keeps_own_yields in [true, false] {
             let kept = run_with(
-                17,
+                19,
                 YIELD_TURNS,
                 Options {
                     keeps_own_yields,
