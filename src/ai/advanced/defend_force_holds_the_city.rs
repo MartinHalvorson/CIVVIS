@@ -1398,7 +1398,7 @@ impl AdvancedAi {
     /// The hold draws its posts on a planning board, and not every order on
     /// it reaches the real one: `ai::player::take_turn` executes a frame's
     /// orders only until a result goes stale and plans the next frame from
-    /// there, and `unit-preservation` replays only the orders it judges safe.
+    /// there.
     /// A soldier whose move was not carried over stands where it started, not
     /// on its post. Keep only the posts whose soldier stands on `real` where
     /// it stood on `planned`, so the plan names no post the turn did not take.

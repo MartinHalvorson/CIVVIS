@@ -142,9 +142,10 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> bool {
-        // `every-lane-fights-the-conversion`: every lane but Religion. See
-        // `advanced/every_lane_fights_the_conversion.rs`.
-        if !self.interception_lane(g) || !self.deny_leaders || !g.is_at_war(pid, rival) {
+        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.deny_leaders
+            || !g.is_at_war(pid, rival)
+        {
             return false;
         }
         let Some(stakes) = self.religious_veto_engaged(g, pid) else {
@@ -169,9 +170,7 @@ impl AdvancedAi {
             .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid && g.is_at_war(pid, p.id))
             .map(|p| p.id)
             .collect();
-        // `every-lane-fights-the-conversion`: every lane but Religion. See
-        // `advanced/every_lane_fights_the_conversion.rs`.
-        if !self.interception_lane(g)
+        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !self.deny_leaders
             || !g.victory_conditions.religious
             || !self.war_is_affordable(g, pid)
