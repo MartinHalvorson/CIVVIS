@@ -1368,6 +1368,16 @@ pub(super) struct DangerField {
     /// next turn (`Game::attack_reach`: full movement, read through units),
     /// ascending and distinct so membership is a binary search.
     reaches: Vec<(u32, HostileReach)>,
+    /// Union bitset over `probe.map.tiles` indices for every tile covered by
+    /// `reaches`, enabling O(1) rejection of unthreatened tiles in
+    /// `blow_pairs_at_hp_into`, `reaches_tile`, and `may_threaten_within`.
+    union_reach_bits: crate::world::TileBits,
+    /// True when every tile in `reaches` mapped onto `probe.map.tiles`.
+    union_complete: bool,
+    /// When `reaches.len() <= 64` and all reach rows lie in `0..height`
+    /// (`height <= 256`), `row_masks[r]` holds bit `i` iff `reaches[i]` spans
+    /// row `r`.
+    row_masks: Vec<u64>,
     /// Precomputed hostile walled cities and defending districts that can fire
     /// within two tiles next turn, avoiding `wdisk(tile, 2)` and `unit_strength`
     /// on tiles outside every structure's range.
@@ -1406,6 +1416,59 @@ impl DangerField {
             && crate::mirror::modeled_major_player_count(g) == 2
     }
 
+    fn build_reach_index(
+        g: &Game,
+        reaches: &[(u32, HostileReach)],
+    ) -> (crate::world::TileBits, bool, Vec<u64>) {
+        if reaches.is_empty() {
+            return (crate::world::TileBits::with_capacity(0), true, Vec::new());
+        }
+        let tile_count = g.map.tiles.values().as_slice().len();
+        let mut union = crate::world::TileBits::with_capacity(tile_count);
+        let mut complete = true;
+        let height = g.map.height;
+        let mut use_rows = reaches.len() <= 64 && height > 0 && height <= 256;
+        let mut row_masks = if use_rows {
+            vec![0u64; height as usize]
+        } else {
+            Vec::new()
+        };
+        for (slot, (_, entry)) in reaches.iter().enumerate() {
+            if use_rows {
+                let (_, _, min_r, max_r) = entry.bounds;
+                if min_r < 0 || max_r >= height {
+                    use_rows = false;
+                    row_masks.clear();
+                } else {
+                    let bit = 1u64 << slot;
+                    for mask in &mut row_masks[min_r as usize..=max_r as usize] {
+                        *mask |= bit;
+                    }
+                }
+            }
+            for &pos in entry.tiles() {
+                if let Some(idx) = g.map.tiles.index_of(pos) {
+                    union.insert(idx);
+                } else {
+                    complete = false;
+                }
+            }
+        }
+        (union, complete, row_masks)
+    }
+
+    #[inline]
+    fn union_contains(&self, tile: Pos) -> bool {
+        if !self.union_complete {
+            return true;
+        }
+        self.probe
+            .map
+            .tiles
+            .index_of(tile)
+            .is_some_and(|idx| self.union_reach_bits.contains(idx))
+    }
+
     /// Could a standing hostile fort hit the new stand but not the old
     /// one? This only needs the geometry, so a movement-only caller can
     /// check it without cloning the board or projecting unit counterblows.
@@ -1416,7 +1479,7 @@ impl DangerField {
         }
         let was_garrisoned = garrison(from);
         let hostile = |city: &crate::game::City| city.owner != pid && g.is_at_war(pid, city.owner);
-        g.wdisk(to, 2).into_iter().any(|pos| {
+        g.map.disk_any(to, 2, |pos| {
             if !was_garrisoned && g.wdist(from, pos) <= 2 {
                 return false;
             }
@@ -1477,6 +1540,11 @@ impl DangerField {
             entry.bounds = HostileReach::compute_bounds(&shared);
             entry.tiles = shared;
         }
+        let (union_reach_bits, union_complete, row_masks) =
+            Self::build_reach_index(g, &field.reaches);
+        field.union_reach_bits = union_reach_bits;
+        field.union_complete = union_complete;
+        field.row_masks = row_masks;
         field
     }
 
@@ -1502,10 +1570,14 @@ impl DangerField {
             widen(*uid, &mut reach);
             reaches.push((*uid, HostileReach::new(Arc::from(reach))));
         }
+        let (union_reach_bits, union_complete, row_masks) = Self::build_reach_index(g, &reaches);
         DangerField {
             pid: first.pid,
             probe: g.speculative_clone(),
             reaches,
+            union_reach_bits,
+            union_complete,
+            row_masks,
             hostile_structures: Self::collect_hostile_structures(g, first.pid),
             cache: crate::fast_map::FastMap::default(),
             widened: first.widened,
@@ -1675,10 +1747,14 @@ impl DangerField {
         if reaches.windows(2).any(|pair| pair[0].0 > pair[1].0) {
             reaches.sort_by_key_shared(|(id, _)| *id);
         }
+        let (union_reach_bits, union_complete, row_masks) = Self::build_reach_index(g, &reaches);
         DangerField {
             pid,
             probe,
             reaches,
+            union_reach_bits,
+            union_complete,
+            row_masks,
             hostile_structures: Self::collect_hostile_structures(g, pid),
             cache: crate::fast_map::FastMap::default(),
             widened,
@@ -1935,20 +2011,60 @@ impl DangerField {
             let mut hitting_stack = [0u32; 16];
             let mut hitting_len = 0usize;
             let mut hitting_overflow: Vec<u32> = Vec::new();
-            for (enemy, entry) in &self.reaches {
-                if (entry.contains(&tile)
-                    || self.steps_into_the_tile_left(*enemy, entry, saved_pos, tile))
-                    && self.probe.units.contains_key(enemy)
-                {
-                    if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
-                        hitting_stack[hitting_len] = *enemy;
-                        hitting_len += 1;
-                    } else {
-                        if hitting_overflow.is_empty() {
-                            hitting_overflow.reserve(self.reaches.len());
-                            hitting_overflow.extend_from_slice(&hitting_stack[..hitting_len]);
+            if !self.reaches.is_empty() {
+                let tile_in_union = self.union_contains(tile);
+                let left_in_union = self.reads_the_tile_it_leaves
+                    && saved_pos != tile
+                    && self.union_contains(saved_pos);
+                if tile_in_union || left_in_union {
+                    let mut push_enemy = |enemy: u32| {
+                        if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
+                            hitting_stack[hitting_len] = enemy;
+                            hitting_len += 1;
+                        } else {
+                            if hitting_overflow.is_empty() {
+                                hitting_overflow.reserve(self.reaches.len());
+                                hitting_overflow.extend_from_slice(&hitting_stack[..hitting_len]);
+                            }
+                            hitting_overflow.push(enemy);
                         }
-                        hitting_overflow.push(*enemy);
+                    };
+                    if !self.row_masks.is_empty() {
+                        let mut cand_mask = 0u64;
+                        if tile_in_union && tile.1 >= 0 && (tile.1 as usize) < self.row_masks.len()
+                        {
+                            cand_mask |= self.row_masks[tile.1 as usize];
+                        }
+                        if left_in_union
+                            && saved_pos.1 >= 0
+                            && (saved_pos.1 as usize) < self.row_masks.len()
+                        {
+                            cand_mask |= self.row_masks[saved_pos.1 as usize];
+                        }
+                        while cand_mask != 0 {
+                            let slot = cand_mask.trailing_zeros() as usize;
+                            cand_mask &= cand_mask - 1;
+                            let (enemy, ref entry) = self.reaches[slot];
+                            if ((tile_in_union && entry.contains(&tile))
+                                || (left_in_union
+                                    && self
+                                        .steps_into_the_tile_left(enemy, entry, saved_pos, tile)))
+                                && self.probe.units.contains_key(&enemy)
+                            {
+                                push_enemy(enemy);
+                            }
+                        }
+                    } else {
+                        for (enemy, entry) in &self.reaches {
+                            if ((tile_in_union && entry.contains(&tile))
+                                || (left_in_union
+                                    && self
+                                        .steps_into_the_tile_left(*enemy, entry, saved_pos, tile)))
+                                && self.probe.units.contains_key(enemy)
+                            {
+                                push_enemy(*enemy);
+                            }
+                        }
                     }
                 }
             }
@@ -1957,6 +2073,20 @@ impl DangerField {
             } else {
                 hitting_overflow.as_slice()
             };
+            #[cfg(debug_assertions)]
+            {
+                let expected: Vec<u32> = self
+                    .reaches
+                    .iter()
+                    .filter(|(enemy, entry)| {
+                        (entry.contains(&tile)
+                            || self.steps_into_the_tile_left(*enemy, entry, saved_pos, tile))
+                            && self.probe.units.contains_key(enemy)
+                    })
+                    .map(|(enemy, _)| *enemy)
+                    .collect();
+                debug_assert_eq!(hitting_enemies, expected.as_slice());
+            }
             if !hitting_enemies.is_empty() || !self.hostile_structures.is_empty() {
                 Self::price_ungarrisoned_blow_pairs(
                     &mut self.probe,
@@ -2167,10 +2297,36 @@ impl DangerField {
                 return true;
             }
         }
+        if self.reaches.is_empty() {
+            return false;
+        }
+        if self.reads_the_tile_it_leaves
+            && self.union_contains(origin)
+            && (self.union_complete
+                || self
+                    .reaches
+                    .iter()
+                    .any(|(_, entry)| entry.contains(&origin)))
+        {
+            return true;
+        }
+        if max_steps == 0 {
+            return self.reaches_tile(origin);
+        }
+        let flat_rows = g.map.sphere().is_none()
+            && matches!(
+                g.map.topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            );
         let tile_cap = max_steps.saturating_add(1);
         for (_, entry) in &self.reaches {
-            if self.reads_the_tile_it_leaves && entry.contains(&origin) {
-                return true;
+            if flat_rows {
+                let (_, _, min_r, max_r) = entry.bounds;
+                if origin.1.saturating_add(max_steps) < min_r
+                    || origin.1.saturating_sub(max_steps) > max_r
+                {
+                    continue;
+                }
             }
             for &tile in entry.tiles() {
                 if g.wdist_capped(origin, tile, tile_cap) <= max_steps {
@@ -2182,6 +2338,19 @@ impl DangerField {
     }
 
     pub(super) fn reaches_tile(&self, tile: Pos) -> bool {
+        if self.union_complete {
+            let hit = self
+                .probe
+                .map
+                .tiles
+                .index_of(tile)
+                .is_some_and(|idx| self.union_reach_bits.contains(idx));
+            debug_assert_eq!(
+                hit,
+                self.reaches.iter().any(|(_, entry)| entry.contains(&tile))
+            );
+            return hit;
+        }
         self.reaches.iter().any(|(_, entry)| entry.contains(&tile))
     }
 
