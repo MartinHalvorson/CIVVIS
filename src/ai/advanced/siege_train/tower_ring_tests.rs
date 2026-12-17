@@ -119,9 +119,7 @@ fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
         let before = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
         let mut ai = AdvancedAi::new();
         ai.enable_siege_train();
-        if gene {
-            ai.enable_ring_fires_on_the_city();
-        }
+        if gene {}
         let city = CityView::of(&g, cid).unwrap();
         assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
         let after = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
@@ -149,7 +147,6 @@ fn a_hostile_beside_a_wounded_friend_still_draws_the_shot() {
     g.units.get_mut(&friend).unwrap().hp = 30;
     let mut ai = AdvancedAi::new();
     ai.enable_siege_train();
-    ai.enable_ring_fires_on_the_city();
     assert!(ai.ring_is_threatened(&g, 0, archer));
     let city = CityView::of(&g, cid).unwrap();
     assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));

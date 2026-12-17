@@ -49,8 +49,6 @@
 use super::AdvancedAi;
 use crate::game::Game;
 use crate::setup::MapScript;
-use crate::think;
-use crate::Pos;
 
 use super::first_capital_before_the_walls::FIRST_CAPITAL_NAMING_DEADLINE;
 
@@ -89,135 +87,14 @@ fn one_landmass_name(script: MapScript) -> &'static str {
 }
 
 impl AdvancedAi {
-    /// Whether the first capital's walk counts uncharted ground as land
-    /// here: the flag, `first-capital-before-the-walls` playing, and a map
-    /// with one landmass.
-    pub(super) fn first_capital_walks_the_one_landmass_on(&self, g: &Game) -> bool {
-        self.first_capital_walks_the_one_landmass
-            && self.first_capital_active()
-            && map_script_is_one_landmass(g.map_script)
-    }
-
-    /// The uncharted tiles, home first, on the shortest walk from our
-    /// capital to `city` of `rival`'s when no charted walk reaches it and the
-    /// gene's walk does. Empty with the gene off or on another map, when a
-    /// charted walk reaches the city, or when no walk does.
-    pub(super) fn first_capital_uncharted_corridor(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        city: u32,
-    ) -> Vec<Pos> {
-        if !self.first_capital_walks_the_one_landmass_on(g) {
-            return Vec::new();
-        }
-        let (Some(home), Some(target)) = (
-            Self::first_capital_home(g, pid),
-            g.cities.get(&city).map(|city| city.pos),
-        ) else {
-            return Vec::new();
-        };
-        if Self::first_capital_walk(g, pid, rival, home, target, false).is_some() {
-            return Vec::new();
-        }
-        let explored = &g.players[pid].explored;
-        Self::first_capital_walk(g, pid, rival, home, target, true)
-            .map(|walk| {
-                walk.into_iter()
-                    .filter(|pos| !explored.contains(pos))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// At naming: journal that the walk to the named capital crosses
-    /// uncharted ground, and how much. Silent when it does not.
-    pub(super) fn first_capital_note_the_landmass_walk(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        city: u32,
-    ) {
-        let corridor = self.first_capital_uncharted_corridor(g, pid, rival, city);
-        let Some(first) = corridor.first().copied() else {
-            return;
-        };
-        think!(self.journal(), Military, Detail,
-               "First capital before the walls: {} over uncharted ground", g.cities[&city].name;
-               "no charted land walk reaches it; the walk crosses {} uncharted tile{}; a {} map \
-                has one landmass",
-               corridor.len(), if corridor.len() == 1 { "" } else { "s" },
-               one_landmass_name(g.map_script);
-               first);
-    }
-
     /// The capital whose corridor the scouts chart: the target of an
     /// opening that stands undeclared and has taken nothing, or, before one
     /// is named, the capital the scan would name while the window is open.
     fn first_capital_corridor_target(&self, g: &Game, pid: usize) -> Option<(usize, u32)> {
-        if let Some(opening) = self.conquest_opening.as_ref() {
-            return (opening.declared.is_none() && opening.taken == 0)
-                .then_some((opening.target, opening.city));
-        }
         if self.conquest_closed || g.turn >= g.standard_duration(FIRST_CAPITAL_NAMING_DEADLINE) {
             return None;
         }
         self.first_capital_target(g, pid)
-    }
-
-    /// The goal of the free scout `uid` while the first capital's walk
-    /// crosses uncharted ground: the first uncharted tile on the walk it can
-    /// enter and has not given up on, if `uid` is the free scout nearest
-    /// that tile. `None` otherwise, and always with the gene off.
-    pub(super) fn first_capital_corridor_goal(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<Pos> {
-        if !self.first_capital_walks_the_one_landmass_on(g) {
-            return None;
-        }
-        let (rival, city) = self.first_capital_corridor_target(g, pid)?;
-        let corridor = self.first_capital_uncharted_corridor(g, pid, rival, city);
-        if corridor.is_empty() {
-            return None;
-        }
-        let goal = {
-            let dead = self.base.explore_dead.borrow();
-            let given_up = |pos: Pos| {
-                dead.get(&uid)
-                    .and_then(|goals| goals.get(&pos))
-                    .is_some_and(|expiry| *expiry > g.turn)
-            };
-            corridor
-                .into_iter()
-                .find(|pos| g.unit_can_traverse(uid, *pos) && !given_up(*pos))?
-        };
-        let nearest = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|other| self.distance_scout_available(g, pid, *other))
-            .min_by_key(|other| (g.wdist(g.units[other].pos, goal), *other));
-        if nearest != Some(uid) {
-            return None;
-        }
-        let fresh = self
-            .base
-            .explore_goal
-            .borrow()
-            .get(&uid)
-            .is_none_or(|(held, _)| *held != goal);
-        if fresh {
-            think!(self.journal(), Military, Detail,
-                   "{} {uid} charts the walk to {}", g.units[&uid].kind, g.cities[&city].name;
-                   "the first capital's walk crosses uncharted ground on a map with one \
-                    landmass; the nearest free scout charts it before the force marches";
-                   goal);
-        }
-        Some(goal)
     }
 }
 

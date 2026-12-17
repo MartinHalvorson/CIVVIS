@@ -60,26 +60,6 @@ use super::objective_board::ObjectiveKey;
 use super::*;
 
 impl AdvancedAi {
-    /// See the module. `Some(acted)` when the walk took this reserve
-    /// soldier, `None` to leave it to the group's coordinated step.
-    pub(super) fn reserve_garrison_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        plan: &StrategicPlan,
-        group: Option<&ForceGroup>,
-    ) -> Option<bool> {
-        if !self.reserve_garrisons_the_short_cities || plan.threatened_city.is_some() {
-            return None;
-        }
-        let group = group?;
-        if group.domain != ForceDomain::Land || !self.is_reserve_force(group.id) {
-            return None;
-        }
-        self.base.retainers_garrison_step(g, pid, uid)
-    }
-
     /// Whether the task force `id` is the board's reserve: the units no row
     /// claimed.
     fn is_reserve_force(&self, id: u32) -> bool {

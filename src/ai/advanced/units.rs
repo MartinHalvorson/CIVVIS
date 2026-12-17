@@ -234,9 +234,6 @@ impl AdvancedAi {
         // closing on outrank the rest, cheapest flip first.
         let veto = self.religious_veto_engaged(g, pid);
         let recovery = self.counterfaith_recruitment_targets(g, pid, &religion);
-        // `counterweight-flips-the-small-towns`: against the faith holding
-        // our cities, the smallest town first. `None` off.
-        let small_town_threat = self.small_town_threat(g, pid, &religion);
         // A defensive spreader only sees its own cities. No foreign pressure
         // score can reach that target list.
         let pressure_plan = if offensive {
@@ -244,64 +241,57 @@ impl AdvancedAi {
         } else {
             BTreeMap::new()
         };
-        let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> =
-            g.cities
-                .values()
-                .filter(|city| {
-                    Self::city_needs_religious_support(g, pid, city, &religion)
-                        || (offensive
-                            && city.owner != pid
-                            && self.religion_target_war_allowed(g, pid, city.owner, &religion)
-                            && self.religion_campaign_needs_city(g, pid, city, &religion)
-                            && g.city_religion(city) != Some(religion.as_str()))
-                })
-                .map(|city| {
-                    let own_pressure = city.pressure.get(&religion).copied().unwrap_or(0.0);
-                    let rival_pressure = city
-                        .pressure
-                        .iter()
-                        .filter(|(belief, _)| belief.as_str() != religion)
-                        .map(|(_, pressure)| *pressure)
-                        .fold(0.0_f64, f64::max);
-                    let swing = (rival_pressure - own_pressure).clamp(0.0, 500.0) as i32;
-                    let foreign = (city.owner != pid) as i32;
-                    let defensive_conversion = (city.owner == pid) as i32 * 170;
-                    let held = veto
-                        .as_ref()
-                        .is_some_and(|veto| g.city_religion(city) == Some(veto.religion.as_str()));
-                    let war_guard_penalty = if city.owner != pid
-                        && g.is_at_war(pid, city.owner)
-                        && self.city_guarded_by_war_enemy(g, pid, city.pos)
-                    {
-                        250
-                    } else {
-                        0
-                    };
-                    let score = defensive_conversion
+        let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
+            .cities
+            .values()
+            .filter(|city| {
+                Self::city_needs_religious_support(g, pid, city, &religion)
+                    || (offensive
+                        && city.owner != pid
+                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
+                        && self.religion_campaign_needs_city(g, pid, city, &religion)
+                        && g.city_religion(city) != Some(religion.as_str()))
+            })
+            .map(|city| {
+                let own_pressure = city.pressure.get(&religion).copied().unwrap_or(0.0);
+                let rival_pressure = city
+                    .pressure
+                    .iter()
+                    .filter(|(belief, _)| belief.as_str() != religion)
+                    .map(|(_, pressure)| *pressure)
+                    .fold(0.0_f64, f64::max);
+                let swing = (rival_pressure - own_pressure).clamp(0.0, 500.0) as i32;
+                let foreign = (city.owner != pid) as i32;
+                let defensive_conversion = (city.owner == pid) as i32 * 170;
+                let held = veto
+                    .as_ref()
+                    .is_some_and(|veto| g.city_religion(city) == Some(veto.religion.as_str()));
+                let war_guard_penalty = if city.owner != pid
+                    && g.is_at_war(pid, city.owner)
+                    && self.city_guarded_by_war_enemy(g, pid, city.pos)
+                {
+                    250
+                } else {
+                    0
+                };
+                let score = defensive_conversion
                     + foreign * 90
                     + city.pop * 12
                     + city.is_capital as i32 * 18
                     + swing / 10
-                    // See `advanced/religion_seat_flips_the_cheapest.rs`.
-                    + self.religion_seat_flip_adjustment(g, pid, city, &religion)
                     + pressure_plan.get(&city.id).copied().unwrap_or(0)
                     + Self::religious_veto_target_bonus(pid, city, veto.as_ref(), held)
-                    + Self::small_town_target_adjustment(
-                        g,
-                        pid,
-                        city,
-                        &religion,
-                        small_town_threat.as_deref(),
-                    ) - g.wdist(current, city.pos) * 4
-                        - war_guard_penalty;
-                    (
-                        recovery.contains(&city.id),
-                        score,
-                        std::cmp::Reverse(city.id),
-                        city.pos,
-                    )
-                })
-                .collect();
+                    + Self::small_town_target_adjustment(g, pid, city, &religion, None)
+                    - g.wdist(current, city.pos) * 4
+                    - war_guard_penalty;
+                (
+                    recovery.contains(&city.id),
+                    score,
+                    std::cmp::Reverse(city.id),
+                    city.pos,
+                )
+            })
+            .collect();
         // The native city banners still show this frame's opening pressure.
         // Don't send the whole group to finish the same conversion.
         if targets.len() > 1 && !pressure_plan.is_empty() {
@@ -328,27 +318,11 @@ impl AdvancedAi {
                 targets[..=index].rotate_right(1);
             }
         }
-        if let Some(threat) = small_town_threat.as_deref() {
-            if let Some(city) = targets
-                .first()
-                .and_then(|(_, _, _, pos)| g.city_at(*pos))
-                .map(|cid| &g.cities[&cid])
-                .filter(|city| city.owner == pid)
-            {
-                think!(self.journal(), Faith, Detail,
-                    "{} spreader heads for {} (pop {})", religion, city.name, city.pop;
-                    "counterweight-flips-the-small-towns: {} holds our cities, every city counts the same toward its majority, and the smallest town flips cheapest", threat);
-            }
-        }
         // `missionary_last_charge_explores*`: the third charge is the unit's
         // life, and the fog is worth more than a third pass at the same city.
         // Version two is an intentionally separate long-range expedition, so
         // the registry can screen it beside the original local policy.
         let sites: Vec<Pos> = targets.iter().map(|(_, _, _, target)| *target).collect();
-        if let Some(acted) = self.last_charge_missionary_expedition(g, pid, uid, &religion, &sites)
-        {
-            return acted;
-        }
         if let Some(acted) = self.last_charge_missionary_explores(g, pid, uid, &religion, &sites) {
             return acted;
         }
@@ -553,9 +527,7 @@ impl AdvancedAi {
                         };
                         // `enhancer_for_the_corps` answers first when the corps
                         // has work; `None` leaves the lane table untouched.
-                        let score = self
-                            .corps_enhancer_score(g, pid, belief.as_str())
-                            .unwrap_or(lane);
+                        let score = lane;
                         Some((score, std::cmp::Reverse(*belief), action.clone()))
                     }
                     _ => None,
@@ -813,7 +785,7 @@ impl AdvancedAi {
                 // `chase-every-boost`: the kill premium, on a kill the attacker
                 // survives. See `advanced/chase_every_boost.rs`.
                 if exact.attacker_survives && exact.value.is_finite() {
-                    exact.value + self.chase_kill_premium(g, pid, uid, target)
+                    exact.value
                 } else {
                     exact.value
                 }
@@ -1323,27 +1295,6 @@ impl AdvancedAi {
         true
     }
 
-    /// `early-conquest-opening`: the opening's eyes do not brawl. A Scout
-    /// trading blows with a barbarian Scout is an even fight it wins nothing
-    /// from: on live King civvis-20261001T050754Z the first Scout swung five
-    /// times from turn 13, died on turn 23 at 19 health, and the
-    /// replacements spent their turns healing, so Stockholm, eleven tiles
-    /// north, went unseen until turn 75 and the opening, which needs a target
-    /// before turn 40, never named one. A recon unit still takes a melee kill
-    /// it survives, and its ranged shots are untouched.
-    pub(super) fn recon_declines_the_swing(
-        &self,
-        spec: &crate::rules::UnitSpec,
-        action: &Action,
-        eliminates_enemy_unit: bool,
-        attacker_survives: bool,
-    ) -> bool {
-        self.early_conquest_opening
-            && spec.promotion_class == "recon"
-            && matches!(action, Action::Attack { .. })
-            && !(eliminates_enemy_unit && attacker_survives)
-    }
-
     pub(super) fn advanced_military_step_with_decline(
         &mut self,
         g: &mut Game,
@@ -1390,14 +1341,6 @@ impl AdvancedAi {
         // with the gene off. See `advanced/amphibious_siege_train.rs`.
         if let Some(acted) = self.amphibious_member_step(g, pid, uid) {
             self.ordering(OrderStep::Amphibious);
-            return acted;
-        }
-        // `breaker-walks-under-a-shield`: the early conquest opening's breaker
-        // rides with a melee body of its force, and at war the force holds
-        // its swings at the walls until the breaker stands beside them.
-        // `None` with the gene off. See `advanced/breaker_walks_under_a_shield.rs`.
-        if let Some(acted) = self.shielded_breaker_step(g, pid, uid, plan) {
-            self.ordering(OrderStep::Breaker);
             return acted;
         }
         // `domination-target-gets-its-breaker`: before the war a Ram or Tower
@@ -1497,8 +1440,7 @@ impl AdvancedAi {
         // deployed genome.
         if spec.class == "military"
             && self.guard_is_bound_to_any_settler(uid)
-            && (self.civilian_out_of_reach
-                || (self.settler_guard_holds_on() && self.formationless_settler_escort()))
+            && (self.settler_guard_holds_on() && self.formationless_settler_escort())
         {
             if let Some(acted) = self.stacked_guard_step(g, pid, uid) {
                 self.ordering(OrderStep::Escort);
@@ -1782,15 +1724,6 @@ impl AdvancedAi {
                 enemies.push(barb);
             }
         }
-        // `first-capital-strikes-the-open-window`: a body of the first
-        // capital's force, or its breaker, walks on to the rally through a
-        // home faith war, which is no front. `false` with the gene off.
-        if self.first_capital_marches_through(g, pid, uid, &enemies) {
-            if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
-                self.ordering(OrderStep::Staging);
-                return acted;
-            }
-        }
         // A home raider supplies a bounded defensive assignment, not a second
         // major-war front. Remember this exact shape so responders keep their
         // first claim below while every other pre-war campaign unit can retain
@@ -1970,24 +1903,11 @@ impl AdvancedAi {
                     }
                 }
             }
-            if self.neighbor_contact_step(g, pid, uid) {
-                self.ordering(OrderStep::Explorer);
-                return true;
-            }
             // `pass-picket`: a unit nothing above wanted takes its recon
             // order — the post toward a neighbour once nothing is left to
             // explore. See `advanced/recon_disruption.rs`.
             if let Some(acted) = self.recon_disruption_step(g, pid, uid) {
                 self.ordering(OrderStep::Picket);
-                return acted;
-            }
-            // `chokepoint-garrison`: the gate on the approach to one of our
-            // cities, held by a body nothing above wanted. Deliberately the
-            // same tail and the same reason as the picket above; see the
-            // header of `advanced/chokepoints.rs` for why it is not a
-            // wartime stand.
-            if let Some(acted) = self.chokepoint_garrison_step(g, pid, uid) {
-                self.ordering(OrderStep::Garrison);
                 return acted;
             }
             // The advanced rescue gene is also present in the BasicAi fallback
@@ -2216,14 +2136,6 @@ impl AdvancedAi {
                     continue;
                 }
             }
-            if self.recon_declines_the_swing(
-                spec,
-                &action,
-                eliminates_enemy_unit,
-                attacker_survives,
-            ) {
-                continue;
-            }
             let threshold = self.base.attack_threshold(g, uid, pos);
             let ranged = matches!(&action, Action::Ranged { .. });
             let mut score = attack_value - threshold;
@@ -2238,23 +2150,12 @@ impl AdvancedAi {
             };
             score += wall_premium;
             let wall_tier = wall_premium > 0.0 && (ranged || eliminates_enemy_unit);
-            // `chase-every-boost`: a kill this unit survives that fires an open
-            // Eureka or Inspiration (`kill_with:` its own kind, a barbarian for
-            // Bronze Working, a camp) is worth the research it earns. Zero with
-            // the gene off. See `advanced/chase_every_boost.rs`.
-            if eliminates_enemy_unit && attacker_survives {
-                score += self.chase_kill_premium(g, pid, uid, pos);
-            }
             score += self.base.harmless_naval_xp_bonus(g, pid, uid, pos, ranged);
             if plan
                 .target_city
                 .is_some_and(|cid| g.cities.get(&cid).is_some_and(|c| c.pos == pos))
             {
                 score += 28.0;
-                // `ring-fires-on-the-city`: see `siege_train::ring_is_threatened`.
-                if ranged && self.ring_fires_on_the_city && !self.ring_is_threatened(g, pid, uid) {
-                    score += RING_CITY_SHOT_BONUS;
-                }
             }
             if g.unit_ids_at(pos).iter().any(|oid| g.units[oid].hp <= 35) {
                 score += 16.0;
@@ -2497,14 +2398,6 @@ impl AdvancedAi {
             return acted;
         }
 
-        // `campaign_pillage`: the blow above came first, and a unit that
-        // struck has no movement left. This spends only movement the march
-        // below would not use. See `advanced/city_campaign.rs`.
-        if let Some(acted) = self.campaign_pillage_step(g, pid, uid, plan, group.as_ref()) {
-            self.ordering(OrderStep::Pillage);
-            return acted;
-        }
-
         if let Some(acted) = self.wonder_clearance_step(g, pid, uid) {
             self.ordering(OrderStep::Escort);
             self.force_groups_dirty |= acted;
@@ -2701,14 +2594,6 @@ impl AdvancedAi {
         {
             self.ordering(OrderStep::Reinforcement);
             self.force_groups_dirty = true;
-            return acted;
-        }
-        // `reserve-garrisons-the-short-cities`: a soldier of the land
-        // reserve takes the Retainers garrison walk before the reserve's
-        // hold. See `advanced/reserve_garrisons_the_short_cities.rs`.
-        if let Some(acted) = self.reserve_garrison_step(g, pid, uid, plan, group.as_ref()) {
-            self.ordering(OrderStep::Garrison);
-            self.force_groups_dirty |= acted;
             return acted;
         }
         if let Some(orders) = &group {
@@ -2920,7 +2805,7 @@ impl AdvancedAi {
             || spec.domain.as_deref() != Some("sea")
             || unit.moves_left <= 0.0
             || unit.linked_to.is_some()
-            || !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
+            || !self.base.naval_recon_on()
             || !BasicAi::unseen_water_remains(g, pid)
         {
             return false;
@@ -2975,9 +2860,7 @@ impl AdvancedAi {
     /// a distinct frontier instead of standing down. See `BasicAi::naval_recon`.
     #[cfg(test)]
     pub(super) fn naval_explorer(&self, g: &Game, pid: usize) -> Vec<u32> {
-        if !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
-            || !BasicAi::unseen_water_remains(g, pid)
-        {
+        if !self.base.naval_recon_on() || !BasicAi::unseen_water_remains(g, pid) {
             return Vec::new();
         }
         // `player_unit_ids` follows the roster's BTreeMap order.  The old
@@ -3300,15 +3183,14 @@ impl AdvancedAi {
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
-        let falling_takers =
-            if self.falling_city_calls_the_takers || self.winning_capital_calls_every_taker {
-                self.owned_pass(g, pid, OrderStep::FallingCity, |ai, g| {
-                    ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
-                })
-            } else {
-                self.credit_orders(g, OrderStep::FallingCity);
-                BTreeSet::new()
-            };
+        let falling_takers = if self.falling_city_calls_the_takers {
+            self.owned_pass(g, pid, OrderStep::FallingCity, |ai, g| {
+                ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
+            })
+        } else {
+            self.credit_orders(g, OrderStep::FallingCity);
+            BTreeSet::new()
+        };
         air_assault_units.extend(falling_takers);
         // `air-surge-2` raiders: spare surge cavalry pillage behind the wing.
         // Nothing is read outside a Domination surge at war. See
@@ -3344,10 +3226,6 @@ impl AdvancedAi {
         let band_hunters = if self.war_kills_the_bands_2 {
             self.credit_orders(g, OrderStep::Hunts);
             early_band_hunters
-        } else if g.victory_conditions.culture && self.war_kills_the_bands {
-            self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
-                ai.plan_band_hunt(g, pid, plan, &air_assault_units)
-            })
         } else {
             self.credit_orders(g, OrderStep::Hunts);
             BTreeSet::new()
@@ -3370,10 +3248,6 @@ impl AdvancedAi {
         // Nothing is read with the gene off. See
         // `advanced/recon_disruption.rs`.
         self.recon_disruption_plan(g, pid);
-        // `chokepoint-garrison`: this turn's gates and their garrisons, drawn
-        // once from the same board and for the same reason. Nothing is read
-        // with the gene off. See `advanced/chokepoints.rs`.
-        self.chokepoint_gate_plan(g, pid);
         // `defend-force-holds-the-city`: every threatened city's posts, drawn
         // after every other claim of the turn. Nothing with the gene off. See
         // `advanced/defend_force_holds_the_city.rs`.
@@ -3391,10 +3265,6 @@ impl AdvancedAi {
                 && !air_assault_units.contains(uid)
                 && !evacuated_aircraft.contains(uid)
         });
-        // `breaker-walks-under-a-shield`: the breaker's shield moves first, so
-        // the bodies that hold for it read where it stands. `None` with the
-        // gene off, which keeps the shipped order.
-        let shield_first = self.shield_moves_first(g, pid);
         if ids.len() > 1 {
             let mut keyed: Vec<((u32, bool, u8, u32), u32)> = ids
                 .iter()
@@ -3411,15 +3281,7 @@ impl AdvancedAi {
                         _ => 6,
                     };
                     // Zero for every unit with `fire-plan` off: the shipped key.
-                    (
-                        (
-                            self.fire_plan_rank(uid),
-                            Some(uid) != shield_first,
-                            order,
-                            uid,
-                        ),
-                        uid,
-                    )
+                    ((self.fire_plan_rank(uid), true, order, uid), uid)
                 })
                 .collect();
             keyed.sort_unstable();
@@ -3513,7 +3375,7 @@ impl AdvancedAi {
         self.step_stacked_soldiers_apart(g, pid);
         // `breaker-walks-under-a-shield`: where the breaker ends our turn,
         // and this turn's strikes beside it. Nothing with the gene off.
-        self.breaker_shield_note(g, pid);
+        self.breaker_shield_note();
         self.settler_targets
             .retain(|uid, _| g.units.contains_key(uid));
         self.settler_guards

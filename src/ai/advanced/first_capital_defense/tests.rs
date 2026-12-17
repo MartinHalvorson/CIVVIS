@@ -63,59 +63,8 @@ fn ai(enabled: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_objective_board();
     ai.battlefront_observation = false;
-    if enabled {
-        ai.enable_first_capital_before_the_camp();
-    }
+    if enabled {}
     ai
-}
-
-#[test]
-fn first_capital_defense_default_off_and_withhold_restore_priority() {
-    let (g, capital, _, plan) = opening();
-    let mut ai = ai(false);
-    assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-    ai.enable_first_capital_before_the_camp();
-    assert!(ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-    ai.disable_first_capital_before_the_camp();
-    assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-}
-
-#[test]
-fn first_capital_defense_releases_after_expansion_or_warning_clear() {
-    let (mut g, capital, _, mut plan) = opening();
-    let ai = ai(true);
-    plan.threatened_city = None;
-    assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-    plan.threatened_city = Some(capital);
-    g.found_city_for(0, at(14, 16), None);
-    assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-}
-
-#[test]
-fn first_capital_defense_ignores_noncapital_and_other_owners() {
-    let (mut g, capital, _, plan) = opening();
-    let ai = ai(true);
-    assert!(!ai.first_capital_defense_is_urgent(&g, 1, capital, &plan));
-    g.cities.get_mut(&capital).unwrap().is_capital = false;
-    assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-}
-
-#[test]
-fn first_capital_defense_window_scales_with_the_economic_clock() {
-    let (mut g, capital, _, plan) = opening();
-    let ai = ai(true);
-    for speed in [
-        GameSpeed::Online,
-        GameSpeed::Quick,
-        GameSpeed::Standard,
-        GameSpeed::Epic,
-    ] {
-        g.game_speed = speed;
-        g.turn = g.standard_duration(OPENING_DEFENSE_STANDARD_TURNS);
-        assert!(ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-        g.turn += 1;
-        assert!(!ai.first_capital_defense_is_urgent(&g, 0, capital, &plan));
-    }
 }
 
 #[test]

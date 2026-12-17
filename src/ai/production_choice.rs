@@ -215,10 +215,7 @@ impl BasicAi {
     }
 
     pub(crate) fn naval_recon_is_the_missing_arm(&self, g: &Game, pid: usize) -> bool {
-        if self.minor
-            || self.barb
-            || !(self.naval_recon_on() || self.island_exploration_active(g, pid))
-        {
+        if self.minor || self.barb || !self.naval_recon_on() {
             return false;
         }
         let mut has_coastal_city = false;
@@ -984,21 +981,6 @@ impl BasicAi {
                 }
             }
         }
-        if self.granary_before_the_army
-            && !self.minor
-            && !self.barb
-            && !emergency_defense
-            && !self.settler_due(g, pid, cid, n_cities, settlers)
-        {
-            if let Some(item) = Self::housing_reserve_item(g, pid, cid).filter(|item| {
-                !matches!(item, Item::District { .. })
-                    || g.host_production_turns(cid, item).unwrap_or_else(|| {
-                        g.item_cost_for(pid, item) / g.city_yields(cid).production.max(0.5)
-                    }) <= Self::FIRST_CAMPUS_MAX_TURNS
-            }) {
-                return Some(item);
-            }
-        }
         if (self.campus_before_the_army_2 || self.campus_before_the_army_3)
             && !self.minor
             && !self.barb
@@ -1119,35 +1101,6 @@ impl BasicAi {
                 return Some(self.campus_building_takes_the_hub_slot(g, pid, cid, item));
             }
         }
-        // `builders-before-the-lent-floor`: a Domination war lends this
-        // governor an army target above the genome's own floor (see
-        // `lent_military_floor_base`). Above that own floor, a unit for the
-        // lent margin waits while the empire is short of Builders for the
-        // ground its cities already work: the Builder backlog without its
-        // Settler gate, since the floor ranks ahead of the Settler step anyway.
-        // Over 40 live King runs (10-05, turns 1-80) the floor built 157 units
-        // in the lent margin while the empire held fewer than one Builder per
-        // two cities; a third of worked tiles were improved at turn 60 and
-        // 71% of cities grew at a half or a quarter of their rate.
-        if self.builders_before_the_lent_floor
-            && !self.minor
-            && !self.barb
-            && !emergency_defense
-            && can_add_military
-            && (military as f64) < military_floor
-            && self
-                .lent_military_floor_base
-                .is_some_and(|base| (military as f64) >= base * n_cities as f64)
-        {
-            if let Some(builder) = Self::builder_backlog_item(g, pid, cid, n_cities, builders) {
-                think!(self.journal, Cities, Detail,
-                       "A Builder before the lent floor's unit";
-                       "{} trains a Builder: the empire holds {builders} for {n_cities} cities and \
-                        {military} military against a lent floor of {military_floor:.1}",
-                       g.cities[&cid].name);
-                return Some(builder);
-            }
-        }
         // ★★★★★ THE FLOOR IS A HEADCOUNT AND CANNOT SEE A MISSING ARM.
         //
         // `military_floor` is `mil_per_city * n_cities`. It counts bodies and
@@ -1198,8 +1151,7 @@ impl BasicAi {
             }
             // And the sea has its own eye. See `naval_recon`.
             let missing_naval_recon_arm = (journal_on
-                || ((self.naval_recon_on() || self.island_exploration_active(g, pid))
-                    && Self::city_is_coastal(g, cid)))
+                || (self.naval_recon_on() && Self::city_is_coastal(g, cid)))
                 && self.naval_recon_is_the_missing_arm(g, pid);
             if (military as f64) < military_floor || missing_recon_arm || missing_naval_recon_arm {
                 // A capability gap is an invitation to build that capability, not
@@ -1545,13 +1497,6 @@ impl BasicAi {
                 return Some(item);
             }
         }
-
-        // `campus-before-harbor`: the city's first Campus before its Harbor.
-        if self.campus_before_harbor && !self.minor && !self.barb {
-            if let Some(item) = Self::first_campus_item(g, pid, cid) {
-                return Some(self.race_takes_the_district_slot(g, pid, cid, item));
-            }
-        }
         // Coastal infrastructure is part of the water strategy, not an
         // accidental fallback after every land district. A harbor also gives
         // later naval production somewhere sensible to concentrate.
@@ -1670,7 +1615,7 @@ impl BasicAi {
         // re-tuning: the genome's ordering still decides between two families the
         // empire is equally short of, so a bred preference is preserved wherever it
         // is actually expressing a preference.
-        if !self.minor && (self.district_coverage || self.district_coverage_2) {
+        if !self.minor && self.district_coverage {
             let mine: Vec<&crate::game::City> =
                 g.cities.values().filter(|city| city.owner == pid).collect();
             let total = mine.len().max(1) as f64;
@@ -1681,7 +1626,7 @@ impl BasicAi {
                     .count() as f64;
                 // 1.0 when no city has it, falling toward 0.5 when every city
                 // does — a quarter under `district_coverage_2`.
-                let depth = if self.district_coverage_2 { 0.75 } else { 0.5 };
+                let depth = 0.5;
                 *weight *= 1.0 - depth * (have / total);
             }
         }
@@ -1967,23 +1912,6 @@ impl BasicAi {
         } else {
             Self::cheapest_available_wonder(g, pid, cid)
         }
-    }
-
-    /// Whether `island-exploration` should spend a naval turn finding a new
-    /// landmass now, rather than while the capital still has ordinary room.
-    pub(crate) fn island_exploration_active(&self, g: &Game, pid: usize) -> bool {
-        if !self.island_exploration {
-            return false;
-        }
-        let Some(landmass) = Self::capital_landmass_bits(g, pid) else {
-            return false;
-        };
-        self.main_landmass_settlement_room(
-            g,
-            pid,
-            &landmass,
-            ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
-        ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT
     }
 
     /// See `campus_before_harbor`: this city's first Campus at its best site,

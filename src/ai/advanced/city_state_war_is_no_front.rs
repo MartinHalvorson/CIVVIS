@@ -19,18 +19,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// `enemies` less every city-state, for a Domination seat with the gene
-    /// on; unchanged otherwise.
-    pub(super) fn without_city_state_war(&self, g: &Game, mut enemies: Vec<usize>) -> Vec<usize> {
-        if self.city_state_war_is_no_front
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-        {
-            enemies.retain(|enemy| g.players.get(*enemy).is_some_and(|player| !player.is_minor));
-        }
-        enemies
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

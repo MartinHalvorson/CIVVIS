@@ -638,15 +638,6 @@ impl AdvancedAi {
         {
             return Some(next);
         }
-        // `diplomatic-contender-kept-2`: the crushed Diplomatic Victory
-        // contender with the most points among the wars already running
-        // takes the front ahead of every other clock. See
-        // `diplomatic_contender_front`.
-        if self.diplomatic_contender_kept_2 && self.forced_target_player.is_none() {
-            if let Some(contender) = self.diplomatic_contender_front(g, pid, enemies) {
-                return Some(contender);
-            }
-        }
         // The declaration gate already admits urgent victory denial. Once
         // that war exists, concentrate on it instead of immediately offering
         // the winning rival peace as a second front. Keep the ordinary rout
@@ -669,9 +660,7 @@ impl AdvancedAi {
                     // capital while retaining the projected warning.
                     // See `front_siege_to_finish`.
                     let finishing = current.is_some_and(|front| front != rival)
-                        && (self.front_siege_to_finish(g)
-                            // See `front_capital_to_finish`.
-                            || self.front_capital_to_finish(g, rival));
+                        && self.front_capital_to_finish(g, rival);
                     if !(current == Some(rival)
                         && capital_handoff.is_some()
                         && self.one_war_projected_diplomacy_below_bar(g, rival))
@@ -686,13 +675,6 @@ impl AdvancedAi {
         // war no longer advances Domination. If its new owner is already at
         // war with us, move the army there and offer the old front peace.
         if let Some(next) = capital_handoff {
-            return Some(next);
-        }
-        // See `sea_locked_front_swap` (`sea-locked-front-moves-on`): a front
-        // the army cannot walk to gives way before the stall clock runs.
-        if let Some(next) =
-            current.and_then(|front| self.sea_locked_front_swap(g, pid, front, enemies))
-        {
             return Some(next);
         }
         // See `stalled_front_swap`.
@@ -1574,7 +1556,8 @@ impl AdvancedAi {
             && self.deny_leaders
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && Self::victory_strategy_enabled(g, GrandStrategy::Culture)
-            && self.rival_culture_progress(g, rival) >= self.culture_threat_pressure()
+            && self.rival_culture_progress(g, rival)
+                >= super::culture_strategy::CULTURE_THREAT_PRESSURE
     }
 
     /// Whether a counter-war on `rival`'s religious clock falls under
@@ -1637,41 +1620,6 @@ impl AdvancedAi {
                 && g.turn.saturating_sub(siege.assessed) <= 1
                 && (siege.stage != super::siege_train::SiegeStage::Stage
                     || g.turn.saturating_sub(siege.entered) <= window)
-        })
-    }
-
-    /// `front-finishes-its-siege`: an urgent counter-war already running
-    /// waits for the front's siege of an unwalled or breached city past
-    /// Stage, read this turn or the last, while that city has set a new low
-    /// of health within [`FRONT_SIEGE_LIVE_TURNS`]. The urgent clause in
-    /// `one_war_choose_front` moved the army at once. Live King
-    /// civvis-20261004T212049Z (game 80) had unwalled Viseu in Invest at turn
-    /// 81, damage ready in 3.2 turns, 338 strength against a bill of 66; at
-    /// 82 an urgent counter turned the front to the Zulu, already at war, and
-    /// to walled Kwahlomendlini sixteen tiles away. Viseu was never taken,
-    /// and neither was Kwahlomendlini.
-    pub(crate) fn front_siege_to_finish(&self, g: &Game) -> bool {
-        let Some(front) = self
-            .one_war_front()
-            .filter(|_| self.front_finishes_its_siege)
-        else {
-            return false;
-        };
-        let window = g.standard_duration(FRONT_SIEGE_LIVE_TURNS);
-        self.sieges.iter().any(|(cid, siege)| {
-            g.cities.get(cid).is_some_and(|city| {
-                city.owner == front
-                    && city.wall_hp <= 0
-                    && self
-                        .front_city_low
-                        .get(&city.pos)
-                        .is_some_and(|(_, set)| g.turn.saturating_sub(*set) <= window)
-            }) && matches!(
-                siege.stage,
-                super::siege_train::SiegeStage::Invest
-                    | super::siege_train::SiegeStage::Reduce
-                    | super::siege_train::SiegeStage::Take
-            ) && g.turn.saturating_sub(siege.assessed) <= 1
         })
     }
 
@@ -1846,12 +1794,6 @@ impl AdvancedAi {
                             && g.cities
                                 .values()
                                 .any(|city| city.owner == pid && city.original_owner == other))))
-                // See `second_front_kept_when_winning_2`.
-                || (self.second_front_kept_when_winning_2
-                    && self.one_war_still_winning(g, pid, other)
-                    && g.cities.values().any(|city| {
-                        city.is_capital && city.original_owner == other && city.owner == other
-                    }))
                 // See `diplomatic_contender`.
                 || self.diplomatic_contender(g, pid, other)
                 // See `capital_prey_kept`.
@@ -2039,19 +1981,6 @@ impl AdvancedAi {
             .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
             .map(|p| p.id)
             .collect();
-        // `declaration-needs-the-edge-2`: its own, longer memory, so the
-        // prey gates' three-turn reading is unchanged.
-        if self.declaration_needs_the_edge_2 {
-            for &rival in &rivals {
-                let seen = self.rival_power_peak_seen.entry(rival).or_default();
-                seen.retain(|(turn, _)| {
-                    *turn != g.turn && g.turn.saturating_sub(*turn) < DECLARATION_PEAK_TURNS
-                });
-                seen.push((g.turn, g.military_power(rival)));
-            }
-        } else {
-            self.rival_power_peak_seen.clear();
-        }
         if !self.prey_reads_a_steady_power {
             self.rival_power_seen.clear();
             return;
@@ -2118,18 +2047,6 @@ impl AdvancedAi {
     /// opened a surprise war on the Maya at turn 48 at 196 power against 193
     /// because the army stood staged within reach.
     pub(crate) fn declaration_has_the_edge(&self, g: &Game, pid: usize, target: usize) -> bool {
-        if self.declaration_needs_the_edge_2 {
-            let reading = self.declaration_edge_2(g, pid, target);
-            // `crushing-steady-passes-the-edge`: see
-            // `DeclarationEdge::crushing_steady`. The plain staged
-            // declaration only; the screens that call `passes` keep it.
-            return reading.passes()
-                || (self.crushing_steady_passes_the_edge && reading.crushing_steady())
-                // `gutted-rival-passes-the-edge`: see the field.
-                || (self.gutted_rival_passes_the_edge
-                    && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-                    && reading.gutted());
-        }
         !self.declaration_needs_the_edge
             || g.military_power(pid)
                 >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, target).max(1.0)
@@ -2320,13 +2237,7 @@ impl AdvancedAi {
     /// `declaration-needs-the-edge-2`: the largest of `rival`'s steady
     /// reading and its readings of the last [`DECLARATION_PEAK_TURNS`] turns.
     pub(crate) fn peak_rival_power(&self, g: &Game, rival: usize) -> f64 {
-        self.rival_power_peak_seen
-            .get(&rival)
-            .into_iter()
-            .flatten()
-            .filter(|(turn, _)| g.turn.saturating_sub(*turn) < DECLARATION_PEAK_TURNS)
-            .map(|(_, power)| *power)
-            .fold(self.steady_rival_power(g, rival), f64::max)
+        self.steady_rival_power(g, rival)
     }
 
     /// `faith-counter-needs-the-edge`: whether the religion counter may
@@ -2748,14 +2659,6 @@ impl AdvancedAi {
             && !self.holds_bleeding_capital_of(g, pid, other)
             && !self.domination_counter_target(g, pid, other)
             && self.nearest_finish_culture_clock(g, other).is_none()
-            // The conquest opening's own war answers to `conquest_peace`, not
-            // to another rival's clock. Live King 2026-10-03T103619Z declared
-            // on the Maori at turn 41 with 83% of the strike force at the
-            // rally and had Ngaruawahia at 182 of 200 when this clause
-            // offered peace at turn 55 ("freeing the Domination army ... 167
-            // power against their 147"); the Maori accepted and the opening
-            // was released with the city standing.
-            && !self.conquest_opening_war(other)
             && self
                 .actionable_victory_denial(g, pid)
                 .is_some_and(|(rival, counter)| {
@@ -2974,8 +2877,7 @@ impl AdvancedAi {
             g.turn.saturating_sub(since)
                 >= g.standard_duration(ONE_WAR_SECOND_FRONT_PATIENCE).max(1)
         });
-        let prey_front =
-            self.domination_capital_prey(g, pid, front) || self.conquest_opening_war(front);
+        let prey_front = self.domination_capital_prey(g, pid, front);
         // Each gate is its kind (the repeat key) and its reading.
         let mut gates: Vec<(&'static str, String)> = Vec::new();
         if !refused && !prey_front {
@@ -3106,8 +3008,7 @@ impl AdvancedAi {
         // offered the peace that would free the army (`one_war_peace`), so
         // there is no refusal to wait for: an urgent rival opens beside it at
         // once.
-        let prey_front =
-            self.domination_capital_prey(g, pid, front) || self.conquest_opening_war(front);
+        let prey_front = self.domination_capital_prey(g, pid, front);
         if !refused && !prey_front {
             return None;
         }

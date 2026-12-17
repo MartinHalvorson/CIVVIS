@@ -102,25 +102,6 @@ impl BasicAi {
         cid: u32,
         work: &str,
     ) -> Option<Item> {
-        if self.artifact_before_more_museums
-            && work == "artifact"
-            && Self::live_artifact_activation_pending(g, pid)
-            && g.cities.values().any(|city| {
-                city.owner == pid
-                    && city
-                        .buildings
-                        .contains(&crate::name!("archaeological_museum"))
-                    && !city
-                        .pillaged_buildings
-                        .contains(&crate::name!("archaeological_museum"))
-                    && g.city_has_district_family(city, crate::name!("theater_square"))
-            })
-        {
-            // The host requires an EXISTING work. More empty slots cannot
-            // supply it. Once one Museum stands, hold this activation path
-            // for one bounded digger instead of constructing more Museums.
-            return self.live_artifact_activation_digger(g, pid, cid);
-        }
         // `kristina-fills-to-theme`: Sweden's Queen's Bibliotheque first. See
         // `advanced/kristina_fills_to_theme.rs`.
         if let Some(item) = self.kristina_slot_item(g, pid, cid, work) {

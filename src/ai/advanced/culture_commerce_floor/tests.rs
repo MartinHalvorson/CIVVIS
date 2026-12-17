@@ -337,7 +337,6 @@ fn income_and_followup_slots() -> (Game, AdvancedAi, u32, Item, StrategicPlan) {
     for other in cities.into_iter().filter(|other| *other != cid) {
         g.cities.get_mut(&other).unwrap().queue = vec![unit("builder")];
     }
-    ai.enable_culture_seat_theater_first();
     assert!(g.can_produce(0, cid, &amphitheater));
     assert!(
         AdvancedAi::culture_theater_may_defer(&g, 0, cid, &hub, false),

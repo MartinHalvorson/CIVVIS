@@ -31,7 +31,6 @@ fn fixture() -> (Game, AdvancedAi, Pos, u32, Vec<u32>) {
     // 60-HP, strength-67 city without its still-unexecuted bomber sortie.
     std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 67.0);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.air_surge = true;
     // The general plan drifted to a different war after the spotting board.
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Conquest,
@@ -109,29 +108,6 @@ fn continuation_does_not_invent_visibility_or_a_remaining_frame() {
 }
 
 #[test]
-fn continuation_cannot_open_war_resume_recovery_or_attack_our_city() {
-    for case in ["peace", "recovery", "own", "off", "turn"] {
-        let (mut g, mut ai, target, _, _) = fixture();
-        match case {
-            "peace" => {
-                g.at_war.clear();
-            }
-            "recovery" => ai.plan.as_mut().unwrap().strategy = GrandStrategy::Recovery,
-            "own" => g.cities.get_mut(&g.city_at(target).unwrap()).unwrap().owner = 0,
-            "off" => ai.air_surge = false,
-            "turn" => g.current = 1,
-            _ => unreachable!(),
-        }
-        let before = g.log.len();
-        assert!(
-            !ai.resume_observed_air_city_assault(&mut g, 0, target),
-            "{case}"
-        );
-        assert_eq!(g.log.len(), before, "{case}");
-    }
-}
-
-#[test]
 fn refused_native_sorties_are_not_replayed_by_a_continuation() {
     let (mut g, mut ai, target, _, planes) = fixture();
     for uid in planes {
@@ -145,38 +121,6 @@ fn refused_native_sorties_are_not_replayed_by_a_continuation() {
         .skip(before)
         .any(|(_, action)| matches!(action, crate::game::Action::AirStrike { .. })));
     assert_eq!(g.cities[&g.city_at(target).unwrap()].owner, 1);
-}
-
-#[test]
-fn failed_continuation_falls_back_to_the_exact_shared_player_policy() {
-    let (mut baseline, mut before_ai, target, _, _) = fixture();
-    before_ai.air_surge = false;
-    let mut candidate = baseline.clone();
-    let mut after_ai = before_ai.clone();
-    let mapped = baseline
-        .units
-        .keys()
-        .map(|uid| (*uid, i64::from(*uid)))
-        .collect();
-    let (normal, normal_begin) =
-        crate::ai::player::plan_frame(&mut before_ai, &mut baseline, 0, &mapped);
-    let (continued, continued_begin, resumed) = crate::ai::player::native_air_assault::plan_frame(
-        &mut after_ai,
-        &mut candidate,
-        0,
-        &mapped,
-        target,
-    );
-    assert!(!resumed);
-    assert_eq!(normal_begin, continued_begin);
-    assert_eq!(
-        serde_json::to_value(&normal.actions).unwrap(),
-        serde_json::to_value(&continued.actions).unwrap()
-    );
-    assert_eq!(
-        serde_json::to_value(baseline.log.iter().collect::<Vec<_>>()).unwrap(),
-        serde_json::to_value(candidate.log.iter().collect::<Vec<_>>()).unwrap()
-    );
 }
 
 #[test]

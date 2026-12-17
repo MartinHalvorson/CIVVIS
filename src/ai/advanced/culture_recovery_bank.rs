@@ -19,7 +19,6 @@
 //! cheapest Rock Band or Naturalist any of its cities sells. The purchase
 //! itself is unchanged (`culture_spending`: one a turn, its own band cap).
 use super::AdvancedAi;
-use crate::game::Game;
 
 /// The bank, as a multiple of the cheapest Band or Naturalist on sale, past
 /// which Recovery's reserve gives way.
@@ -28,28 +27,7 @@ pub(crate) const CULTURE_RECOVERY_BANK_MULTIPLE: f64 = 2.0;
 /// The units `culture_spending` buys with Faith.
 const CULTURE_FAITH_UNITS: [&str; 2] = ["rock_band", "naturalist"];
 
-impl AdvancedAi {
-    /// Whether the Faith bank overflows Recovery's reserve: the gene is on and
-    /// the bank holds [`CULTURE_RECOVERY_BANK_MULTIPLE`] times the cheapest
-    /// Rock Band or Naturalist a city of ours sells. `false` when none is for
-    /// sale.
-    pub(super) fn culture_recovery_bank_overflows(&self, g: &Game, pid: usize) -> bool {
-        if !self.culture_recovery_spends_the_bank {
-            return false;
-        }
-        let cheapest = g
-            .player_city_ids(pid)
-            .into_iter()
-            .flat_map(|cid| {
-                CULTURE_FAITH_UNITS
-                    .iter()
-                    .filter_map(move |unit| g.unit_purchase_cost(pid, cid, unit, "faith"))
-            })
-            .fold(f64::INFINITY, f64::min);
-        cheapest.is_finite()
-            && g.players[pid].faith + f64::EPSILON >= CULTURE_RECOVERY_BANK_MULTIPLE * cheapest
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

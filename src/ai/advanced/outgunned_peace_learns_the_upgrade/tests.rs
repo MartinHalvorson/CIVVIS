@@ -43,13 +43,7 @@ fn power(game: &mut Game, pid: usize, value: f64) {
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_outgunned_peace_learns_the_upgrade();
     ai
-}
-
-#[test]
-fn the_gene_ships_off() {
-    assert!(!AdvancedAi::new().outgunned_peace_learns_the_upgrade);
 }
 
 #[test]

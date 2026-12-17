@@ -51,7 +51,6 @@ fn waits_for_writing() -> AdvancedAi {
 
 fn version_1() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_outgunned_peace_learns_the_upgrade();
     ai
 }
 
@@ -94,28 +93,6 @@ fn version_1_alone_still_names_the_upgrade() {
     let reason = ai
         .outgunned_peace_upgrade_reason(&game, 0, "most valuable", "Machinery")
         .expect("version 1 names its reason");
-    assert!(
-        reason.starts_with("outgunned-peace-learns-the-upgrade:"),
-        "{reason}"
-    );
-}
-
-#[test]
-fn with_writing_known_the_upgrade_comes_back() {
-    let Some(mut game) = neighbours() else {
-        return;
-    };
-    game.players[0].techs.insert(crate::name!("writing"));
-    let mut ai = waits_for_writing();
-    ai.enable_outgunned_peace_learns_the_upgrade();
-    assert_eq!(ai.outgunned_peace_writes_first(&game, 0), None);
-    assert_eq!(
-        ai.outgunned_peace_upgrade_tech(&game, 0).as_deref(),
-        Some("machinery")
-    );
-    let reason = ai
-        .outgunned_peace_upgrade_reason(&game, 0, "most valuable", "Machinery")
-        .expect("version 1's reason");
     assert!(
         reason.starts_with("outgunned-peace-learns-the-upgrade:"),
         "{reason}"

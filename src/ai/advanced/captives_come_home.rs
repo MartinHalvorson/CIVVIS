@@ -74,7 +74,7 @@ use super::*;
 impl AdvancedAi {
     /// Whether `captives-come-home` is on, for the live bridge.
     pub fn captives_come_home_enabled(&self) -> bool {
-        self.captives_come_home || self.captives_come_home_2 || self.captives_come_home_3
+        self.captives_come_home_2
     }
 
     /// `captives-come-home-2`: whether the ransom offers Diplomatic Favor
@@ -88,26 +88,7 @@ impl AdvancedAi {
     /// capped at 150, and none while a rival stands at 15 or more Diplomatic
     /// Victory points or the seat races Diplomacy.
     pub fn captives_come_home_pays_favor(&self) -> bool {
-        self.captives_come_home_2 || self.captives_come_home_3
-    }
-
-    /// `captives-come-home-3`: whether the ransom ceiling counts Gold a turn
-    /// this turn: the gene on, the Science Victory on, and a met, living,
-    /// non-team major that has landed a space project and has not launched
-    /// its Exoplanet Expedition. Always false with the gene off.
-    pub fn captives_come_home_prices_the_race(&self, g: &Game, pid: usize) -> bool {
-        self.captives_come_home_3
-            && g.victory_conditions.science
-            && g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
-                    && g.has_met(pid, rival.id)
-                    && Self::science_denial_stages(g, rival.id) >= 1
-                    && !rival.science_projects.contains("exoplanet_expedition")
-            })
+        self.captives_come_home_2
     }
 
     /// Whether the network wants its captured agents back this turn: the gene

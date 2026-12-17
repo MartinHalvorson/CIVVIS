@@ -104,9 +104,7 @@ fn capital_and_second_city(pop: i32) -> (Game, u32, u32) {
 fn v3(keeps: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_plaza_serves_the_scientist_3();
-    if keeps {
-        ai.enable_plaza_keeps_the_campus_slot();
-    }
+    if keeps {}
     ai
 }
 
@@ -140,38 +138,4 @@ fn the_plaza_leaves_a_one_slot_city_its_campus_slot() {
     assert_eq!(AdvancedAi::plaza_city_free_specialty_slots(&g, second), 1);
     v3(true).claim_queue_for_the_plaza_district(&mut g, 0, &plan());
     assert_eq!(head(&g, second).as_deref(), Some("government_plaza"));
-}
-
-/// Live `civvis-t11-20261205T063058Z`: Indrapura, its one slot holding the
-/// Plaza, built the Ancestral Hall (t52-t83) and the Intelligence Agency
-/// (t86-t123) before any Campus.
-#[test]
-fn the_tier_building_waits_for_the_plaza_citys_campus() {
-    let (mut g, _, city) = capital_and_second_city(1);
-    place(&mut g, city, crate::name!("government_plaza"));
-    let mut v2 = AdvancedAi::targeting(VictoryTarget::Science);
-    v2.enable_plaza_serves_the_scientist_2();
-
-    // Control: version 2 alone takes the Hall over the Builder.
-    let mut control = g.clone();
-    v2.claim_queue_for_the_plaza_tier(&mut control, 0, &plan());
-    assert_eq!(head(&control, city).as_deref(), Some("ancestral_hall"));
-
-    // On, the slot full and no Campus: the Hall waits.
-    let mut keeps = v2.clone();
-    keeps.enable_plaza_keeps_the_campus_slot();
-    keeps.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(head(&g, city).as_deref(), Some("builder"));
-    assert_eq!(g.players[0].counters.get("plaza_tier_claims"), None);
-
-    // Grown to a free slot with a Campus site open: still waits.
-    g.cities.get_mut(&city).unwrap().pop = 4;
-    keeps.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(head(&g, city).as_deref(), Some("builder"));
-
-    // The Campus stands: the Hall goes ahead as before.
-    place(&mut g, city, crate::name!("campus"));
-    keeps.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
-    assert_eq!(head(&g, city).as_deref(), Some("ancestral_hall"));
-    assert_eq!(g.players[0].counters.get("plaza_tier_claims"), Some(&1));
 }

@@ -117,26 +117,6 @@ fn past_the_medieval_era_a_camp_closes_no_age() {
     );
 }
 
-#[test]
-fn version_two_ships_off_and_turns_version_one_off() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.camps_close_the_age_2, "an opt-in ships off");
-    assert!(super::super::GENES
-        .iter()
-        .any(|gene| gene.opt_in() && gene.field == "camps_close_the_age_2"));
-    super::super::test_support::opt_in_off_in_both_controllers("camps-close-the-age-2", |ai| {
-        ai.camps_close_the_age_2
-    });
-    let mut on = AdvancedAi::new();
-    on.enable_camps_close_the_age();
-    on.enable_camps_close_the_age_2();
-    assert_eq!(
-        (on.camps_close_the_age, on.camps_close_the_age_2),
-        (false, true),
-        "one version of the family plays"
-    );
-}
-
 /// Version two keeps version one's premium, bodies and deadline, asks a
 /// shooter, and widens the strength margin.
 #[test]
@@ -165,31 +145,6 @@ fn version_two_arms_the_age_closing_party() {
     let idle = camp_row_version(2, 0, Some(40));
     assert_eq!(idle.requirement.ranged, plain.requirement.ranged);
     assert!((idle.requirement.strength - plain.requirement.strength).abs() < 1e-9);
-}
-
-#[test]
-fn version_three_ships_off_and_turns_the_others_off() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.camps_close_the_age_3, "an opt-in ships off");
-    assert!(super::super::GENES
-        .iter()
-        .any(|gene| gene.opt_in() && gene.field == "camps_close_the_age_3"));
-    super::super::test_support::opt_in_off_in_both_controllers("camps-close-the-age-3", |ai| {
-        ai.camps_close_the_age_3
-    });
-    let mut on = AdvancedAi::new();
-    on.enable_camps_close_the_age();
-    on.enable_camps_close_the_age_2();
-    on.enable_camps_close_the_age_3();
-    assert_eq!(
-        (
-            on.camps_close_the_age,
-            on.camps_close_the_age_2,
-            on.camps_close_the_age_3
-        ),
-        (false, false, true),
-        "one version of the family plays"
-    );
 }
 
 /// At or over the Age bar, a near camp is still raised and armed under

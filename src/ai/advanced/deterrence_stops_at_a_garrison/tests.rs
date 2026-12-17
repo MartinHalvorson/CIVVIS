@@ -52,9 +52,7 @@ fn deterrence(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.victory_target = Some(VictoryTarget::Domination);
     ai.enable_near_rival_deterrence();
-    if gene {
-        ai.enable_deterrence_stops_at_a_garrison();
-    }
+    if gene {}
     ai
 }
 
@@ -122,31 +120,4 @@ fn an_out_of_reach_deterrent_holds_only_a_garrison() {
     game.spawn_unit("archer", 0, pos);
     assert!(deterrence(false).deterrence_unit_holds(&game, 0, &archer));
     assert!(!deterrence(true).deterrence_unit_holds(&game, 0, &archer));
-}
-
-/// The split: `hopeless-army-yields-the-queue` alone no longer caps the
-/// deterrent (a garrisoned city still trains one against 2.5x), and the cap
-/// reads nothing on another lane.
-#[test]
-fn only_this_gene_caps_the_deterrent_and_only_on_the_domination_lane() {
-    let Some((mut game, ours)) = neighbours() else {
-        panic!("fixture: two capitals within the neighbour radius");
-    };
-    power(&mut game, 0, 100.0);
-    power(&mut game, 1, 250.0);
-    let pos = game.cities[&ours].pos;
-    game.spawn_unit("archer", 0, pos);
-
-    let mut siege_only = deterrence(false);
-    siege_only.enable_hopeless_army_yields_the_queue();
-    assert!(!siege_only.deterrence_out_of_reach(&game, 0, 250.0));
-    assert!(
-        claim(&siege_only, &game).is_some(),
-        "the siege gene leaves the deterrent alone"
-    );
-
-    let mut science = deterrence(true);
-    science.victory_target = Some(VictoryTarget::Science);
-    assert!(!science.deterrence_out_of_reach(&game, 0, 250.0));
-    assert!(deterrence(true).deterrence_out_of_reach(&game, 0, 250.0));
 }

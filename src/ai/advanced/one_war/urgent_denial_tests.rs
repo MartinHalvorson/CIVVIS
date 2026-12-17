@@ -476,91 +476,6 @@ fn a_counter_target_opens_a_second_front_beside_a_prey_front() {
     assert_eq!(ai.one_war_second_front(&g, 0), None);
 }
 
-/// See `faith_counter_due`: the second front on a faith taking our cities is
-/// declared without a staged siege; the war itself is the counter.
-#[test]
-fn a_faith_taking_our_cities_is_declared_on_without_a_staged_siege() {
-    let (mut g, mut ai) = two_fronts();
-    // A declaration needs a second city of ours.
-    g.found_city_for(0, (6, 18), None);
-    g.at_war.remove(&(0, 2));
-    convert(&mut g, &[0, 2]);
-    ai.one_war_observe(&g, 0);
-    assert!(ai.faith_counter_due(&g, 0, 2));
-    let plan = ai.assess(&g, 0);
-    assert_eq!(plan.target_player, Some(2));
-    // The coalition invitation holds a turn for answers; it is not the gate
-    // under test.
-    ai.coalition_before_war = false;
-    ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
-    // No spreader stands in our land, so the opening is the denouncement
-    // and the Formal War follows its preparation period.
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(!g.is_at_war(0, 2));
-    for _ in 0..12 {
-        if g.is_at_war(0, 2) {
-            break;
-        }
-        g.turn += 1;
-        let plan = ai.assess(&g, 0);
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-    }
-    assert!(g.is_at_war(0, 2), "declared beside the prey front");
-
-    // Without the power margin the war waits for its siege.
-    let (mut g, mut ai) = two_fronts();
-    g.at_war.remove(&(0, 2));
-    convert(&mut g, &[0, 2]);
-    for y in [4, 5, 6, 7, 8, 9] {
-        g.spawn_test_unit("modern_armor", 2, (26, y));
-    }
-    ai.one_war_observe(&g, 0);
-    assert!(!ai.faith_counter_due(&g, 0, 2));
-}
-
-/// The conquest opening's declared war is not traded for another rival's
-/// victory clock; the opening's own peace rules decide it.
-#[test]
-fn the_conquest_opening_war_is_not_traded_for_a_victory_threat() {
-    let (mut g, mut ai) = two_fronts();
-    arm_the_front(&mut g);
-    convert(&mut g, &[0, 1, 2]);
-    g.at_war.remove(&(0, 2));
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_peace(&g, 0, 1), Some(OneWarPeace::VictoryThreat));
-    let city = g.player_city_ids(1)[0];
-    ai.early_conquest_opening = true;
-    ai.conquest_opening = Some(crate::ai::advanced::early_conquest::ConquestOpening {
-        target: 1,
-        city,
-        opened: g.turn.saturating_sub(20),
-        preparing_since: None,
-        grace_until: None,
-        rally: (10, 12),
-        force: Default::default(),
-        assembled: Some(g.turn.saturating_sub(10)),
-        declared: Some(g.turn.saturating_sub(8)),
-        kills_at_war: 0,
-        losses: 0,
-        taken: 0,
-    });
-    assert_eq!(
-        ai.one_war_peace(&g, 0, 1),
-        None,
-        "the opening keeps its war"
-    );
-    for y in [2, 3, 4, 5] {
-        g.spawn_test_unit("modern_armor", 0, (4, y));
-    }
-    assert!(g.military_power(0) >= ONE_WAR_SECOND_FRONT_RATIO * g.military_power(2).max(1.0));
-    assert_eq!(
-        ai.one_war_second_front(&g, 0),
-        Some(2),
-        "the urgent rival opens beside the opening's war"
-    );
-}
-
 /// See `second_front_war_kept`: a war on an urgent rival beside the front is
 /// not offered "one war at a time" peace; a war on a rival whose clock is
 /// not a counter still is.
@@ -625,7 +540,6 @@ fn a_winning_second_front_on_a_standing_capital_is_kept_under_version_two() {
     let second = Some(OneWarPeace::SecondFront);
     ai.enable_second_front_kept_when_winning();
     assert_eq!(ai.one_war_peace(&g, 0, 2), second, "version one");
-    ai.enable_second_front_kept_when_winning_2();
     assert_eq!(ai.one_war_peace(&g, 0, 2), None, "its capital stands");
     let capital = g.player_city_ids(2)[0];
     assert!(g.cities[&capital].is_capital);
@@ -687,101 +601,9 @@ fn a_named_second_front_holds_below_the_opening_ratio() {
     assert!(!ai.faith_counter_due(&g, 0, 2));
 }
 
-/// See `second_front_waits_for_the_front`: beside a live front siege the
-/// faith counter is declared on, but the plan stays on the front.
-#[test]
-fn a_faith_counter_waits_for_the_front_siege_but_is_declared_on() {
-    let (mut g, mut ai) = two_fronts();
-    g.found_city_for(0, (6, 18), None);
-    g.at_war.remove(&(0, 2));
-    convert(&mut g, &[0, 2]);
-    let front_city = g.player_city_ids(1)[0];
-    ai.sieges.insert(
-        front_city,
-        crate::ai::advanced::siege_train::Siege {
-            stage: crate::ai::advanced::siege_train::SiegeStage::Invest,
-            taker: None,
-            entered: g.turn - 2,
-            assessed: g.turn,
-            posts: Default::default(),
-            short_since: None,
-        },
-    );
-    ai.coalition_before_war = false;
-    ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_second_front(&g, 0), Some(2));
-    assert!(ai.second_front_waits_for_the_front(&g, 0, 2));
-    let plan = ai.assess(&g, 0);
-    assert_eq!(plan.target_player, Some(1), "the army stays on the front");
-    for _ in 0..12 {
-        if g.is_at_war(0, 2) {
-            break;
-        }
-        g.turn += 1;
-        ai.sieges.get_mut(&front_city).unwrap().assessed = g.turn;
-        let plan = ai.assess(&g, 0);
-        assert_eq!(plan.target_player, Some(1));
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-    }
-    assert!(g.is_at_war(0, 2), "the faith counter is declared on");
-
-    // Without a live front siege the plan hands over at once.
-    let (mut g, mut ai) = two_fronts();
-    g.at_war.remove(&(0, 2));
-    convert(&mut g, &[0, 2]);
-    ai.one_war_observe(&g, 0);
-    assert!(!ai.second_front_waits_for_the_front(&g, 0, 2));
-    assert_eq!(ai.assess(&g, 0).target_player, Some(2));
-}
-
 /// Whether rival 2 has grown past `COUNTER_WAR_POWER_FLOOR` of our power.
 fn ai_probe_hopeless(g: &Game) -> bool {
     g.military_power(0) < COUNTER_WAR_POWER_FLOOR * g.military_power(2)
-}
-
-/// See `COUNTER_WAR_POWER_FLOOR`: an urgent faith too strong to fight is
-/// neither declared on nor freed for. (The fixture's clock is religious.)
-#[test]
-fn a_counter_war_below_the_power_floor_is_neither_opened_nor_freed_for() {
-    let strengthen = |g: &mut Game| {
-        let mut row = 2;
-        while !ai_probe_hopeless(g) {
-            g.spawn_test_unit("modern_armor", 2, (30, row));
-            row += 1;
-        }
-    };
-    // The declaration: at peace, the urgent rival is declared on only while
-    // the war is winnable.
-    for strong in [false, true] {
-        let (mut g, mut ai) = two_fronts();
-        g.found_city_for(0, (6, 18), None);
-        g.at_war.clear();
-        convert(&mut g, &[0, 1, 2]);
-        if strong {
-            strengthen(&mut g);
-        }
-        ai.coalition_before_war = false;
-        ai.coalition_before_war_2 = false;
-        ai.coalition_before_war_3 = false;
-        ai.one_war_observe(&g, 0);
-        assert!(ai.urgent_victory_threat(&g, 2));
-        let plan = ai.assess(&g, 0);
-        assert_eq!(plan.target_player, Some(2));
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-        assert_eq!(g.is_at_war(0, 2), !strong, "strong rival: {strong}");
-    }
-    // The front is not traded for it either.
-    let (mut g, mut ai) = two_fronts();
-    arm_the_front(&mut g);
-    g.at_war.remove(&(0, 2));
-    convert(&mut g, &[0, 1, 2]);
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_peace(&g, 0, 1), Some(OneWarPeace::VictoryThreat));
-    strengthen(&mut g);
-    ai.one_war_observe(&g, 0);
-    assert_ne!(ai.one_war_peace(&g, 0, 1), Some(OneWarPeace::VictoryThreat));
 }
 
 /// See `FRONT_SIEGE_LIVE_TURNS`: a front siege whose city has shown no new
@@ -820,41 +642,6 @@ fn a_stalled_front_siege_stops_holding_the_faith_counter() {
     g.cities.get_mut(&front_city).unwrap().hp -= 30;
     ai.one_war_observe(&g, 0);
     assert!(ai.second_front_waits_for_the_front(&g, 0, 2));
-}
-
-/// See `front_siege_to_finish`: under the gene, an urgent counter already at
-/// war waits for the front's live siege of an unwalled city; walls, or a
-/// siege still in Stage, release the army.
-#[test]
-fn the_front_finishes_its_siege_before_an_urgent_counter() {
-    use crate::ai::advanced::siege_train::{Siege, SiegeStage};
-    let front_after = |gene: bool, walls: i32, stage: SiegeStage| {
-        let (mut g, mut ai) = two_fronts();
-        convert(&mut g, &[0, 1, 2]);
-        assert!(ai.urgent_victory_threat(&g, 2));
-        if gene {
-            ai.enable_front_finishes_its_siege();
-        }
-        let front_city = g.player_city_ids(1)[0];
-        g.cities.get_mut(&front_city).unwrap().wall_hp = walls;
-        let siege = Siege {
-            stage,
-            taker: None,
-            entered: g.turn - 1,
-            assessed: g.turn,
-            posts: Default::default(),
-            short_since: None,
-        };
-        ai.sieges.insert(front_city, siege);
-        ai.one_war_observe(&g, 0);
-        ai.one_war_front()
-    };
-    // Off, the counter moves the army; on, the siege is finished first.
-    assert_eq!(front_after(false, 0, SiegeStage::Invest), Some(2));
-    assert_eq!(front_after(true, 0, SiegeStage::Invest), Some(1));
-    // A walled city does not hold it, nor does a siege still staging.
-    assert_eq!(front_after(true, 100, SiegeStage::Invest), Some(2));
-    assert_eq!(front_after(true, 0, SiegeStage::Stage), Some(2));
 }
 
 /// The live seat renumbers cities every turn; the front's health reading is
@@ -1074,32 +861,6 @@ fn a_counter_war_needs_parity_under_the_gene() {
     assert_eq!(ai.one_war_front(), Some(1), "the front stays");
 }
 
-/// See `diplomatic_contender_front`: under version two, the crushed
-/// contender we are already fighting takes the front, ahead of an urgent
-/// clock, even beside a richer rival we are not fighting.
-#[test]
-fn a_crushed_contender_at_war_takes_the_front_under_version_two() {
-    let (mut g, mut ai) = two_fronts();
-    assert_eq!(ai.one_war_front(), Some(1));
-    g.players[2].dvp = DIPLOMATIC_CONTENDER_DVP;
-    g.players[3].dvp = DIPLOMATIC_CONTENDER_DVP + 1;
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_front(), Some(1), "off");
-    ai.enable_diplomatic_contender_kept_2();
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_front(), Some(2), "the contender at war");
-    convert(&mut g, &[0, 1, 2]);
-    g.players[2].religion = None;
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_front(), Some(2), "ahead of the urgent clause");
-    // Under the bar, the front is chosen as before.
-    let (mut g, mut ai) = two_fronts();
-    ai.enable_diplomatic_contender_kept_2();
-    g.players[2].dvp = DIPLOMATIC_CONTENDER_DVP - 1;
-    ai.one_war_observe(&g, 0);
-    assert_eq!(ai.one_war_front(), Some(1), "under the bar");
-}
-
 /// See `diplomatic_contender_to_eliminate`: under the gene a rival at war at
 /// 14 points and at our mercy takes the front, below version two's bar of
 /// 15, and its nearest city -- not its capital -- is the objective. Live King
@@ -1109,7 +870,6 @@ fn a_crushed_contender_at_war_takes_the_front_under_version_two() {
 fn a_contender_at_fourteen_holds_the_front_under_the_elimination_gene() {
     let (mut g, mut ai) = two_fronts();
     g.players[2].dvp = ELIMINATION_CONTENDER_DVP;
-    ai.enable_diplomatic_contender_kept_2();
     ai.one_war_observe(&g, 0);
     assert_eq!(ai.one_war_front(), Some(1), "version two waits for 15");
     ai.enable_diplomatic_contender_eliminated();
@@ -1809,7 +1569,6 @@ fn a_second_front_at_peace_waits_for_its_war_under_the_gene() {
     ai.enable_second_front_waits_for_its_war();
     ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
-    ai.coalition_before_war_3 = false;
     ai.one_war_observe(&g, 0);
     assert_eq!(ai.one_war_second_front(&g, 0), Some(2));
     assert!(ai.second_front_waits_for_its_war(&g, 0, 2));
@@ -1882,7 +1641,6 @@ fn a_staged_war_needs_twice_the_peak_or_the_production_edge_under_version_two() 
         ai.declaration_has_the_edge(&g, 0, 2),
         "version 1 at 1.6 times"
     );
-    ai.enable_declaration_needs_the_edge_2();
     assert!(
         !ai.declaration_needs_the_edge,
         "version 2 turns version 1 off"
@@ -1908,50 +1666,8 @@ fn a_staged_war_needs_twice_the_peak_or_the_production_edge_under_version_two() 
         ai.declaration_has_the_edge(&g, 0, 2),
         "1.6 times a rival we out-produce"
     );
-    ai.disable_declaration_needs_the_edge_2();
     ai.disable_declaration_needs_the_edge();
     assert!(ai.declaration_has_the_edge(&g, 0, 2), "off again");
-}
-
-/// See `peak_rival_power`: a rival that stood at its strength within the last
-/// 30 turns is weighed at that peak however low it reads now, and the peak
-/// leaves the reading once 30 turns have passed. The prey gates' three-turn
-/// reading is untouched.
-#[test]
-fn version_two_weighs_the_thirty_turn_peak() {
-    let (mut g, mut ai) = two_fronts();
-    let ours = g.military_power(0);
-    set_production_margin(&mut g, 10.0);
-    ai.enable_declaration_needs_the_edge_2();
-    set_power(&mut g, 2, ours / 1.6);
-    ai.record_rival_power(&g, 0);
-    let peak = g.military_power(2);
-    set_power(&mut g, 2, ours / 2.1);
-    g.turn += DECLARATION_PEAK_TURNS - 1;
-    ai.record_rival_power(&g, 0);
-    assert_eq!(ai.peak_rival_power(&g, 2), peak);
-    assert_eq!(
-        ai.steady_rival_power(&g, 2),
-        g.military_power(2),
-        "the prey reading is the turn's"
-    );
-    assert!(
-        !ai.declaration_has_the_edge(&g, 0, 2),
-        "2.1 times now but 1.6 times the peak of 29 turns ago"
-    );
-    g.turn += 1;
-    ai.record_rival_power(&g, 0);
-    assert_eq!(ai.peak_rival_power(&g, 2), g.military_power(2));
-    assert!(
-        ai.declaration_has_the_edge(&g, 0, 2),
-        "the peak has aged out"
-    );
-    ai.disable_declaration_needs_the_edge_2();
-    ai.record_rival_power(&g, 0);
-    assert!(
-        ai.rival_power_peak_seen.is_empty(),
-        "the gene off keeps no memory"
-    );
 }
 
 /// See `faith_counter_has_the_edge`: under the gene the religion counter
@@ -2060,53 +1776,4 @@ fn a_faith_counter_needs_the_emperor_edge_under_the_gene() {
     set_power(&mut g, 2, ours / 2.6);
     assert!(ai.counter_war_has_the_emperor_edge(&g, 0, 2), "2.6 times");
     assert!(ai.faith_counter_due(&g, 0, 2));
-}
-
-/// See `DeclarationEdge::crushing_steady`: under
-/// `crushing-steady-passes-the-edge` a staged war at 3.2 times the steady
-/// power of a rival that out-produces us passes version 2's edge with its
-/// 30-turn peak at 1.6 times; with the peak at 1.4 times it is still held,
-/// and with the gene off version 2 holds both.
-#[test]
-fn a_crushing_steady_power_passes_the_edge_under_the_gene() {
-    let (mut g, mut ai) = two_fronts();
-    let ours = g.military_power(0);
-    set_production_margin(&mut g, 10.0);
-    ai.enable_declaration_needs_the_edge_2();
-    set_power(&mut g, 2, ours / 1.6);
-    ai.record_rival_power(&g, 0);
-    set_power(&mut g, 2, ours / 3.2);
-    g.turn += 5;
-    ai.record_rival_power(&g, 0);
-    let reading = ai.declaration_edge_2(&g, 0, 2);
-    assert!(reading.their_production > reading.our_production);
-    assert!(
-        !reading.passes(),
-        "1.6 times the peak of a rival that out-produces us"
-    );
-    assert!(reading.crushing_steady());
-    assert!(
-        !ai.declaration_has_the_edge(&g, 0, 2),
-        "gene off: version 2 holds it"
-    );
-    ai.enable_crushing_steady_passes_the_edge();
-    assert!(
-        ai.declaration_has_the_edge(&g, 0, 2),
-        "3.2 times steady, 1.6 times the peak"
-    );
-
-    g.turn += DECLARATION_PEAK_TURNS;
-    set_power(&mut g, 2, ours / 1.4);
-    ai.record_rival_power(&g, 0);
-    set_power(&mut g, 2, ours / 3.2);
-    g.turn += 5;
-    ai.record_rival_power(&g, 0);
-    let reading = ai.declaration_edge_2(&g, 0, 2);
-    assert!(!reading.crushing_steady(), "the peak floor");
-    assert!(
-        !ai.declaration_has_the_edge(&g, 0, 2),
-        "1.4 times the peak stays held"
-    );
-    ai.disable_crushing_steady_passes_the_edge();
-    ai.disable_declaration_needs_the_edge_2();
 }

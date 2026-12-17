@@ -77,69 +77,6 @@ pub(super) enum FarRocketSignal {
 }
 
 impl AdvancedAi {
-    /// The wartime modernization goal that takes the open Rocketry goal's
-    /// slot, or `None` (gene off, no Rocketry goal, no modernization goal, no
-    /// city of ours attacked lately, the upgrade too dear or Rocketry near).
-    pub(super) fn war_upgrade_before_the_far_rocket(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        rocket_goal: Option<&str>,
-        modernization_goal: Option<Name>,
-    ) -> Option<FarRocketUpgrade> {
-        if !self.war_upgrade_outranks_the_far_rocket {
-            return None;
-        }
-        let rocket = Name::new(rocket_goal?);
-        if g.players[pid].techs.contains(&rocket) {
-            return None;
-        }
-        let Some(tech) = modernization_goal.filter(|tech| !g.players[pid].techs.contains(tech))
-        else {
-            self.far_rocket_keeps_the_slot(
-                "no army upgrade is owed at war: no major war, or fewer than two land soldiers \
-                 wait on one generation"
-                    .to_string(),
-            );
-            return None;
-        };
-        let Some((city, signal)) = Self::far_rocket_war_at_our_city(g, pid, plan) else {
-            self.far_rocket_keeps_the_slot(format!(
-                "{} is owed, but no city of ours is threatened, damaged or attacked within \
-                 {FAR_ROCKET_ATTACK_MEMORY} turns",
-                tech.as_str().replace('_', " ")
-            ));
-            return None;
-        };
-        let science = Self::empire_science(g, pid).max(1.0);
-        let upgrade_cost = Self::war_remaining_research_cost(g, pid, tech);
-        if upgrade_cost > FAR_ROCKET_UPGRADE_TURNS * science {
-            self.far_rocket_keeps_the_slot(format!(
-                "{} is {:.1} turns of our {science:.0} Science, over {FAR_ROCKET_UPGRADE_TURNS}",
-                tech.as_str().replace('_', " "),
-                upgrade_cost / science
-            ));
-            return None;
-        }
-        let rocket_cost = Self::war_remaining_research_cost(g, pid, rocket);
-        if rocket_cost < FAR_ROCKET_MIN_TURNS * science {
-            self.far_rocket_keeps_the_slot(format!(
-                "Rocketry is {:.1} turns of our {science:.0} Science, under {FAR_ROCKET_MIN_TURNS}",
-                rocket_cost / science
-            ));
-            return None;
-        }
-        Some(FarRocketUpgrade {
-            tech,
-            upgrade_cost,
-            rocket_cost,
-            science,
-            city,
-            signal,
-        })
-    }
-
     /// The city of ours a major war has reached, read from one board: the
     /// plan's threatened city first, then the most recently attacked city
     /// (the live decider's own frame-to-frame reading), then a city standing

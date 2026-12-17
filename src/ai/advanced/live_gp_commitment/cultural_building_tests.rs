@@ -45,7 +45,6 @@ fn fixture(kind: &str) -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
     ai.enable_backlog_builder_takes_the_queue();
     ai.enable_granary_claims_the_bound_queue();
     ai.enable_capital_monument_after_the_second_city();
-    ai.enable_culture_seat_theater_first();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Culture,
         target_player: None,

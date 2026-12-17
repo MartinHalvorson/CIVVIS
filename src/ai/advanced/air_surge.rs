@@ -390,7 +390,7 @@ impl AdvancedAi {
     /// `science_victory_drive_2` replaces its v1), so every gate that used to
     /// read the v1 flag reads this instead.
     pub(crate) fn air_surge_enabled(&self) -> bool {
-        self.air_surge || self.air_surge_2
+        self.air_surge_2
     }
 
     /// `air-surge-2`: the target the diplomacy pass should consult when the

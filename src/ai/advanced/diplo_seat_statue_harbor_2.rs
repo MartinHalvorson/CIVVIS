@@ -129,8 +129,7 @@ impl AdvancedAi {
             return;
         }
         let war_holds = self.threatened_war_holds_the_claims_holds(g, pid, plan);
-        let outgrown = !war_holds && self.outgrown_army_holds_the_claims_holds(g, pid);
-        if self.statue_claims_run(g, war_holds || outgrown, outgrown) {
+        if self.statue_claims_run(g, war_holds, false) {
             self.claim_statue_harbor(g, pid, plan);
         } else {
             // `statue-claims-run-behind-the-front`: the rear cities under

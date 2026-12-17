@@ -159,31 +159,6 @@ impl AdvancedAi {
         (reading.soldiers + reading.engines > 0).then_some(reading)
     }
 
-    /// Remember the turn the watch last read, from the turn-start frame.
-    /// No-op with the gene off.
-    #[cfg(test)]
-    pub(super) fn remember_threatened_capital(&mut self, g: &Game, pid: usize) {
-        let mut visible = None;
-        self.remember_threatened_capital_with_vision(g, pid, &mut visible);
-    }
-
-    pub(super) fn remember_threatened_capital_with_vision(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        visible: &mut Option<std::sync::Arc<TileBits>>,
-    ) {
-        if !self.threatened_capital_trains_its_shooters || self.base.minor || self.base.barb {
-            return;
-        }
-        let Some(capital) = Self::capital_watch_city(g, pid) else {
-            return;
-        };
-        if Self::capital_threat_reading_with_vision(g, pid, capital, visible).is_some() {
-            self.threatened_capital_seen = Some(g.turn);
-        }
-    }
-
     /// Whether the claim holds at `capital` this turn: the watch reads now,
     /// or read within [`THREAT_HOLD_TURNS`] while a war with a power the
     /// watch counts lasts.
@@ -191,9 +166,7 @@ impl AdvancedAi {
         if Self::capital_threat_reading(g, pid, capital).is_some() {
             return true;
         }
-        self.threatened_capital_seen
-            .is_some_and(|seen| seen <= g.turn && g.turn - seen <= THREAT_HOLD_TURNS)
-            && (0..g.players.len()).any(|other| Self::capital_threat_enemy(g, pid, other))
+        false
     }
 
     /// A land shooter for the claim: a military unit with a ranged attack
@@ -378,7 +351,7 @@ impl AdvancedAi {
         if self.base.minor || self.base.barb {
             return None;
         }
-        if !self.threatened_capital_trains_its_shooters {
+        {
             if g.host_observed.is_empty() {
                 return None;
             }
@@ -398,50 +371,6 @@ impl AdvancedAi {
                    "native-short-reserve-shooter: two hostile land attackers are within two tiles, fewer than two healthy local shooters, and the host offers a defender in at most two turns");
             return Some(item);
         }
-        let capital = Self::capital_watch_city(g, pid)?;
-        if !self.threatened_capital_armed(g, pid, capital) {
-            return None;
-        }
-        let head = g.cities[&capital].queue.first().cloned();
-        if let Some(head) = &head {
-            let production = g.city_yields(capital).production.max(0.1);
-            if g.item_remaining_cost_for_city(pid, capital, head) <= production + f64::EPSILON {
-                return None;
-            }
-        }
-        let shooters = Self::capital_shooters_near(g, pid, capital);
-        let shooter_wanted = shooters < SHOOTERS_WANTED;
-        if head
-            .as_ref()
-            .is_some_and(|head| Self::capital_head_answers(g, head, shooter_wanted))
-        {
-            return None;
-        }
-        let shooter = shooter_wanted
-            .then(|| Self::capital_best_shooter(g, pid, capital))
-            .flatten();
-        let item = shooter
-            .clone()
-            .or_else(|| Self::capital_next_walls(g, pid, capital))?;
-        g.apply(
-            pid,
-            &Action::Produce {
-                city: capital,
-                item: item.clone(),
-            },
-        )
-        .ok()?;
-        let reading = Self::capital_threat_reading(g, pid, capital).unwrap_or_default();
-        think!(self.journal(), Military, Decision,
-            "{} trains {} while the enemy is at its walls",
-            g.cities[&capital].name, Self::plain_item(&item);
-            "threatened-capital-trains-its-shooters: {} enemy soldier(s) within \
-             {THREAT_SOLDIER_TILES} tiles and {} engine(s) within {THREAT_ENGINE_TILES}, \
-             {shooters} of our shooters within {SHOOTER_TILES} (wanted {SHOOTERS_WANTED}){}",
-            reading.soldiers, reading.engines,
-            head.map_or(String::new(), |head| format!(
-                "; {} keeps its progress", Self::plain_item(&head))));
-        Some(item)
     }
 }
 

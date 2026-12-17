@@ -180,24 +180,6 @@ struct ShieldScene {
 }
 
 impl AdvancedAi {
-    /// The early conquest opening while its city stands with its target.
-    /// `None` with the gene off.
-    fn shield_scene(&self, g: &Game, pid: usize) -> Option<ShieldScene> {
-        if !self.breaker_walks_under_a_shield || !self.early_conquest_opening {
-            return None;
-        }
-        let opening = self.conquest_opening.as_ref()?;
-        let city = g
-            .cities
-            .get(&opening.city)
-            .filter(|city| city.owner == opening.target)?;
-        Some(ShieldScene {
-            city: opening.city,
-            city_pos: city.pos,
-            declared: opening.declared.is_some() && g.is_at_war(pid, opening.target),
-        })
-    }
-
     /// Our Battering Rams and Siege Towers whose effect works on the city's
     /// walls, off the water.
     fn scene_breakers(g: &Game, pid: usize, scene: &ShieldScene) -> Vec<u32> {
@@ -221,27 +203,9 @@ impl AdvancedAi {
         if breakers.len() <= 1 {
             return breakers.first().copied();
         }
-        let bodies = self.shield_bodies(g, pid);
-        breakers.into_iter().min_by_key(|id| {
-            (
-                Self::breaker_carrier(g, *id).is_none_or(|carrier| !bodies.contains(&carrier)),
-                g.wdist(g.units[id].pos, scene.city_pos),
-                *id,
-            )
-        })
-    }
-
-    /// The breaker this gene walks under a shield. `None` with the gene off.
-    pub(super) fn shielded_breaker(&self, g: &Game, pid: usize) -> Option<u32> {
-        let scene = self.shield_scene(g, pid)?;
-        self.scene_breaker(g, pid, &scene)
-    }
-
-    /// `advanced_formations`: the opening's breakers link only to a shield,
-    /// in their own step. `false` with the gene off.
-    pub(super) fn breaker_waits_for_its_shield(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        self.shield_scene(g, pid)
-            .is_some_and(|scene| Self::scene_breakers(g, pid, &scene).contains(&uid))
+        breakers
+            .into_iter()
+            .min_by_key(|id| (true, g.wdist(g.units[id].pos, scene.city_pos), *id))
     }
 
     /// The land soldier carrying `breaker` in a formation, if one is.
@@ -254,80 +218,12 @@ impl AdvancedAi {
         .then_some(peer)
     }
 
-    /// The bodies that may carry the breaker: melee bodies of the opening's
-    /// force or of the field army, never a civilian's guard or the guard
-    /// standing in one of our cities (`first_capital_home_guards`; a body
-    /// merely beside a city is no garrison), not embarked.
-    fn shield_bodies(&self, g: &Game, pid: usize) -> BTreeSet<u32> {
-        let Some(opening) = self.conquest_opening.as_ref() else {
-            return BTreeSet::new();
-        };
-        let guards = self.all_reserved_civilian_guards();
-        let home: BTreeSet<u32> = self
-            .first_capital_home_guards(g, pid)
-            .into_iter()
-            .filter(|uid| g.city_at(g.units[uid].pos).is_some())
-            .collect();
-        let mut pool: BTreeSet<u32> = self.campaign_field_army(g, pid).into_iter().collect();
-        pool.extend(opening.force.iter().copied());
-        pool.into_iter()
-            .filter(|uid| {
-                g.units.get(uid).is_some_and(|unit| {
-                    unit.owner == pid
-                        && !guards.contains(uid)
-                        && !home.contains(uid)
-                        && Self::conquest_melee_body(&g.rules.units[unit.kind])
-                        && !g.is_embarked(unit)
-                })
-            })
-            .collect()
-    }
-
     /// A body that may take the breaker up now: free of any formation and
     /// healthy enough to stand in front of it.
     fn shield_free(g: &Game, uid: u32) -> bool {
         g.units.get(&uid).is_some_and(|unit| {
             unit.linked_to.is_none() && unit.hp >= super::battle_planner::ROTATE_HP
         })
-    }
-
-    /// The breaker's shield: the body of [`Self::shield_bodies`] carrying
-    /// it, else a free one on its tile, else the free one nearest it (a
-    /// Ram's own attackers first, then the lowest id).
-    fn breaker_shield(&self, g: &Game, pid: usize, breaker: u32) -> Option<u32> {
-        let bodies = self.shield_bodies(g, pid);
-        if let Some(carrier) = Self::breaker_carrier(g, breaker).filter(|c| bodies.contains(c)) {
-            return Some(carrier);
-        }
-        let here = g.units.get(&breaker)?.pos;
-        bodies
-            .into_iter()
-            .filter(|uid| Self::shield_free(g, *uid))
-            .min_by_key(|uid| {
-                let unit = &g.units[uid];
-                (
-                    g.wdist(unit.pos, here),
-                    !crate::ai::siege_support::eligible_attacker(&g.rules.units[unit.kind]),
-                    *uid,
-                )
-            })
-    }
-
-    /// `conquest_staging_objective`: whether `uid` carries the opening's
-    /// breaker, so it walks to the rally in the force or not. `false` with
-    /// the gene off.
-    pub(super) fn shield_carries_the_breaker(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        self.shielded_breaker(g, pid)
-            .and_then(|breaker| Self::breaker_carrier(g, breaker))
-            == Some(uid)
-    }
-
-    /// `advanced_units`: the body that moves first this turn, so the bodies
-    /// that hold for the breaker read where it stands. `None` with the gene
-    /// off.
-    pub(super) fn shield_moves_first(&self, g: &Game, pid: usize) -> Option<u32> {
-        let breaker = self.shielded_breaker(g, pid)?;
-        self.breaker_shield(g, pid, breaker)
     }
 
     /// Turns until the shield at `carrier` stands beside the city.
@@ -435,45 +331,6 @@ impl AdvancedAi {
         }
     }
 
-    /// `breaker-walks-under-a-shield`: the turn of the opening's breaker, of
-    /// its shield, and at war of the force's bodies. `None` leaves the unit
-    /// to the shipped movers: the gene off, no opening, or a unit and a
-    /// moment this gene has no order for. See the module.
-    pub(super) fn shielded_breaker_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        plan: &StrategicPlan,
-    ) -> Option<bool> {
-        let scene = self.shield_scene(g, pid)?;
-        let breaker = self.scene_breaker(g, pid, &scene);
-        if breaker == Some(uid) {
-            // The breaker never walks alone, a home city threatened or not.
-            return self.shielded_breaker_turn(g, pid, uid, &scene);
-        }
-        if Self::scene_breakers(g, pid, &scene).contains(&uid) {
-            return self.spare_breaker_turn(g, pid, uid);
-        }
-        // A home city under threat keeps its shipped first claim on the
-        // bodies.
-        if plan.threatened_city.is_some() {
-            return None;
-        }
-        let shield = breaker.and_then(|breaker| self.breaker_shield(g, pid, breaker));
-        if let (Some(breaker), Some(shield)) = (breaker, shield) {
-            if shield == uid {
-                if let Some(acted) = self.shield_turn(g, pid, uid, breaker, &scene) {
-                    return Some(acted);
-                }
-            }
-        }
-        if scene.declared {
-            return self.shielded_assault_turn(g, pid, uid, breaker, shield, &scene);
-        }
-        None
-    }
-
     /// Item 1, the breaker: ride with the shield, take one up on its tile or
     /// in reach, or wait where a soldier or a city of ours stands.
     fn shielded_breaker_turn(
@@ -484,57 +341,13 @@ impl AdvancedAi {
         scene: &ShieldScene,
     ) -> Option<bool> {
         let unit = g.units.get(&uid)?.clone();
-        let bodies = self.shield_bodies(g, pid);
-        if let Some(carrier) = Self::breaker_carrier(g, uid) {
-            if bodies.contains(&carrier) {
-                // The shield's orders move the pair.
-                return Some(false);
-            }
-        }
-        // A shield it can take up this turn: on its tile, or in reach.
-        let shield = self.breaker_shield(g, pid, uid);
         let reach = g.reachable(uid);
-        let take_up = shield.filter(|shield| {
-            let at = g.units[shield].pos;
-            at == unit.pos || reach.contains(&at)
-        });
-        if let Some(shield) = take_up {
-            if unit.linked_to.is_some() && g.apply(pid, &Action::UnlinkUnits { unit: uid }).is_err()
-            {
-                return Some(false);
-            }
-            let to = g.units[&shield].pos;
-            if to != unit.pos && !self.base.path_walk_to(g, pid, uid, to) {
-                return Some(false);
-            }
-            if g.units.get(&uid).is_some_and(|ram| ram.pos == to) {
-                self.shield_link(g, pid, shield, uid, scene.city);
-            }
-            return Some(true);
-        }
         if let Some(carrier) = Self::breaker_carrier(g, uid) {
             // Carried by a soldier that is no shield (a garrison, a guard, an
             // archer): at war it rides there until a shield comes for it;
             // before the war it leaves the formation and stands, so the
             // shield walking back for it is not chasing the carrier's orders.
-            if scene.declared || shield.is_none() {
-                return Some(false);
-            }
-            if g.apply(pid, &Action::UnlinkUnits { unit: uid }).is_err() {
-                return Some(false);
-            }
-            self.force_groups_dirty = true;
-            if let Some(shield) = shield {
-                let kind = plain(unit.kind.as_str());
-                let carrier = plain(g.units[&carrier].kind.as_str());
-                let body = plain(g.units[&shield].kind.as_str());
-                think!(self.journal(), Military, Detail,
-                    "Breaker under a shield: the {kind} leaves the {carrier} for its shield";
-                    "the {body} is {} tiles off and walks back for it",
-                    g.wdist(g.units[&shield].pos, unit.pos);
-                    unit.pos);
-            }
-            return Some(self.base.fortify_or_stop(g, pid, uid));
+            return Some(false);
         }
         if unit.linked_to.is_some() {
             let _ = g.apply(pid, &Action::UnlinkUnits { unit: uid });
@@ -544,18 +357,17 @@ impl AdvancedAi {
         let name = g.cities[&scene.city].name.clone();
         if Self::shield_safe_tile(g, pid, here, uid) {
             think!(self.journal(), Military, Detail,
-                "Breaker under a shield: the {kind} waits at {here:?} for its shield";
+                "Breaker under a shield: the {kind} waits at {here:?} for its None";
                 "{}; it walks on to {name} only stacked with a soldier",
-                shield.map_or_else(|| "no melee body of the force can carry it".to_string(), |shield| format!(
+                None.map_or_else(|| "no melee body of the force can carry it".to_string(), |None| format!(
                     "the {} is {} tiles off and comes back for it",
-                    plain(g.units[&shield].kind.as_str()),
-                    g.wdist(g.units[&shield].pos, here)
+                    plain(g.units[&None].kind.as_str()),
+                    g.wdist(g.units[&None].pos, here)
                 ));
                 here);
             return Some(self.base.fortify_or_stop(g, pid, uid));
         }
-        let toward = shield.map(|shield| g.units[&shield].pos);
-        Some(self.breaker_to_cover(g, pid, uid, toward))
+        Some(self.breaker_to_cover(g, pid, uid, None))
     }
 
     /// A breaker alone in the open: to the tile in its reach a soldier or a
@@ -738,41 +550,6 @@ impl AdvancedAi {
         blows + 1e-9 >= f64::from(city.hp.max(0) + city.wall_hp.max(0))
     }
 
-    /// Whether `uid` presses the declared strike this turn, so the battle
-    /// plan leaves its blow and its place to this module: a body of the
-    /// assault (`shield_assault_member`) while the walls are open or a
-    /// breaker of ours is in the scene, at [`battle_planner::ROTATE_HP`] or
-    /// more, or a wounded melee body beside the city on the turn the bodies
-    /// there finish it. `false` with the gene off, before the war, and
-    /// while a home city is threatened.
-    pub(super) fn shield_presses(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        let Some(scene) = self.shield_scene(g, pid).filter(|scene| scene.declared) else {
-            return false;
-        };
-        if !self.shield_assault_member(g, pid, uid, &scene) {
-            return false;
-        }
-        let (Some(unit), Some(city)) = (g.units.get(&uid), g.cities.get(&scene.city)) else {
-            return false;
-        };
-        let spec = &g.rules.units[unit.kind];
-        let (ranged, melee) = (
-            Self::conquest_ranged_body(spec),
-            Self::conquest_melee_body(spec),
-        );
-        if g.is_embarked(unit) || !(ranged || melee) {
-            return false;
-        }
-        let walls_stand = city.wall_hp > 0 && g.city_max_wall_hp(city) > 0;
-        if walls_stand && self.scene_breaker(g, pid, &scene).is_none() {
-            return false;
-        }
-        unit.hp >= super::battle_planner::ROTATE_HP
-            || (melee
-                && g.wdist(unit.pos, scene.city_pos) <= 1
-                && Self::shield_bodies_finish_the_city(g, pid, &scene))
-    }
-
     /// Item 3: one melee blow at the city, kept only when the attacker keeps
     /// `floor` health after the reply, the blow takes the city, or (`spend`)
     /// the bodies beside the city finish it this turn. A city at 0 health is
@@ -825,13 +602,6 @@ impl AdvancedAi {
         let name = g.cities[&scene.city].name.clone();
         g.apply(pid, &action).ok()?;
         self.force_groups_dirty = true;
-        if let Some(memory) = self.breaker_shield_memory.as_mut() {
-            if memory.strikes.0 == g.turn {
-                memory.strikes.1 += 1;
-            } else {
-                memory.strikes = (g.turn, 1);
-            }
-        }
         let (hp_after, walls_after) = g
             .cities
             .get(&scene.city)
@@ -957,71 +727,11 @@ impl AdvancedAi {
         self.shield_close_in(g, pid, uid, shield, scene)
     }
 
-    /// `conquest_declaration`: the opening does not declare into standing
-    /// walls before its breaker stands with its shield within
-    /// `CONQUEST_ASSEMBLY_RADIUS` of the rally. Live 072641Z declared on
-    /// Auckland at t36 with the Ram 10 tiles back at Pella, and the replay's
-    /// shield then spent the whole patience window walking it in. A missing
-    /// breaker is the shipped rules' to judge (`false`), as is everything with
-    /// the gene off.
-    pub(super) fn breaker_holds_the_declaration(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        opening: &super::early_conquest::ConquestOpening,
-    ) -> bool {
-        let Some(scene) = self.shield_scene(g, pid) else {
-            return false;
-        };
-        let Some(city) = g.cities.get(&scene.city) else {
-            return false;
-        };
-        let (walls, max) = (city.wall_hp, g.city_max_wall_hp(city));
-        if walls <= 0 || max <= 0 {
-            return false;
-        }
-        let Some(breaker) = self.scene_breaker(g, pid, &scene) else {
-            return false;
-        };
-        let at = g.units[&breaker].pos;
-        let shielded = self
-            .breaker_shield(g, pid, breaker)
-            .is_some_and(|shield| g.units[&shield].pos == at);
-        let distance = g.wdist(at, opening.rally);
-        if shielded && distance <= super::early_conquest::CONQUEST_ASSEMBLY_RADIUS {
-            return false;
-        }
-        let noted = self
-            .breaker_shield_memory
-            .as_ref()
-            .is_some_and(|memory| memory.declaration_noted == Some(g.turn));
-        if !noted {
-            if let Some(memory) = self.breaker_shield_memory.as_mut() {
-                memory.declaration_noted = Some(g.turn);
-            }
-            let kind = plain(g.units[&breaker].kind.as_str());
-            let name = city.name.clone();
-            think!(self.journal(), Military, Decision,
-                "Breaker under a shield: the declaration on {name} waits for the ram";
-                "the {kind} stands {distance} tiles from the rally{}; walls {walls}/{max}, and a melee blow without it beside the city lands 15% on them",
-                if shielded { " with its shield" } else { " with no shield yet" };
-                at);
-        }
-        true
-    }
-
     /// The army before the walls at war: the opening's force, and any other
     /// land body of the field army within [`ASSAULT_JOIN_RADIUS`] of the city
     /// that is no civilian's guard and stands in no city of ours. Live
     /// `civvis-20261111T072641Z` declared with 8 bodies, 5 of them the force.
     fn shield_assault_member(&self, g: &Game, pid: usize, uid: u32, scene: &ShieldScene) -> bool {
-        if self
-            .conquest_opening
-            .as_ref()
-            .is_some_and(|opening| opening.force.contains(&uid))
-        {
-            return true;
-        }
         let Some(unit) = g.units.get(&uid) else {
             return false;
         };
@@ -1059,12 +769,6 @@ impl AdvancedAi {
 
     /// Journal the hold once a turn.
     fn note_shield_hold(&mut self, g: &Game, uid: u32, eta: i32, scene: &ShieldScene) {
-        if let Some(memory) = self.breaker_shield_memory.as_mut() {
-            if memory.hold_noted == Some(g.turn) {
-                return;
-            }
-            memory.hold_noted = Some(g.turn);
-        }
         let body = plain(g.units[&uid].kind.as_str());
         let name = g.cities[&scene.city].name.clone();
         let (walls, max) = (
@@ -1257,117 +961,20 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn breaker_shield_watch(&mut self, g: &Game, pid: usize) {
+    pub(super) fn breaker_shield_watch(&mut self) {
         if !self.breaker_walks_under_a_shield {
             return;
         }
-        let previous = self.breaker_shield_memory.take();
-        if let Some(memory) = previous.as_ref() {
-            let alive = memory.breaker.is_some_and(|id| {
-                g.units
-                    .get(&id)
-                    .is_some_and(|unit| unit.owner == pid && unit.kind == memory.kind)
-            });
-            // A live rebuild that could not carry the id: the same kind of
-            // ours still on the tile is the same breaker.
-            let still_there = g.unit_ids_at(memory.pos).iter().any(|id| {
-                let unit = &g.units[id];
-                unit.owner == pid && unit.kind == memory.kind
-            });
-            if !alive && !still_there {
-                self.journal_breaker_loss(g, pid, memory);
-            }
-        }
-        self.breaker_shield_memory = self.breaker_shield_snapshot(g, pid, previous);
     }
 
     /// `advanced_units`, after the unit loop: where the breaker and its shield
     /// end our turn, and this turn's strikes beside the ram. Nothing with the
     /// gene off.
-    pub(super) fn breaker_shield_note(&mut self, g: &mut Game, pid: usize) {
+    pub(super) fn breaker_shield_note(&mut self) {
         if !self.breaker_walks_under_a_shield {
             return;
         }
-        // No breaker ends our turn alone: one a later mover left behind
-        // steps back under cover with what movement it has.
-        if let Some(scene) = self.shield_scene(g, pid) {
-            let breaker = self.scene_breaker(g, pid, &scene);
-            for uid in Self::scene_breakers(g, pid, &scene) {
-                let Some(unit) = g.units.get(&uid) else {
-                    continue;
-                };
-                if unit.moves_left <= 0.0 || Self::shield_safe_tile(g, pid, unit.pos, uid) {
-                    continue;
-                }
-                let toward = breaker
-                    .filter(|breaker| *breaker == uid)
-                    .and_then(|breaker| self.breaker_shield(g, pid, breaker))
-                    .map(|shield| g.units[&shield].pos);
-                let from = unit.pos;
-                let kind = plain(unit.kind.as_str());
-                if self.breaker_to_cover(g, pid, uid, toward) {
-                    think!(self.journal(), Military, Detail,
-                        "Breaker under a shield: the {kind} steps back under cover";
-                        "the soldier it stood with at {from:?} moved on; it ends the turn with a soldier or in a city of ours";
-                        from);
-                }
-            }
-        }
-        let previous = self.breaker_shield_memory.take();
-        let strikes = previous
-            .as_ref()
-            .filter(|memory| memory.strikes.0 == g.turn)
-            .map_or(0, |memory| memory.strikes.1);
-        self.breaker_shield_memory = self.breaker_shield_snapshot(g, pid, previous);
-        let Some(scene) = self.shield_scene(g, pid) else {
-            return;
-        };
-        let Some(breaker) = self.scene_breaker(g, pid, &scene) else {
-            return;
-        };
-        if strikes == 0 || g.wdist(g.units[&breaker].pos, scene.city_pos) > 1 {
-            return;
-        }
-        let city = &g.cities[&scene.city];
-        let name = city.name.clone();
-        let (hp, walls, max) = (city.hp, city.wall_hp, g.city_max_wall_hp(city));
-        let strength = g.city_strength(scene.city);
-        let garrison = g
-            .wdisk(scene.city_pos, 1)
-            .into_iter()
-            .filter_map(|pos| Self::shield_enemy_soldier_at(g, pid, pos))
-            .count();
-        think!(self.journal(), Military, Decision,
-            "Breaker under a shield: the ram stands beside {name}; {strikes} bodies strike the walls";
-            "walls {walls}/{max}, health {hp} after the blows; city strength {strength:.0}; {garrison} soldier(s) of theirs on or beside it";
-            scene.city_pos);
-    }
-
-    /// The memory for this board: the breaker, its tile and its shield.
-    fn breaker_shield_snapshot(
-        &self,
-        g: &Game,
-        pid: usize,
-        previous: Option<BreakerShieldMemory>,
-    ) -> Option<BreakerShieldMemory> {
-        let scene = self.shield_scene(g, pid)?;
-        let breaker = self.scene_breaker(g, pid, &scene)?;
-        let shield = self.breaker_shield(g, pid, breaker);
-        let (hold_noted, declaration_noted, strikes) = previous
-            .map_or((None, None, (0, 0)), |memory| {
-                (memory.hold_noted, memory.declaration_noted, memory.strikes)
-            });
-        Some(BreakerShieldMemory {
-            breaker: Some(breaker),
-            kind: g.units[&breaker].kind,
-            pos: g.units[&breaker].pos,
-            shield,
-            shield_kind: shield.map(|shield| g.units[&shield].kind),
-            city_pos: scene.city_pos,
-            hold_noted,
-            declaration_noted,
-            strikes,
-        })
+        return;
     }
 
     /// Journal a lost breaker: captured where a soldier of theirs now stands
@@ -1422,17 +1029,6 @@ impl AdvancedAi {
             "Breaker under a shield: the {kind} is lost before {name}";
             "{cause}; {shield}";
             pos);
-    }
-
-    /// Carry the memory through a live board rebuild (`remap_conquest_memory`).
-    pub(super) fn remap_breaker_shield_memory(
-        &mut self,
-        units: &std::collections::BTreeMap<u32, u32>,
-    ) {
-        if let Some(memory) = self.breaker_shield_memory.as_mut() {
-            memory.breaker = memory.breaker.and_then(|id| units.get(&id).copied());
-            memory.shield = memory.shield.and_then(|id| units.get(&id).copied());
-        }
     }
 }
 

@@ -229,7 +229,7 @@ impl AdvancedAi {
             if self.early_settler_floor_holds(g, pid, cid, plan)
                 && !reach.is_some_and(|reach| {
                     g.cities[&cid].queue.first().is_some_and(|item| {
-                        self.campus_and_library_passes(g, pid, cid, plan, item, reach, what)
+                        self.campus_and_library_passes(g, pid, cid, item, reach, what)
                             .is_some()
                     })
                 })
@@ -256,7 +256,7 @@ impl AdvancedAi {
                     {
                         passed = reach
                             .and_then(|reach| {
-                                self.campus_and_library_passes(g, pid, cid, plan, item, reach, what)
+                                self.campus_and_library_passes(g, pid, cid, item, reach, what)
                             })
                             .or_else(|| {
                                 science

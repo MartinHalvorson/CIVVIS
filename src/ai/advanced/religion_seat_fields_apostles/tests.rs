@@ -549,9 +549,7 @@ fn faith_economy_survives_the_full_turn_and_production_hint() {
         let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
         ai.skip_opening_book();
         ai.enable_religion_seat_builds_holy_sites();
-        if hint_claims {
-            ai.enable_hint_runs_the_claims();
-        }
+        if hint_claims {}
         g.players[0].techs.insert(crate::name!("astrology"));
         g.players[0].civics.insert(crate::name!("theology"));
         g.players[0].pantheon = Some("divine_spark".into());
@@ -968,9 +966,7 @@ fn source_recovery_survives_complete_turns_and_requested_city_hints() {
             if delegated {
                 ai.enable_lane_delegates_production_2();
             }
-            if hints {
-                ai.enable_hint_runs_the_claims();
-            }
+            if hints {}
             ai.enable_granary_claims_the_bound_queue();
             let target = g
                 .player_city_ids(0)

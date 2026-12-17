@@ -134,7 +134,6 @@ fn campus_board_with(cities: usize) -> (Game, AdvancedAi, u32, StrategicPlan, It
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_campus_claims_the_free_slot_2();
     ai.disable_near_done_work_finishes();
-    ai.enable_campus_and_library_before_the_claims();
     let plan = calm_plan(&g);
     assert!(ai
         .free_slot_campus_item(&g, 0, cid, &plan)
@@ -195,7 +194,6 @@ fn library_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_campus_building_claims_the_queue();
     ai.disable_near_done_work_finishes();
-    ai.enable_campus_and_library_before_the_claims();
     let plan = calm_plan(&g);
     (g, ranked, ai, plan)
 }
@@ -203,68 +201,6 @@ fn library_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
 fn hub_head(g: &Game, cid: u32) -> bool {
     matches!(head(g, cid), Some(Item::District { district, .. })
         if g.district_family(district) == "commercial_hub")
-}
-
-#[test]
-fn ships_off() {
-    opt_in_off_in_both_controllers("campus-and-library-before-the-claims", |ai| {
-        ai.campus_and_library_before_the_claims
-    });
-}
-
-#[test]
-fn first_campus_goes_ahead_of_a_granary_head_only_with_the_gene() {
-    let (g, mut ai, cid, plan, campus) = campus_board();
-
-    let mut off = ai.clone();
-    off.disable_campus_and_library_before_the_claims();
-    let mut control = g.clone();
-    off.claim_free_slot_campus(&mut control, 0, &plan);
-    assert_eq!(
-        head(&control, cid),
-        Some(granary()),
-        "off: the Granary keeps the queue"
-    );
-
-    let mut on = g.clone();
-    let details = journalled(&mut ai, &mut on, |ai, g| {
-        ai.claim_free_slot_campus(g, 0, &plan)
-    });
-    assert_eq!(head(&on, cid), Some(campus.clone()));
-    assert_eq!(on.item_invested_production(cid, &granary()), 5.0);
-    assert!(
-        details.iter().any(|detail| detail.starts_with(TAG)
-            && detail.contains("first Campus goes ahead of the Granary")),
-        "{details:?}"
-    );
-    // The writers that would take it back leave it alone.
-    assert!(ai.campus_and_library_holds(&on, 0, cid, &plan, &campus));
-    assert!(!off.campus_and_library_holds(&on, 0, cid, &plan, &campus));
-}
-
-#[test]
-fn first_campus_goes_ahead_of_a_builder_head_only_with_the_gene() {
-    let (mut g, mut ai, cid, plan, campus) = campus_board();
-    let capital = g.cities.get_mut(&cid).unwrap();
-    capital.queue = vec![unit("builder")];
-    capital.production = 5.0;
-
-    let mut off = ai.clone();
-    off.disable_campus_and_library_before_the_claims();
-    let mut control = g.clone();
-    off.claim_free_slot_campus(&mut control, 0, &plan);
-    assert_eq!(head(&control, cid), Some(unit("builder")), "off");
-
-    let details = journalled(&mut ai, &mut g, |ai, g| {
-        ai.claim_free_slot_campus(g, 0, &plan)
-    });
-    assert_eq!(head(&g, cid), Some(campus));
-    assert_eq!(g.item_invested_production(cid, &unit("builder")), 5.0);
-    assert!(
-        details.iter().any(|detail| detail.starts_with(TAG)
-            && detail.contains("first Campus goes ahead of the Builder")),
-        "{details:?}"
-    );
 }
 
 #[test]
@@ -350,54 +286,6 @@ fn a_major_war_keeps_the_soldier_but_not_the_granary() {
 }
 
 #[test]
-fn every_library_goes_ahead_of_a_commercial_hub_only_with_the_gene() {
-    let (g, ranked, mut ai, plan) = library_board();
-
-    let mut off = ai.clone();
-    off.disable_campus_and_library_before_the_claims();
-    let mut control = g.clone();
-    off.claim_campus_building(&mut control, 0, &plan);
-    assert!(
-        ranked.iter().all(|cid| hub_head(&control, *cid)),
-        "off: the Hub with progress keeps every queue"
-    );
-
-    let mut on = g.clone();
-    let details = journalled(&mut ai, &mut on, |ai, g| {
-        ai.claim_campus_building(g, 0, &plan)
-    });
-    for cid in &ranked {
-        assert_eq!(
-            head(&on, *cid),
-            Some(library()),
-            "every city's Library, one turn"
-        );
-        assert!(ai.campus_and_library_holds(&on, 0, *cid, &plan, &library()));
-    }
-    let passed = details
-        .iter()
-        .filter(|detail| {
-            detail.starts_with(TAG) && detail.contains("Library goes ahead of the Commercial Hub")
-        })
-        .count();
-    assert_eq!(passed, ranked.len(), "{details:?}");
-    let hub = g.cities[&ranked[0]].queue[0].clone();
-    assert_eq!(on.item_invested_production(ranked[0], &hub), 2.0);
-}
-
-#[test]
-fn the_gene_opens_the_library_claim_with_the_building_gene_off() {
-    let (mut g, ranked, mut ai, plan) = library_board();
-    ai.disable_campus_building_claims_the_queue();
-    ai.claim_campus_building(&mut g, 0, &plan);
-    assert!(ranked.iter().all(|cid| head(&g, *cid) == Some(library())));
-    ai.disable_campus_and_library_before_the_claims();
-    assert!(ai
-        .campus_building_claim_item(&g, 0, ranked[0], &plan)
-        .is_none());
-}
-
-#[test]
 fn a_half_built_settler_and_a_threatened_city_keep_their_queue_against_the_library() {
     let (mut g, ranked, mut ai, mut plan) = library_board();
     let threatened = ranked[0];
@@ -455,41 +343,6 @@ fn floor_settler_board(cities: usize, paid: f64) -> (Game, AdvancedAi, u32, Stra
 }
 
 #[test]
-fn a_six_city_empire_puts_its_first_campus_ahead_of_a_fresh_floor_settler() {
-    // No progress, and 20 of 85 paid (under half): the Settler keeps it.
-    for paid in [0.0, 20.0] {
-        let (g, mut ai, cid, plan, campus) = floor_settler_board(6, paid);
-        let settler = AdvancedAi::early_settler_item();
-
-        let mut off = ai.clone();
-        off.disable_campus_and_library_before_the_claims();
-        let mut control = g.clone();
-        off.claim_free_slot_campus(&mut control, 0, &plan);
-        assert_eq!(
-            head(&control, cid),
-            Some(settler.clone()),
-            "off, {paid} paid"
-        );
-
-        let mut on = g.clone();
-        let details = journalled(&mut ai, &mut on, |ai, g| {
-            ai.claim_free_slot_campus(g, 0, &plan)
-        });
-        assert_eq!(head(&on, cid), Some(campus), "{paid} paid");
-        assert_eq!(on.item_invested_production(cid, &settler), paid);
-        let line = format!("first Campus goes ahead of the Settler ({paid:.0} of 85");
-        assert!(
-            details
-                .iter()
-                .any(|detail| detail.starts_with(TAG) && detail.contains(&line)),
-            "{details:?}"
-        );
-        // Both Settler claims leave it alone now.
-        assert!(ai.science_campus_holds_repeat_settler(&on, 0, cid, &plan));
-    }
-}
-
-#[test]
 fn a_five_city_empire_keeps_the_floor_settler_ahead_of_its_first_campus() {
     for cities in [3, 4, 5] {
         let (mut g, ai, cid, plan, _) = floor_settler_board(cities, 0.0);
@@ -508,39 +361,6 @@ fn a_half_built_floor_settler_keeps_the_queue() {
     let (mut g, ai, cid, plan, _) = floor_settler_board(6, 50.0);
     ai.claim_free_slot_campus(&mut g, 0, &plan);
     assert_eq!(head(&g, cid), Some(AdvancedAi::early_settler_item()));
-}
-
-#[test]
-fn every_library_goes_ahead_of_a_builder_only_with_the_gene() {
-    let (mut g, ranked, mut ai, plan) = library_board();
-    for cid in &ranked {
-        let city = g.cities.get_mut(cid).unwrap();
-        city.queue = vec![unit("builder")];
-        city.production = 0.0;
-        assert!(
-            g.item_cost_for_city(0, *cid, &unit("builder")) > g.city_yields(*cid).production,
-            "fixture: the Builder is more than a turn from done"
-        );
-    }
-    let mut off = ai.clone();
-    off.disable_campus_and_library_before_the_claims();
-    let mut control = g.clone();
-    off.claim_campus_building(&mut control, 0, &plan);
-    assert!(ranked
-        .iter()
-        .all(|cid| head(&control, *cid) == Some(unit("builder"))));
-
-    let details = journalled(&mut ai, &mut g, |ai, g| {
-        ai.claim_campus_building(g, 0, &plan)
-    });
-    for cid in &ranked {
-        assert_eq!(head(&g, *cid), Some(library()));
-    }
-    assert!(
-        details.iter().any(|detail| detail.starts_with(TAG)
-            && detail.contains("Library goes ahead of the Builder")),
-        "{details:?}"
-    );
 }
 
 fn university() -> Item {
@@ -583,7 +403,6 @@ fn university_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_campus_building_claims_the_queue();
     ai.disable_near_done_work_finishes();
-    ai.enable_campus_and_library_before_the_claims();
     let plan = calm_plan(&g);
     (g, ranked, ai, plan)
 }
@@ -660,52 +479,6 @@ fn the_university_passes_a_hub_but_not_a_builder_granary_aqueduct_zone_or_settle
     }
 }
 
-#[test]
-fn a_counterweight_holy_site_yields_with_nothing_paid_but_not_with_progress() {
-    let (base, armed, cid, plan, campus) = campus_board();
-    let center = base.cities[&cid].pos;
-    let campus_site = match &campus {
-        Item::District { pos, .. } => *pos,
-        _ => unreachable!(),
-    };
-    let site = base.cities[&cid]
-        .owned_tiles
-        .iter()
-        .copied()
-        .filter(|pos| *pos != center && *pos != campus_site)
-        .min()
-        .expect("a free tile");
-    let holy_site = Item::District {
-        district: crate::name!("holy_site"),
-        pos: site,
-    };
-    for (paid, gene, passes) in [(0.0, true, true), (5.0, true, false), (0.0, false, false)] {
-        let mut g = base.clone();
-        let mut ai = armed.clone();
-        if !gene {
-            ai.disable_campus_and_library_before_the_claims();
-        }
-        let capital = g.cities.get_mut(&cid).unwrap();
-        capital.queue = vec![holy_site.clone()];
-        capital.production = paid;
-        let details = journalled(&mut ai, &mut g, |ai, g| {
-            ai.claim_free_slot_campus(g, 0, &plan)
-        });
-        let expected = if passes {
-            campus.clone()
-        } else {
-            holy_site.clone()
-        };
-        assert_eq!(head(&g, cid), Some(expected), "paid {paid}, gene {gene}");
-        assert_eq!(
-            details.iter().any(|detail| detail.starts_with(TAG)
-                && detail.contains("first Campus goes ahead of the Holy Site")),
-            passes,
-            "{details:?}"
-        );
-    }
-}
-
 /// `conquest_or_score_seat`: a Score seat's first Campus goes ahead of the
 /// Granary as a Domination seat's does; a Culture, Science or Religion seat
 /// keeps the Granary.
@@ -740,15 +513,7 @@ fn a_score_seat_keeps_its_wonder_ahead_of_the_university() {
     };
     let reach = ScienceFirstReach::EconomyAndArmy;
     let passes = |ai: &AdvancedAi, g: &Game| {
-        ai.campus_and_library_passes(
-            g,
-            0,
-            cid,
-            &plan,
-            &wonder,
-            reach,
-            ScienceFirstItem::University,
-        )
+        ai.campus_and_library_passes(g, 0, cid, &wonder, reach, ScienceFirstItem::University)
     };
     let mut domination = armed.clone();
     domination.victory_target = Some(VictoryTarget::Domination);

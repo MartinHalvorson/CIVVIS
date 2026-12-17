@@ -56,7 +56,6 @@ fn with_iron(g: &mut Game) {
 
 fn gene_on() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_edge_unit_takes_the_soft_city();
     ai
 }
 
@@ -505,7 +504,6 @@ fn a_long_war_or_a_spent_force_asks_for_peace() {
 
 fn from_the_start() -> AdvancedAi {
     let mut ai = gene_on();
-    ai.enable_edge_unit_opens_from_the_start();
     ai
 }
 
@@ -1258,37 +1256,6 @@ fn the_rush_runs_only_on_score_and_domination_seats() {
         assert_eq!(w.unit, Some(war_cart()));
         assert_eq!(counter(&g, "rush"), 1);
     }
-}
-
-#[test]
-fn the_rush_flag_alone_runs_nothing_without_a_rush_unit() {
-    let (mut g, _) = rush_fixture();
-    g.players[0].civ = "Rome".to_string();
-    let mut ai = rush_on(VictoryTarget::Score);
-    let journal = crate::reasoning::Journal::recording();
-    ai.base.journal = journal.handle();
-    ai.maintain_edge_unit_window(&mut g, 0);
-    let w = window(&ai);
-    assert_eq!(w.rush, Some(false));
-    assert!(w.spent);
-    assert_eq!(w.unit, None);
-    ai.claim_edge_rush_queue(&mut g, 0);
-    ai.claim_edge_unit_queue(&mut g, 0);
-    assert!(g.cities[&g.city_at(CAPITAL).unwrap()].queue.is_empty());
-    assert_eq!(ai.edge_unit_research_goal(&g, 0), None);
-    assert!(details(&journal)
-        .iter()
-        .any(|line| line.contains("rush: no unique land melee unit of Rome")));
-    // With the base gene on as well, Rome plays the base window.
-    let (mut g, _) = rush_fixture();
-    g.players[0].civ = "Rome".to_string();
-    let mut ai = rush_on(VictoryTarget::Score);
-    ai.enable_edge_unit_takes_the_soft_city();
-    ai.maintain_edge_unit_window(&mut g, 0);
-    let w = window(&ai);
-    assert_eq!(w.rush, Some(false));
-    assert!(!w.spent);
-    assert_eq!(w.unit, Some(legion()));
 }
 
 #[test]

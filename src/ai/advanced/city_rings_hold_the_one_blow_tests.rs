@@ -63,9 +63,7 @@ fn planner(g: &Game, gene: bool) -> AdvancedAi {
     ai.enable_defenders_hold_the_walls();
     ai.enable_walls_release_the_one_blow();
     ai.enable_duel_capital_ring_holds_the_one_blow();
-    if gene {
-        ai.enable_city_rings_hold_the_one_blow();
-    }
+    if gene {}
     let mut field = DangerField::new(g, 0);
     ai.walls_one_blow = ai.walls_one_blow_units(g, 0, &mut field);
     ai
@@ -76,13 +74,6 @@ fn rotate(g: &mut Game, ai: &mut AdvancedAi, uid: u32) -> Pos {
     let mut field = DangerField::new(g, 0);
     ai.rotate_wounded(g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
     g.units[&uid].pos
-}
-
-#[test]
-fn city_rings_hold_the_one_blow_is_opt_in() {
-    super::test_support::opt_in_off_in_both_controllers("city-rings-hold-the-one-blow", |ai| {
-        ai.city_rings_hold_the_one_blow
-    });
 }
 
 #[test]
@@ -143,35 +134,6 @@ fn an_unthreatened_citys_lethal_ring_holds_only_with_the_gene() {
             "gene {gene}: {before:?} -> {after:?}"
         );
     }
-}
-
-#[test]
-fn the_hold_is_at_war_for_the_healthy_on_a_ring() {
-    let (g, _, other) = front();
-    let ai = planner(&g, true);
-    assert!(ai.city_ring_holds(&g, 0, other, 100.0));
-    assert!(
-        !planner(&g, false).city_ring_holds(&g, 0, other, 100.0),
-        "off"
-    );
-
-    let (mut g, _, other) = front();
-    g.at_war.remove(&(0, 1));
-    assert!(!ai.city_ring_holds(&g, 0, other, 100.0), "at peace");
-
-    let (mut g, _, other) = front();
-    g.units.get_mut(&other).unwrap().hp = ROTATE_HP - 1;
-    assert!(!ai.city_ring_holds(&g, 0, other, 100.0), "wounded");
-
-    let (mut g, _, _) = front();
-    let far = g.spawn_test_unit("warrior", 0, at(6, 12));
-    assert!(!ai.city_ring_holds(&g, 0, far, 100.0), "out of every ring");
-
-    let (g, _, other) = front();
-    assert!(
-        !ai.city_ring_holds(&g, 1, other, 100.0),
-        "not the reader's unit"
-    );
 }
 
 /// The wounded still rotate with the gene on.

@@ -127,7 +127,6 @@ fn at_peace_the_rival_s_power_alone_calls_castles() {
     // 104831Z: Castles in reach from t100, nothing of the rival's near the
     // capital until the war at t141.
     let (mut g, mut ai, plan, _) = walled_duel_at_peace();
-    ai.enable_duel_war_learns_the_castle_2();
     assert_eq!(
         ai.native_duel_capital_wall_research(&g, 0),
         None,
@@ -193,65 +192,6 @@ fn a_weaker_rival_no_reading_or_another_board_calls_nothing() {
             "{case}"
         );
     }
-}
-
-#[test]
-fn the_capital_claims_its_next_tier_at_peace_and_says_why() {
-    let (mut g, mut ai, _, city) = walled_duel_at_peace();
-    let medieval = building(crate::name!("medieval_walls"));
-    g.players[0].techs.insert(crate::name!("castles"));
-    quote_build(&mut g, city, &medieval, 4.0);
-    ai.enable_duel_war_learns_the_castle_2();
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        None,
-        "version 2 alone"
-    );
-    let mut ai = version_3();
-    let journal = Journal::recording();
-    ai.attach_journal(journal.handle());
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        Some((city, medieval.clone()))
-    );
-    assert_eq!(g.cities[&city].queue.first(), Some(&medieval));
-    assert!(journal.since(0).thoughts.iter().any(|thought| thought
-        .detail
-        .contains("duel-war-learns-the-castle-3: at peace")));
-}
-
-#[test]
-fn an_unwalled_capital_learns_masonry_and_raises_ancient_walls() {
-    // 155633Z: Masonry at t47, the capital unwalled until t147.
-    let (mut g, mut ai, plan, city) = unwalled_duel_at_peace();
-    let masonry = crate::name!("masonry");
-    g.players[0].techs.remove(&masonry);
-    quote_research(&mut g, masonry, 40.0);
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None, "off");
-    ai.enable_duel_war_learns_the_castle_2();
-    assert_eq!(
-        ai.native_duel_capital_wall_research(&g, 0),
-        None,
-        "version 2"
-    );
-    let ai = version_3();
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), Some(masonry));
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("masonry"));
-
-    g.players[0].techs.insert(masonry);
-    let walls = building(crate::name!("walls"));
-    quote_build(&mut g, city, &walls, 2.0);
-    assert_eq!(
-        AdvancedAi::targeting(VictoryTarget::Domination).claim_native_duel_capital_wall(&mut g, 0),
-        None,
-        "off"
-    );
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        Some((city, walls.clone()))
-    );
-    assert_eq!(g.cities[&city].queue.first(), Some(&walls));
 }
 
 #[test]

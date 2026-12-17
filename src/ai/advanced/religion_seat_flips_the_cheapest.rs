@@ -56,35 +56,6 @@ impl AdvancedAi {
             .count();
         (cities / 2 + 1).saturating_sub(following) as i32
     }
-
-    /// The adjustment to the spreader's target score. Zero with the gene off,
-    /// on another target, for another faith's spreader or for our own city.
-    pub(super) fn religion_seat_flip_adjustment(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: &crate::game::City,
-        religion: &str,
-    ) -> i32 {
-        if !self.religion_seat_flips_the_cheapest
-            || city.owner == pid
-            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            || g.players[pid].religion.as_deref() != Some(religion)
-        {
-            return 0;
-        }
-        let pop = city.pop.max(0);
-        let shipped = pop * SHIPPED_POP_WEIGHT + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS;
-        let unclaimed = if g.city_religion(city).is_none() {
-            NO_MAJORITY_BONUS
-        } else {
-            0
-        };
-        unclaimed
-            - shipped
-            - pop * POP_CHARGE
-            - Self::flips_needed(g, city.owner, religion).min(FLIP_NEEDED_CAP) * FLIP_NEEDED_CHARGE
-    }
 }
 
 #[cfg(test)]

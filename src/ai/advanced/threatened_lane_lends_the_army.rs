@@ -30,34 +30,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// `threatened-lane-lends-the-army`: whether a seat whose victory target
-    /// is not Domination gets the war army lend this call. True only with the
-    /// gene on, a living major at war with `pid`, and a threatened home city.
-    pub(super) fn threatened_lane_lends_the_army_applies(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        at_war: bool,
-    ) -> bool {
-        if !self.threatened_lane_lends_the_army || !at_war {
-            return false;
-        }
-        if !Self::home_city_threatened(g, pid, plan) {
-            return false;
-        }
-        think!(self.journal(), Military, Detail,
-               "The war lends the governor its army target";
-               "threatened-lane-lends-the-army: at war with a major and a home city is \
-                threatened ({} plan); the {} lane's governor builds to the war target, \
-                not the genome's {:.1} a city",
-               plan.strategy.as_str(),
-               self.active_victory_target(g).map_or("unassigned", |target| target.as_str()),
-               self.base.w.mil_per_city);
-        true
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

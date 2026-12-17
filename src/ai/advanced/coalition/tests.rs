@@ -3,27 +3,6 @@ use super::super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use super::*;
 use crate::game::{Action, Game};
 
-#[test]
-fn coalition_before_war_is_a_native_opt_in_off_in_both_controllers() {
-    opt_in_off_in_both_controllers("coalition-before-war", |ai| ai.coalition_before_war);
-    opt_in_off_in_both_controllers("coalition-before-war-2", |ai| ai.coalition_before_war_2);
-    opt_in_off_in_both_controllers("coalition-before-war-3", |ai| ai.coalition_before_war_3);
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_coalition_before_war();
-    assert!(ai.coalition_before_war);
-    assert!(!ai.coalition_before_war_2);
-    assert!(!ai.coalition_before_war_3);
-    ai.enable_coalition_before_war_2();
-    assert!(!ai.coalition_before_war);
-    assert!(ai.coalition_before_war_2);
-    assert!(!ai.coalition_before_war_3);
-    ai.enable_coalition_before_war_3();
-    assert!(!ai.coalition_before_war);
-    assert!(!ai.coalition_before_war_2);
-    assert!(ai.coalition_before_war_3);
-}
-
 /// Open land at exactly `distance` from `anchor`, for seating a city.
 fn open_ground_at(game: &Game, anchor: crate::Pos, distance: i32) -> crate::Pos {
     game.map
@@ -134,7 +113,6 @@ fn coalition_v2_ai() -> AdvancedAi {
 
 fn coalition_v3_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_coalition_before_war_3();
     ai
 }
 

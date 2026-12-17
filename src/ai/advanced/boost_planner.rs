@@ -284,7 +284,7 @@ impl AdvancedAi {
                 }
                 let cost = *step_costs
                     .entry(*node)
-                    .or_insert_with(|| self.beeline_step_cost(g, pid, node.as_str(), techs));
+                    .or_insert_with(|| self.beeline_step_cost(g, node.as_str(), techs));
                 let better = match best {
                     None => true,
                     Some((best_cost, best_node)) => cost
@@ -415,36 +415,6 @@ impl AdvancedAi {
                 BoostTriggerClass::Expensive
             };
         }
-        if let Some(building) = trigger
-            .strip_prefix("building:")
-            .filter(|_| self.boost_planner_builds)
-        {
-            // "A building a city of ours can start right now": the district it
-            // sits on already stands somewhere we own, and `Game::can_produce`
-            // agrees. Same admission as the `district:` class above — an
-            // ordinary next step in a city we already run, not a new
-            // investment — and the same one-more test as `units_of:`.
-            //
-            // ⚠ `building_near_mountain:` and `themed_buildings` are NOT this
-            // class and keep their `Expensive` reading: the first needs a
-            // particular site and the second needs Great Works, so neither is
-            // an ordinary build.
-            if need - have != 1 {
-                return BoostTriggerClass::Expensive;
-            }
-            let item = Item::Building {
-                building: Name::new(building),
-            };
-            let buildable = g
-                .cities
-                .values()
-                .any(|city| city.owner == pid && g.can_produce(pid, city.id, &item));
-            return if buildable {
-                BoostTriggerClass::Cheap(BoostAction::Building(building.to_string()))
-            } else {
-                BoostTriggerClass::Expensive
-            };
-        }
         if Self::boost_trigger_is_strategic_spending(trigger) {
             return BoostTriggerClass::Expensive;
         }
@@ -528,20 +498,6 @@ impl AdvancedAi {
 
     // ---- side objectives --------------------------------------------
 
-    /// The live side objectives, at most [`BOOST_MAX_ACTIVE`] of them, ranked
-    /// by the research at stake. Empty with the gene off. Memoised per turn
-    /// and player; the journal lines are written by the refresh. The tests'
-    /// window onto the frame: the premium seams read it in place through
-    /// [`AdvancedAi::boost_planner_names`] rather than cloning it.
-    #[cfg(test)]
-    pub(super) fn boost_side_objectives(&self, g: &Game, pid: usize) -> Vec<BoostSideObjective> {
-        if !self.boost_planner {
-            return Vec::new();
-        }
-        self.boost_planner_refresh(g, pid);
-        self.boost_planner_frame.borrow().objectives.clone()
-    }
-
     /// The candidate objectives the horizon offers this turn, richest first.
     /// The cap is applied by the refresh, after standing commitments are kept.
     fn boost_horizon_candidates(&self, g: &Game, pid: usize) -> Vec<BoostSideObjective> {
@@ -592,8 +548,7 @@ impl AdvancedAi {
             || trigger.starts_with("improvement_on_resource:")
             || trigger.starts_with("improve_resource:")
             || trigger.starts_with("units_of:")
-            || trigger.starts_with("district:")
-            || (self.boost_planner_builds && trigger.starts_with("building:"));
+            || trigger.starts_with("district:");
         if !could_be_cheap {
             return None;
         }
@@ -773,65 +728,6 @@ impl AdvancedAi {
     }
 
     // ---- the premium ------------------------------------------------
-
-    /// The premium a live side objective pays on a production candidate.
-    /// Zero with the gene off, when the planner stands down, and for every
-    /// item no objective names.
-    pub(super) fn boost_planner_production_premium(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: &Item,
-        raw: f64,
-        plan: &super::StrategicPlan,
-    ) -> f64 {
-        if !self.boost_planner {
-            return 0.0;
-        }
-        // The match is tested first: it is a scan of at most three objectives,
-        // where the stand-down reaches the vision frame and the science
-        // drive's launch city. This runs for every candidate item in every
-        // city, every turn.
-        if !self.boost_planner_names(g, pid, |action| Self::boost_item_satisfies(g, action, item)) {
-            return 0.0;
-        }
-        if self.boost_planner_stands_down(g, pid, Some((cid, plan))) {
-            return 0.0;
-        }
-        Self::boost_premium_on(raw)
-    }
-
-    /// The premium a live side objective pays on a Builder job.
-    pub(super) fn boost_planner_builder_premium(
-        &self,
-        g: &Game,
-        pos: Pos,
-        improvement: &str,
-        value: f64,
-    ) -> f64 {
-        if !self.boost_planner {
-            return 0.0;
-        }
-        let Some(pid) = g
-            .map
-            .get(pos)
-            .and_then(|tile| tile.owner_city)
-            .and_then(|cid| g.cities.get(&cid))
-            .map(|city| city.owner)
-        else {
-            return 0.0;
-        };
-        if !self.boost_planner_names(g, pid, |action| {
-            Self::boost_tile_satisfies(g, action, pos, improvement)
-        }) {
-            return 0.0;
-        }
-        if self.boost_planner_stands_down(g, pid, None) {
-            return 0.0;
-        }
-        Self::boost_premium_on(value)
-    }
 
     /// Does any live side objective name this decision? The frame is read in
     /// place rather than cloned: every premium seam asks this question for

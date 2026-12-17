@@ -146,10 +146,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<usize> {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
+        if !self.coalition_before_war && !self.coalition_before_war_2 {
             return None;
         }
         let appointed = self
@@ -237,19 +234,12 @@ impl AdvancedAi {
     /// for a military alliance and never needs a Joint War. Nothing outside
     /// the window or before Civil Service.
     pub(crate) fn coalition_alliance_step(&mut self, g: &mut Game, pid: usize) {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
+        if !self.coalition_before_war && !self.coalition_before_war_2 {
             return;
         }
         let Some(target) = self.coalition.as_ref().map(|c| c.target) else {
             return;
         };
-        if self.coalition_before_war_3 {
-            self.coalition_active_front_alliance_step(g, pid, target);
-            return;
-        }
         if !g.players[pid]
             .civics
             .contains(&crate::name!("civil_service"))
@@ -344,10 +334,9 @@ impl AdvancedAi {
             give_gold: 0.0,
             request_gold: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
-            open_borders: !self.base.no_free_passage
-                && g.players[pid]
-                    .civics
-                    .contains(&crate::name!("early_empire")),
+            open_borders: g.players[pid]
+                .civics
+                .contains(&crate::name!("early_empire")),
             friendship: true,
             peace: false,
             alliance: Some(kind.to_string()),
@@ -456,10 +445,9 @@ impl AdvancedAi {
             give_gold: 0.0,
             request_gold: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
-            open_borders: !self.base.no_free_passage
-                && g.players[pid]
-                    .civics
-                    .contains(&crate::name!("early_empire")),
+            open_borders: g.players[pid]
+                .civics
+                .contains(&crate::name!("early_empire")),
             friendship: true,
             peace: false,
             alliance: Some("military".to_string()),
@@ -494,13 +482,7 @@ impl AdvancedAi {
         minor: usize,
         needed: i64,
     ) -> i64 {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
-            return 0;
-        }
-        if self.coalition_before_war_3 {
+        if !self.coalition_before_war && !self.coalition_before_war_2 {
             return 0;
         }
         let Some(target) = self.coalition.as_ref().map(|c| c.target) else {
@@ -615,13 +597,7 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
-        if !self.coalition_before_war
-            && !self.coalition_before_war_2
-            && !self.coalition_before_war_3
-        {
-            return false;
-        }
-        if self.coalition_before_war_3 {
+        if !self.coalition_before_war && !self.coalition_before_war_2 {
             return false;
         }
         let Some(coalition) = self.coalition.as_ref().filter(|c| c.target == target) else {

@@ -97,7 +97,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.settler_shelters_from_the_war && !self.settler_shelters_from_the_war_2 {
+        if !self.settler_shelters_from_the_war_2 {
             return None;
         }
         let current = g.units.get(&uid)?.pos;

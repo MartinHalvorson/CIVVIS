@@ -72,32 +72,6 @@ impl AdvancedAi {
             })
             .map(|(_, rival)| rival)
     }
-
-    /// The civic slot's forced goal under the gene: the first Spy-slot
-    /// civic we lack while a rival runs the science race off a Science aim.
-    /// `None` with the gene off.
-    pub(super) fn rival_science_run_spy_civic_goal(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<&'static str> {
-        if !self.rival_science_run_opens_the_spy_civics
-            || plan.strategy == GrandStrategy::Science
-            || self.active_victory_target(g) == Some(VictoryTarget::Science)
-            // `statue-civic-before-the-spy-civics`: a Diplomatic seat keeps
-            // the Statue's civic road first. See
-            // `advanced/statue_civic_before_the_spy_civics.rs`.
-            || self.spy_civics_wait_for_the_statue(g, pid)
-        {
-            return None;
-        }
-        let held = &g.players[pid].civics;
-        let goal = RIVAL_RUN_SPY_CIVICS.into_iter().find(|civic| {
-            g.rules.civics.contains_key(*civic) && !held.contains(&Name::new(civic))
-        })?;
-        Self::rival_science_run(g, pid).map(|_| goal)
-    }
 }
 
 #[cfg(test)]

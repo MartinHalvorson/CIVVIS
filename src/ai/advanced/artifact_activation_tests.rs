@@ -62,7 +62,6 @@ fn fixture() -> (AdvancedAi, Game, Vec<u32>, crate::Pos) {
             ..Default::default()
         });
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_artifact_before_more_museums();
     assert!(g.can_produce(0, cities[0], &digger()));
     assert!(!g.excavation_sites(0).is_empty());
     (ai, g, cities, site)
@@ -72,19 +71,6 @@ fn digger() -> Item {
     Item::Unit {
         unit: crate::name!("archaeologist"),
     }
-}
-
-#[test]
-fn artifact_activation_is_reversible_and_off_in_both_controllers() {
-    super::test_support::opt_in_off_in_both_controllers("artifact-before-more-museums", |ai| {
-        ai.artifact_before_more_museums
-    });
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.base.artifact_before_more_museums);
-    ai.enable_artifact_before_more_museums();
-    assert!(ai.base.artifact_before_more_museums);
-    ai.disable_artifact_before_more_museums();
-    assert!(!ai.base.artifact_before_more_museums);
 }
 
 #[test]

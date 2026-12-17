@@ -35,7 +35,6 @@ fn threatened(distance: i32) -> (Game, AdvancedAi, u32) {
         .expect("a tile for the raider");
     g.spawn_test_unit("warrior", 1, at);
     let mut ai = AdvancedAi::new();
-    ai.enable_threatened_city_buys_its_defender();
     (g, ai, home)
 }
 
@@ -65,14 +64,6 @@ fn a_threatened_city_buys_its_defender_before_the_blow() {
     assert!(g.players[0].gold < gold);
     // The cooldown: none again this turn.
     assert!(!ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
-}
-
-#[test]
-fn off_nothing_is_bought() {
-    let (mut g, mut ai, home) = threatened(2);
-    ai.disable_threatened_city_buys_its_defender();
-    assert!(!ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
-    assert_eq!(soldiers_in(&g, home), 0);
 }
 
 #[test]
@@ -146,7 +137,6 @@ fn version_one_buys_the_body_the_reserve_reaches() {
 #[test]
 fn version_two_keeps_the_gold_short_of_a_defender_of_its_era() {
     let (mut g, mut ai, home) = era_gap();
-    ai.disable_threatened_city_buys_its_defender();
     ai.enable_threatened_city_buys_its_defender_2();
     let gold = g.players[0].gold;
     assert!(!ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
@@ -157,7 +147,6 @@ fn version_two_keeps_the_gold_short_of_a_defender_of_its_era() {
 #[test]
 fn version_two_buys_a_defender_of_its_era_when_the_gold_reaches_one() {
     let (mut g, mut ai, home) = era_gap();
-    ai.disable_threatened_city_buys_its_defender();
     ai.enable_threatened_city_buys_its_defender_2();
     g.players[0].gold = 5_000.0;
     assert!(ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));

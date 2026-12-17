@@ -43,8 +43,6 @@
 //! ends by itself once the army's successors can be trained. A war's
 //! upgrade is untouched. Off, nothing changes.
 
-use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
-use super::outgunned_peace_learns_the_upgrade::OUTGUNNED_UPGRADE_FROM;
 use super::*;
 
 /// The public technology lead, ours subtracted from the neighbour's, that
@@ -58,72 +56,6 @@ impl AdvancedAi {
             .get(&pid)
             .and_then(|stats| stats.techs)
             .unwrap_or(g.players[pid].techs.len())
-    }
-
-    /// The neighbour at peace with the largest public technology lead over
-    /// us, when that lead is at least [`OUTGUNNED_TECH_LEAD`], with the lead.
-    /// `None` with the gene off, before the window, at war with any major,
-    /// and on a seat racing for Science.
-    pub(super) fn tech_lead_peace_rival(&self, g: &Game, pid: usize) -> Option<(usize, usize)> {
-        if !self.outgunned_peace_learns_the_upgrade_3
-            || g.turn < g.standard_duration(OUTGUNNED_UPGRADE_FROM)
-            || Self::at_war_with_a_major(g, pid)
-            || (!self.space_race_excluded()
-                && g.victory_conditions.science
-                && self.raced_target() == Some(VictoryTarget::Science))
-        {
-            return None;
-        }
-        let ours: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
-            .collect();
-        if ours.is_empty() {
-            return None;
-        }
-        let known = Self::tech_lead_public_techs(g, pid);
-        g.players
-            .iter()
-            .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.has_met(pid, other.id)
-                    && !g.are_friends(pid, other.id)
-                    && g.cities.values().any(|city| {
-                        city.owner == other.id
-                            && ours
-                                .iter()
-                                .any(|home| g.wdist(*home, city.pos) <= DETERRENCE_NEAR_TILES)
-                    })
-            })
-            .map(|other| {
-                (
-                    other.id,
-                    Self::tech_lead_public_techs(g, other.id).saturating_sub(known),
-                )
-            })
-            .filter(|(_, lead)| *lead >= OUTGUNNED_TECH_LEAD)
-            .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-    }
-
-    /// The journal's reason when version 3's lead, not version 1's power,
-    /// named the upgrade.
-    pub(super) fn tech_lead_peace_upgrade_reason(
-        &self,
-        g: &Game,
-        pid: usize,
-        step: &str,
-        goal: &str,
-    ) -> Option<String> {
-        let (rival, lead) = self.tech_lead_peace_rival(g, pid)?;
-        Some(format!(
-            "outgunned-peace-learns-the-upgrade-3: the {step} step toward {goal}, the standing army's upgrade; {} leads us by {lead} technologies within {DETERRENCE_NEAR_TILES} tiles at peace",
-            g.players[rival].civ
-        ))
     }
 }
 

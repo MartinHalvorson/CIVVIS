@@ -44,30 +44,6 @@ use super::score_seat_holds_its_faith_strikes::HELD_NOTE_TURNS;
 use super::*;
 
 impl AdvancedAi {
-    /// `faithless-seat-holds-its-faith-strikes`: whether a seat with no
-    /// religion of its own holds the faith strike on `rival`. `true` when the
-    /// gene is on, the seat founded no religion, its victory target is not
-    /// Religion, and `rival`'s faith is at match point by neither reading.
-    /// Journals the hold. `false` with the gene off.
-    pub(super) fn faithless_seat_holds_the_strike(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        if !self.faithless_seat_holds_its_faith_strikes
-            || g.players[pid].religion.is_some()
-            || self.active_victory_target(g) == Some(VictoryTarget::Religion)
-        {
-            return false;
-        }
-        if self.faith_at_match_point(g, rival) || Self::we_are_the_last_holdout(g, pid, rival) {
-            return false;
-        }
-        self.journal_faithless_strike_held(g, rival);
-        true
-    }
-
     fn journal_faithless_strike_held(&mut self, g: &Game, rival: usize) {
         if !self.journal().wants(crate::reasoning::Level::Detail) {
             return;

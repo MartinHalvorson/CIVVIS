@@ -209,9 +209,6 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // lost. Carried as the same per-city block the live bridge fills from
     // host refusals, for this turn's remaining frames only.
     let mut refused: Vec<(u32, Item)> = Vec::new();
-    // Re-observe after discovery, combat, or a rejected hypothesis. Never
-    // execute the tail of a plan whose actor IDs or tactical facts went stale.
-    game.exploration_replans_need_a_sighting = ai.exploration_replans_need_a_sighting_on();
     let open_view = |ai: &AdvancedAi, game: &Game, refused: &[(u32, Item)]| {
         let mut view = game.player_decision_view(pid);
         // The view is this seat's private planning world: it is dropped at
@@ -663,14 +660,6 @@ fn execute_observed_action_recorded_inner(
     let explored = game.players[pid].explored.len();
     let is_immediate_attack = action_is_immediate_replan_attack(action);
     let cannot_explore = action_cannot_explore(action);
-    // `exploration-replans-need-a-sighting`: what the seat sees of others
-    // before the order, read only when the gene asks and the order can still
-    // alter `changed` via exploration.
-    let sightings = (need_refresh_check
-        && game.exploration_replans_need_a_sighting
-        && !is_immediate_attack
-        && !cannot_explore)
-        .then(|| foreign_in_sight(game, pid));
     let allocator = game.next_id;
     let moved_unit = match action {
         Action::Move { unit, .. } | Action::MoveTo { unit, .. } => {
@@ -768,8 +757,7 @@ fn execute_observed_action_recorded_inner(
             || game.winner.is_some()
             || (need_refresh_check
                 && !cannot_explore
-                && game.players[pid].explored.len() != explored
-                && sightings.is_none_or(|before| foreign_in_sight(game, pid) != before))
+                && game.players[pid].explored.len() != explored)
             || game.next_id != allocator
             || is_immediate_attack,
     )

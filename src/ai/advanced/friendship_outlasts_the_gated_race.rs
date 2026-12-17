@@ -27,28 +27,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// `Some((ours, theirs, edge))` when this gene keeps `other`'s lapsed
-    /// friendship through `friendship-ends-at-the-race`: both genes on,
-    /// `other` lapsed within the renewal window and racing, and our power
-    /// under the denial gate's edge against it. `None` otherwise, and always
-    /// with either gene off.
-    pub(super) fn gated_race_keeps_the_friend(
-        &self,
-        g: &Game,
-        pid: usize,
-        other: usize,
-        lapsed: &BTreeSet<usize>,
-    ) -> Option<(f64, f64, f64)> {
-        if !self.friendship_outlasts_the_gated_race
-            || !self.friendship_ends_at_the_race
-            || !lapsed.contains(&other)
-            || !self.friend_is_racing(g, other)
-        {
-            return None;
-        }
-        self.under_the_denial_lane_edge(g, pid, other)
-    }
-
     /// The journal line for a renewal this gene made possible.
     pub(super) fn journal_gated_race_renewal(
         &self,

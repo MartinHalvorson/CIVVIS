@@ -72,15 +72,7 @@ fn tile_at(game: &Game, at: Pos, distance: i32, avoid: Pos) -> Pos {
 
 fn sheltering() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_settler_shelters_from_the_war();
     ai
-}
-
-#[test]
-fn settler_shelters_from_the_war_is_opt_in() {
-    opt_in_off_in_both_controllers("settler-shelters-from-the-war", |ai| {
-        ai.settler_shelters_from_the_war
-    });
 }
 
 /// civvis-20261105T044106Z t98-t100: at war, an enemy soldier three tiles
@@ -225,19 +217,6 @@ fn a_non_friends_soldier_beside_the_settler_at_peace_sends_it_home() {
         sheltering().settler_shelters_from_the_war_step(&mut friend, 0, settler),
         None
     );
-}
-
-/// Version two is a family version: opt-in, and enabling it turns version
-/// one off.
-#[test]
-fn version_two_is_opt_in_and_replaces_version_one() {
-    opt_in_off_in_both_controllers("settler-shelters-from-the-war-2", |ai| {
-        ai.settler_shelters_from_the_war_2
-    });
-    let mut ai = AdvancedAi::new();
-    ai.enable_settler_shelters_from_the_war();
-    ai.enable_settler_shelters_from_the_war_2();
-    assert!(ai.settler_shelters_from_the_war_2 && !ai.settler_shelters_from_the_war);
 }
 
 /// civvis-20261105T132817Z t16-23: a neighbour's Warrior beside the Settler

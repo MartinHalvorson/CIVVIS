@@ -66,29 +66,6 @@ impl AdvancedAi {
                 .filter_map(|position| g.map.tiles[position].district_foundation.as_ref())
                 .any(|foundation| g.district_family(foundation.district) == "campus")
     }
-
-    /// The district claim (see the module): a Plaza in `cid` would take the
-    /// slot its first Campus needs. Always false with the gene off.
-    pub(super) fn plaza_takes_the_campus_slot(&self, g: &Game, cid: u32) -> bool {
-        self.plaza_keeps_the_campus_slot
-            && !Self::plaza_city_holds_a_campus(g, cid)
-            && Self::plaza_city_free_specialty_slots(g, cid) < 2
-    }
-
-    /// The tier claim (see the module): the Plaza city `cid` has no Campus
-    /// standing and one is still due there. Always false with the gene off.
-    pub(super) fn plaza_tier_waits_for_the_campus(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.plaza_keeps_the_campus_slot
-            || g.city_has_district_family(&g.cities[&cid], crate::name!("campus"))
-        {
-            return false;
-        }
-        Self::plaza_city_holds_a_campus(g, cid)
-            || Self::plaza_city_free_specialty_slots(g, cid) == 0
-            || !g
-                .district_sites(cid, BasicAi::civ_district(g, pid, "campus"))
-                .is_empty()
-    }
 }
 
 #[cfg(test)]

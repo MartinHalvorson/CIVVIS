@@ -46,55 +46,14 @@
 //!
 //! Journal: "raid-war-keeps-its-siege:".
 
-use super::opportunistic_war::{RaidWar, RAID_POWER_RATIO};
+use super::opportunistic_war::RAID_POWER_RATIO;
 use super::AdvancedAi;
-use crate::game::Game;
-use crate::think;
 
 /// Our military, as a multiple of the raid target's, at which a standing
 /// siege keeps the raid's war: the raid's declaration edge, `RAID_POWER_RATIO`.
 pub(crate) const RAID_SIEGE_EDGE: f64 = RAID_POWER_RATIO;
 
-impl AdvancedAi {
-    /// The city of `target` a siege of ours stands on, while the gene is on
-    /// and our military holds [`RAID_SIEGE_EDGE`] times the target's; the
-    /// lowest city id when several stand. `None` with the gene off.
-    pub(crate) fn raid_siege_city(&self, g: &Game, pid: usize, target: usize) -> Option<u32> {
-        if !self.raid_war_keeps_its_siege {
-            return None;
-        }
-        if g.military_power(pid) < RAID_SIEGE_EDGE * g.military_power(target).max(1.0) {
-            return None;
-        }
-        self.sieges
-            .keys()
-            .copied()
-            .find(|cid| g.cities.get(cid).is_some_and(|city| city.owner == target))
-    }
-
-    /// Whether the raid keeps its war for a standing siege, journalled.
-    pub(super) fn raid_keeps_the_war_for_its_siege(
-        &self,
-        g: &Game,
-        pid: usize,
-        raid: &RaidWar,
-        expired: bool,
-    ) -> bool {
-        let Some(cid) = self.raid_siege_city(g, pid, raid.target) else {
-            return false;
-        };
-        let my_power = g.military_power(pid);
-        let their_power = g.military_power(raid.target);
-        let stage = self.sieges[&cid].stage.as_str();
-        think!(self.journal(), Diplomacy, Detail,
-               "The raid on {} keeps its war for the siege of {}", g.players[raid.target].civ, g.cities[&cid].name;
-               "raid-war-keeps-its-siege: the raid that opened the war on turn {} has {}, but our siege of {} stands at its {stage} stage and our military is {my_power:.0} against their {their_power:.0} (at least {RAID_SIEGE_EDGE:.1} times); peace would hand them the turns to rebuild",
-               raid.declared,
-               if expired { "run its course" } else { "no survivable prize step left" },
-               g.cities[&cid].name);
-        true
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

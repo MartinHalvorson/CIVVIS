@@ -62,70 +62,6 @@ fn deck(game: &mut Game, ai: &AdvancedAi) {
     ai.strategic_policies(game, 0, strategy);
 }
 
-#[test]
-fn the_gene_ships_off() {
-    opt_in_off_in_both_controllers("space-denial-slots-the-spy-cards", |ai| {
-        ai.space_denial_slots_the_spy_cards
-    });
-}
-
-#[test]
-fn off_the_culture_deck_keeps_gunboat_diplomacy_and_never_asks_for_machiavellianism() {
-    let (mut game, ai) = board(VictoryTarget::Culture, 2);
-    assert!(game
-        .available_policies(0)
-        .contains(&crate::name!("machiavellianism")));
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-    deck(&mut game, &ai);
-    assert!(slotted(&game, "gunboat_diplomacy") && slotted(&game, "cryptography"));
-    assert!(!slotted(&game, "machiavellianism"));
-}
-
-#[test]
-fn on_a_culture_seat_against_a_decisive_racer_slots_both_spy_cards() {
-    let (mut game, mut ai) = board(VictoryTarget::Culture, 2);
-    ai.enable_space_denial_slots_the_spy_cards();
-    assert_eq!(
-        ai.denial_spy_cards(&game, 0),
-        vec!["machiavellianism", "cryptography"]
-    );
-    deck(&mut game, &ai);
-    assert!(
-        slotted(&game, "machiavellianism") && slotted(&game, "cryptography"),
-        "{:?}",
-        game.players[0].policies
-    );
-    assert!(!slotted(&game, "gunboat_diplomacy"));
-    // A second pass is stable: the spy cards hold their seats.
-    deck(&mut game, &ai);
-    assert!(slotted(&game, "machiavellianism") && slotted(&game, "cryptography"));
-}
-
-#[test]
-fn on_a_domination_seat_slots_them_too() {
-    let (mut game, mut ai) = board(VictoryTarget::Domination, 2);
-    ai.enable_space_denial_slots_the_spy_cards();
-    deck(&mut game, &ai);
-    assert!(
-        slotted(&game, "machiavellianism"),
-        "{:?}",
-        game.players[0].policies
-    );
-}
-
-#[test]
-fn on_a_headless_science_seat_reads_as_off() {
-    let (mut game, ai) = posted_science_spy(2);
-    game.host_policy_windows.clear();
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-    let mut control = game.clone();
-    let (_, off) = board(VictoryTarget::Science, 2);
-    deck(&mut game, &ai);
-    deck(&mut control, &off);
-    assert_eq!(game.players[0].policies, control.players[0].policies);
-    assert!(!slotted(&game, "machiavellianism"));
-}
-
 const SCIENCE_SPY: u32 = 80_015;
 
 fn posted_science_spy(projects: usize) -> (Game, AdvancedAi) {
@@ -155,43 +91,7 @@ fn posted_science_spy(projects: usize) -> (Game, AdvancedAi) {
     );
     game.host_policy_windows
         .insert(0, crate::game::HostPolicyWindow { turn, open: true });
-    ai.enable_space_denial_slots_the_spy_cards();
     (game, ai)
-}
-
-#[test]
-fn trailing_science_uses_a_free_native_window_with_a_posted_spy() {
-    let (mut game, ai) = posted_science_spy(2);
-    game.players[0].civics.remove(&crate::name!("cold_war"));
-    game.players[0]
-        .policies
-        .remove(&crate::name!("cryptography"));
-    assert_eq!(ai.denial_spy_cards(&game, 0), ["machiavellianism"]);
-    deck(&mut game, &ai);
-    assert!(slotted(&game, "machiavellianism"));
-    assert!(!slotted(&game, "cryptography"));
-}
-
-#[test]
-fn trailing_science_prefers_cryptography_when_the_host_offers_it() {
-    let (mut game, ai) = posted_science_spy(2);
-    game.players[0]
-        .policies
-        .remove(&crate::name!("cryptography"));
-    game.players[0]
-        .policies
-        .insert(crate::name!("machiavellianism"));
-    assert_eq!(ai.denial_spy_cards(&game, 0), ["cryptography"]);
-    assert!(AdvancedAi::denial_spy_card_may_displace(
-        &game,
-        &["cryptography"],
-        0,
-        "cryptography",
-        "machiavellianism",
-        &|_: &str| false,
-    ));
-    deck(&mut game, &ai);
-    assert!(slotted(&game, "cryptography"));
 }
 
 #[test]
@@ -225,93 +125,6 @@ fn science_can_give_an_unwanted_wildcard_seat_to_cryptography() {
         "Spaceport power and Aluminum survive"
     );
     assert!(!may("levee_en_masse"), "a wanted non-Diplomatic card");
-}
-
-#[test]
-fn science_requires_the_same_open_turn_and_a_spy_in_racer_territory() {
-    let (mut game, ai) = posted_science_spy(2);
-    game.host_policy_windows.get_mut(&0).unwrap().open = false;
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-    game.host_policy_windows.get_mut(&0).unwrap().open = true;
-    game.turn += 1;
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-    game.host_policy_windows.get_mut(&0).unwrap().turn = game.turn;
-    let spy = game.spies[&SCIENCE_SPY].clone();
-    game.spies.get_mut(&SCIENCE_SPY).unwrap().captured_by = Some(1);
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-    let home = game.player_city_ids(0)[0];
-    game.spies.insert(
-        SCIENCE_SPY,
-        crate::game::Spy {
-            city: Some(home),
-            ..spy
-        },
-    );
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-}
-
-#[test]
-fn science_needs_a_rival_ahead_in_projects_or_in_observed_flight_time() {
-    let (early, ai) = posted_science_spy(1);
-    assert!(ai.denial_spy_cards(&early, 0).is_empty());
-    let (mut game, ai) = posted_science_spy(2);
-    game.players[0].science_projects = game.players[1].science_projects.clone();
-    assert!(
-        ai.denial_spy_cards(&game, 0).is_empty(),
-        "tied before launch"
-    );
-    game.players[0]
-        .science_projects
-        .insert("launch_mars_colony".into());
-    assert!(
-        ai.denial_spy_cards(&game, 0).is_empty(),
-        "our projects lead"
-    );
-    game.players[0]
-        .science_projects
-        .insert("exoplanet_expedition".into());
-    game.players[1].science_projects = game.players[0].science_projects.clone();
-    assert!(
-        ai.denial_spy_cards(&game, 0).is_empty(),
-        "no public flight time"
-    );
-    let stats = std::sync::Arc::make_mut(&mut game.observed_public_empire_stats);
-    for (pid, points, speed) in [(0, 10.0, 1.0), (1, 5.0, 2.0)] {
-        stats.insert(
-            pid,
-            crate::game::ObservedPublicEmpireStats {
-                science_victory_points: Some(points),
-                science_victory_points_per_turn: Some(speed),
-                science_victory_points_needed: Some(25.0),
-                ..Default::default()
-            },
-        );
-    }
-    assert_eq!(ai.denial_spy_cards(&game, 0), ["cryptography"]);
-    std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
-        .get_mut(&1)
-        .unwrap()
-        .science_victory_points_per_turn = Some(1.0);
-    assert!(ai.denial_spy_cards(&game, 0).is_empty(), "our flight leads");
-}
-
-#[test]
-fn on_without_a_racer_reads_as_off() {
-    let (mut game, mut ai) = board(VictoryTarget::Culture, 1);
-    ai.enable_space_denial_slots_the_spy_cards();
-    assert!(ai.denial_spy_racers(&game, 0).is_empty());
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
-    deck(&mut game, &ai);
-    assert!(slotted(&game, "gunboat_diplomacy"));
-    assert!(!slotted(&game, "machiavellianism"));
-}
-
-#[test]
-fn on_with_the_science_victory_off_reads_as_off() {
-    let (mut game, mut ai) = board(VictoryTarget::Culture, 2);
-    game.victory_conditions.science = false;
-    ai.enable_space_denial_slots_the_spy_cards();
-    assert!(ai.denial_spy_cards(&game, 0).is_empty());
 }
 
 #[test]

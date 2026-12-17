@@ -120,15 +120,11 @@
 //! with the flag off, without `first-capital-before-the-walls` (and so
 //! without `early-conquest-opening`), and on any lane but Domination.
 
-use super::city_campaign::CAMPAIGN_MIN_BODIES;
-use super::early_conquest::{
-    ConquestOpening, CONQUEST_APPROACHING_GRACE_TURNS, CONQUEST_ASSEMBLY_RADIUS,
-};
+use super::early_conquest::{ConquestOpening, CONQUEST_ASSEMBLY_RADIUS};
 use super::first_capital_before_the_walls::FIRST_CAPITAL_WALL_CEILING;
 use super::AdvancedAi;
 use crate::game::Game;
 use crate::think;
-use crate::Pos;
 
 /// The most city strength a named capital may read and still be soft. The
 /// live Cree capital read 16-28 from turn 28 to 43 and 38-47 from turn 44
@@ -263,31 +259,6 @@ pub(crate) struct OpenWindowGo {
 }
 
 impl AdvancedAi {
-    /// Whether this seat plays the gene now: the flag and the first-capital
-    /// opening it rides on (which carries the Domination lane and
-    /// `early-conquest-opening`).
-    pub(super) fn first_capital_strikes_active(&self) -> bool {
-        self.first_capital_strikes_the_open_window && self.first_capital_active()
-    }
-
-    /// The opening this gene keeps: a major's capital named, its war not yet
-    /// open, inside the window, the city still theirs. `None` with the gene
-    /// off.
-    pub(super) fn first_capital_window(&self, g: &Game) -> Option<&ConquestOpening> {
-        if !self.first_capital_strikes_active() || !self.conquest_reservation_open(g) {
-            return None;
-        }
-        let opening = self.conquest_opening.as_ref()?;
-        let rival = g.players.get(opening.target)?;
-        if !rival.alive || rival.is_minor || rival.is_barbarian {
-            return None;
-        }
-        g.cities
-            .get(&opening.city)
-            .is_some_and(|city| city.owner == opening.target)
-            .then_some(opening)
-    }
-
     /// The home faith wars running beside an opening on `target`: the war
     /// `faith-war-before-the-flip` or the heretic strike opened, and the
     /// religious interception's, while we are at war with them and they are
@@ -306,139 +277,19 @@ impl AdvancedAi {
         wars
     }
 
-    /// ⭐ The faith wars that are no front while the window stands. Empty
-    /// with the gene off and outside the window. Read by `no_front_rivals`,
-    /// so `assess`, `one_war_holds_declaration` and the plan's declaration
-    /// treat them the way `faith-war-is-no-front` treats its own war.
-    pub(super) fn first_capital_faith_fronts(&self, g: &Game, pid: usize) -> Vec<usize> {
-        match self.first_capital_window(g) {
-            Some(opening) => self.first_capital_faith_wars_beside(g, pid, opening.target),
-            None => Vec::new(),
-        }
-    }
-
     /// ⭐ Item 1: the campaign target and city `assess` aims at while the
     /// window stands, in place of `shipped`. `None` with the gene off,
     /// outside the window, on a home emergency, and while a front war is
     /// running (`wartime_rivals` already leaves the no-front wars out).
     pub(super) fn first_capital_keeps_the_campaign(
         &self,
-        g: &Game,
-        pid: usize,
-        shipped: Option<usize>,
         wartime_rivals: &[usize],
         emergency: bool,
-        countering: Option<usize>,
     ) -> Option<(usize, u32)> {
         if emergency || !wartime_rivals.is_empty() {
             return None;
         }
-        let opening = self.first_capital_window(g)?;
-        if !self.campaign_target_legal(g, pid, opening.target) {
-            return None;
-        }
-        let city = &g.cities[&opening.city];
-        if let Some(other) = shipped.filter(|other| *other != opening.target) {
-            let civ = &g.players[other].civ;
-            let why = if countering == Some(other) {
-                format!("Countering {civ}")
-            } else {
-                format!("the campaign's pick of {civ}")
-            };
-            think!(self.journal(), Strategy, Strategy,
-                   "First capital before the walls: the opening keeps the campaign";
-                   "{why} does not move the opening's force; the campaign stays on {} until \
-                    its window closes", city.name;
-                   city.pos);
-        }
-        for rival in self.first_capital_faith_wars_beside(g, pid, opening.target) {
-            think!(self.journal(), Strategy, Detail,
-                   "First capital before the walls: the faith war is no front";
-                   "the war on {} asks only soldiers at home; the opening on {} keeps the \
-                    campaign and its declaration", g.players[rival].civ, city.name);
-        }
-        Some((opening.target, opening.city))
-    }
-
-    /// ⭐ Item 1: whether the window holds an elective declaration on
-    /// `target` (the plan's war, a second front): the opening owns the
-    /// seat's declaration until its war opens or its window closes. `false`
-    /// with the gene off and outside the window.
-    pub(super) fn first_capital_holds_the_war(
-        &self,
-        g: &Game,
-        target: usize,
-        journal: bool,
-    ) -> bool {
-        let Some(opening) = self.first_capital_window(g) else {
-            return false;
-        };
-        if journal {
-            think!(self.journal(), Military, Strategy,
-                   "First capital before the walls: holding off war with {}",
-                   g.players[target].civ;
-                   "the opening on {} owns this seat's declaration until its war opens or its \
-                    window closes", g.cities[&opening.city].name);
-        }
-        true
-    }
-
-    /// Item 1: whether the opportunistic raid is held: the window stands and
-    /// no raid war is running (one already running is still closed by its
-    /// own desk). `false` with the gene off.
-    pub(super) fn first_capital_holds_the_raid(&self, g: &Game) -> bool {
-        self.raid_war.is_none() && self.first_capital_window(g).is_some()
-    }
-
-    /// Item 1: whether a running war on `other` stops the opening's staging.
-    /// The shipped rule stops it for any war; under the gene a home faith war
-    /// does not.
-    pub(super) fn first_capital_war_stops_staging(
-        &self,
-        g: &Game,
-        pid: usize,
-        other: usize,
-    ) -> bool {
-        !self.first_capital_faith_fronts(g, pid).contains(&other)
-    }
-
-    /// Item 1: whether `uid`, a body of the opening's force or its breaker,
-    /// walks on to the rally through the turn's wars: every major we are at
-    /// war with (`enemies`) is a home faith war, and no raider is among them.
-    /// `false` with the gene off and outside the window.
-    pub(super) fn first_capital_marches_through(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        enemies: &[usize],
-    ) -> bool {
-        let Some(opening) = self.first_capital_window(g) else {
-            return false;
-        };
-        if !opening.force.contains(&uid) && !self.first_capital_breaker_walks(g, pid, uid) {
-            return false;
-        }
-        let fronts = self.first_capital_faith_wars_beside(g, pid, opening.target);
-        !enemies.is_empty() && enemies.iter().all(|enemy| fronts.contains(enemy))
-    }
-
-    /// Whether the opening on `target` reserves and walks a breaker although
-    /// no walls stand there yet: under the gene, on a major's city. Live
-    /// Deity Gran Colombia `civvis-20261111T185132Z` declared on an unwalled
-    /// Niani (defence 26) at turn 45 with six bodies and no Ram; Niani's
-    /// walls stood at 47, the opening was released ("the target walled up
-    /// before the strike landed and no breaker is held"), Maya and Mali
-    /// declared on us at 54 and 69 and we held one city of three at 90.
-    pub(super) fn first_capital_brings_a_breaker(
-        &self,
-        g: &Game,
-        target: &crate::game::City,
-    ) -> bool {
-        self.first_capital_strikes_active()
-            && g.players
-                .get(target.owner)
-                .is_some_and(|owner| !owner.is_minor)
+        return None;
     }
 
     /// The breaker the opening walks with its force: our Battering Ram or
@@ -454,7 +305,7 @@ impl AdvancedAi {
     ) -> Option<u32> {
         let city = g.cities.get(&opening.city)?;
         let walls = g.city_max_wall_hp(city);
-        if walls <= 0 && !self.first_capital_brings_a_breaker(g, city) {
+        if walls <= 0 {
             return None;
         }
         let tower_only = walls > FIRST_CAPITAL_WALL_CEILING;
@@ -468,14 +319,6 @@ impl AdvancedAi {
             })
             .min_by_key(|unit| (g.wdist(unit.pos, opening.rally), unit.id))
             .map(|unit| unit.id)
-    }
-
-    /// Item 3: whether `uid` is the breaker the window walks to the rally
-    /// with the force. `false` with the gene off and outside the window.
-    pub(super) fn first_capital_breaker_walks(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        self.first_capital_window(g)
-            .and_then(|opening| self.first_capital_breaker(g, pid, opening))
-            == Some(uid)
     }
 
     /// The city's bill against `bodies` alone, as
@@ -504,70 +347,6 @@ impl AdvancedAi {
         (requirement.holdable && capturer).then_some((strength, requirement.strength))
     }
 
-    /// ⭐ Item 2: the board says go. At least `CAMPAIGN_MIN_BODIES` force
-    /// bodies stand within `CONQUEST_ASSEMBLY_RADIUS` of the rally, they
-    /// alone cover the city's bill (or the whole reserved force stands there
-    /// and the owner's public power is at most
-    /// [`FIRST_CAPITAL_COMMIT_RATIO`] times ours), and a breaker stands at
-    /// the rally unless no walls stand. `None` with the gene off, once
-    /// declared, and whenever any of those fails.
-    pub(crate) fn first_capital_open_window_go(
-        &self,
-        g: &Game,
-        pid: usize,
-        opening: &ConquestOpening,
-    ) -> Option<OpenWindowGo> {
-        if !self.first_capital_strikes_active() || opening.declared.is_some() {
-            return None;
-        }
-        let city = g
-            .cities
-            .get(&opening.city)
-            .filter(|city| city.owner == opening.target)?;
-        if g.players
-            .get(opening.target)
-            .is_none_or(|rival| rival.is_minor)
-        {
-            return None;
-        }
-        let bodies: Vec<u32> = opening
-            .force
-            .iter()
-            .copied()
-            .filter(|uid| {
-                g.units.get(uid).is_some_and(|unit| {
-                    g.wdist(unit.pos, opening.rally) <= CONQUEST_ASSEMBLY_RADIUS
-                })
-            })
-            .collect();
-        if bodies.len() < CAMPAIGN_MIN_BODIES {
-            return None;
-        }
-        if city.wall_hp > 0
-            && !self
-                .first_capital_breaker(g, pid, opening)
-                .is_some_and(|uid| {
-                    g.wdist(g.units[&uid].pos, opening.rally) <= CONQUEST_ASSEMBLY_RADIUS
-                })
-        {
-            return None;
-        }
-        if self.first_capital_outclassed(g, pid, opening).is_some() {
-            return None;
-        }
-        let (strength, requirement) = self.first_capital_bill(g, pid, opening, &bodies)?;
-        // The whole reserved force is here and the owner is no stronger than
-        // we are: see `FIRST_CAPITAL_COMMIT_RATIO`.
-        let committed = bodies.len() >= self.conquest_force_size()
-            && g.military_power(city.owner)
-                <= FIRST_CAPITAL_COMMIT_RATIO * g.military_power(pid) + 1e-9;
-        (strength + 1e-9 >= requirement || committed).then_some(OpenWindowGo {
-            bodies: bodies.len(),
-            strength,
-            requirement,
-        })
-    }
-
     /// The force bodies within the assembly radius of the rally.
     fn first_capital_bodies_at_the_rally(g: &Game, opening: &ConquestOpening) -> Vec<u32> {
         opening
@@ -580,196 +359,6 @@ impl AdvancedAi {
                 })
             })
             .collect()
-    }
-
-    /// ⭐ Why no strike may open on this city now, or `None`. Under the gene
-    /// no declaration passes it, whichever rule assembled the force (the
-    /// board's go or the shipped share rule). In order:
-    ///
-    /// - we hold fewer than [`FIRST_CAPITAL_STRIKE_CITIES`] cities;
-    /// - fewer than [`FIRST_CAPITAL_STRIKE_MELEE`] melee soldiers (not
-    ///   Scouts) stand within the assembly radius of the rally;
-    /// - no walls stand, we hold or have queued a breaker, and it is not
-    ///   within the assembly radius of the rally yet;
-    /// - the owner's public military power is more than
-    ///   [`FIRST_CAPITAL_POWER_RATIO`] times ours;
-    /// - the city's strength (as last seen) is more than
-    ///   [`FIRST_CAPITAL_MELEE_MARGIN`] above our best melee soldier's;
-    /// - the owner's visible army within [`FIRST_CAPITAL_DEFENDER_REACH`] of
-    ///   the city outweighs the bodies at the rally;
-    /// - the melee soldiers' expected blows (`game::expected_damage`, the
-    ///   engine's own mean) over [`FIRST_CAPITAL_STRIKE_TURNS`] turns do not
-    ///   exceed the city's health, its walls and its healing over those
-    ///   turns.
-    ///
-    /// `None` with the gene off and once declared.
-    pub(super) fn first_capital_outclassed(
-        &self,
-        g: &Game,
-        pid: usize,
-        opening: &ConquestOpening,
-    ) -> Option<String> {
-        if !self.first_capital_strikes_active() || opening.declared.is_some() {
-            return None;
-        }
-        let city = g.cities.get(&opening.city)?;
-        let cities = g.player_city_ids(pid).len();
-        let before = if self.first_capital_bare == Some(city.pos) {
-            FIRST_CAPITAL_BARE_CITIES
-        } else {
-            FIRST_CAPITAL_STRIKE_CITIES
-        };
-        if cities < before {
-            return Some(format!(
-                "we hold {cities} cit{} and strike no capital before {before}",
-                if cities == 1 { "y" } else { "ies" }
-            ));
-        }
-        let bodies = Self::first_capital_bodies_at_the_rally(g, opening);
-        let melee: Vec<&crate::game::Unit> = bodies
-            .iter()
-            .filter_map(|uid| g.units.get(uid))
-            .filter(|unit| Self::conquest_melee_body(&g.rules.units[unit.kind]))
-            .collect();
-        if melee.len() < FIRST_CAPITAL_STRIKE_MELEE {
-            return Some(format!(
-                "{} melee soldier{} at the rally for {} (Scouts do not count), fewer than {}",
-                melee.len(),
-                if melee.len() == 1 { "" } else { "s" },
-                city.name,
-                FIRST_CAPITAL_STRIKE_MELEE
-            ));
-        }
-        // No walls stand, but they rise behind a declaration: a breaker we
-        // hold or have queued stands at the rally first. With none held or
-        // queued (no Masonry yet) the strike goes as before.
-        if city.wall_hp <= 0 && Self::conquest_breakers_held(g, pid) > 0 {
-            let at_the_rally = self
-                .first_capital_breaker(g, pid, opening)
-                .and_then(|uid| g.units.get(&uid))
-                .is_some_and(|breaker| {
-                    g.wdist(breaker.pos, opening.rally) <= CONQUEST_ASSEMBLY_RADIUS
-                });
-            if !at_the_rally {
-                return Some(format!(
-                    "our breaker is not at the rally yet, and {} would wall up behind the \
-                     declaration",
-                    city.name
-                ));
-            }
-        }
-        let (ours, theirs_public) = (g.military_power(pid), g.military_power(city.owner));
-        if theirs_public > FIRST_CAPITAL_POWER_RATIO * ours {
-            return Some(format!(
-                "{}'s military {theirs_public:.0} is more than {FIRST_CAPITAL_POWER_RATIO:.1} times \
-                 our {ours:.0}",
-                g.players[city.owner].civ
-            ));
-        }
-        let best_melee = melee
-            .iter()
-            .map(|unit| g.unit_strength(unit, false))
-            .fold(f64::MIN, f64::max);
-        let defence = g.city_strength(city.id);
-        if defence > best_melee + FIRST_CAPITAL_MELEE_MARGIN {
-            return Some(format!(
-                "{} reads strength {defence:.0}, more than {FIRST_CAPITAL_MELEE_MARGIN:.0} above our \
-                 best melee body at the rally ({best_melee:.0})",
-                city.name
-            ));
-        }
-        let visible = self.battlefront_visibility(g, pid);
-        let theirs: f64 = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == city.owner)
-            .filter(|unit| g.rules.units[unit.kind].class == "military")
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= FIRST_CAPITAL_DEFENDER_REACH)
-            .filter(|unit| g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid))
-            .map(|unit| crate::game::effective_strength(g.unit_strength(unit, true), unit.hp))
-            .sum();
-        let at_rally = Self::campaign_strength_of(g, &bodies);
-        if theirs > at_rally {
-            return Some(format!(
-                "{}'s visible army within {FIRST_CAPITAL_DEFENDER_REACH} tiles ({theirs:.0}) \
-                 outweighs the {} bodies at the rally ({at_rally:.0})",
-                city.name,
-                bodies.len()
-            ));
-        }
-        let turns = f64::from(FIRST_CAPITAL_STRIKE_TURNS);
-        let blows: f64 = melee
-            .iter()
-            .map(|unit| {
-                let attack = crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
-                crate::game::expected_damage(attack, defence)
-            })
-            .sum::<f64>()
-            * turns;
-        let needed = f64::from(city.hp.max(0))
-            + f64::from(city.wall_hp.max(0))
-            + f64::from(FIRST_CAPITAL_CITY_HEAL) * turns;
-        (blows <= needed).then(|| {
-            format!(
-                "the {} melee soldiers at the rally would deal about {blows:.0} in \
-                 {FIRST_CAPITAL_STRIKE_TURNS} turns against {}'s {} health, {} walls and {:.0} of \
-                 healing",
-                melee.len(),
-                city.name,
-                city.hp,
-                city.wall_hp.max(0),
-                f64::from(FIRST_CAPITAL_CITY_HEAL) * turns
-            )
-        })
-    }
-
-    /// ⭐ Once the opening has declared: its rival and city, which `assess`
-    /// keeps as the campaign's target over a siege committed elsewhere (live
-    /// 063232Z: "Campaign remains aimed at Palenque" while the strike stood
-    /// on Wak Kab'nal). `None` with the gene off, before the declaration,
-    /// after a capture or the city's loss, and on a home emergency.
-    pub(super) fn first_capital_strike_objective(
-        &self,
-        g: &Game,
-        pid: usize,
-        shipped_city: Option<u32>,
-        emergency: bool,
-    ) -> Option<(usize, u32)> {
-        if emergency || !self.first_capital_strike_running(g, pid) {
-            return None;
-        }
-        let opening = self.conquest_opening.as_ref()?;
-        if let Some(other) = shipped_city
-            .filter(|other| *other != opening.city)
-            .and_then(|other| g.cities.get(&other))
-        {
-            think!(self.journal(), Strategy, Strategy,
-                   "First capital before the walls: the strike keeps the campaign";
-                   "{} does not take the force while the strike on {} runs", other.name,
-                   g.cities[&opening.city].name;
-                   g.cities[&opening.city].pos);
-        }
-        Some((opening.target, opening.city))
-    }
-
-    /// Whether the opening's own war is running: declared, nothing taken yet,
-    /// the city still the rival's, the war open. Holds the power-gap Recovery
-    /// posture off (a threatened home city still takes it). `false` with the
-    /// gene off.
-    pub(super) fn first_capital_strike_running(&self, g: &Game, pid: usize) -> bool {
-        self.first_capital_strikes_active()
-            && self.conquest_opening.as_ref().is_some_and(|opening| {
-                opening.declared.is_some()
-                    && opening.taken == 0
-                    && !opening.force.is_empty()
-                    && g.players
-                        .get(opening.target)
-                        .is_some_and(|rival| rival.alive && !rival.is_minor)
-                    && g.is_at_war(pid, opening.target)
-                    && g.cities
-                        .get(&opening.city)
-                        .is_some_and(|city| city.owner == opening.target)
-            })
     }
 
     /// Item 5: the journal line of a declaration the board's go opened.
@@ -826,264 +415,17 @@ impl AdvancedAi {
     /// capital reads bare and kept while that opening stands undeclared and
     /// the capital stays soft, so a garrison that walks in does not hand the
     /// half-trained force's queue back to the Settler.
-    fn first_capital_read_the_bareness(&mut self, g: &Game, pid: usize, soft: bool) {
-        // The latch is the city's tile: a live rebuild renumbers cities, and
-        // an id latch dropped on most turns (live 185132Z journalled "is
-        // bare" 14 times from turn 9 to 27 and the capital took up its
-        // Settler again at 29, once Niani read 21).
-        let named = self
-            .conquest_opening
-            .as_ref()
-            .filter(|opening| soft && opening.declared.is_none())
-            .and_then(|opening| g.cities.get(&opening.city));
-        let tile = named.map(|city| city.pos);
-        let kept = self.first_capital_bare.filter(|pos| tile == Some(*pos));
-        let bare = kept.or_else(|| {
-            named
-                .filter(|city| Self::first_capital_is_bare(g, pid, city.id))
-                .map(|city| city.pos)
-        });
-        if bare.is_some() && self.first_capital_bare != bare {
-            if let Some(city) = named {
-                think!(self.journal(), Military, Strategy,
-                       "First capital before the walls: {} is bare", city.name;
-                       "defence {:.0}, no walls, {} tiles from our capital: the reservation opens \
-                        at {} cities, and the latch keeps it open while the capital stays soft",
-                       g.city_strength(city.id),
-                       Self::first_capital_home(g, pid).map_or(0, |home| g.wdist(home, city.pos)),
-                       FIRST_CAPITAL_BARE_CITIES;
-                       city.pos);
-            }
-        }
+    fn first_capital_read_the_bareness(&mut self) {
+        let bare = { None };
         self.first_capital_bare = bare;
     }
 
     /// ⭐ Item 3, start of turn: whether the named capital is soft, which
     /// `conquest_first_settler_cities` reads, journalled when it changes.
     /// Always `false` with the gene off.
-    pub(super) fn first_capital_read_the_softness(&mut self, g: &Game, pid: usize) {
-        let soft = self.first_capital_strikes_active()
-            && self.conquest_opening.as_ref().is_some_and(|opening| {
-                opening.declared.is_none()
-                    && g.players
-                        .get(opening.target)
-                        .is_some_and(|rival| !rival.is_minor)
-                    && Self::first_capital_is_soft(g, opening.city)
-            });
-        if soft != self.first_capital_soft_now {
-            // The line for a capital that hardened, not for an opening that
-            // declared or left.
-            if let Some(city) = self
-                .conquest_opening
-                .as_ref()
-                .filter(|opening| opening.declared.is_none())
-                .and_then(|opening| g.cities.get(&opening.city))
-            {
-                if soft {
-                    think!(self.journal(), Military, Strategy,
-                           "First capital before the walls: {} is soft", city.name;
-                           "defence {:.0}, walls {}: the reservation opens at {} cities",
-                           g.city_strength(city.id), g.city_max_wall_hp(city),
-                           FIRST_CAPITAL_SOFT_SETTLER_CITIES;
-                           city.pos);
-                } else {
-                    think!(self.journal(), Military, Strategy,
-                           "First capital before the walls: {} is no longer soft", city.name;
-                           "defence {:.0}, walls {}: the reservation waits for the shipped city \
-                            count again", g.city_strength(city.id), g.city_max_wall_hp(city);
-                           city.pos);
-                }
-            }
-        }
-        self.first_capital_soft_now = soft;
-        self.first_capital_read_the_bareness(g, pid, soft);
-    }
-
-    /// The cities a soft capital's reservation waits for (the same two for a
-    /// bare one, see [`FIRST_CAPITAL_BARE_CITIES`]), or `None` while the
-    /// named capital is not soft (or the gene is off).
-    pub(super) fn first_capital_soft_settler_cities(&self) -> Option<usize> {
-        (self.first_capital_soft_now && self.first_capital_strikes_active()).then_some(
-            if self.first_capital_bare.is_some() {
-                FIRST_CAPITAL_BARE_CITIES
-            } else {
-                FIRST_CAPITAL_SOFT_SETTLER_CITIES
-            },
-        )
-    }
-
-    /// ⭐ Item 4: at the commit deadline, an unassembled opening whose force
-    /// was held away by a home faith war, or whose whole force already
-    /// covers the bill, gets the shipped grace once instead of the release.
-    /// No-op with the gene off, before the deadline, once assembled or
-    /// declared, and once a grace was granted.
-    pub(super) fn first_capital_window_grace(&mut self, g: &Game, pid: usize) {
-        if !self.first_capital_strikes_active() {
-            return;
-        }
-        let preparation = self.conquest_preparation(g);
-        let Some(opening) = self.conquest_opening.as_ref() else {
-            return;
-        };
-        if opening.declared.is_some()
-            || opening.assembled.is_some()
-            || opening.grace_until.is_some()
-            || g.players
-                .get(opening.target)
-                .is_none_or(|rival| rival.is_minor || !rival.alive)
-            || g.cities
-                .get(&opening.city)
-                .is_none_or(|city| city.owner != opening.target)
-        {
-            return;
-        }
-        let base = Self::conquest_commit_base(g, opening, preparation);
-        if g.turn < base {
-            return;
-        }
-        let held = self.first_capital_faith_wars_beside(g, pid, opening.target);
-        let reason = if let Some(rival) = held.first() {
-            format!(
-                "the force was held away by the faith war on {}",
-                g.players[*rival].civ
-            )
-        } else if self.conquest_preview_takes_the_city(g, pid, opening) {
-            format!(
-                "the bill is covered by the force of {} but too few stand at the rally",
-                opening.force.len()
-            )
-        } else {
-            return;
-        };
-        let grace = g.standard_duration(CONQUEST_APPROACHING_GRACE_TURNS);
-        let city = g.cities[&opening.city].name.clone();
-        if let Some(opening) = self.conquest_opening.as_mut() {
-            opening.grace_until = Some(base.saturating_add(grace));
-        }
-        think!(self.journal(), Military, Strategy,
-               "First capital before the walls: the window holds";
-               "{city}: the commit deadline came and {reason}; the opening waits {grace} more \
-                turns instead of releasing");
-    }
-
-    /// ⭐ Item 7: the goal of the free scout `uid` while no rival capital can
-    /// be named: the goal it already holds if that is still unexplored ground
-    /// it can enter on the ring, else the nearest such tile (nearer the
-    /// ring's middle, then the lower tile, on a tie) that is not within
-    /// [`FIRST_CAPITAL_SEARCH_SPACING`] of another scout's held goal. Nothing
-    /// lies within [`FIRST_CAPITAL_SEARCH_CLEARANCE`] of a visible hostile
-    /// soldier. `None` with the gene off, once a capital can be named, with an
-    /// opening standing or closed, past the window, before our capital
-    /// stands, for a unit that is not a free scout, and once the ring is
-    /// charted.
-    pub(super) fn first_capital_search_goal(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.first_capital_strikes_active()
-            || self.conquest_opening.is_some()
-            || self.conquest_closed
-            || g.turn >= g.standard_duration(FIRST_CAPITAL_SEARCH_TURNS)
-            || !self.distance_scout_available(g, pid, uid)
-        {
-            return None;
-        }
-        let home = Self::first_capital_home(g, pid)?;
-        if self.first_capital_target(g, pid).is_some() {
-            return None;
-        }
-        let visible = g.player_vision_frame(pid);
-        let threats: Vec<Pos> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner != pid
-                    && g.is_at_war(pid, unit.owner)
-                    && g.sees(&visible, unit.pos)
-                    && g.rules.units[unit.kind].class == "military"
-            })
-            .map(|unit| unit.pos)
-            .collect();
-        let explored = &g.players[pid].explored;
-        let goal = {
-            let dead = self.base.explore_dead.borrow();
-            let dead_for_uid = dead.get(&uid);
-            let held_goals = self.base.explore_goal.borrow();
-            let is_dead = |pos: Pos| {
-                dead_for_uid
-                    .and_then(|goals| goals.get(&pos))
-                    .is_some_and(|expiry| *expiry > g.turn)
-            };
-            let clear_of_threats = |pos: Pos| {
-                threats
-                    .iter()
-                    .all(|threat| g.wdist(*threat, pos) > FIRST_CAPITAL_SEARCH_CLEARANCE)
-            };
-            let held = held_goals.get(&uid).map(|(goal, _)| *goal).filter(|&pos| {
-                (FIRST_CAPITAL_SEARCH_INNER..=FIRST_CAPITAL_SEARCH_OUTER)
-                    .contains(&g.wdist(home, pos))
-                    && !explored.contains(&pos)
-                    && !is_dead(pos)
-                    && clear_of_threats(pos)
-                    && g.unit_can_traverse(uid, pos)
-            });
-            match held {
-                Some(goal) => goal,
-                None => {
-                    let others: Vec<Pos> = held_goals
-                        .iter()
-                        .filter(|(other, _)| {
-                            **other != uid
-                                && g.units.get(other).is_some_and(|unit| unit.owner == pid)
-                        })
-                        .map(|(_, (goal, _))| *goal)
-                        .collect();
-                    let origin = g.units[&uid].pos;
-                    let middle = (FIRST_CAPITAL_SEARCH_INNER + FIRST_CAPITAL_SEARCH_OUTER) / 2;
-                    let mut best: Option<(i32, i32, Pos)> = None;
-                    g.map.for_each_disk_with_distance(
-                        home,
-                        FIRST_CAPITAL_SEARCH_OUTER,
-                        |pos, pre_dist| {
-                            let dist = pre_dist.unwrap_or_else(|| g.wdist(home, pos));
-                            if !(FIRST_CAPITAL_SEARCH_INNER..=FIRST_CAPITAL_SEARCH_OUTER)
-                                .contains(&dist)
-                            {
-                                return;
-                            }
-                            let key = (g.wdist(origin, pos), (dist - middle).abs(), pos);
-                            if best.is_some_and(|cur| key >= cur) {
-                                return;
-                            }
-                            if explored.contains(&pos)
-                                || is_dead(pos)
-                                || !others.iter().all(|other| {
-                                    g.wdist(*other, pos) > FIRST_CAPITAL_SEARCH_SPACING
-                                })
-                                || !clear_of_threats(pos)
-                                || !g.unit_can_traverse(uid, pos)
-                            {
-                                return;
-                            }
-                            best = Some(key);
-                        },
-                    );
-                    best.map(|(_, _, pos)| pos)?
-                }
-            }
-        };
-        let fresh = self
-            .base
-            .explore_goal
-            .borrow()
-            .get(&uid)
-            .is_none_or(|(held, _)| *held != goal);
-        if fresh {
-            think!(self.journal(), Military, Detail,
-                   "{} {uid} combs the ring for a first capital", g.units[&uid].kind;
-                   "no rival capital can be named yet; the free scout walks the unexplored \
-                    ground {}-{} tiles from our capital, nearest first",
-                   FIRST_CAPITAL_SEARCH_INNER, FIRST_CAPITAL_SEARCH_OUTER;
-                   goal);
-        }
-        Some(goal)
+    pub(super) fn first_capital_read_the_softness(&mut self) {
+        self.first_capital_soft_now = false;
+        self.first_capital_read_the_bareness();
     }
 }
 

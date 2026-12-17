@@ -5,13 +5,6 @@
 use super::campus_and_library_before_the_claims::{ScienceFirstItem, ScienceFirstReach};
 use super::*;
 
-#[test]
-fn claimed_granary_keeps_the_queue_is_opt_in() {
-    super::test_support::opt_in_off_in_both_controllers("claimed-granary-keeps-the-queue", |ai| {
-        ai.claimed_granary_keeps_the_queue
-    });
-}
-
 fn granary() -> Item {
     Item::Building {
         building: crate::name!("granary"),
@@ -89,57 +82,8 @@ fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_granary_claims_the_bound_queue();
     ai.enable_domination_seat_raises_its_culture();
-    ai.enable_campus_and_library_before_the_claims();
-    if gene {
-        ai.enable_claimed_granary_keeps_the_queue();
-    }
+    if gene {}
     ai
-}
-
-/// The live shape (Frankfurt, `civvis-t11-20261206T123110Z` t52): a city at
-/// its housing heads its Granary. Off, the first Campus, Library and
-/// University pass rule and the Domination Monument name the Granary; on,
-/// neither does.
-#[test]
-fn the_science_and_monument_passes_leave_the_claimed_granary() {
-    let (game, capital) = bound_board();
-    let plan = quiet_plan(&game);
-    assert!(
-        seat(false)
-            .bound_granary_item(&game, 0, capital, &plan)
-            .is_some(),
-        "fixture: the capital is housing-bound with a Granary in reach"
-    );
-    for (gene, expect) in [(false, true), (true, false)] {
-        let ai = seat(gene);
-        for what in [ScienceFirstItem::FirstCampus, ScienceFirstItem::Library] {
-            assert_eq!(
-                ai.campus_and_library_passes(
-                    &game,
-                    0,
-                    capital,
-                    &plan,
-                    &granary(),
-                    ScienceFirstReach::Economy,
-                    what,
-                )
-                .is_some(),
-                expect,
-                "gene {gene}, {what:?}"
-            );
-        }
-        assert_eq!(
-            ai.domination_monument_passes(&game, 0, capital, &plan, &granary(), true)
-                .is_some(),
-            expect,
-            "gene {gene}, the Monument"
-        );
-        assert_eq!(
-            ai.claimed_granary_heads(&game, 0, capital, &plan),
-            gene,
-            "gene {gene}, the Plaza's test"
-        );
-    }
 }
 
 /// The claim itself: on, the Domination Monument does not take the bound
@@ -164,52 +108,4 @@ fn the_domination_monument_waits_for_the_claimed_granary() {
             "gene {gene}"
         );
     }
-}
-
-/// A city with room under its housing is not bound: the Granary passes as
-/// before, gene on or off.
-#[test]
-fn a_city_with_room_still_lets_the_granary_wait() {
-    let (mut game, capital) = bound_board();
-    game.cities.get_mut(&capital).unwrap().pop = 1;
-    let housing = game.city_housing(&game.cities[&capital]);
-    assert!(2.0 < housing, "fixture: room under the housing");
-    let plan = quiet_plan(&game);
-    for gene in [false, true] {
-        let ai = seat(gene);
-        assert!(ai.bound_granary_item(&game, 0, capital, &plan).is_none());
-        assert!(
-            ai.domination_monument_passes(&game, 0, capital, &plan, &granary(), true)
-                .is_some(),
-            "gene {gene}"
-        );
-        assert!(
-            ai.campus_and_library_passes(
-                &game,
-                0,
-                capital,
-                &plan,
-                &granary(),
-                ScienceFirstReach::Economy,
-                ScienceFirstItem::FirstCampus,
-            )
-            .is_some(),
-            "gene {gene}"
-        );
-        assert!(!ai.claimed_granary_heads(&game, 0, capital, &plan));
-    }
-}
-
-/// The threatened city is not bound either: the bound claim stands aside
-/// there, and so does this gene.
-#[test]
-fn the_threatened_city_is_left_to_the_other_claims() {
-    let (game, capital) = bound_board();
-    let mut plan = quiet_plan(&game);
-    plan.threatened_city = Some(capital);
-    let ai = seat(true);
-    assert!(!ai.claimed_granary_holds(&game, 0, capital, &plan, &granary()));
-    assert!(ai
-        .domination_monument_passes(&game, 0, capital, &plan, &granary(), true)
-        .is_some());
 }

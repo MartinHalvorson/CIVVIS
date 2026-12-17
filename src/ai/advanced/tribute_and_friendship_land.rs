@@ -82,20 +82,11 @@ use super::*;
 pub const TRIBUTE_ERA_GOLD_PER_POINT: [f64; 4] = [17.0, 15.0, 13.0, 11.0];
 
 impl AdvancedAi {
-    /// Whether `tribute-and-friendship-land` is on, for the live bridge.
-    pub fn tribute_and_friendship_land_enabled(&self) -> bool {
-        self.tribute_and_friendship_land
-    }
-
     /// `tribute-and-friendship-land`: the Gold a tribute pays per point of
     /// opinion in `world_era`, or `None` with the gene off or no era read
     /// (the bridge then keeps its ten).
-    pub fn tribute_gold_per_point(&self, world_era: Option<i64>) -> Option<f64> {
-        if !self.tribute_and_friendship_land {
-            return None;
-        }
-        let era = world_era?.clamp(0, TRIBUTE_ERA_GOLD_PER_POINT.len() as i64 - 1);
-        Some(TRIBUTE_ERA_GOLD_PER_POINT[era as usize])
+    pub fn tribute_gold_per_point(&self) -> Option<f64> {
+        None
     }
 }
 

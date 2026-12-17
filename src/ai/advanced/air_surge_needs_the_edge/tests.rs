@@ -142,13 +142,11 @@ fn a_surge_short_of_the_edge_holds_its_declaration() {
 fn the_edge_genes_reading_decides_when_they_are_on() {
     let (g, mut ai) = strike_board(true);
     ai.enable_air_surge_needs_the_edge();
-    ai.enable_declaration_needs_the_edge_2();
     assert_eq!(
         ai.air_surge_lacks_the_edge(&g, 0, 1, 4),
         !ai.declaration_has_the_edge(&g, 0, 1)
     );
     let (g, mut ai) = strike_board(false);
     ai.enable_air_surge_needs_the_edge();
-    ai.enable_declaration_needs_the_edge_2();
     assert!(!ai.air_surge_lacks_the_edge(&g, 0, 1, 4));
 }

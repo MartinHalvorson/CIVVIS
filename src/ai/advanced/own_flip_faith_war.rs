@@ -91,8 +91,7 @@
 //! Off: unchanged.
 
 use super::faith_war_before_the_flip::{
-    FAITH_WAR_CLEAR_TURNS, SMALL_WORLD_OWN_CITIES, SMALL_WORLD_OWN_LEANING, SMALL_WORLD_OWN_POWER,
-    SMALL_WORLD_OWN_SHARE,
+    SMALL_WORLD_OWN_CITIES, SMALL_WORLD_OWN_LEANING, SMALL_WORLD_OWN_POWER, SMALL_WORLD_OWN_SHARE,
 };
 use super::*;
 
@@ -154,76 +153,13 @@ impl AdvancedAi {
         })
     }
 
-    /// `own-flip-faith-war-asks-no-power`: what keeps the faith war on
-    /// record with `rival` whatever else asks for peace (the recovery plan,
-    /// a stalled war, one war at a time, its own offer): cities of ours
-    /// following or converting to its faith, and the standard turns since a
-    /// spreader of it last stood at our cities, while either a city leans
-    /// or that is under [`FAITH_WAR_CLEAR_TURNS`]. `None` when the one-war
-    /// rule reads the last window as a rout (a city of ours falling is the
-    /// caller's exit), and always with the gene off.
-    pub(crate) fn own_flip_keeps(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> Option<(usize, u32)> {
-        if !self.own_flip_faith_war_asks_no_power {
-            return None;
-        }
-        let war = self
-            .faith_war_before_the_flip_war
-            .filter(|war| war.rival == rival)?;
-        let faith = Self::faith_war_faith(g, rival)?;
-        let leaning = Self::our_cities_on_the_faith(g, pid, faith);
-        let since = g.turn.saturating_sub(war.spreader_seen);
-        if leaning == 0 && since >= g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1) {
-            return None;
-        }
-        if matches!(
-            self.one_war_peace(g, pid, rival),
-            Some(one_war::OneWarPeace::Rout)
-        ) {
-            return None;
-        }
-        Some((leaning, since))
-    }
-
-    /// `own-flip-faith-war-asks-no-power`: whether a threatened city of ours
-    /// is waived on `rival`'s small-world war: the gene is on, the reading
-    /// holds, a city of ours is threatened, and no major's army is the
-    /// threat (`threat_is_a_majors_army`).
-    pub(crate) fn own_flip_threat_waived(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.own_flip_faith_war_asks_no_power
-            && self.faith_war_small_world(g, pid, rival).is_some()
-            && self.threatened_city(g, pid).is_some()
-            && !self.threat_is_a_majors_army(g, pid)
-    }
-
-    /// `own-flip-faith-war-asks-no-power`: whether `rival`'s small-world
-    /// reading holds on our own flip whatever our power (the founder's faith
-    /// at the own-flip thresholds). `false` with the gene off.
-    pub(crate) fn own_flip_reading(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.own_flip_faith_war_asks_no_power
-            && self
-                .faith_war_small_world_race(g, pid, rival, true)
-                .is_some_and(|(_, own_flip)| own_flip)
-    }
-
     /// `own-flip-faith-war-asks-no-power`: our power as a share of `rival`'s
     /// steady power when the gene alone opens the war on it: the own-flip
     /// reading holds and the shipped reading, which asks
     /// [`SMALL_WORLD_OWN_POWER`], does not. `None` otherwise, and always
     /// with the gene off.
-    pub(crate) fn own_flip_asks_no_power(&self, g: &Game, pid: usize, rival: usize) -> Option<f64> {
-        if !self.own_flip_reading(g, pid, rival)
-            || self
-                .faith_war_small_world_race(g, pid, rival, false)
-                .is_some()
-        {
-            return None;
-        }
-        Some(g.military_power(pid) / self.steady_rival_power(g, rival).max(1.0))
+    pub(crate) fn own_flip_asks_no_power(&self) -> Option<f64> {
+        None
     }
 
     /// The journal's account of the waived power: `ours` against their

@@ -83,52 +83,6 @@ const MARS_PREPARE_BELOW: f64 = 0.4;
 const SOURCES_SURE: f64 = 0.999;
 
 impl AdvancedAi {
-    /// `disrupt-waits-for-the-sources`: the Gain Sources order `spy` runs
-    /// before a long-odds Disrupt Rocketry where it stands, or `None`.
-    /// Always `None` with the gene off.
-    pub(super) fn sources_before_the_disrupt(
-        &self,
-        g: &Game,
-        spy: u32,
-        legal: &[Action],
-        racers: &BTreeSet<usize>,
-        threats: &BTreeSet<usize>,
-    ) -> Option<Action> {
-        if !self.disrupt_waits_for_the_sources {
-            return None;
-        }
-        let city = g
-            .spies
-            .get(&spy)
-            .and_then(|agent| agent.city)
-            .and_then(|city| g.cities.get(&city))?;
-        let owner = city.owner;
-        if !(racers.contains(&owner) || threats.contains(&owner))
-            || g.players[owner]
-                .science_projects
-                .contains("exoplanet_expedition")
-            || !Self::racer_spy_disrupt_offered(g, spy, legal)
-        {
-            return None;
-        }
-        let sources = legal.iter().find(|action| {
-            matches!(action, Action::SpyMission { spy: id, mission, .. }
-                if *id == spy && mission == "gain_sources")
-        })?;
-        let (disrupt, sure) = Self::disrupt_and_sources_quotes(g, spy, city.id, legal)?;
-        if !sure || !disrupt.is_finite() || disrupt >= SOURCES_FIRST_BELOW {
-            return None;
-        }
-        let last_window = disrupt >= LAST_WINDOW_MIN_ODDS
-            && g.host_unit_facts.contains_key(&spy)
-            && g.players[owner]
-                .science_projects
-                .contains("launch_mars_colony")
-            && Self::racer_spy_disrupt_runnable(g, spy, legal, threats);
-        (!last_window || Self::time_to_prepare_after_mars(g, spy, owner, disrupt))
-            .then(|| sources.clone())
-    }
-
     /// Only the host's post-Mars shortcut calls this. The two operations
     /// usually cost four Online turns each. Keep a shorter visible deadline
     /// and the limit on game turns ahead of the statistical estimate.
@@ -243,13 +197,6 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
     use crate::game::{Action, Game, HostSpyTarget};
-
-    #[test]
-    fn disrupt_waits_for_the_sources_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("disrupt-waits-for-the-sources", |ai| {
-            ai.disrupt_waits_for_the_sources
-        });
-    }
 
     /// Two majors at peace and in contact; seat 1, the space racer, holds
     /// Rocketry, has launched its Earth Satellite and stands a Spaceport seat
@@ -389,7 +336,6 @@ mod tests {
 
     fn on() -> AdvancedAi {
         let mut ai = live();
-        ai.enable_disrupt_waits_for_the_sources();
         ai
     }
 
@@ -543,73 +489,6 @@ mod tests {
             .insert("exoplanet_expedition".into());
         g.players[0].exoplanet_distance = g.science_victory_points_needed(0) - 8.0;
         assert_eq!(pick(&g), "disrupt_rocketry");
-    }
-
-    #[test]
-    fn preparation_needs_a_sure_quoted_source_in_a_racers_city() {
-        let (mut g, city, spy) = racer_with_a_pad(0);
-        let ai = on();
-        let racers: BTreeSet<usize> = [1].into_iter().collect();
-        let none = BTreeSet::new();
-        quote(&mut g, spy, city, 0.253906, 1.0);
-        let legal = g.legal_spy_actions(0, spy);
-        let sources = |action: Option<Action>| matches!(action, Some(Action::SpyMission { mission, .. }) if mission == "gain_sources");
-        assert!(sources(
-            ai.sources_before_the_disrupt(&g, spy, &legal, &racers, &none)
-        ));
-        // A science threat's city counts as a racer's.
-        assert!(sources(
-            ai.sources_before_the_disrupt(&g, spy, &legal, &none, &racers)
-        ));
-        // Neither a racer nor a threat.
-        assert!(ai
-            .sources_before_the_disrupt(&g, spy, &legal, &none, &none)
-            .is_none());
-        // No Disrupt Rocketry offered, no Gain Sources offered.
-        let without = |name: &str| -> Vec<Action> {
-            legal
-                .iter()
-                .filter(|action| !matches!(action, Action::SpyMission { mission, .. } if mission == name))
-                .cloned()
-                .collect()
-        };
-        assert!(ai
-            .sources_before_the_disrupt(&g, spy, &without("gain_sources"), &racers, &none)
-            .is_none());
-        let mut unoffered = g.clone();
-        std::sync::Arc::make_mut(&mut unoffered.host_unit_facts)
-            .get_mut(&spy)
-            .unwrap()
-            .spy_missions = Some(["gain_sources".to_string()].into_iter().collect());
-        assert!(ai
-            .sources_before_the_disrupt(
-                &unoffered,
-                spy,
-                &without("disrupt_rocketry"),
-                &racers,
-                &none
-            )
-            .is_none());
-        // A source the host does not quote sure, and unreadable quotes.
-        for (disrupt, sources_odds) in [(0.253906, 0.9), (f64::NAN, 1.0), (-1.0, 1.0)] {
-            quote(&mut g, spy, city, disrupt, sources_odds);
-            assert!(ai
-                .sources_before_the_disrupt(&g, spy, &legal, &racers, &none)
-                .is_none());
-        }
-        // Host facts without quotes: the existing rule stands.
-        std::sync::Arc::make_mut(&mut g.host_unit_facts)
-            .get_mut(&spy)
-            .unwrap()
-            .spy_targets = None;
-        assert!(ai
-            .sources_before_the_disrupt(&g, spy, &legal, &racers, &none)
-            .is_none());
-        // Off: never.
-        quote(&mut g, spy, city, 0.253906, 1.0);
-        assert!(live()
-            .sources_before_the_disrupt(&g, spy, &legal, &racers, &none)
-            .is_none());
     }
 
     #[test]

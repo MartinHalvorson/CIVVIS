@@ -51,52 +51,6 @@ fn the_bill_starts_on_the_same_four_turn_quote_as_research() {
 }
 
 #[test]
-fn four_turn_machinery_keeps_its_bill_out_of_the_parity_warrior_purchase() {
-    let (mut g, mut ai, _, screener, _) = field_army();
-    ai.enable_border_parity_2();
-    let contact = g.place_city(0, (15, 14), None);
-    g.place_city(1, (20, 13), None);
-    g.players[0].met.insert(1);
-    g.players[0].gold = 200.0;
-    let warrior = crate::name!("warrior");
-    let key = Game::production_block_key(&Item::Unit { unit: warrior });
-    g.replace_host_menus(
-        BTreeMap::from([(contact, BTreeMap::from([(key.clone(), Default::default())]))]),
-        BTreeMap::from([(
-            contact,
-            BTreeMap::from([(
-                key,
-                crate::game::HostPurchaseEntry {
-                    gold: Some(80.0),
-                    faith: None,
-                },
-            )]),
-        )]),
-        BTreeMap::new(),
-    );
-    let remaining = 3.5 * AdvancedAi::war_science_per_turn(&g, 0);
-    Arc::make_mut(&mut g.host_research_quotes)
-        .get_mut(&0)
-        .unwrap()
-        .get_mut(&crate::name!("machinery"))
-        .unwrap()
-        .cost = Some(71.0 + remaining);
-    assert_eq!(ai.border_parity_target(&g, 0).unwrap().3, contact);
-    assert_eq!(
-        g.unit_purchase_cost(0, contact, &warrior, "gold"),
-        Some(80.0)
-    );
-    assert_eq!(ai.native_capital_crossbow_reserve(&g, 0), 125.0);
-    assert!(!ai.border_parity_purchase(&mut g, 0));
-    assert_eq!(g.players[0].gold, 200.0);
-
-    g.remove_unit(screener);
-    assert_eq!(ai.native_capital_crossbow_reserve(&g, 0), 0.0);
-    assert!(ai.border_parity_purchase(&mut g, 0));
-    assert_eq!(g.players[0].gold, 120.0);
-}
-
-#[test]
 fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
     let (mut g, ai, plan, screener, own) = field_army();
     g.turn = 81;
@@ -170,7 +124,6 @@ fn early_machinery() -> (Game, AdvancedAi, StrategicPlan) {
     for t in &g.rules.tech_ancestors[tech.as_str()] {
         g.players[0].techs.insert(Name::new(t));
     }
-    ai.enable_outgunned_peace_learns_the_upgrade();
     ai.enable_watched_capital_keeps_its_defender_gold();
     (g, ai, plan)
 }

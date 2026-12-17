@@ -219,51 +219,6 @@ fn the_window_yields_an_off_path_goal_to_the_bombers_under_the_gene() {
     );
 }
 
-/// `siege-tier-yields-to-the-bombers-2`: the window yields an off-path goal
-/// only while the Bomber is within `BOMBER_YIELD_TECHS`. Live Immortal
-/// 031756Z gave up Gunpowder at t82 with the Bomber 12 technologies away.
-#[test]
-fn the_window_keeps_its_goal_while_the_bomber_is_far_under_version_2() {
-    use super::super::air_surge::AIR_SURGE_GOAL_TECH;
-    let (mut g, mut ai, _) = board("Gran Colombia");
-    g.max_turns = 20_000;
-    let ancestors = g.rules.tech_ancestors[AIR_SURGE_GOAL_TECH].clone();
-    g.players[0]
-        .techs
-        .extend(ancestors.iter().map(|tech| Name::new(tech)));
-    for tech in ["flight", "radio", "steam_power"] {
-        g.players[0].techs.remove(&Name::new(tech));
-    }
-    quote_cheap(&mut g, 0);
-    ai.enable_air_surge_2();
-    ai.enable_siege_tier_yields_to_the_bombers();
-    let goal = name!("military_science");
-    assert!(!ancestors.contains(goal.as_str()));
-    assert_eq!(
-        AdvancedAi::air_surge_missing_techs(&g, 0),
-        BOMBER_YIELD_TECHS
-    );
-    assert_eq!(ai.air_surge_research_goal(&g, 0), Some(AIR_SURGE_GOAL_TECH));
-
-    // Four technologies out, both versions yield. A family holds one version
-    // on at a time, so version 2 stands alone.
-    assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
-    ai.disable_siege_tier_yields_to_the_bombers();
-    ai.enable_siege_tier_yields_to_the_bombers_2();
-    assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
-
-    // A fifth: version 2 keeps the window's goal, version 1 still yields.
-    g.players[0].techs.remove(&name!("industrialization"));
-    assert_eq!(
-        AdvancedAi::air_surge_missing_techs(&g, 0),
-        BOMBER_YIELD_TECHS + 1
-    );
-    assert!(!ai.window_yields_to_the_bombers(&g, 0, goal));
-    ai.disable_siege_tier_yields_to_the_bombers_2();
-    ai.enable_siege_tier_yields_to_the_bombers();
-    assert!(ai.window_yields_to_the_bombers(&g, 0, goal));
-}
-
 /// The same board with both halves unlocked: the window is open, there is
 /// nothing to research for it, and every other lane keeps the slot.
 #[test]
@@ -670,29 +625,6 @@ fn an_unlocked_bomber_wing_opens_urban_defenses() {
     assert!(window.power_ratio >= OVERWHELMING_POWER, "{window:?}");
     assert_eq!(window.breaker, Some(name!("bomber")), "{window:?}");
     assert!(window.open(), "nothing left to research: {window:?}");
-}
-
-/// Research and builds agree: the readiness pass builds the air surge's
-/// whole wing when the campaign target stands behind Urban Defenses, the
-/// case the window sizes Bombers as that wing, and keeps its launch pair
-/// otherwise or with the gene off (live G104 stopped at two Bombers).
-#[test]
-fn readiness_builds_the_wing_behind_urban_defenses() {
-    use super::super::air_surge::{AIR_SURGE_BOMBERS, AIR_SURGE_LAUNCH_BOMBERS};
-    let (mut g, mut ai, plan) = board("Gran Colombia");
-    ai.plan = Some(plan.clone());
-    learn(&mut g, 1, &["castles"]);
-    assert_eq!(
-        ai.decisive_air_wing_bombers(&g, 0),
-        AIR_SURGE_LAUNCH_BOMBERS
-    );
-    learn(&mut g, 1, &["steel"]);
-    assert_eq!(ai.decisive_air_wing_bombers(&g, 0), AIR_SURGE_BOMBERS);
-    ai.disable_decisive_window();
-    assert_eq!(
-        ai.decisive_air_wing_bombers(&g, 0),
-        AIR_SURGE_LAUNCH_BOMBERS
-    );
 }
 
 /// `breaker-research-first`: an unmined Niter deposit is no Bombard. With

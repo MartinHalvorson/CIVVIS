@@ -55,14 +55,13 @@ fn buildup(ai: &mut AdvancedAi, game: &mut Game) {
         let theirs = 100.0 + 300.0 * f64::from(step) / f64::from(window - 1);
         power(game, 0, 100.0);
         power(game, 1, theirs);
-        ai.record_deterrence_buildup(game, 0);
+        ai.record_deterrence_buildup();
     }
 }
 
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplo_seat_wonder_claim();
-    ai.enable_outgrown_army_holds_the_claims();
     if gene {
         ai.enable_statue_claim_outlasts_the_army_hold();
     }
@@ -74,45 +73,6 @@ fn head_after_claims(ai: &mut AdvancedAi, game: &Game, city: u32) -> Option<Item
     let plan = wonder_plan(GrandStrategy::Diplomacy, after.turn);
     ai.run_idle_queue_claims(&mut after, 0, &plan);
     after.cities[&city].queue.first().cloned()
-}
-
-/// See the module: under the outgrown-army hold the Diplomatic-point wonder
-/// is claimed only with the gene on; without the hold it is claimed either
-/// way; under a threatening war's hold it is not.
-#[test]
-fn the_wonder_claim_runs_through_the_outgrown_army_hold() {
-    let (game, city, wonder) = board();
-
-    let mut off = seat(false);
-    let mut off_game = game.clone();
-    buildup(&mut off, &mut off_game);
-    assert!(
-        off.outgrown_army_holds_the_claims_holds(&off_game, 0),
-        "fixture: the hold holds"
-    );
-    assert_ne!(
-        head_after_claims(&mut off, &off_game, city),
-        Some(wonder.clone())
-    );
-
-    let mut on = seat(true);
-    let mut on_game = game.clone();
-    buildup(&mut on, &mut on_game);
-    assert!(on.outgrown_army_holds_the_claims_holds(&on_game, 0));
-    assert_eq!(
-        head_after_claims(&mut on, &on_game, city),
-        Some(wonder.clone())
-    );
-
-    // No hold (no buildup read): claimed with the gene off as well.
-    let mut quiet = seat(false);
-    let mut quiet_game = game.clone();
-    quiet_game.turn = on_game.turn;
-    assert!(!quiet.outgrown_army_holds_the_claims_holds(&quiet_game, 0));
-    assert_eq!(
-        head_after_claims(&mut quiet, &quiet_game, city),
-        Some(wonder)
-    );
 }
 
 /// The gate itself: no hold, always; a hold, only the outgrown-army one with
@@ -141,7 +101,6 @@ fn only_the_outgrown_army_hold_is_passed() {
     // A seat neither Statue claim serves (a Domination seat): held.
     let mut conquest = AdvancedAi::targeting(VictoryTarget::Domination);
     conquest.enable_diplo_seat_wonder_claim();
-    conquest.enable_outgrown_army_holds_the_claims();
     conquest.enable_statue_claim_outlasts_the_army_hold();
     assert!(!conquest.statue_claims_run(&game, true, true));
 }

@@ -290,10 +290,6 @@ impl AdvancedAi {
         // `advanced/city_state_quests.rs`.
         site_value
             + self.builder_boost_premium(g, pos, improvement, value)
-            // `boost-planner`: the deadlined side objective this Builder job
-            // satisfies, as a share of the job's own value. Zero with the
-            // gene off. See `advanced/boost_planner.rs`.
-            + self.boost_planner_builder_premium(g, pos, improvement, value)
             + self.quest_boost_builder_premium(g, pos, improvement, strategy)
             // `culture-road-builds-its-triggers`: the improvement a near road
             // civic's Inspiration counts. Zero with the gene off. See
@@ -635,7 +631,7 @@ impl AdvancedAi {
             return ControlFlow::Continue(());
         }
         let valid = g.valid_builder_improvements(pid, pos);
-        if valid.is_empty() && (!self.boost_planner || tile.improvement.is_none()) {
+        if valid.is_empty() {
             return ControlFlow::Continue(());
         }
         let owner_city = tile.owner_city.and_then(|cid| g.cities.get(&cid));
@@ -918,8 +914,7 @@ impl AdvancedAi {
         // reach response. Only the native opt-in can also finish the last
         // charge here. The host-only lessons keep their existing retreat.
         if self.builder_reach_safety_on() {
-            let last_job = self.civilian_out_of_reach.then_some(strategy);
-            if let Some(acted) = self.flee_or_finish_builder(g, pid, uid, last_job) {
+            if let Some(acted) = self.flee_or_finish_builder(g, pid, uid, None) {
                 return acted;
             }
         }
@@ -1136,7 +1131,7 @@ impl AdvancedAi {
         let best = {
             let _memo = g.query_memo();
             let current_target = self.builder_targets.get(&uid).copied().filter(|pos| {
-                !reserved.contains(pos) && (self.commitment_patience || job_out_of_reach(*pos)) && {
+                !reserved.contains(pos) && job_out_of_reach(*pos) && {
                     let mut tree_cache = BuilderTreeYieldsCache::default();
                     let tile = &g.map.tiles[pos];
                     let mut local_city_ctx = tile

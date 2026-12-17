@@ -23,31 +23,7 @@ use super::*;
 /// retires it for eight times the first scar, and later ones no longer.
 pub(crate) const CAPTURE_SCAR_MAX_DOUBLINGS: u32 = 3;
 
-impl AdvancedAi {
-    /// How many times longer than `SETTLER_DEAD_SITE_AVOID_TURNS` the scar
-    /// of a capture at `pos` lasts: one off the gene or on new ground, else
-    /// two to the power of the earlier captures within
-    /// `SETTLER_CAPTURE_SCAR_RADIUS` of it.
-    pub(super) fn capture_scar_multiplier(&self, g: &Game, pos: Pos) -> u32 {
-        if !self.capture_scar_deepens_on_the_ground {
-            return 1;
-        }
-        let earlier = self
-            .settler_capture_ground
-            .iter()
-            .filter(|at| g.wdist(**at, pos) <= SETTLER_CAPTURE_SCAR_RADIUS)
-            .count() as u32;
-        1 << earlier.min(CAPTURE_SCAR_MAX_DOUBLINGS)
-    }
-
-    /// Remember the ground of a capture for the rest of the game. Off the
-    /// gene nothing is kept.
-    pub(super) fn remember_capture_ground(&mut self, pos: Pos) {
-        if self.capture_scar_deepens_on_the_ground {
-            self.settler_capture_ground.push(pos);
-        }
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 #[path = "capture_scar_deepens_on_the_ground/tests.rs"]

@@ -49,7 +49,6 @@ fn walled_train(support: &str, melee: usize) -> (Game, AdvancedAi, u32, Vec<u32>
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_siege_positive_damage_budget();
     ai.enable_siege_budget_counts_what_fires();
-    ai.enable_unwalled_city_takes_the_swarm();
     (g, ai, enemy, force)
 }
 

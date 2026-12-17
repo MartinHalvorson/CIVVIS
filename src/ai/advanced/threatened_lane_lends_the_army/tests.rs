@@ -45,17 +45,8 @@ fn plan(strategy: GrandStrategy) -> StrategicPlan {
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.victory_target = Some(target);
-    if gene {
-        ai.enable_threatened_lane_lends_the_army();
-    }
+    if gene {}
     ai
-}
-
-#[test]
-fn threatened_lane_lends_the_army_is_opt_in() {
-    opt_in_off_in_both_controllers("threatened-lane-lends-the-army", |ai| {
-        ai.threatened_lane_lends_the_army
-    });
 }
 
 /// 033244Z t168: a Science seat in Recovery, at war, outweighed. Off, the

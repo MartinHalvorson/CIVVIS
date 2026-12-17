@@ -533,12 +533,8 @@ impl AdvancedAi {
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
         let early_gpp_project_restrained = repeatable_gpp_project
             && !named_race_exception
-            && ((self.early_project_restraint
-                && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS))
-                || (self.early_project_restraint_2
-                    && Self::project_first_building_debt(g, pid, cid, project)
-                    && !Self::project_serves_great_person_lane(great_person_lane, &gpp_awards)
-                    && !Self::project_changes_great_person_race(g, pid, &gpp_awards)));
+            && (self.early_project_restraint
+                && g.turn < g.standard_duration(EARLY_PROJECT_RESTRAINT_STANDARD_TURNS));
         let host_competition_gpp_scores = [
             (
                 "EMERGENCY_WORLDS_FAIR",
@@ -996,11 +992,7 @@ impl AdvancedAi {
             )
             // `early-conquest-opening`: the opening's walled target is one
             // before the war it is being prepared for.
-            .filter(|city| {
-                city.wall_hp > 0
-                    && (g.is_at_war(pid, city.owner)
-                        || self.conquest_breach_target(g) == Some(city.id))
-            })
+            .filter(|city| city.wall_hp > 0 && g.is_at_war(pid, city.owner))
             .collect();
         let useful_breach = |kind: &str| {
             target_cities
@@ -1126,7 +1118,6 @@ impl AdvancedAi {
                 } else {
                     0.0
                 }
-                + self.conquest_breaker_value(g, pid, cid, unit)
         } else {
             -10_000.0
         }

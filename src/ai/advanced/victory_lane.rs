@@ -321,9 +321,7 @@ impl AdvancedAi {
         // `culture-recovery-spends-the-bank`: …or the bank holds twice the
         // cheapest Band or Naturalist on sale.
         (plan.strategy != GrandStrategy::Recovery
-            || named_culture
-                && (Self::recovery_faith_has_only_culture_units(g, pid)
-                    || self.culture_recovery_bank_overflows(g, pid)))
+            || named_culture && Self::recovery_faith_has_only_culture_units(g, pid))
             && (named_culture
                 || culture_focus && self.lane_culture_spending
                 || self.adaptive_culture_lane_spends(g, pid, plan, culture_focus))

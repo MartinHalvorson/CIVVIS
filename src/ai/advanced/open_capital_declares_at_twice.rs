@@ -49,41 +49,6 @@ use super::*;
 pub(super) const OPEN_CAPITAL_EDGE: f64 = 2.0;
 
 impl AdvancedAi {
-    /// `open-capital-declares-at-twice`: the id of `target`'s original
-    /// capital when the gene declares on `target` this turn, else `None`.
-    /// Always `None` with the gene off or off the Domination lane.
-    pub(super) fn open_capital_at_twice(&self, g: &Game, pid: usize, target: usize) -> Option<u32> {
-        if !self.open_capital_declares_at_twice
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let rival = g.players.get(target)?;
-        if target == pid
-            || !rival.alive
-            || rival.is_minor
-            || rival.is_barbarian
-            || rival.is_free_city
-            || g.is_at_war(pid, target)
-            || !self.campaign_target_legal(g, pid, target)
-        {
-            return None;
-        }
-        let ours = g.military_power(pid);
-        if ours < OPEN_CAPITAL_EDGE * self.steady_rival_power(g, target).max(1.0) {
-            return None;
-        }
-        let capital = g
-            .player_city_ids(target)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .find(|city| city.is_capital && city.original_owner == target)?;
-        (capital.wall_hp <= 0
-            && Self::city_within_declaration_range(g, pid, capital.pos)
-            && self.rival_reachable_by_land(g, pid, target))
-        .then_some(capital.id)
-    }
-
     /// The journal line for a declaration step the gene opens.
     pub(super) fn journal_open_capital_at_twice(
         &self,

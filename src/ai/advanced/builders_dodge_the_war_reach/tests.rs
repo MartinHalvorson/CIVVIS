@@ -111,7 +111,6 @@ fn at_peace_the_builder_reach_is_empty() {
 fn the_full_reach_is_never_narrowed() {
     let (game, mut ai, _, _, raider) = fronts();
     ai.enable_builders_dodge_the_war_reach();
-    ai.enable_civilian_out_of_reach();
     assert!(!ai.builder_reach_is_war_only());
     assert!(ai.builder_reach(&game, 0, raider, 10).covers(&game, raider));
 }

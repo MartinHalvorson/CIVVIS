@@ -64,7 +64,6 @@ fn spawn(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
 
 fn gene_on() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_defend_force_holds_the_city();
     ai
 }
 
@@ -99,24 +98,6 @@ fn ring_tile_toward(g: &Game, city: Pos, toward: Pos) -> Pos {
         .into_iter()
         .min_by_key(|tile| (g.wdist(*tile, toward), *tile))
         .unwrap()
-}
-
-#[test]
-fn off_draws_nothing_and_leaves_the_board() {
-    let (mut g, city) = front();
-    let warrior = spawn(&mut g, "warrior", 0, city);
-    spawn(&mut g, "archer", 0, at(9, 9));
-    spawn(&mut g, "spearman", 0, at(7, 9));
-    spawn(&mut g, "swordsman", 1, at(11, 8));
-    let mut ai = AdvancedAi::new();
-    ai.disable_defend_force_holds_the_city();
-    let before = board_print(&g);
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan, HoldPlan::default());
-    assert_eq!(board_print(&g), before, "the gene off touches nothing");
-    assert_eq!(ai.defend_hold_step(&mut g, 0, warrior), None);
-    let cid = g.city_at(city).unwrap();
-    assert!(!ai.defend_hold_holds(cid));
 }
 
 #[test]
@@ -340,25 +321,6 @@ fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
     g.map.tiles.get_mut(&beside).unwrap().terrain = name!("grassland");
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
-}
-
-#[test]
-fn version_two_turns_version_one_off_and_carries_its_reads() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_defend_force_holds_the_city();
-    ai.enable_defend_force_holds_the_city_2();
-    assert!(!ai.defend_force_holds_the_city);
-    assert!(ai.defend_force_holds_the_city_2);
-    assert!(ai.defend_hold_on());
-    let (mut g, city) = front();
-    let warrior = spawn(&mut g, "warrior", 0, city);
-    {
-        let beside = ring_tile_toward(&g, city, at(12, 8));
-        spawn(&mut g, "swordsman", 1, beside)
-    };
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan.posts[&warrior].role, HoldRole::Centre);
-    assert!(ai.defend_hold_holds(g.city_at(city).unwrap()));
 }
 
 #[test]
@@ -590,11 +552,8 @@ fn our_seat(arm: Arm) -> AdvancedAi {
             (gene.enable)(&mut ai);
         }
     }
-    ai.disable_defend_force_holds_the_city();
     ai.disable_defend_force_holds_the_city_2();
-    if arm.v1 {
-        ai.enable_defend_force_holds_the_city();
-    }
+    if arm.v1 {}
     if arm.v2 {
         ai.enable_defend_force_holds_the_city_2();
     }

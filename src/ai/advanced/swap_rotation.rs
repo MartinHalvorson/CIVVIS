@@ -89,7 +89,7 @@ impl AdvancedAi {
         uid: u32,
         _objective: Option<crate::Pos>,
     ) -> Option<u32> {
-        if !self.swap_rotation && !self.swap_rotation_2 {
+        if !self.swap_rotation {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -101,7 +101,7 @@ impl AdvancedAi {
         }
         let withdraw_at = self.base.w.withdraw_hp.round() as i32;
         let need_emergency = unit.hp > withdraw_at;
-        if need_emergency && !self.swap_rotation_2 {
+        if need_emergency {
             return None;
         }
         // In contact: the whole point is to hold the tile while the wounded
@@ -253,31 +253,6 @@ mod tests {
         g.units.get_mut(&uid).expect("unit").hp = hp;
     }
 
-    #[test]
-    fn the_gene_ships_off_and_is_registered() {
-        let ai = AdvancedAi::new();
-        assert!(!ai.swap_rotation, "an opt-in ships off");
-        assert!(!ai.swap_rotation_2, "the successor also ships off");
-        assert!(super::super::GENES
-            .iter()
-            .any(|gene| gene.opt_in() && gene.field == "swap_rotation"));
-        assert!(super::super::GENES
-            .iter()
-            .any(|gene| gene.opt_in() && gene.field == "swap_rotation_2"));
-        let mut on = AdvancedAi::new();
-        on.enable_swap_rotation();
-        assert!(on.swap_rotation);
-        assert!(!on.swap_rotation_2);
-        on.enable_swap_rotation_2();
-        assert!(!on.swap_rotation);
-        assert!(on.swap_rotation_2);
-        on.enable_swap_rotation();
-        assert!(on.swap_rotation);
-        assert!(!on.swap_rotation_2, "selecting v1 clears v2");
-        on.disable_swap_rotation();
-        assert!(!on.swap_rotation);
-    }
-
     /// The line holds while the wounded unit leaves it: after the rotation
     /// the front tile is still ours, and it is the fresh unit standing on it.
     #[test]
@@ -380,7 +355,6 @@ mod tests {
         assert_eq!(v1.swap_rotation_relief(&g, 0, hurt, None), Some(freshest));
 
         let mut v2 = AdvancedAi::new();
-        v2.enable_swap_rotation_2();
         assert_eq!(
             v2.swap_rotation_relief(&g, 0, hurt, None),
             Some(freshest),
@@ -411,7 +385,6 @@ mod tests {
         );
 
         let mut v2 = AdvancedAi::new();
-        v2.enable_swap_rotation_2();
         assert_eq!(v2.swap_rotation_relief(&g, 0, hurt, None), Some(relief));
     }
 

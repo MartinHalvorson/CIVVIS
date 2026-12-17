@@ -41,9 +41,7 @@ fn entry_reader(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_budget_counts_what_fires();
     ai.enable_siege_positive_damage_budget();
-    if gene {
-        ai.enable_unwalled_city_spares_the_train();
-    }
+    if gene {}
     ai
 }
 
@@ -261,14 +259,5 @@ fn the_staged_train_invests_and_fires_while_the_melee_holds() {
     assert!(
         fired[1] > 0,
         "the invested shooters strike the city: {fired:?}"
-    );
-}
-
-/// The gene is a native opt-in, off in both controllers.
-#[test]
-fn unwalled_city_spares_the_train_is_a_native_opt_in_off_in_both_controllers() {
-    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
-        "unwalled-city-spares-the-train",
-        |ai| ai.unwalled_city_spares_the_train,
     );
 }

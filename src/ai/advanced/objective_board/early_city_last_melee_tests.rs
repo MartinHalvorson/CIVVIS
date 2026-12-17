@@ -17,7 +17,6 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32, TaskForce) {
         formed: g.turn - 1,
     };
     let mut ai = on();
-    ai.enable_capital_keeps_its_defender_3();
     ai.battlefront_observation = false;
     (g, ai, city, guard, archer, force)
 }
@@ -27,68 +26,6 @@ fn facts(g: &Game) -> BTreeMap<u32, UnitFacts> {
         .values()
         .map(|u| (u.id, UnitFacts::of(g, u.id)))
         .collect()
-}
-
-#[test]
-fn early_city_last_melee_is_retained_only_under_version_three() {
-    let (g, mut ai, _, guard, archer, force) = fixture();
-    let facts = facts(&g);
-    assert!(ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, archer, &force, &facts));
-    ai.capital_keeps_its_defender_3 = false;
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
-    ai.enable_capital_keeps_its_defender_2();
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
-}
-
-#[test]
-fn early_city_last_melee_releases_surplus_but_retains_the_remaining_guard() {
-    let (mut g, ai, _, guard, _, mut force) = fixture();
-    let backup = g.spawn_test_unit("warrior", 0, at(6, 9));
-    force.units.push(backup);
-    let facts = facts(&g);
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
-    force.units.retain(|uid| *uid != guard);
-    assert!(ai.early_city_keeps_last_melee(&g, 0, backup, &force, &facts));
-}
-
-#[test]
-fn early_city_last_melee_needs_a_local_non_recon_backup_in_the_same_force() {
-    let (mut g, ai, _, guard, _, mut force) = fixture();
-    let distant = g.spawn_test_unit("warrior", 0, at(11, 8));
-    let scout = g.spawn_test_unit("scout", 0, at(6, 9));
-    let unassigned = g.spawn_test_unit("warrior", 0, at(5, 8));
-    force.units.extend([distant, scout]);
-    let facts = facts(&g);
-    assert!(ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, distant, &force, &facts));
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, scout, &force, &facts));
-    force.units.push(unassigned);
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts));
-}
-
-#[test]
-fn early_city_last_melee_does_not_reserve_for_a_later_city_or_non_defense() {
-    let (mut g, ai, _, guard, _, mut force) = fixture();
-    g.found_city_for(0, at(6, 2), None);
-    g.found_city_for(0, at(18, 8), None);
-    let fourth = g.found_city_for(0, at(24, 2), None);
-    assert!(!early_cities(&g, 0).contains(&fourth));
-    g.units.get_mut(&guard).unwrap().pos = at(24, 2);
-    force.objective_key = ObjectiveKey::Defend(fourth);
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts(&g)));
-    force.objective_key = ObjectiveKey::Reserve;
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts(&g)));
-}
-
-#[test]
-fn early_city_last_melee_does_not_reserve_for_a_lost_city_or_sea_force() {
-    let (mut g, ai, city, guard, _, mut force) = fixture();
-    force.domain = ForceDomain::Sea;
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts(&g)));
-    force.domain = ForceDomain::Land;
-    g.cities.get_mut(&city).unwrap().owner = 1;
-    assert!(!ai.early_city_keeps_last_melee(&g, 0, guard, &force, &facts(&g)));
 }
 
 #[test]

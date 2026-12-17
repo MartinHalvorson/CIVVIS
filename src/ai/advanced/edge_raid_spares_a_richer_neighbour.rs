@@ -48,7 +48,6 @@
 //! where it fires.
 
 use super::AdvancedAi;
-use crate::game::Game;
 
 /// Our score, as a share of the target's, under which the edge raid spares
 /// it. The line falls between the King duel raided at 0.73 (our elimination)
@@ -56,27 +55,7 @@ use crate::game::Game;
 /// raid at 0.74 is the price of it.
 pub(crate) const EDGE_RAID_SCORE_SHARE: f64 = 0.75;
 
-impl AdvancedAi {
-    /// Whether `edge-raid-spares-a-richer-neighbour` spares `target`: the
-    /// gene is on and our score is under [`EDGE_RAID_SCORE_SHARE`] times the
-    /// target's. `false` with the gene off.
-    pub(super) fn edge_raid_spares_the_richer(&self, g: &Game, pid: usize, target: usize) -> bool {
-        if !self.edge_raid_spares_a_richer_neighbour {
-            return false;
-        }
-        let ours = g.score(pid) as f64;
-        let theirs = g.score(target) as f64;
-        let spared = theirs > 0.0 && ours < EDGE_RAID_SCORE_SHARE * theirs;
-        if spared {
-            crate::think!(self.journal(), Military, Detail,
-                   "No edge raid on {}", g.players[target].civ;
-                   "edge-raid-spares-a-richer-neighbour: our score {ours:.0} is under \
-                    {EDGE_RAID_SCORE_SHARE} times its {theirs:.0}; a richer neighbour out-builds \
-                    the army that raids it");
-        }
-        spared
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

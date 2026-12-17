@@ -90,8 +90,7 @@ impl AdvancedAi {
         // for as long as a new city still pays. See
         // `advanced/score_expands_hard.rs`.
         if !(self.early_settler_floor || self.no_city_limit)
-            || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN)
-                && !self.score_expands_hard_now(g))
+            || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN))
         {
             return 0;
         }
@@ -116,11 +115,6 @@ impl AdvancedAi {
         // `holdable-land-keeps-settling`: the mid-game floor's Settler is
         // kept the same way, by every claim that reads this.
         if self.holdable_land_settler_holds(g, pid, cid, plan) {
-            return true;
-        }
-        // `score-seat-expands-hard`: the Ancestral Hall its claim raised is
-        // kept the same way. See `advanced/score_expands_hard.rs`.
-        if self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid) {
             return true;
         }
         // `score-seat-builds-the-bath`: so is the Bath its claim raised. See
@@ -280,13 +274,8 @@ impl AdvancedAi {
         if n_cities == 0 || full {
             return;
         }
-        // `score-seat-expands-hard`: the capital queues its next Settler while
-        // the first still walks. The gene waits out a war with a major: it
-        // adds nothing then, and past the band turn, where only the gene
-        // keeps this floor open, the claim queues no Settler.
-        let hard = self.score_expands_hard_at_peace(g, pid);
         let past_band = g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
-        if past_band && !hard {
+        if past_band {
             return;
         }
         // ... and past the band turn it leaves the frontier's queues alone.
@@ -295,7 +284,7 @@ impl AdvancedAi {
         } else {
             Vec::new()
         };
-        if walkers > 0 && n_cities < 2 && !hard {
+        if walkers > 0 && n_cities < 2 {
             return;
         }
         // A home city under threat answers first; so does an army short of a
@@ -324,15 +313,6 @@ impl AdvancedAi {
         if !self.base.has_practical_settle_site(g, pid) {
             return;
         }
-        let opening_capital = self
-            .conquest_reservation_open(g)
-            .then(|| {
-                city_ids
-                    .iter()
-                    .copied()
-                    .find(|cid| g.cities[cid].is_capital)
-            })
-            .flatten();
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
         // The Settlers alive or queued, for the site gate; not counted with
@@ -345,8 +325,7 @@ impl AdvancedAi {
         let mut best: Option<(f64, u32)> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
-            if Some(cid) == opening_capital
-                || (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
+            if (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
                 || Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos)
                 || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
                 || (city.last_attacked > 0
@@ -363,24 +342,17 @@ impl AdvancedAi {
                 || (n_cities >= 5
                     && walkers > 0
                     && !at_major_war
-                    && !hard
                     && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                 || city.queue.first().is_some_and(|head| {
-                    self.first_capital_land_recon_holds(g, pid, cid, plan, head)
-                        // `monument-first`: the Monument the city opened on
-                        // finishes first; another city trains the Settler,
-                        // or it follows the Monument here.
-                        || self.opening_monument_holds(g, pid, cid, plan, head)
+                    self.opening_monument_holds(g, pid, cid, plan, head)
                 })
-                || (hard && Self::score_expands_keeps_the_hall(g, cid))
                 || self.score_bath_holds(g, pid, cid)
                 // `nearly-built-keeps-its-queue`: a build a few turns from
                 // done finishes first. See
                 // `advanced/nearly_built_keeps_its_queue.rs`.
                 || self.nearly_built_holds(g, pid, cid)
                 || Self::score_expands_on_the_frontier(g, &frontier, city.pos)
-                || !(Self::early_settler_may_displace(g, pid, cid)
-                    || (hard && Self::score_expands_may_displace(g, pid, cid)))
+                || !Self::early_settler_may_displace(g, pid, cid)
                 || !g.can_produce(pid, cid, &item)
             {
                 continue;
@@ -402,7 +374,7 @@ impl AdvancedAi {
                 continue;
             }
             // Leave the other cities in contention for the next Settler.
-            if n_cities >= 2 && walkers + queued > 0 && !at_major_war && !hard {
+            if n_cities >= 2 && walkers + queued > 0 && !at_major_war {
                 if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
                 {
                     think!(self.journal(), Economy, Detail,
@@ -424,7 +396,6 @@ impl AdvancedAi {
         if n_cities >= 4
             && walkers > 0
             && !at_major_war
-            && !hard
             && self.claim_banked_first_amphitheater(g, pid, cid, plan, turns)
         {
             return;
@@ -445,15 +416,6 @@ impl AdvancedAi {
         }
         let displaced = g.cities[&cid].queue.first().cloned();
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-            if hard {
-                think!(self.journal(), Expansion, Decision,
-                    "{} starts a Settler for the land still free", g.cities[&cid].name;
-                    "score-seat-expands-hard: {n_cities} cities, {walkers} walking and {queued} \
-                     in production against {floor} seats that pay, {turns:.1} turns{}",
-                    displaced.as_ref().map_or(String::new(), |item| format!(
-                        "; {} keeps its progress", Self::plain_item(item))));
-                return;
-            }
             think!(self.journal(), Expansion, Decision,
                 "{} starts a Settler for the early city floor", g.cities[&cid].name;
                 "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \

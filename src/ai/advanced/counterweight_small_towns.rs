@@ -53,66 +53,6 @@ const SMALL_TOWN_IDLE_PENALTY: i32 = 60;
 const SHIPPED_POP_WEIGHT: i32 = 12;
 
 impl AdvancedAi {
-    /// The rival-founded faith other than `faith` that holds the most of our
-    /// cities, then the most other majors, then by name. `None` with the
-    /// gene off, outside the Domination lane, with Religious Victory off, or
-    /// while no such faith holds a city of ours.
-    pub(super) fn small_town_threat(&self, g: &Game, pid: usize, faith: &str) -> Option<String> {
-        if !self.counterweight_flips_the_small_towns
-            // `counterweight-defends-the-diplomat` opens the Diplomacy lane.
-            || !self.counterweight_lane_for(g, pid)
-            || !g.victory_conditions.religious
-        {
-            return None;
-        }
-        let cities = g.player_city_ids(pid);
-        let own = g.players[pid].religion.as_deref();
-        let mut best: Option<(usize, usize, String)> = None;
-        for founder in g
-            .players
-            .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
-        {
-            let Some(rival) = founder.religion.as_deref() else {
-                continue;
-            };
-            if rival == faith || Some(rival) == own {
-                continue;
-            }
-            let held = cities
-                .iter()
-                .filter(|cid| g.city_religion(&g.cities[cid]) == Some(rival))
-                .count();
-            if held == 0 {
-                continue;
-            }
-            let dominated = g
-                .players
-                .iter()
-                .filter(|p| {
-                    p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && p.id != pid
-                        && p.id != founder.id
-                        && g.civ_follows_religion(p.id, rival)
-                })
-                .count();
-            let better = best
-                .as_ref()
-                .is_none_or(|(other_held, other_dominated, name)| {
-                    held > *other_held
-                        || (held == *other_held
-                            && (dominated > *other_dominated
-                                || (dominated == *other_dominated && rival < name.as_str())))
-                });
-            if better {
-                best = Some((held, dominated, rival.to_owned()));
-            }
-        }
-        best.map(|(_, _, rival)| rival)
-    }
-
     /// What the gene adds to the shipped score of a spreader of `faith`
     /// aiming at `city`, against `threat` (from [`Self::small_town_threat`]).
     /// Zero without a threat, for a foreign city, and for a city already on

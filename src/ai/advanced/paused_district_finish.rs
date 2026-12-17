@@ -68,14 +68,6 @@ impl AdvancedAi {
             return None;
         }
         let head = city.queue.first();
-        if self.paused_district_spares_the_launch
-            && head.is_some_and(|item| {
-                self.science_endgame_queue_authoritative(g, pid, cid, item)
-                    && Self::production_commitment_is_legal(g, pid, cid, item)
-            })
-        {
-            return None;
-        }
         let mut best: Option<(Item, f64, Option<f64>)> = None;
         for pos in &city.owned_tiles {
             let Some(foundation) = g

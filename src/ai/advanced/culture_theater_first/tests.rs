@@ -473,9 +473,7 @@ fn theater_less_empire() -> (Game, Vec<u32>) {
 
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
-    if gene {
-        ai.enable_culture_seat_theater_first();
-    }
+    if gene {}
     ai
 }
 
@@ -564,38 +562,6 @@ fn seat_two() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_theater_first_2();
     ai
-}
-
-/// Version two: with no Campus the empire claims one Theater, then the rest
-/// wait; two standing Campuses admit a second.
-#[test]
-fn version_two_balances_theaters_against_campuses() {
-    let (game, cities) = theater_less_empire();
-    let mut busy = game.clone();
-    for cid in &cities {
-        busy.cities.get_mut(cid).unwrap().queue = vec![unit("warrior")];
-    }
-    let ai = seat_two();
-    assert!(!ai.culture_seat_theater_first, "version two turns one off");
-
-    let mut none = busy.clone();
-    claim(&ai, &mut none);
-    let claimed = cities
-        .iter()
-        .filter(|cid| is_theater(&none, none.cities[cid].queue.first()))
-        .count();
-    assert_eq!(claimed, 1, "the first Theater always goes ahead");
-
-    let mut two_campuses = busy.clone();
-    for cid in &cities[1..] {
-        crate::game::install_test_district(&mut two_campuses, *cid, "campus");
-    }
-    claim(&ai, &mut two_campuses);
-    let claimed = cities
-        .iter()
-        .filter(|cid| is_theater(&two_campuses, two_campuses.cities[cid].queue.first()))
-        .count();
-    assert_eq!(claimed, 2, "two Campuses admit two Theaters");
 }
 
 /// Version two: once the Theaters lead, the free-slot Campus keeps the slot.
@@ -994,95 +960,6 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
         .culture_acropolis_site_purchase(&mut game, 0, &plan)
         .is_none());
     assert_eq!(game.players[0].gold, 250.0);
-}
-
-#[test]
-fn version_two_without_free_slot_campus_funds_two_campuses_then_opens_all_theaters() {
-    let (mut game, mut cities) = theater_less_empire();
-    // Grow to 5 cities on valid passable land so the 2-Campus science
-    // foundation unlocks all remaining Theater Squares.
-    for _ in 0..2 {
-        let free = game
-            .map
-            .tiles
-            .values()
-            .filter(|tile| {
-                game.rules.is_passable(tile)
-                    && !game.rules.is_water(tile)
-                    && game
-                        .cities
-                        .values()
-                        .all(|c| game.wdist(c.pos, tile.pos) >= 5)
-            })
-            .map(|tile| tile.pos)
-            .min()
-            .unwrap();
-        for pos in game.wdisk(free, 2) {
-            if let Some(tile) = game.map.tiles.get_mut(&pos) {
-                tile.terrain = crate::name!("grassland");
-                tile.hills = false;
-                tile.feature = None;
-                tile.resource = None;
-            }
-        }
-        let extra = game.found_city_for(0, free, None);
-        game.cities.get_mut(&extra).unwrap().pop = 4;
-        Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-            extra,
-            Yields {
-                production: 10.0,
-                ..Default::default()
-            },
-        );
-        cities.push(extra);
-    }
-    for &cid in &cities {
-        game.cities.get_mut(&cid).unwrap().queue = vec![unit("warrior")];
-    }
-    let ai = seat_two();
-    assert!(!ai.campus_claims_the_free_slot);
-    assert!(!ai.campus_claims_the_free_slot_2);
-
-    // First pass claims Theater #1 and two balancing Campuses.
-    claim(&ai, &mut game);
-    let theaters_pass1 = cities
-        .iter()
-        .filter(|cid| is_theater(&game, game.cities[cid].queue.first()))
-        .count();
-    let campuses_pass1 = cities
-        .iter()
-        .filter(|cid| {
-            matches!(
-                game.cities[cid].queue.first(),
-                Some(Item::District { district, .. }) if game.district_family(*district) == "campus"
-            )
-        })
-        .count();
-    assert_eq!(theaters_pass1, 1, "first Theater goes down first");
-    assert_eq!(
-        campuses_pass1, 2,
-        "two balancing Campuses break the deadlock"
-    );
-
-    // With 2 Campuses queued on a 5-city empire, remaining cities claim Theater Squares.
-    assert!(AdvancedAi::theaters_trail_campuses(&game, 0));
-    claim(&ai, &mut game);
-    let theaters_pass2 = cities
-        .iter()
-        .filter(|cid| is_theater(&game, game.cities[cid].queue.first()))
-        .count();
-    assert_eq!(
-        theaters_pass2, 3,
-        "all remaining non-Campus cities claim Theater Squares"
-    );
-    let plan = ai.assess(&game, 0);
-    for &cid in &cities {
-        let head = game.cities[&cid].queue.first().unwrap();
-        assert!(
-            ai.culture_theater_holds(&game, 0, cid, &plan, head),
-            "claimed Theater or balancing Campus holds its queue"
-        );
-    }
 }
 
 #[test]

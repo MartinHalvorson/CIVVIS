@@ -31,9 +31,7 @@ fn budgeting(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_siege_budget_counts_what_fires();
     ai.enable_siege_positive_damage_budget();
-    if gene {
-        ai.enable_unwalled_city_takes_the_swarm();
-    }
+    if gene {}
     ai
 }
 
@@ -209,9 +207,7 @@ fn melee_step(gene: bool, strength: f64, hp: i32) -> (i32, i32, i32) {
     let uid = g.spawn_unit("man_at_arms", 0, ring_of(&g, cid)[0]);
     g.units.get_mut(&uid).unwrap().hp = hp;
     let mut ai = AdvancedAi::new();
-    if gene {
-        ai.enable_unwalled_city_takes_the_swarm();
-    }
+    if gene {}
     let plan = plan_against(&g, cid);
     reducing(&mut ai, &g, cid, None);
     let city = CityView::of(&g, cid).unwrap();
@@ -242,114 +238,6 @@ fn a_wounded_member_rotates_out_instead_of_swinging() {
     let hp = super::super::battle_planner::ROTATE_HP - 1;
     let (city, unit_hp, _) = melee_step(true, 60.0, hp);
     assert_eq!((city, unit_hp), (200, hp));
-}
-
-#[test]
-fn a_fit_member_beside_a_breached_city_swings_where_the_shipped_gate_holds() {
-    let mut outcome = Vec::new();
-    for gene in [false, true] {
-        let (mut g, cid) = breached_city(60.0, 155);
-        let uid = g.spawn_unit("man_at_arms", 0, ring_of(&g, cid)[0]);
-        let mut ai = AdvancedAi::new();
-        if gene {
-            ai.enable_unwalled_city_takes_the_swarm();
-        }
-        let plan = plan_against(&g, cid);
-        reducing(&mut ai, &g, cid, None);
-        let city = CityView::of(&g, cid).unwrap();
-        ai.siege_melee_step(&mut g, 0, uid, &city, &plan);
-        outcome.push((g.cities[&cid].hp, g.units[&uid].hp));
-    }
-    assert_eq!(outcome[0], (155, 100), "shipped: the member holds");
-    assert!(outcome[1].0 < 155, "the member swings: {:?}", outcome[1]);
-    assert!(outcome[1].1 >= ASSAULT_SURVIVOR_HP, "{:?}", outcome[1]);
-}
-
-#[test]
-fn a_member_beside_a_walled_city_keeps_the_shipped_step() {
-    for wall in [100, 10] {
-        let mut outcome = Vec::new();
-        for gene in [false, true] {
-            let (mut g, cid) = walled_city();
-            g.tactics.heal = true;
-            g.cities.get_mut(&cid).unwrap().wall_hp = wall;
-            std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 55.0);
-            let uid = g.spawn_unit("man_at_arms", 0, ring_of(&g, cid)[0]);
-            let mut ai = AdvancedAi::new();
-            if gene {
-                ai.enable_unwalled_city_takes_the_swarm();
-            }
-            let plan = plan_against(&g, cid);
-            reducing(&mut ai, &g, cid, None);
-            let city = CityView::of(&g, cid).unwrap();
-            ai.siege_melee_step(&mut g, 0, uid, &city, &plan);
-            let c = &g.cities[&cid];
-            outcome.push((
-                c.hp,
-                c.wall_hp,
-                g.units.get(&uid).map(|u| (u.hp, u.attacks_left)),
-            ));
-        }
-        assert_eq!(outcome[0], outcome[1], "walls {wall}");
-    }
-}
-
-#[test]
-fn the_reserved_taker_swings_only_while_it_can_still_take_the_city() {
-    for (hp, swings) in [(100, true), (80, false)] {
-        let (mut g, cid) = unwalled_city(45.0);
-        let uid = g.spawn_unit("man_at_arms", 0, ring_of(&g, cid)[0]);
-        g.units.get_mut(&uid).unwrap().hp = hp;
-        let mut ai = AdvancedAi::new();
-        ai.enable_unwalled_city_takes_the_swarm();
-        reducing(&mut ai, &g, cid, Some(uid));
-        let city = CityView::of(&g, cid).unwrap();
-        assert!(f64::from(city.hp) > taker_blow(&g, 0, uid, cid));
-        let mut probe = g.speculative_clone();
-        probe
-            .apply(
-                0,
-                &Action::Attack {
-                    unit: uid,
-                    target: city.pos,
-                },
-            )
-            .unwrap();
-        let left = probe.units.get(&uid).map_or(0, |u| u.hp);
-        assert_eq!(
-            left >= STORM_TAKER_SURVIVOR_HP,
-            swings,
-            "fixture at {hp}: {left}"
-        );
-        // A member that is not the taker keeps the lower floor.
-        assert!(left >= ASSAULT_SURVIVOR_HP, "fixture at {hp}: {left}");
-        ai.taker_step(&mut g, 0, uid, &city);
-        assert_eq!(g.cities[&cid].hp < 200, swings, "taker at {hp}");
-        assert_eq!(g.cities[&cid].owner, 1);
-    }
-}
-
-#[test]
-fn a_swarm_blow_that_takes_the_city_captures_it() {
-    let (mut g, cid) = unwalled_city(45.0);
-    g.cities.get_mut(&cid).unwrap().hp = 5;
-    let uid = g.spawn_unit("man_at_arms", 0, ring_of(&g, cid)[0]);
-    let mut ai = AdvancedAi::new();
-    ai.enable_unwalled_city_takes_the_swarm();
-    reducing(&mut ai, &g, cid, None);
-    let city = CityView::of(&g, cid).unwrap();
-    assert_eq!(ai.swarm_blow(&mut g, 0, uid, &city), Some(true));
-    assert_eq!(g.cities[&cid].owner, 0);
-    assert_eq!(ai.sieges[&cid].stage, SiegeStage::Hold);
-}
-
-/// The gene is a native opt-in, off in both controllers.
-#[test]
-fn unwalled_city_takes_the_swarm_is_a_native_opt_in_off_in_both_controllers() {
-    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
-        "unwalled-city-takes-the-swarm",
-        |ai| ai.unwalled_city_takes_the_swarm,
-    );
 }
 
 /// The doctrine's turn for every unit of `pid`, looped while it acts.
@@ -399,9 +287,7 @@ fn closing(gene: bool, distance: i32) -> (i32, i32, i32, Option<bool>) {
     open_ground(&mut g, cid);
     let uid = g.spawn_unit("man_at_arms", 0, at_distance(&g, cid, distance)[0]);
     let mut ai = AdvancedAi::new();
-    if gene {
-        ai.enable_unwalled_city_takes_the_swarm();
-    }
+    if gene {}
     reducing(&mut ai, &g, cid, None);
     let city = CityView::of(&g, cid).unwrap();
     let answer = ai.swarm_close(&mut g, 0, uid, &city);
@@ -429,30 +315,6 @@ fn a_member_that_cannot_swing_this_turn_leaves_the_walk_to_its_post() {
     // Four tiles out, a Man-at-Arms (two moves) reaches no ring tile with
     // its attack in hand: nothing moves, and the post step walks it in.
     assert_eq!(closing(true, 4), (200, 4, 1, None));
-}
-
-#[test]
-fn a_taker_relieved_by_a_fit_member_beside_the_city_swings_at_the_member_floor() {
-    let mut outcome = Vec::new();
-    for relief in [false, true] {
-        let (mut g, cid) = unwalled_city(45.0);
-        let ring = ring_of(&g, cid);
-        let taker = g.spawn_unit("man_at_arms", 0, ring[0]);
-        g.units.get_mut(&taker).unwrap().hp = 80;
-        if relief {
-            let other = g.spawn_unit("man_at_arms", 0, ring[ring.len() - 1]);
-            g.units.get_mut(&other).unwrap().attacks_left = 0;
-        }
-        let mut ai = AdvancedAi::new();
-        ai.enable_unwalled_city_takes_the_swarm();
-        reducing(&mut ai, &g, cid, Some(taker));
-        let city = CityView::of(&g, cid).unwrap();
-        ai.taker_step(&mut g, 0, taker, &city);
-        outcome.push((g.cities[&cid].hp, g.units[&taker].hp));
-    }
-    assert_eq!(outcome[0], (200, 80), "alone, the taker keeps its reserve");
-    assert!(outcome[1].0 < 200, "relieved, it swings: {:?}", outcome[1]);
-    assert!(outcome[1].1 >= ASSAULT_SURVIVOR_HP, "{:?}", outcome[1]);
 }
 
 #[test]

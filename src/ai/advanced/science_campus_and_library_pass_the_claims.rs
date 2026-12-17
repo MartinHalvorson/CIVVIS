@@ -103,7 +103,7 @@ impl AdvancedAi {
     /// rules is on: that gene or this one. The rules' writers and holds read
     /// this; the seat test is [`Self::campus_and_library_seat_reach`].
     pub(super) fn campus_and_library_armed(&self) -> bool {
-        self.campus_and_library_before_the_claims || self.science_campus_and_library_pass_the_claims
+        self.science_campus_and_library_pass_the_claims
     }
 
     /// The farthest the rules reach on this seat: a soldier too on a
@@ -111,9 +111,6 @@ impl AdvancedAi {
     /// the economy's heads only on a Science seat with this gene, `None`
     /// otherwise.
     pub(super) fn campus_and_library_seat_reach(&self, g: &Game) -> Option<ScienceFirstReach> {
-        if self.campus_and_library_before_the_claims && self.conquest_or_score_seat(g) {
-            return Some(ScienceFirstReach::EconomyAndArmy);
-        }
         (self.science_campus_and_library_pass_the_claims
             && self.active_victory_target(g) == Some(VictoryTarget::Science))
         .then_some(ScienceFirstReach::Economy)

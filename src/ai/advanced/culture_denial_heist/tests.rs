@@ -149,7 +149,6 @@ fn stock() -> AdvancedAi {
 
 fn heist() -> AdvancedAi {
     let mut ai = stock();
-    ai.enable_culture_denial_heist();
     ai
 }
 
@@ -158,88 +157,6 @@ fn mission(g: &Game, spy: u32) -> Option<String> {
         .mission
         .as_ref()
         .map(|mission| mission.kind.clone())
-}
-
-#[test]
-fn culture_denial_heist_is_opt_in() {
-    opt_in_off_in_both_controllers("culture-denial-heist", |ai| ai.culture_denial_heist);
-}
-
-#[test]
-fn the_culture_racer_is_the_target() {
-    let (mut g, _, _) = board();
-    assert!(
-        heist().culture_heist_targets(&g, 0).is_empty(),
-        "no culture race, no target"
-    );
-    culture_race(&mut g);
-    assert!(
-        stock().culture_heist_targets(&g, 0).is_empty(),
-        "off: nothing"
-    );
-    assert_eq!(heist().culture_heist_targets(&g, 0), BTreeSet::from([1]));
-}
-
-#[test]
-fn every_assigned_lane_can_name_the_culture_racer_without_chasing_small_totals() {
-    for lane in VictoryTarget::ALL {
-        let (mut g, _, _) = board();
-        let mut ai = AdvancedAi::targeting(lane);
-        ai.enable_culture_denial_heist();
-        assert!(ai.culture_heist_targets(&g, 0).is_empty(), "{lane:?}");
-        culture_race(&mut g);
-        assert_eq!(
-            ai.culture_heist_targets(&g, 0),
-            BTreeSet::from([1]),
-            "{lane:?}"
-        );
-        ai.disable_culture_denial_heist();
-        assert!(ai.culture_heist_targets(&g, 0).is_empty(), "{lane:?}");
-    }
-}
-
-#[test]
-fn crossing_the_visible_bar_with_no_usable_clock_does_not_repost_a_spy() {
-    let (mut g, _, _) = board();
-    culture_race(&mut g);
-    Arc::make_mut(&mut g.observed_public_empire_stats)
-        .get_mut(&1)
-        .unwrap()
-        .foreign_tourists = Some(21);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    ai.enable_culture_denial_heist();
-    assert!(ai.culture_heist_targets(&g, 0).is_empty());
-}
-
-#[test]
-fn a_legal_native_heist_uses_the_hosts_named_plot_with_no_mirrored_theater() {
-    let (mut g, city, _) = board();
-    culture_race(&mut g);
-    let spy = idle_spy(&mut g, city);
-    host_menu(&mut g, spy, &["great_work_heist", "listening_post"]);
-    let at = g.cities[&city].pos;
-    Arc::make_mut(&mut g.host_unit_facts)
-        .get_mut(&spy)
-        .unwrap()
-        .spy_targets = Some(
-        [(
-            "great_work_heist".to_string(),
-            crate::game::HostSpyTarget {
-                observed_turn: None,
-                turns: None,
-                pos: at,
-                success: Some(0.49),
-                fail: None,
-            },
-        )]
-        .into_iter()
-        .collect(),
-    );
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_culture_denial_heist();
-    ai.advanced_spies(&mut g, 0, &conquest_on(2));
-    assert_eq!(mission(&g, spy).as_deref(), Some("great_work_heist"));
-    assert_eq!(g.spies[&spy].mission.as_ref().unwrap().target, at);
 }
 
 fn clock_spy(turns: f64, success: f64) -> (Game, AdvancedAi, u32) {
@@ -278,7 +195,6 @@ fn clock_spy(turns: f64, success: f64) -> (Game, AdvancedAi, u32) {
         .collect(),
     );
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_culture_denial_heist();
     ai.enable_culture_reads_the_engine_clock();
     (g, ai, spy)
 }

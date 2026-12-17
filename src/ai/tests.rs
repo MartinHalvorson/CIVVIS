@@ -5212,47 +5212,6 @@ fn the_floor_builds_beside_the_front() {
     );
 }
 
-/// See `granary_before_the_army`: a city at its housing builds its Granary
-/// where the stock governor fills the military floor.
-#[test]
-fn a_housing_bound_city_builds_its_granary_before_the_army() {
-    let (mut game, cid) = founded_capital_fixture("GRANARYFIRST", 91_861);
-    game.players[0].gold = 500.0;
-    game.players[0].gold_per_turn = 5.0;
-    game.players[0].techs.insert(crate::name!("pottery"));
-    let housing = game.city_housing(&game.cities[&cid]);
-    game.cities.get_mut(&cid).unwrap().pop = housing.floor() as i32;
-    let granary = BasicAi::housing_reserve_item(&game, 0, cid);
-    assert!(
-        matches!(&granary, Some(Item::Building { building }) if *building == "granary"),
-        "the fixture is housing-bound: {granary:?}"
-    );
-    let pick = |on: bool, settlers: usize| {
-        let mut ai = BasicAi::new();
-        ai.granary_before_the_army = on;
-        ai.pick_item(&game, 0, cid, 3, settlers, 3, 1, 0, 0, 0, 0)
-    };
-    let stock = pick(false, 1);
-    assert_ne!(
-        stock, granary,
-        "the fixture's stock pick fills the military floor"
-    );
-    assert_eq!(pick(true, 1), granary, "the Granary comes first");
-    // Version 2 takes the same Granary from behind the Campus step, and
-    // yields to a due Settler.
-    let second = |settlers: usize| {
-        let mut ai = BasicAi::new();
-        ai.granary_before_the_army_2 = true;
-        ai.pick_item(&game, 0, cid, 3, settlers, 3, 1, 0, 0, 0, 0)
-    };
-    assert_eq!(second(1), granary, "version 2 takes the floor's build");
-    assert!(
-        BasicAi::new().settler_due(&game, 0, cid, 3, 0),
-        "the fixture is due a Settler"
-    );
-    assert_ne!(second(0), granary, "a due Settler comes first");
-}
-
 /// The Emperor shape of `housing_bound_city_builds_its_granary`: a capital
 /// at its housing with Pottery and no Granary, a Settler due, the live
 /// lineage's Monument, Campus and Builder steps armed, and a lent war
@@ -7382,44 +7341,6 @@ fn settler_keeps_a_reachable_colony_target_across_water() {
         .map
         .get(g.units[&settler].pos)
         .is_some_and(|tile| g.rules.is_water(tile)));
-}
-
-#[test]
-fn island_exploration_prefers_the_known_foreign_landfall() {
-    let (mut g, source, target) = island_colony_game(1);
-    g.players[0].techs.insert(crate::name!("sailing"));
-    let landfall = g
-        .nbrs(target)
-        .into_iter()
-        .find(|pos| g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)))
-        .expect("the island has a coastal approach");
-    let start = g
-        .nbrs(landfall)
-        .into_iter()
-        .find(|pos| {
-            g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)) && g.wdist(*pos, target) == 2
-        })
-        .expect("the approach has an outer water tile");
-    let galley = g.spawn_test_unit("galley", 0, start);
-    let empty_water = g
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| {
-            *pos != landfall
-                && g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile))
-                && g.wdist(*pos, target) > g.unit_sight(galley)
-        })
-        .expect("the approach has an equally close empty-water choice");
-    let all_tiles: Vec<Pos> = g.map.tiles.keys().copied().collect();
-    g.players[0].explored.extend(all_tiles);
-    g.players[0].explored.remove(&landfall);
-    g.players[0].explored.remove(&empty_water);
-    let mut ai = BasicAi::new();
-    ai.island_exploration = true;
-
-    assert!(ai.island_exploration_active(&g, 0));
-    assert_eq!(ai.exploration_goal(&g, 0, galley, false), Some(landfall));
-    assert_ne!(source, target, "the fixture has distinct landmasses");
 }
 
 #[test]

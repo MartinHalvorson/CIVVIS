@@ -45,8 +45,6 @@ fn board() -> (Game, u32) {
 
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_early_conquest_opening();
-    ai.enable_first_capital_before_the_walls();
     if gene {
         ai.enable_first_capital_strikes_the_open_window();
     }
@@ -73,75 +71,4 @@ fn warriors(game: &mut Game, count: usize) {
     {
         game.spawn_test_unit("warrior", 0, pos);
     }
-}
-
-#[test]
-fn three_warriors_beside_an_unwalled_city_open_the_war() {
-    let (mut game, forward) = board();
-    warriors(&mut game, 3);
-    assert_eq!(
-        seat(false).soft_city_in_reach(&game, 0, &plan()),
-        None,
-        "off: nothing is read"
-    );
-    let mut ai = seat(true);
-    let soft = ai
-        .soft_city_in_reach(&game, 0, &plan())
-        .expect("the forward city is in reach");
-    assert_eq!((soft.rival, soft.city, soft.bodies), (1, forward, 3));
-    assert!(soft.blows > soft.needed, "{soft:?}");
-    assert!(ai.soft_city_window_opening(&mut game, 0, &plan()));
-    assert!(game.is_at_war(0, 1));
-    // At war nothing more is declared.
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
-}
-
-#[test]
-fn each_condition_holds_the_war() {
-    // Two soldiers are too few.
-    let (mut game, _) = board();
-    warriors(&mut game, 2);
-    let ai = seat(true);
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
-
-    // Walls.
-    let (mut game, forward) = board();
-    warriors(&mut game, 3);
-    Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(forward, 100);
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
-
-    // A centre more than ten above a Warrior.
-    let (mut game, forward) = board();
-    warriors(&mut game, 3);
-    Arc::make_mut(&mut game.observed_city_strength).insert(forward, 31.0);
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
-
-    // A centre three Warriors do not take in two turns.
-    let (mut game, forward) = board();
-    warriors(&mut game, 3);
-    Arc::make_mut(&mut game.observed_city_strength).insert(forward, 28.0);
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
-
-    // An owner at more than 1.3 times our power.
-    let (mut game, _) = board();
-    warriors(&mut game, 3);
-    let ours = game.military_power(0);
-    Arc::make_mut(&mut game.observed_military_power).insert(1, 1.5 * ours);
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &plan()), None);
-
-    // A threatened home city, and a Recovery plan.
-    let (mut game, _) = board();
-    warriors(&mut game, 3);
-    let home = game.city_at((6, 12));
-    let threatened = StrategicPlan {
-        threatened_city: home,
-        ..plan()
-    };
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &threatened), None);
-    let recovery = StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        ..plan()
-    };
-    assert_eq!(ai.soft_city_in_reach(&game, 0, &recovery), None);
-    assert!(ai.soft_city_in_reach(&game, 0, &plan()).is_some());
 }

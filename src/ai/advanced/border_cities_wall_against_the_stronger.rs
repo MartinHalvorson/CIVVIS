@@ -182,8 +182,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(u32, usize, i32, f64)> {
-        if (!self.border_cities_wall_against_the_stronger
-            && !self.border_cities_wall_against_the_stronger_2)
+        if !self.border_cities_wall_against_the_stronger
             || g.players[pid].techs.contains(&crate::name!("masonry"))
             || g.max_turns.saturating_sub(g.turn) <= 10
         {
@@ -236,9 +235,7 @@ impl AdvancedAi {
 
     pub(super) fn claim_border_cities_wall_against_the_stronger(&self, g: &mut Game, pid: usize) {
         // Version 2 carries version 1.
-        if !self.border_cities_wall_against_the_stronger
-            && !self.border_cities_wall_against_the_stronger_2
-        {
+        if !self.border_cities_wall_against_the_stronger {
             return;
         }
         let walls = Item::Building {
@@ -364,104 +361,19 @@ impl AdvancedAi {
         }
     }
 
-    /// `border-cities-wall-against-the-stronger-2`: the hostile stronger
-    /// major whose city stands nearest our walled city `cid` that has a tier
-    /// above it, with that distance and its power over ours. `None` with
-    /// the version off.
-    pub(super) fn border_climb_threat(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-    ) -> Option<(usize, i32, f64)> {
-        if !self.border_cities_wall_against_the_stronger_2 {
-            return None;
-        }
-        let city = g.cities.get(&cid)?;
-        if city.owner != pid || city.hp <= 0 {
-            return None;
-        }
-        Self::border_climb_tier(g, cid)?;
-        let ours = g.military_power(pid).max(1.0);
-        let city_threats = g.cities.values().filter_map(|other| {
-            if other.owner == pid {
-                return None;
-            }
-            let distance = g.wdist(city.pos, other.pos);
-            (distance <= BORDER_TILES
-                && Self::border_rival(g, pid, other.owner)
-                && Self::border_rival_hostile(g, pid, other.owner))
-            .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
-        });
-        let remembered_threats = g
-            .players
-            .get(pid)
-            .into_iter()
-            .flat_map(|seat| seat.remembered_cities.values())
-            .filter_map(|remembered| {
-                let owner = remembered.owner;
-                if owner == pid {
-                    return None;
-                }
-                let distance = g.wdist(city.pos, remembered.pos);
-                (distance <= BORDER_TILES
-                    && Self::border_rival(g, pid, owner)
-                    && Self::border_rival_hostile(g, pid, owner))
-                .then(|| (owner, distance, g.military_power(owner) / ours))
-            });
-        city_threats
-            .chain(remembered_threats)
-            .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO)
-            .min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)))
-    }
-
     /// Our threatened walled cities, capital first, then the nearest rival
     /// city, then the larger, with their threat.
     fn border_climb_cities(&self, g: &Game, pid: usize) -> Vec<(u32, usize, i32, f64)> {
         let mut cities: Vec<_> = g
             .player_city_ids(pid)
             .into_iter()
-            .filter_map(|cid| {
-                self.border_climb_threat(g, pid, cid)
-                    .map(|(rival, distance, ratio)| (cid, rival, distance, ratio))
-            })
+            .filter_map(|cid| None)
             .collect();
         cities.sort_by_key_shared(|(cid, _, distance, _)| {
             let city = &g.cities[cid];
             (!city.is_capital, *distance, -city.pop, *cid)
         });
         cities
-    }
-
-    /// `border-cities-wall-against-the-stronger-2`: the wall tier's unlock
-    /// for the first threatened city whose unlock is legal, in the era window
-    /// and at most [`BORDER_CLIMB_RESEARCH_TURNS`] away. `None` with the
-    /// version off. Read by `research.rs` as a defensive walls goal.
-    pub(super) fn border_climb_research(&self, g: &Game, pid: usize) -> Option<Name> {
-        if !self.border_cities_wall_against_the_stronger_2 {
-            return None;
-        }
-        let cities = self.border_climb_cities(g, pid);
-        if cities.is_empty() {
-            return None;
-        }
-        let window = BasicAi::era_window_techs(g, pid);
-        let science = Self::war_science_per_turn(g, pid);
-        cities.iter().find_map(|(cid, ..)| {
-            let (_, tech) = Self::border_climb_tier(g, *cid)?;
-            if g.players[pid].techs.contains(&tech)
-                || !window.contains(&tech)
-                || g.host_can_research(pid, tech) == Some(false)
-            {
-                return None;
-            }
-            let research = (Self::war_remaining_research_cost(g, pid, tech) / science)
-                .ceil()
-                .max(1.0);
-            (research <= BORDER_CLIMB_RESEARCH_TURNS
-                && f64::from(g.max_turns.saturating_sub(g.turn)) > research)
-                .then_some(tech)
-        })
     }
 
     /// The journal reason for [`Self::border_climb_research`]'s pick.
@@ -482,77 +394,6 @@ impl AdvancedAi {
                     g.players[rival].civ
                 )
             })
-    }
-
-    /// `border-cities-wall-against-the-stronger-2`: each threatened city
-    /// whose next tier is on the menu claims it. Exact no-op with the
-    /// version off. See the module.
-    pub(super) fn claim_border_walls_climb(&self, g: &mut Game, pid: usize) {
-        if !self.border_cities_wall_against_the_stronger_2 {
-            return;
-        }
-        let tier_item = |g: &Game, cid: u32| -> Option<Item> {
-            let (family, _) = Self::border_climb_tier(g, cid)?;
-            BasicAi::civ_building(g, pid, cid, family.as_str())
-        };
-        let mut building = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                g.cities[cid]
-                    .queue
-                    .first()
-                    .is_some_and(|head| tier_item(g, *cid).as_ref() == Some(head))
-            })
-            .count();
-        for (cid, rival, distance, ratio) in self.border_climb_cities(g, pid) {
-            let Some(wall) = tier_item(g, cid) else {
-                continue;
-            };
-            let head = g.cities[&cid].queue.first().cloned();
-            if head.as_ref() == Some(&wall) {
-                continue;
-            }
-            let invested = g.item_invested_production(cid, &wall) > 0.0;
-            let turns = g
-                .host_production_turns(cid, &wall)
-                .filter(|turns| turns.is_finite() && *turns > 0.0)
-                .unwrap_or_else(|| {
-                    g.item_remaining_cost_for_city(pid, cid, &wall)
-                        / g.city_yields(cid).production.max(0.1)
-                });
-            if !invested && turns > BORDER_CLIMB_MAX_TURNS {
-                continue;
-            }
-            if head
-                .as_ref()
-                .is_some_and(|item| Self::border_head_keeps_the_queue(g, pid, cid, item))
-            {
-                continue;
-            }
-            let uncapped = invested || g.is_at_war(pid, rival);
-            if !uncapped && building >= BORDER_AT_ONCE {
-                continue;
-            }
-            if g.apply(
-                pid,
-                &Action::Produce {
-                    city: cid,
-                    item: wall.clone(),
-                },
-            )
-            .is_err()
-            {
-                continue;
-            }
-            building += 1;
-            think!(self.journal(), Military, Decision,
-                "{} raises its {} against {}", g.cities[&cid].name, Self::plain_item(&wall), g.players[rival].civ;
-                "border-cities-wall-against-the-stronger-2: {} is hostile, fields {ratio:.1}x our power and has a city {distance} tiles away; {turns:.1} turns{}",
-                g.players[rival].civ,
-                head.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))));
-        }
     }
 }
 

@@ -194,7 +194,6 @@ fn byzantium_follows_its_assigned_lane_before_the_tagma_window() {
         .boosted_civics
         .insert(crate::name!("defensive_tactics"));
     ai.disable_beeline_orders_by_value();
-    ai.enable_chase_every_boost();
     assert!(
         ai.beeline_step_cost(&g, 0, "defensive_tactics", false)
             < ai.beeline_step_cost(&g, 0, "drama_poetry", false)

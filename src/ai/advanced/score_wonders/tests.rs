@@ -3,9 +3,7 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
-    if gene {
-        ai.enable_score_seat_raises_wonders();
-    }
+    if gene {}
     ai
 }
 
@@ -112,13 +110,6 @@ fn counter(g: &Game, key: &str) -> u32 {
     g.players[0].counters.get(key).copied().unwrap_or(0) as u32
 }
 
-#[test]
-fn score_seat_raises_wonders_is_opt_in() {
-    opt_in_off_in_both_controllers("score-seat-raises-wonders", |ai| {
-        ai.score_seat_raises_wonders
-    });
-}
-
 /// The moment, the race chance and the lanes, as the module states them.
 #[test]
 fn the_moment_the_chance_and_the_lanes() {
@@ -143,52 +134,6 @@ fn the_moment_the_chance_and_the_lanes() {
     g.turn = 90;
     assert_eq!(AdvancedAi::score_wonder_lanes(&g, 5), 1, "five cities");
     assert_eq!(AdvancedAi::score_wonder_lanes(&g, 6), 2);
-}
-
-/// A capital with a routine head takes the best race; off, on another target,
-/// before turn 40, or with a Settler at its head, nothing moves.
-#[test]
-fn the_capital_raises_a_wonder_over_routine_work_only() {
-    let monument = Item::Building {
-        building: crate::name!("monument"),
-    };
-    let settler = Item::Unit {
-        unit: crate::name!("settler"),
-    };
-    let (mut g, capital) = three_cities(60);
-    assert!(
-        g.producible_items(0, capital)
-            .iter()
-            .any(|item| matches!(item, Item::Wonder { .. })),
-        "the capital has a wonder to raise"
-    );
-    g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
-    let mut on = seat(true);
-    on.claim_queue_for_the_score_wonder(&mut g, 0, &plan(60), true);
-    assert!(
-        matches!(head(&g, capital), Some(Item::Wonder { .. })),
-        "the race takes the capital: {:?}",
-        head(&g, capital)
-    );
-    assert_eq!(counter(&g, "score_wonder_starts"), 1);
-    assert_eq!(on.score_wonder_races.len(), 1);
-
-    for (label, mut ai, turn, queue) in [
-        ("off", seat(false), 60, monument.clone()),
-        ("before turn 40", seat(true), 39, monument.clone()),
-        ("a Settler", seat(true), 60, settler.clone()),
-    ] {
-        let (mut g, capital) = three_cities(turn);
-        g.cities.get_mut(&capital).unwrap().queue = vec![queue.clone()];
-        ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan(turn), true);
-        assert_eq!(head(&g, capital), Some(&queue), "{label}");
-    }
-    let (mut g, capital) = three_cities(60);
-    g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_score_seat_raises_wonders();
-    science.claim_queue_for_the_score_wonder(&mut g, 0, &plan(60), true);
-    assert_eq!(head(&g, capital), Some(&monument), "a Science seat");
 }
 
 /// The displacement rule: Walls, a first Library, a Granary, a Repair and a
@@ -299,7 +244,6 @@ fn a_race_is_kept_finished_or_lost() {
 
 fn seat_v2() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
-    ai.enable_score_seat_raises_wonders();
     ai.enable_score_seat_raises_wonders_2();
     ai
 }
@@ -335,16 +279,6 @@ fn rival_beside(g: &mut Game, capital: u32, rival_power: f64) {
     g.players[1].met.insert(0);
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 100.0);
     std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, rival_power);
-}
-
-#[test]
-fn score_seat_raises_wonders_2_is_opt_in_and_replaces_version_1() {
-    opt_in_off_in_both_controllers("score-seat-raises-wonders-2", |ai| {
-        ai.score_seat_raises_wonders_2
-    });
-    let ai = seat_v2();
-    assert!(!ai.score_seat_raises_wonders && ai.score_seat_raises_wonders_2);
-    assert!(ai.score_wonders_on());
 }
 
 /// ★ Expansion first: before turn 80 (Online) under the city target, or with
@@ -560,25 +494,6 @@ fn front_and_rear(rival_power: f64) -> (Game, u32, u32, u32) {
 
 fn races(g: &Game, cid: u32) -> bool {
     matches!(head(g, cid), Some(Item::Wonder { .. }))
-}
-
-#[test]
-fn score_seat_raises_wonders_3_is_opt_in_and_replaces_versions_1_and_2() {
-    opt_in_off_in_both_controllers("score-seat-raises-wonders-3", |ai| {
-        ai.score_seat_raises_wonders_3
-    });
-    let ai = seat_v3();
-    assert!(
-        !ai.score_seat_raises_wonders
-            && !ai.score_seat_raises_wonders_2
-            && ai.score_seat_raises_wonders_3
-    );
-    assert!(ai.score_wonders_on());
-    // It carries version 2's holds.
-    let (g, _) = three_cities(60);
-    assert!(ai
-        .score_wonder_v2_hold(&g, 0, &plan_wanting(60, 8))
-        .is_some_and(|why| why.starts_with("expansion first")));
 }
 
 /// ★ Beside a neighbour with 1.5 times our military, version 3 races in the

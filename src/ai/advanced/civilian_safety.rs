@@ -417,7 +417,7 @@ impl AdvancedAi {
     ) -> Option<bool> {
         let unit = g.units.get(&uid)?;
         let current = unit.pos;
-        if !(self.hostile_memory_2 || self.hostile_memory_3)
+        if !self.hostile_memory_3
             || matches!(
                 g.rules.units[unit.kind].domain.as_deref(),
                 Some("sea" | "air")
@@ -480,7 +480,7 @@ impl AdvancedAi {
     /// changing a screened native genome.
     #[cfg(test)]
     pub(super) fn civilian_reach_safety_on(&self) -> bool {
-        self.civilian_out_of_reach || self.live_settler_capture_lessons
+        self.live_settler_capture_lessons
     }
 
     /// The reach holds as a Builder reads them. `builders-work-through-raiders`
@@ -497,8 +497,7 @@ impl AdvancedAi {
     /// at turn 50 against the rivals' 11%. See
     /// `docs/eval/2026-09-26-ladder-proxy-immortal.md`.
     pub(super) fn builder_reach_safety_on(&self) -> bool {
-        self.civilian_out_of_reach
-            || (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+        (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
             || self.builders_dodge_the_war_reach
     }
 
@@ -509,7 +508,6 @@ impl AdvancedAi {
     /// reach. See `advanced/builders_dodge_the_war_reach.rs`.
     pub(super) fn builder_reach_is_war_only(&self) -> bool {
         self.builders_dodge_the_war_reach
-            && !self.civilian_out_of_reach
             && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
     }
 
@@ -607,10 +605,8 @@ impl AdvancedAi {
         // answer. The live host has proved that the same capture rule applies
         // to any visible owner at war with the seat, even when no Barbarian
         // player is present in the mirrored unit table.
-        let current_frame_includes_all_hostiles = self.hostile_memory
-            || self.hostile_memory_2
-            || self.hostile_memory_3
-            || self.live_settler_capture_lessons;
+        let current_frame_includes_all_hostiles =
+            self.hostile_memory_3 || self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let in_scope_slow = |owner: usize| {
@@ -998,10 +994,8 @@ impl AdvancedAi {
         radius: i32,
     ) -> i32 {
         let mut nearest = i32::MAX;
-        let current_frame_includes_all_hostiles = self.hostile_memory
-            || self.hostile_memory_2
-            || self.hostile_memory_3
-            || self.live_settler_capture_lessons;
+        let current_frame_includes_all_hostiles =
+            self.hostile_memory_3 || self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let visible = self.battlefront_visibility(g, pid);
@@ -2232,20 +2226,13 @@ impl AdvancedAi {
             .into_iter()
             .map(|city| g.cities[&city].pos)
             .collect();
-        let known = if self.capture_scar_reads_the_new_city {
-            self.capture_scar_city_sites.replace(ours.clone())
-        } else {
-            None
-        };
         for pos in std::mem::take(&mut self.settler_vanished) {
             let beside: Vec<Pos> = ours
                 .iter()
                 .copied()
                 .filter(|at| g.wdist(*at, pos) <= 2)
                 .collect();
-            let founded = beside
-                .iter()
-                .any(|at| known.as_ref().is_none_or(|known| !known.contains(at)));
+            let founded = !beside.is_empty();
             if founded {
                 continue;
             }
@@ -2255,27 +2242,16 @@ impl AdvancedAi {
                        "capture-scar-reads-the-new-city: the city stood there before the \
                         settler left the board, so it was taken, not spent"; pos);
             }
-            // `capture-scar-deepens-on-the-ground`: ground that took a Settler
-            // before is retired longer; 1 off the gene and on new ground.
-            let multiplier = self.capture_scar_multiplier(g, pos);
-            let avoid = SETTLER_DEAD_SITE_AVOID_TURNS * multiplier;
-            self.remember_capture_ground(pos);
+            let avoid = SETTLER_DEAD_SITE_AVOID_TURNS;
             let until = g.turn + g.standard_duration(avoid);
             for tile in g.wdisk(pos, SETTLER_CAPTURE_SCAR_RADIUS) {
                 let entry = self.settler_capture_scars.entry(tile).or_insert(until);
                 *entry = (*entry).max(until);
             }
-            if multiplier > 1 {
-                think!(self.journal(), Expansion, Decision, "A settler was lost again at {pos:?}";
-                       "capture-scar-deepens-on-the-ground: this ground has taken settlers before, \
-                        so every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
-                        {avoid} standard turns ({multiplier} times the first scar)"; pos);
-            } else {
-                think!(self.journal(), Expansion, Decision, "A settler was lost at {pos:?}";
+            think!(self.journal(), Expansion, Decision, "A settler was lost at {pos:?}";
                        "every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
                         {SETTLER_DEAD_SITE_AVOID_TURNS} standard turns for every settler — the ground \
                         that took one settler takes the next"; pos);
-            }
         }
     }
 }

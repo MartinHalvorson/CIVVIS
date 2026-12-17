@@ -47,10 +47,7 @@ impl AdvancedAi {
         // `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         // `peace-upgrade-waits-for-writing` opens the same arm. See
         // `advanced/peace_upgrade_waits_for_writing.rs`.
-        if !(self.outgunned_peace_learns_the_upgrade
-            || self.outgunned_peace_learns_the_upgrade_2
-            || self.peace_upgrade_waits_for_writing)
-            || self.outgunned_peace_yields_to_the_launch(g, pid)
+        if !self.peace_upgrade_waits_for_writing
             || g.turn < g.standard_duration(OUTGUNNED_UPGRADE_FROM)
             || Self::at_war_with_a_major(g, pid)
         {
@@ -102,9 +99,7 @@ impl AdvancedAi {
     /// place until it is known. See
     /// `advanced/peace_upgrade_waits_for_writing.rs`.
     pub(super) fn outgunned_peace_upgrade_tech(&self, g: &Game, pid: usize) -> Option<Name> {
-        if self.outgunned_peace_rival(g, pid).is_none()
-            && self.tech_lead_peace_rival(g, pid).is_none()
-        {
+        if self.outgunned_peace_rival(g, pid).is_none() {
             return None;
         }
         let upgrade = self.standing_army_upgrade_tech(g, pid)?;
@@ -123,7 +118,7 @@ impl AdvancedAi {
             return Some(reason);
         }
         let Some((rival, ratio)) = self.outgunned_peace_rival(g, pid) else {
-            return self.tech_lead_peace_upgrade_reason(g, pid, step, goal);
+            return None;
         };
         Some(format!(
             "outgunned-peace-learns-the-upgrade: the {step} step toward {goal}, the standing army's upgrade; {} fields {ratio:.1}x our power within {DETERRENCE_NEAR_TILES} tiles at peace",

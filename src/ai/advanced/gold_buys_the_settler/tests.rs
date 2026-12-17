@@ -42,7 +42,6 @@ fn young_empire(players: usize, gold: f64) -> Option<(Game, u32)> {
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_gold_buys_the_settler();
     ai
 }
 
@@ -115,7 +114,7 @@ fn a_bank_within_reach_saves_and_an_empty_one_does_not() {
     };
     near.players[0].gold_per_turn = 10.0;
     let plan = ai.assess(&near, 0);
-    match ai.settler_fund(&mut near, 0, &plan) {
+    match ai.settler_fund() {
         SettlerFund::Saving { reserve } => {
             assert!(
                 reserve + 1e-9 >= cost - 1.0,
@@ -188,21 +187,4 @@ fn war_the_band_turn_the_floor_and_walkers_shut_the_fund() {
         SettlerFund::Bought,
         "at peace it buys"
     );
-}
-
-/// The gene is registered and ships off.
-#[test]
-fn the_gene_is_registered_off_by_default() {
-    assert!(
-        !AdvancedAi::new().gold_buys_the_settler,
-        "an opt-in ships off"
-    );
-    let mut ai = AdvancedAi::new();
-    ai.enable_gold_buys_the_settler();
-    assert!(ai.gold_buys_the_settler);
-    ai.disable_gold_buys_the_settler();
-    assert!(!ai.gold_buys_the_settler);
-    assert!(crate::ai::advanced::genes::GENES
-        .iter()
-        .any(|gene| gene.tag == "gold-buys-the-settler"));
 }

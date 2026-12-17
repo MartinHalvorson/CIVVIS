@@ -18,20 +18,6 @@ fn the_gene_is_off_in_both_controllers_and_the_toggles_are_twins() {
     assert!(!opted.settler_never_idles);
 }
 
-/// The guard ships off in both stock controllers; the toggles are twins.
-#[test]
-fn the_guard_is_off_in_both_controllers_and_the_toggles_are_twins() {
-    let fresh = AdvancedAi::new();
-    let legacy = AdvancedAi::legacy();
-    assert!(!fresh.exhaustion_loyalty_guard);
-    assert!(!legacy.exhaustion_loyalty_guard);
-    let mut opted = AdvancedAi::new();
-    opted.enable_exhaustion_loyalty_guard();
-    assert!(opted.exhaustion_loyalty_guard);
-    opted.disable_exhaustion_loyalty_guard();
-    assert!(!opted.exhaustion_loyalty_guard);
-}
-
 /// `civvis-20260929T002742Z` founded Maracaibo on an exhaustion site
 /// beside a hidden Kongo city after the preferred search rejected nearby
 /// sites for that very border. It lost about 20 Loyalty a turn and flipped
@@ -58,9 +44,7 @@ fn frontier_guard_covers_exhaustion_and_relaxed_arrival() {
             ai.disable_frontier_loyalty();
         }
         if guard {
-            ai.enable_exhaustion_loyalty_guard();
         } else {
-            ai.disable_exhaustion_loyalty_guard();
         }
         ai.attach_journal(Journal::recording());
         let reachable = ai
@@ -158,7 +142,6 @@ fn the_sieve_keeps_the_forecast_for_plots_outside_the_rivals_sphere() {
     let mut ai = AdvancedAi::new();
     ai.enable_engine_repairs();
     ai.enable_settler_never_idles();
-    ai.enable_exhaustion_loyalty_guard();
     ai.attach_journal(Journal::recording());
     let safe = beside_home
         .iter()
@@ -192,89 +175,6 @@ fn the_sieve_keeps_the_forecast_for_plots_outside_the_rivals_sphere() {
         Some(safe),
         "the sieve drops the doomed plot and the forecast passes the home plot"
     );
-}
-
-/// Arretium in `civvis-20260829T090147Z`: a plot four tiles from a small
-/// visible rival city and five from our own capital passes the mirror's
-/// forecast (the rival's unseen cities are not on the board) and revolted
-/// in peacetime. Under the guard the preferred search's verdict refuses it
-/// for standing inside the rival's sphere; off, the forecast alone speaks.
-#[test]
-fn the_preferred_verdict_refuses_a_plot_inside_a_rivals_sphere_under_the_guard() {
-    let mut g = Game::new_full(2, 40, 24, 91_775, 250, 0, false);
-    g.current = 0;
-    for pid in 0..2 {
-        let settler = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|unit| g.units[unit].kind == "settler")
-            .expect("a starting settler");
-        let pos = g.units[&settler].pos;
-        g.remove_unit(settler);
-        g.found_city_for(pid, pos, None);
-    }
-    for unit in g.player_unit_ids(0) {
-        g.remove_unit(unit);
-    }
-    let ours = g.player_city_ids(0)[0];
-    let theirs = g.player_city_ids(1)[0];
-    let home = g.cities[&ours].pos;
-    let rival = g.cities[&theirs].pos;
-    assert!(g.wdist(home, rival) >= 12, "fixture needs a distant rival");
-    let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
-    for position in &positions {
-        let tile = g.map.tiles.get_mut(position).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        g.players[0].explored.insert(*position);
-    }
-    // A small rival city: the forecast reads its two citizens as harmless
-    // once a city of ours stands five tiles from the plot — Arretium's
-    // board: Rome five away, Aksu (pop 2) four away.
-    g.cities.get_mut(&theirs).unwrap().pop = 2;
-    g.cities.get_mut(&ours).unwrap().pop = 6;
-    let mut beside_rival: Vec<Pos> = positions
-        .iter()
-        .copied()
-        .filter(|pos| g.wdist(*pos, rival) == 4 && g.wdist(*pos, home) > 4)
-        .collect();
-    beside_rival.sort_unstable();
-    let plot = beside_rival[0];
-    let mut near_plot: Vec<Pos> = positions
-        .iter()
-        .copied()
-        .filter(|pos| g.wdist(*pos, plot) == 5 && g.wdist(*pos, rival) >= 6)
-        .collect();
-    near_plot.sort_unstable();
-    let second = g.found_city_for(0, near_plot[0], None);
-    g.cities.get_mut(&second).unwrap().pop = 6;
-    assert!(
-        AdvancedAi::settle_site_forecast_revolt(&g, 0, plot).is_none(),
-        "fixture: the forecast passes a plot beside a pop-2 rival city"
-    );
-    assert!(AdvancedAi::inside_rival_sphere(&g, 0, plot));
-    let mut ai = AdvancedAi::new();
-    ai.enable_engine_repairs();
-    // This fixture exercises the guard's off-to-on transition. The
-    // deployment ledger may select it from its batch evidence, so hold it
-    // off explicitly before proving the unguarded forecast path.
-    ai.disable_exhaustion_loyalty_guard();
-    assert!(!ai.exhaustion_loyalty_guard);
-    assert_eq!(
-        ai.settle_site_loyalty_verdict(&g, 0, plot),
-        None,
-        "off, the forecast alone speaks and passes it"
-    );
-    ai.enable_exhaustion_loyalty_guard();
-    let why = ai
-        .settle_site_loyalty_verdict(&g, 0, plot)
-        .expect("under the guard the preferred verdict refuses the plot");
-    assert!(why.contains("rival major's city"), "{why}");
 }
 
 /// The nearest-legal tier founded with no forecast at all. The board of
@@ -338,9 +238,7 @@ fn the_nearest_legal_tier_forecasts_under_the_guard() {
         ai.enable_engine_repairs();
         ai.enable_settler_never_idles();
         if guard {
-            ai.enable_exhaustion_loyalty_guard();
         } else {
-            ai.disable_exhaustion_loyalty_guard();
         }
         ai.attach_journal(Journal::recording());
         // Isolate this optional guard from the fixed production safety

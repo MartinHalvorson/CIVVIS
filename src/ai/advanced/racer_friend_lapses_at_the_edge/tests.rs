@@ -34,12 +34,9 @@ fn seat(gene: bool) -> AdvancedAi {
     ai.enable_befriend_the_strongest();
     ai.enable_friendship_keeps_the_peace();
     ai.enable_friendship_ends_at_the_race();
-    ai.enable_friendship_outlasts_the_gated_race();
     ai.enable_denial_war_needs_the_lane_edge();
     ai.enable_score_seat_keeps_friends();
-    if gene {
-        ai.enable_racer_friend_lapses_at_the_edge();
-    }
+    if gene {}
     ai.base.journal = Journal::recording();
     ai
 }
@@ -89,11 +86,6 @@ fn detail_lines(ai: &AdvancedAi) -> Vec<String> {
         .map(|thought| thought.detail)
         .filter(|detail| detail.contains(GENE))
         .collect()
-}
-
-#[test]
-fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
-    opt_in_off_in_both_controllers(GENE, |ai| ai.racer_friend_lapses_at_the_edge);
 }
 
 /// T11 005236Z t174: Babylon (three space projects) lapsed at 1,082 power
@@ -156,22 +148,4 @@ fn the_lease_refuses_a_racer_over_the_edge() {
     );
     std::sync::Arc::make_mut(&mut game.observed_military_power).insert(0, 100.0);
     assert!(!spared(&on, &game).contains(&1), "under the edge: accepted");
-}
-
-/// A Domination seat is untouched: `score-seat-keeps-friends` does not act
-/// there, so neither does this gene.
-#[test]
-fn a_domination_seat_is_unchanged() {
-    let mut game = three_majors();
-    game.players[1].dvp = 10;
-    std::sync::Arc::make_mut(&mut game.observed_military_power).extend([
-        (0, 300.0),
-        (1, 100.0),
-        (2, 100.0),
-    ]);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_friendship_ends_at_the_race();
-    ai.enable_score_seat_keeps_friends();
-    ai.enable_racer_friend_lapses_at_the_edge();
-    assert!(!ai.racer_friend_lapses_at_the_edge_at(&game, 0, 1));
 }

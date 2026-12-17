@@ -2,13 +2,6 @@ use super::super::early_settler_floor::EARLY_SETTLER_FLOOR_STANDARD_TURN;
 use super::super::holdable_land_keeps_settling::HOLDABLE_LAND_PAYBACK_STANDARD_TURNS;
 use super::*;
 
-#[test]
-fn score_seat_expands_hard_is_opt_in() {
-    super::super::test_support::opt_in_off_in_both_controllers("score-seat-expands-hard", |ai| {
-        ai.score_seat_expands_hard
-    });
-}
-
 /// A founded capital and a second city four to six tiles away, both idle at
 /// population 4, every unit removed, on Online turn 40 of a 200-turn game.
 fn two_idle_cities() -> (Game, u32, u32) {
@@ -54,9 +47,7 @@ fn two_idle_cities() -> (Game, u32, u32) {
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
     ai.enable_no_city_limit();
-    if gene {
-        ai.enable_score_seat_expands_hard();
-    }
+    if gene {}
     ai
 }
 
@@ -90,18 +81,6 @@ fn unit(name: &str) -> Item {
     Item::Unit {
         unit: Name::new(name),
     }
-}
-
-/// The gene needs `no-city-limit` under it and a Score target over it.
-#[test]
-fn it_acts_only_on_a_score_seat_that_has_no_city_limit() {
-    assert!(seat(VictoryTarget::Score, true).score_expands_hard());
-    assert!(!seat(VictoryTarget::Score, false).score_expands_hard());
-    assert!(!seat(VictoryTarget::Science, true).score_expands_hard());
-    assert!(!seat(VictoryTarget::Domination, true).score_expands_hard());
-    let mut bare = AdvancedAi::targeting(VictoryTarget::Score);
-    bare.enable_score_seat_expands_hard();
-    assert!(!bare.score_expands_hard(), "no-city-limit is off");
 }
 
 /// One Settler more than the cities, to six; two while the army is thin.
@@ -215,67 +194,6 @@ fn what_keeps_its_queue() {
     assert!(!AdvancedAi::score_expands_keeps_the_hall(&game, capital));
 }
 
-/// At war with a major the gene adds nothing: the width is the stock one,
-/// a Builder keeps its queue, and past the band turn no Settler is queued.
-#[test]
-fn the_gene_waits_out_a_war() {
-    let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
-    for pid in 0..2 {
-        let settler = game
-            .player_unit_ids(pid)
-            .into_iter()
-            .find(|uid| game.units[uid].kind == "settler")
-            .expect("each player opens with a settler");
-        game.current = pid;
-        game.apply(pid, &Action::FoundCity { unit: settler })
-            .unwrap();
-        for uid in game.player_unit_ids(pid) {
-            game.remove_unit(uid);
-        }
-    }
-    game.current = 0;
-    let capital = game.player_city_ids(0)[0];
-    {
-        let city = game.cities.get_mut(&capital).unwrap();
-        city.pop = 4;
-        city.queue.clear();
-    }
-    let home = game.cities[&capital].pos;
-    game.spawn_unit("warrior", 0, home);
-    game.turn = 40;
-    let ai = seat(VictoryTarget::Score, true);
-    assert!(!AdvancedAi::score_expands_war_holds(&game, 0));
-    assert!(ai.score_expands_hard_at_peace(&game, 0));
-    assert_eq!(
-        ai.no_city_limit_width(&game, 0),
-        Some(AdvancedAi::score_expands_width_for(1, 1))
-    );
-
-    game.at_war.insert((0, 1));
-    assert!(AdvancedAi::score_expands_war_holds(&game, 0));
-    assert!(!ai.score_expands_hard_at_peace(&game, 0));
-    assert_eq!(
-        ai.no_city_limit_width(&game, 0),
-        Some(AdvancedAi::no_city_limit_width_for(1, 1)),
-        "the stock width at war"
-    );
-    // A Builder's queue is the stock rule's at war: it stays.
-    head(&mut game, capital, unit("builder"));
-    let plan = ai.assess(&game, 0);
-    let mut warring = game.clone();
-    ai.claim_early_settler_floor(&mut warring, 0, &plan);
-    assert!(settlers_queued(&warring).is_empty(), "the Builder stays");
-    // Past the band turn, where only the gene keeps the floor open, nothing
-    // is queued at war, idle queue or not.
-    let mut late = game.clone();
-    late.cities.get_mut(&capital).unwrap().queue.clear();
-    late.turn = late.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN) + 5;
-    late.max_turns = late.turn + late.standard_duration(HOLDABLE_LAND_PAYBACK_STANDARD_TURNS) + 40;
-    let plan = ai.assess(&late, 0);
-    ai.claim_early_settler_floor(&mut late, 0, &plan);
-    assert!(settlers_queued(&late).is_empty(), "no Settler at war");
-}
-
 /// A city within eight tiles of a charted rival city is a frontier city.
 #[test]
 fn a_frontier_city_is_one_near_a_rival_city() {
@@ -364,96 +282,4 @@ fn the_capital_trains_back_to_back() {
         ai.claim_early_settler_floor(&mut on, 0, &plan);
         assert_eq!(settlers_queued(&on), vec![capital]);
     }
-}
-
-/// The Plaza's tier list under the gene: the Ancestral Hall, then the Grand
-/// Master's Chapel; and the Hall takes the head of the Plaza city's queue.
-#[test]
-fn the_plaza_takes_the_ancestral_hall_first() {
-    let (mut game, capital, _) = two_idle_cities();
-    game.players[0]
-        .civics
-        .insert(crate::name!("state_workforce"));
-    assert_eq!(BasicAi::plaza_hall_first_item(&game, 0, capital), None);
-    let site = game.cities[&capital]
-        .owned_tiles
-        .iter()
-        .copied()
-        .find(|position| {
-            let tile = &game.map.tiles[position];
-            *position != game.cities[&capital].pos
-                && tile.district.is_none()
-                && !game.rules.is_water(tile)
-                && game.rules.is_passable(tile)
-        })
-        .unwrap();
-    game.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("government_plaza"));
-    game.cities
-        .get_mut(&capital)
-        .unwrap()
-        .districts
-        .insert(crate::name!("government_plaza"), site);
-    assert!(
-        matches!(
-            BasicAi::plaza_hall_first_item(&game, 0, capital),
-            Some(Item::Building { building }) if building == "ancestral_hall"
-        ),
-        "the Hall first"
-    );
-
-    // The claim: the Hall goes ahead of a Granary; off, nothing moves.
-    let granary = Item::Building {
-        building: Name::new("granary"),
-    };
-    head(&mut game, capital, granary.clone());
-    let stock = seat(VictoryTarget::Score, false);
-    let plan = stock.assess(&game, 0);
-    let mut off = game.clone();
-    stock.claim_score_expansion_hall(&mut off, 0, &plan);
-    assert_eq!(off.cities[&capital].queue.first(), Some(&granary));
-    let ai = seat(VictoryTarget::Score, true);
-    let plan = ai.assess(&game, 0);
-    let mut on = game.clone();
-    ai.claim_score_expansion_hall(&mut on, 0, &plan);
-    assert!(AdvancedAi::score_expands_keeps_the_hall(&on, capital));
-    assert!(
-        ai.early_settler_floor_holds(&on, 0, capital, &plan),
-        "the routine claims' hold keeps the Hall"
-    );
-    assert!(
-        !stock.early_settler_floor_holds(&on, 0, capital, &plan),
-        "off, the Hall is routine work"
-    );
-    // The mid-game Settler claim leaves the Hall at the head as well.
-    let mut held = on.clone();
-    garrison(&mut held);
-    let plan_held = ai.assess(&held, 0);
-    ai.claim_holdable_land_settler(&mut held, 0, &plan_held);
-    assert!(
-        AdvancedAi::score_expands_keeps_the_hall(&held, capital),
-        "the holdable-land claim does not displace the Hall"
-    );
-
-    // A soldier keeps its queue against the Hall as well.
-    let mut guarded = game.clone();
-    head(&mut guarded, capital, unit("archer"));
-    let plan = ai.assess(&guarded, 0);
-    ai.claim_score_expansion_hall(&mut guarded, 0, &plan);
-    assert_eq!(
-        guarded.cities[&capital].queue.first(),
-        Some(&unit("archer"))
-    );
-
-    game.cities
-        .get_mut(&capital)
-        .unwrap()
-        .buildings
-        .push(crate::name!("ancestral_hall"));
-    assert!(
-        matches!(
-            BasicAi::plaza_hall_first_item(&game, 0, capital),
-            Some(Item::Building { building }) if building == "grand_masters_chapel"
-        ) || BasicAi::plaza_hall_first_item(&game, 0, capital).is_none(),
-        "then the Chapel, once its government tier is reached"
-    );
 }

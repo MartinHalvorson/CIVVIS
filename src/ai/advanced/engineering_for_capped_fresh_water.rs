@@ -92,15 +92,10 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<CappedEngineering> {
-        let one_city = self.one_capped_city_calls_engineering;
-        if !self.engineering_for_capped_fresh_water && !one_city {
+        if !self.engineering_for_capped_fresh_water {
             return None;
         }
-        let min_cities = if one_city {
-            1
-        } else {
-            ENGINEERING_MIN_CAPPED_CITIES
-        };
+        let min_cities = ENGINEERING_MIN_CAPPED_CITIES;
         let aqueduct = BasicAi::civ_district(g, pid, "aqueduct");
         let tech = g.rules.districts.get(&aqueduct)?.tech?;
         if g.players[pid].techs.contains(&tech) {
@@ -113,7 +108,7 @@ impl AdvancedAi {
                 let city = &g.cities[cid];
                 city.pop >= aqueduct_claims_the_capped_queue::CAPPED_AQUEDUCT_MIN_POP
                     && city.pop as f64 + 1.0 - g.city_housing(city) >= 0.0
-                    && (one_city || BasicAi::civ_building(g, pid, *cid, "granary").is_none())
+                    && (BasicAi::civ_building(g, pid, *cid, "granary").is_none())
                     && !g.city_has_district_family(city, crate::name!("aqueduct"))
             })
             .collect();
@@ -186,11 +181,11 @@ impl AdvancedAi {
     pub(super) fn capped_engineering_pick(&self, pick: &CappedEngineering) -> &'static str {
         think!(self.journal(), Research, Decision, "Engineering for the capped fresh-water cities";
                "{}: {} {} within one of {} housing {} a legal {} site once {} is known, about {:.1} turns of research",
-               if self.one_capped_city_calls_engineering { "one-capped-city-calls-engineering" } else { "engineering-for-capped-fresh-water" },
+               "engineering-for-capped-fresh-water",
                pick.cities,
                if pick.cities == 1 { "city" } else { "cities" },
                if pick.cities == 1 { "its" } else { "their" },
-               if self.one_capped_city_calls_engineering { "has" } else { "have their Granary and" },
+               "have their Granary and",
                plain(pick.aqueduct.as_str()), plain(pick.tech.as_str()), pick.turns);
         pick.tech.as_str()
     }

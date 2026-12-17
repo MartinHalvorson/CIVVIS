@@ -508,9 +508,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.base.contact_fleet
-            || !(self.base.naval_recon_on() || self.base.island_exploration_active(g, pid))
-        {
+        if !self.base.contact_fleet || !self.base.naval_recon_on() {
             return false;
         }
         let Item::Unit { unit } = item else {

@@ -43,7 +43,6 @@
 //! the journal for `outgrown-army-holds-the-claims-2:`.
 
 use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
-use super::near_rival_deterrence_holds_late_2::BUILDUP_LATCH_STANDARD;
 use super::*;
 
 /// How close to one of our cities the neighbour's soldier must have stood.
@@ -67,64 +66,6 @@ pub(crate) enum HiddenNeighbour {
 }
 
 impl AdvancedAi {
-    /// Version 1 or 2 is on: every read of version 1's flag.
-    pub(super) fn outgrown_army_on(&self) -> bool {
-        self.outgrown_army_holds_the_claims || self.outgrown_army_holds_the_claims_2
-    }
-
-    /// Once a turn, from the turn-start frame: the turn each met major at
-    /// peace last had a land soldier in sight within [`OUTGROWN_DOOR_TILES`]
-    /// of one of our cities. Exact no-op (and the memory cleared) with
-    /// version 2 off.
-    #[cfg(test)]
-    pub(super) fn remember_outgrown_door_sightings(&mut self, g: &Game, pid: usize) {
-        let mut visible = None;
-        self.remember_outgrown_door_sightings_with_vision(g, pid, &mut visible);
-    }
-
-    pub(super) fn remember_outgrown_door_sightings_with_vision(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        visible: &mut Option<std::sync::Arc<TileBits>>,
-    ) {
-        if !self.outgrown_army_holds_the_claims_2 {
-            self.outgrown_door_sightings.clear();
-            return;
-        }
-        let homes: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| city.pos)
-            .collect();
-        if homes.is_empty() {
-            return;
-        }
-        for unit in g.units.values() {
-            if unit.owner == pid
-                || !g.players.get(unit.owner).is_some_and(|other| {
-                    other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
-                        && !other.is_free_city
-                        && g.has_met(pid, other.id)
-                        && !g.is_at_war(pid, other.id)
-                })
-                || !Self::outgrown_door_soldier(g, unit)
-                || !homes
-                    .iter()
-                    .any(|home| g.wdist(*home, unit.pos) <= OUTGROWN_DOOR_TILES)
-            {
-                continue;
-            }
-            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
-            if g.sees(visible_ref, unit.pos) && g.unit_visible_to(unit.id, pid) {
-                self.outgrown_door_sightings.insert(unit.owner, g.turn);
-            }
-        }
-    }
-
     /// A land combat unit that is not a scout.
     fn outgrown_door_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
         g.rules.units.get(unit.kind).is_some_and(|spec| {
@@ -133,92 +74,6 @@ impl AdvancedAi {
                 && spec.promotion_class != "recon"
                 && (spec.is_melee_capable() || spec.has_ranged_attack())
         })
-    }
-
-    /// Version 2's neighbour test for `rival` against our cities `homes`:
-    /// why it counts as near though none of its known cities stands within
-    /// `DETERRENCE_NEAR_TILES`. `None` with version 2 off, below
-    /// [`OUTGROWN_HIDDEN_RATIO`] of our power, and with no such sign. Does
-    /// not read the buildup latch; callers do.
-    pub(super) fn outgrown_hidden_neighbour(
-        &self,
-        g: &Game,
-        pid: usize,
-        homes: &[Pos],
-        rival: usize,
-    ) -> Option<HiddenNeighbour> {
-        if !self.outgrown_army_holds_the_claims_2 || homes.is_empty() {
-            return None;
-        }
-        if g.military_power(rival) < OUTGROWN_HIDDEN_RATIO * g.military_power(pid).max(1.0) {
-            return None;
-        }
-        let nearest = g
-            .cities
-            .values()
-            .filter(|city| city.owner == rival)
-            .flat_map(|city| homes.iter().map(move |home| g.wdist(*home, city.pos)))
-            .min();
-        if let Some(gap) = nearest {
-            if gap <= DETERRENCE_NEAR_TILES {
-                // Version 1's own neighbour, not this one's.
-                return None;
-            }
-            if gap <= OUTGROWN_FAR_CITY_TILES {
-                return Some(HiddenNeighbour::FarCity(gap));
-            }
-        }
-        let span = g.standard_duration(BUILDUP_LATCH_STANDARD).max(1);
-        self.outgrown_door_sightings
-            .get(&rival)
-            .filter(|seen| **seen <= g.turn && g.turn - **seen < span)
-            .map(|seen| HiddenNeighbour::Soldier(*seen))
-    }
-
-    /// Whether version 2 makes `rival` the deterrent's neighbour this turn:
-    /// its buildup latch holds and [`Self::outgrown_hidden_neighbour`] reads
-    /// it near. False with version 2 off.
-    pub(super) fn outgrown_hidden_deterrence_neighbour(
-        &self,
-        g: &Game,
-        pid: usize,
-        homes: &[Pos],
-        rival: usize,
-    ) -> bool {
-        if !self.outgrown_army_holds_the_claims_2 {
-            return false;
-        }
-        let latch = g.standard_duration(BUILDUP_LATCH_STANDARD).max(1);
-        self.deterrence_buildup_latch
-            .get(&rival)
-            .is_some_and(|seen| *seen <= g.turn && g.turn - *seen < latch)
-            && self
-                .outgrown_hidden_neighbour(g, pid, homes, rival)
-                .is_some()
-    }
-
-    /// The journal's reason when this version, not a known city within ten
-    /// tiles, made `rival` the deterrent's neighbour. `None` otherwise and
-    /// with version 2 off.
-    pub(super) fn outgrown_hidden_deterrence_reason(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> Option<String> {
-        if !self.outgrown_army_holds_the_claims_2 {
-            return None;
-        }
-        let homes: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
-            .collect();
-        if !self.outgrown_hidden_deterrence_neighbour(g, pid, &homes, rival) {
-            return None;
-        }
-        self.outgrown_hidden_neighbour(g, pid, &homes, rival)
-            .map(|why| Self::outgrown_hidden_reason(g, why))
     }
 
     /// The journal's words for a hidden neighbour.

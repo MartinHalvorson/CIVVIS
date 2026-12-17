@@ -130,14 +130,7 @@ impl AdvancedAi {
     /// The gene is on, `no-city-limit` carries it, and the seat aims at
     /// Score.
     pub(super) fn score_expands_hard(&self) -> bool {
-        self.score_seat_expands_hard
-            && self.no_city_limit
-            && self.victory_target == Some(VictoryTarget::Score)
-    }
-
-    /// [`Self::score_expands_hard`] inside the settling window.
-    pub(super) fn score_expands_hard_now(&self, g: &Game) -> bool {
-        self.score_expands_hard() && self.holdable_land_window(g)
+        false
     }
 
     /// Whether a living major is at war with `pid`. While one is, the gene
@@ -150,12 +143,6 @@ impl AdvancedAi {
                 && !other.is_barbarian
                 && g.is_at_war(pid, other.id)
         })
-    }
-
-    /// [`Self::score_expands_hard_now`] while no major is at war with `pid`:
-    /// the gate of everything the gene adds to the Settler claims.
-    pub(super) fn score_expands_hard_at_peace(&self, g: &Game, pid: usize) -> bool {
-        self.score_expands_hard_now(g) && !Self::score_expands_war_holds(g, pid)
     }
 
     /// The Settlers that may be walking or in production at once. See the
@@ -215,72 +202,6 @@ impl AdvancedAi {
             g.cities[&cid].queue.first(),
             Some(Item::Building { building }) if *building == "ancestral_hall"
         )
-    }
-
-    /// See the module, item 4: once the Plaza stands, the Ancestral Hall takes
-    /// the head of its city's queue, ahead of routine work and of a Settler
-    /// at most a quarter paid. Exact no-op with the gene off.
-    pub(super) fn claim_score_expansion_hall(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) {
-        if !self.score_expands_hard_now(g) {
-            return;
-        }
-        let hall = Item::Building {
-            building: crate::name!("ancestral_hall"),
-        };
-        let Some(cid) = g
-            .player_city_ids(pid)
-            .into_iter()
-            .find(|cid| g.can_produce(pid, *cid, &hall))
-        else {
-            return;
-        };
-        let city = &g.cities[&cid];
-        if city.queue.first() == Some(&hall)
-            || plan.threatened_city == Some(cid)
-            || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= SCORE_EXPANDS_ATTACK_MEMORY)
-        {
-            return;
-        }
-        let gives_way = match city.queue.first() {
-            None => true,
-            Some(head @ Item::Unit { unit }) if *unit == "settler" => {
-                let cost = g.item_cost_for_city(pid, cid, head);
-                g.item_invested_production(cid, head)
-                    <= SCORE_EXPANDS_HALL_OVER_SETTLER_SHARE * cost
-            }
-            Some(_) => {
-                Self::early_settler_may_displace(g, pid, cid)
-                    || Self::score_expands_may_displace(g, pid, cid)
-            }
-        };
-        if !gives_way {
-            return;
-        }
-        let displaced = city.queue.first().cloned();
-        let name = city.name.clone();
-        let cost = g.item_cost_for_city(pid, cid, &hall);
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city: cid,
-                item: hall,
-            },
-        )
-        .is_ok()
-        {
-            think!(self.journal(), Expansion, Decision,
-                "{name} raises the Ancestral Hall before its next Settler";
-                "score-seat-expands-hard: {cost:.0} Production for half again as much toward \
-                 every Settler here and a free Builder in every new city{}",
-                displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))));
-        }
     }
 }
 

@@ -5,13 +5,6 @@ use super::*;
 use crate::rules::Yields;
 use std::sync::Arc;
 
-#[test]
-fn first_ship_sails_from_open_water_is_opt_in() {
-    super::test_support::opt_in_off_in_both_controllers("first-ship-sails-from-open-water", |ai| {
-        ai.first_ship_sails_from_open_water
-    });
-}
-
 /// An all-grassland board (a second, idle major) with Sailing known and two
 /// of our cities: the
 /// lake city (founded first, so the lower id) whose only water is one lake
@@ -71,9 +64,7 @@ fn two_waters(lake_production: f64, port_production: f64) -> (Game, u32, u32) {
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_first_ship_closes_the_dark_age();
-    if gene {
-        ai.enable_first_ship_sails_from_open_water();
-    }
+    if gene {}
     ai
 }
 

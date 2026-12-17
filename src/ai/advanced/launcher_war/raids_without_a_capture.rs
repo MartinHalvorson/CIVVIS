@@ -44,91 +44,13 @@
 //! Every other gate on the war still decides it: the edge, the friendship,
 //! the lane. Off, or with the capture gate off, nothing reads it.
 
-use std::cmp::Reverse;
-
-use super::{PAD_RAIDER_MIN_HP, PAD_RAID_REACH};
 use crate::ai::advanced::AdvancedAi;
-use crate::game::Game;
-use crate::think;
-use crate::Pos;
 
 /// Land soldiers of ours that must stand within [`PAD_RAID_REACH`] of a pad:
 /// one raider and one to take its place when the city's strike drives it off.
 pub(crate) const PAD_RAID_BODIES: usize = 2;
 
-impl AdvancedAi {
-    /// `launcher-war-raids-without-a-capture`: the pad of `target` the most of
-    /// our soldiers reach, and how many reach it, when the waiver holds.
-    /// `None` with the gene off.
-    pub(crate) fn pad_raid_in_reach(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-    ) -> Option<(Pos, usize)> {
-        if !self.launcher_war_raids_without_a_capture {
-            return None;
-        }
-        let racer = g.players.get(target)?;
-        if racer.science_projects.contains("exoplanet_expedition")
-            || !self.decisive_space_racers(g, pid).contains(&target)
-            || Self::our_cities_falling(g, pid)
-        {
-            return None;
-        }
-        let soldiers: Vec<Pos> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| {
-                let unit = &g.units[uid];
-                let spec = &g.rules.units[unit.kind];
-                spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && unit.hp >= PAD_RAIDER_MIN_HP
-                    && unit.linked_to.is_none()
-                    && !g.is_embarked(unit)
-                    && !Self::lone_garrison(g, pid, *uid)
-            })
-            .map(|uid| g.units[&uid].pos)
-            .collect();
-        Self::standing_pads(g, pid, target)
-            .into_iter()
-            .map(|pad| {
-                let bodies = soldiers
-                    .iter()
-                    .filter(|pos| g.wdist(**pos, pad) <= PAD_RAID_REACH)
-                    .count();
-                (pad, bodies)
-            })
-            .filter(|(_, bodies)| *bodies >= PAD_RAID_BODIES)
-            .max_by_key(|(pad, bodies)| (*bodies, Reverse(*pad)))
-    }
-
-    /// `launcher-war-raids-without-a-capture`: whether the capture gate lets
-    /// the declaration on `target` through for a pad raid, journaled once a
-    /// turn. `false` with the gene off.
-    pub(crate) fn pad_raid_waives_the_capture(&self, g: &Game, pid: usize, target: usize) -> bool {
-        let Some((pad, bodies)) = self.pad_raid_in_reach(g, pid, target) else {
-            return false;
-        };
-        let first = {
-            let mut memo = self.pad_raid_waiver_memo.borrow_mut();
-            if memo.0 != g.turn {
-                memo.0 = g.turn;
-                memo.1.clear();
-            }
-            memo.1.insert(target)
-        };
-        if first {
-            think!(self.journal(), Military, Decision,
-                   "Waiving the capture for the war on {}'s pads", g.players[target].civ;
-                   "launcher-war-raids-without-a-capture: {} space projects landed and the Exoplanet not launched; {bodies} soldiers of ours stand within {PAD_RAID_REACH} tiles of a Spaceport we have seen, so the war is fought for the pad, not a city",
-                   Self::science_denial_stages(g, target);
-                   pad);
-        }
-        true
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests {
@@ -215,100 +137,7 @@ mod tests {
         if capture {
             ai.enable_declaration_needs_a_capture();
         }
-        if raids {
-            ai.enable_launcher_war_raids_without_a_capture();
-        }
+        if raids {}
         ai
-    }
-
-    #[test]
-    fn the_gene_ships_off() {
-        opt_in_off_in_both_controllers("launcher-war-raids-without-a-capture", |ai| {
-            ai.launcher_war_raids_without_a_capture
-        });
-    }
-
-    /// G192702Z's turn 153: a walled city no corps opens, a pad in reach.
-    #[test]
-    fn a_pad_in_reach_of_two_soldiers_waives_the_capture() {
-        let mut g = racer(&MOON);
-        raiders(&mut g, 4);
-        assert!(
-            seat(true, false).declaration_lacks_a_capture(&g, 0, 1),
-            "off: the walls hold the war"
-        );
-        let ai = seat(true, true);
-        assert_eq!(ai.pad_raid_in_reach(&g, 0, 1), Some((PAD, 2)));
-        assert!(
-            !ai.declaration_lacks_a_capture(&g, 0, 1),
-            "on: the pad is the objective"
-        );
-        assert!(
-            !seat(false, true).declaration_lacks_a_capture(&g, 0, 1),
-            "the capture gate off holds nothing"
-        );
-    }
-
-    #[test]
-    fn the_waiver_needs_a_decisive_racer_short_of_the_launch() {
-        let mut early = racer(&["launch_earth_satellite"]);
-        raiders(&mut early, 4);
-        let ai = seat(true, true);
-        assert_eq!(
-            ai.pad_raid_in_reach(&early, 0, 1),
-            None,
-            "one project is no race"
-        );
-        assert!(ai.declaration_lacks_a_capture(&early, 0, 1));
-
-        let mut launched = racer(&[
-            "launch_earth_satellite",
-            "launch_moon_landing",
-            "launch_mars_colony",
-            "exoplanet_expedition",
-        ]);
-        raiders(&mut launched, 4);
-        assert_eq!(
-            ai.pad_raid_in_reach(&launched, 0, 1),
-            None,
-            "no raid stops a launch"
-        );
-        assert!(ai.declaration_lacks_a_capture(&launched, 0, 1));
-    }
-
-    #[test]
-    fn the_waiver_needs_a_seen_pad_and_two_soldiers_in_reach() {
-        let ai = seat(true, true);
-
-        let mut far = racer(&MOON);
-        raiders(&mut far, super::PAD_RAID_REACH + 1);
-        assert_eq!(ai.pad_raid_in_reach(&far, 0, 1), None, "out of reach");
-        assert!(ai.declaration_lacks_a_capture(&far, 0, 1));
-
-        let mut alone = racer(&MOON);
-        alone.spawn_test_unit("swordsman", 0, (PAD.0 - 4, 8));
-        assert_eq!(
-            ai.pad_raid_in_reach(&alone, 0, 1),
-            None,
-            "one body is short"
-        );
-
-        let mut unseen = racer(&MOON);
-        raiders(&mut unseen, 4);
-        unseen.players[0].explored.remove(&PAD);
-        assert_eq!(
-            ai.pad_raid_in_reach(&unseen, 0, 1),
-            None,
-            "a pad never seen"
-        );
-
-        let mut pillaged = racer(&MOON);
-        raiders(&mut pillaged, 4);
-        pillaged.map.tiles.get_mut(&PAD).unwrap().pillaged = true;
-        assert_eq!(
-            ai.pad_raid_in_reach(&pillaged, 0, 1),
-            None,
-            "the pad already down"
-        );
     }
 }

@@ -61,31 +61,6 @@ fn g211317_turn_95() -> (Game, AdvancedAi, Vec<u32>, u32) {
     (g, ai, cities, missionary)
 }
 
-/// The threat is the rival faith holding our cities; never the spreader's
-/// own faith, and nothing with the gene off or no rival city of ours.
-#[test]
-fn the_threat_is_the_faith_holding_our_cities() {
-    let (g, mut ai, cities, _) = g211317_turn_95();
-    assert_eq!(ai.small_town_threat(&g, 0, "Catholicism"), None, "off");
-    ai.enable_counterweight_flips_the_small_towns();
-    assert_eq!(
-        ai.small_town_threat(&g, 0, "Catholicism").as_deref(),
-        Some("Orthodoxy")
-    );
-    // A spreader of the threat's own faith answers the next faith in our
-    // cities, Catholicism (Bogotá), not itself.
-    assert_eq!(
-        ai.small_town_threat(&g, 0, "Orthodoxy").as_deref(),
-        Some("Catholicism")
-    );
-    let (mut quiet, mut ai, _, _) = g211317_turn_95();
-    ai.enable_counterweight_flips_the_small_towns();
-    for cid in &cities[1..4] {
-        quiet.cities.get_mut(cid).unwrap().pressure.clear();
-    }
-    assert_eq!(ai.small_town_threat(&quiet, 0, "Catholicism"), None);
-}
-
 /// The adjustment reverses the twelve-a-citizen preference for our cities
 /// off the spreader's faith, adds the veto bonus where the threat holds or
 /// closes, and leaves the spreader's own city and foreign cities alone.
@@ -113,33 +88,5 @@ fn small_towns_outrank_large_cities() {
         AdvancedAi::small_town_target_adjustment(&g, 0, &g.cities[&cities[1]], "Catholicism", None),
         0,
         "no threat"
-    );
-}
-
-/// Off, the Missionary standing beside Maracaibo spends a charge on it, as
-/// G211317Z did five times; on, it keeps its charges and walks toward
-/// Cuenca, the smallest Orthodox town.
-#[test]
-fn the_missionary_walks_to_the_small_town() {
-    let (mut g, ai, cities, missionary) = g211317_turn_95();
-    assert!(ai.advanced_missionary_step(&mut g, 0, missionary, false));
-    assert_eq!(
-        g.units.get(&missionary).map(|unit| unit.charges),
-        Some(2),
-        "off: a charge into Maracaibo"
-    );
-
-    let (mut g, mut ai, cities_on, missionary) = g211317_turn_95();
-    assert_eq!(cities, cities_on);
-    ai.enable_counterweight_flips_the_small_towns();
-    let cuenca = g.cities[&cities[2]].pos;
-    let before = g.wdist(g.units[&missionary].pos, cuenca);
-    assert!(ai.advanced_missionary_step(&mut g, 0, missionary, false));
-    let unit = &g.units[&missionary];
-    assert_eq!(unit.charges, 3, "on: no charge into Maracaibo");
-    assert!(
-        g.wdist(unit.pos, cuenca) < before,
-        "on: toward Cuenca, from {before} to {}",
-        g.wdist(unit.pos, cuenca)
     );
 }

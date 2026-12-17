@@ -198,25 +198,13 @@ impl AdvancedAi {
     /// away; the printed cost with the gene off. Ordering the goal's own
     /// prerequisites this way cannot lengthen the path — every one of them is
     /// researched before the goal whatever the order.
-    pub(super) fn beeline_step_cost(&self, g: &Game, pid: usize, node: &str, techs: bool) -> f64 {
+    pub(super) fn beeline_step_cost(&self, g: &Game, node: &str, techs: bool) -> f64 {
         let cost = if techs {
             g.rules.techs[node].cost
         } else {
             g.rules.civics[node].cost
         };
-        if !self.chase_every_boost {
-            return cost;
-        }
-        let frac = Self::boost_frac(g, node, techs).clamp(0.0, 0.99);
-        if Self::boost_in_hand(g, pid, node, techs) {
-            return cost * (1.0 - frac);
-        }
-        match self.chase_for(g, pid, node) {
-            Some(chase) if self.chase_one_action_away(g, pid, &chase) => {
-                cost * (1.0 - frac * CHASE_ONE_STEP_FRACTION)
-            }
-            _ => cost,
-        }
+        cost
     }
 
     /// The production premium `production_value` adds for `item` in city
@@ -231,10 +219,7 @@ impl AdvancedAi {
         item: &Item,
         raw: f64,
     ) -> f64 {
-        if self.chase_every_boost {
-            self.chase_production_premium(g, pid, cid, item)
-                .min(raw.max(0.0) * CHASE_PRODUCTION_RAW_FRACTION)
-        } else if self.chase_every_boost_2 {
+        if self.chase_every_boost_2 {
             self.chase_current_production_premium(g, pid, cid, item)
                 .min(raw.max(0.0) * CHASE_V2_PRODUCTION_RAW_FRACTION)
         } else {
@@ -252,15 +237,10 @@ impl AdvancedAi {
         improvement: &str,
         value: f64,
     ) -> f64 {
-        if self.eureka_chasing_builder_2 && !self.chase_every_boost {
+        if self.eureka_chasing_builder_2 {
             return self.eureka_builder_v2_premium(g, pos, improvement, value);
         }
-        let premium = self.eureka_builder_premium(g, pos, improvement);
-        if self.chase_every_boost && !self.eureka_chasing_builder {
-            premium.min(value.max(0.0) * CHASE_BUILDER_VALUE_FRACTION)
-        } else {
-            premium
-        }
+        0.0
     }
 
     /// The trigger key an item advances, in the chase table's own spelling.
@@ -417,42 +397,6 @@ impl AdvancedAi {
             })
             .sum();
         premium.min(CHASE_PRODUCTION_VALUE_CAP)
-    }
-
-    /// What a kill by `uid` on `target` earns in open boosts: `kill_with:` the
-    /// attacker's own kind, `kills`, `barbs_killed` against the Barbarian
-    /// seat, and `camps` for a defender standing on a camp. Zero with the gene
-    /// off. The caller adds this only to a kill the exact evaluation says the
-    /// attacker survives.
-    pub(super) fn chase_kill_premium(&self, g: &Game, pid: usize, uid: u32, target: Pos) -> f64 {
-        if !self.chase_every_boost {
-            return 0.0;
-        }
-        let Some(attacker) = g.units.get(&uid) else {
-            return 0.0;
-        };
-        let kill_with = format!("kill_with:{}", attacker.kind);
-        let barbarian = g
-            .unit_ids_at(target)
-            .iter()
-            .any(|other| g.players[g.units[other].owner].is_barbarian);
-        let camp = g
-            .map
-            .get(target)
-            .is_some_and(|tile| tile.improvement.as_deref() == Some("barbarian_camp"));
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| {
-                let trigger = chase.trigger.as_str();
-                trigger == kill_with
-                    || trigger == "kills"
-                    || (barbarian && trigger == "barbs_killed")
-                    || (camp && trigger == "camps")
-            })
-            .map(|chase| chase.per_step() * CHASE_KILL_VALUE_PER_POINT)
-            .sum();
-        premium.min(CHASE_KILL_VALUE_CAP)
     }
 }
 

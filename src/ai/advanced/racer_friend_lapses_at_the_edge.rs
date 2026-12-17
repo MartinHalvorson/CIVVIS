@@ -47,25 +47,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// `racer-friend-lapses-at-the-edge`: whether `score-seat-keeps-friends`
-    /// leaves `other` to `friendship-ends-at-the-race`. `false` with either
-    /// gene off, off the seats that gene acts for, for a rival not racing to
-    /// win, and while our army is under the lane's launcher edge.
-    pub(super) fn racer_friend_lapses_at_the_edge_at(
-        &self,
-        g: &Game,
-        pid: usize,
-        other: usize,
-    ) -> bool {
-        self.racer_friend_lapses_at_the_edge
-            && self.friendship_ends_at_the_race
-            && self.score_keeps_friends_on(g)
-            && self.friend_is_racing(g, other)
-            && g.military_power(pid)
-                >= self.lane_launcher_edge(g) * self.steady_rival_power(g, other).max(1.0)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

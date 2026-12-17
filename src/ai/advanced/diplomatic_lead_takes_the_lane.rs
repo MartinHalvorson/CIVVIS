@@ -119,42 +119,6 @@ impl AdvancedAi {
             VictoryTarget::Diplomacy | VictoryTarget::Domination | VictoryTarget::Score => false,
         }
     }
-
-    /// See the module. Runs once a turn, before the turn reads its target.
-    /// A no-op with the gene off, on a Domination, Score or Diplomacy target,
-    /// or without the lead and a trailing lane.
-    pub(super) fn take_the_diplomatic_lead(&mut self, g: &Game, pid: usize) {
-        if !self.diplomatic_lead_takes_the_lane {
-            return;
-        }
-        let Some(target) = self.victory_target.filter(|target| {
-            matches!(
-                target,
-                VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion
-            )
-        }) else {
-            return;
-        };
-        let Some((ours, best_rival)) = Self::congress_lead_for_switch(g, pid, target)
-            .filter(|_| Self::lane_trails_the_field(g, pid, target))
-        else {
-            self.diplomatic_lead_since = None;
-            return;
-        };
-        // The retarget is permanent, so one frame's reading cannot make it.
-        let first_read = *self.diplomatic_lead_since.get_or_insert(g.turn);
-        if g.turn <= first_read {
-            return;
-        }
-        think!(self.journal(), Strategy, Strategy,
-               "Taking the Diplomatic lane from {}", target.as_str();
-               "diplomatic-lead-takes-the-lane: {ours} Diplomatic Victory Points against the next rival's {best_rival}, and the {} lane trails the field",
-               target.as_str());
-        // Read by `handed-lane-keeps-the-competition`
-        // (`advanced/diplo_competition_claim.rs`); nothing else reads it.
-        self.took_the_diplomatic_lane = true;
-        self.retarget(VictoryTarget::Diplomacy);
-    }
 }
 
 #[cfg(test)]

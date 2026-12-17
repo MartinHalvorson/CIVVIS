@@ -1929,7 +1929,7 @@ impl AdvancedAi {
             can_annex: g.annexes_tiles_with_own_yields(pid),
             coastal: self.coastal_city_sites_on(),
             coastal_resources: self.coastal_city_sites_2,
-            fresh_water: self.fresh_water_prices_the_site,
+            fresh_water: false,
             nusantara: self.nusantara_settles_the_shore,
             tundra: self.russia_settles_the_tundra,
         }
@@ -2520,31 +2520,6 @@ impl AdvancedAi {
             Some((_, _, credit, _, _)) => credit,
             None => self.contested_land_credit(g, pid, pos),
         };
-        if self.defensible_sites {
-            value += match scan {
-                Some((threats, distance, _, _, _)) => {
-                    let camp_distance = threats
-                        .barb_posts
-                        .iter()
-                        .map(|&camp| flat_dist.dist_capped(g, pos, camp, 6))
-                        .min()
-                        .unwrap_or(20);
-                    let exposure = if camp_distance < 6 {
-                        (6 - camp_distance) as f64 * 7.0
-                    } else {
-                        0.0
-                    };
-                    let support_distance = distance.unwrap_or(0);
-                    let isolation = if support_distance > 6 {
-                        (support_distance - 6).min(6) as f64 * 5.0
-                    } else {
-                        0.0
-                    };
-                    -(exposure + isolation)
-                }
-                None => self.defensibility(g, pid, pos),
-            };
-        }
         // `chokepoint-siting` / `canal-city`: the gates this city's own
         // ground would hold, and the two seas its center would join. Both
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
@@ -2559,7 +2534,6 @@ impl AdvancedAi {
             }
             None => {
                 value += self.chokepoint_site_bonus(g, pid, pos);
-                value += self.canal_city_bonus(g, pid, pos);
             }
         }
         // `napoleon-camps-protect-each-other` and

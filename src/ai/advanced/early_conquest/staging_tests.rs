@@ -28,7 +28,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
     g.current = 0;
     let uid = g.spawn_test_unit("warrior", 0, (10, 12));
     let mut ai = AdvancedAi::new();
-    ai.enable_early_conquest_opening();
     ai.conquest_opening = Some(ConquestOpening {
         target: 1,
         city: target,
@@ -54,71 +53,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
     };
     assert_ne!(home, target);
     (g, ai, plan, uid)
-}
-
-#[test]
-fn reserved_force_stages_for_its_opening_during_expansion() {
-    let (mut g, mut ai, plan, uid) = fixture();
-    let start = g.units[&uid].pos;
-    let rally = ai.conquest_opening.as_ref().unwrap().rally;
-    let mut off = ai.clone();
-    off.disable_early_conquest_opening();
-    assert_eq!(
-        off.campaign_staging_step(&mut g.clone(), 0, uid, &plan),
-        None
-    );
-    assert_eq!(ai.campaign_staging_step(&mut g, 0, uid, &plan), Some(true));
-    assert!(g.wdist(g.units[&uid].pos, rally) < g.wdist(start, rally));
-    assert!(!g.is_at_war(0, 1), "assembly never declares a war");
-}
-
-#[test]
-fn opening_staging_reaches_the_military_dispatch() {
-    let (mut g, mut ai, plan, uid) = fixture();
-    let start = g.units[&uid].pos;
-    let rally = ai.conquest_opening.as_ref().unwrap().rally;
-    assert!(ai.advanced_military_step(&mut g, 0, uid, &plan));
-    assert!(g.wdist(g.units[&uid].pos, rally) < g.wdist(start, rally));
-    assert!(!g.is_at_war(0, 1));
-}
-
-#[test]
-fn opening_staging_respects_defense_guards_health_and_existing_wars() {
-    for case in 0..8 {
-        let (mut g, mut ai, mut plan, uid) = fixture();
-        match case {
-            0 => ai.conquest_opening.as_mut().unwrap().force.clear(),
-            1 => {
-                plan.threatened_city = g.city_at((6, 12));
-            }
-            2 => {
-                plan.strategy = GrandStrategy::Recovery;
-            }
-            3 => {
-                g.at_war.insert((0, 1));
-            }
-            4 => {
-                g.units.get_mut(&uid).unwrap().hp = 1;
-            }
-            5 => {
-                ai.settler_guards.insert(999, uid);
-            }
-            6 => {
-                g.turn = g.standard_duration(CONQUEST_COMMIT_DEADLINE);
-            }
-            7 => {
-                ai.conquest_opening.as_mut().unwrap().declared = Some(19);
-            }
-            _ => unreachable!(),
-        }
-        let before = g.units[&uid].pos;
-        assert_eq!(
-            ai.campaign_staging_step(&mut g, 0, uid, &plan),
-            None,
-            "case {case}"
-        );
-        assert_eq!(g.units[&uid].pos, before, "case {case}");
-    }
 }
 
 #[test]

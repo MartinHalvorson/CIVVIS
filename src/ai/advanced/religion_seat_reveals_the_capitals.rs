@@ -15,12 +15,6 @@
 //! known city, including a remembered one, is enough to leave this purchase
 //! to the ordinary cadence. No claim of native execution or victory benefit.
 
-use super::{AdvancedAi, Game, VictoryTarget};
+use super::AdvancedAi;
 
-impl AdvancedAi {
-    pub(super) fn religion_seat_reveals_the_capitals_active(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_reveals_the_capitals
-            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
-            && g.players[pid].religion.is_some()
-    }
-}
+impl AdvancedAi {}

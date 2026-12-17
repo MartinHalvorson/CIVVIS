@@ -4,7 +4,6 @@
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Game, Item, QuickDeal};
 use crate::name::Name;
-use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
 
 mod native_heritage;
@@ -179,16 +178,6 @@ impl AdvancedAi {
             .then_some("cold_war")
     }
 
-    /// The rival pressure, as a percent of the global culture-victory bar,
-    /// at which a rival becomes a defensive threat. Off, version one's 50.
-    pub(super) fn culture_threat_pressure(&self) -> i32 {
-        if self.culture_threat_early {
-            CULTURE_THREAT_PRESSURE_EARLY
-        } else {
-            CULTURE_THREAT_PRESSURE
-        }
-    }
-
     /// Public counters, not score or our own small domestic total. Firaxis's
     /// WorldRankings.lua:1674-1687 compares visitors with the largest rival
     /// staycationer count. Halfway is a preparation threshold, not a forecast
@@ -197,14 +186,13 @@ impl AdvancedAi {
         if !self.victory_planning || !g.victory_conditions.culture {
             return BTreeSet::new();
         }
-        let bar = self.culture_threat_pressure();
         self.rival_culture_pressures(g)
             .into_iter()
             .filter(|(rival, pressure)| {
                 *rival != pid
                     && !g.same_team(pid, *rival)
                     && g.has_met(pid, *rival)
-                    && *pressure >= bar
+                    && *pressure >= CULTURE_THREAT_PRESSURE
             })
             .map(|(rival, _)| rival)
             .collect()
@@ -227,27 +215,6 @@ impl AdvancedAi {
     /// is defending against. Off, exactly [`AdvancedAi::culture_deal_safe`].
     pub(super) fn culture_deal_allowed(&self, deal: &QuickDeal, threats: &BTreeSet<usize>) -> bool {
         Self::culture_deal_safe(deal, threats)
-            && !(self.culture_threat_early
-                && deal.direction == "sell"
-                && threats.contains(&deal.partner))
-    }
-
-    /// `culture-threat-early`: a culture threat is a denunciation candidate.
-    /// The denouncement starts the Formal War clock the war desk already
-    /// reads (`preferred_war_opening`) and costs the rival the friendship and
-    /// alliance routes to our market. One per turn, the most pressing rival
-    /// first, on the primitive [`AdvancedAi::denounce_most_pressing`] that
-    /// `science-threat-denial` shares: the engine's own legality (met, at
-    /// peace, not friends or allied, not already denounced) is read from the
-    /// diplomacy family rather than assumed. Returns the denounced rival.
-    pub(super) fn culture_threat_denunciation(&self, g: &mut Game, pid: usize) -> Option<usize> {
-        if !self.culture_threat_early {
-            return None;
-        }
-        let pressures = self.rival_culture_pressures(g);
-        let mut ranked: Vec<usize> = self.culture_trade_threats(g, pid).into_iter().collect();
-        ranked.sort_by_key_shared(|rival| (-pressures.get(rival).copied().unwrap_or(0), *rival));
-        Self::denounce_most_pressing(g, pid, &ranked)
     }
 
     /// Late tourism defense is useful even when someone else holds the
@@ -312,14 +279,13 @@ impl AdvancedAi {
             return 0.0;
         }
         let ours = g.domestic_tourists(pid).max(0) as f64;
-        let bar = self.culture_threat_pressure();
         self.rival_culture_pressures(g)
             .into_iter()
             .filter(|(rival, pressure)| {
                 *rival != pid
                     && !g.same_team(pid, *rival)
                     && g.has_met(pid, *rival)
-                    && *pressure >= bar
+                    && *pressure >= CULTURE_THREAT_PRESSURE
             })
             .map(|(rival, pressure)| {
                 let bar = g

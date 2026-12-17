@@ -77,16 +77,6 @@ impl AdvancedAi {
                     && !other.is_minor
                     && g.is_at_war(pid, other.id)
             })
-            && !self.culture_pass_under_the_army_floor(g, pid)
-    }
-
-    /// `culture-pass-keeps-half-the-army`: a near neighbour the deterrent
-    /// answers fields more than twice our power. False with the gene off.
-    pub(super) fn culture_pass_under_the_army_floor(&self, g: &Game, pid: usize) -> bool {
-        self.culture_pass_keeps_half_the_army
-            && self
-                .deterrence_threat(g, pid)
-                .is_some_and(|(_, theirs)| g.military_power(pid) < CULTURE_PASS_ARMY_FLOOR * theirs)
     }
 
     /// Whether the deterrent unit `item` at a queue head still holds it
@@ -221,37 +211,6 @@ mod tests {
         let mut war = game.clone();
         war.at_war.insert((0, 1));
         assert!(!on.culture_builds_past_the_deterrent(&war, 0));
-    }
-
-    /// `culture-pass-keeps-half-the-army`: at a third of the neighbour's
-    /// power the deterrent's warrior holds the culture claims again; at half
-    /// or more the pass stands. Off, the pass stands at any power.
-    #[test]
-    fn the_pass_keeps_half_the_army() {
-        let Some((mut game, ours)) = out_gunned_culture_board() else {
-            panic!("fixture: our capital beside a neighbour");
-        };
-        let warrior = Item::Unit {
-            unit: crate::name!("warrior"),
-        };
-        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, 300.0);
-        let pass = culture_seat(true);
-        assert!(pass.culture_builds_past_the_deterrent(&game, 0));
-        assert!(!pass.culture_pass_under_the_army_floor(&game, 0));
-
-        let mut floor = culture_seat(true);
-        floor.enable_culture_pass_keeps_half_the_army();
-        assert!(floor.deterrence_unit_holds(&game, 0, &warrior));
-        assert!(floor.culture_pass_under_the_army_floor(&game, 0));
-        assert!(!floor.culture_builds_past_the_deterrent(&game, 0));
-        assert!(floor.deterrent_holds_against_culture(&game, 0, &warrior));
-        let plan = floor.assess(&game, 0);
-        assert!(!floor.deterrent_spares_the_culture_build(&game, 0, ours, &plan));
-
-        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, 200.0);
-        assert!(!floor.culture_pass_under_the_army_floor(&game, 0));
-        assert!(floor.culture_builds_past_the_deterrent(&game, 0));
-        assert!(!floor.deterrent_holds_against_culture(&game, 0, &warrior));
     }
 
     #[test]

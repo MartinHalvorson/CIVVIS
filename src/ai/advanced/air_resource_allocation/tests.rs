@@ -90,31 +90,6 @@ fn next_owned_turn(g: &mut Game) {
 }
 
 #[test]
-fn stockpile_grace_pays_existing_ground_deficit_for_real_resource_ticks() {
-    let (mut g, _, cavalry, cities) = fixture(34.0);
-    for uid in cavalry {
-        g.apply(0, &Action::UpgradeUnit { unit: uid }).unwrap();
-    }
-    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 30.0);
-    // A two-plane wing plus four Helicopters burns four Aluminum per turn.
-    // Prove the short bank fails the actual upkeep processor before asking
-    // the AI to reject its apparent speed-scaled grace-period bridge.
-    let mut launched = g.clone();
-    for cid in cities {
-        launched.spawn_test_unit("bomber", 0, launched.cities[&cid].pos);
-    }
-    let grace = g.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE);
-    for _ in 0..grace {
-        next_owned_turn(&mut launched);
-    }
-    assert!(launched.players[0].strategic_resource_shortages[&crate::name!("aluminum")] > 0);
-    assert!(
-        AdvancedAi::air_surge_bomber_goal(&g, 0) < 2,
-        "the launch bank must cover existing ground fuel deficits too"
-    );
-}
-
-#[test]
 fn actual_turn_keeps_the_aluminum_source_for_two_bomber_queues() {
     assert_dispatch_wing(false);
 }
@@ -396,36 +371,6 @@ fn a_full_unexpanded_stockpile_cannot_carry_the_wing_online() {
 }
 
 #[test]
-fn the_bank_pays_training_once_then_carries_two_real_aircraft() {
-    let (mut g, mut ai, _, cities) = fixture(30.0);
-    assert_eq!(g.strategic_stockpile_capacity(0), 30.0);
-    g.map.tiles.get_mut(&(6, 12)).unwrap().resource = None;
-    assert_eq!(g.strategic_resource_rate(0, "aluminum"), 0.0);
-    assert!(ai.air_surge_production(&mut g, 0));
-    assert!(ai.air_surge_production(&mut g, 0));
-    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 28.0);
-    for cid in cities {
-        let item = g.cities[&cid].queue[0].clone();
-        g.cities.get_mut(&cid).unwrap().production = g.item_cost_for_city(0, cid, &item);
-    }
-    next_owned_turn(&mut g);
-    assert_eq!(
-        g.units
-            .values()
-            .filter(|unit| unit.owner == 0 && unit.kind == "bomber")
-            .count(),
-        2
-    );
-    for _ in 0..g.standard_duration(air_surge::AIR_SURGE_ALUMINUM_GRACE) {
-        next_owned_turn(&mut g);
-        assert!(!g.players[0]
-            .strategic_resource_shortages
-            .contains_key(&crate::name!("aluminum")));
-    }
-    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 0.0);
-}
-
-#[test]
 fn an_oil_upgrade_uses_its_own_supply() {
     let (mut g, ai, cavalry, _) = fixture(8.0);
     g.remove_unit(cavalry[0]);
@@ -437,32 +382,6 @@ fn an_oil_upgrade_uses_its_own_supply() {
     ai.upgrade_units_preserving_air_wing(&mut g, 0);
     assert_eq!(g.units[&tank].kind, "modern_armor");
     assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 8.0);
-}
-
-#[test]
-fn launch_appointment_uses_capture_cavalry_that_does_not_displace_its_wing() {
-    let (mut g, mut ai, _, cities) = fixture(8.0);
-    let objective = g.found_city_for(1, (20, 12), None);
-    g.players[0].explored.extend(g.map.tiles.keys().copied());
-    produce_wing(&mut g, cities);
-    ai.maintain_air_surge(&g, 0);
-    // Appointment starts in Beeline; the next review applies actual readiness.
-    ai.maintain_air_surge(&g, 0);
-    let plan = ai
-        .air_surge_plan
-        .as_ref()
-        .expect("an in-range supplied objective");
-    assert_eq!(plan.objective_city, objective);
-    assert!(
-        matches!(
-            plan.phase,
-            air_surge::AirSurgePhase::Strike | air_surge::AirSurgePhase::Exploit
-        ),
-        "two real aircraft and four capture Cavalry must release the launch; body={}, phase={:?}",
-        plan.body_unit,
-        plan.phase
-    );
-    assert_eq!(ai.air_surge_launch_estimate(&g, 0), (0, 0));
 }
 
 fn produce_wing(g: &mut Game, cities: [u32; 2]) {
@@ -491,23 +410,6 @@ fn produce_wing(g: &mut Game, cities: [u32; 2]) {
 }
 
 #[test]
-fn an_existing_helicopter_appointment_releases_the_reserved_wing() {
-    let (mut g, mut ai, _, cities) = fixture(8.0);
-    g.found_city_for(1, (20, 12), None);
-    ai.air_surge_2 = false;
-    ai.air_surge = false;
-    let appointed = ai.choose_air_surge(&g, 0).unwrap();
-    assert_eq!(appointed.body_unit, "helicopter");
-    ai.air_surge_plan = Some(appointed);
-    ai.enable_air_surge_2();
-    produce_wing(&mut g, cities);
-    ai.maintain_air_surge(&g, 0);
-    let plan = ai.air_surge_plan.as_ref().unwrap();
-    assert_eq!(plan.body_unit, "cavalry");
-    assert_eq!(plan.phase, air_surge::AirSurgePhase::Strike);
-}
-
-#[test]
 fn escort_choice_keeps_ready_helicopters_and_inactive_controls() {
     for case in ["ready_helicopters", "surplus", "off", "science", "wounded"] {
         let (mut g, mut ai, cavalry, _) = fixture(8.0);
@@ -524,7 +426,6 @@ fn escort_choice_keeps_ready_helicopters_and_inactive_controls() {
             }
             "off" => {
                 ai.air_surge_2 = false;
-                ai.air_surge = false;
             }
             "science" => {
                 ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -543,73 +444,4 @@ fn escort_choice_keeps_ready_helicopters_and_inactive_controls() {
             "{case}"
         );
     }
-}
-
-#[test]
-fn retained_cavalry_spots_then_captures_with_the_physically_produced_wing() {
-    let (mut g, mut ai, cavalry, cities) = fixture(8.0);
-    let objective = g.found_city_for(1, (20, 12), None);
-    g.players[0].explored.extend(g.map.tiles.keys().copied());
-    produce_wing(&mut g, cities);
-    let first_plane = g
-        .units
-        .values()
-        .filter(|unit| unit.owner == 0 && unit.kind == "bomber")
-        .min_by_key(|unit| g.wdist(unit.pos, (6, 12)))
-        .unwrap()
-        .id;
-    g.apply(
-        0,
-        &Action::AirRebase {
-            unit: first_plane,
-            to: (12, 12),
-        },
-    )
-    .unwrap();
-    next_owned_turn(&mut g);
-    g.apply(
-        0,
-        &Action::MoveTo {
-            unit: cavalry[2],
-            to: (16, 12),
-        },
-    )
-    .unwrap();
-    next_owned_turn(&mut g);
-    ai.maintain_air_surge(&g, 0);
-    ai.maintain_air_surge(&g, 0);
-    assert_eq!(
-        ai.air_surge_plan.as_ref().unwrap().phase,
-        air_surge::AirSurgePhase::Strike
-    );
-    g.players[0].denounced_until.insert(1, g.turn + 25);
-    g.players[0].denounced_since.insert(1, g.turn - 5);
-    assert!(ai.air_surge_opening(&mut g, 0, 1));
-    assert!(g.is_at_war(0, 1));
-    assert!(cavalry.iter().all(|uid| g.units[uid].kind == "cavalry"));
-    assert!(!g.player_can_see(0, (20, 12)));
-    let mut ground_plan = ai.plan.clone().unwrap();
-    ground_plan.target_city = Some(objective);
-    g.cities.get_mut(&objective).unwrap().hp = 30;
-    let before = g.log.len();
-    let reserved = ai.plan_air_city_assault(&mut g, 0, &ground_plan);
-    assert!(reserved.contains(&cavalry[2]));
-    let actions: Vec<_> = g
-        .log
-        .iter()
-        .skip(before)
-        .map(|(_, action)| action)
-        .collect();
-    let first_bomb = actions
-        .iter()
-        .position(|a| matches!(a, Action::AirStrike { .. }))
-        .unwrap();
-    assert!(
-        first_bomb > 0,
-        "cavalry must establish sight before the volley"
-    );
-    assert_eq!(g.cities[&objective].owner, 0);
-    assert_eq!(g.units[&cavalry[2]].pos, (20, 12));
-    assert!(ai.planned_air_city_assault().unwrap().moved_to_spot);
-    assert!(g.legal_city_disposition_actions(0).is_empty());
 }

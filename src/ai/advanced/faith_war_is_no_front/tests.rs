@@ -74,7 +74,6 @@ fn version_two_also_exempts_an_interception_and_an_unlocated_rival() {
         "version one exempts only the faith war"
     );
 
-    ai.enable_faith_war_is_no_front_2();
     assert!(ai.without_faith_war(&game, 0, vec![1]).is_empty());
     assert!(!ai.one_war_holds_declaration(&game, 0, 2));
 

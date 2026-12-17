@@ -268,7 +268,6 @@ fn under_the_hold_a_rear_culture_city_claims_its_theater_and_the_front_does_not(
     let plan = recovery();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_threatened_war_holds_the_claims();
-    ai.enable_culture_seat_theater_first();
     ai.enable_rear_cities_grow_through_the_war_hold();
     assert!(ai.threatened_war_holds_the_claims_holds(&game, 0, &plan));
     assert!(

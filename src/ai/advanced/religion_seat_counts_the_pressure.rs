@@ -543,13 +543,8 @@ impl AdvancedAi {
             open.sort_by_key_shared(|row| (row.0, row.1));
             for (rank, (reference, cid, rows)) in open.iter().enumerate() {
                 let city = &g.cities[cid];
-                let shipped = if self.religion_seat_flips_the_cheapest {
-                    // That gene already takes the shipped terms back.
-                    0
-                } else {
-                    city.pop.max(0) * SHIPPED_POP_WEIGHT
-                        + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS
-                };
+                let shipped = city.pop.max(0) * SHIPPED_POP_WEIGHT
+                    + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS;
                 let adjustment = if rank < owed + CAMPAIGN_SPARE {
                     let needed = if (spread, eviction) == (REFERENCE_SPREAD, REFERENCE_EVICTION) {
                         *reference

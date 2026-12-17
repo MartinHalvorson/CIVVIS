@@ -33,8 +33,6 @@ impl AdvancedAi {
     pub(super) fn fresh_water_site_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
         if !g.city_site_water(pid, pos).0 {
             0.0
-        } else if self.fresh_water_prices_the_site {
-            TREATMENT_FRESH_WATER_SITE_BONUS
         } else {
             DEFAULT_FRESH_WATER_SITE_BONUS
         }

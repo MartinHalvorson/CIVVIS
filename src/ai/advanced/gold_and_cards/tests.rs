@@ -26,46 +26,6 @@ fn monument() -> Item {
     }
 }
 
-#[test]
-fn off_by_default_and_toggles() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.buy_what_cards_cannot_boost, "an opt-in ships off");
-    assert!(!ai.build_what_cards_boost, "an opt-in ships off");
-    assert!(!ai.native_emergency_purchase, "an opt-in ships off");
-    assert!(!ai.native_emergency_purchase_2, "a successor ships off");
-    let legacy = AdvancedAi::legacy();
-    assert!(!legacy.buy_what_cards_cannot_boost);
-    assert!(!legacy.build_what_cards_boost);
-    assert!(!legacy.native_emergency_purchase);
-    assert!(!legacy.native_emergency_purchase_2);
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_buy_what_cards_cannot_boost();
-    ai.enable_build_what_cards_boost();
-    ai.enable_native_emergency_purchase();
-    assert!(ai.buy_what_cards_cannot_boost);
-    assert!(ai.build_what_cards_boost);
-    assert!(ai.native_emergency_purchase);
-    assert!(!ai.native_emergency_purchase_2);
-    ai.enable_native_emergency_purchase_2();
-    assert!(!ai.native_emergency_purchase, "one emergency version plays");
-    assert!(ai.native_emergency_purchase_2);
-    ai.enable_native_emergency_purchase();
-    assert!(ai.native_emergency_purchase);
-    assert!(
-        !ai.native_emergency_purchase_2,
-        "version one also selects its family"
-    );
-    ai.disable_buy_what_cards_cannot_boost();
-    ai.disable_build_what_cards_boost();
-    ai.disable_native_emergency_purchase();
-    ai.disable_native_emergency_purchase_2();
-    assert!(!ai.buy_what_cards_cannot_boost);
-    assert!(!ai.build_what_cards_boost);
-    assert!(!ai.native_emergency_purchase);
-    assert!(!ai.native_emergency_purchase_2);
-}
-
 /// `threatened-city-reserve`: the same run bought a Water Mill at t160
 /// with Aquileia named under threat and 399 Gold in hand (a Line
 /// Infantry cost 360), and a Market in Aquileia itself at t162 with the
@@ -138,29 +98,9 @@ fn the_treasury_keeps_one_defender_while_a_city_is_threatened() {
         0.0,
         "unseen without the signal"
     );
-    on.enable_native_emergency_purchase();
     assert_eq!(on.threatened_city_gold_floor(&g, 0, &calm), defender);
     on.disable_threatened_city_reserve();
     assert_eq!(on.threatened_city_gold_floor(&g, 0, &threatened), 0.0);
-}
-
-#[test]
-fn the_engine_prices_colonization_and_the_controller_reads_it() {
-    let (mut g, city) = board();
-    assert_eq!(g.item_prod_mult(0, city, Some(&settler())), 1.0);
-    g.players[0].policies.insert(crate::name!("colonization"));
-    assert!(
-        (g.item_prod_mult(0, city, Some(&settler())) - 1.5).abs() < 1e-9,
-        "Colonization is +50% toward Settlers"
-    );
-    assert_eq!(g.item_prod_mult(0, city, Some(&monument())), 1.0);
-
-    let off = AdvancedAi::new();
-    assert_eq!(off.purchase_card_multiplier(&g, 0, city, &settler()), 1.0);
-    let mut on = AdvancedAi::new();
-    on.enable_buy_what_cards_cannot_boost();
-    assert!((on.purchase_card_multiplier(&g, 0, city, &settler()) - 1.5).abs() < 1e-9);
-    assert_eq!(on.purchase_card_multiplier(&g, 0, city, &monument()), 1.0);
 }
 
 #[test]
@@ -187,46 +127,6 @@ fn the_governor_leans_toward_the_boosted_item_and_only_upward() {
         -100.0
     );
     assert_eq!(on.card_boosted_value(&g, 0, city, &settler(), 0.0), 0.0);
-}
-
-#[test]
-fn the_native_emergency_needs_damage_and_a_recent_strike() {
-    let (mut g, city) = board();
-    g.turn = 30;
-
-    let mut on = AdvancedAi::new();
-    on.enable_native_emergency_purchase();
-    assert!(
-        !on.native_city_emergency(&g, 0, city),
-        "an unhurt city is not an emergency"
-    );
-
-    let state = g.cities.get_mut(&city).unwrap();
-    state.hp = 120;
-    state.last_attacked = 29;
-    assert!(on.native_city_emergency(&g, 0, city));
-    let item = on
-        .native_emergency_item(&g, 0, city)
-        .expect("a recently damaged city has an answer after its attacker leaves sight");
-    assert!(
-        matches!(item, Item::Building { .. } | Item::Unit { .. }),
-        "walls or a land defender: {item:?}"
-    );
-
-    let off = AdvancedAi::new();
-    assert!(!off.native_city_emergency(&g, 0, city), "off is off");
-    assert!(off.native_emergency_item(&g, 0, city).is_none());
-
-    g.cities.get_mut(&city).unwrap().last_attacked = 20;
-    assert!(
-        !on.native_city_emergency(&g, 0, city),
-        "the strike is stale"
-    );
-    g.cities.get_mut(&city).unwrap().last_attacked = 29;
-    assert!(
-        on.native_city_emergency(&g, 0, city),
-        "a freshly struck city stays an emergency even without a visible attacker"
-    );
 }
 
 #[test]

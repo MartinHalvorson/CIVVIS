@@ -90,7 +90,6 @@ fn ground(game: &Game, capital: u32, gap: i32) -> Pos {
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_threatened_capital_trains_its_shooters();
     ai
 }
 
@@ -207,30 +206,6 @@ fn a_head_that_finishes_this_turn_or_already_answers_is_kept() {
     game.cities.get_mut(&capital).unwrap().queue = vec![walls()];
     assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
     assert_eq!(head(&game, capital), Some(walls()));
-}
-
-#[test]
-fn the_claim_holds_three_turns_after_the_party_steps_back() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 2);
-    let warrior = game.spawn_unit("warrior", 1, at);
-    let mut ai = armed();
-    ai.remember_threatened_capital(&game, 0);
-    assert_eq!(ai.threatened_capital_seen, Some(40));
-    let away = ground(&game, capital, 6);
-    game.units.get_mut(&warrior).unwrap().pos = away;
-    game.turn = 40 + THREAT_HOLD_TURNS;
-    ai.remember_threatened_capital(&game, 0);
-    assert_eq!(
-        ai.claim_threatened_capital_shooters(&mut game, 0),
-        Some(archer())
-    );
-
-    game.cities.get_mut(&capital).unwrap().queue = vec![monument()];
-    game.turn = 41 + THREAT_HOLD_TURNS;
-    assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-    assert_eq!(head(&game, capital), Some(monument()));
 }
 
 fn native_three_seat_siege() -> (Game, u32, Item) {

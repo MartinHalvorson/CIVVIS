@@ -59,9 +59,7 @@ fn board() -> (Game, u32, Item) {
 fn seat(hint_claims: bool, book_done: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_capital_monument_after_the_second_city();
-    if hint_claims {
-        ai.enable_hint_runs_the_claims();
-    }
+    if hint_claims {}
     if book_done {
         ai.base.book_pos = 4;
     }
@@ -98,20 +96,6 @@ fn the_hint_carries_the_claim_the_main_path_would_make() {
         game.cities[&capital].queue.is_empty(),
         "the preview is disposable"
     );
-}
-
-#[test]
-fn off_or_inside_the_book_the_hint_is_unchanged() {
-    let (game, capital, _) = board();
-    let shipped = seat(false, true).preview_live_production(&game, 0, capital);
-    assert_eq!(
-        seat(false, false).preview_live_production(&game, 0, capital),
-        seat(true, false).preview_live_production(&game, 0, capital),
-        "inside the opening book the gene leaves the hint alone"
-    );
-    let mut ai = seat(false, true);
-    ai.disable_hint_runs_the_claims();
-    assert_eq!(ai.preview_live_production(&game, 0, capital), shipped);
 }
 
 #[test]
@@ -182,8 +166,6 @@ fn first_capital_board() -> (Game, u32, Item, AdvancedAi) {
     game.players[0].gold = 100.0;
     game.players[0].gold_per_turn = 20.0;
     let mut ai = seat(true, true);
-    ai.enable_early_conquest_opening();
-    ai.enable_first_capital_before_the_walls();
     ai.victory_target = Some(crate::ai::VictoryTarget::Domination);
     ai.conquest_opening = Some(ConquestOpening {
         target: 1,
@@ -200,90 +182,6 @@ fn first_capital_board() -> (Game, u32, Item, AdvancedAi) {
         taken: 0,
     });
     (game, capital, monument, ai)
-}
-
-#[test]
-fn the_first_capital_claim_precedes_the_monument_and_reaches_the_hint() {
-    let (game, capital, monument, mut ai) = first_capital_board();
-    let plan = ai.plan.clone().unwrap();
-    let mut off = ai.clone();
-    off.disable_first_capital_before_the_walls();
-    let mut untreated = game.clone();
-    off.run_idle_queue_claims(&mut untreated, 0, &plan);
-    assert_eq!(untreated.cities[&capital].queue.first(), Some(&monument));
-
-    let mut claimed = game.clone();
-    ai.run_idle_queue_claims(&mut claimed, 0, &plan);
-    let chosen = claimed.cities[&capital].queue.first().unwrap();
-    let Item::Unit { unit } = chosen else {
-        panic!("the incomplete first-capital force must claim the capital, got {chosen:?}");
-    };
-    let spec = &game.rules.units[unit];
-    assert!(AdvancedAi::conquest_ranged_body(spec) || AdvancedAi::conquest_melee_body(spec));
-    assert_eq!(
-        ai.preview_live_production(&game, 0, capital),
-        Some(chosen.clone()),
-        "a consumed hint must not restore the competing infrastructure claim"
-    );
-    let reserved = chosen.clone();
-    ai.run_idle_queue_claims(&mut claimed, 0, &plan);
-    assert_eq!(
-        claimed.cities[&capital].queue.first(),
-        Some(&reserved),
-        "the Monument must not retake the assault unit on a later poll"
-    );
-    assert!(game.cities[&capital].queue.is_empty());
-    for cid in game.player_city_ids(0) {
-        if cid != capital {
-            assert_eq!(claimed.cities[&cid].queue, game.cities[&cid].queue);
-        }
-    }
-}
-
-#[test]
-fn the_first_capital_claim_keeps_existing_builds_and_closes_with_the_reservation() {
-    let (game, capital, monument, ai) = first_capital_board();
-    let plan = ai.plan.clone().unwrap();
-    let mut busy = game.clone();
-    busy.cities
-        .get_mut(&capital)
-        .unwrap()
-        .queue
-        .push(monument.clone());
-    ai.clone().run_idle_queue_claims(&mut busy, 0, &plan);
-    assert_eq!(busy.cities[&capital].queue, vec![monument.clone()]);
-
-    for closed in [
-        "unnamed",
-        "declared",
-        "expired",
-        "other_lane",
-        "before_expansion",
-    ] {
-        let mut seat = ai.clone();
-        let mut board = game.clone();
-        match closed {
-            "unnamed" => seat.conquest_opening = None,
-            "declared" => seat.conquest_opening.as_mut().unwrap().declared = Some(board.turn),
-            "expired" => board.turn = 500,
-            "other_lane" => seat.victory_target = Some(crate::ai::VictoryTarget::Culture),
-            "before_expansion" => {
-                let other = board
-                    .player_city_ids(0)
-                    .into_iter()
-                    .find(|cid| *cid != capital)
-                    .unwrap();
-                board.cities.get_mut(&other).unwrap().owner = 1;
-            }
-            _ => unreachable!(),
-        }
-        seat.run_idle_queue_claims(&mut board, 0, &plan);
-        assert_eq!(
-            board.cities[&capital].queue.first(),
-            Some(&monument),
-            "{closed}"
-        );
-    }
 }
 
 #[test]
@@ -314,7 +212,6 @@ fn a_bound_capitals_granary_cannot_retake_the_last_reserved_body() {
             unit: crate::name!("warrior"),
         });
     let mut off = ai.clone();
-    off.disable_first_capital_before_the_walls();
     let mut untreated = game.clone();
     off.run_idle_queue_claims(&mut untreated, 0, &plan);
     assert_eq!(untreated.cities[&capital].queue.first(), Some(&granary));

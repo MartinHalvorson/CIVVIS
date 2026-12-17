@@ -30,18 +30,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether version 2 stands the peace arm down: the seat races for
-    /// Science and a rival has landed a space project. Always false with
-    /// version 2 off.
-    pub(super) fn outgunned_peace_yields_to_the_launch(&self, g: &Game, pid: usize) -> bool {
-        self.outgunned_peace_learns_the_upgrade_2
-            && !self.space_race_excluded()
-            && g.victory_conditions.science
-            && self.raced_target() == Some(VictoryTarget::Science)
-            && Self::rival_launch_leader(g, pid).is_some()
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

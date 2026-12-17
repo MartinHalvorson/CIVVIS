@@ -164,7 +164,6 @@ impl AdvancedAi {
         if !state.promotions.contains("curator")
             || state.disabled_until > g.turn
             || self.governor_requested_this_turn(g, "pingala")
-            || !self.base.capital_governor_may_depart(g, pid, "pingala")
         {
             return None;
         }

@@ -135,10 +135,7 @@ impl AdvancedAi {
                 // single-value arm with nothing to measure reads `i64::MIN`;
                 // clamped to zero it is "none yet". See
                 // `advanced/chase_every_boost.rs`.
-                let (have, need) = if self.chase_every_boost {
-                    let (have, need) = g.boost_progress(pid, boost);
-                    (have.max(0), need.max(1))
-                } else {
+                let (have, need) = {
                     let Some(have) = self.eureka_trigger_progress(g, pid, &boost.trigger) else {
                         continue;
                     };
@@ -240,43 +237,6 @@ impl AdvancedAi {
                 .is_some_and(|spec| spec.resources.iter().any(|named| named == resource))
     }
 
-    /// `eureka_chasing_builder`: the research this improvement on this tile
-    /// earns toward a boost, on the improvement-value scale. Zero when the
-    /// gene is off or nothing is chased.
-    pub(super) fn eureka_builder_premium(&self, g: &Game, pos: Pos, improvement: &str) -> f64 {
-        // `chase-every-boost` carries this premium as part of its union; see
-        // `advanced/chase_every_boost.rs`.
-        if !(self.eureka_chasing_builder || self.chase_every_boost) {
-            return 0.0;
-        }
-        let tile = &g.map.tiles[&pos];
-        let Some(pid) = tile
-            .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .map(|city| city.owner)
-        else {
-            return 0.0;
-        };
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| {
-                if let Some(named) = chase.trigger.strip_prefix("improvement:") {
-                    named == improvement
-                } else if let Some(named) = chase.trigger.strip_prefix("improvement_on_resource:") {
-                    named == improvement && tile.resource.is_some()
-                } else if let Some(resource) = chase.trigger.strip_prefix("improve_resource:") {
-                    tile.resource.as_deref() == Some(resource)
-                        && Self::improvement_connects(g, improvement, resource)
-                } else {
-                    false
-                }
-            })
-            .map(|chase| chase.per_step() * EUREKA_BUILDER_VALUE_PER_POINT)
-            .sum();
-        premium.min(EUREKA_BUILDER_VALUE_CAP)
-    }
-
     /// `eureka_chasing_builder_2`: a Builder may break a close improvement
     /// tie only for the final step of the technology or civic the empire is
     /// researching *now*. V1 offered every future boost in both trees at
@@ -370,11 +330,6 @@ mod tests {
     use crate::name;
 
     #[test]
-    fn eureka_chasing_builder_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("eureka-chasing-builder", |ai| ai.eureka_chasing_builder);
-    }
-
-    #[test]
     fn eureka_chasing_builder_v2_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-builder-2", |ai| {
             ai.eureka_chasing_builder_2
@@ -461,54 +416,6 @@ mod tests {
             .all(|chase| chase.node != "masonry"));
     }
 
-    /// The Builder's half: a quarry on stone is worth Masonry's boost more
-    /// under the gene, exactly the per-point rate, and nothing once the boost
-    /// is in hand.
-    #[test]
-    fn eureka_chasing_builder_pays_the_quarry_that_earns_masonry() {
-        let (mut game, cid, home) = capital_board(41_004);
-        let pos = bare_ring_tile(&game, cid, home);
-        {
-            let tile = game.map.tiles.get_mut(&pos).unwrap();
-            tile.feature = None;
-            tile.improvement = None;
-            tile.hills = true;
-            tile.resource = Some(name!("stone"));
-        }
-        game.players[0].techs.insert(name!("mining"));
-        let strategy = GrandStrategy::Expansion;
-        let plain = AdvancedAi::new();
-        let mut chasing = AdvancedAi::new();
-        chasing.enable_eureka_chasing_builder();
-        let off = plain.improvement_value(&game, 0, pos, "quarry", strategy);
-        let on = chasing.improvement_value(&game, 0, pos, "quarry", strategy);
-        let expected = game.game_speed.scale(game.rules.techs["masonry"].cost)
-            * 0.4
-            * EUREKA_BUILDER_VALUE_PER_POINT;
-        assert!(
-            (on - off - expected).abs() < 1e-9,
-            "the quarry earns Masonry's boost: on {on} off {off} expected +{expected}"
-        );
-        // A farm on the stone is itself a step: Irrigation's farm-on-a-resource
-        // and one of Feudalism's six farms — the gene prices both, nothing else.
-        let farm = chasing.improvement_value(&game, 0, pos, "farm", strategy)
-            - plain.improvement_value(&game, 0, pos, "farm", strategy);
-        let farm_expected = (game.game_speed.scale(game.rules.techs["irrigation"].cost) * 0.4
-            + game.game_speed.scale(game.rules.civics["feudalism"].cost) * 0.4 / 6.0)
-            * EUREKA_BUILDER_VALUE_PER_POINT;
-        assert!(
-            (farm - farm_expected).abs() < 1e-9,
-            "a farm on the stone is a step toward Irrigation and Feudalism: {farm} v {farm_expected}"
-        );
-        game.players[0].boosted_techs.insert(name!("masonry"));
-        game.turn += 1;
-        assert_eq!(
-            chasing.improvement_value(&game, 0, pos, "quarry", strategy),
-            plain.improvement_value(&game, 0, pos, "quarry", strategy),
-            "a boost in hand is not chased"
-        );
-    }
-
     /// V2 only pays where the boost changes the active research immediately,
     /// and cannot turn a weak quarry into the entire reason to spend a Builder
     /// charge there. V1 remains the broad historical control.
@@ -527,7 +434,6 @@ mod tests {
         let strategy = GrandStrategy::Expansion;
         let plain = AdvancedAi::new();
         let mut v1 = AdvancedAi::new();
-        v1.enable_eureka_chasing_builder();
         let mut v2 = AdvancedAi::new();
         v2.enable_eureka_chasing_builder_2();
 
@@ -560,20 +466,6 @@ mod tests {
             v2_partial, 0.0,
             "one of six Feudalism farms is not paid before it can actually trigger the boost"
         );
-    }
-
-    #[test]
-    fn eureka_chasing_builder_versions_are_mutually_exclusive() {
-        let mut ai = AdvancedAi::new();
-        ai.enable_eureka_chasing_builder();
-        assert!(ai.eureka_chasing_builder);
-        assert!(!ai.eureka_chasing_builder_2);
-        ai.enable_eureka_chasing_builder_2();
-        assert!(!ai.eureka_chasing_builder);
-        assert!(ai.eureka_chasing_builder_2);
-        ai.enable_eureka_chasing_builder();
-        assert!(ai.eureka_chasing_builder);
-        assert!(!ai.eureka_chasing_builder_2);
     }
 
     /// The production half: with Archery known and no Archer alive, each of

@@ -135,7 +135,6 @@ fn opens_at_a_quarter_of_the_founders_power_and_holds_off() {
     let (g, mut ai, _, _) = match_point(100.0, 400.0);
     ai.enable_faith_war_at_match_point();
     ai.disable_faith_war_before_the_flip_2();
-    ai.enable_faith_war_before_the_flip();
     assert_eq!(ai.faith_war_match_point(&g, 0, 1), None, "rides version 2");
     let (mut g, mut ai, _, _) = match_point(100.0, 400.0);
     ai.enable_faith_war_at_match_point();

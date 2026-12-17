@@ -34,9 +34,8 @@
 //! ahead of it; the old war stays open. The front, once moved, sticks as any
 //! front does.
 
-use super::{AdvancedAi, VictoryTarget};
+use super::AdvancedAi;
 use crate::game::Game;
-use crate::think;
 
 /// Our military power over the land-reachable enemy's for the front to move
 /// to it. The 10-10/11 census counted the turns another war ran at 1.5x or
@@ -57,53 +56,6 @@ impl AdvancedAi {
     pub(crate) fn front_sea_locked(&self, g: &Game, pid: usize, front: usize) -> bool {
         self.siege_road_cuts_off(g, pid, front)
             || self.water_road_stand_downs(g, pid, front) >= SEA_LOCKED_STAND_DOWNS
-    }
-
-    /// `sea-locked-front-moves-on`: the enemy to move the front to when the
-    /// army cannot walk to the current `front` (`front_sea_locked`). An
-    /// enemy whose own sieges stand down short of the water is no better
-    /// front. `None` with the gene off, outside the
-    /// Domination target, while the front can still be walked to, or when no
-    /// enemy in `enemies` qualifies. Journals the move.
-    pub(crate) fn sea_locked_front_swap(
-        &self,
-        g: &Game,
-        pid: usize,
-        front: usize,
-        enemies: &[usize],
-    ) -> Option<usize> {
-        if !self.sea_locked_front_moves_on
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !self.front_sea_locked(g, pid, front)
-        {
-            return None;
-        }
-        let power = g.military_power(pid);
-        let (_, _, next) = enemies
-            .iter()
-            .copied()
-            .filter(|rival| *rival != front)
-            .filter(|rival| {
-                g.players
-                    .get(*rival)
-                    .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            })
-            .filter(|rival| power >= SEA_LOCKED_SWAP_RATIO * g.military_power(*rival).max(1.0))
-            .filter(|rival| self.rival_reachable_by_land(g, pid, *rival))
-            .filter(|rival| self.water_road_stand_downs(g, pid, *rival) == 0)
-            .filter(|rival| self.campaign_target_legal(g, pid, *rival))
-            .map(|rival| {
-                let needed = self
-                    .domination_capital_target_for(g, pid, Some(rival))
-                    .is_some();
-                (!needed, g.military_power(rival), rival)
-            })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))?;
-        think!(self.journal(), Military, Strategy,
-            "The front leaves sea-locked {} for land-reachable {}", g.players[front].civ, g.players[next].civ;
-            "{} of {}'s sieges stand down short of the water (a land road from our cities reaches it: {}); {:.0} power against {}'s {:.0}, a land road to its cities",
-            self.water_road_stand_downs(g, pid, front), g.players[front].civ, self.rival_reachable_by_land(g, pid, front), power, g.players[next].civ, g.military_power(next));
-        Some(next)
     }
 }
 

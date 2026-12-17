@@ -302,7 +302,6 @@ fn a_diplomatic_match_clock_routes_the_army_to_its_last_required_capital() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_deny_while_targeted();
     ai.enable_stock_denial_lead_time();
-    ai.enable_denial_outranks_expansion();
     assert_eq!(
         ai.actionable_victory_denial(&g, 0),
         Some((1, GrandStrategy::Diplomacy)),

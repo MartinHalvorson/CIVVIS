@@ -40,12 +40,9 @@ fn islands() -> (Game, u32, u32) {
 
 fn ai(gene: bool, g: &Game, target: u32) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_capture_go_or_stand_down_2();
     ai.enable_siege_target_needs_a_road();
     ai.enable_one_war_at_a_time();
-    if gene {
-        ai.enable_sea_locked_front_moves_on();
-    }
+    if gene {}
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Conquest,
         target_player: Some(2),
@@ -108,75 +105,6 @@ fn a_cut_off_front_moves_to_the_enemy_the_army_can_walk_to() {
     stand_down(&mut off, &mut g, target, soldier);
     off.one_war_observe(&g, 0);
     assert_eq!(off.one_war_front(), Some(2), "gene off: the front sticks");
-}
-
-/// No stand-down, no move: the front is not cut off until its siege was
-/// stood down for want of a road.
-#[test]
-fn a_front_whose_siege_was_never_stood_down_stays() {
-    let (game, target, _) = islands();
-    let mut on = ai(true, &game, target);
-    let g = game.clone();
-    on.one_war_observe(&g, 0);
-    assert_eq!(on.one_war_front(), Some(2));
-    assert_eq!(on.sea_locked_front_swap(&g, 0, 2, &[2, 3]), None);
-}
-
-/// An enemy we do not outgun `SEA_LOCKED_SWAP_RATIO` times is no place to
-/// move the front to.
-#[test]
-fn a_stronger_land_enemy_does_not_take_the_front() {
-    let (mut game, target, soldier) = islands();
-    let strong = 900.0 / SEA_LOCKED_SWAP_RATIO + 1.0;
-    let powers: BTreeMap<usize, f64> = [(0, 900.0), (2, 300.0), (3, strong)].into();
-    game.observed_military_power = Arc::new(powers);
-    let mut on = ai(true, &game, target);
-    let mut g = game.clone();
-    stand_down(&mut on, &mut g, target, soldier);
-    assert_eq!(on.sea_locked_front_swap(&g, 0, 2, &[2, 3]), None);
-    on.one_war_observe(&g, 0);
-    assert_eq!(on.one_war_front(), Some(2));
-}
-
-/// An enemy across the water as well is no better front, and a front that a
-/// war on a third party has opened a land road to is no longer cut off.
-#[test]
-fn only_a_land_reachable_enemy_takes_the_front() {
-    let (game, target, soldier) = islands();
-    let mut on = ai(true, &game, target);
-    let mut g = game.clone();
-    stand_down(&mut on, &mut g, target, soldier);
-    // Player 3 moved to the east island beside player 2: no enemy is a walk away.
-    let mut far = g.clone();
-    let own = far.player_city_ids(3);
-    for cid in own {
-        far.cities.get_mut(&cid).unwrap().pos = (28, 6);
-    }
-    assert!(
-        !on.rival_reachable_by_land(&far, 0, 3),
-        "fixture: 3 is across the water"
-    );
-    assert_eq!(on.sea_locked_front_swap(&far, 0, 2, &[2, 3]), None);
-    // A land bridge to player 2: the front is no longer cut off.
-    let mut bridged = g.clone();
-    for tile in bridged.map.tiles.values_mut() {
-        if tile.pos.1 == 6 && (17..=23).contains(&tile.pos.0) {
-            tile.terrain = crate::name!("grassland");
-        }
-    }
-    assert!(!on.siege_road_cuts_off(&bridged, 0, 2));
-    assert_eq!(on.sea_locked_front_swap(&bridged, 0, 2, &[2, 3]), None);
-}
-
-/// Outside the Domination target the gene does nothing.
-#[test]
-fn another_victory_target_keeps_the_front() {
-    let (game, target, soldier) = islands();
-    let mut on = ai(true, &game, target);
-    let mut g = game.clone();
-    stand_down(&mut on, &mut g, target, soldier);
-    on.victory_target = Some(VictoryTarget::Science);
-    assert_eq!(on.sea_locked_front_swap(&g, 0, 2, &[2, 3]), None);
 }
 
 /// `islands` with a foothold of ours on the east island and a second city of

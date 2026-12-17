@@ -22,16 +22,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The ratio cap on the peacetime deterrence term.
-    pub(super) fn peacetime_deterrence_ceiling(&self) -> f64 {
-        if self.peacetime_deterrence_ceiling_3 {
-            PEACETIME_DETERRENCE_CEILING_3
-        } else {
-            PEACETIME_DETERRENCE_CEILING
-        }
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests {
@@ -74,11 +65,9 @@ mod tests {
         assert_eq!(stock.enemy_weighted_army_target(&game, 0, 4), 6);
 
         let mut gene = stock.clone();
-        gene.enable_peacetime_deterrence_ceiling_3();
         assert_eq!(gene.enemy_weighted_army_target(&game, 0, 4), 12);
 
         // Off again is the stock target exactly.
-        gene.disable_peacetime_deterrence_ceiling_3();
         assert_eq!(gene.enemy_weighted_army_target(&game, 0, 4), 6);
     }
 
@@ -97,7 +86,6 @@ mod tests {
         assert!(!game.has_met(0, 1));
         let mut gene = AdvancedAi::new();
         gene.disable_army_target_weighs_the_enemy();
-        gene.enable_peacetime_deterrence_ceiling_3();
         // `peacetime-deterrence` off: no peacetime term at all.
         gene.disable_peacetime_deterrence();
         assert_eq!(gene.enemy_weighted_army_target(&game, 0, 4), 4);

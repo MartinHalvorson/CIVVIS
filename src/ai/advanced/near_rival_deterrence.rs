@@ -98,14 +98,6 @@ impl AdvancedAi {
                     // `four-faces-bars-the-surprise`: see
                     // `advanced/four_faces_bars_the_surprise.rs`.
                     && !self.four_faces_spares(g, pid, other.id)
-                    // `near-rival-deterrence-holds-late-2`: past the window,
-                    // only a neighbour outgrowing our army. See
-                    // `advanced/near_rival_deterrence_holds_late_2.rs`.
-                    && (phase != DeterrencePhase::Late
-                        || self.deterrence_buildup_holds(g, other.id)
-                        // `unfriendly-soldiers-make-a-neighbour`: its soldier
-                        // at our door needs no buildup read.
-                        || self.unfriendly_soldiers_at_the_door(g, pid, &ours, other.id))
             })
             .filter(|other| {
                 Self::deterrence_city_near(g, &ours, other.id)
@@ -118,11 +110,6 @@ impl AdvancedAi {
                     // major's soldier near one of our cities makes one too.
                     // See `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
                     || self.unfriendly_soldiers_at_the_door(g, pid, &ours, other.id)
-                    // `outgrown-army-holds-the-claims-2`: a neighbour
-                    // outgrowing our army whose cities we cannot see within
-                    // ten tiles. See
-                    // `advanced/outgrown_army_holds_the_claims_2.rs`.
-                    || self.outgrown_hidden_deterrence_neighbour(g, pid, &ours, other.id)
             })
             .map(|other| (other.id, g.military_power(other.id)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
@@ -137,13 +124,8 @@ impl AdvancedAi {
         if !Self::deterrence_land_unit(g, unit) {
             return false;
         }
-        self.deterrence_threat(g, pid).is_some_and(|(_, theirs)| {
-            g.military_power(pid) < self.deterrence_ratio(g) * theirs
-                // `deterrence-stops-at-a-garrison`: out of reach, only a
-                // garrisonless city's ranged garrison is held.
-                && (!self.deterrence_out_of_reach(g, pid, theirs)
-                    || Self::deterrence_garrison_head(g, pid, item))
-        })
+        self.deterrence_threat(g, pid)
+            .is_some_and(|(_, theirs)| g.military_power(pid) < self.deterrence_ratio(g) * theirs)
     }
 
     /// A land unit that can fight and is not a siege gun: a siege unit is a
@@ -208,12 +190,6 @@ impl AdvancedAi {
             || self.nearly_built_holds(g, pid, cid)
         {
             return true;
-        }
-        // `outgrown-army-holds-the-claims`: against a neighbour outgrowing
-        // our army, the economy claims' holds below spare no city. See
-        // `advanced/outgrown_army_holds_the_claims.rs`.
-        if self.outgrown_army_overrides_the_holds(g, pid) {
-            return false;
         }
         // `culture-seat-builds-past-the-deterrent`: see
         // `advanced/culture_past_the_deterrent.rs`.
@@ -410,7 +386,7 @@ impl AdvancedAi {
             })
             .count();
         // `outgrown-army-holds-the-claims`: more at once under its alarm.
-        if queued >= self.deterrence_max_queued(g, pid, city_ids.len()) {
+        if queued >= DETERRENCE_MAX_QUEUED {
             return;
         }
         let counts = self.counts(g, pid);
@@ -421,11 +397,6 @@ impl AdvancedAi {
             .map(|city| city.pos)
             .collect();
         let max_turns = g.standard_duration(DETERRENCE_MAX_BUILD) as f64;
-        // `deterrence-stops-at-a-garrison`: against twice our power or more,
-        // a city with a ranged garrison trains no deterrent and one without
-        // trains only that garrison.
-        let out_of_reach = self.deterrence_out_of_reach(g, pid, theirs);
-        let mut garrisoned = 0usize;
         // `deterrence-waits-for-the-income`: the first candidate the income
         // cannot pay for. `None` with the gene off.
         let mut unpaid = None;
@@ -438,13 +409,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            if out_of_reach && Self::city_has_ranged_garrison(g, pid, cid) {
-                garrisoned += 1;
-                continue;
-            }
-            let pick = if out_of_reach {
-                Self::garrison_shooter_for(g, pid, cid).map(|unit| unit.to_string())
-            } else {
+            let pick = {
                 // `best_military`'s ranged pick is the highest ranged
                 // strength, so a Catapult beat an Archer: when the army is due
                 // a ranged unit the deterrent is the strongest non-siege
@@ -505,13 +470,6 @@ impl AdvancedAi {
             if let Some((cid, unit, shortfall)) = unpaid {
                 self.note_deterrent_waits(g, rival, cid, &unit, shortfall);
             }
-            if out_of_reach && garrisoned > 0 {
-                think!(self.journal(), Military, Detail,
-                    "No deterrent against {}: it is out of reach", g.players[rival].civ;
-                    "deterrence-stops-at-a-garrison: {theirs:.0} power against our {ours:.0}, \
-                     {:.1}x or more; {garrisoned} of our cities already hold a ranged garrison",
-                    super::deterrence_stops_at_a_garrison::DETERRENCE_OUT_OF_REACH);
-            }
             return;
         };
         if let Some((item, campus_turns)) =
@@ -533,20 +491,10 @@ impl AdvancedAi {
         // `unfriendly-soldiers-make-a-neighbour`: why this gene armed the
         // claim. `None` with the gene off.
         let door = self.unfriendly_door_reason(g, pid, rival);
-        // `outgrown-army-holds-the-claims-2`: why that version armed the
-        // claim. `None` with it off.
-        let hidden = self.outgrown_hidden_deterrence_reason(g, pid, rival);
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-            if let Some(reason) = hidden {
-                think!(self.journal(), Military, Decision,
-                "{} trains a deterrent against {}, out of sight", g.cities[&cid].name, g.players[rival].civ;
-                "outgrown-army-holds-the-claims-2: {} for {ours:.0} power against their \
-                 {theirs:.0}; {reason}",
-                unit.replace('_', " "));
-            }
             if let Some(reason) = door {
                 think!(self.journal(), Military, Decision,
                 "{} answers {}'s soldiers at our door", g.cities[&cid].name, g.players[rival].civ;
@@ -562,11 +510,7 @@ impl AdvancedAi {
                 unit.replace('_', " "),
                 displaced.map_or(String::new(), |item| format!(
                     "; {} keeps its progress", Self::plain_item(&item))),
-                if out_of_reach {
-                    "; deterrence-stops-at-a-garrison: out of reach, a ranged garrison only"
-                } else {
-                    ""
-                });
+                "");
                 return;
             }
             if phase == DeterrencePhase::Late {
@@ -588,11 +532,7 @@ impl AdvancedAi {
             unit.replace('_', " "),
             displaced.map_or(String::new(), |item| format!(
                 "; {} keeps its progress", Self::plain_item(&item))),
-            if out_of_reach {
-                "; deterrence-stops-at-a-garrison: out of reach, a ranged garrison only"
-            } else {
-                ""
-            });
+            "");
         }
     }
 }

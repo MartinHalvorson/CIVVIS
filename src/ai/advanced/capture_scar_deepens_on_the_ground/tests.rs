@@ -54,9 +54,7 @@ fn seat(gene: bool) -> AdvancedAi {
         ai.live_settler_capture_lessons,
         "the live bridge carries the lessons"
     );
-    if gene {
-        ai.enable_capture_scar_deepens_on_the_ground();
-    }
+    if gene {}
     ai
 }
 
@@ -66,12 +64,6 @@ fn lose_settler(ai: &mut AdvancedAi, game: &mut Game, at: Pos) {
     ai.settler_last_seen.insert(taken, at);
     game.remove_unit(taken);
     ai.resolve_vanished_settlers(game, 0);
-}
-
-#[test]
-fn capture_scar_deepens_on_the_ground_is_opt_in() {
-    let ai = seat(false);
-    assert!(!ai.capture_scar_deepens_on_the_ground, "the gene ships off");
 }
 
 /// Live Emperor Inca 004156Z: the same tile took Settlers at t31, t74 and
@@ -129,34 +121,5 @@ fn ground_that_took_a_settler_before_is_retired_longer() {
             .any(|line| line.contains("lost again") && line.contains("4 times the first scar")),
         "the journal names the deeper scar; journal:\n{}",
         lines.join("\n")
-    );
-}
-
-/// A capture on other ground is a first scar, and the depth stops at
-/// `CAPTURE_SCAR_MAX_DOUBLINGS`.
-#[test]
-fn only_the_same_ground_deepens_and_the_depth_is_capped() {
-    let (mut game, ground, far) = board();
-    let mut gene = seat(true);
-    lose_settler(&mut gene, &mut game, ground);
-    assert_eq!(gene.capture_scar_multiplier(&game, far), 1, "new ground");
-    assert_eq!(
-        gene.capture_scar_multiplier(&game, ground),
-        2,
-        "one capture here before"
-    );
-    for _ in 0..6 {
-        gene.remember_capture_ground(ground);
-    }
-    assert_eq!(
-        gene.capture_scar_multiplier(&game, ground),
-        1 << CAPTURE_SCAR_MAX_DOUBLINGS,
-        "capped"
-    );
-    let stock = seat(false);
-    assert_eq!(
-        stock.capture_scar_multiplier(&game, ground),
-        1,
-        "off, never deeper"
     );
 }

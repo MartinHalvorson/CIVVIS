@@ -80,7 +80,6 @@ fn far_army_board() -> (Game, crate::Pos) {
 fn march_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_prey_is_declared_on();
-    ai.enable_prey_waits_for_the_march();
     ai
 }
 
@@ -211,15 +210,6 @@ fn an_army_within_the_bar_passes_and_clears_the_hold() {
         matches!(reading, Some(PreyMarch::Within(m)) if m <= super::one_war::OVERWHELMING_MARCH_TILES)
     );
     assert_eq!(ai.prey_march_hold, None);
-}
-
-#[test]
-fn the_march_gene_ships_off_and_is_registered() {
-    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!ai.prey_waits_for_the_march);
-    assert!(super::super::genes::GENES
-        .iter()
-        .any(|gene| gene.tag == "prey-waits-for-the-march" && gene.opt_in()));
 }
 
 /// A flat board: our two cities on the west, the prey's one city 16 tiles

@@ -142,9 +142,7 @@ fn the_campus_unlock_goes_ahead_of_the_luxury_connection_under_the_gene() {
             .expect("a tile the capital owns");
         g.map.tiles.get_mut(&spot).unwrap().resource = Some(name!("coffee"));
         ai.enable_connect_the_luxury();
-        if gene {
-            ai.enable_campus_unlock_before_the_luxury();
-        }
+        if gene {}
         ai.advanced_research(&mut g, 0, &plan);
         g.players[0].research.clone()
     };

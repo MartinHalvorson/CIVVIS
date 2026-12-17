@@ -105,9 +105,7 @@ impl AdvancedAi {
         // 10. See `advanced/near_rival_deterrence_opens_early.rs`.
         // `outgrown-army-holds-the-claims`: a buildup read opens it earlier
         // still. See `advanced/outgrown_army_holds_the_claims.rs`.
-        if self.near_rival_deterrence
-            && (g.turn >= self.deterrence_window_start(g) || self.outgrown_latch_held(g))
-            && g.turn < end
+        if self.near_rival_deterrence && (g.turn >= self.deterrence_window_start(g)) && g.turn < end
         {
             return Some(DeterrencePhase::Opening);
         }
@@ -116,13 +114,7 @@ impl AdvancedAi {
         // `advanced/near_rival_deterrence_holds_late_2.rs`.
         // `outgrown-army-holds-the-claims`: that buildup-only claim, on a
         // Domination seat too. See `advanced/outgrown_army_holds_the_claims.rs`.
-        ((self.near_rival_deterrence_holds_late
-            || self.near_rival_deterrence_holds_late_2
-            || self.outgrown_army_on())
-            && g.turn >= end
-            && (self.victory_target != Some(VictoryTarget::Domination)
-                || (self.outgrown_army_on() && self.late_deterrence_needs_a_buildup())))
-        .then_some(DeterrencePhase::Late)
+        None
     }
 
     /// Our power against the neighbour's the answering gene builds toward.

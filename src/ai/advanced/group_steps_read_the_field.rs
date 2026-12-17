@@ -61,30 +61,7 @@ fn field_key(g: &Game, pid: usize) -> u64 {
     hasher.finish()
 }
 
-impl AdvancedAi {
-    /// The danger the group step reads for `uid` entering `pos`: the
-    /// one-step forecast `projected`, or with the gene on the larger of it
-    /// and the danger field's reading there.
-    pub(super) fn group_step_danger(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        pos: Pos,
-        projected: f64,
-    ) -> f64 {
-        if !self.group_steps_read_the_field {
-            return projected;
-        }
-        let key = field_key(g, pid);
-        let mut slot = self.group_step_field.0.borrow_mut();
-        if slot.as_ref().is_none_or(|(held, _)| *held != key) {
-            *slot = Some((key, DangerField::with_reach(g, pid, self.strike_reach)));
-        }
-        let (_, field) = slot.as_mut().expect("just filled");
-        projected.max(field.danger(pos, uid))
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

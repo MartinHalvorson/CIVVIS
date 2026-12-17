@@ -32,17 +32,8 @@ fn seat(lane: VictoryTarget, pad: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(lane);
     ai.enable_science_victory_drive();
     ai.enable_science_drive_answers_the_launch();
-    if pad {
-        ai.enable_science_drive_answers_from_the_pad();
-    }
+    if pad {}
     ai
-}
-
-#[test]
-fn science_drive_answers_from_the_pad_is_opt_in() {
-    opt_in_off_in_both_controllers("science-drive-answers-from-the-pad", |ai| {
-        ai.science_drive_answers_from_the_pad
-    });
 }
 
 /// 075446Z: a Religion seat level with the racer on landed projects, behind

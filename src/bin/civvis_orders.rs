@@ -5639,7 +5639,7 @@ fn decide(
         state,
         ai.food_focus_grows_the_small_city(),
         citizen_growth::ProductionLeans {
-            settler_pump: ai.settler_pump_leans_on_production(),
+            settler_pump: false,
             space_city: ai.space_city_leans_on_production(),
             diplo_wonder: ai.diplo_wonder_leans_on_production(),
             capped_city: ai.capped_city_leans_on_production(),
@@ -6063,10 +6063,7 @@ fn decide(
             .then(|| state.favor.unwrap_or(0.0).floor() as i64 - reserve)
             .filter(|points| *points >= RANSOM_FAVOR_MIN)
             .map(|points| points.min(RANSOM_FAVOR_CAP) as u32);
-            // `captives-come-home-3`: a space race prices Gold a turn too.
-            let race = ai.captives_come_home_prices_the_race(&mirror_state.game, 0);
-            match append_captive_ransom_order_priced(state, &mut orders, favor, race) {
-                None if race => note_bits.push("captive_ransom=1 ransom_race=1".to_string()),
+            match append_captive_ransom_order_priced(state, &mut orders, favor, false) {
                 None => note_bits.push("captive_ransom=1".to_string()),
                 Some(why) if why != "ransom_hold:no_captor" => note_bits.push(why.to_string()),
                 Some(_) => {}
@@ -6077,9 +6074,7 @@ fn decide(
     // while it is too cold for the friendship ask. See `append_tribute_order`.
     // `tribute-and-friendship-land`: both tributes price a point at what Gold
     // buys in the world's era. Ten with the gene off.
-    let tribute_gold_per_point = ai
-        .tribute_gold_per_point(state.world_era)
-        .unwrap_or(TRIBUTE_GOLD_PER_POINT);
+    let tribute_gold_per_point = TRIBUTE_GOLD_PER_POINT;
     if ai.tribute_buys_the_friendship_enabled() {
         match append_tribute_order_priced(
             state,
@@ -6598,18 +6593,7 @@ fn decide(
         }
         Some(_) => {}
     }
-
-    // `city-state-before-the-first-capital`: the opening's own city-state war
-    // is not traded back for Envoys, and no Envoy goes to the city it is
-    // taking. `None` with the gene off.
-    let opening_minor = ai
-        .city_state_opening_tile()
-        .and_then(|pos| city_state_opening_host_minor(state, pos));
-    if let Some(minor) = opening_minor {
-        orders.retain(|order| !(order.kind == "envoy" && order.subject == Some(minor)));
-        note_bits.push(format!("city_state_opening_spared={minor}"));
-    }
-    let envoy_reclaim = queue_city_state_envoy_reclaim(&mut orders, state, opening_minor);
+    let envoy_reclaim = queue_city_state_envoy_reclaim(&mut orders, state, None);
     // A direct city-state peace remains the preferred reclaim: it cannot cost
     // a major-war concession.  If none is available, turn a peace the planner
     // already chose against the hostile Suzerain into an Envoy reservation.
@@ -6879,24 +6863,6 @@ fn decide(
             note_bits.push("native_space_chop=1".to_owned());
         }
     }
-
-    // ⭐ THE ACTUATION CONTRACT. An order that has come back Failed with the
-    // same reason `ORDER_REFUSAL_STRIKES` times running is not sent again for
-    // `ORDER_REFUSAL_COOLDOWN_TURNS`. Placed after every other suppressor, so
-    // the strike list is applied to the orders that would really have gone,
-    // and before `record`, which is the ledger of what was actually sent.
-    //
-    // `tribute-and-friendship-land`: a friendship ask goes alone, without a
-    // delegation or embassy session to the same rival this frame, and is
-    // never withheld here: its three "failures" are one refusal and the two
-    // turns after it, which the mod's own five-turn window refuses unasked.
-    let friendship_lands = ai.tribute_and_friendship_land_enabled();
-    if friendship_lands {
-        let missions_held = friendship_asks_alone(&mut orders);
-        if missions_held > 0 {
-            note_bits.push(format!("mission_held_for_friendship={missions_held}"));
-        }
-    }
     if mirror_state.game.victory_conditions.science {
         host_peace_retries.observe(state);
         if let Some((target, cap)) = native_launch_peace::price_retry(
@@ -6913,9 +6879,7 @@ fn decide(
         orders.push(swap);
     }
     let (mut orders, refused_before, friendship_spared) =
-        withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| {
-            friendship_lands && order.kind == "friendship"
-        });
+        withhold_refused_orders_sparing(orders, state, host_order_refusals, |order| false);
     if friendship_spared > 0 {
         note_bits.push(format!("friendship_ask_spared={friendship_spared}"));
     }
@@ -11017,11 +10981,6 @@ fn main() {
                             if let Some(previous_board) = live.as_ref() {
                                 ai.remap_campaign_city_memory(&previous_board.game, &board.game);
                                 ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
-                                ai.remap_conquest_memory(
-                                    &previous_board.game,
-                                    &board.game,
-                                    &carried,
-                                );
                                 ai.remap_objective_board_memory(
                                     &previous_board.game,
                                     &board.game,

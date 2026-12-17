@@ -94,11 +94,6 @@ fn castles_learned(g: &mut Game, city: u32, turns: f64) {
 }
 
 #[test]
-fn duel_war_learns_the_castle_2_is_opt_in() {
-    opt_in_off_in_both_controllers(TAG, |ai| ai.duel_war_learns_the_castle_2);
-}
-
-#[test]
 fn a_rival_engine_near_the_capital_calls_castles_at_peace() {
     let (mut g, mut ai, plan, _) = walled_duel_at_peace();
     g.spawn_test_unit("trebuchet", 1, (17, 10));
@@ -106,90 +101,12 @@ fn a_rival_engine_near_the_capital_calls_castles_at_peace() {
     ai.enable_duel_war_learns_the_castle();
     ai.enable_air_surge_2();
     assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
-    ai.enable_duel_war_learns_the_castle_2();
     assert_eq!(
         ai.native_duel_capital_wall_research(&g, 0),
         Some(crate::name!("castles"))
     );
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
-}
-
-#[test]
-fn a_party_of_two_soldiers_calls_it_and_one_does_not() {
-    let (mut g, mut ai, _, _) = walled_duel_at_peace();
-    ai.enable_duel_war_learns_the_castle_2();
-    g.spawn_test_unit("swordsman", 1, (15, 10));
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
-    g.spawn_test_unit("swordsman", 1, (15, 11));
-    assert_eq!(
-        ai.native_duel_capital_wall_research(&g, 0),
-        Some(crate::name!("castles"))
-    );
-}
-
-#[test]
-fn a_weaker_rival_a_far_engine_or_an_unseen_one_leaves_the_slot_alone() {
-    for case in ["weaker", "far", "unseen", "no reading"] {
-        let (mut g, mut ai, _, _) = walled_duel_at_peace();
-        ai.enable_duel_war_learns_the_castle_2();
-        let engine = if case == "far" { (21, 10) } else { (17, 10) };
-        g.spawn_test_unit("trebuchet", 1, engine);
-        match case {
-            "weaker" => {
-                g.observed_military_power = Arc::new(BTreeMap::from([(0, 1000.0), (1, 900.0)]));
-            }
-            "unseen" => {
-                g.host_observed = Arc::new(g.wdisk((11, 10), 2).into_iter().collect());
-            }
-            "no reading" => {
-                g.observed_military_power = Arc::new(BTreeMap::new());
-            }
-            _ => {}
-        }
-        assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None, "{case}");
-    }
-}
-
-#[test]
-fn at_war_version_2_reads_as_version_1() {
-    let (mut g, mut ai, _, _) = walled_duel_at_peace();
-    ai.enable_duel_war_learns_the_castle_2();
-    g.at_war.insert((0, 1));
-    assert_eq!(
-        ai.native_duel_capital_wall_research(&g, 0),
-        Some(crate::name!("castles"))
-    );
-    g.observed_military_power = Arc::new(BTreeMap::from([(0, 1000.0), (1, 900.0)]));
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
-}
-
-#[test]
-fn the_capital_claims_its_walls_at_peace_under_the_watch() {
-    let (mut g, mut ai, _, city) = walled_duel_at_peace();
-    g.spawn_test_unit("trebuchet", 1, (17, 10));
-    castles_learned(&mut g, city, 6.0);
-    // Off, peace claims nothing.
-    assert_eq!(ai.claim_native_duel_capital_wall(&mut g, 0), None);
-    ai.enable_duel_war_learns_the_castle_2();
-    assert_eq!(
-        ai.claim_native_duel_capital_wall(&mut g, 0),
-        Some((city, medieval_walls()))
-    );
-    assert_eq!(g.cities[&city].queue.first(), Some(&medieval_walls()));
-}
-
-#[test]
-fn walls_past_eight_turns_or_without_the_watch_are_not_claimed() {
-    for case in ["slow", "no watch"] {
-        let (mut g, mut ai, _, city) = walled_duel_at_peace();
-        ai.enable_duel_war_learns_the_castle_2();
-        if case != "no watch" {
-            g.spawn_test_unit("trebuchet", 1, (17, 10));
-        }
-        castles_learned(&mut g, city, if case == "slow" { 9.0 } else { 6.0 });
-        assert_eq!(ai.claim_native_duel_capital_wall(&mut g, 0), None, "{case}");
-    }
 }
 
 #[test]

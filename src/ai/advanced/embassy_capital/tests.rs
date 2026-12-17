@@ -76,7 +76,6 @@ fn religion_founder() -> Game {
 
 fn religion_on() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    ai.enable_religion_seat_reveals_the_capitals();
     ai
 }
 
@@ -88,20 +87,6 @@ fn knows_rival(g: &mut Game, rival: usize) {
         .unwrap()
         .pos;
     g.players[0].explored.insert(city);
-}
-
-#[test]
-fn religion_embassy_is_opt_in_and_registered() {
-    assert!(!AdvancedAi::new().religion_seat_reveals_the_capitals);
-    let gene = super::super::genes::GENES
-        .iter()
-        .find(|gene| gene.tag == "religion-seat-reveals-the-capitals")
-        .unwrap();
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    (gene.enable)(&mut ai);
-    assert!(ai.religion_seat_reveals_the_capitals);
-    (gene.disable)(&mut ai);
-    assert!(!ai.religion_seat_reveals_the_capitals);
 }
 
 #[test]
@@ -187,7 +172,6 @@ fn religion_embassy_preserves_other_victory_targets() {
         let mut ai = AdvancedAi::targeting(target);
         ai.disable_embassy_finds_the_capital();
         ai.disable_embassy_finds_the_capital_2();
-        ai.enable_religion_seat_reveals_the_capitals();
         assert!(ai.embassy_capital_candidates(&g, 0, None).is_empty());
     }
     for target in [VictoryTarget::Domination, VictoryTarget::Science] {
@@ -197,7 +181,6 @@ fn religion_embassy_preserves_other_victory_targets() {
         ai.enable_embassy_finds_the_capital_2();
         let before = ai.embassy_capital_candidates(&g, 0, None);
         assert!(!before.is_empty());
-        ai.enable_religion_seat_reveals_the_capitals();
         assert_eq!(ai.embassy_capital_candidates(&g, 0, None), before);
     }
 }

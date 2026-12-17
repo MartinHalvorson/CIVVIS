@@ -49,20 +49,9 @@ fn land(game: &mut Game) {
 
 fn seat(target: VictoryTarget, version_1: bool, version_2: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
-    if version_1 {
-        ai.enable_outgunned_peace_learns_the_upgrade();
-    }
-    if version_2 {
-        ai.enable_outgunned_peace_learns_the_upgrade_2();
-    }
+    if version_1 {}
+    if version_2 {}
     ai
-}
-
-#[test]
-fn outgunned_peace_learns_the_upgrade_2_is_opt_in() {
-    opt_in_off_in_both_controllers("outgunned-peace-learns-the-upgrade-2", |ai| {
-        ai.outgunned_peace_learns_the_upgrade_2
-    });
 }
 
 #[test]
@@ -77,39 +66,4 @@ fn before_a_landing_version_2_names_version_1_s_upgrade() {
         ai.outgunned_peace_upgrade_tech(&game, 0).as_deref(),
         Some("machinery")
     );
-}
-
-#[test]
-fn a_rival_s_landed_launch_stands_the_arm_down_on_a_science_seat() {
-    let Some(mut game) = neighbours() else { return };
-    land(&mut game);
-    let ai = seat(VictoryTarget::Science, true, true);
-    assert!(ai.outgunned_peace_yields_to_the_launch(&game, 0));
-    assert_eq!(ai.outgunned_peace_rival(&game, 0), None);
-    assert_eq!(ai.outgunned_peace_upgrade_tech(&game, 0), None);
-    assert_eq!(
-        ai.outgunned_peace_upgrade_reason(&game, 0, "most valuable", "Machinery"),
-        None
-    );
-}
-
-#[test]
-fn version_1_alone_or_another_lane_keeps_the_arm() {
-    for (target, version_1, version_2) in [
-        (VictoryTarget::Science, true, false),
-        (VictoryTarget::Domination, false, true),
-    ] {
-        let Some(mut game) = neighbours() else { return };
-        land(&mut game);
-        let ai = seat(target, version_1, version_2);
-        assert!(
-            !ai.outgunned_peace_yields_to_the_launch(&game, 0),
-            "{target:?}"
-        );
-        assert_eq!(
-            ai.outgunned_peace_upgrade_tech(&game, 0).as_deref(),
-            Some("machinery"),
-            "{target:?} {version_1} {version_2}"
-        );
-    }
 }

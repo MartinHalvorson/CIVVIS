@@ -16,31 +16,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    pub(super) fn first_capital_army_research_goal(&self, g: &Game, pid: usize) -> Option<Name> {
-        if !self.research_follows_the_first_capital
-            || !self.first_capital_active()
-            || self.conquest_closed
-            || !self.conquest_reservation_open(g)
-        {
-            return None;
-        }
-        let opening = self.conquest_opening.as_ref()?;
-        if opening.declared.is_some() {
-            return None;
-        }
-        let rival = g.players.get(opening.target)?;
-        if !rival.alive || rival.is_minor || rival.is_barbarian {
-            return None;
-        }
-        if g.cities.get(&opening.city)?.owner != opening.target {
-            return None;
-        }
-        Self::city_state_stone_research_goals(g, pid)
-            .into_iter()
-            .next()
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

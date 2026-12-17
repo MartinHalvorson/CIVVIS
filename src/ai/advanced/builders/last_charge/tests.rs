@@ -41,9 +41,7 @@ fn cautious(barbarian: bool, civilian: bool) -> AdvancedAi {
     if barbarian {
         ai.enable_builder_barbarian_safety();
     }
-    if civilian {
-        ai.enable_civilian_out_of_reach();
-    }
+    if civilian {}
     ai
 }
 

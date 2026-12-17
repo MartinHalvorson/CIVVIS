@@ -349,19 +349,6 @@ fn rivals_at(game: &mut Game, ratio: f64) {
 }
 
 #[test]
-fn graded_versions_ship_off() {
-    opt_in_off_in_both_controllers("score-seat-takes-what-pays-2", |ai| {
-        ai.score_seat_takes_what_pays_2
-    });
-    opt_in_off_in_both_controllers("score-seat-takes-what-pays-3", |ai| {
-        ai.score_seat_takes_what_pays_3
-    });
-    opt_in_off_in_both_controllers("score-seat-grabs-what-pays", |ai| {
-        ai.score_seat_grabs_what_pays
-    });
-}
-
-#[test]
 fn each_version_caps_the_owners_military_at_its_grade() {
     for (ratio, takes) in [
         (0.9, [true, true, true, true]),

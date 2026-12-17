@@ -19,72 +19,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The city the campaign should besiege instead of `prior_id`, or `None`
-    /// to keep it. It moves only when every one of these holds:
-    /// - the gene is on and the seat plays Conquest for Domination;
-    /// - `prior_id` is a major's city we are at war with;
-    /// - its walls and health are full, so no siege has opened it;
-    /// - our land guns cannot breach it (`breakers-match-the-walls` asks no
-    ///   count of guns);
-    /// - at least `AIR_SURGE_LAUNCH_BOMBERS` Bombers stand, and the wing
-    ///   cannot reach it.
-    ///
-    /// The new city is the same rival's, within the wing's reach, with a land
-    /// staging route, and not stood down; the lowest campaign value wins.
-    pub(super) fn siege_under_the_wing_city(
-        &self,
-        g: &Game,
-        pid: usize,
-        prior_id: u32,
-        strategy: GrandStrategy,
-    ) -> Option<u32> {
-        if !self.siege_moves_under_the_wing
-            || strategy != GrandStrategy::Conquest
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let prior = g.cities.get(&prior_id)?;
-        let owner = prior.owner;
-        if owner == pid
-            || !g.is_at_war(pid, owner)
-            || g.players[owner].is_minor
-            || g.players[owner].is_barbarian
-            || prior.hp < CITY_MAX_HP
-            || prior.wall_hp <= 0
-            || prior.wall_hp < g.city_max_wall_hp(prior)
-        {
-            return None;
-        }
-        if !matches!(
-            self.breakers_matched_to_walls(g, pid, prior_id),
-            Some(siege_production::BreakerMatch { ask: None, .. })
-        ) {
-            return None;
-        }
-        let coverage = air_surge::AirSurgeCoverage::fielded(g, pid)?;
-        if coverage.reaches(g, prior.pos) {
-            return None;
-        }
-        g.cities
-            .values()
-            .filter(|city| {
-                city.owner == owner
-                    && city.id != prior_id
-                    && coverage.reaches(g, city.pos)
-                    && !self.capture_stood_down_holds(g, city.id)
-                    && !Self::should_defer_city_capture(g, pid, city.id)
-                    && self.war_staging_route(g, pid, owner, city.pos).is_some()
-            })
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, strategy)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, strategy))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.id)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

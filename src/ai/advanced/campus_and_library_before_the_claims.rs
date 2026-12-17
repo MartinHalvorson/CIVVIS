@@ -263,7 +263,6 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         cid: u32,
-        plan: &StrategicPlan,
         item: &Item,
         reach: ScienceFirstReach,
         what: ScienceFirstItem,
@@ -321,7 +320,6 @@ impl AdvancedAi {
                     || spec.class != "military"
                     || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     || self.first_capital_training_holds(g, pid, cid, item)
-                    || self.first_capital_land_recon_holds(g, pid, cid, plan, item)
                 {
                     return None;
                 }
@@ -342,11 +340,7 @@ impl AdvancedAi {
                 match spec.replaces.unwrap_or(*building).as_str() {
                     // `claimed-granary-keeps-the-queue`: the bound claim's
                     // Granary keeps the head. Always false with that gene off.
-                    "granary"
-                        if economy && !self.claimed_granary_holds(g, pid, cid, plan, item) =>
-                    {
-                        Some("the Granary".to_string())
-                    }
+                    "granary" if economy => Some("the Granary".to_string()),
                     "market" => Some("the Market".to_string()),
                     // A Campus passes only a Shrine with nothing paid.
                     "shrine" if (library || invested <= 0.0) && !race_site() => {
@@ -383,15 +377,7 @@ impl AdvancedAi {
         item: &Item,
     ) -> Option<String> {
         let reach = self.campus_and_library_reach(g, pid, cid, plan)?;
-        self.campus_and_library_passes(
-            g,
-            pid,
-            cid,
-            plan,
-            item,
-            reach,
-            ScienceFirstItem::FirstCampus,
-        )
+        self.campus_and_library_passes(g, pid, cid, item, reach, ScienceFirstItem::FirstCampus)
     }
 
     /// Whether `item` at the head of `cid` is the first Campus, Library or

@@ -579,15 +579,6 @@ impl AdvancedAi {
         } else {
             self.holdable_land_outwaited(g)
         };
-        let opening_capital = self
-            .conquest_reservation_open(g)
-            .then(|| {
-                city_ids
-                    .iter()
-                    .copied()
-                    .find(|cid| g.cities[cid].is_capital)
-            })
-            .flatten();
         // `no-city-limit`: at war every visible enemy soldier makes a seat
         // unholdable and keeps the cities near it from training.
         let war_soldiers = if wide.is_some() && at_major_war {
@@ -616,13 +607,11 @@ impl AdvancedAi {
         let mut seat_miss: Option<String> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
-            let skip = if Some(cid) == opening_capital {
-                Some("reserved for the conquest opening")
-            } else if wide.is_some()
+            let skip = if wide.is_some()
                 // `barbarian-front-keeps-the-settlers`: at peace with every
                 // major, only the threatened city itself. See
                 // `advanced/barbarian_front_keeps_the_settlers.rs`.
-                && self.no_city_limit_front_holds(g, pid, plan, cid)
+                && self.no_city_limit_front_holds(g, plan, cid)
             {
                 Some("at the threatened city")
             } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
@@ -651,9 +640,6 @@ impl AdvancedAi {
                     || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
                     || (core_is_settling_in_peace
                         && self.first_religion_temple_holds_queue(g, pid, cid, plan))
-                    // `score-seat-expands-hard`: the Ancestral Hall its claim
-                    // raised is not this claim's to displace either.
-                    || (self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid))
                     // `score-seat-builds-the-bath`: nor is the Bath.
                     || self.score_bath_holds(g, pid, cid)
                     // `nearly-built-keeps-its-queue`: nor a build a few turns

@@ -34,19 +34,7 @@ use super::*;
 /// reached at t35-t45 and then sat on.
 pub(super) const SCIENCE_CORE_CITIES: usize = 4;
 
-impl AdvancedAi {
-    /// See the module: an assigned Science lane holding its core of cities.
-    /// False with the gene off, for any other lane, or below the core.
-    pub(super) fn science_core_ends_expansion_for(
-        &self,
-        target: Option<VictoryTarget>,
-        cities: usize,
-    ) -> bool {
-        self.science_core_ends_expansion
-            && target == Some(VictoryTarget::Science)
-            && cities >= SCIENCE_CORE_CITIES
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

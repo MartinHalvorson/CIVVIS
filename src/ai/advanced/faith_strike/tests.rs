@@ -303,49 +303,8 @@ fn culture_fixture() -> (Game, AdvancedAi) {
 }
 
 #[test]
-fn the_stages_gene_ships_off_and_is_registered() {
-    super::super::test_support::opt_in_off_in_both_controllers(
-        "faith-strike-spares-the-stages",
-        |ai| ai.faith_strike_spares_the_stages,
-    );
-}
-
-#[test]
-fn cold_war_holds_the_strike_on_a_culture_seat() {
-    let (g, mut ai) = culture_fixture();
-    ai.enable_faith_strike_spares_the_stages();
-    let mut before = g.clone();
-    assert!(
-        ai.faith_strike_opening(&mut before, 0),
-        "before the bands the strike goes"
-    );
-
-    let (mut g, mut ai) = culture_fixture();
-    g.players[0].civics.insert(crate::name!("cold_war"));
-    let mut off = g.clone();
-    assert!(ai.faith_strike_opening(&mut off, 0), "off: struck");
-    ai.enable_faith_strike_spares_the_stages();
-    assert_eq!(
-        ai.faith_strike_gate(&g, 0, 1).map(|(gate, _)| gate),
-        Some("stages")
-    );
-    assert!(!ai.faith_strike_opening(&mut g, 0));
-    assert!(!g.is_at_war(0, 1), "the stages hold the strike");
-
-    let (mut g, mut ai) = culture_fixture();
-    g.players[0].civics.insert(crate::name!("cold_war"));
-    ai.enable_faith_strike_spares_the_stages();
-    ai.victory_target = Some(VictoryTarget::Science);
-    assert!(
-        ai.faith_strike_opening(&mut g, 0),
-        "another target strikes as before"
-    );
-}
-
-#[test]
 fn an_open_band_bank_holds_the_strike() {
     let (mut g, mut ai) = culture_fixture();
-    ai.enable_faith_strike_spares_the_stages();
     g.players[0].civics.insert(crate::name!("nationalism"));
     let mut shut = g.clone();
     assert!(
@@ -382,38 +341,6 @@ fn strike_war() -> (Game, AdvancedAi, StrategicPlan) {
         rush: false,
     };
     (g, ai, plan)
-}
-
-#[test]
-fn the_strike_war_ends_once_the_bands_need_the_stages() {
-    let (g, mut ai, plan) = strike_war();
-    assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "off: kept");
-    assert!(!ai.faith_war_exit_peace(&g, 0, 1, &plan), "off: no exit");
-    ai.enable_faith_strike_spares_the_stages();
-    assert!(!ai.faith_war_keeps_the_war(&g, 0, 1));
-    assert!(ai.faith_war_exit_peace(&g, 0, 1, &plan));
-
-    let mut targeted = plan.clone();
-    targeted.target_player = Some(1);
-    assert!(
-        !ai.faith_war_exit_peace(&g, 0, 1, &targeted),
-        "the plan's own war is not ended"
-    );
-
-    let (mut g, mut ai, plan) = strike_war();
-    ai.enable_faith_strike_spares_the_stages();
-    g.players[0].civics.remove(&crate::name!("cold_war"));
-    assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "before the bands");
-    assert!(!ai.faith_war_exit_peace(&g, 0, 1, &plan));
-
-    let (g, mut ai, plan) = strike_war();
-    ai.enable_faith_strike_spares_the_stages();
-    ai.faith_strike_last.clear();
-    assert!(
-        ai.faith_war_keeps_the_war(&g, 0, 1),
-        "a faith war the strike did not open is unchanged"
-    );
-    assert!(!ai.faith_war_exit_peace(&g, 0, 1, &plan));
 }
 
 /// Rival 1 knows `lead` more techs than we do, on the seats' own trees.

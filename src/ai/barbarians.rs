@@ -906,10 +906,6 @@ impl BasicAi {
             if my_cities.iter().map(|c| g.wdist(*camp, *c)).min().unwrap() > camp_radius {
                 continue;
             }
-            // `enemy_of_my_enemy`: the neighbour's camp is not our errand.
-            if self.camp_is_a_neighbours_problem(g, pid, *camp) {
-                continue;
-            }
             let d = g.wdist(upos, *camp);
             if d > BARBARIAN_RESPONSE_RECALL_RANGE {
                 continue;
@@ -926,23 +922,6 @@ impl BasicAi {
         let (_, _, camp) = best?;
         self.camp_bounty_claims.insert(camp, (turn, uid));
         Some(camp)
-    }
-
-    /// `enemy_of_my_enemy`: whether this camp is a neighbour's problem more
-    /// than ours, so that every deliberate clear leaves it standing. A
-    /// camp's Scout reports the nearest major settlement it sees and the
-    /// camp raises its party against that report, so the camp whose nearest
-    /// major city is a rival's raids the rival: the test is that a living
-    /// major we are not allied with has a city strictly nearer the camp than
-    /// any of ours, and that the camp is outside our own worked ring
-    /// (`ENEMY_OF_MY_ENEMY_HOME_RING`), inside which its raiders pillage us
-    /// whoever they were raised against. Always false with the gene off and
-    /// for minors and barbarians. See `advanced/enemy_of_my_enemy.rs`.
-    pub(crate) fn camp_is_a_neighbours_problem(&self, g: &Game, pid: usize, camp: Pos) -> bool {
-        if !self.enemy_of_my_enemy || self.minor || self.barb {
-            return false;
-        }
-        Self::camp_is_a_neighbours_problem_inner(g, pid, camp)
     }
 
     /// The geometry of `camp_is_a_neighbours_problem`, without the flag.
@@ -1015,11 +994,7 @@ impl BasicAi {
             .filter(|position| g.can_move(uid, *position))
             .collect();
         // `enemy_of_my_enemy`: a camp that raids the neighbour is left to it.
-        let camp = clearable
-            .iter()
-            .copied()
-            .filter(|position| !self.camp_is_a_neighbours_problem(g, pid, *position))
-            .min();
+        let camp = clearable.iter().copied().min();
         if camp.is_none() && !clearable.is_empty() {
             *g.players[pid]
                 .counters

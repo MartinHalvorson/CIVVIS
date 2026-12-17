@@ -37,17 +37,13 @@ impl AdvancedAi {
     pub(super) fn no_city_limit_front_holds(
         &self,
         g: &Game,
-        pid: usize,
         plan: &StrategicPlan,
         cid: u32,
     ) -> bool {
         if Self::no_city_limit_city_is_clear(g, plan, cid) {
             return false;
         }
-        if !self.barbarian_front_keeps_the_settlers || Self::at_war_with_a_major(g, pid) {
-            return true;
-        }
-        plan.threatened_city == Some(cid)
+        return true;
     }
 }
 

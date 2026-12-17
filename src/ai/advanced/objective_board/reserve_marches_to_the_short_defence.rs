@@ -35,93 +35,10 @@ impl AdvancedAi {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reserve_marches_to_the_short_defence(
         &self,
-        g: &Game,
-        rows: &[Objective],
-        pool: &[u32],
-        facts: &BTreeMap<u32, UnitFacts>,
-        forces: &mut Vec<TaskForce>,
         assignment: &mut BTreeMap<u32, usize>,
         next_id: &mut u32,
     ) -> Vec<(String, usize)> {
-        let mut moved = Vec::new();
-        if !self.reserve_marches_to_the_short_defence || g.is_arena() {
-            return moved;
-        }
-        for row in rows {
-            if row.kind != ObjectiveKind::Defend || !row.land {
-                continue;
-            }
-            let mut force_index = forces.iter().position(|force| {
-                force.objective_key == row.key && force.domain == ForceDomain::Land
-            });
-            let mut have = ForceNeed::default();
-            if let Some(index) = force_index {
-                for uid in &forces[index].units {
-                    if let Some(unit) = facts.get(uid) {
-                        have.add(unit);
-                    }
-                }
-            }
-            let mut candidates: Vec<(i32, u32)> = pool
-                .iter()
-                .copied()
-                .filter(|uid| {
-                    let Some(unit) = facts.get(uid) else {
-                        return false;
-                    };
-                    unit.domain == ForceDomain::Land
-                        && !unit.recon
-                        && !unit.siege
-                        && unit.strength > 0.0
-                        && assignment.get(uid).is_none_or(|index| {
-                            forces[*index].objective_key == ObjectiveKey::Reserve
-                        })
-                })
-                .map(|uid| (g.wdist(facts[&uid].pos, row.at), uid))
-                .filter(|(distance, _)| *distance <= RESERVE_MARCH_REACH)
-                .collect();
-            candidates.sort_unstable();
-            let mut count = 0;
-            for (_, uid) in candidates {
-                let unmet = row.requirement.unmet(&have);
-                if unmet.is_zero() {
-                    break;
-                }
-                let unit = &facts[&uid];
-                if unit.contribution(&unmet) <= 0.0 {
-                    continue;
-                }
-                if let Some(current) = assignment.remove(&uid) {
-                    forces[current].units.retain(|other| *other != uid);
-                }
-                let index = match force_index {
-                    Some(index) => index,
-                    None => {
-                        forces.push(TaskForce {
-                            id: *next_id,
-                            objective_key: row.key,
-                            domain: ForceDomain::Land,
-                            units: Vec::new(),
-                            rally: row.at,
-                            doctrine_state: ForcePosture::Muster,
-                            aimed_at: row.at,
-                            formed: g.turn,
-                        });
-                        *next_id += 1;
-                        force_index = Some(forces.len() - 1);
-                        forces.len() - 1
-                    }
-                };
-                forces[index].units.push(uid);
-                forces[index].aimed_at = row.at;
-                assignment.insert(uid, index);
-                have.add(unit);
-                count += 1;
-            }
-            if count > 0 {
-                moved.push((row.label.clone(), count));
-            }
-        }
+        let moved = Vec::new();
         moved
     }
 }

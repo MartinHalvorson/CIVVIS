@@ -10023,7 +10023,6 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
     let mut capped = civvis::mirror::LiveMirror::new(&snapshot, &capped_state, 2, 2, 250, 0);
     let mut bounded_ai = civvis::ai::AdvancedAi::new();
     bounded_ai.enable_live_bridge();
-    bounded_ai.enable_envoys_open_the_siege_road();
     // `decide` re-applies the deployed genome every turn, so a disable
     // here does not survive it; the arm's withholds do. Withhold whichever
     // of the two savers the current selection lets an arm withhold.

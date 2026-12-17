@@ -50,9 +50,7 @@ fn two_idle_cities(majors: usize) -> (Game, u32, u32) {
 fn ai(on: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_no_city_limit();
-    if on {
-        ai.enable_barbarian_front_keeps_the_settlers();
-    }
+    if on {}
     ai
 }
 

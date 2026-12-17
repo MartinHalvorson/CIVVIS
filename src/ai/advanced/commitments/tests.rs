@@ -343,7 +343,6 @@ fn a_siege_that_is_present_but_not_winning_is_stood_down_by_version_two() {
     let rounds = 1 + STALL_TURNS + CAPTURE_STALL_TURNS;
 
     let mut v2 = AdvancedAi::new();
-    v2.enable_capture_go_or_stand_down_2();
     assert!(
         !v2.capture_go_or_stand_down,
         "one version of the family plays"
@@ -432,7 +431,6 @@ fn a_capture_waiting_on_a_coming_breaker_is_not_stood_down() {
     // nearest breaker `nearest` tiles out, closing in every turn or not.
     let run = |game: &Game, started_ago: u32, nearest: i32, closing: bool| {
         let mut ai = AdvancedAi::new();
-        ai.enable_capture_go_or_stand_down_2();
         ai.enable_siege_needs_a_breaker();
         aim(&mut ai, game, target);
         let mut g = game.clone();
@@ -511,7 +509,6 @@ fn a_capture_whose_train_gathers_on_its_staging_ring_is_not_stood_down() {
     let rounds = 2 + CAPTURE_GO_TURNS;
     let run = |game: &Game, gene: bool, started_ago: u32| {
         let mut ai = AdvancedAi::new();
-        ai.enable_capture_go_or_stand_down_2();
         if gene {
             ai.enable_siege_needs_a_breaker();
         }
@@ -574,7 +571,6 @@ fn a_muster_around_the_breaker_that_came_is_not_stood_down() {
     // unless `left`, when the reading again finds none and none comes.
     let run = |game: &Game, gene: bool, after: u32, left: bool| {
         let mut ai = AdvancedAi::new();
-        ai.enable_capture_go_or_stand_down_2();
         ai.enable_siege_needs_a_breaker();
         if gene {
             ai.enable_stall_waits_for_the_breach();
@@ -684,7 +680,6 @@ fn a_siege_that_steps_forward_starts_its_stall_reading_again() {
     // The siege stage on each round, as `assess_siege` writes it.
     let run = |game: &Game, gene: bool, stages: &[SiegeStage]| {
         let mut ai = AdvancedAi::new();
-        ai.enable_capture_go_or_stand_down_2();
         if gene {
             ai.enable_stall_waits_for_the_breach();
         }
@@ -734,112 +729,6 @@ fn a_siege_that_steps_forward_starts_its_stall_reading_again() {
     assert!(
         run(&game, true, &wobble),
         "in and out of Invest inside the window restarts it once"
-    );
-}
-
-/// `commitment-patience`: a settler and a Builder that never act on their
-/// targets. Three forgotten readings retire both — the targets leave the
-/// maps, the sites are parked, the endings say `retired` — and the gene
-/// off leaves both targets standing however long the unit idles.
-#[test]
-fn a_target_nobody_acts_on_is_retired_after_patience_and_parked() {
-    use crate::game::Action;
-
-    let fixture = || {
-        let mut game = Game::new_full(2, 24, 16, 5_150, 200, 0, false);
-        let settler = game
-            .player_unit_ids(0)
-            .into_iter()
-            .find(|id| game.units[id].kind == "settler")
-            .expect("a starting settler");
-        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        let settler = game.spawn_test_unit("settler", 0, home);
-        let builder = game.spawn_test_unit("builder", 0, home);
-        let land_at = |game: &Game, ring: i32| {
-            game.wdisk(home, ring + 1)
-                .into_iter()
-                .filter(|pos| {
-                    game.wdist(*pos, home) == ring && !game.rules.is_water(&game.map.tiles[pos])
-                })
-                .min()
-                .expect("a land tile on the ring")
-        };
-        let far = land_at(&game, 5);
-        let near = land_at(&game, 2);
-        (game, settler, builder, far, near)
-    };
-    let idle = |ai: &mut AdvancedAi, game: &mut Game, rounds: u32| {
-        for _ in 0..rounds {
-            ai.reconcile_commitments(game, 0);
-            game.turn += 1;
-        }
-    };
-
-    let (mut game, settler, builder, far, near) = fixture();
-    let mut ai = AdvancedAi::new();
-    ai.enable_commitment_patience();
-    ai.settler_targets.insert(settler, far);
-    ai.builder_targets.insert(builder, near);
-    // Registration, then COMMITMENT_PATIENCE forgotten readings.
-    idle(&mut ai, &mut game, 1 + COMMITMENT_PATIENCE);
-    assert!(
-        !ai.settler_targets.contains_key(&settler),
-        "the settle target is retired"
-    );
-    assert!(
-        !ai.builder_targets.contains_key(&builder),
-        "the improve target is retired"
-    );
-    assert!(
-        ai.settler_site_is_dead(settler, far),
-        "the site is parked for this settler"
-    );
-    assert_eq!(
-        ai.builder_avoid.get(&builder).map(|(tile, _)| *tile),
-        Some(near)
-    );
-    assert_eq!(
-        ai.commitments().endings.get(&(Kind::Settle, "retired")),
-        Some(&1)
-    );
-    assert_eq!(
-        ai.commitments().endings.get(&(Kind::Improve, "retired")),
-        Some(&1)
-    );
-    assert_eq!(ai.commitment_census().settle.abandoned, 1);
-    assert_eq!(
-        game.players[0].counters.get("commit:settle:retired"),
-        Some(&1)
-    );
-
-    // A reading short of the patience retires nothing.
-    let (mut game, settler, builder, far, near) = fixture();
-    let mut early = AdvancedAi::new();
-    early.enable_commitment_patience();
-    early.settler_targets.insert(settler, far);
-    early.builder_targets.insert(builder, near);
-    idle(&mut early, &mut game, COMMITMENT_PATIENCE);
-    assert!(early.settler_targets.contains_key(&settler));
-    assert!(early.builder_targets.contains_key(&builder));
-
-    let (mut game, settler, builder, far, near) = fixture();
-    let mut off = AdvancedAi::new();
-    off.settler_targets.insert(settler, far);
-    off.builder_targets.insert(builder, near);
-    idle(&mut off, &mut game, 2 + COMMITMENT_PATIENCE);
-    assert!(
-        off.settler_targets.contains_key(&settler),
-        "off: the target stands"
-    );
-    assert!(
-        off.builder_targets.contains_key(&builder),
-        "off: the pin stands"
-    );
-    assert!(off.builder_avoid.is_empty());
-    assert_eq!(
-        off.commitments().endings.get(&(Kind::Settle, "retired")),
-        None
     );
 }
 
@@ -1123,9 +1012,7 @@ fn a_marching_army_keeps_its_objective() {
         let goal = game.cities[&target].pos;
         let mut ai = AdvancedAi::new();
         ai.enable_capture_go_or_stand_down();
-        if gene {
-            ai.enable_capture_waits_on_the_march();
-        }
+        if gene {}
         aim(&mut ai, &game, target);
         // A soldier ten tiles out, stepped one tile closer each turn.
         let start = game
@@ -1182,7 +1069,6 @@ fn new_walls_knocked_down_are_progress_under_the_gene() {
             .expect("a land hex beside the objective");
         game.spawn_test_unit("warrior", 0, beside);
         let mut ai = AdvancedAi::new();
-        ai.enable_capture_go_or_stand_down_2();
         if gene {
             ai.enable_stall_rebases_on_new_walls();
         }

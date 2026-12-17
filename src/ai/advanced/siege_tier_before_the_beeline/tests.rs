@@ -93,32 +93,6 @@ fn walls_below_the_medieval_tier_leave_the_beeline_alone() {
 }
 
 #[test]
-fn a_dear_path_or_a_near_bomber_keeps_the_beeline() {
-    let (g, mut ai, plan) = board(300, 0.5);
-    ai.enable_siege_tier_before_the_beeline();
-    assert!(
-        pick(&g, &ai, &plan).is_none(),
-        "half a beaker a turn makes Metal Casting far dearer than the cap"
-    );
-    let (mut g, mut ai, plan) = board(300, 2_000.0);
-    ai.enable_siege_tier_before_the_beeline();
-    // Every Bomber prerequisite known except Metal Casting itself: the Bomber
-    // is at most two technologies away and keeps the slot.
-    let goal = super::super::air_surge::AIR_SURGE_GOAL_TECH;
-    let chain: Vec<Name> = g.rules.tech_ancestors[goal]
-        .iter()
-        .map(|tech| Name::new(tech))
-        .filter(|tech| *tech != name!("metal_casting"))
-        .collect();
-    g.players[0].techs.extend(chain);
-    assert!(AdvancedAi::air_surge_missing_techs(&g, 0) <= SIEGE_TIER_YIELDS_WITHIN_TECHS);
-    let goal = ai.domination_siege_research_goal(&g, 0, &plan);
-    assert!(ai
-        .siege_tier_before_the_beeline_goal(&g, 0, &plan, goal)
-        .is_none());
-}
-
-#[test]
 fn the_promoted_goal_owns_the_research_slot() {
     let (mut g, mut ai, plan) = board(300, 2_000.0);
     ai.enable_siege_tier_before_the_beeline();

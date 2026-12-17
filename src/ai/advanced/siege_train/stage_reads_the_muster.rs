@@ -21,17 +21,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The radius the Stage step reads breakers within for `cid`: see the
-    /// module. [`STAGING_FAR`] with the gene off.
-    pub(in crate::ai::advanced) fn stage_breach_radius(&self, cid: u32) -> i32 {
-        if self.stage_reads_the_muster_breakers
-            && self.stage_musters_out_of_reach
-            && self.stage_muster_ready.get(&cid).copied().unwrap_or(false)
-        {
-            MUSTER_FAR
-        } else {
-            STAGING_FAR
-        }
-    }
-}
+impl AdvancedAi {}

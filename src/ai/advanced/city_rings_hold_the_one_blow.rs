@@ -35,57 +35,6 @@
 //! nothing else changes. Off, nothing changes. Grep the journal for
 //! `city-rings-hold-the-one-blow:`.
 
-use super::battle_planner::ROTATE_HP;
-use super::defenders_hold_the_walls::WALL_DEFENDER_REACH;
 use super::*;
 
-impl AdvancedAi {
-    /// Whether the heal rotation leaves `uid` on a city's ring: the gene is
-    /// on, we are at war with a major, and `uid` is a healthy (at or over
-    /// [`ROTATE_HP`]) land soldier of ours standing within
-    /// [`WALL_DEFENDER_REACH`] of a city of ours. `danger` is the field's
-    /// reading at its stand, for the journal.
-    pub(super) fn city_ring_holds(&self, g: &Game, pid: usize, uid: u32, danger: f64) -> bool {
-        if !self.city_rings_hold_the_one_blow {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let spec = &g.rules.units[unit.kind];
-        if unit.owner != pid
-            || unit.hp < ROTATE_HP
-            || spec.class != "military"
-            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            || g.is_embarked(unit)
-        {
-            return false;
-        }
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
-                && g.is_at_war(pid, other.id)
-        });
-        if !at_war {
-            return false;
-        }
-        let Some((out, cid)) = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| (g.wdist(g.cities[&cid].pos, unit.pos), cid))
-            .filter(|(out, _)| *out <= WALL_DEFENDER_REACH)
-            .min()
-        else {
-            return false;
-        };
-        crate::think!(self.journal(), Military, Decision,
-            "Battle plan: the {} at {:?} holds {}'s ring", unit.kind, unit.pos, g.cities[&cid].name;
-            "city-rings-hold-the-one-blow: {} hp, {out} tile(s) from the city, danger {danger:.0} at its stand; at war a healthy soldier on a city's ring is its defence, so the rotation does not walk it out",
-            unit.hp;
-            unit.pos);
-        true
-    }
-}
+impl AdvancedAi {}

@@ -57,8 +57,6 @@ fn seat(on: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.skip_opening_book();
     ai.enable_recon_replacement();
-    ai.enable_early_conquest_opening();
-    ai.enable_first_capital_before_the_walls();
     if on {
         ai.enable_land_recon_before_the_first_capital();
     }
@@ -82,84 +80,6 @@ fn the_early_land_claim_is_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("land-recon-before-the-first-capital", |ai| {
         ai.land_recon_before_the_first_capital
     });
-}
-
-#[test]
-fn the_missing_second_eye_gets_one_idle_queue_and_never_duplicates_its_order() {
-    let (mut g, plan) = board();
-    seat(false).claim_first_capital_land_recon(&mut g, 0, &plan);
-    assert_eq!(queued_scouts(&g), 0);
-    let ai = seat(true);
-    ai.claim_first_capital_land_recon(&mut g, 0, &plan);
-    assert_eq!(
-        queued_scouts(&g),
-        1,
-        "one existing Scout still needs its spare"
-    );
-    ai.claim_first_capital_land_recon(&mut g, 0, &plan);
-    assert_eq!(queued_scouts(&g), 1, "the queued Scout fills the arm");
-}
-
-#[test]
-fn the_early_claim_keeps_opening_defense_and_other_lanes_ahead() {
-    for case in [
-        "book", "one_city", "late", "threat", "war", "culture", "full_arm", "busy",
-    ] {
-        let (mut g, mut plan) = board();
-        let mut ai = seat(true);
-        match case {
-            "book" => ai.base.book_pos = 3,
-            "one_city" => {
-                let keep = g.player_city_ids(0)[0];
-                for cid in g.player_city_ids(0) {
-                    if cid != keep {
-                        g.cities.remove(&cid);
-                    }
-                }
-            }
-            "late" => g.turn = g.standard_duration(FIRST_CAPITAL_NAMING_DEADLINE) + 1,
-            "threat" => plan.threatened_city = Some(g.player_city_ids(0)[0]),
-            "war" => {
-                g.at_war.insert((0, 1));
-            }
-            "culture" => ai.victory_target = Some(VictoryTarget::Culture),
-            "full_arm" => {
-                g.spawn_test_unit("scout", 0, (16, 8));
-            }
-            "busy" => {
-                for c in g.cities.values_mut() {
-                    c.queue.push(Item::Building {
-                        building: crate::name!("monument"),
-                    });
-                }
-            }
-            _ => unreachable!(),
-        }
-        ai.claim_first_capital_land_recon(&mut g, 0, &plan);
-        assert_eq!(queued_scouts(&g), 0, "{case}");
-    }
-}
-
-#[test]
-fn a_reachable_capital_keeps_the_opening_army_ahead_of_an_extra_eye() {
-    let (mut g, plan) = board_with_enemy((25, 8));
-    g.players[0].met.insert(1);
-    g.players[1].met.insert(0);
-    g.players[0].explored.extend(
-        g.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|(x, y)| (8..=25).contains(x) && (7..=9).contains(y)),
-    );
-    let ai = seat(true);
-    assert!(ai.first_capital_target(&g, 0).is_some());
-    assert!(
-        ai.base.recon_is_the_missing_arm(&g, 0),
-        "unexplored land still needs the ordinary spare eye"
-    );
-    ai.claim_first_capital_land_recon(&mut g, 0, &plan);
-    assert_eq!(queued_scouts(&g), 0, "the reachable opening has priority");
 }
 
 fn campus_competition() -> (Game, StrategicPlan, u32) {
@@ -287,7 +207,6 @@ fn routine_capital_claims_wait_for_the_missing_second_land_eye() {
             let mut g = base.clone();
             let mut ai = seat(on);
             ai.enable_capital_monument_after_the_second_city();
-            ai.enable_campus_claims_the_free_slot();
             assert!(ai.capital_monument_item(&g, 0, capital, &plan).is_some());
             assert!(BasicAi::first_campus_item(&g, 0, capital).is_some());
             g.apply(
@@ -310,51 +229,6 @@ fn routine_capital_claims_wait_for_the_missing_second_land_eye() {
             );
         }
     }
-}
-
-#[test]
-fn the_naming_deadline_stops_new_claims_but_finishes_an_invested_eye() {
-    let (mut g, plan, capital) = campus_competition();
-    let scout = Item::Unit {
-        unit: crate::name!("scout"),
-    };
-    g.apply(
-        0,
-        &Action::Produce {
-            city: capital,
-            item: scout.clone(),
-        },
-    )
-    .unwrap();
-    g.turn = g.standard_duration(FIRST_CAPITAL_NAMING_DEADLINE) + 1;
-    let ai = seat(true);
-    assert!(!ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
-    g.cities.get_mut(&capital).unwrap().production = 1.0;
-    assert!(ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
-}
-
-#[test]
-fn the_hold_releases_to_a_full_arm_and_defense() {
-    let (mut g, mut plan, capital) = campus_competition();
-    let scout = Item::Unit {
-        unit: crate::name!("scout"),
-    };
-    g.apply(
-        0,
-        &Action::Produce {
-            city: capital,
-            item: scout.clone(),
-        },
-    )
-    .unwrap();
-    let ai = seat(true);
-    assert!(ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
-    assert!(!seat(false).first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
-    plan.threatened_city = Some(capital);
-    assert!(!ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
-    plan.threatened_city = None;
-    g.spawn_test_unit("scout", 0, (16, 8));
-    assert!(!ai.first_capital_land_recon_holds(&g, 0, capital, &plan, &scout));
 }
 
 #[test]

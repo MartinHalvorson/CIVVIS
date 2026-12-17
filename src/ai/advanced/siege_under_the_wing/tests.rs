@@ -42,78 +42,6 @@ fn wing_case() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, far, near)
 }
 
-/// Gene off, the unbreachable city out of reach keeps the siege; gene on,
-/// it moves to the city the wing can hit, and that city keeps it.
-#[test]
-fn an_unbreachable_city_out_of_reach_yields_to_one_under_the_wing() {
-    let (g, mut ai, far, near) = wing_case();
-    assert!(matches!(
-        ai.breakers_matched_to_walls(&g, 0, far),
-        Some(siege_production::BreakerMatch { ask: None, .. })
-    ));
-    assert!(!AdvancedAi::air_surge_in_range(&g, 0, g.cities[&far].pos));
-    assert!(AdvancedAi::air_surge_in_range(&g, 0, g.cities[&near].pos));
-    let conquest = GrandStrategy::Conquest;
-    assert_eq!(
-        ai.siege_under_the_wing_city(&g, 0, far, conquest),
-        None,
-        "off"
-    );
-    ai.enable_siege_moves_under_the_wing();
-    assert_eq!(
-        ai.siege_under_the_wing_city(&g, 0, far, conquest),
-        Some(near)
-    );
-    assert_eq!(
-        ai.siege_under_the_wing_city(&g, 0, near, conquest),
-        None,
-        "in reach"
-    );
-    assert_eq!(
-        ai.siege_under_the_wing_city(&g, 0, far, GrandStrategy::Expansion),
-        None,
-        "Conquest only"
-    );
-}
-
-/// Each gate holds the siege: a wall the land guns can breach, a siege that
-/// has opened its city, a single Bomber, or peace.
-#[test]
-fn the_siege_stays_while_any_gate_fails() {
-    let conquest = GrandStrategy::Conquest;
-    for case in ["breachable", "damaged", "one_bomber", "peace"] {
-        let (mut g, mut ai, far, _) = wing_case();
-        ai.enable_siege_moves_under_the_wing();
-        match case {
-            "breachable" => {
-                std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(far, 40.0);
-                assert!(matches!(
-                    ai.breakers_matched_to_walls(&g, 0, far),
-                    Some(siege_production::BreakerMatch { ask: Some(_), .. })
-                ));
-            }
-            "damaged" => g.cities.get_mut(&far).unwrap().wall_hp -= 50,
-            "one_bomber" => {
-                let bomber = g
-                    .player_unit_ids(0)
-                    .into_iter()
-                    .find(|uid| g.units[uid].kind == "bomber")
-                    .unwrap();
-                g.remove_unit(bomber);
-            }
-            "peace" => {
-                g.at_war.clear();
-            }
-            _ => unreachable!(),
-        }
-        assert_eq!(
-            ai.siege_under_the_wing_city(&g, 0, far, conquest),
-            None,
-            "{case}"
-        );
-    }
-}
-
 /// Through `assess`: a plan committed to the far city keeps it with the gene
 /// off and moves under the wing with it on.
 #[test]
@@ -121,9 +49,7 @@ fn assess_aims_the_campaign_under_the_wing() {
     let aimed = |gene: bool| {
         let (g, mut ai, far, near) = wing_case();
         ai.enable_siege_commitment();
-        if gene {
-            ai.enable_siege_moves_under_the_wing();
-        }
+        if gene {}
         ai.plan = Some(StrategicPlan {
             strategy: GrandStrategy::Conquest,
             target_player: Some(1),

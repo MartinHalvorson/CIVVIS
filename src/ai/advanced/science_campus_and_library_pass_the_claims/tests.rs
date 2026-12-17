@@ -122,7 +122,6 @@ fn science_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     assert!(g.victory_conditions.science, "fixture: Science victory on");
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_campus_claims_the_free_slot_2();
-    ai.enable_campus_and_library_before_the_claims();
     ai.disable_near_done_work_finishes();
     ai.enable_science_campus_and_library_pass_the_claims();
     assert_eq!(ai.active_victory_target(&g), Some(VictoryTarget::Science));
@@ -170,7 +169,6 @@ fn science_library_board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
     }
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_campus_building_claims_the_queue();
-    ai.enable_campus_and_library_before_the_claims();
     ai.disable_near_done_work_finishes();
     ai.enable_science_campus_and_library_pass_the_claims();
     let plan = calm_plan(&g);
@@ -306,24 +304,6 @@ fn a_threatened_city_walls_and_a_settler_keep_their_queue() {
         ai.claim_free_slot_campus(&mut g, 0, &plan);
         assert_eq!(head(&g, cid), Some(kept), "{case}");
     }
-}
-
-#[test]
-fn another_target_plays_as_before() {
-    let (g, ai, cid, plan, _) = science_board();
-    // A Culture seat with this gene alone: no reach at all.
-    let mut culture = ai.clone();
-    culture.disable_campus_and_library_before_the_claims();
-    culture.victory_target = Some(VictoryTarget::Culture);
-    assert_eq!(culture.campus_and_library_reach(&g, 0, cid, &plan), None);
-    // A Domination seat with this gene alone: the Domination gene is off, so
-    // nothing passes there either.
-    let mut domination = culture.clone();
-    domination.victory_target = Some(VictoryTarget::Domination);
-    assert_eq!(domination.campus_and_library_reach(&g, 0, cid, &plan), None);
-    let mut board = g.clone();
-    domination.claim_free_slot_campus(&mut board, 0, &plan);
-    assert_eq!(head(&board, cid), Some(granary()));
 }
 
 #[test]

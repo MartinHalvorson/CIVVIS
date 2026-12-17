@@ -23,26 +23,6 @@ fn early_lead(players: usize) -> Game {
 }
 
 #[test]
-fn a_trailing_culture_plan_needs_the_lead_on_two_turns() {
-    let mut g = early_lead(4);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_diplomatic_lead_takes_the_lane();
-    ai.take_the_diplomatic_lead(&g, 0);
-    ai.take_the_diplomatic_lead(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
-    g.turn += 1;
-    g.players[1].dvp = 5;
-    ai.take_the_diplomatic_lead(&g, 0);
-    g.players[0].dvp = 7;
-    g.turn += 1;
-    ai.take_the_diplomatic_lead(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Culture));
-    g.turn += 1;
-    ai.take_the_diplomatic_lead(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
-}
-
-#[test]
 fn early_lead_is_only_for_a_larger_field_and_cannot_override_the_lobby() {
     let target = VictoryTarget::Science;
     let lead = |g: &Game| AdvancedAi::congress_lead_for_switch(g, 0, target);
@@ -64,20 +44,4 @@ fn early_lead_is_only_for_a_larger_field_and_cannot_override_the_lobby() {
     small.players[0].dvp = 10;
     small.players[1].dvp = 9;
     assert_eq!(lead(&small), Some((10, 9)));
-}
-
-#[test]
-fn a_competitive_science_seat_does_not_switch() {
-    let mut g = early_lead(4);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_diplomatic_lead_takes_the_lane();
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments)
-        .entry(0)
-        .or_default()
-        .science = 200.0;
-    for _ in 0..3 {
-        ai.take_the_diplomatic_lead(&g, 0);
-        g.turn += 1;
-    }
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }

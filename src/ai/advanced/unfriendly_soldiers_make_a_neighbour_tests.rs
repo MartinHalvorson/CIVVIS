@@ -224,23 +224,6 @@ fn only_a_seen_soldier_at_the_door_counts() {
     assert!(ai.deterrence_threat(&civilian, 0).is_none(), "a Builder");
 }
 
-/// Past the window, `near-rival-deterrence-holds-late-2` answers only a
-/// buildup; the soldier at the door needs none.
-#[test]
-fn past_the_window_the_door_needs_no_buildup() {
-    let (mut game, _) = door_board(UNFRIENDLY_DOOR_TILES);
-    game.turn = game.standard_duration(DETERRENCE_END_STANDARD) + 10;
-    let mut late = base();
-    late.enable_near_rival_deterrence_holds_late_2();
-    assert!(late.late_deterrence_needs_a_buildup());
-    assert!(
-        late.deterrence_threat(&game, 0).is_none(),
-        "off: no buildup"
-    );
-    late.enable_unfriendly_soldiers_make_a_neighbour();
-    assert_eq!(late.deterrence_threat(&game, 0).map(|(r, _)| r), Some(1));
-}
-
 /// A rival the base gene already answers (a known city within ten tiles)
 /// reads the same with the gene on, and the journal adds no door line.
 #[test]

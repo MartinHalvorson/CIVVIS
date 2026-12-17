@@ -103,7 +103,7 @@ impl AdvancedAi {
         city: u32,
         march: &StageMarch,
     ) -> Option<String> {
-        if !self.siege_target_needs_a_road && !self.envoys_open_the_siege_road {
+        if !self.siege_target_needs_a_road {
             return None;
         }
         let tally = self.siege_road_tally.entry(city).or_default();
@@ -121,9 +121,6 @@ impl AdvancedAi {
                 let tally = self.siege_road_tally.entry(city).or_default();
                 tally.marched.remove(&uid);
                 tally.held.insert(uid, blocker);
-                if let Some(owner) = blocker {
-                    self.note_closed_border_hold(g, g.units[&uid].owner, owner);
-                }
                 blocker.map(|owner| g.players[owner].civ.clone())
             }
             _ => {
@@ -196,7 +193,7 @@ impl AdvancedAi {
     /// Fresh native boards assign new unit ids. Preserve only holds whose
     /// actual host unit survived the adapter's explicit identity mapping.
     pub(super) fn remap_envoy_road_units(&mut self, map: &BTreeMap<u32, u32>) {
-        if !self.envoys_open_the_siege_road && !self.siege_target_needs_a_road {
+        if !self.siege_target_needs_a_road {
             return;
         }
         for tally in self.siege_road_tally.values_mut() {
@@ -438,10 +435,7 @@ impl AdvancedAi {
     ) -> bool {
         // `capital-taken-moves-on` opens the next capital's owner the same way;
         // `closed-border-blocker-declares` its own weak blocker.
-        (self.blocker_becomes_the_target
-            || self.capital_taken_moves_on
-            || (self.closed_border_blocker_declares
-                && self.closed_border_front(g, pid) == Some(rival)))
+        (self.blocker_becomes_the_target || self.capital_taken_moves_on)
             && !g.is_at_war(pid, rival)
             && plan
                 .target_player
@@ -454,7 +448,6 @@ impl AdvancedAi {
     /// (`closed_border_front`). `None` with both genes off.
     pub(crate) fn road_blocker_front(&self, g: &Game, pid: usize) -> Option<usize> {
         self.stood_down_blocker_front(g, pid)
-            .or_else(|| self.closed_border_front(g, pid))
             // `racer-blocker-declares`: see `advanced/silent_counter.rs`.
             .or_else(|| self.racer_blocker_front(g, pid))
     }
@@ -496,46 +489,6 @@ impl AdvancedAi {
             .min()
     }
 
-    /// `closed-border-blocker-declares`: the third party whose closed
-    /// borders have held a Stage march of ours [`ROAD_HOLD_TURNS`] turns
-    /// running, through last turn, or shut the road of a siege stood down
-    /// for want of one while that stand-down holds, when it is weak
-    /// (`closed_border_blocker_is_weak`). `blocker-becomes-the-target` asked
-    /// for the stand-down, an original capital and the version-2 edge; a
-    /// train held short of closed borders mostly holds instead -- the
-    /// breaker and muster waits keep the capture open -- and over 138 live
-    /// Immortal runs of 10-11/13 the gene never fired while 19 games held a
-    /// siege behind 27 blockers and 58 of 59 open-borders asks during the
-    /// holds were refused. civvis-20261013T083300Z held its Susa train,
-    /// bombard to tank, short of Mongolia's borders from turn 175 at about
-    /// five times Mongolia's power, stood the Sparda siege down for them at
-    /// 190, and lost to Persia's Culture at 193. The declaration desk opens
-    /// the war as `road_opening` with every other safety kept. `None` with
-    /// the gene off, under another victory target, or when no such blocker
-    /// stands; the lowest player id of several.
-    pub(crate) fn closed_border_front(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.closed_border_blocker_declares
-            || self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let held = self
-            .closed_border_holds
-            .iter()
-            .filter(|((seat, _), (first, last))| {
-                *seat == pid && last + 1 >= g.turn && last + 1 - first >= ROAD_HOLD_TURNS
-            })
-            .map(|((_, blocker), _)| *blocker);
-        let stood_down = self
-            .siege_road_closed
-            .iter()
-            .filter(|(city, closed)| closed.seat == pid && self.capture_stood_down_holds(g, **city))
-            .filter_map(|(_, closed)| closed.blocker);
-        held.chain(stood_down)
-            .filter(|blocker| self.closed_border_blocker_is_weak(g, pid, *blocker))
-            .min()
-    }
-
     /// `closed-border-blocker-declares`: whether `blocker` may be declared on
     /// for its closed borders: alive, at peace with us and a legal campaign
     /// target (met, no friendship or alliance, a city-state not ours or a
@@ -571,43 +524,6 @@ impl AdvancedAi {
             && (!player.is_minor
                 || g.suzerain_of(blocker)
                     .is_none_or(|suzerain| g.is_at_war(pid, suzerain) || weak(suzerain)))
-    }
-
-    /// `closed-border-blocker-declares`: a Stage march of `seat`'s held short
-    /// of `blocker`'s closed borders this turn. Extends the running hold, or
-    /// starts one after a turn without; says once, on the turn the run
-    /// reaches [`ROAD_HOLD_TURNS`], whether the blocker reads weak enough to
-    /// become the front.
-    fn note_closed_border_hold(&mut self, g: &Game, seat: usize, blocker: usize) {
-        if !self.closed_border_blocker_declares {
-            return;
-        }
-        let run = self
-            .closed_border_holds
-            .entry((seat, blocker))
-            .or_insert((g.turn, g.turn));
-        if g.turn > run.1 + 1 || g.turn < run.0 {
-            *run = (g.turn, g.turn);
-        }
-        let reached = run.1 + 1 - run.0 < ROAD_HOLD_TURNS && g.turn + 1 - run.0 >= ROAD_HOLD_TURNS;
-        run.1 = run.1.max(g.turn);
-        if !reached {
-            return;
-        }
-        let ours = g.military_power(seat);
-        let (steady, peak) = (
-            self.steady_rival_power(g, blocker),
-            self.peak_rival_power(g, blocker),
-        );
-        let verdict = if self.closed_border_blocker_is_weak(g, seat, blocker) {
-            "weak enough: the war that opens the road is the next front"
-        } else {
-            "not weak enough, or not a legal target: the train keeps holding"
-        };
-        think!(self.journal(), Military, Strategy,
-               "{}'s closed borders have held our siege march {} turns", g.players[blocker].civ, ROAD_HOLD_TURNS;
-               "closed-border-blocker-declares: our {ours:.0} power against their steady {steady:.0} and 30-turn peak {peak:.0} (needs {BLOCKER_POWER_RATIO:.1} and {:.1} times); {verdict}",
-               super::one_war::CRUSHING_PEAK_FLOOR);
     }
 }
 

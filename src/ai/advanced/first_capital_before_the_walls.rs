@@ -83,8 +83,8 @@
 //! Inert with the flag off, without `early-conquest-opening`, and on any
 //! other lane.
 
-use super::early_conquest::{ConquestOpening, CONQUEST_MELEE, CONQUEST_RANGED};
-use super::{AdvancedAi, EmpireCounts, VictoryTarget};
+use super::early_conquest::{CONQUEST_MELEE, CONQUEST_RANGED};
+use super::{AdvancedAi, EmpireCounts};
 use crate::game::{Game, Item};
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -142,27 +142,10 @@ pub(crate) const FIRST_CAPITAL_WALK_SLACK: i32 = 6;
 pub(crate) const FIRST_CAPITAL_REINFORCE_RADIUS: i32 = 8;
 
 impl AdvancedAi {
-    /// Whether this seat plays the gene now: the flag, the opening it rides
-    /// on, and the Domination lane.
-    pub(super) fn first_capital_active(&self) -> bool {
-        self.first_capital_before_the_walls
-            && self.early_conquest_opening
-            && self.victory_target == Some(VictoryTarget::Domination)
-    }
-
     /// The reserved force as `(ranged, melee)`. The stepping stone of
     /// `city-state-before-the-first-capital` reserves its own.
     pub(super) fn conquest_quota(&self) -> (usize, usize) {
-        if self.city_state_stone_stands() {
-            (
-                super::city_state_before_the_first_capital::STONE_RANGED,
-                self.city_state_stone_melee(),
-            )
-        } else if self.first_capital_active() {
-            (FIRST_CAPITAL_RANGED, FIRST_CAPITAL_MELEE)
-        } else {
-            (CONQUEST_RANGED, CONQUEST_MELEE)
-        }
+        (CONQUEST_RANGED, CONQUEST_MELEE)
     }
 
     /// The bodies in the reserved force: the shipped six, or the stepping
@@ -175,35 +158,18 @@ impl AdvancedAi {
     /// The cities the empire holds before the capital's production is
     /// reserved and its Settlers deferred.
     pub(super) fn conquest_first_settler_cities(&self) -> usize {
-        if self.city_state_stone_stands() {
-            super::city_state_before_the_first_capital::STONE_CITIES
-        } else if self.first_capital_active() {
-            // `first-capital-strikes-the-open-window`: two on a soft capital.
-            self.first_capital_soft_settler_cities()
-                .unwrap_or(FIRST_CAPITAL_SETTLER_CITIES)
-        } else {
-            super::early_conquest::CONQUEST_FIRST_SETTLER_CITIES
-        }
+        super::early_conquest::CONQUEST_FIRST_SETTLER_CITIES
     }
 
     /// The standard-turn naming deadline the opening reads.
     pub(super) fn conquest_naming_floor(&self) -> u32 {
-        if self.first_capital_active() {
-            FIRST_CAPITAL_NAMING_DEADLINE
-        } else {
-            super::early_conquest::CONQUEST_COMMIT_DEADLINE
-        }
+        super::early_conquest::CONQUEST_COMMIT_DEADLINE
     }
 
     /// The preparation window, in turns at this game's speed. The stepping
     /// stone keeps the shipped window.
     pub(super) fn conquest_preparation(&self, g: &Game) -> u32 {
-        let first_capital = self.first_capital_active() && !self.city_state_stone_stands();
-        g.standard_duration(if first_capital {
-            FIRST_CAPITAL_PREPARATION_TURNS
-        } else {
-            super::early_conquest::CONQUEST_MIN_PREPARATION_TURNS
-        })
+        g.standard_duration(super::early_conquest::CONQUEST_MIN_PREPARATION_TURNS)
     }
 
     /// Our capital, or `None` before it is founded.
@@ -238,12 +204,6 @@ impl AdvancedAi {
         }
         if !g.has_met(pid, rival) || !self.campaign_target_legal(g, pid, rival) {
             return Err("not met or not a legal target");
-        }
-        // `first-capital-strikes-the-open-window`: a capital whose owner we
-        // already fight belongs to the ordinary war; naming it only to release
-        // it the same frame looped nine times in live 063232Z (t53-58).
-        if self.first_capital_strikes_active() && g.is_at_war(pid, rival) {
-            return Err("we are already at war with them; the ordinary war owns their capital");
         }
         let Some(city) = Self::first_capital_of(g, rival) else {
             return Err("they no longer hold their original capital");
@@ -300,8 +260,7 @@ impl AdvancedAi {
         home: Pos,
         target: Pos,
     ) -> bool {
-        let uncharted_is_land = self.first_capital_walks_the_one_landmass_on(g);
-        Self::first_capital_walk(g, pid, rival, home, target, uncharted_is_land).is_some()
+        Self::first_capital_walk(g, pid, rival, home, target, false).is_some()
     }
 
     /// The shortest walk [`Self::first_capital_walk_is_charted`] asks for,
@@ -416,46 +375,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Each of our cities' guard: the field-army body (a land shooter or
-    /// melee body) on or beside it, nearest first, a shooter before a melee
-    /// body, then the lower id. One body guards one city. Empty with the
-    /// gene off (and under `city-state-before-the-first-capital`'s stepping
-    /// stone too).
-    pub(super) fn first_capital_home_guards(&self, g: &Game, pid: usize) -> BTreeSet<u32> {
-        let mut guards = BTreeSet::new();
-        if !self.first_capital_active() && !self.city_state_stone_stands() {
-            return guards;
-        }
-        let escorts = self.all_reserved_civilian_guards();
-        let army: Vec<u32> = self
-            .campaign_field_army(g, pid)
-            .into_iter()
-            .filter(|uid| !escorts.contains(uid))
-            .filter(|uid| {
-                let spec = &g.rules.units[g.units[uid].kind];
-                Self::conquest_ranged_body(spec) || Self::conquest_melee_body(spec)
-            })
-            .collect();
-        for cid in g.player_city_ids(pid) {
-            let pos = g.cities[&cid].pos;
-            let guard = army
-                .iter()
-                .copied()
-                .filter(|uid| !guards.contains(uid))
-                .filter(|uid| g.wdist(g.units[uid].pos, pos) <= FIRST_CAPITAL_GUARD_RADIUS)
-                .min_by_key(|uid| {
-                    let spec = &g.rules.units[g.units[uid].kind];
-                    (
-                        g.wdist(g.units[uid].pos, pos),
-                        !Self::conquest_ranged_body(spec),
-                        *uid,
-                    )
-                });
-            guards.extend(guard);
-        }
-        guards
-    }
-
     /// The reserved bodies still missing, as `(ranged, melee)`, with the
     /// city guards and civilian escorts taken out of the census first, so the
     /// force is trained on top of them. Queued and projected replacements in
@@ -467,10 +386,7 @@ impl AdvancedAi {
         pid: usize,
         counts: &EmpireCounts,
     ) -> (usize, usize) {
-        let mut guards = self.first_capital_home_guards(g, pid);
-        if self.first_capital_active() || self.city_state_stone_stands() {
-            guards.extend(self.all_reserved_civilian_guards());
-        }
+        let guards = BTreeSet::new();
         let mut reserved = EmpireCounts::default();
         for uid in guards {
             let Some(unit) = g.units.get(&uid).filter(|unit| unit.owner == pid) else {
@@ -499,38 +415,6 @@ impl AdvancedAi {
             .is_some_and(|tech| g.players[pid].techs.contains(&tech))
     }
 
-    /// Whether our own friendship offer to `other` is withheld: a declared
-    /// friendship forbids a war declaration while it lasts, and on live Deity
-    /// boards 3 of 13 charted land capitals within 20 tiles at t45-55 were
-    /// already Declared Friends of the seat (London, Aduatuca, Seoul). True
-    /// while an opening stands on `other`, or while none stands, the window
-    /// is open, and `other`'s capital is the target the scan would name.
-    /// `false` with the gene off.
-    pub(super) fn first_capital_spares_friendship(
-        &self,
-        g: &Game,
-        pid: usize,
-        other: usize,
-    ) -> bool {
-        if !self.first_capital_active() {
-            return false;
-        }
-        // `city-state-before-the-first-capital`: the stepping stone is not
-        // the capital opening; the capital it precedes is still spared.
-        if let Some(opening) = self
-            .conquest_opening
-            .as_ref()
-            .filter(|_| !self.city_state_stone_stands())
-        {
-            return opening.target == other;
-        }
-        !self.conquest_closed
-            && g.turn < g.standard_duration(FIRST_CAPITAL_NAMING_DEADLINE)
-            && self
-                .first_capital_target(g, pid)
-                .is_some_and(|(rival, _)| rival == other)
-    }
-
     /// Siege Towers we hold or have queued.
     pub(super) fn first_capital_towers_held(g: &Game, pid: usize) -> usize {
         let standing = g
@@ -550,32 +434,6 @@ impl AdvancedAi {
         standing + queued
     }
 
-    /// Why an opening that has taken nothing stands down on the walls, or
-    /// `None`: past Medieval Walls, or past Ancient Walls with no Siege
-    /// Tower held or queued. `None` with the gene off.
-    pub(super) fn first_capital_walled_out(
-        &self,
-        g: &Game,
-        pid: usize,
-        opening: &ConquestOpening,
-    ) -> Option<&'static str> {
-        if !self.first_capital_active() || opening.taken > 0 {
-            return None;
-        }
-        let walls = g.city_max_wall_hp(g.cities.get(&opening.city)?);
-        if walls <= FIRST_CAPITAL_WALL_CEILING {
-            return None;
-        }
-        if walls > FIRST_CAPITAL_TOWER_CEILING {
-            return Some("the target walled up past Medieval Walls before it fell");
-        }
-        (Self::first_capital_towers_held(g, pid) == 0 && !Self::first_capital_tower_known(g, pid))
-            .then_some(
-                "the target walled up past Ancient Walls and we can neither field nor train a \
-                 Siege Tower",
-            )
-    }
-
     /// After a capture, the surviving force plus the field army (not a city
     /// guard, not an escort) within [`FIRST_CAPITAL_REINFORCE_RADIUS`] of the
     /// captured city, nearest first, up to the reserved total.
@@ -588,12 +446,11 @@ impl AdvancedAi {
     ) -> BTreeSet<u32> {
         let (ranged, melee) = self.conquest_quota();
         let mut force = survivors.clone();
-        let guards = self.first_capital_home_guards(g, pid);
         let escorts = self.all_reserved_civilian_guards();
         let mut army: Vec<u32> = self
             .campaign_field_army(g, pid)
             .into_iter()
-            .filter(|uid| !force.contains(uid) && !guards.contains(uid) && !escorts.contains(uid))
+            .filter(|uid| !force.contains(uid) && !escorts.contains(uid))
             .filter(|uid| g.wdist(g.units[uid].pos, taken) <= FIRST_CAPITAL_REINFORCE_RADIUS)
             .collect();
         army.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, taken), *uid));

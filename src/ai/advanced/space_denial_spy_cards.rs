@@ -36,52 +36,6 @@ use super::*;
 pub(super) const DENIAL_SPY_CARDS: [&str; 2] = ["machiavellianism", "cryptography"];
 
 impl AdvancedAi {
-    /// The spy cards this seat's denial wants slotted now, in order: those
-    /// the host offers or that are already slotted. Science uses a confirmed
-    /// free window and an existing Spy posted to a rival further in the race.
-    pub(super) fn denial_spy_cards(&self, g: &Game, pid: usize) -> Vec<&'static str> {
-        if !self.space_denial_slots_the_spy_cards || !g.victory_conditions.science {
-            return Vec::new();
-        }
-        let target = self.active_victory_target(g);
-        if !matches!(
-            target,
-            Some(VictoryTarget::Culture | VictoryTarget::Domination)
-        ) && !(target == Some(VictoryTarget::Science)
-            && g.host_policy_change_window(pid) == Some(true))
-        {
-            return Vec::new();
-        }
-        let racers = self.denial_spy_racers(g, pid);
-        if racers.is_empty()
-            || (target == Some(VictoryTarget::Science)
-                && !Self::science_spies_face_an_earlier_finish(g, pid, &racers))
-        {
-            return Vec::new();
-        }
-        let available = g.available_policies(pid);
-        let offered = |card: &str| {
-            let name = Name::new(card);
-            g.rules.policies.contains_key(name)
-                && (g.players[pid].policies.contains(&name) || available.contains(&name))
-        };
-        if target == Some(VictoryTarget::Science) {
-            // The policy pass may start with Machiavellianism already in a
-            // wildcard after changing governments. Marking it wanted can
-            // lock out Cryptography, as in Pericles t184 against Kongo's
-            // launched expedition. Preserve the mission-level bonus.
-            return ["cryptography", "machiavellianism"]
-                .into_iter()
-                .find(|card| offered(card))
-                .into_iter()
-                .collect();
-        }
-        DENIAL_SPY_CARDS
-            .into_iter()
-            .filter(|card| offered(card))
-            .collect()
-    }
-
     fn science_spies_face_an_earlier_finish(
         g: &Game,
         pid: usize,

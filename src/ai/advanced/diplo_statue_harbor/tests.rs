@@ -406,14 +406,12 @@ fn the_statues_civic_runs_beside_its_harbor() {
     );
 
     let mut beside = seat(VictoryTarget::Diplomacy, false);
-    beside.enable_statue_civic_beside_the_harbor();
     assert_eq!(
         beside.diplo_statue_civic_goal(&game, 0),
         Some("civil_engineering"),
         "a Harbor buildable in time is enough"
     );
     let mut both = waits.clone();
-    both.enable_statue_civic_beside_the_harbor();
     assert_eq!(
         both.diplo_statue_civic_goal(&game, 0),
         Some("civil_engineering")
@@ -432,7 +430,6 @@ fn the_statues_civic_runs_beside_its_harbor() {
     lost.lane_lost = true;
     assert_eq!(lost.diplo_statue_civic_goal(&game, 0), None, "a lost lane");
     let mut science = seat(VictoryTarget::Science, false);
-    science.enable_statue_civic_beside_the_harbor();
     assert_eq!(
         science.diplo_statue_civic_goal(&game, 0),
         None,

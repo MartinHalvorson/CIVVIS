@@ -23,14 +23,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether a Religion seat still racing for its Prophet keeps expanding
-    /// first: the gene is on and `room_to_expand` (the Expansion branch's
-    /// condition) holds. `false` with the gene off.
-    pub(super) fn religion_race_expands_first(&self, room_to_expand: bool) -> bool {
-        self.religion_race_keeps_expanding && room_to_expand
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

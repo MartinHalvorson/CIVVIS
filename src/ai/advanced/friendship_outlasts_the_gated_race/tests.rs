@@ -63,12 +63,8 @@ fn lapsed_racer_on(
     ai.enable_befriend_the_strongest();
     ai.enable_friendship_keeps_the_peace();
     ai.enable_friendship_ends_at_the_race();
-    if genes.keeps_the_friend || genes.toggled {
-        ai.enable_friendship_outlasts_the_gated_race();
-    }
-    if genes.toggled {
-        ai.disable_friendship_outlasts_the_gated_race();
-    }
+    if genes.keeps_the_friend || genes.toggled {}
+    if genes.toggled {}
     if genes.denial_gate {
         ai.enable_denial_war_needs_the_lane_edge();
     }
@@ -101,11 +97,6 @@ fn lines(ai: &AdvancedAi, headline: &str) -> Vec<String> {
         .filter(|thought| thought.headline.starts_with(headline))
         .map(|thought| thought.detail)
         .collect()
-}
-
-#[test]
-fn the_gene_is_opt_in_and_ships_off_in_both_controllers() {
-    opt_in_off_in_both_controllers(GENE, |ai| ai.friendship_outlasts_the_gated_race);
 }
 
 /// Live 202929Z t134: Georgia's friendship lapsed while it raced, at 352
@@ -185,18 +176,6 @@ fn without_the_denial_gate_the_race_still_ends_the_friendship() {
     let (game, ai) = lapsed_racer(VictoryTarget::Culture, 352.0, 383.0, alone);
     assert!(!renewed(&game));
     assert!(lines(&ai, "Keeping the friendship").is_empty());
-}
-
-/// A Domination seat neither renews a lapsed friend at once nor reads the
-/// gate, so the gene changes nothing there.
-#[test]
-fn a_domination_seat_is_unchanged() {
-    let (game, ai) = lapsed_racer(VictoryTarget::Domination, 352.0, 383.0, BOTH);
-    assert!(!renewed(&game));
-    assert!(lines(&ai, "Keeping the friendship").is_empty());
-    let mut lapsed = BTreeSet::new();
-    lapsed.insert(1);
-    assert_eq!(ai.gated_race_keeps_the_friend(&game, 0, 1, &lapsed), None);
 }
 
 /// With either gene off the friendship step plays byte for byte as before:

@@ -47,9 +47,7 @@ fn seat(game: &Game, enabled: bool, siege_on: Option<u32>) -> AdvancedAi {
     ai.enable_opportunistic_war_2();
     ai.enable_raid_pillage_prizes();
     ai.enable_army_edge_raids_the_neighbour();
-    if enabled {
-        ai.enable_raid_war_keeps_its_siege();
-    }
+    if enabled {}
     ai.raid_war = Some(RaidWar {
         target: 1,
         declared: 102,
@@ -95,62 +93,6 @@ fn offers_peace(game: &mut Game, ai: &mut AdvancedAi) -> bool {
 }
 
 #[test]
-fn raid_war_keeps_its_siege_is_opt_in() {
-    opt_in_off_in_both_controllers(TAG, |ai| ai.raid_war_keeps_its_siege);
-}
-
-#[test]
 fn the_siege_edge_is_the_raids_declaration_edge() {
     assert_eq!(RAID_SIEGE_EDGE, 1.1);
-}
-
-/// Live civvis-t11-20261211T010236Z t125: 599 against 494 with the Tyre
-/// train standing. Off, the raid sues for peace; on, it keeps the war.
-#[test]
-fn a_standing_siege_keeps_the_expired_raids_war() {
-    let (mut game, tyre) = board(599.0, 494.0);
-    let mut off = seat(&game, false, Some(tyre));
-    assert!(
-        offers_peace(&mut game.clone(), &mut off),
-        "off, the expired raid sues for peace over the standing siege"
-    );
-    let mut on = seat(&game, true, Some(tyre));
-    assert_eq!(on.raid_siege_city(&game, 0, 1), Some(tyre));
-    assert!(
-        !offers_peace(&mut game, &mut on),
-        "on, the siege of Tyre keeps the war"
-    );
-    assert!(on.raid_war.is_some(), "the raid record stays open");
-}
-
-/// Without a siege on one of the target's cities the raid closes as before.
-#[test]
-fn no_siege_no_kept_war() {
-    let (mut game, _) = board(599.0, 494.0);
-    let mut on = seat(&game, true, None);
-    assert_eq!(on.raid_siege_city(&game, 0, 1), None);
-    assert!(offers_peace(&mut game, &mut on));
-}
-
-/// A siege on a city the target no longer owns is not its war.
-#[test]
-fn a_siege_on_another_owners_city_does_not_count() {
-    let (mut game, _) = board(599.0, 494.0);
-    let ours = game.player_city_ids(0)[0];
-    let mut on = seat(&game, true, Some(ours));
-    assert_eq!(on.raid_siege_city(&game, 0, 1), None);
-    assert!(offers_peace(&mut game, &mut on));
-}
-
-/// Once the target's army closes inside the edge, the raid's peace goes out.
-#[test]
-fn the_war_is_kept_only_while_the_edge_holds() {
-    let (mut game, tyre) = board(520.0, 494.0);
-    let mut on = seat(&game, true, Some(tyre));
-    assert_eq!(
-        on.raid_siege_city(&game, 0, 1),
-        None,
-        "520 against 494 is 1.05 times"
-    );
-    assert!(offers_peace(&mut game, &mut on));
 }

@@ -105,7 +105,6 @@ fn scientist(waits: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_builders_cover_the_worked_backlog();
     ai.enable_backlog_builder_takes_the_queue();
-    ai.enable_plaza_serves_the_scientist_2();
     ai.enable_plaza_serves_the_scientist_3();
     ai.plaza_waits_for_the_backlog_builder = waits;
     ai

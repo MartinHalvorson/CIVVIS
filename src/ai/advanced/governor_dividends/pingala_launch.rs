@@ -41,7 +41,7 @@ impl AdvancedAi {
             "pingala-earns-the-launch review: posture {:?}; age {}/{}; safe old {}; departure {}; old Spaceport {}; disabled {}; promotion {}",
             plan.strategy, self.governor_residence_age(g, pid, "pingala"), residence,
             self.governor_dividend_safe_city(g, pid, old, plan),
-            self.base.capital_governor_may_depart(g, pid, "pingala"),
+            true,
             old_city.districts.keys().any(|d| g.district_family(*d) == "spaceport"),
             state.disabled_until > g.turn, state.promotions.contains("space_initiative"));
         if old_city.owner != pid
@@ -53,7 +53,6 @@ impl AdvancedAi {
                 .get("pingala")
                 .is_some_and(|post| post.last_request == Some(g.turn))
             || !self.governor_dividend_safe_city(g, pid, old, plan)
-            || !self.base.capital_governor_may_depart(g, pid, "pingala")
             || old_city
                 .districts
                 .keys()
@@ -112,7 +111,6 @@ impl AdvancedAi {
                 if name != "magnus"
                     || other.disabled_until > g.turn
                     || self.governor_residence_age(g, pid, name.as_str()) < residence
-                    || !self.base.capital_governor_may_depart(g, pid, name.as_str())
                     || self
                         .remembered_governor_posts
                         .get(name.as_str())

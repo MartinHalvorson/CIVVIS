@@ -61,9 +61,7 @@ fn plan(strategy: GrandStrategy) -> StrategicPlan {
 
 fn religion_seat(on: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    if on {
-        ai.enable_rival_science_run_opens_the_spy_civics();
-    }
+    if on {}
     ai
 }
 
@@ -73,13 +71,6 @@ fn running_board() -> Game {
     science(&mut g, 0, 70.0);
     science(&mut g, 1, 190.0);
     g
-}
-
-#[test]
-fn rival_science_run_opens_the_spy_civics_is_a_native_opt_in() {
-    opt_in_off_in_both_controllers("rival-science-run-opens-the-spy-civics", |ai| {
-        ai.rival_science_run_opens_the_spy_civics
-    });
 }
 
 #[test]
@@ -100,62 +91,5 @@ fn a_religion_seat_watching_a_science_run_adopts_diplomatic_service() {
     assert_eq!(
         on_board.players[0].civic.as_deref(),
         Some("diplomatic_service")
-    );
-}
-
-#[test]
-fn diplomatic_service_held_the_goal_is_nationalism() {
-    let mut g = running_board();
-    g.players[0]
-        .civics
-        .insert(crate::name!("diplomatic_service"));
-    let ai = religion_seat(true);
-    assert_eq!(
-        ai.rival_science_run_spy_civic_goal(&g, 0, &plan(GrandStrategy::Religion)),
-        Some("nationalism")
-    );
-    g.players[0].civics.insert(crate::name!("nationalism"));
-    assert_eq!(
-        ai.rival_science_run_spy_civic_goal(&g, 0, &plan(GrandStrategy::Religion)),
-        None
-    );
-}
-
-#[test]
-fn no_run_no_goal() {
-    let ai = religion_seat(true);
-    let religion = plan(GrandStrategy::Religion);
-    // Under the ratio.
-    let mut g = board();
-    science(&mut g, 0, 100.0);
-    science(&mut g, 1, 140.0);
-    assert_eq!(AdvancedAi::rival_science_run(&g, 0), None);
-    assert_eq!(ai.rival_science_run_spy_civic_goal(&g, 0, &religion), None);
-    // Over the ratio but under the floor: early-game noise.
-    science(&mut g, 0, 10.0);
-    science(&mut g, 1, 40.0);
-    assert_eq!(ai.rival_science_run_spy_civic_goal(&g, 0, &religion), None);
-    // The Tournament 8 shape is read.
-    assert_eq!(AdvancedAi::rival_science_run(&running_board(), 0), Some(1));
-}
-
-#[test]
-fn a_science_aim_and_the_gene_off_are_untouched() {
-    let g = running_board();
-    let religion = plan(GrandStrategy::Religion);
-    assert_eq!(
-        religion_seat(false).rival_science_run_spy_civic_goal(&g, 0, &religion),
-        None
-    );
-    assert_eq!(
-        religion_seat(true).rival_science_run_spy_civic_goal(&g, 0, &plan(GrandStrategy::Science)),
-        None,
-        "a Science counterplan is left to spies-steal-the-lead"
-    );
-    let mut science_seat = AdvancedAi::targeting(VictoryTarget::Science);
-    science_seat.enable_rival_science_run_opens_the_spy_civics();
-    assert_eq!(
-        science_seat.rival_science_run_spy_civic_goal(&g, 0, &religion),
-        None
     );
 }

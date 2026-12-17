@@ -55,7 +55,6 @@ fn held_siege(melee: usize, ranged: usize) -> (Game, AdvancedAi, u32, u32) {
     }
     let mut ai = AdvancedAi::new();
     ai.siege_needs_a_breaker = true;
-    ai.enable_breaker_bought_for_the_siege();
     ai.siege_breaker_waits.insert(
         target,
         BreakerWait {
@@ -73,75 +72,4 @@ fn owned(g: &Game, kind: &str) -> usize {
         .values()
         .filter(|unit| unit.owner == 0 && unit.kind == kind)
         .count()
-}
-
-#[test]
-fn a_held_siege_behind_ancient_walls_buys_a_ram() {
-    let (mut g, mut ai, cid, own) = held_siege(4, 0);
-    assert!(g.city_allows_siege_support(cid, "battering_ram"));
-    let gold = g.players[0].gold;
-    assert!(ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram"), 1, "one Ram bought");
-    assert!(g.players[0].gold < gold);
-    let ram = g
-        .units
-        .values()
-        .find(|unit| unit.owner == 0 && unit.kind == "battering_ram")
-        .unwrap();
-    assert_eq!(
-        ram.pos, g.cities[&own].pos,
-        "bought in the city nearest the siege"
-    );
-    // One per city within the cooldown.
-    assert!(!ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram"), 1);
-}
-
-#[test]
-fn off_nothing_is_bought() {
-    let (mut g, mut ai, _, _) = held_siege(4, 0);
-    ai.disable_breaker_bought_for_the_siege();
-    let gold = g.players[0].gold;
-    assert!(!ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram"), 0);
-    assert_eq!(g.players[0].gold, gold);
-}
-
-#[test]
-fn walls_a_ram_cannot_open_buy_a_tower() {
-    let (mut g, mut ai, cid, _) = held_siege(4, 0);
-    // A pool of 200 stands behind Medieval Walls: a Ram cannot work on it, a
-    // Tower can.
-    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 200);
-    g.cities.get_mut(&cid).unwrap().wall_hp = 200;
-    g.observed_wall_tier_rules = true;
-    g.players[0].techs.insert(crate::name!("machinery"));
-    assert!(!g.city_allows_siege_support(cid, "battering_ram"));
-    assert!(g.city_allows_siege_support(cid, "siege_tower"));
-    assert!(ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram"), 0);
-    assert_eq!(owned(&g, "siege_tower"), 1);
-}
-
-#[test]
-fn shooters_alone_and_no_gun_on_sale_buy_nothing() {
-    // No melee to swing beside a Ram or Tower, and no siege gun's tech.
-    let (mut g, mut ai, _, _) = held_siege(0, 4);
-    assert!(!ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram") + owned(&g, "siege_tower"), 0);
-}
-
-#[test]
-fn no_army_at_the_walls_buys_nothing() {
-    let (mut g, mut ai, _, _) = held_siege(0, 0);
-    assert!(!ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram"), 0);
-}
-
-#[test]
-fn a_stale_wait_buys_nothing() {
-    let (mut g, mut ai, _, _) = held_siege(4, 0);
-    g.turn += 5;
-    assert!(!ai.siege_breaker_purchase(&mut g, 0));
-    assert_eq!(owned(&g, "battering_ram"), 0);
 }

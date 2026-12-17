@@ -10,11 +10,6 @@ fn boost_first_research_is_a_native_opt_in_off_in_both_controllers() {
 }
 
 #[test]
-fn boost_first_research_2_is_a_native_opt_in_off_in_both_controllers() {
-    opt_in_off_in_both_controllers("boost-first-research-2", |ai| ai.boost_first_research_2);
-}
-
-#[test]
 fn boost_wait_research_2_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-wait-research-2", |ai| ai.boost_wait_research_2);
 }
@@ -380,59 +375,6 @@ fn the_two_trees_are_priced_against_their_own_rate() {
     }
 }
 
-/// A seat plays at most one version of the family: arming either version
-/// stands the other down.
-#[test]
-fn boost_first_research_versions_are_mutually_exclusive() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_boost_first_research();
-    ai.enable_boost_first_research_2();
-    assert!(!ai.boost_first_research && ai.boost_first_research_2);
-    ai.enable_boost_first_research();
-    assert!(ai.boost_first_research && !ai.boost_first_research_2);
-    ai.disable_boost_first_research();
-    assert!(!ai.boost_first_research && !ai.boost_first_research_2);
-}
-
-/// Version two never touches the value functions — a boosted node prices
-/// exactly as with every gene off — and the tie-break answers nothing
-/// while the gene is off, however boosted the runner-up.
-#[test]
-fn boost_first_research_2_leaves_the_value_functions_and_the_off_argmax_alone() {
-    let mut game = capital_board(53_020);
-    let strategy = GrandStrategy::Expansion;
-    let plain = AdvancedAi::new();
-    let mut v2 = AdvancedAi::new();
-    v2.enable_boost_first_research_2();
-    let available = game.available_techs(0);
-    for tech in game.rules.techs.keys().copied().collect::<Vec<_>>() {
-        game.players[0].boosted_techs.insert(tech);
-    }
-    for civic in game.rules.civics.keys().copied().collect::<Vec<_>>() {
-        game.players[0].boosted_civics.insert(civic);
-    }
-    for tech in game.rules.techs.keys() {
-        assert_eq!(
-            v2.tech_value(&game, 0, tech.as_str(), strategy),
-            plain.tech_value(&game, 0, tech.as_str(), strategy),
-            "{tech} is priced the same under v2 as with every gene off"
-        );
-    }
-    for civic in game.rules.civics.keys() {
-        assert_eq!(
-            v2.civic_value(&game, 0, civic.as_str(), strategy),
-            plain.civic_value(&game, 0, civic.as_str(), strategy),
-            "{civic} is priced the same under v2 as with every gene off"
-        );
-    }
-    let ordinary = available[0];
-    assert_eq!(
-        plain.boost_tiebreak_pick(&game, 0, strategy, &available, &ordinary, true),
-        None,
-        "off, the tie-break never speaks"
-    );
-}
-
 /// The band's arithmetic: at the shipped 40% boost a node at the band's
 /// edge is carried over the winner (so the tie-break can speak at all),
 /// and there is a gap below the band where v1's scale alone would carry
@@ -455,108 +397,6 @@ fn the_band_admits_its_edge_and_leaves_v1_a_gap_below_it() {
         (1.0..=BOOST_SCALE_CAP).contains(&scale),
         "the shipped scale sits under the cap"
     );
-}
-
-/// The band, on real trees: boosting one node at a time under each grand
-/// strategy, on the opening tree and again on the classical tier, the
-/// tie-break takes it exactly when its unscaled score is within
-/// `BOOST_TIEBREAK_BAND` of the plain winner AND the scale carries it over
-/// — so a comparable node is admitted and a clear leader is never
-/// overturned. (The real trees are lumpy: no node on these boards falls
-/// in the gap v1 takes and v2 refuses, which the arithmetic test above
-/// covers.)
-#[test]
-fn the_tiebreak_admits_a_comparable_boost_and_refuses_a_clear_leader_overturn() {
-    let mut game = capital_board(53_009);
-    let plain = AdvancedAi::new();
-    let mut v2 = AdvancedAi::new();
-    v2.enable_boost_first_research_2();
-    let (mut admitted, mut refused) = (0, 0);
-    let mut sweep = |game: &mut Game| {
-        let available = game.available_techs(0);
-        let argmax = |ai: &AdvancedAi, game: &Game, strategy: GrandStrategy| {
-            available
-                .iter()
-                .max_by(|a, b| {
-                    ai.tech_value(game, 0, a, strategy)
-                        .partial_cmp(&ai.tech_value(game, 0, b, strategy))
-                        .unwrap()
-                        .then_with(|| b.cmp(a))
-                })
-                .cloned()
-                .expect("the tree offers something")
-        };
-        for strategy in [
-            GrandStrategy::Expansion,
-            GrandStrategy::Science,
-            GrandStrategy::Culture,
-        ] {
-            game.players[0].boosted_techs.clear();
-            let ordinary = argmax(&plain, game, strategy);
-            let winner = plain.tech_value(game, 0, &ordinary, strategy);
-            for node in available.iter().filter(|node| **node != ordinary) {
-                game.players[0].boosted_techs.clear();
-                game.players[0].boosted_techs.insert(*node);
-                // The plain score of a boosted node already carries the
-                // pre-gene flat credit; the band reads that score.
-                let unscaled = plain.tech_value(game, 0, node, strategy);
-                let scale = AdvancedAi::boost_discount_scale(game, node, true);
-                let expected = (unscaled >= winner * BOOST_TIEBREAK_BAND
-                    && unscaled * scale > winner)
-                    .then_some(*node);
-                let pick = v2.boost_tiebreak_pick(game, 0, strategy, &available, &ordinary, true);
-                assert_eq!(
-                    pick, expected,
-                    "{node} at {unscaled:.1} against {ordinary} at {winner:.1} ({strategy:?})"
-                );
-                match pick {
-                    Some(_) => admitted += 1,
-                    None => refused += 1,
-                }
-            }
-            // The clear leader case by name: the worst node on offer,
-            // boosted, is never admitted.
-            let worst = *available
-                .iter()
-                .filter(|tech| **tech != ordinary)
-                .min_by(|a, b| {
-                    plain
-                        .tech_value(game, 0, a, strategy)
-                        .total_cmp(&plain.tech_value(game, 0, b, strategy))
-                })
-                .expect("and something else");
-            game.players[0].boosted_techs.clear();
-            game.players[0].boosted_techs.insert(worst);
-            assert_eq!(
-                v2.boost_tiebreak_pick(game, 0, strategy, &available, &ordinary, true),
-                None,
-                "boosting {worst} must not lift it over {ordinary}"
-            );
-        }
-    };
-    sweep(&mut game);
-    for tech in [
-        "pottery",
-        "animal_husbandry",
-        "mining",
-        "sailing",
-        "astrology",
-        "irrigation",
-        "writing",
-        "archery",
-        "masonry",
-        "bronze_working",
-        "wheel",
-    ] {
-        game.players[0].techs.insert(Name::new(tech));
-    }
-    game.turn += 1;
-    sweep(&mut game);
-    assert!(
-        admitted > 0,
-        "some runner-up is comparable and takes the slot"
-    );
-    assert!(refused > 0, "some node is a clear loser and stays put");
 }
 
 /// The whole point, on the real argmax: among nodes the plain function

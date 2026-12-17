@@ -47,15 +47,7 @@ fn capital_of(game: &Game, pid: usize) -> u32 {
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_open_capital_declares_at_twice();
     ai
-}
-
-#[test]
-fn open_capital_declares_at_twice_is_opt_in() {
-    opt_in_off_in_both_controllers("open-capital-declares-at-twice", |ai| {
-        ai.open_capital_declares_at_twice
-    });
 }
 
 #[test]
@@ -76,70 +68,4 @@ fn the_board_meets_the_gate() {
         game.military_power(0) >= super::OPEN_CAPITAL_EDGE * game.military_power(1).max(1.0),
         "six swordsmen against none"
     );
-}
-
-#[test]
-fn an_open_capital_at_twice_is_declared_on_only_under_the_gene_and_domination() {
-    let game = open_board();
-    let capital = capital_of(&game, 1);
-    let off = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert_eq!(off.open_capital_at_twice(&game, 0, 1), None, "off");
-    assert!(!off.prey_is_declared_on_now(&game, 0, 1), "off");
-
-    let ai = armed();
-    assert_eq!(ai.open_capital_at_twice(&game, 0, 1), Some(capital));
-    assert!(
-        ai.prey_is_declared_on_now(&game, 0, 1),
-        "it declares as on prey without `prey-is-declared-on`"
-    );
-
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_open_capital_declares_at_twice();
-    assert_eq!(
-        science.open_capital_at_twice(&game, 0, 1),
-        None,
-        "Domination only"
-    );
-    assert!(!science.prey_is_declared_on_now(&game, 0, 1));
-}
-
-#[test]
-fn an_overseas_capital_out_of_range_is_not_declared_on() {
-    let game = open_board();
-    let ai = armed();
-    assert!(
-        !ai.rival_reachable_by_land(&game, 0, 2),
-        "fixture: overseas"
-    );
-    assert_eq!(ai.open_capital_at_twice(&game, 0, 2), None);
-}
-
-#[test]
-fn a_walled_capital_is_not_declared_on() {
-    let mut game = open_board();
-    let capital = capital_of(&game, 1);
-    game.cities.get_mut(&capital).unwrap().wall_hp = 100;
-    assert_eq!(armed().open_capital_at_twice(&game, 0, 1), None);
-}
-
-#[test]
-fn a_rival_over_half_our_power_is_not_declared_on() {
-    let mut game = open_board();
-    let pos = game.cities[&capital_of(&game, 1)].pos;
-    for _ in 0..4 {
-        game.spawn_test_unit("swordsman", 1, pos);
-    }
-    assert!(
-        game.military_power(0) < super::OPEN_CAPITAL_EDGE * game.military_power(1),
-        "the rival now holds more than half our power"
-    );
-    assert_eq!(armed().open_capital_at_twice(&game, 0, 1), None);
-}
-
-#[test]
-fn a_rival_at_war_with_us_is_not_declared_on_again() {
-    let mut game = open_board();
-    game.at_war.insert((0, 1));
-    assert!(game.is_at_war(0, 1));
-    assert_eq!(armed().open_capital_at_twice(&game, 0, 1), None);
 }

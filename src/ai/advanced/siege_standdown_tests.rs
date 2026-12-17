@@ -41,10 +41,8 @@ fn either_capture_standdown_version_overrides_a_cached_siege_until_expiry() {
         let (mut g, target) = campaign();
         let mut ai = AdvancedAi::new();
         ai.disable_capture_go_or_stand_down();
-        ai.disable_capture_go_or_stand_down_2();
         ai.enable_siege_commitment();
         if version_two {
-            ai.enable_capture_go_or_stand_down_2();
         } else {
             ai.enable_capture_go_or_stand_down();
         }

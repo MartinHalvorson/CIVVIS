@@ -53,34 +53,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether `item` at the head of `cid` is the Granary the bound claim
-    /// wants there and this gene keeps it against the science and culture
-    /// claims. Always false with the gene off.
-    pub(super) fn claimed_granary_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-    ) -> bool {
-        self.claimed_granary_keeps_the_queue && self.bound_granary_holds(g, pid, cid, plan, item)
-    }
-
-    /// Whether the head of `cid`'s queue is a Granary this gene keeps.
-    pub(super) fn claimed_granary_heads(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.claimed_granary_keeps_the_queue
-            && g.cities.get(&cid).is_some_and(|city| {
-                city.queue
-                    .first()
-                    .is_some_and(|head| self.bound_granary_holds(g, pid, cid, plan, head))
-            })
-    }
-}
+impl AdvancedAi {}

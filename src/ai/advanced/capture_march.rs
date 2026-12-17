@@ -13,50 +13,9 @@
 //! 201. G68 took nothing in that war.
 
 use super::AdvancedAi;
-use crate::game::Game;
 
 /// Standard turns a march may go without bringing our nearest land soldier
 /// closer to the objective before the ledger counts the turn as forgotten.
 pub(super) const CAPTURE_MARCH_PATIENCE: u32 = 3;
 
-impl AdvancedAi {
-    /// Whether our nearest land soldier to `cid` reached a new closest
-    /// distance within [`CAPTURE_MARCH_PATIENCE`] standard turns. The best
-    /// distance and when it was set are kept per objective tile.
-    pub(super) fn capture_marching(&mut self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.capture_waits_on_the_march {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let Some(nearest) = g
-            .units
-            .values()
-            .filter(|unit| {
-                let spec = &g.rules.units[unit.kind];
-                unit.owner == pid
-                    && spec.class == "military"
-                    && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            })
-            .map(|unit| g.wdist(unit.pos, city.pos))
-            .min()
-        else {
-            return false;
-        };
-        match self.capture_march {
-            Some((pos, best, improved)) if pos == city.pos => {
-                if nearest < best {
-                    self.capture_march = Some((pos, nearest, g.turn));
-                    true
-                } else {
-                    g.turn.saturating_sub(improved) <= g.standard_duration(CAPTURE_MARCH_PATIENCE)
-                }
-            }
-            _ => {
-                self.capture_march = Some((city.pos, nearest, g.turn));
-                true
-            }
-        }
-    }
-}
+impl AdvancedAi {}

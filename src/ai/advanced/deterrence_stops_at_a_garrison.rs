@@ -46,16 +46,6 @@ fn garrison_shooter(spec: &crate::rules::UnitSpec) -> bool {
 }
 
 impl AdvancedAi {
-    /// Whether a deterrent against a neighbour of `theirs` power is out of
-    /// reach: the gene is on, the seat plays the Domination lane and the
-    /// neighbour fields [`DETERRENCE_OUT_OF_REACH`] times our power or more.
-    pub(super) fn deterrence_out_of_reach(&self, g: &Game, pid: usize, theirs: f64) -> bool {
-        self.deterrence_stops_at_a_garrison
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && theirs > 0.0
-            && theirs >= DETERRENCE_OUT_OF_REACH * g.military_power(pid)
-    }
-
     /// Whether a ranged land unit of ours (not a siege gun) stands on `cid`
     /// or within [`GARRISON_REACH`] of it.
     pub(super) fn city_has_ranged_garrison(g: &Game, pid: usize, cid: u32) -> bool {

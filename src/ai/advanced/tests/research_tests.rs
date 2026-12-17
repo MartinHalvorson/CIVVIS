@@ -1280,83 +1280,6 @@ fn a_religious_basil_commits_to_conquest_and_divine_right() {
     );
 }
 
-/// The beeline is the point of the appointment: while it runs, research is
-/// forced onto the cheapest legal step toward Advanced Flight instead of the
-/// argmax the lane would otherwise take.
-#[test]
-fn the_beeline_forces_research_along_the_chain() {
-    let (mut game, _, _) = air_surge_fixture(941_104);
-    // This unit test isolates the air-surge chain itself. The ordinary
-    // controller now clears an older era before it opens the next one, so set
-    // up the same mature research position rather than letting an unrelated
-    // Ancient branch preempt Flight.
-    let flight_era = game.rules.techs[&crate::name!("flight")].era;
-    let completed_eras: Vec<Name> = game
-        .rules
-        .techs
-        .iter()
-        .filter(|(_, spec)| spec.era < flight_era)
-        .map(|(tech, _)| *tech)
-        .collect();
-    game.players[0].techs.extend(completed_eras);
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH)
-    );
-
-    game.players[0].research = None;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    ai.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].research.as_deref(),
-        Some("flight"),
-        "the first step of `flight -> radio -> advanced_flight` is the only \
-         available one"
-    );
-
-    // The goal retires the moment the breakthrough lands, so the appointment
-    // never holds the research slot past its own purpose.
-    air_surge_arm(&mut game);
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_research_goal(&game, 0).is_none());
-}
-
-#[test]
-fn a_modernized_ground_army_finishes_the_appointed_air_surge() {
-    let (mut game, _, _) = air_surge_fixture(941_154);
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..2 {
-        game.spawn_test_unit("artillery", 0, home);
-    }
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_air_surge_2();
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_active());
-    assert!(
-        ai.wartime_modernization_tech(&game, 0).is_some(),
-        "a second land upgrade must actually compete for research"
-    );
-    game.players[0].techs.insert(crate::name!("composites"));
-    assert!(ai.wartime_modernization_tech(&game, 0).is_some());
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH),
-        "once the tank line is modernized, another land upgrade cannot indefinitely postpone the wing"
-    );
-}
-
 /// The blind spot: a rival that has researched the whole chain to Rocketry and
 /// launched nothing reads zero on the shipped ladder.
 #[test]
@@ -1656,9 +1579,7 @@ fn culture_unlocks_bands_before_the_late_government_ladder() {
         .insert(crate::name!("professional_sports"));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_government_ladder_2();
-    ai.government_capacity_fallback = true;
     ai.enable_culture_cold_war_window();
-    ai.chase_every_boost = true;
     let mut plan = StrategicPlan {
         strategy: GrandStrategy::Culture,
         target_player: None,
@@ -1741,7 +1662,6 @@ fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
     game.players[0].civic = None;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_government_ladder_2();
-    ai.government_capacity_fallback = false;
     ai.enable_culture_cold_war_window();
     assert!(ai
         .government_ladder_goal(&game, 0, GrandStrategy::Culture)

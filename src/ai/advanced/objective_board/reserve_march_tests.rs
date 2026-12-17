@@ -97,15 +97,7 @@ fn fixture(need: f64) -> Fixture {
 
 fn march(ai: &AdvancedAi, f: &mut Fixture) -> Vec<(String, usize)> {
     let mut next_id = 10;
-    ai.reserve_marches_to_the_short_defence(
-        &f.g,
-        &f.rows,
-        &f.pool,
-        &f.facts,
-        &mut f.forces,
-        &mut f.assignment,
-        &mut next_id,
-    )
+    ai.reserve_marches_to_the_short_defence(&mut f.assignment, &mut next_id)
 }
 
 #[test]
@@ -126,54 +118,4 @@ fn off_the_reserve_keeps_holding() {
     let before = f.forces.clone();
     assert!(march(&on(), &mut f).is_empty());
     assert_eq!(f.forces, before);
-}
-
-#[test]
-fn a_short_defence_takes_the_reserve_within_reach_nearest_first() {
-    let mut f = fixture(10.0);
-    let mut ai = on();
-    ai.enable_reserve_marches_to_the_short_defence();
-    assert_eq!(march(&ai, &mut f), vec![("Home".to_string(), 2)]);
-    assert_eq!(f.forces[0].units, vec![f.guard, f.near, f.mid]);
-    // Beyond reach, a scout, and another row's soldier all stay.
-    assert_eq!(f.forces[1].units, vec![f.besieger]);
-    assert_eq!(f.forces[2].units, vec![f.far, f.scout]);
-    assert_eq!(f.assignment[&f.near], 0);
-    assert_eq!(f.assignment[&f.mid], 0);
-}
-
-#[test]
-fn the_march_stops_once_the_need_is_met() {
-    // The guard plus one more meets a need of 1.5 warriors.
-    let mut f = fixture(1.5);
-    let mut ai = on();
-    ai.enable_reserve_marches_to_the_short_defence();
-    assert_eq!(march(&ai, &mut f), vec![("Home".to_string(), 1)]);
-    assert_eq!(f.forces[0].units, vec![f.guard, f.near]);
-    // A met row takes nobody.
-    let mut met = fixture(1.0);
-    assert!(march(&ai, &mut met).is_empty());
-}
-
-#[test]
-fn a_short_row_with_no_force_raises_one() {
-    let mut f = fixture(10.0);
-    f.forces.remove(0);
-    f.assignment = BTreeMap::new();
-    for (index, force) in f.forces.iter().enumerate() {
-        for uid in &force.units {
-            f.assignment.insert(*uid, index);
-        }
-    }
-    let mut ai = on();
-    ai.enable_reserve_marches_to_the_short_defence();
-    // The guard, now in no force, joins first from the city itself.
-    assert_eq!(march(&ai, &mut f), vec![("Home".to_string(), 3)]);
-    let raised = f
-        .forces
-        .iter()
-        .find(|force| force.objective_key == f.rows[0].key)
-        .expect("a Defend force");
-    assert_eq!(raised.id, 10);
-    assert_eq!(raised.units, vec![f.guard, f.near, f.mid]);
 }

@@ -17,21 +17,7 @@ use super::*;
 
 const OPENING_DEFENSE_STANDARD_TURNS: u32 = 60;
 
-impl AdvancedAi {
-    pub(super) fn first_capital_defense_is_urgent(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.first_capital_before_the_camp
-            && g.turn <= g.standard_duration(OPENING_DEFENSE_STANDARD_TURNS)
-            && plan.threatened_city == Some(cid)
-            && g.player_city_ids(pid).as_slice() == [cid]
-            && g.cities.get(&cid).is_some_and(|city| city.is_capital)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -37,15 +37,12 @@ fn fixture(on: bool) -> (Game, AdvancedAi, StrategicPlan) {
     g.at_war.clear();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.skip_opening_book();
-    ai.enable_early_conquest_opening();
-    ai.enable_first_capital_before_the_walls();
-    ai.enable_city_state_before_the_first_capital();
     // The prior stepping stone has ended, as Nalanda did when its suzerain appeared.
     ai.city_state_stone_named = true;
     if on {
         ai.enable_research_follows_the_first_capital();
     }
-    ai.maintain_conquest_opening(&mut g, 0);
+    ai.maintain_conquest_opening();
     assert!(ai.conquest_opening.is_some());
     assert!(ai.city_state_stone_research_goal(&g, 0).is_none());
     let plan = StrategicPlan {
@@ -80,19 +77,6 @@ fn the_named_capital_keeps_the_unique_melee_beeline_after_the_stone_ends() {
 }
 
 #[test]
-fn bronze_working_then_iron_working_then_the_economic_goal() {
-    let (mut g, ai, plan) = fixture(true);
-    g.players[0].techs.insert(crate::name!("bronze_working"));
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("iron_working"));
-    g.players[0].techs.insert(crate::name!("iron_working"));
-    g.players[0].research = None;
-    assert_eq!(ai.first_capital_army_research_goal(&g, 0), None);
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("pottery"));
-}
-
-#[test]
 fn the_breakers_technology_still_precedes_the_melee_line() {
     let (mut g, ai, plan) = fixture(true);
     g.players[0].techs.remove(&crate::name!("masonry"));
@@ -106,60 +90,4 @@ fn a_technology_already_in_flight_finishes() {
     g.players[0].research = Some("sailing".to_string());
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("sailing"));
-}
-
-#[test]
-fn the_goal_requires_the_named_prewar_major_capital_context() {
-    let (g, ai, _) = fixture(true);
-    assert_eq!(
-        ai.first_capital_army_research_goal(&g, 0),
-        Some(crate::name!("iron_working"))
-    );
-    for fence in [
-        "culture",
-        "no parent",
-        "no opening",
-        "declared",
-        "closed",
-        "minor",
-        "taken",
-    ] {
-        let (mut g, mut ai, _) = fixture(true);
-        match fence {
-            "culture" => ai.victory_target = Some(VictoryTarget::Culture),
-            "no parent" => ai.disable_first_capital_before_the_walls(),
-            "no opening" => ai.conquest_opening = None,
-            "declared" => ai.conquest_opening.as_mut().unwrap().declared = Some(g.turn),
-            "closed" => ai.conquest_closed = true,
-            "minor" => g.players[1].is_minor = true,
-            "taken" => {
-                let city = ai.conquest_opening.as_ref().unwrap().city;
-                g.cities.get_mut(&city).unwrap().owner = 0;
-            }
-            _ => unreachable!(),
-        }
-        assert_eq!(ai.first_capital_army_research_goal(&g, 0), None, "{fence}");
-    }
-}
-
-#[test]
-fn the_immediate_archery_defender_keeps_its_priority() {
-    let (mut g, mut ai, plan) = fixture(true);
-    g.players[0].techs.remove(&crate::name!("archery"));
-    ai.base.garrison_under_fire = true;
-    ai.enable_early_archers();
-    let barb = g
-        .barb_pid
-        .expect("the native-style board has a barbarian seat");
-    g.spawn_test_unit("warrior", barb, (9, 8));
-    assert_eq!(
-        ai.first_capital_army_research_goal(&g, 0),
-        Some(crate::name!("iron_working"))
-    );
-    assert_eq!(
-        ai.opening_archery_goal(&g, 0),
-        Some(crate::name!("archery"))
-    );
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("archery"));
 }

@@ -36,23 +36,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// See the module: this seat has already followed `target` as its lane.
-    /// False with the gene off, for Domination, or before the lane was taken.
-    pub(super) fn lane_once_taken_holds_for(&self, target: VictoryTarget) -> bool {
-        self.lane_once_taken_holds
-            && target != VictoryTarget::Domination
-            && self.lane_taken.get() == Some(target)
-    }
-
-    /// `assess` followed the assigned lane `target`. Remembered only with the
-    /// gene on, so the stock agent carries no state from it.
-    pub(super) fn note_lane_taken(&self, target: VictoryTarget) {
-        if self.lane_once_taken_holds {
-            self.lane_taken.set(Some(target));
-        }
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

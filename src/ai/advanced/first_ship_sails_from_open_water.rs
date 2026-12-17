@@ -31,29 +31,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// `first-ship-sails-from-open-water`: the best of `candidates` (by
-    /// `order`) whose city has open water, when it is not the `original`
-    /// pick already. `None` with the gene off, with no candidate on open
-    /// water, or when the original pick is that city.
-    pub(super) fn first_ship_port<T: Clone>(
-        &self,
-        g: &Game,
-        candidates: &[T],
-        original: Option<u32>,
-        city: impl Fn(&T) -> u32,
-        order: impl Fn(&T, &T) -> std::cmp::Ordering,
-    ) -> Option<T> {
-        if !self.first_ship_sails_from_open_water {
-            return None;
-        }
-        candidates
-            .iter()
-            .filter(|candidate| BasicAi::city_has_open_water(g, city(candidate)))
-            .min_by(|a, b| order(a, b))
-            .filter(|port| Some(city(port)) != original)
-            .cloned()
-    }
-
     /// Journal the port's refusal: the claim then falls back to the original
     /// pick.
     pub(super) fn journal_first_ship_port_refused(&self, g: &Game, city: u32, why: &str) {

@@ -49,7 +49,6 @@ fn power(game: &mut Game, pid: usize, value: f64) {
 }
 
 fn late(mut ai: AdvancedAi) -> AdvancedAi {
-    ai.enable_near_rival_deterrence_holds_late();
     ai
 }
 
