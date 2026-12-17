@@ -49,22 +49,28 @@ impl Game {
     }
 
     #[inline]
-    fn note_policy_effect_read(&self, effect: &str) {
-        if !self.query_memo.policy_reads_on.get() {
-            return;
-        }
-        // `insert` would build the `String` before discovering it is already
-        // there, and a sweep asks the same few dozen keys once per city.
+    fn note_policy_effect_read_indexed(&self, slot: usize, name: Name) {
         let mut seen = self.query_memo.policy_reads.borrow_mut();
-        if !seen.effects.contains(effect) {
-            seen.effects.insert(effect.to_string());
+        if slot < 256 {
+            let word = &mut seen.effect_slot_bits[slot >> 6];
+            let bit = 1u64 << (slot & 63);
+            if (*word & bit) != 0 {
+                return;
+            }
+            *word |= bit;
+            seen.effects.push(name);
+        } else if !seen.effects.contains_name(name) {
+            seen.effects.push(name);
         }
     }
 
     #[inline]
     fn note_policy_card_read(&self, card: Name) {
         if self.query_memo.policy_reads_on.get() {
-            self.query_memo.policy_reads.borrow_mut().cards.insert(card);
+            let mut seen = self.query_memo.policy_reads.borrow_mut();
+            if !seen.cards.contains(&card) {
+                seen.cards.push(card);
+            }
         }
     }
 
@@ -179,24 +185,30 @@ impl Game {
             };
             return self.player_policy_effect_sum(pid, named);
         }
+        self.policy_effect_slow(pid, effect, no_attachments, tracing)
+    }
+
+    #[inline(never)]
+    fn policy_effect_slow(
+        &self,
+        pid: usize,
+        effect: impl crate::effect_map::EffectKey,
+        no_attachments: bool,
+        tracing: bool,
+    ) -> f64 {
         // A runtime attachment can carry any key at all, and the table it
         // comes from is swapped in after the ruleset is indexed, so the
         // index only settles this for a seat carrying no attachments.
         // The index names the effect as well as ruling it out, so each card
         // below is asked by interned name rather than by text.
-        let named = self
-            .rules
-            .effect_index
-            .policies
-            .get_key_value(effect)
-            .map(|(name, ())| *name);
-        let granted = named.is_some();
-        if granted && tracing {
-            // A key no card in the ruleset grants cannot be a card's key, so
-            // a trace loses nothing by recording only the ones that are.
-            self.note_policy_effect_read(effect.text());
-        }
-        if !granted && no_attachments {
+        let indexed = self.rules.effect_index.policies.get_index_key(effect);
+        if let Some((slot, named)) = indexed {
+            if tracing {
+                // A key no card in the ruleset grants cannot be a card's key, so
+                // a trace loses nothing by recording only the ones that are.
+                self.note_policy_effect_read_indexed(slot, named);
+            }
+        } else if no_attachments {
             return 0.0;
         }
         // The generic empire/city path collects player-wide and city-wide
@@ -211,10 +223,10 @@ impl Game {
                 &[ModifierCollection::Player, ModifierCollection::PlayerCities],
             )
         };
-        if player.is_some_and(|p| p.anarchy_turns > 0) {
+        if self.players.get(pid).is_some_and(|p| p.anarchy_turns > 0) {
             return attached; // the cards come out; external modifiers remain
         }
-        if let Some(named) = named {
+        if let Some((_, named)) = indexed {
             return attached + self.player_policy_effect_sum(pid, named);
         }
         attached
@@ -366,18 +378,32 @@ impl Game {
             if player.policies.is_empty() || player.anarchy_turns > 0 {
                 return 0.0;
             }
+            let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
+                return 0.0;
+            };
+            if !self.player_policy_may_have_effect(pid, named) {
+                return 0.0;
+            }
+            return 0.0 + self.policy_effect_for_unit_cards(player, Some(named), effect, unit);
         }
-        let named = self
-            .rules
-            .effect_index
-            .policies
-            .get_key_value(effect)
-            .map(|(name, ())| *name);
-        let granted = named.is_some();
-        if tracing {
-            self.note_policy_effect_read(effect);
-        }
-        if !granted && no_attachments {
+        self.policy_effect_for_unit_slow(pid, effect, unit, no_attachments, tracing)
+    }
+
+    #[inline(never)]
+    fn policy_effect_for_unit_slow(
+        &self,
+        pid: usize,
+        effect: &str,
+        unit: &str,
+        no_attachments: bool,
+        tracing: bool,
+    ) -> f64 {
+        let indexed = self.rules.effect_index.policies.get_index_key(effect);
+        if let Some((slot, named)) = indexed {
+            if tracing {
+                self.note_policy_effect_read_indexed(slot, named);
+            }
+        } else if no_attachments {
             return 0.0;
         }
         let attached = if no_attachments {
@@ -393,28 +419,43 @@ impl Game {
         if player.anarchy_turns > 0 || player.policies.is_empty() {
             return attached;
         }
+        let named = indexed.map(|(_, named)| named);
+        if let Some(named) = named {
+            if !self.player_policy_may_have_effect(pid, named) {
+                return attached;
+            }
+        }
+        attached + self.policy_effect_for_unit_cards(player, named, effect, unit)
+    }
+
+    fn policy_effect_for_unit_cards(
+        &self,
+        player: &Player,
+        named: Option<Name>,
+        effect: &str,
+        unit: &str,
+    ) -> f64 {
         let era = self.unit_era(unit);
         let class = self
             .rules
             .units
             .get(unit)
             .map_or("", |unit| unit.promotion_class.as_str());
-        attached
-            + player
-                .policies
-                .iter()
-                .filter_map(|name| self.rules.policies.get_interned(*name))
-                .filter(|spec| spec.unit_eras.is_empty() || spec.unit_eras.contains(&era))
-                .filter(|spec| {
-                    !spec
-                        .unit_era_gaps
-                        .get(class)
-                        .is_some_and(|eras| eras.contains(&era))
-                })
-                .filter_map(|spec| match named {
-                    Some(named) => spec.effects.get_name(named),
-                    None => spec.effects.get(effect).copied(),
-                })
-                .sum::<f64>()
+        player
+            .policies
+            .iter()
+            .filter_map(|name| self.rules.policies.get_interned(*name))
+            .filter(|spec| spec.unit_eras.is_empty() || spec.unit_eras.contains(&era))
+            .filter(|spec| {
+                !spec
+                    .unit_era_gaps
+                    .get(class)
+                    .is_some_and(|eras| eras.contains(&era))
+            })
+            .filter_map(|spec| match named {
+                Some(named) => spec.effects.get_name(named),
+                None => spec.effects.get(effect).copied(),
+            })
+            .sum::<f64>()
     }
 }
