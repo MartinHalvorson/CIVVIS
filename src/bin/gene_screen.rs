@@ -1752,6 +1752,18 @@ struct Row {
     religions_founded: usize,
     #[serde(default)]
     rival_majority_bloc: usize,
+    /// Living majors other than this seat at the end, and how many of them
+    /// follow this seat's religion in a majority of their cities. A
+    /// Religious victory needs every one. The calibrated Deity proxy's
+    /// Religious lane won 0 of 180 games on 2026-12-16 where the live lane
+    /// won 4 of 37 since 2026-12-13, and the live loss
+    /// `civvis-t11-20261216T062147Z` ended with three of five rivals on our
+    /// faith (`state.rivals[].religion`): these say whether the proxy's seat
+    /// converts as far as the live one does.
+    #[serde(default)]
+    rivals_alive: usize,
+    #[serde(default)]
+    rivals_on_our_faith: usize,
     /// Who holds the Statue of Liberty at the end — `"ours"`, `"rival"` (a
     /// major), `"minor"`, or absent when nobody built it — and the most
     /// Production one of this seat's cities had put into a Statue, paused
@@ -4097,6 +4109,18 @@ fn row_for_seat(
             }
             blocs.values().copied().max().unwrap_or(0)
         },
+        rivals_alive: game
+            .players
+            .iter()
+            .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            .count(),
+        rivals_on_our_faith: religion.as_deref().map_or(0, |ours| {
+            game.players
+                .iter()
+                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| game.majority_religion_of(p.id) == Some(ours))
+                .count()
+        }),
         statue_of_liberty: game
             .cities
             .values()
@@ -10219,6 +10243,8 @@ mod tests {
             foreign_faith_cities: 0,
             religions_founded: 0,
             rival_majority_bloc: 0,
+            rivals_alive: 0,
+            rivals_on_our_faith: 0,
             statue_of_liberty: None,
             statue_progress: 0.0,
             faith: 0.0,
