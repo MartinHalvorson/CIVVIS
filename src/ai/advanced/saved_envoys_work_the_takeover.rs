@@ -10,9 +10,7 @@
 //! not built, nothing is ever affordable, and the pool waits for the rest of
 //! the game.
 //!
-//! Live T7/T11 games after `idle-envoys-pay-the-confederation` was armed
-//! (it pays only while Merchant Confederation is slotted, and its surplus
-//! path needs `bank-envoys`): civvis-t7-20261204T172312Z (Lv 8) logged the
+//! Live T7/T11 games: civvis-t7-20261204T172312Z (Lv 8) logged the
 //! save 211 times from t49 to t167 and ended with 6 Envoys unplaced, its
 //! board Brussels 15/13 (ours), Taruga 3/13 and Lahore 2/10;
 //! civvis-t11-20261204T235538Z (Lv 6) logged it 217 times from t61 to t211,
@@ -26,8 +24,7 @@
 //! Envoys, nearest first, the shipped scorer breaking ties. Every affordable
 //! package still outranks it. A city-state already securely ours or shared
 //! by an allied Suzerain is never worked: when nothing else is open the seat
-//! still saves. Off by default, a no-op without `envoy-building-dividends`
-//! and while `idle-envoys-pay-the-confederation` spends a surplus.
+//! still saves. Off by default, a no-op without `envoy-building-dividends`.
 
 use super::*;
 
@@ -47,17 +44,16 @@ impl AdvancedAi {
     /// `saved` is the shipped dividend score, `shipped` the scorer without
     /// dividends, `settled` a city-state securely ours or shared by an ally,
     /// `distance` the placements to its nearest paying step within the
-    /// horizon. Exactly `saved` with the gene off, during a surplus, or when
+    /// horizon. Exactly `saved` with the gene off or when
     /// `saved` already pays.
     pub(super) fn saved_envoy_work_score(
         &self,
         saved: i64,
         shipped: i64,
         settled: bool,
-        surplus: bool,
         distance: impl FnOnce() -> Option<i64>,
     ) -> i64 {
-        if !self.saved_envoys_work_the_takeover || surplus || saved > 0 {
+        if !self.saved_envoys_work_the_takeover || saved > 0 {
             return saved;
         }
         if settled {
@@ -76,14 +72,14 @@ impl AdvancedAi {
     }
 
     /// Whether the chosen target's score is a work encoding, so the save is
-    /// placed. Always false with the gene off or during a surplus.
-    pub(super) fn saved_envoy_work_chosen(&self, score: i64, surplus: bool) -> bool {
-        self.saved_envoys_work_the_takeover && !surplus && score < 0 && score > NOT_WORKED
+    /// placed. Always false with the gene off.
+    pub(super) fn saved_envoy_work_chosen(&self, score: i64) -> bool {
+        self.saved_envoys_work_the_takeover && score < 0 && score > NOT_WORKED
     }
 
     /// The shipped score to print for a worked placement.
-    pub(super) fn saved_envoy_work_shown_score(&self, surplus: bool, score: i64) -> i64 {
-        if self.saved_envoy_work_chosen(score, surplus) {
+    pub(super) fn saved_envoy_work_shown_score(&self, score: i64) -> i64 {
+        if self.saved_envoy_work_chosen(score) {
             let tie = score.rem_euclid(WORK_STEP);
             if tie >= WORK_STEP / 2 {
                 tie - WORK_STEP

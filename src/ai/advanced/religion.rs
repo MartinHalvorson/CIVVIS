@@ -56,8 +56,7 @@
 //! instrument that prices them.
 
 use super::AdvancedAi;
-use crate::game::{Action, Game, Item};
-use crate::shared_sort::SharedSort;
+use crate::game::Game;
 
 /// Below this share of full health a spreader is spending a whole charge for
 /// a fraction of a charge's pressure, because `do_spread` scales the pressure
@@ -165,93 +164,6 @@ impl AdvancedAi {
             .filter_map(|position| g.city_at(position))
             .filter_map(|cid| g.cities.get(&cid))
             .any(|city| Self::city_needs_religious_support(g, pid, city, &religion))
-    }
-
-    /// `holy_site_where_the_threat_is`: put a Holy Site in the city that is
-    /// actually slipping, so its defender can be bought there.
-    ///
-    /// ★★★ THE DEFENCE CANNOT BE BOUGHT WHERE IT IS NEEDED.
-    /// `Game::unit_purchase_cost` refuses a religious unit unless **that
-    /// city** holds a Holy Site district and has a religion; the Faith bank is
-    /// empire-wide but the counter is not. A founder whose only Holy Site is
-    /// its Holy City therefore answers a city flipping on the far side of the
-    /// empire by buying at home and walking — and `do_move` sets `acted`, so
-    /// the walk is also the turns the unit does not heal and does not spread.
-    /// `founder_temple` fills in the Shrine and the Temple, but only in a city
-    /// that already has the district.
-    ///
-    /// With the gene on, a city under conversion pressure with no Holy Site
-    /// claims one, bought with Gold when the treasury covers it and otherwise
-    /// put at the front of that city's own queue.
-    ///
-    /// ⚠ ADJACENT TO A CLOSED QUESTION, AND DELIBERATELY NARROWER THAN IT.
-    /// #1491 measured raising `d_holy` — the district's standing rank against
-    /// the Campus and the Commercial Hub — at +20 Elo on a 24x16 board and
-    /// **+2 (CI −46..+50)** at the deployment shape, where it trades science
-    /// victories for religious ones about 1:1, and reverted it. This changes
-    /// no ranking: it is a conditional claim in a city that is losing its
-    /// majority right now, which is the case that ranking never priced.
-    pub(super) fn holy_site_where_the_threat_is(&self, g: &mut Game, pid: usize) {
-        if !self.holy_site_where_the_threat_is && !self.holy_site_where_the_threat_is_2 {
-            return;
-        }
-        let Some(religion) = g.players[pid].religion.clone() else {
-            return;
-        };
-        let family = crate::name!("holy_site");
-        let mut slipping: Vec<u32> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                !g.city_has_district_family(&g.cities[cid], family)
-                    && Self::city_needs_religious_support(g, pid, &g.cities[cid], &religion)
-            })
-            .collect();
-        // The biggest city first: pressure scales with followers, and a
-        // stable id breaks the tie so two runs of the same game agree.
-        slipping.sort_by_key_shared(|cid| (std::cmp::Reverse(g.cities[cid].pop), *cid));
-        for cid in slipping {
-            let district = crate::ai::BasicAi::civ_district(g, pid, "holy_site");
-            let Some(item) = g
-                .district_sites(cid, district)
-                .into_iter()
-                .max_by(|left, right| {
-                    g.district_site_yields(district, *left)
-                        .total()
-                        .partial_cmp(&g.district_site_yields(district, *right).total())
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then(left.cmp(right))
-                })
-                .map(|pos| Item::District { district, pos })
-                .filter(|item| g.can_produce(pid, cid, item))
-            else {
-                continue;
-            };
-            // The engine prices the purchase and refuses it when the
-            // treasury cannot cover it, so ask it rather than quoting a
-            // second price here.
-            if let Item::District { district, pos } = item {
-                if g.apply(
-                    pid,
-                    &Action::BuyDistrict {
-                        city: cid,
-                        district,
-                        pos,
-                        currency: "gold".to_string(),
-                    },
-                )
-                .is_ok()
-                {
-                    return;
-                }
-            }
-            // A city losing its majority has nothing in its queue worth more
-            // than the counter it cannot otherwise buy. `Produce` keeps the
-            // displaced item's progress.
-            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-                return;
-            }
-        }
     }
 
     /// `enhancer_for_the_corps`: score an Apostle's belief by what it does for

@@ -506,3 +506,67 @@ fn peaceful_culture_seat_offers_early_peace_despite_city_count_or_paper_siege() 
         "an intentional counter-war against the rival still withholds early peace"
     );
 }
+
+#[test]
+fn peaceful_religion_seat_offers_early_peace_despite_city_count_or_paper_siege() {
+    let (mut g, mut plan) = two_majors();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_unchosen_war_takes_the_first_peace();
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+
+    // Hotseat rhai5-match-20261217T051110Z: the Religion seat held its
+    // planned city count while a rival's war kept its spreaders out.
+    plan.desired_cities = g.player_city_ids(0).len();
+    plan.strategy = GrandStrategy::Religion;
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    for _ in 0..24 {
+        g.spawn_test_unit("swordsman", 0, home);
+    }
+    assert!(ai.war_policy_siege_against(&g, 0, 1).0);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "a Religion seat does not prolong a war a rival chose"
+    );
+
+    // The live seat read Recovery with the aggressor as its campaign
+    // target; that is no counter-war, so the offer still goes.
+    plan.strategy = GrandStrategy::Recovery;
+    plan.target_player = Some(1);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "a Recovery plan aimed at the aggressor does not keep the war"
+    );
+
+    // An explicit counter-war targeting this rival still keeps the war.
+    plan.strategy = GrandStrategy::Conquest;
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "an intentional counter-war against the rival still withholds early peace"
+    );
+}
+
+#[test]
+fn science_seat_still_reads_the_planned_city_count() {
+    let (mut g, mut plan) = two_majors();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_unchosen_war_takes_the_first_peace();
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+
+    plan.desired_cities = g.player_city_ids(0).len();
+    plan.strategy = GrandStrategy::Science;
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "the exemption covers the Culture and Religion lanes only"
+    );
+}

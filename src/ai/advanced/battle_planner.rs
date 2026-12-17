@@ -2958,9 +2958,7 @@ impl AdvancedAi {
         if !self.battle_planner_on() {
             return false;
         }
-        self.battle_planner_ordered = self.withdraw_before_kill_prepass(g, pid, plan);
         self.credit_orders(g, OrderStep::Withdraw);
-        let withdrew = !self.battle_planner_ordered.is_empty();
         self.battle_planner_recovering.retain(|uid| {
             g.units
                 .get(uid)
@@ -3032,13 +3030,13 @@ impl AdvancedAi {
         // The caller's own rebuild after a strike is the version-one
         // contract and stands.
         if self.positions_plan_on() {
-            if struck || withdrew {
+            if struck {
                 self.rebuild_force_groups(g, pid, plan);
                 self.force_groups_dirty = false;
             }
             self.plan_positions(g, pid, plan, &mut field, &armed);
         }
-        struck || withdrew
+        struck
     }
 
     /// The kill plan alone — the ordered blows the search chose, before any
@@ -3362,14 +3360,13 @@ impl AdvancedAi {
             }
             let recovering = self.battle_planner_recovering.contains(&uid)
                 || self.guard_is_reserved_for_civilian(uid);
-            let only_ranged_from_here = recovering || self.keeps_the_centre(g, pid, uid);
-            if only_ranged_from_here && !spec.has_ranged_attack() {
+            if recovering && !spec.has_ranged_attack() {
                 continue;
             }
             // Even on railroads (0.25 MP/tile), a unit cannot reach farther than
             // `ceil(moves_left * 4) + 1` hexes. Skip `g.reachable(uid)` for units
             // that cannot reach within `range` of any visible hostile target.
-            if only_ranged_from_here {
+            if recovering {
                 if !targets
                     .iter()
                     .any(|t| g.wdist_capped(unit.pos, t.pos, range) <= range)
@@ -3394,7 +3391,7 @@ impl AdvancedAi {
             let mut own: Vec<Candidate> = Vec::new();
             let firing_post = self.defensive_firing_radius(g, pid, uid);
             let mut stands: Vec<Pos> = vec![unit.pos];
-            if !only_ranged_from_here {
+            if !recovering {
                 stands.extend(g.reachable(uid));
             }
             // Tile distance is a metric, so a target farther from the unit
@@ -3503,13 +3500,10 @@ impl AdvancedAi {
                 }
                 own.extend(found);
             }
-            // `centre-keeps-its-garrison` and `ranged-kills-are-free`:
-            // `only_ranged_from_here` already limited `stands` to `unit.pos`;
-            // still drop any melee blow read from `unit.pos`.
-            if only_ranged_from_here {
-                own.retain(|candidate| candidate.ranged && candidate.from == unit.pos);
-            }
             if recovering {
+                // `stands` is already limited to `unit.pos`; drop any melee
+                // blow read from it too.
+                own.retain(|candidate| candidate.ranged && candidate.from == unit.pos);
                 // `every-shooter-at-the-walls`: an escort's shot at a wall
                 // threat is a full blow, not kill-only. Nothing else changes.
                 let escort_fires = self.every_shooter_at_the_walls

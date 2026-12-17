@@ -3674,11 +3674,10 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     );
 }
 
-/// `plaza-in-the-district-list`: the capital wants the empire's one
-/// Government Plaza until a city holds it; the Plaza's city then builds
+/// The empire wants one Government Plaza; the Plaza's city then builds
 /// the Warlord's Throne, then the Grand Master's Chapel.
 #[test]
-fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
+fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     let mut g = Game::new_full(1, 24, 16, 91_770, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
@@ -3688,10 +3687,7 @@ fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
-    assert!(
-        BasicAi::plaza_wanted_here(&g, 0, city),
-        "the capital, no Plaza"
-    );
+    assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
         None,
@@ -3699,7 +3695,7 @@ fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
     );
     assert!(
         matches!(
-            BasicAi::plaza_item(&g, 0, city),
+            BasicAi::plaza_site_item(&g, 0, city),
             Some(Item::District { district, .. }) if district == "government_plaza"
         ),
         "the capital's Plaza"
@@ -3722,7 +3718,7 @@ fn plaza_in_the_district_list_wants_one_plaza_then_its_tier_buildings() {
         .unwrap()
         .districts
         .insert(crate::name!("government_plaza"), site);
-    assert!(!BasicAi::plaza_wanted_here(&g, 0, city), "one per empire");
+    assert!(!BasicAi::plaza_absent(&g, 0), "one per empire");
     assert!(
         matches!(
             BasicAi::plaza_building_item(&g, 0, city),
@@ -6437,108 +6433,6 @@ fn a_standing_campus_takes_its_library_before_another_district() {
             building: crate::name!("library")
         }),
         "the Campus takes its Library first"
-    );
-}
-
-/// See `culture_defense_theater`: while a rival out-makes the empire's
-/// Culture, the city opens a Theater Square the stock governor does not;
-/// with no rival Culture to trail, the stock choice stands.
-#[test]
-fn a_trailing_empire_opens_a_theater_square() {
-    let mut game = Game::new_full(
-        2,
-        24,
-        16,
-        crate::rng::fixture_seed("CULTUREDEFENSE", 91_813),
-        250,
-        0,
-        false,
-    );
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .unwrap();
-    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
-    let cid = game.player_city_ids(0)[0];
-    // The rival is only a Culture figure here; its starting units on a
-    // small map would otherwise raise the local-defense steps.
-    for unit in game.player_unit_ids(1) {
-        game.remove_unit(unit);
-    }
-    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        cid,
-        crate::rules::Yields {
-            production: 10.0,
-            ..Default::default()
-        },
-    );
-    game.players[0].gold = 500.0;
-    game.players[0].gold_per_turn = 5.0;
-    game.players[0].civics.insert(crate::name!("drama_poetry"));
-    for tech in ["writing", "currency"] {
-        game.players[0].techs.insert(Name::new(tech));
-    }
-    for position in game.nbrs(game.cities[&cid].pos) {
-        let tile = game.map.tiles.get_mut(&position).unwrap();
-        tile.terrain = crate::name!("plains");
-        tile.feature = None;
-    }
-    let city = game.cities.get_mut(&cid).unwrap();
-    city.pop = 7;
-    if !city.buildings.contains(&crate::name!("monument")) {
-        city.buildings.push(crate::name!("monument"));
-    }
-    let pick = |game: &Game, on: bool| {
-        let mut ai = BasicAi::new();
-        ai.culture_defense_theater = on;
-        ai.pick_item(game, 0, cid, 12, 0, 6, 1, 0, 12, 6, 6)
-    };
-    let is_theater = |item: &Option<Item>, game: &Game| {
-        matches!(item, Some(Item::District { district, .. })
-                if game.district_family(*district) == "theater_square")
-    };
-    assert_eq!(
-        pick(&game, true),
-        pick(&game, false),
-        "no rival Culture, no answer"
-    );
-    std::sync::Arc::make_mut(&mut game.observed_yield_adjustments).insert(
-        1,
-        crate::rules::Yields {
-            culture: 100.0,
-            ..Default::default()
-        },
-    );
-    assert!(BasicAi::culture_trails_the_field(&game, 0));
-    let stock = pick(&game, false);
-    assert!(
-        !is_theater(&stock, &game),
-        "the stock pick is not a Theater: {stock:?}"
-    );
-    let theater = BasicAi::civ_district(&game, 0, "theater_square");
-    let sites = game.district_sites(cid, theater);
-    let producible: Vec<bool> = sites
-        .iter()
-        .map(|pos| {
-            game.can_produce(
-                0,
-                cid,
-                &Item::District {
-                    district: theater,
-                    pos: *pos,
-                },
-            )
-        })
-        .collect();
-    assert!(
-        BasicAi::culture_defense_theater_item(&game, 0, cid, 12).is_some(),
-        "the city has a Theater site: {theater} sites {sites:?} producible {producible:?}"
-    );
-    let answer = pick(&game, true);
-    assert!(
-        is_theater(&answer, &game),
-        "a trailing empire opens one: {answer:?}"
     );
 }
 

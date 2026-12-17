@@ -2185,20 +2185,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-in-the-district-list`.
     pub(crate) industry_in_the_district_list: bool,
-    /// `plaza-in-the-district-list`: the empire's first Government Plaza at
-    /// the front of the capital's district list, then the Plaza's Warlord's
-    /// Throne and Grand Master's Chapel ahead of the Harbor. The delegated
-    /// governor's list was the Campus, Commercial Hub, Holy Site and Theater
-    /// only, so the cities it builds for never opened a Plaza: 7 of 30 live
-    /// runs (October 5) built one, the earliest at turn 81 and most after
-    /// 159, against a district buildable from turns 27-40 at 30 production.
-    /// Without it there is no Grand Master's Chapel, the one building that
-    /// lets Faith buy land units (`faith_purchase_land_units`), and those runs
-    /// ended on 960-3,590 unspent Faith. See `plaza_wanted_here` and
-    /// `plaza_building_item`.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `plaza-in-the-district-list`.
-    pub(crate) plaza_in_the_district_list: bool,
     /// `kristina-builds-the-bibliotheque`: on Sweden's seat the Government
     /// Plaza's tier buildings are the Ancestral Hall, then the Queen's
     /// Bibliotheque, and the Plaza itself waits neither for a Prophet race
@@ -2308,23 +2294,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `nuclear-goal-needs-a-launcher`.
     pub(crate) nuclear_goal_needs_a_launcher: bool,
-    /// A Theater Square ahead of the Harbor and every other district while
-    /// the empire's Culture trails the strongest rival's, until half the
-    /// cities hold one. Culture buys the civics a government and its policy
-    /// slots wait on, and it is one bar of the culture-victory defense: a
-    /// seat's domestic Tourists are its lifetime Culture over 100
-    /// (`Game::domestic_tourists`), and a rival wins once its foreign
-    /// Tourists outnumber the highest domestic count among the others
-    /// (`Game::check_culture_victory`). Culture was the commonest live King
-    /// loss (17 of 31 in late September); in 2026-09-30T221624Z ours was that
-    /// highest count (53) when Byzantium won at 51 and climbing. Our Culture
-    /// ran a third to a half of the strongest rival's through the 14 live
-    /// games of 2026-10-01/02, which built one Theater Square between them:
-    /// `theater_square` is the last `DISTRICT_PRIORITY` family in every bred
-    /// genome, so a city reaches it only after the other three.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `culture-defense-theater`.
-    pub(crate) culture_defense_theater: bool,
     /// The genome's own `mil_per_city` while `AdvancedAi::delegated_cities`
     /// has lent this governor a Domination war's higher army target, `None`
     /// otherwise. Below the genome's own floor every city still builds the
@@ -3299,10 +3268,6 @@ pub struct BasicAi {
     /// `solvency-first-trade-slot`; Advanced production turns it on after its
     /// repeated positive standard-screen result.
     pub(crate) solvency_first_trade_slot: bool,
-    /// Whether a Builder whose nearest improvable tile cannot be stepped
-    /// toward tries the next one instead of giving up the turn. Opt-in gene
-    /// `builder-tries-the-next-tile`; see `builder_step`.
-    pub(crate) builder_tries_the_next_tile: bool,
     /// Count a nearby barbarian ship as a home emergency only when its
     /// terrain-accurate next-turn attack envelope reaches one of our assets
     /// for a meaningful blow. Harmless ships remain legal ranged targets so
@@ -4693,7 +4658,6 @@ impl BasicAi {
             industry_before_the_army_2: false,
             industry_before_the_army_3: false,
             industry_in_the_district_list: false,
-            plaza_in_the_district_list: false,
             kristina_builds_the_bibliotheque: false,
             kristina_fills_to_theme: false,
             industrial_hub: false,
@@ -4702,7 +4666,6 @@ impl BasicAi {
             capital_library_first: false,
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
-            culture_defense_theater: false,
             lent_military_floor_base: None,
             exclude_space_race: false,
             exclude_fossil_power: false,
@@ -4818,7 +4781,6 @@ impl BasicAi {
             deck_follows_the_queue: false,
             deck_queue_signature: RefCell::new(BTreeMap::new()),
             solvency_first_trade_slot: false,
-            builder_tries_the_next_tile: false,
             naval_threat_triage: false,
             explore_goal: RefCell::new(HashMap::new()),
             unit_motion: BTreeMap::new(),

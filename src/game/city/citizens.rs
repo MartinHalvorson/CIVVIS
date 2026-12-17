@@ -1075,17 +1075,31 @@ impl Game {
                                    city_ctx: &mut Option<CityTileYieldContext>,
                                    ys: &mut Yields|
          -> usize {
-            for &pos in worked_tiles {
-                let tile_idx = self.map.tiles.index_of(pos);
-                let tile = match tile_idx {
-                    Some(idx) => &self.map.tiles.values().as_slice()[idx],
-                    None => &self.map.tiles[&pos],
-                };
-                ys.add(self.workable_tile_yields_for_city_lazy(
-                    city, pos, tile_idx, tile, city_ctx, cs_mask,
-                ));
-                if farm_food != 0.0 && !tile.pillaged && tile.improvement == Some(farm_name) {
-                    ys.food += farm_food;
+            if !worked_tiles.is_empty() {
+                let tables = super::worked_yield_tables(&self.rules);
+                let has_tile_adj = !self.observed_tile_yield_adjustments.is_empty();
+                let mut tile_memo_guard = self.query_memo.tile_yields.borrow_mut();
+                let map_tiles = self.map.tiles.values().as_slice();
+                for &pos in worked_tiles {
+                    let tile_idx = self.map.tiles.index_of(pos);
+                    let tile = match tile_idx {
+                        Some(idx) => &map_tiles[idx],
+                        None => &self.map.tiles[&pos],
+                    };
+                    ys.add(self.workable_tile_yields_for_city_with_memo(
+                        city,
+                        pos,
+                        tile_idx,
+                        tile,
+                        tables,
+                        city_ctx,
+                        tile_memo_guard.as_mut(),
+                        has_tile_adj,
+                        cs_mask,
+                    ));
+                    if farm_food != 0.0 && !tile.pillaged && tile.improvement == Some(farm_name) {
+                        ys.food += farm_food;
+                    }
                 }
             }
             if !specialists.is_empty() {

@@ -106,8 +106,8 @@
 //! at 3.5x. Rome's shooters stood within two tiles of it at t19-20 and
 //! t29-33, none at t21-26 or t28, while two Inca Warriors stood within three
 //! tiles at t27-28; the City Center held a shooter at t32 and t43-48 only.
-//! The 11-12 Gran Colombia census in `advanced/centre_keeps_its_garrison.rs`
-//! counts our soldiers stepping out of a threatened centre on 29% of turns.
+//! Over 62 live Deity games of 2026-11-12 our soldiers stepped out of a
+//! threatened centre on 29% of turns.
 //!
 //! Off: nothing changes. The watch itself is recorded when either this gene,
 //! the walls gene or `capital-watch-arms-the-slinger` is on. Grep the journal

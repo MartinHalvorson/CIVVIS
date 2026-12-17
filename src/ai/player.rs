@@ -241,47 +241,15 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         ai.view_yields.begin(&mut view);
         view
     };
-    let last_frame = replan_frames(ai);
-    for frame in 0..=last_frame {
+    for frame in 0..=REPLAN_FRAMES {
         if game.current != pid || game.winner.is_some() {
             return;
         }
         game.flush_deferred_visibility_if_pending();
         let mut view = open_view(ai, game, &refused);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
-        let mut movement_memory = ai.observed_movement_memory();
-        let mut finishing = begin_player_turn(ai, &mut view, pid, &mapped);
-        // The executor stops after the opening volley to observe its real
-        // result. A refusal-only seat used to throw away its entire ordinary
-        // plan there and end the turn. For that seat, settle the volley
-        // before planning ordinary orders once, on a fresh observed board.
-        if ai.refusals_alone_reopen_the_turn_on() && !finishing.execution.is_empty() {
-            ai.view_yields.count(&view);
-            drop(view);
-            let before = refusal_count(game, pid);
-            let mut steps = Vec::new();
-            execute_frame_recorded(
-                game,
-                pid,
-                &finishing,
-                std::iter::empty(),
-                &mut steps,
-                &mut refused,
-                &mut ai.refused_city_sites,
-            );
-            ai.reconcile_observed_movement(game, movement_memory, &steps);
-            if game.current != pid || game.winner.is_some() {
-                return;
-            }
-            if refusal_count(game, pid) != before {
-                record_replan(game, pid);
-                continue;
-            }
-            finishing = Default::default();
-            game.flush_deferred_visibility_if_pending();
-            view = open_view(ai, game, &refused);
-            movement_memory = ai.observed_movement_memory();
-        }
+        let movement_memory = ai.observed_movement_memory();
+        let finishing = begin_player_turn(ai, &mut view, pid, &mapped);
         let ordinary_begin = plan_ordinary(ai, &mut view, pid);
         // Extract the small outputs needed from `view` and drop it before
         // mutating `game` (`adopt_notes`, `city_directives`, and
@@ -327,7 +295,6 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             game.board_written();
         }
         let mut executed_movement = Vec::new();
-        let refusals_before = refusal_count(game, pid);
         // `districts-price-the-improvement`: like the live bridge, which sends
         // the host only each city's last Produce of a batch, a city's earlier
         // Produce orders this frame are dropped — so a District the planner
@@ -343,7 +310,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // logged order. Each runs through the same executor, one at a time;
         // before the last frame the frame stops at its first refusal and the
         // turn is planned again. See `advanced/frame_steps_past_a_refusal.rs`.
-        let changed = if frame == last_frame {
+        let changed = if frame == REPLAN_FRAMES {
             let mut changed = execute_frame_recorded(
                 game,
                 pid,
@@ -399,17 +366,6 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
         ai.drop_unheld_posts_from_snapshot(&planned_posts, game);
-        // `refusals-alone-reopen-the-turn`: ground the orders explored, a unit
-        // or city they created and a strike's rolled outcome no longer each
-        // buy a fresh view and a second plan of the whole turn; an order the
-        // board refused still does, so a refused production order is
-        // replaced this turn instead of leaving its city idle. Replan frames
-        // were a third of a gene-screen game's compute on 2026-11-22.
-        let changed = changed
-            && (!ai.refusals_alone_reopen_the_turn_on()
-                || refusal_count(game, pid) != refusals_before
-                || game.current != pid
-                || game.winner.is_some());
         if !changed {
             break;
         }
@@ -466,26 +422,6 @@ fn foreign_in_sight(game: &Game, pid: usize) -> usize {
             .values()
             .filter(|city| city.owner != pid && seen(city.pos))
             .count()
-}
-
-/// How many times a turn may re-open for a fresh view and another plan:
-/// `REPLAN_FRAMES`, or one with `one-replan-per-turn`.
-fn replan_frames(ai: &AdvancedAi) -> usize {
-    if ai.one_replan_per_turn_on() {
-        1
-    } else {
-        REPLAN_FRAMES
-    }
-}
-
-/// Every order the authoritative board has refused this seat, as
-/// `execute_observed_action_recorded` counts them.
-fn refusal_count(game: &Game, pid: usize) -> i64 {
-    game.players[pid]
-        .counters
-        .get("player:refused")
-        .copied()
-        .unwrap_or(0)
 }
 
 /// Block every refused production order in a freshly observed view, so the
@@ -850,12 +786,6 @@ mod plot_refusal_tests;
 
 #[cfg(test)]
 mod kept_yields_tests;
-
-#[cfg(test)]
-mod refusals_alone_reopen_tests;
-
-#[cfg(test)]
-mod one_replan_per_turn_tests;
 
 #[cfg(test)]
 mod frame_steps_past_a_refusal_tests;

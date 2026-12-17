@@ -16,7 +16,6 @@ culture-seat-appoints-pingala-first
 culture-seat-builds-past-the-deterrent
 culture-seat-allies
 culture-keeps-its-aesthetics
-cold-war-before-conservation
 
 # Faith sources, creator patronage, and Rock Band bank/tours.
 culture-faith-braves-the-barbarians
@@ -24,7 +23,6 @@ culture-faith-opens-at-the-theaters
 culture-faith-patronizes-the-creators
 culture-faith-site-per-theater-3
 culture-bank-holds-the-counterweight
-culture-bank-opens-at-nationalism
 band-bank-bars-people-under-fire
 band-buys-near-the-stage
 band-plays-its-stage

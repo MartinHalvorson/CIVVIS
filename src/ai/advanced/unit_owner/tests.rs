@@ -75,12 +75,6 @@ fn owner_of_names_each_claim_on_a_posed_board() {
     });
     checks.push((Owner::Amphibious, ai, uid));
 
-    let keeper = unit(&mut g, (10, 12));
-    g.spawn_test_unit("warrior", 1, (12, 12));
-    let mut ai = agent();
-    ai.centre_keeps_its_garrison = true;
-    checks.push((Owner::CentreKeeper, ai, keeper));
-
     let uid = unit(&mut g, (11, 13));
     let mut ai = agent();
     ai.defend_force_holds_the_city = true;
@@ -241,7 +235,7 @@ fn taker_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
     ai.open_unit_orders(&g, 0);
     let plan = plan();
     ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
-        ai.prioritize_immediate_kills(g, 0, &plan, &BTreeSet::new())
+        ai.prioritize_immediate_kills(g, 0, &plan)
     });
     (g, ai, taker, victim)
 }
@@ -427,7 +421,7 @@ fn off_the_pass_runs_once_and_unchanged() {
     let mut calls = 0;
     ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
         calls += 1;
-        ai.prioritize_immediate_kills(g, 0, &p, &BTreeSet::new())
+        ai.prioritize_immediate_kills(g, 0, &p)
     });
     assert_eq!(calls, 2, "actual crossing rehearses then re-runs held");
     assert!(g.units.contains_key(&victim), "crossing was refused");

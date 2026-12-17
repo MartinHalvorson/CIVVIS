@@ -1222,11 +1222,7 @@ impl AdvancedAi {
                    "standing Industrial Zones gain {production:.1} Production per turn; \
                     routine Logistics ranks below it while at peace");
         }
-        // `upgrade-card-for-the-backlog`: every other target's backlog takes
-        // the same card through the same slot. `None` with the gene off.
-        let upgrade_card = self
-            .domination_upgrade_policy(g, pid)
-            .or_else(|| self.backlog_upgrade_card(g, pid));
+        let upgrade_card = self.domination_upgrade_policy(g, pid);
         if let Some(card) = upgrade_card {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);
@@ -1944,35 +1940,6 @@ impl AdvancedAi {
         }
     }
 
-    /// The governor order for this turn, after the one board condition the
-    /// static table cannot see. See `moksha_defends_the_faithless`.
-    pub(super) fn governor_priority_for(
-        &self,
-        g: &Game,
-        pid: usize,
-        strategy: GrandStrategy,
-    ) -> Vec<&'static str> {
-        let base = Self::governor_priority(strategy);
-        if !self.moksha_defends_the_faithless
-            // An empire with its own faith defends it with Missionaries,
-            // Apostles and Inquisitors, all of which it can actually buy.
-            // This is for the one that cannot.
-            || g.players[pid].religion.is_some()
-            || self.home_conversion_threat(g, pid).is_none()
-        {
-            return base.to_vec();
-        }
-        let mut order = Vec::with_capacity(base.len());
-        let first = if self.domination_needs_economic_governor(g, pid) {
-            "pingala"
-        } else {
-            "moksha"
-        };
-        order.push(first);
-        order.extend(base.iter().copied().filter(|name| *name != first));
-        order
-    }
-
     pub(super) fn governor_priority(strategy: GrandStrategy) -> &'static [&'static str] {
         match strategy {
             GrandStrategy::Expansion => &[
@@ -2194,8 +2161,7 @@ impl AdvancedAi {
             if self.promote_the_curator(g, pid) {
                 continue;
             }
-            let priority = self.governor_priority_for(g, pid, strategy);
-            let priority = priority.as_slice();
+            let priority = Self::governor_priority(strategy);
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise

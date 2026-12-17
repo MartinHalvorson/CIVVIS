@@ -70,7 +70,6 @@ pub enum OrderStep {
     Amphibious,
     Condemn,
     SwapRotation,
-    WoundedOutOfReach,
     Healing,
     Retreat,
     Explorer,
@@ -82,7 +81,7 @@ pub enum OrderStep {
     RaidPrize,
     DoctrineAction,
     Garrison,
-    /// `centre-keeps-its-garrison`: a threatened City Center's garrison.
+    /// A threatened City Center's garrison.
     CentreGarrison,
     /// `defend-force-holds-the-city`: a held city's posts and the blows
     /// struck from them.
@@ -103,7 +102,7 @@ pub enum OrderStep {
 
 impl OrderStep {
     /// Every step, in the order the census prints them.
-    pub const ALL: [OrderStep; 47] = [
+    pub const ALL: [OrderStep; 46] = [
         OrderStep::Other,
         OrderStep::Unordered,
         OrderStep::TurnStart,
@@ -125,7 +124,6 @@ impl OrderStep {
         OrderStep::Amphibious,
         OrderStep::Condemn,
         OrderStep::SwapRotation,
-        OrderStep::WoundedOutOfReach,
         OrderStep::Healing,
         OrderStep::Retreat,
         OrderStep::Explorer,
@@ -177,7 +175,6 @@ impl OrderStep {
             OrderStep::Amphibious => "amphibious",
             OrderStep::Condemn => "condemn",
             OrderStep::SwapRotation => "swap_rotation",
-            OrderStep::WoundedOutOfReach => "wounded_out_of_reach",
             OrderStep::Healing => "healing",
             OrderStep::Retreat => "retreat",
             OrderStep::Explorer => "explorer",

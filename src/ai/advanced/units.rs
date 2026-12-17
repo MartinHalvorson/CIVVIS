@@ -849,10 +849,9 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
-        reserved: &BTreeSet<u32>,
     ) -> usize {
         let actions = g.legal_unit_strike_actions(pid);
-        let mut spent = reserved.clone();
+        let mut spent: BTreeSet<u32> = BTreeSet::new();
         let mut kills = 0usize;
         loop {
             let best = actions
@@ -860,12 +859,7 @@ impl AdvancedAi {
                 .enumerate()
                 .filter_map(|(order, action)| {
                     let (uid, target) = Self::unit_strike_actor_and_target(action)?;
-                    // `centre-keeps-its-garrison`: a threatened city's
-                    // garrison makes no melee blow, which would carry it out
-                    // of the City Center on a kill. `false` with the gene off.
-                    let keeper_melee = matches!(action, Action::Attack { .. })
-                        && self.keeps_the_centre(g, pid, uid);
-                    (!spent.contains(&uid) && !self.builder_guard_reserved(uid) && !keeper_melee)
+                    (!spent.contains(&uid) && !self.builder_guard_reserved(uid))
                         .then(|| self.immediate_kill_value(g, pid, action, plan))
                         .flatten()
                         .map(|(value, eliminated)| (value, eliminated, target, uid, order, action))
@@ -1376,13 +1370,6 @@ impl AdvancedAi {
             self.ordering(OrderStep::DefendHold);
             return acted;
         }
-        // `centre-keeps-its-garrison`: a threatened city's garrison keeps
-        // its City Center, and an empty one takes a soldier in reach. `None`
-        // with the gene off. See `advanced/centre_keeps_its_garrison.rs`.
-        if let Some(acted) = self.centre_garrison_step(g, pid, uid) {
-            self.ordering(OrderStep::CentreGarrison);
-            return acted;
-        }
         // `capital-archers-before-the-surprise`: while a 2.5x major is
         // watched at the original capital, its best shooter keeps the City
         // Center and an empty one calls the nearest shooter home. `None` with
@@ -1525,16 +1512,6 @@ impl AdvancedAi {
         if !unwanted_settler_adjacent && !holding_threatened_city {
             if let Some(acted) = self.swap_rotation_step(g, pid, uid) {
                 self.ordering(OrderStep::SwapRotation);
-                return acted;
-            }
-        }
-        // `wounded-out-of-reach`: ahead of the recovery, because the recovery
-        // reads the mean blow from visible units and this reads the top of
-        // the roll from visible and remembered ones. `None` with the gene off.
-        // See `advanced/wounded_out_of_reach.rs`.
-        if !unwanted_settler_adjacent && !holding_threatened_city {
-            if let Some(acted) = self.wounded_out_of_reach_step(g, pid, uid) {
-                self.ordering(OrderStep::WoundedOutOfReach);
                 return acted;
             }
         }
@@ -3175,7 +3152,6 @@ impl AdvancedAi {
         // predecessors and do not run beside it. Either version of the
         // family; version two adds the positions plan inside. See
         // `advanced/battle_planner.rs`.
-        let mut withdrawn = BTreeSet::new();
         // `war-kills-the-bands-2`: the band hunt claims its bodies before the
         // battle is planned. Nothing with the version off. See
         // `advanced/band_hunt.rs`.
@@ -3263,24 +3239,16 @@ impl AdvancedAi {
             }
             self.fire_plan_orders = fire_plan::FirePlan::default();
         } else {
-            withdrawn =
-                if (self.wounded_out_of_reach || self.wounded_out_of_reach_2) && !g.is_arena() {
-                    self.owned_pass(g, pid, OrderStep::Withdraw, |ai, g| {
-                        ai.withdraw_before_kill_prepass(g, pid, plan)
-                    })
-                } else {
-                    self.credit_orders(g, OrderStep::Withdraw);
-                    BTreeSet::new()
-                };
+            self.credit_orders(g, OrderStep::Withdraw);
             let killed = if self.victory_planning {
                 self.owned_pass(g, pid, OrderStep::ImmediateKills, |ai, g| {
-                    ai.prioritize_immediate_kills(g, pid, plan, &withdrawn) > 0
+                    ai.prioritize_immediate_kills(g, pid, plan) > 0
                 })
             } else {
                 self.credit_orders(g, OrderStep::ImmediateKills);
                 false
             };
-            if killed || !withdrawn.is_empty() {
+            if killed {
                 self.rebuild_force_groups(g, pid, plan);
                 self.force_groups_dirty = false;
             }
@@ -3410,8 +3378,7 @@ impl AdvancedAi {
         // after every other claim of the turn. Nothing with the gene off. See
         // `advanced/defend_force_holds_the_city.rs`.
         if self.defend_hold_on() {
-            let mut claimed = withdrawn.clone();
-            claimed.extend(air_assault_units.iter().copied());
+            let mut claimed: BTreeSet<u32> = air_assault_units.iter().copied().collect();
             claimed.extend(opening_recon_warrior);
             self.owned_pass(g, pid, OrderStep::DefendHold, |ai, g| {
                 ai.hold_the_cities(g, pid, &claimed)
@@ -3421,7 +3388,6 @@ impl AdvancedAi {
         ids.retain(|uid| {
             !settled_first.contains(uid)
                 && Some(*uid) != opening_recon_warrior
-                && !withdrawn.contains(uid)
                 && !air_assault_units.contains(uid)
                 && !evacuated_aircraft.contains(uid)
         });

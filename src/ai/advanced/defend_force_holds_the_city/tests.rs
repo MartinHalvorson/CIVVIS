@@ -518,8 +518,7 @@ fn the_positions_plan_leaves_this_turns_posts_alone() {
 }
 
 // ----------------------------------------------------------------------
-// Paired posed defences: off, version one, version two, and version two
-// with `centre-keeps-its-garrison`, on the same boards.
+// Paired posed defences: off, version one and version two, on the same boards.
 // ----------------------------------------------------------------------
 
 /// The defence genes the live Gran Colombia seat armed on 2026-11-12
@@ -557,16 +556,14 @@ const LIVE_DEFENCE: &[&str] = &[
 struct Arm {
     v1: bool,
     v2: bool,
-    keep: bool,
 }
 
-const ARMS: [(&str, Arm); 4] = [
+const ARMS: [(&str, Arm); 3] = [
     (
         "off",
         Arm {
             v1: false,
             v2: false,
-            keep: false,
         },
     ),
     (
@@ -574,7 +571,6 @@ const ARMS: [(&str, Arm); 4] = [
         Arm {
             v1: true,
             v2: false,
-            keep: false,
         },
     ),
     (
@@ -582,15 +578,6 @@ const ARMS: [(&str, Arm); 4] = [
         Arm {
             v1: false,
             v2: true,
-            keep: false,
-        },
-    ),
-    (
-        "v2+keep",
-        Arm {
-            v1: false,
-            v2: true,
-            keep: true,
         },
     ),
 ];
@@ -603,12 +590,8 @@ fn our_seat(arm: Arm) -> AdvancedAi {
             (gene.enable)(&mut ai);
         }
     }
-    ai.disable_centre_keeps_its_garrison();
     ai.disable_defend_force_holds_the_city();
     ai.disable_defend_force_holds_the_city_2();
-    if arm.keep {
-        ai.enable_centre_keeps_its_garrison();
-    }
     if arm.v1 {
         ai.enable_defend_force_holds_the_city();
     }
@@ -1021,8 +1004,7 @@ fn add(total: &mut Held, one: &Held) {
     total.shared_tiles += one.shared_tiles;
 }
 
-/// Off, version one, version two, and version two with
-/// `centre-keeps-its-garrison`, over the same posed boards, ten turns each:
+/// Off, version one and version two over the same posed boards, ten turns each:
 /// #5198's 96 light boards, 64 boards where the defender has a real force,
 /// 32 boards of barbarian raiders about a city at peace, and 32 boards of
 /// medieval defenders against industrial and modern attackers. Prints the
@@ -1030,7 +1012,7 @@ fn add(total: &mut Held, one: &Held) {
 /// only the mechanism: posts are held, no tile is posted twice, the genes
 /// off draw nothing, and version two forms no hold against raiders.
 #[test]
-fn paired_posed_defences_four_arms() {
+fn paired_posed_defences_three_arms() {
     // `CIVVIS_FIXTURE_SEED_POSEDDEFENCES` moves every board on by that many.
     let shift = crate::rng::fixture_seed("POSEDDEFENCES", 200);
     let boards: Vec<(Set, u64)> = (1..=96)
@@ -1041,7 +1023,7 @@ fn paired_posed_defences_four_arms() {
         .map(|(set, seed)| (set, seed + shift))
         .collect();
     let workers = 4;
-    let rows: Vec<(Set, u64, [Held; 4])> = std::thread::scope(|scope| {
+    let rows: Vec<(Set, u64, [Held; 3])> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|w| {
                 let chunk: Vec<(Set, u64)> =
@@ -1065,16 +1047,16 @@ fn paired_posed_defences_four_arms() {
         rows
     });
     let mut report = String::from(
-        "defend-force-holds-the-city-2 paired posed defences (10 turns; arms off | v1 | v2 | v2+keep)\n",
+        "defend-force-holds-the-city-2 paired posed defences (10 turns; arms off | v1 | v2)\n",
     );
     let mut broken = 0;
     let mut shared = 0;
     let mut posts = 0;
     let mut raider_posts_v2 = 0;
     for set in [Set::Light, Set::Force, Set::Raiders, Set::Outclassed] {
-        let mut totals = [Held::default(); 4];
-        let mut better = [0usize; 4];
-        let mut worse = [0usize; 4];
+        let mut totals = [Held::default(); 3];
+        let mut better = [0usize; 3];
+        let mut worse = [0usize; 3];
         let mut n = 0;
         for (_, _, arms) in rows.iter().filter(|row| row.0 == set) {
             n += 1;
@@ -1089,11 +1071,10 @@ fn paired_posed_defences_four_arms() {
         }
         let line = |name: &str, read: &dyn Fn(&Held) -> usize| -> String {
             format!(
-                "  {name:<28} {:>5} | {:>5} | {:>5} | {:>5}\n",
+                "  {name:<28} {:>5} | {:>5} | {:>5}\n",
                 read(&totals[0]),
                 read(&totals[1]),
-                read(&totals[2]),
-                read(&totals[3])
+                read(&totals[2])
             )
         };
         report.push_str(&format!("{set:?} boards: {n}, {} cities\n", 2 * n));
@@ -1106,12 +1087,11 @@ fn paired_posed_defences_four_arms() {
         report.push_str(&line("posts drawn", &|h| h.posts));
         report.push_str(&line("ring posts drawn", &|h| h.ring_posts));
         report.push_str(&format!(
-            "  {:<28} {:>5} | {:>5} | {:>5} | {:>5}\n",
+            "  {:<28} {:>5} | {:>5} | {:>5}\n",
             "boards better/worse vs off",
             "-",
             format!("{}/{}", better[1], worse[1]),
-            format!("{}/{}", better[2], worse[2]),
-            format!("{}/{}", better[3], worse[3])
+            format!("{}/{}", better[2], worse[2])
         ));
         for held in &totals {
             broken += held.posts_broken;
@@ -1119,7 +1099,7 @@ fn paired_posed_defences_four_arms() {
             posts += held.posts;
         }
         if set == Set::Raiders {
-            raider_posts_v2 = totals[2].posts + totals[3].posts;
+            raider_posts_v2 = totals[2].posts;
         }
     }
     eprintln!("{report}");
