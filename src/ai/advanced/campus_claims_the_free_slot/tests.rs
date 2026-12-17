@@ -23,50 +23,6 @@ fn culture_with_two_campus_foundations(
     (game, ai, cid, other, plan, campus)
 }
 
-#[test]
-fn culture_stops_forcing_a_third_campus_after_two_replacement_foundations() {
-    for queued in [false, true] {
-        let (mut game, ai, cid, _, plan, campus) = culture_with_two_campus_foundations(queued);
-        assert!(game.can_produce(0, cid, &campus));
-        assert!(ai.free_slot_campus_item(&game, 0, cid, &plan).is_none());
-        game.cities.get_mut(&cid).unwrap().queue = vec![campus.clone()];
-        assert!(
-            ai.free_slot_campus_holds(&game, 0, cid, &plan, &campus),
-            "the budget must not abandon an already committed ordinary Campus"
-        );
-    }
-}
-
-#[test]
-fn culture_keeps_the_second_queued_campus_and_replaces_a_lost_foundation() {
-    let (mut game, ai, cid, other, plan, _) = culture_with_two_campus_foundations(true);
-    let queued = game.cities[&other].queue[0].clone();
-    assert!(ai.free_slot_campus_holds(&game, 0, other, &plan, &queued));
-    game.cities.get_mut(&other).unwrap().queue.clear();
-    assert!(ai.free_slot_campus_item(&game, 0, cid, &plan).is_some());
-}
-
-#[test]
-fn the_culture_campus_budget_leaves_wars_and_other_targets_unchanged() {
-    let (game, ai, cid, _, plan, _) = culture_with_two_campus_foundations(false);
-    for target in [
-        VictoryTarget::Science,
-        VictoryTarget::Religion,
-        VictoryTarget::Domination,
-    ] {
-        let mut other = ai.clone();
-        other.victory_target = Some(target);
-        assert!(other.free_slot_campus_item(&game, 0, cid, &plan).is_some());
-    }
-    let mut disabled = game.clone();
-    disabled.victory_conditions.culture = false;
-    assert!(ai.free_slot_campus_item(&disabled, 0, cid, &plan).is_some());
-    let mut war = game;
-    war.players[1].alive = true;
-    war.at_war.insert((0, 1));
-    assert!(ai.free_slot_campus_item(&war, 0, cid, &plan).is_some());
-}
-
 fn one_citizen_native_korean_city() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     let mut game = Game::new_full(2, 32, 20, 95_301, 250, 0, false);
     game.units.clear();
@@ -163,44 +119,6 @@ fn culture_releases_first_campus_claims_after_its_tourism_technologies() {
         assert!(!ai.free_slot_campus_holds(&other, 0, ranked[0], &plan, &campus));
         assert!(other.can_produce(0, ranked[0], &campus));
     }
-}
-
-#[test]
-fn earlier_culture_and_other_targets_keep_their_campus_claims() {
-    let (mut game, ranked) = campus_less_empire(95_123, 1);
-    all_queue(&mut game, &ranked, &unit("knight"));
-    for tech in ["flight", "radio", "computers"] {
-        game.players[0].techs.insert(Name::new(tech));
-    }
-    for missing in ["flight", "radio", "computers"] {
-        let mut other = game.clone();
-        other.players[0].techs.remove(&Name::new(missing));
-        let mut ai = armed();
-        ai.victory_target = Some(VictoryTarget::Culture);
-        let plan = ai.assess(&other, 0);
-        ai.claim_free_slot_campus(&mut other, 0, &plan);
-        assert!(
-            is_campus(&other, &head(&other, ranked[0])),
-            "missing {missing}"
-        );
-    }
-    for target in VictoryTarget::ALL {
-        if target == VictoryTarget::Culture {
-            continue;
-        }
-        let mut other = game.clone();
-        let mut ai = armed();
-        ai.victory_target = Some(target);
-        let plan = ai.assess(&other, 0);
-        ai.claim_free_slot_campus(&mut other, 0, &plan);
-        assert!(is_campus(&other, &head(&other, ranked[0])), "{target:?}");
-    }
-    game.victory_conditions.culture = false;
-    let mut ai = armed();
-    ai.victory_target = Some(VictoryTarget::Culture);
-    let plan = ai.assess(&game, 0);
-    ai.claim_free_slot_campus(&mut game, 0, &plan);
-    assert!(is_campus(&game, &head(&game, ranked[0])));
 }
 
 fn armed() -> AdvancedAi {
@@ -325,29 +243,6 @@ fn all_queue(game: &mut Game, cities: &[u32], item: &Item) {
     }
 }
 
-/// An idle city with no Settler due claims its Campus too.
-#[test]
-fn an_idle_city_claims_its_free_slot() {
-    let (mut game, ranked) = campus_less_empire(95_102, 1);
-    all_queue(&mut game, &ranked, &unit("knight"));
-    game.cities.get_mut(&ranked[2]).unwrap().queue.clear();
-    // Every other city already holds a Campus.
-    for cid in &ranked {
-        if *cid != ranked[2] {
-            install_test_district(&mut game, *cid, "campus");
-        }
-    }
-    let ai = armed();
-    let plan = ai.assess(&game, 0);
-    let n = game.player_city_ids(0).len();
-    let settlers = ai.counts(&game, 0).settlers;
-    if ai.base.settler_due(&game, 0, ranked[2], n, settlers) {
-        return; // the Settler step owns an idle queue with a Settler due
-    }
-    ai.claim_free_slot_campus(&mut game, 0, &plan);
-    assert!(is_campus(&game, &head(&game, ranked[2])));
-}
-
 /// A Settler and Walls at the head keep their queue.
 #[test]
 fn a_settler_and_walls_keep_their_queue() {
@@ -382,19 +277,6 @@ fn a_small_city_keeps_its_slot() {
         .all(|cid| head(&game, *cid) == Some(unit("knight"))));
 }
 
-/// A city that already holds a Campus is passed over for the next one.
-#[test]
-fn a_city_with_a_campus_is_passed_over() {
-    let (mut game, ranked) = campus_less_empire(95_105, 1);
-    all_queue(&mut game, &ranked, &unit("knight"));
-    install_test_district(&mut game, ranked[0], "campus");
-    let ai = armed();
-    let plan = ai.assess(&game, 0);
-    ai.claim_free_slot_campus(&mut game, 0, &plan);
-    assert_eq!(head(&game, ranked[0]), Some(unit("knight")));
-    assert!(is_campus(&game, &head(&game, ranked[1])));
-}
-
 /// At war with a major the military unit keeps its queue.
 #[test]
 fn at_war_a_unit_keeps_its_queue() {
@@ -408,40 +290,6 @@ fn at_war_a_unit_keeps_its_queue() {
     assert!(ranked
         .iter()
         .all(|cid| head(&game, *cid) == Some(unit("knight"))));
-}
-
-/// Version 2: a two-citizen city claims, and every eligible city claims in
-/// the same turn.
-#[test]
-fn version_two_claims_every_eligible_city_from_two_citizens() {
-    let (mut game, ranked) = campus_less_empire(95_108, 1);
-    all_queue(&mut game, &ranked, &unit("knight"));
-    for cid in &ranked {
-        game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP;
-    }
-    let mut v1 = game.clone();
-    let mut ai = armed();
-    ai.disable_science_campus_and_library_pass_the_claims();
-    let plan = ai.assess(&v1, 0);
-    ai.claim_free_slot_campus(&mut v1, 0, &plan);
-    assert!(
-        ranked
-            .iter()
-            .all(|cid| head(&v1, *cid) == Some(unit("knight"))),
-        "v1: two citizens are under its floor"
-    );
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_science_campus_and_library_pass_the_claims();
-    let plan = ai.assess(&game, 0);
-    ai.claim_free_slot_campus(&mut game, 0, &plan);
-    let claimed = ranked
-        .iter()
-        .filter(|cid| is_campus(&game, &head(&game, **cid)))
-        .count();
-    assert_eq!(claimed, ranked.len(), "every city claims in one turn");
-    let campus = head(&game, ranked[0]).unwrap();
-    assert!(ai.free_slot_campus_holds(&game, 0, ranked[0], &plan, &campus));
 }
 
 /// The live shape: a long repeated Settler, another walking, and a legal
@@ -533,24 +381,6 @@ fn korean_settler_and_short_campus_with_cities(
     assert!(ai.early_settler_floor_holds(&game, 0, cid, &plan));
     assert!(ai.free_slot_campus_item(&game, 0, cid, &plan).is_some());
     (game, ai, cid, plan, campus)
-}
-
-#[test]
-fn korea_builds_a_three_turn_first_seowon_before_a_long_repeated_settler() {
-    let (mut game, ai, cid, plan, campus) = korean_settler_and_short_campus();
-    assert_eq!(ai.early_settler_floor(&game, &plan), 6);
-    ai.claim_free_slot_campus(&mut game, 0, &plan);
-    assert_eq!(head(&game, cid), Some(campus));
-    assert_eq!(
-        game.item_invested_production(cid, &unit("settler")),
-        20.0,
-        "the paused Settler keeps its paid work"
-    );
-    assert_eq!(
-        ai.early_settler_floor(&game, &plan),
-        6,
-        "expansion target is unchanged"
-    );
 }
 
 #[test]

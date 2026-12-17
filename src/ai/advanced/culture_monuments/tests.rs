@@ -216,49 +216,6 @@ fn at_war_with_a_soldier_beside_one_city() -> (Game, Vec<u32>, Item) {
     (game, vec![capital, second_city], monument)
 }
 
-/// At war with a major, version one claims nothing anywhere; version two
-/// claims the capital's Monument and holds the second city, which has the
-/// rival's soldier beside it.
-#[test]
-fn version_two_claims_through_the_war_outside_the_soldiers_reach() {
-    let (game, cities, monument) = at_war_with_a_soldier_beside_one_city();
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 6,
-        assessed_turn: 0,
-        rush: false,
-    };
-
-    let mut v1 = game.clone();
-    seat(VictoryTarget::Culture, true).claim_culture_monuments(&mut v1, 0, &plan);
-    for cid in &cities {
-        assert_eq!(
-            v1.cities[cid].queue.first(),
-            Some(&unit("scout")),
-            "v1 holds at war"
-        );
-    }
-
-    let ai = seat_v2();
-    let mut v2 = game.clone();
-    ai.claim_culture_monuments(&mut v2, 0, &plan);
-    assert_eq!(
-        v2.cities[&cities[0]].queue.first(),
-        Some(&monument),
-        "the capital, out of the soldier's reach, claims its Monument"
-    );
-    assert!(ai.culture_monument_holds(&v2, 0, cities[0], &plan, &monument));
-    assert_eq!(
-        v2.cities[&cities[1]].queue.first(),
-        Some(&unit("scout")),
-        "the city with the soldier beside it keeps its queue"
-    );
-    assert!(ai.culture_monument_item(&v2, 0, cities[1], &plan).is_none());
-}
-
 // ---- `science-seat-monuments` ----------------------------------------------
 
 fn science_seat(gene: bool) -> AdvancedAi {

@@ -42,7 +42,7 @@ fn fixture() -> (Game, AdvancedAi, u32, Item) {
         },
     );
     g.replace_host_menus(menus, BTreeMap::new(), BTreeMap::new());
-    let mut ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_science_campus_and_library_pass_the_claims();
     (g, ai, cid, campus)
 }

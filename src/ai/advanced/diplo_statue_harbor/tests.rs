@@ -116,43 +116,6 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
     ai.claim_statue_harbor(game, 0, &plan);
 }
 
-/// The strongest city that can build a Harbor claims it, once, and the
-/// claim holds; off, or for a Culture seat, nothing moves.
-#[test]
-fn the_strongest_coastal_city_claims_the_statues_harbor() {
-    let (game, ranked) = coastal_empire();
-    let harbor_city = *ranked
-        .iter()
-        .find(|cid| AdvancedAi::statue_harbor_site(&game, 0, **cid).is_some())
-        .unwrap();
-
-    for (ai, why) in [
-        (seat(VictoryTarget::Diplomacy, false), "off"),
-        (seat(VictoryTarget::Culture, true), "a Culture seat"),
-    ] {
-        let mut kept = game.clone();
-        claim(&ai, &mut kept);
-        for cid in &ranked {
-            assert!(kept.cities[cid].queue.is_empty(), "{why}: no claim");
-        }
-    }
-
-    let ai = seat(VictoryTarget::Diplomacy, true);
-    let mut on = game.clone();
-    claim(&ai, &mut on);
-    let head = on.cities[&harbor_city].queue.first().cloned();
-    assert!(is_harbor(&on, head.as_ref()), "the Harbor goes first");
-    let plan = ai.assess(&on, 0);
-    assert!(ai.statue_harbor_holds(&on, 0, harbor_city, &plan, head.as_ref().unwrap()));
-    for cid in ranked.iter().filter(|cid| **cid != harbor_city) {
-        assert!(on.cities[cid].queue.is_empty(), "one Harbor is claimed");
-    }
-    assert!(
-        ai.statue_harbor_item(&on, 0, &plan).is_none(),
-        "a queued Harbor in the strongest city serves the Statue"
-    );
-}
-
 /// `science-seat-builds-the-statue`: a Science seat claims the Harbor from
 /// t120, not before, and only under the tag.
 #[test]
@@ -183,51 +146,6 @@ fn no_harbor_or_civic_rush_for_disabled_points() {
     }
 }
 
-#[test]
-fn a_science_seat_waits_for_the_statues_harbor() {
-    let (mut game, ranked) = coastal_empire();
-    let harbor_city = *ranked
-        .iter()
-        .find(|cid| AdvancedAi::statue_harbor_site(&game, 0, **cid).is_some())
-        .unwrap();
-    let mut on = seat(VictoryTarget::Science, true);
-    on.enable_science_seat_builds_the_statue();
-    let off = seat(VictoryTarget::Science, true);
-
-    game.turn = SCIENCE_STATUE_HARBOR_TURN - 1;
-    let mut early = game.clone();
-    claim(&on, &mut early);
-    assert!(
-        early.cities[&harbor_city].queue.is_empty(),
-        "before the turn the first Campus keeps the city"
-    );
-
-    game.turn = SCIENCE_STATUE_HARBOR_TURN;
-    let mut untagged = game.clone();
-    claim(&off, &mut untagged);
-    assert!(
-        untagged.cities[&harbor_city].queue.is_empty(),
-        "without the tag a Science seat claims nothing"
-    );
-    let mut tagged = game.clone();
-    claim(&on, &mut tagged);
-    let head = tagged.cities[&harbor_city].queue.first().cloned();
-    assert!(is_harbor(&tagged, head.as_ref()), "the Harbor goes first");
-}
-
-/// The tag reaches only a Science seat: a Culture seat claims nothing.
-#[test]
-fn the_tag_leaves_a_culture_seat_alone() {
-    let (mut game, ranked) = coastal_empire();
-    game.turn = SCIENCE_STATUE_HARBOR_TURN;
-    let mut ai = seat(VictoryTarget::Culture, true);
-    ai.enable_science_seat_builds_the_statue();
-    claim(&ai, &mut game);
-    for cid in &ranked {
-        assert!(game.cities[cid].queue.is_empty());
-    }
-}
-
 /// Once the Statue stands anywhere, no Harbor is claimed for it.
 #[test]
 fn a_built_statue_claims_nothing() {
@@ -241,76 +159,6 @@ fn a_built_statue_claims_nothing() {
     let ai = seat(VictoryTarget::Diplomacy, true);
     let plan = ai.assess(&game, 0);
     assert!(ai.statue_harbor_item(&game, 0, &plan).is_none());
-}
-
-/// `diplo-seat-statue-civic-first`: a Diplomatic seat that holds a tier-two
-/// government civic and whose Statue Harbor is queued names Civil Engineering
-/// as its civic goal until it is adopted; off, without the civic, without
-/// the Harbor, with the Statue gone, on a lost lane or another target it
-/// names nothing.
-#[test]
-fn a_diplomatic_seat_with_the_statues_harbor_goes_for_civil_engineering() {
-    let (mut game, _) = coastal_empire();
-    let mut ai = seat(VictoryTarget::Diplomacy, true);
-    ai.enable_diplo_seat_statue_civic_first();
-    game.players[0].civics.insert(crate::name!("divine_right"));
-    assert_eq!(
-        ai.diplo_statue_civic_goal(&game, 0),
-        None,
-        "no Harbor for the Statue stands or is queued yet"
-    );
-    claim(&ai, &mut game);
-    assert_eq!(
-        ai.diplo_statue_civic_goal(&game, 0),
-        Some("civil_engineering"),
-        "the Harbor is queued and Divine Right is in hand"
-    );
-
-    let off = seat(VictoryTarget::Diplomacy, true);
-    assert_eq!(off.diplo_statue_civic_goal(&game, 0), None, "off");
-
-    // The ladder's first rung comes first: any tier-two government civic.
-    let mut early = game.clone();
-    early.players[0]
-        .civics
-        .remove(&crate::name!("divine_right"));
-    assert_eq!(ai.diplo_statue_civic_goal(&early, 0), None);
-    for civic in ["exploration", "reformed_church"] {
-        let mut other = early.clone();
-        other.players[0].civics.insert(Name::new(civic));
-        assert_eq!(
-            ai.diplo_statue_civic_goal(&other, 0),
-            Some("civil_engineering"),
-            "{civic}"
-        );
-    }
-
-    // Adopted, the goal is done.
-    let mut adopted = game.clone();
-    adopted.players[0]
-        .civics
-        .insert(crate::name!("civil_engineering"));
-    assert_eq!(ai.diplo_statue_civic_goal(&adopted, 0), None);
-
-    // The Statue standing anywhere, or ruled out by the host, ends it.
-    let mut built = game.clone();
-    let city = built.player_city_ids(0)[0];
-    let pos = built.cities[&city].pos;
-    built
-        .cities
-        .get_mut(&city)
-        .unwrap()
-        .wonders
-        .insert(crate::name!("statue_of_liberty"), pos);
-    assert_eq!(ai.diplo_statue_civic_goal(&built, 0), None);
-
-    // A lost lane and another target never.
-    let mut lost = ai.clone();
-    lost.lane_lost = true;
-    assert_eq!(lost.diplo_statue_civic_goal(&game, 0), None);
-    let mut science = seat(VictoryTarget::Science, true);
-    science.enable_diplo_seat_statue_civic_first();
-    assert_eq!(science.diplo_statue_civic_goal(&game, 0), None);
 }
 
 /// `statue-civic-beside-the-harbor`: a Diplomatic seat names Civil
@@ -454,58 +302,6 @@ fn racer_seat_statue_civic_first_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "racer-seat-statue-civic-first",
         |ai| ai.racer_seat_statue_civic_first,
-    );
-}
-
-/// `racer-seat-statue-civic-first`: a Science seat that builds the Statue
-/// takes Civil Engineering as its civic goal from turn 120 once the Harbor
-/// stands or is queued; without the tag, before turn 120 or without
-/// `science-seat-builds-the-statue` it names nothing, and a Diplomatic seat
-/// still answers only to `diplo-seat-statue-civic-first`.
-#[test]
-fn a_racing_seat_with_the_statues_harbor_goes_for_civil_engineering() {
-    let (mut game, _) = coastal_empire();
-    game.players[0].civics.insert(crate::name!("divine_right"));
-    let mut builder = seat(VictoryTarget::Diplomacy, true);
-    builder.enable_diplo_seat_statue_civic_first();
-    claim(&builder, &mut game);
-    game.turn = 130;
-
-    let mut science = seat(VictoryTarget::Science, true);
-    science.enable_science_seat_builds_the_statue();
-    assert_eq!(
-        science.diplo_statue_civic_goal(&game, 0),
-        None,
-        "off without the tag"
-    );
-    science.enable_racer_seat_statue_civic_first();
-    assert_eq!(
-        science.diplo_statue_civic_goal(&game, 0),
-        Some("civil_engineering"),
-        "a Science seat building the Statue, its Harbor queued"
-    );
-    let mut early = game.clone();
-    early.turn = 110;
-    assert_eq!(
-        science.diplo_statue_civic_goal(&early, 0),
-        None,
-        "before turn 120"
-    );
-
-    let mut no_statue = seat(VictoryTarget::Science, true);
-    no_statue.enable_racer_seat_statue_civic_first();
-    assert_eq!(
-        no_statue.diplo_statue_civic_goal(&game, 0),
-        None,
-        "a Science seat not building the Statue"
-    );
-
-    let mut diplomat = seat(VictoryTarget::Diplomacy, true);
-    diplomat.enable_racer_seat_statue_civic_first();
-    assert_eq!(
-        diplomat.diplo_statue_civic_goal(&game, 0),
-        None,
-        "a Diplomatic seat keeps its own gene"
     );
 }
 

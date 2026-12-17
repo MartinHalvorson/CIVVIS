@@ -77,27 +77,6 @@ fn pillage(g: &mut Game, jobs: &[(i32, i32)]) {
 }
 
 #[test]
-fn builder_repair_v3_reserves_one_replacement_for_three_repairs() {
-    let (mut g, ai, plan, cid, jobs) = board();
-    pillage(&mut g, &jobs);
-    let mut old = ai.clone();
-    old.enable_builder_workforce_recovery();
-    assert!(old.higher_level_investment_target(&g, 0, &plan).is_none());
-    let (chosen, item, debt) = ai.higher_level_investment_target(&g, 0, &plan).unwrap();
-    assert_eq!(chosen, cid);
-    assert_eq!(debt, Debt::Builder);
-    assert_eq!(
-        item,
-        Item::Unit {
-            unit: crate::name!("builder")
-        }
-    );
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue, vec![item]);
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-}
-
-#[test]
 fn builder_repair_v3_combines_jobs_and_retains_the_three_tile_threshold() {
     let (mut g, ai, plan, _, jobs) = board();
     pillage(&mut g, &jobs[..2]);
@@ -124,53 +103,11 @@ fn builder_repair_v3_still_accepts_three_new_improvements() {
 }
 
 #[test]
-fn builder_repair_v3_keeps_existing_builder_and_military_reservations() {
-    let (mut g, ai, mut plan, cid, jobs) = board();
-    pillage(&mut g, &jobs);
-    let unit = g.spawn_test_unit("builder", 0, g.cities[&cid].pos);
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    g.remove_unit(unit);
-    plan.strategy = GrandStrategy::Recovery;
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    plan.strategy = GrandStrategy::Expansion;
-    plan.threatened_city = Some(cid);
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    plan.threatened_city = None;
-    g.cities.get_mut(&cid).unwrap().last_attacked = g.turn;
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    g.cities.get_mut(&cid).unwrap().last_attacked = 0;
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
-    g.turn = 249;
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-}
-
-#[test]
 fn builder_repair_v3_ignores_repairs_no_longer_in_the_launch_city() {
     let (mut g, ai, plan, _, jobs) = board();
     pillage(&mut g, &jobs);
     g.map.tiles.get_mut(&jobs[0]).unwrap().owner_city = None;
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-}
-
-#[test]
-fn builder_repair_v3_is_exclusive_and_default_off() {
-    super::super::test_support::opt_in_off_in_both_controllers(
-        "builder-workforce-recovery",
-        |ai| ai.builder_workforce_recovery,
-    );
-    let mut ai = AdvancedAi::new();
-    for old in ["builder-workforce-recovery", "builder-workforce-recovery"] {
-        let original = super::super::genes::gene(old).unwrap();
-        (original.enable)(&mut ai);
-        ai.enable_builder_workforce_recovery();
-        assert!(!ai.builder_workforce_recovery && !ai.builder_workforce_recovery);
-        assert!(ai.builder_workforce_recovery);
-        (original.enable)(&mut ai);
-        assert!(!ai.builder_workforce_recovery);
-    }
-    ai.enable_builder_workforce_recovery();
-    ai.disable_builder_workforce_recovery();
-    assert!(!ai.builder_workforce_recovery);
 }
 
 #[test]

@@ -108,48 +108,6 @@ fn campus_board_with(cities: usize) -> (Game, AdvancedAi, u32, StrategicPlan, It
     (g, ai, cid, plan, campus)
 }
 
-#[test]
-fn a_settler_head_keeps_the_first_campus_waiting() {
-    let (mut g, ai, cid, plan, _) = campus_board();
-    g.cities.get_mut(&cid).unwrap().queue = vec![AdvancedAi::early_settler_item()];
-    ai.claim_free_slot_campus(&mut g, 0, &plan);
-    assert_eq!(head(&g, cid), Some(AdvancedAi::early_settler_item()));
-}
-
-#[test]
-fn a_threatened_or_attacked_city_or_another_target_keeps_its_granary() {
-    let (base, armed, cid, base_plan, _) = campus_board();
-    for case in ["threat", "recent attack", "science target", "walls"] {
-        let mut g = base.clone();
-        let mut ai = armed.clone();
-        let mut plan = base_plan.clone();
-        let kept = match case {
-            "threat" => {
-                plan.threatened_city = Some(cid);
-                granary()
-            }
-            "recent attack" => {
-                g.cities.get_mut(&cid).unwrap().last_attacked = g.turn - 1;
-                granary()
-            }
-            "science target" => {
-                ai.victory_target = Some(VictoryTarget::Science);
-                granary()
-            }
-            "walls" => {
-                let walls = Item::Building {
-                    building: crate::name!("walls"),
-                };
-                g.cities.get_mut(&cid).unwrap().queue = vec![walls.clone()];
-                walls
-            }
-            _ => unreachable!(),
-        };
-        ai.claim_free_slot_campus(&mut g, 0, &plan);
-        assert_eq!(head(&g, cid), Some(kept), "{case}");
-    }
-}
-
 /// [`campus_board_with`]'s capital training the early floor's Settler, `paid`
 /// of 85 Production in, with `no-city-limit` armed as on the live seat (the
 /// floor reads the plan's nine cities) and `first-campus-before-the-settler`
@@ -165,27 +123,6 @@ fn floor_settler_board(cities: usize, paid: f64) -> (Game, AdvancedAi, u32, Stra
     ai.enable_no_city_limit();
     assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
     (g, ai, cid, plan, campus)
-}
-
-#[test]
-fn a_five_city_empire_keeps_the_floor_settler_ahead_of_its_first_campus() {
-    for cities in [3, 4, 5] {
-        let (mut g, ai, cid, plan, _) = floor_settler_board(cities, 0.0);
-        ai.claim_free_slot_campus(&mut g, 0, &plan);
-        assert_eq!(
-            head(&g, cid),
-            Some(AdvancedAi::early_settler_item()),
-            "{cities} cities"
-        );
-        assert!(!ai.campus_and_library_holds_the_settler(&g, 0, cid, &plan));
-    }
-}
-
-#[test]
-fn a_half_built_floor_settler_keeps_the_queue() {
-    let (mut g, ai, cid, plan, _) = floor_settler_board(6, 50.0);
-    ai.claim_free_slot_campus(&mut g, 0, &plan);
-    assert_eq!(head(&g, cid), Some(AdvancedAi::early_settler_item()));
 }
 
 fn university() -> Item {

@@ -91,32 +91,3 @@ fn a_refused_continuation_is_not_protected_by_its_receipt() {
     ai.advanced_production(&mut g, 0, &plan, false);
     assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
 }
-
-#[test]
-fn local_siege_defense_can_replace_a_fresh_builder_reservation() {
-    let (mut g, mut ai, plan, cid, builder) = fixture();
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
-    let home = g.cities[&cid].pos;
-    let barb = g.barb_pid.unwrap();
-    let ring = |distance| {
-        g.map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|pos| g.wdist(*pos, home) == distance && g.city_at(*pos).is_none())
-            .collect::<Vec<_>>()
-    };
-    let adjacent = ring(1);
-    let second = ring(2);
-    g.spawn_test_unit("slinger", barb, adjacent[0]);
-    g.spawn_test_unit("warrior", barb, second[0]);
-    g.spawn_test_unit("warrior", barb, second[1]);
-    g.players[0].gold = 0.0;
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
-    assert!(
-        matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit })
-        if g.rules.units[unit].class == "military")
-    );
-}

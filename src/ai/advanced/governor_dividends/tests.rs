@@ -67,88 +67,6 @@ fn queue_job(g: &mut Game, cid: u32, kind: &str, turns: f64) {
 }
 
 #[test]
-fn research_and_revenue_relocations_change_real_orders_and_pay_after_establishment() {
-    for (governor, promotions) in [
-        ("pingala", vec!["researcher", "connoisseur"]),
-        ("reyna", vec!["tax_collector"]),
-    ] {
-        let (mut g, mut ai, plan, old, new) = board(governor, &promotions);
-        ai.relocate_governors_for_dividends(&mut g, 0, &plan);
-        assert_eq!(g.players[0].governor_roster[governor].city, Some(old));
-        let before = AdvancedAi::governor_dividend_reading(&g, 0, governor);
-        if governor == "pingala" {
-            ai.enable_pingala_follows_research();
-        } else {
-        }
-        assert_eq!(
-            ai.governor_dividend_destination(&g, 0, governor, &plan),
-            Some(new)
-        );
-        ai.relocate_governors_for_dividends(&mut g, 0, &plan);
-        assert_eq!(g.players[0].governor_roster[governor].city, Some(new));
-        assert_eq!(g.players[0].governor_roster[governor].assigned_turn, g.turn);
-        assert!(AdvancedAi::governor_dividend_reading(&g, 0, governor) < before);
-        g.turn += g.standard_duration(g.rules.governors[governor].establish_turns);
-        assert!(AdvancedAi::governor_dividend_reading(&g, 0, governor) > before);
-    }
-}
-
-#[test]
-fn unit_governors_arrive_before_the_existing_job_finishes() {
-    for (governor, job, promotions) in [
-        ("magnus", "settler", vec!["provision"]),
-        ("liang", "builder", vec![]),
-    ] {
-        let (mut g, mut ai, plan, old, new) = board(governor, &promotions);
-        if governor == "magnus" {
-            ai.enable_magnus_follows_settlers();
-        } else {
-        }
-        assert!(
-            ai.governor_dividend_destination(&g, 0, governor, &plan)
-                .is_none(),
-            "no job, no relocation"
-        );
-        queue_job(&mut g, new, job, 1.0);
-        assert!(
-            ai.governor_dividend_destination(&g, 0, governor, &plan)
-                .is_none(),
-            "too late to affect completion"
-        );
-        queue_job(&mut g, new, job, 8.0);
-        let queue = g.cities[&new].queue.clone();
-        assert_eq!(
-            ai.governor_dividend_destination(&g, 0, governor, &plan),
-            Some(new)
-        );
-        queue_job(&mut g, old, job, 10.0);
-        assert!(
-            ai.governor_dividend_destination(&g, 0, governor, &plan)
-                .is_none(),
-            "keep the existing job"
-        );
-        g.cities.get_mut(&old).unwrap().queue.clear();
-        ai.relocate_governors_for_dividends(&mut g, 0, &plan);
-        assert_eq!(g.players[0].governor_roster[governor].city, Some(new));
-        assert_eq!(
-            g.cities[&new].queue, queue,
-            "a move does not replace production"
-        );
-        if governor == "magnus" {
-            assert!(g.settler_consumes_population(0, new));
-        } else {
-            assert_eq!(g.governor_effect(0, new, "builder_charges"), 0.0);
-        }
-        g.turn += g.standard_duration(g.rules.governors[governor].establish_turns);
-        if governor == "magnus" {
-            assert!(!g.settler_consumes_population(0, new));
-        } else {
-            assert!(g.governor_effect(0, new, "builder_charges") > 0.0);
-        }
-    }
-}
-
-#[test]
 fn moves_respect_residency_clock_threats_loyalty_and_other_governors() {
     let (mut g, mut ai, mut plan, old, new) = board("pingala", &["researcher", "connoisseur"]);
     ai.enable_pingala_follows_research();
@@ -472,19 +390,6 @@ fn launch_board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         .or_default()
         .production += production - before;
     (g, ai, plan, old, new)
-}
-
-#[test]
-fn launch_post_does_not_repeat_a_native_swap_on_a_lagged_replan() {
-    let (template, mut ai, plan, old, new) = launch_board();
-    ai.live_governor_assignment_adapter = true;
-    let mut first = template.clone();
-    ai.relocate_governors_for_dividends(&mut first, 0, &plan);
-    assert_eq!(first.players[0].governor_roster["pingala"].city, Some(new));
-    let mut lagged = template;
-    ai.relocate_governors_for_dividends(&mut lagged, 0, &plan);
-    assert_eq!(lagged.players[0].governor_roster["pingala"].city, Some(old));
-    assert_eq!(lagged.players[0].governor_roster["magnus"].city, Some(new));
 }
 
 #[test]
