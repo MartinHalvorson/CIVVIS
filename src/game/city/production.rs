@@ -2675,6 +2675,32 @@ impl Game {
                 {
                     return false;
                 }
+                // Civ VI exports repairable districts and buildings in the city's
+                // `buildable` menu under `district:<name>` / `building:<name>`.
+                // When the host omits a pillaged item from that menu (e.g., a
+                // worship building whose faith changed, fallout-contaminated
+                // districts, or a building inside a pillaged district), ordering
+                // it leaves the city idle on `producing=None`.
+                if !self.host_buildable.is_empty() {
+                    if let Some(menu) = self.host_buildable.get(&cid) {
+                        let key = if is_district {
+                            let Some(district) = tile.district else {
+                                return false;
+                            };
+                            ProductionKey::District(district)
+                        } else {
+                            ProductionKey::Building(*repair)
+                        };
+                        if !menu.contains_key(key.to_block_string().as_str())
+                            && !city
+                                .queue
+                                .iter()
+                                .any(|queued| Self::production_key(queued) == key || queued == item)
+                        {
+                            return false;
+                        }
+                    }
+                }
                 if is_district {
                     true
                 } else {

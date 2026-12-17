@@ -302,3 +302,84 @@ fn a_repair_the_host_is_producing_is_never_set_aside() {
     assert!(AdvancedAi::host_is_repairing(&game, capital, &library));
     assert!(!AdvancedAi::host_is_repairing(&game, capital, &repair));
 }
+
+#[test]
+fn repairs_absent_from_host_buildable_menu_do_not_stall_the_queue() {
+    let (mut game, capital, site) = pillaged_capital();
+    let ai = seat(true);
+    // Repair a pillaged building on an intact district (e.g., worship building
+    // whose city lost eligibility, or fallout-blocked repair omitted from host menu).
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("library"));
+    city.pillaged_buildings.insert(crate::name!("library"));
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    city.queue = vec![monument.clone()];
+
+    // Without a host menu (simulator), the repair is legal and claims the queue.
+    let repair_library = Item::Repair {
+        repair: crate::name!("library"),
+        pos: site,
+    };
+    assert!(game.can_produce(0, capital, &repair_library));
+
+    // With a host menu that omits `building:library` (only offering Monument),
+    // `can_produce` rejects the unbuildable repair and the queue keeps Monument.
+    let mut menu = BTreeMap::from([(
+        Game::production_block_key(&monument),
+        crate::game::HostMenuEntry {
+            cost: Some(60.0),
+            turns: Some(3.0),
+        },
+    )]);
+    game.replace_host_menus(
+        BTreeMap::from([(capital, menu.clone())]),
+        Default::default(),
+        Default::default(),
+    );
+    assert!(
+        !game.can_produce(0, capital, &repair_library),
+        "building repair absent from host_buildable must not be legal"
+    );
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(
+        game.cities[&capital].queue.first(),
+        Some(&monument),
+        "city keeps its Monument instead of stalling on an unbuildable repair"
+    );
+
+    // Once the host menu offers `building:library`, the repair becomes legal again.
+    menu.insert(
+        Game::production_block_key(&Item::Building {
+            building: crate::name!("library"),
+        }),
+        crate::game::HostMenuEntry {
+            cost: Some(25.0),
+            turns: Some(1.0),
+        },
+    );
+    game.replace_host_menus(
+        BTreeMap::from([(capital, menu)]),
+        Default::default(),
+        Default::default(),
+    );
+    assert!(game.can_produce(0, capital, &repair_library));
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue.first(), Some(&repair_library));
+
+    // Same gate for district repairs: omitted from host_buildable -> refused; listed -> allowed.
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    game.cities.get_mut(&capital).unwrap().queue = vec![monument];
+    let repair_district = Item::Repair {
+        repair: crate::name!("district"),
+        pos: site,
+    };
+    assert!(
+        !game.can_produce(0, capital, &repair_district),
+        "district repair absent from host_buildable must not be legal"
+    );
+    quote_campus(&mut game, capital, site, 1.0);
+    assert!(game.can_produce(0, capital, &repair_district));
+}
