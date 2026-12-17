@@ -16450,7 +16450,8 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	if diplomacy == nil or try(function() return diplomacy:HasMet(other); end, false) ~= true then
 		return false, "deal_not_met";
 	end
-	if try(function() return diplomacy:IsAtWarWith(other); end, false) == true then
+	if try(function() return diplomacy:IsAtWarWith(other); end, false) == true
+			and not CivvisTrade.seatPeaceAnswer(pid, other, verb) then
 		return false, "deal_at_war";
 	end
 	local action, give, get = CivvisTrade.seatParse(verb);
@@ -16538,6 +16539,46 @@ CivvisTrade.seatApply = function(player, pid, other, verb, x, turn)
 			verb = string.match(tostring(verb or ""), "^(%u*)"), why = why });
 	end
 	return ok, why;
+end;
+-- ★★ HOTSEAT: A SEAT ACCEPTS THE PEACE IT IS ASKING FOR. Hotseat
+-- rhai5-match-20261217T051110Z: TouristTrap and MoonshotMaven declared on
+-- HolyRoller at turn 138, and from turn 149 the seats asked each other for
+-- peace: HolyRoller of MoonshotMaven at 149, 157, 165 and 188 and of
+-- TouristTrap at 160, 169, 183 and 188; MoonshotMaven of HolyRoller at 178
+-- and 183 with a sweetener. Every ask ended `no_peace_response`. Each
+-- proposal reached the other seat as a pending deal (`deal_incoming`, turn
+-- 188: mutual peace and 3 Gold a turn to us), but the trade decider prices
+-- no agreement but Open Borders (`own_price_deal=2:unpriced`, turn 189) and
+-- this arm refused any deal answer at war (`deal_at_war`), so no pending
+-- peace between two humans could ever be taken, and the war ran past turn
+-- 189. A pending deal from a human seat that is mutual peace, at a price the
+-- peace counter budget pays (`peacePrice`, `peaceAffordable`: our Gold and
+-- towns of ours they already hold, at most 300 Gold in all), may now be
+-- accepted at war, and the peace arm accepts one whenever our own plan asks
+-- for that peace, before it would send a proposal of its own. A Firaxis AI's
+-- package stays out: hotseat cannot answer it (`deal_not_human`). Off with
+-- `HotseatAcceptsPeace = false`.
+CivvisTrade.seatPeaceAnswer = function(pid, other, verb)
+	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false or tostring(verb) ~= "ACCEPT" then
+		return false;
+	end
+	local theirs, deal = CivvisTrade.seatTheirs(pid, other);
+	if theirs ~= true or deal == nil then return false; end
+	local price = try(function() return CivvisTrade.peacePrice(deal, pid, other); end, nil);
+	return price ~= nil and try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) == true;
+end;
+CivvisHotseatPeaceAccept = function(player, pid, subject, turn)
+	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false then return false; end
+	if CivvisTrade.seatKind(subject) == "ai" or not CivvisTrade.seatPeaceAnswer(pid, subject, "ACCEPT") then
+		return false;
+	end
+	local _, deal = CivvisTrade.seatTheirs(pid, subject);
+	local price = try(function() return CivvisTrade.peacePrice(deal, pid, subject); end, nil) or {};
+	local ok, why = CivvisTrade.seatApply(player, pid, subject, "ACCEPT", nil, turn);
+	emit("peace_accept", { turn = turn, target = subject, kind = CivvisTrade.seatKind(subject),
+		gold = price.gold, gold_per_turn = price.gold_per_turn, towns = price.towns,
+		submitted = ok == true, why = why });
+	return ok == true;
 end;
 -- Inside the session (`CivvisOnDiplomacyStatement`, our own opening
 -- statement): send, record what the engine holds right after, close.
@@ -19110,6 +19151,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		if not try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "peace_not_at_war";
+		end
+		-- A human seat's pending peace is taken before we ask our own.
+		if cfg.Hotseat == true and CivvisHotseatPeaceAccept(player, pid, subject, turn) then
+			return true, "peace_accepted";
 		end
 		local asked = peaceAsked[subject];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
