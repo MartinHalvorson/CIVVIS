@@ -5491,11 +5491,6 @@
         4,
         8
       ],
-      "victory-portfolio": [
-        -12,
-        -26,
-        -13
-      ],
       "wall-sortie-skips-the-encampment": [
         4,
         1,
@@ -6600,7 +6595,6 @@
       "urgent-denial-needs-the-edge": "off",
       "veterans-withdraw-early": "off",
       "victory-deadline-budget": "off",
-      "victory-portfolio": "remove",
       "wall-sortie-skips-the-encampment": "off",
       "walls-after-districts": "off",
       "walls-for-the-war-front": "on",
@@ -8172,7 +8166,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261217T215141Z-efb6 continuous result was built from clean 5f75ca87fd9a7b90498669c059f61cd79a087dc5; it remains latest-three evidence for the completed-seat-weighted deployment policy. #8255 removed victory-portfolio, which it prices (armed nowhere, \u22121.23 pp over 45,101 seats). Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json",
@@ -8220,7 +8215,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T203842Z-2ad3 continuous result was built from clean acd28d1172c46e1b965c609554c46f5fa71ac6aa; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally."
+      "unverified": "The immutable 20261217T203842Z-2ad3 continuous result was built from clean acd28d1172c46e1b965c609554c46f5fa71ac6aa; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8255 removed victory-portfolio, which it prices (armed nowhere, \u22121.23 pp over 45,101 seats). Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
@@ -8268,7 +8263,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T181337Z-59bb continuous result was built from clean a51f82f995cefe7b4d6fc1fa17c983e87fd270cd; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8236 removed 93 more of the genes it prices (no gain over 30 batches, or nothing left for them to do): aluminum-buys-the-tile, aluminum-tile-spends-the-war-chest, anvil-garrisons-its-melee, band-buys-near-the-stage, band-stage-needs-three-venues, bleeding-city-garrisons-for-limitanei, breaker-spares-the-backlog-builder, capital-monument-after-the-second-city, capital-taken-moves-on, capital-watch-arms-the-slinger, city-under-fire-ranks-first, counter-war-needs-parity, counter-war-needs-the-emperor-edge, counterweight-builds-its-source, culture-lane-forecast, declaration-needs-the-edge, denial-target-leads-the-fronts, deterrence-spares-the-faith-defence, detour-keeps-the-site-worth, domination-city-count, domination-siege-research, domination-siege-research-2, domination-targets-land-first, eureka-chasing-production, every-launch-holds-the-pad, expansion-best-idle-city, faith-bank-founds-the-plaza, field-reads-the-tile-it-leaves, first-research-building-reserve, foothold-faces-the-capital, founder-temple, front-weighted-floor-2, gun-resource-buys-the-tile, guns-enter-together, guns-post-for-a-near-breach, holy-lane-parity, home-war-calls-off-the-camp, hopeless-army-yields-the-queue, lane-policy-deck, melee-storms-an-open-city, muster-walks-the-road, no-peace-with-a-launcher, one-sanctuary, opening-builder-keeps-the-defender-gold, opening-scout-comes-back, peace-waits-for-the-foothold, peace-waits-for-unseen-prey, prey-is-declared-on, prey-waits-for-the-march-2, purchases-keep-the-upkeep-reserve, rear-cities-grow-through-the-war-hold, rear-cities-industrialize-through-the-war, religion-core-ends-expansion, religion-lane-outlasts-the-denial, religion-seat-cuts-the-upkeep, religion-seat-races-the-prophet, religion-seat-spares-the-launcher, religious-units-heal-first, rival-launch-outranks-the-army-upgrade, rival-suzerainty-alarm, rocketry-before-the-landing, route-block-is-a-wait, science-ladder-reads-the-clock, science-seat-allies-2, science-universities-pass-the-claims, score-seat-plays-for-points, score-seat-trims-the-idle-army, screen-the-shooters, settler-target-floor, settler-target-hysteresis, settler-walk-clock-runs-all-game, siege-budget-projects-the-seal, siege-shortfall-claims-the-projects, siege-tier-before-the-beeline, siege-tier-yields-to-the-bombers, siege-tier-yields-to-the-bombers-2, space-denial-promotes-the-rocket-scientist, spaceport-surplus-veto, spies-steal-the-lead, spy-civics-come-first, stage-musters-out-of-reach, statue-claim-outlasts-the-army-hold, statue-claims-run-behind-the-front, strike-opening, surge-fields-the-bombers, the-last-two-capitals-come-first, theater-keeps-its-amphitheater, threatened-war-holds-the-claims, trade-district-spares-the-claimed-zone, unit-objective-memory, war-hold-keeps-the-front-queues, war-threat-holds-recovery, weak-target-skips-the-muster. Their rows are history."
+      "unverified": "The immutable 20261217T181337Z-59bb continuous result was built from clean a51f82f995cefe7b4d6fc1fa17c983e87fd270cd; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8236 removed 93 more of the genes it prices (no gain over 30 batches, or nothing left for them to do): aluminum-buys-the-tile, aluminum-tile-spends-the-war-chest, anvil-garrisons-its-melee, band-buys-near-the-stage, band-stage-needs-three-venues, bleeding-city-garrisons-for-limitanei, breaker-spares-the-backlog-builder, capital-monument-after-the-second-city, capital-taken-moves-on, capital-watch-arms-the-slinger, city-under-fire-ranks-first, counter-war-needs-parity, counter-war-needs-the-emperor-edge, counterweight-builds-its-source, culture-lane-forecast, declaration-needs-the-edge, denial-target-leads-the-fronts, deterrence-spares-the-faith-defence, detour-keeps-the-site-worth, domination-city-count, domination-siege-research, domination-siege-research-2, domination-targets-land-first, eureka-chasing-production, every-launch-holds-the-pad, expansion-best-idle-city, faith-bank-founds-the-plaza, field-reads-the-tile-it-leaves, first-research-building-reserve, foothold-faces-the-capital, founder-temple, front-weighted-floor-2, gun-resource-buys-the-tile, guns-enter-together, guns-post-for-a-near-breach, holy-lane-parity, home-war-calls-off-the-camp, hopeless-army-yields-the-queue, lane-policy-deck, melee-storms-an-open-city, muster-walks-the-road, no-peace-with-a-launcher, one-sanctuary, opening-builder-keeps-the-defender-gold, opening-scout-comes-back, peace-waits-for-the-foothold, peace-waits-for-unseen-prey, prey-is-declared-on, prey-waits-for-the-march-2, purchases-keep-the-upkeep-reserve, rear-cities-grow-through-the-war-hold, rear-cities-industrialize-through-the-war, religion-core-ends-expansion, religion-lane-outlasts-the-denial, religion-seat-cuts-the-upkeep, religion-seat-races-the-prophet, religion-seat-spares-the-launcher, religious-units-heal-first, rival-launch-outranks-the-army-upgrade, rival-suzerainty-alarm, rocketry-before-the-landing, route-block-is-a-wait, science-ladder-reads-the-clock, science-seat-allies-2, science-universities-pass-the-claims, score-seat-plays-for-points, score-seat-trims-the-idle-army, screen-the-shooters, settler-target-floor, settler-target-hysteresis, settler-walk-clock-runs-all-game, siege-budget-projects-the-seal, siege-shortfall-claims-the-projects, siege-tier-before-the-beeline, siege-tier-yields-to-the-bombers, siege-tier-yields-to-the-bombers-2, space-denial-promotes-the-rocket-scientist, spaceport-surplus-veto, spies-steal-the-lead, spy-civics-come-first, stage-musters-out-of-reach, statue-claim-outlasts-the-army-hold, statue-claims-run-behind-the-front, strike-opening, surge-fields-the-bombers, the-last-two-capitals-come-first, theater-keeps-its-amphitheater, threatened-war-holds-the-claims, trade-district-spares-the-claimed-zone, unit-objective-memory, war-hold-keeps-the-front-queues, war-threat-holds-recovery, weak-target-skips-the-muster. Their rows are history. #8255 removed victory-portfolio, which it prices (armed nowhere, \u22121.23 pp over 45,101 seats). Its row is history."
     }
   ],
   "counts": {

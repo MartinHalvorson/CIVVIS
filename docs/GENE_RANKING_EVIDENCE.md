@@ -159,7 +159,6 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-culture-spending` | off | +9 | -0.01 (z -0.13) ~ | +9 [-15, +32] | unresolved |
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
-| `victory-portfolio` | off | – | – | – | awaiting its first screen |
 
 ## Awaiting measurement
 
@@ -510,6 +509,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `builder-reward-survey` | -46 | 16.21% | 17.13% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `threatened-capital-trains-its-shooters` | -49 | 16.17% | 16.83% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
 | `capture-scar-reads-the-new-city` | -50 | 16.17% | 16.83% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
+| `victory-portfolio` | -50 | 16.17% | 16.83% | `2026-12-17-standard-continuous-60000-total-seats-20261217T215141Z-efb6.json` |
 | `disrupt-waits-for-the-sources` | -51 | 16.16% | 16.84% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
 | `naval-production-policy` | -51 | 16.16% | 17.17% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `defensible-sites` | -52 | 16.14% | 16.84% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
