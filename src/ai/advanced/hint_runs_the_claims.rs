@@ -44,43 +44,9 @@ use super::*;
 pub(crate) const HINT_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// The claim chain as the main path runs it, for a production hint's
+    /// The idle-queue claim chain, for the turn and for a production hint's
     /// throwaway board.
-    pub(super) fn run_idle_queue_claims(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.run_idle_queue_claims_with_repairs(g, pid, plan).0
-    }
-
-    /// The turn keeps the affordable repairs until both governors have
-    /// filled the queues. A next-production preview has no final head yet.
-    pub(super) fn run_idle_queue_claims_with_repairs(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> (bool, Vec<(u32, Item)>) {
-        // `forward-airfield-project`: a project already in flight takes
-        // its producer's idle queue for the next stage before the routine
-        // claims below refill it. Exact no-op while the gene is off or no
-        // project is in flight. See `claim_forward_airfield_stage_in_flight`.
-        // `threatened-war-holds-the-claims`: while a war with a major
-        // threatens a home city, the economy's idle-queue claims below
-        // stand aside so those queues reach the war target. Exact no-op
-        // while the gene is off. See
-        // `advanced/threatened_war_holds_the_claims.rs`.
-        let war_holds = self.threatened_war_holds_the_claims_holds(g, pid, plan);
-        // `rear-cities-grow-through-the-war-hold`: under that hold, the growth
-        // claims below (Granary, Trader, parallel Library, backlog Builder,
-        // Aqueduct, Neighbourhood, Campus building, free-slot Campus) still run, but only for
-        // the cities away from the front. Each claim's city loop skips the
-        // rest (`claim_open_behind_the_front`). Exact no-op while the gene is
-        // off. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
-        let rear_grows = self.open_rear_cities_under_the_war_hold(g, pid, plan, war_holds);
-        let growth_claims = !war_holds || rear_grows;
+    pub(super) fn run_idle_queue_claims(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
         // or the original capital at war with a major, starts one ground
         // anti-air unit, ahead of every economy claim and under the war hold
@@ -96,9 +62,7 @@ impl AdvancedAi {
         // `banked-settler-resumes`: an idle queue with Settler work banked
         // takes the Settler back before the growth claims below. Exact no-op
         // with the gene off. See `advanced/banked_settler_resumes.rs`.
-        if growth_claims {
-            self.claim_banked_settler(g, pid, plan);
-        }
+        self.claim_banked_settler(g, pid, plan);
         // `edge-unit-takes-the-soft-city`: the capital and the two cities
         // nearest the soft city train the edge force (and a breaker for
         // walls) while its window is open, ahead of a deferrable item. Exact
@@ -116,32 +80,20 @@ impl AdvancedAi {
         // Granary, breaker, deterrent and Trader claims. Exact no-op while
         // the gene is off. See
         // `advanced/the_worked_backlog_gets_its_builder_first.rs`.
-        if !war_holds {
-            self.claim_worked_backlog_builder_first(g, pid, plan);
-        }
-        // `capital-monument-after-the-second-city`: the capital's Monument,
-        // once the second city stands, after the floor's Settler and ahead
-        // of the routine claims. Exact no-op while the gene is off. See
-        // `advanced/capital_monument.rs`.
-        if !war_holds {
-            self.claim_capital_monument(g, pid, plan);
-        }
+        self.claim_worked_backlog_builder_first(g, pid, plan);
+
         // `monument-first`: every other city with no Monument takes its idle
         // queue for one, after the floor's Settler and the backlog's first
         // Builder and ahead of the routine claims below, which leave it at
         // the head (`opening_monument_holds`). It stands aside under the
         // war's and the outgrown army's holds, as the capital's claim does.
         // Exact no-op while the gene is off. See `advanced/monument_first.rs`.
-        if !war_holds {
-            self.claim_opening_monuments(g, pid, plan);
-        }
+        self.claim_opening_monuments(g, pid, plan);
         // `granary-claims-the-bound-queue`: a housing-bound city's Granary
         // ahead of the deterrent and the routine claims below; a due
         // Settler and the faith defence above keep their order. See
         // `advanced/granary_claims_the_bound_queue.rs`.
-        if growth_claims {
-            self.claim_bound_granaries(g, pid, plan);
-        }
+        self.claim_bound_granaries(g, pid, plan);
         // `domination-target-gets-its-breaker`: the Domination target's
         // Ram, Tower or gun, after the Settler, Monument and Granary and
         // ahead of the deterrent, which otherwise takes every idle queue a
@@ -158,29 +110,19 @@ impl AdvancedAi {
         // and ahead of the Prophet race and the routine claims. Exact
         // no-op while the gene is off. See
         // `advanced/trader_fills_the_idle_route.rs`.
-        if growth_claims {
-            self.claim_trader_for_idle_route(g, pid, plan);
-        }
+        self.claim_trader_for_idle_route(g, pid, plan);
         // Remember idle opportunities before routine claims fill them.
-        let commerce = if !war_holds {
-            self.culture_commerce_candidate(g, pid, plan)
-        } else {
-            None
-        };
+        let commerce = self.culture_commerce_candidate(g, pid, plan);
         // `backlog-builder-takes-the-queue`: the worked backlog's Builder,
         // after the Trader and ahead of the Prophet race and the routine
         // claims. Exact no-op while the gene is off. See
         // `advanced/backlog_builder_takes_the_queue.rs`.
-        if growth_claims {
-            self.claim_backlog_builder(g, pid, plan);
-        }
+        self.claim_backlog_builder(g, pid, plan);
         // `aqueduct-claims-the-capped-queue`: the most capped city's legal
         // Aqueduct, after the backlog Builder and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See
         // `advanced/aqueduct_claims_the_capped_queue.rs`.
-        if growth_claims {
-            self.claim_capped_aqueduct(g, pid, plan);
-        }
+        self.claim_capped_aqueduct(g, pid, plan);
         // The Royal Society supports a real launch from a second city. Its
         // idle Plaza goes before geographic development and Campus catch-up.
         self.claim_native_royal_society(g, pid, plan);
@@ -199,110 +141,71 @@ impl AdvancedAi {
         // t165 in another city, and the Statue never did. The claim also
         // keeps its old place below.
         if self.diplo_seat_statue_harbor_2 {
-            if war_holds {
-                // `statue-claims-run-behind-the-front`: under the threatened
-                // war's hold, the rear cities. Exact no-op with the gene off.
-                self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
-            } else {
-                self.claim_statue_harbor(g, pid, plan);
-            }
+            self.claim_statue_harbor(g, pid, plan);
         }
-        // `rear-cities-industrialize-through-the-war`: under the war's hold
-        // (not the outgrown army's, which has no front) the two industry
-        // claims below still run, for the rear cities only. Exact no-op
-        // while the gene is off. See
-        // `advanced/rear_cities_industrialize_through_the_war.rs`.
-        let rear_industry = war_holds && self.open_rear_industry_under_the_war_hold(g, pid, plan);
         // `industrial-zone-claims-the-producer-queue`: the producer step's
         // Industrial Zone or Workshop, after the Aqueduct and ahead of the
         // Prophet race and the routine claims. Exact no-op while the gene
         // is off. See `advanced/industrial_zone_claims_the_producer_queue.rs`.
-        if !war_holds || rear_industry {
-            self.claim_producer_zone(g, pid, plan);
-        }
+        self.claim_producer_zone(g, pid, plan);
         // `industrial-zone-claims-the-factory`: the Factory that reaches
         // the most new cities, or the plant that powers the most Factories,
         // after the Industrial Zone and ahead of the Campus building claim.
         // Exact no-op while the gene is off. See
         // `advanced/industrial_zone_claims_the_factory.rs`.
-        if !war_holds || rear_industry {
-            self.claim_factory(g, pid, plan);
-        }
-        self.close_rear_industry_under_the_war_hold();
+        self.claim_factory(g, pid, plan);
         // `campus-building-claims-the-queue`: a standing Campus's next
         // building, after the Industrial Zone and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See
         // `advanced/campus_building_claims_the_queue.rs`.
-        if growth_claims {
-            self.claim_campus_building(g, pid, plan);
-        }
+        self.claim_campus_building(g, pid, plan);
         // `campus-claims-the-free-slot`: a free district slot's first
         // Campus, after the Campus building claim and ahead of the Prophet
         // race and the routine claims. Exact no-op while the gene is off.
-        // See `advanced/campus_claims_the_free_slot.rs`. Under the war hold
-        // it runs for the rear cities alone (`rear-cities-grow-through-the-war-hold`).
-        if growth_claims {
-            self.claim_free_slot_campus(g, pid, plan);
-        }
+        // See `advanced/campus_claims_the_free_slot.rs`.
+        self.claim_free_slot_campus(g, pid, plan);
         // `trade-district-follows-the-campus`: on a Science or Diplomatic
         // seat at peace, a standing Commercial Hub's or Harbor's Market or
         // Lighthouse, and one Hub or Harbor a turn in a city with a Campus
         // and its Library, after the Campus claims (whose heads it leaves
         // alone). Exact no-op while the gene is off. See
         // `advanced/trade_district_follows_the_campus.rs`.
-        if !war_holds {
-            self.claim_trade_district(g, pid, plan);
-        }
+        self.claim_trade_district(g, pid, plan);
         // `score-seat-fills-its-district-slots`: a Score seat's free slot
         // takes the cheapest district it can place, after the Campus claims
         // (whose heads it leaves alone). Exact no-op while the gene is off.
         // See `advanced/score_fills_its_slots.rs`.
-        if growth_claims {
-            self.claim_score_slots(g, pid, plan);
-        }
+        self.claim_score_slots(g, pid, plan);
         // `domination-seat-raises-its-culture`: a Domination seat's Monuments,
         // after the Campus claims (whose heads they leave alone) and ahead of
-        // the Prophet race and the routine claims. Under the war's hold, the
-        // rear cities alone. Exact no-op while the gene is off. See
+        // the Prophet race and the routine claims. Exact no-op while the gene
+        // is off. See
         // `advanced/domination_culture.rs`.
-        if growth_claims {
-            self.claim_domination_monuments(g, pid, plan);
-        }
+        self.claim_domination_monuments(g, pid, plan);
         // `culture-seat-theater-first`: a Culture seat's first Theater
         // Squares, after the Campus claims (which yield those cities) and
-        // ahead of the Prophet race and the routine claims. Under the war's
-        // hold, the rear cities alone (`rear-cities-grow-through-the-war-hold`).
-        // Exact no-op while the gene is off. See `advanced/culture_theater_first.rs`.
-        if growth_claims {
-            self.claim_culture_theaters(g, pid, plan);
-        }
+        // ahead of the Prophet race and the routine claims. Exact no-op while
+        // the gene is off. See `advanced/culture_theater_first.rs`.
+        self.claim_culture_theaters(g, pid, plan);
         // `culture-road-takes-the-unique-first`: Builders for the seat's own
         // Culture improvement shortly before its civic lands. Exact no-op
         // while the gene is off. See `advanced/culture_unique_first.rs`.
-        if !war_holds {
-            self.claim_unique_source_builders(g, pid, plan);
-        }
+        self.claim_unique_source_builders(g, pid, plan);
         // `culture-seat-monuments`: a Culture seat's Monuments, after the
         // Theater claim (whose heads they leave alone). Exact no-op while
         // the gene is off. Version two holds a Monument only in a city that
         // is itself threatened, so the war's hold does not reach it; so does
         // `science-seat-monuments` on a Science seat. See
         // `advanced/culture_monuments.rs`.
-        if !war_holds || self.culture_monuments_hold_locally(g) {
-            self.claim_culture_monuments(g, pid, plan);
-        }
+        self.claim_culture_monuments(g, pid, plan);
         // `culture-road-builds-its-triggers`: the last Market a near road
         // civic's Inspiration counts, after the Culture claims. Exact no-op
         // while the gene is off. See `advanced/culture_road_triggers.rs`.
-        if !war_holds {
-            self.claim_culture_road_triggers(g, pid, plan);
-        }
+        self.claim_culture_road_triggers(g, pid, plan);
         // `science-road-builds-its-eurekas`: the last building or unit a near
         // road technology's Eureka counts, on a Science seat. Exact no-op
         // while the gene is off. See `advanced/science_road_builds.rs`.
-        if !war_holds {
-            self.claim_science_road_builds(g, pid, plan);
-        }
+        self.claim_science_road_builds(g, pid, plan);
         // `culture-digs-every-site`: the Museum city's Archaeologist, after
         // the Culture claims, and while the war holds the economy's claims
         // too (a threatened city and a military head at war keep their
@@ -320,42 +223,29 @@ impl AdvancedAi {
         // wanted (ahead of them, 60 paired sims lost 14 Culture at t150).
         // Exact no-op while the gene is off. See
         // `advanced/culture_fills_its_slots.rs`.
-        if growth_claims {
-            self.claim_culture_slots(g, pid, plan);
-        }
+        self.claim_culture_slots(g, pid, plan);
         // `diplo-seat-statue-harbor`: the Statue of Liberty's Harbor on a
         // Diplomacy seat. Exact no-op while the gene is off. See
         // `advanced/diplo_statue_harbor.rs`.
-        if war_holds {
-            // `statue-claims-run-behind-the-front`: see above.
-            self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
-        } else {
-            self.claim_statue_harbor(g, pid, plan);
-        }
+        self.claim_statue_harbor(g, pid, plan);
         // `diplo-seat-wonder-claim`: one Diplomatic-point wonder in the
         // strongest city of a Diplomatic seat, after the Culture claims
         // and ahead of the Prophet race and the routine claims. Exact
         // no-op while the gene is off. See `advanced/diplo_wonder_claim.rs`.
         // Under an actual war hold the wonder claim admits only a Statue
         // that wins on the points in hand, and only behind the front.
-        if !war_holds || rear_grows {
-            self.claim_diplo_wonder(g, pid, plan);
-        }
+        self.claim_diplo_wonder(g, pid, plan);
         // `diplo-seat-claims-the-competition`: one scored competition's
         // project in the city that finishes it soonest, after the
         // Diplomatic-point wonder. Exact no-op while the gene is off. See
         // `advanced/diplo_competition_claim.rs`.
-        if !war_holds {
-            self.claim_diplo_competition(g, pid, plan);
-        }
+        self.claim_diplo_competition(g, pid, plan);
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace starts the wonder one of its strongest
         // cities finishes within twelve turns, after the Diplomatic claims.
         // Exact no-op while the gene is off. See
         // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
-        if !war_holds {
-            self.claim_duel_bargain_wonder(g, pid, plan);
-        }
+        self.claim_duel_bargain_wonder(g, pid, plan);
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
         self.reserve_prophet_site(g, pid, plan);
@@ -369,9 +259,7 @@ impl AdvancedAi {
         // after every claim above so none of them takes the queue back.
         // Exact no-op while the gene is off. See
         // `advanced/pillaged_repairs_first.rs`.
-        if !war_holds {
-            self.claim_pillaged_repairs(g, pid);
-        }
+        self.claim_pillaged_repairs(g, pid);
         // `endgame-army-takes-the-queue`: once a Domination seat's clock is
         // short, idle queues and the fresh long-payback builds the claims
         // above started train the army as far as the income carries its
@@ -380,9 +268,6 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/endgame_army_takes_the_queue.rs`.
         self.claim_endgame_army_queues(g, pid, plan);
-        let repairs = self.idle_rear_repairs(g, pid);
-        self.close_rear_cities_under_the_war_hold();
-        (war_holds, repairs)
     }
 
     /// Keep the capital's assault body or breaker through the peacetime

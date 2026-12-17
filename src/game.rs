@@ -8976,7 +8976,6 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "score_wonder_rear_turns"
                 | "score_wonder_starts"
                 | "sea_scout_claims"
-                | "seen_foundation_preparation"
                 | "seen_pad_disrupts"
                 | "seen_pad_posts"
                 | "sources_before_disrupt"
@@ -11187,14 +11186,6 @@ pub struct HostMirror {
     /// two 10-13 games and refused every move that ended on one, while the
     /// board routed Builders across them. Set by the seat each turn.
     pub observed_builders_avoid_mountains: bool,
-    /// `spies-steal-the-lead`: a district mission the host offers at a plot
-    /// (`HostUnitFacts::spy_targets`) is offered there though the board has
-    /// not seen the district. The board learns a rival Campus only once the
-    /// tile is seen, so a host-offered Steal Tech Boost went unsent (live
-    /// 080206Z t145 and 073507Z t150: steal on the host menu, Listening Post
-    /// sent). Set by the seat each spy pass; native games have no host
-    /// targets, so it changes nothing there.
-    pub spy_targets_read_the_host: bool,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves
     /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
@@ -12604,7 +12595,6 @@ impl From<GameSer> for Game {
                 lump_quote_viewer: None,
                 nusantara_site_planner: None,
                 observed_builders_avoid_mountains: false,
-                spy_targets_read_the_host: false,
                 congress_host_joiners: BTreeSet::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
                 // log on every reconstruction, so a stale copy would only mislead.
@@ -13431,7 +13421,6 @@ impl Game {
                 lump_quote_viewer: None,
                 nusantara_site_planner: None,
                 observed_builders_avoid_mountains: false,
-                spy_targets_read_the_host: false,
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),

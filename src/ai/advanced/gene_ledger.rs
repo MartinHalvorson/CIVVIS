@@ -385,9 +385,7 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "colonization-earns-its-slot",
     "connect-the-luxury",
     "culture-keeps-every-border-open",
-    "domination-siege-research",
     "doomed-blow-veto",
-    "expansion-best-idle-city",
     "first-granary-reserve",
     "housing-research",
     "industry-before-the-army",
@@ -1191,74 +1189,6 @@ mod tests {
                 "{tag}: deployed exactly unless the ledger holds it off"
             );
         }
-    }
-
-    #[test]
-    fn a_live_arm_can_restore_only_a_named_ledger_held_gene() {
-        // The exact held live genes move with the deployment selection. Read
-        // the generated ledger rather than leaving this test pinned to one.
-        let held_live = ledger_held_live_treatments()
-            .first()
-            .copied()
-            .expect("the explicit genome leaves live treatments off");
-        let forced = [held_live];
-        assert!(ledger_held_live_treatment(held_live));
-        assert!(
-            !ledger_held_live_treatment("parallel-settlers"),
-            "host-only treatments already follow their live-universe default"
-        );
-        assert!(
-            !ledger_held_live_treatment("founder-temple"),
-            "a withheld production opt-in is not a live-universe override"
-        );
-        // A held-off opt-in is not a live-universe override either, but it
-        // IS a treatment an arm may *add*: the two predicates ask different
-        // questions and `forceable_treatments` is their sum. Taken from the
-        // registry rather than named, because which opt-ins the ledger holds
-        // off changes with every batch.
-        let held_opt_in = ledger_held_opt_ins()
-            .first()
-            .copied()
-            .expect("the registry holds opt-ins the ledger has not turned on");
-        assert!(!ledger_held_live_treatment(held_opt_in));
-        let forceable = forceable_treatments();
-        assert!(forceable.contains(&held_live));
-        assert!(forceable.contains(&held_opt_in));
-        let seated = deployment_treatments_with_forced_live(&[held_opt_in]);
-        assert!(
-            seated.contains(&held_opt_in) && !deployment_treatments().contains(&held_opt_in),
-            "an arm may seat a held-off opt-in without moving the deployment genome"
-        );
-        let mut seat = super::AdvancedAi::new();
-        seat.enable_live_bridge_universe();
-        let applied = seat.apply_gene_ledger_with_forced_live(&[held_opt_in]);
-        assert!(applied.forced.contains(&held_opt_in));
-        assert!(ledger_held_live_treatments().contains(&held_live));
-
-        let deployed = deployment_treatments();
-        let forced_deployment = deployment_treatments_with_forced_live(&forced);
-        assert!(
-            !deployed.contains(&held_live),
-            "the verification override must not change deployment"
-        );
-        assert!(
-            forced_deployment.contains(&held_live),
-            "the genome event must name the treatment the arm actually restored"
-        );
-        assert_eq!(
-            forced_deployment.len(),
-            deployed.len() + 1,
-            "one explicit live gene restores exactly one deployment row"
-        );
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_live_bridge_universe();
-        let applied = ai.apply_gene_ledger_with_forced_live(&forced);
-        assert_eq!(applied.forced, vec![held_live]);
-        assert!(
-            !applied.withheld.contains(&held_live),
-            "an explicit arm cannot report its restored gene as withheld"
-        );
     }
 
     /// ★ EVERY HOST-ONLY GENE SHIPS ON. `enable_live_bridge_universe` turns on

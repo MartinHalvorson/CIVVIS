@@ -281,7 +281,8 @@ CivvisControlConfig.Hotseat = true
 -- 10. Ground: an AI losing cities to us is not paid to stop. The offer-back
 -- arm reads the AI's pending package; the deal plumbing is the tested one of
 -- hotseat_peace_accept_test.lua, so here it is stubbed to a priced package
--- and to deals the engine keeps pending.
+-- and to deals the engine keeps pending: one that passes the hold is kept
+-- for a later frame (`queued`).
 local priceAsked
 trade.seatTheirs = function() return true, { Items = function() return function() return nil end end,
 	GetItemCount = function() return 0 end } end
@@ -291,7 +292,7 @@ DealManager = { HasPendingDeal = function() return true end, SendWorkingDeal = f
 	ClearWorkingDeal = function() end }
 local function offerBack()
 	for i = #events, 1, -1 do events[i] = nil end
-	trade.aiPeaceTried = {}
+	trade.aiPeaceTried, trade.aiPeaceQueued = {}, nil
 	local took = aiPeace(player, 2, 4, turn)
 	local phase
 	for _, line in ipairs(events) do
@@ -308,23 +309,25 @@ check("and nothing is offered back", took, false)
 -- The same price from a side that is not losing ground goes on to the deal.
 reset()
 took, phase = offerBack()
-check("a side holding its own is offered back", phase, "still_pending")
+check("a side holding its own is offered back", phase, "queued")
 -- They hold one of ours as well: even ground, the price is paid.
 reset()
 city(2, "Canberra", 10, 10, { original = 4, occupied = true })
 city(4, "Makassar", 20, 20, { original = 2, occupied = true })
 took, phase = offerBack()
-check("even ground pays the price", phase, "still_pending")
+check("even ground pays the price", phase, "queued")
 -- Free peace from a side losing ground is always taken.
 reset()
 city(2, "Canberra", 10, 10, { original = 4, occupied = true })
 priceAsked = { gold = 0, gold_per_turn = 0, towns = 0 }
 took, phase = offerBack()
-check("free peace from a losing side goes on", phase, "still_pending")
+check("free peace from a losing side goes on", phase, "queued")
 
 -- 11. Our own ask while they lose ground to us goes out white: no tribute,
 -- sweetener or ceded town. Without ground it carries the sweetener as before.
+-- No AI package here, and none kept from section 10.
 trade.seatTheirs = function() return false end
+trade.aiPeaceQueued = nil
 local sent
 local function workingDeal()
 	local list = {}

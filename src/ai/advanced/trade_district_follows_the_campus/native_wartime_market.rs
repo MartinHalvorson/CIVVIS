@@ -20,7 +20,6 @@ impl AdvancedAi {
         let plan = self.current_plan()?;
         if pid != crate::game::MIRRORED_SEAT
             || !self.trade_district_follows_the_campus
-            || !self.rear_cities_grow_through_the_war_hold
             || plan.rush
             || self.active_victory_target(g) != Some(VictoryTarget::Science)
             || g.observed_trade_capacity.get(&pid) != Some(&1)
@@ -98,12 +97,12 @@ impl AdvancedAi {
             }
             // Delay the visibility scan until the cheap, host-priced checks
             // find an actual candidate. The same rear screen protects the
-            // existing Campus, Trader and housing claims under the war hold.
+            // same claims as `trade-district-follows-the-campus`.
             if best
                 .as_ref()
                 .is_none_or(|(old, old_city, _)| (turns, cid) < (*old, *old_city))
                 && rear
-                    .get_or_insert_with(|| self.rear_cities_under_the_war_hold(g, pid, plan))
+                    .get_or_insert_with(|| self.cities_away_from_the_front(g, pid, plan))
                     .contains(&cid)
             {
                 best = Some((turns, cid, building));

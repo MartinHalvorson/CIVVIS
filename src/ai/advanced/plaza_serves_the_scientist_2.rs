@@ -22,7 +22,7 @@
 //! Government Plaza whose next tier building
 //! (`BasicAi::plaza_building_item_for`, the Science list) is buildable and not
 //! already queued takes it at the head of its queue, when the head is routine
-//! work (`spies-steal-the-lead`'s displacement rule: no defensive building,
+//! work (`spy_displaces`: no defensive building,
 //! military unit, Settler, Spy, Wonder or project) and the city is neither the
 //! plan's threatened city nor attacked in the last [`PLAZA_TIER_ATTACK_MEMORY`]
 //! turns. Version 2 carries version 1: either reads the Science tier list.

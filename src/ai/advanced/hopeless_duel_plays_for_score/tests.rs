@@ -5,7 +5,7 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 /// the Domination target with a Conquest plan on the rival's city. That city
 /// stands behind Renaissance Walls (300) at a strength of `defense`; we know
 /// Engineering (the Catapult) and Masonry and field no unit, so at 70 the
-/// walls read hopeless (`hopeless-army-yields-the-queue`'s fixture).
+/// walls read hopeless.
 fn walled_duel(defense: f64) -> (Game, AdvancedAi, StrategicPlan) {
     let mut g = Game::new_full(2, 40, 26, 79_301, 250, 0, false);
     g.current = 0;

@@ -95,10 +95,6 @@ pub(crate) const ONE_WAR_FINISH_REACH: i32 = 4;
 pub(crate) const DIPLOMATIC_CONTENDER_DVP: i64 = 15;
 /// The points at which the leader among them opens a second front.
 pub(crate) const DIPLOMATIC_CONTENDER_LEADER_DVP: i64 = 16;
-/// How close a land taker stands to the unwalled objective for
-/// `one_war_foothold_at_hand`: the reach `capture_opportunity_city` seizes
-/// a foothold from.
-pub(crate) const ONE_WAR_FOOTHOLD_REACH: i32 = 3;
 /// A front we outgun this many times over is not traded away for a
 /// counter-campaign against a rival whose clock is not yet urgent.
 pub(crate) const ONE_WAR_CRUSHED_RATIO: f64 = 4.0;
@@ -117,7 +113,7 @@ pub(crate) const CAPITAL_PREY_POWER: f64 = 0.15;
 pub(crate) const CAPITAL_PREY_WALLS: i32 = 100;
 /// `capital-prey-scales-the-walls`: the most wall hit points a prey capital
 /// at peace may stand behind however far its army has collapsed: Medieval
-/// Walls, which `guns-enter-together` and the air breach open.
+/// Walls, which the guns and the air breach open.
 pub(crate) const CAPITAL_PREY_MAX_WALLS: i32 = 300;
 /// `prey-reads-a-steady-power`: the turns of rival military readings the prey
 /// gates take the largest of.
@@ -134,8 +130,8 @@ pub(crate) const FAVOR_SURPRISE_DVP: i64 = 9;
 /// `favor-spares-the-surprise-war`: a target's culture finish this many turns
 /// out or nearer still takes the surprise war.
 pub(crate) const FAVOR_SURPRISE_CLOCK_TURNS: f64 = 8.0;
-/// `declaration-needs-the-edge`: our military over the target's steady reading
-/// a plain staged declaration needs.
+/// Our military over a target's steady reading at which a war counts as ours
+/// to win.
 pub(crate) const DECLARATION_EDGE_RATIO: f64 = 1.5;
 /// `declaration-needs-the-edge-2`: our military over the target's peak
 /// reading of the last [`DECLARATION_PEAK_TURNS`] turns at which a staged
@@ -291,15 +287,6 @@ pub(crate) const COUNTER_WAR_POWER_FLOOR: f64 = 0.7;
 /// out-of-reach counter.
 pub(crate) const WEAK_PREY_SHARE: f64 = 1.0 / 3.0;
 
-/// `counter-war-needs-parity`: the least power, against the rival's, at
-/// which a counter-war on any other clock is opened or takes the front.
-/// Seven urgent counter declarations below parity on 2026-10-04/05 (0.24 to
-/// 0.74) took 0.14 cities between them in the next forty turns, and all
-/// seven games were lost; G83 declared on Germany at 0.70 for a science
-/// counter and lost on Religion, G92 moved the army off a staged Qusqu onto
-/// Sydney at 0.91 and stood 12-18 tiles out for 25 turns.
-pub(crate) const COUNTER_WAR_PARITY: f64 = 1.0;
-
 /// Standard turns a front siege still in Stage counts as live for
 /// `front_siege_live`. A siege past Stage counts while it is read and its
 /// city has fallen to a new low of health within this many standard turns.
@@ -321,16 +308,6 @@ pub(crate) const STALLED_FRONT_SWAP_RATIO: f64 = 3.0;
 /// at which the declaration does not wait for a staged siege. See
 /// `culture_counter_due`.
 pub(crate) const CULTURE_COUNTER_RATIO: f64 = 1.5;
-/// `counter-war-needs-the-emperor-edge`: our military over a rival's steady
-/// power at which a culture or faith counter war opens without a staged
-/// siege. Of the 53 such declarations of October 5-6, the 27 under 2.5
-/// times lost a city of ours within 40 turns 3 times and saw our military
-/// fall by a fifth within 30 turns 5 times; the 26 at 2.5 times or more lost
-/// none and fell twice. Both Emperor counters under 2 times backfired (G188
-/// Mapuche 1.6, G192 Greece 1.6); both at 3 times or more held (G185 France
-/// 3.3, G190 Khmer 4.1). Counter wars took a city in 3 of 27 under the bar
-/// and 3 of 26 over it, so the bar costs little conquest.
-pub(crate) const COUNTER_WAR_EMPEROR_EDGE: f64 = 2.5;
 /// Standard turns the front may refuse the peace that would free the army
 /// before the second front opens beside it.
 pub(crate) const ONE_WAR_SECOND_FRONT_PATIENCE: u32 = 3;
@@ -601,27 +578,14 @@ impl AdvancedAi {
         {
             return Some(contender);
         }
-        // See `capital_moves_on_next` (`capital-taken-moves-on`): once the war
-        // on the next capital's owner is open, it is the front.
-        if let Some(next) = self
-            .capital_moves_on_next(g, pid)
-            .filter(|next| enemies.contains(next) && current != Some(*next))
-        {
-            return Some(next);
-        }
         // The declaration gate already admits urgent victory denial. Once
         // that war exists, concentrate on it instead of immediately offering
         // the winning rival peace as a second front. Keep the ordinary rout
         // and sustained losing-tide safeguards on whichever front is chosen.
         if self.forced_target_player.is_none() {
             if let Some((rival, GrandStrategy::Conquest)) = self.actionable_victory_denial(g, pid) {
-                // `counter-war-needs-parity`: an urgent rival under the floor
-                // does not take the army off the front either.
-                let hopeless =
-                    self.counter_war_needs_parity && self.counter_war_hopeless(g, pid, rival);
                 if enemies.contains(&rival)
                     && self.urgent_victory_threat(g, rival)
-                    && !hopeless
                     // See `religious_threat_spares_the_front`.
                     && !self.religious_threat_spares_the_front(g, pid, rival)
                 {
@@ -973,67 +937,6 @@ impl AdvancedAi {
         })
     }
 
-    /// `peace-waits-for-the-foothold`: the plan's objective is an unwalled
-    /// city of `other` with one of our land takers in reach, on the terms
-    /// that let the campaign seize it as an open foothold
-    /// (`capture_opportunity_city`). An untouched city is not at
-    /// [`ONE_WAR_FINISH_HP`], so `one_war_capture_at_hand` passes it by. The
-    /// capture ledger bounds the wait: an objective nobody takes is stood
-    /// down and the plan moves on. Live King civvis-20261004T212049Z (game
-    /// 80) seized the open foothold Umgungundlovu (population 2, no walls) at
-    /// turn 140, offered the Zulu peace at 141 at 312 power against 177 to
-    /// counter Portugal, and declared on Portugal the same turn at 312
-    /// against 311. Coimbra's 400 walls stood for the next 23 turns.
-    fn one_war_foothold_at_hand(&self, g: &Game, pid: usize, other: usize) -> bool {
-        if !self.peace_waits_for_the_foothold {
-            return false;
-        }
-        let Some(city) = self
-            .plan
-            .as_ref()
-            .and_then(|plan| plan.target_city)
-            .and_then(|cid| g.cities.get(&cid))
-            .filter(|city| city.owner == other && city.wall_hp <= 0)
-        else {
-            return false;
-        };
-        let fresh = city.hp >= super::CITY_MAX_HP;
-        let (least_hp, least_strength) = if fresh { (70, 25.0) } else { (60, 30.0) };
-        g.player_unit_ids(pid).into_iter().any(|uid| {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
-            spec.class == "military"
-                && !spec.has_ranged_attack()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && !g.is_embarked(unit)
-                && unit.hp >= least_hp
-                && g.unit_strength(unit, false) >= least_strength
-                && g.wdist(unit.pos, city.pos) <= ONE_WAR_FOOTHOLD_REACH
-        })
-    }
-
-    /// `peace-waits-for-unseen-prey`: a living major at war with a
-    /// Domination seat, with no city the seat can see, and outgunned
-    /// [`ONE_WAR_WINNING_RATIO`] times over. Its cities are in the fog, not
-    /// gone, and `one_war_enemies` drops a rival without a known city, so
-    /// the front's guards against peace lapse with the last city we saw.
-    /// Live King civvis-20261004T213648Z (game 81) declared on Babylon at
-    /// turn 78 at 396 power against 65 and took Mashkan-shapir, the only
-    /// Babylonian city it knew, at 81. The campaign then offered "has taken
-    /// its 1 city" peace, and the Recovery plan "this is not the war the
-    /// recovery plan is fighting" at 381 against 114. Babylon still held six
-    /// cities at turn 207.
-    pub(crate) fn unseen_prey(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.peace_waits_for_unseen_prey
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && g.is_at_war(pid, other)
-            && g.players[other].alive
-            && !g.players[other].is_minor
-            && !g.players[other].is_barbarian
-            && g.player_city_ids(other).is_empty()
-            && g.military_power(pid) >= ONE_WAR_WINNING_RATIO * g.military_power(other).max(1.0)
-    }
-
     /// `last-capital-war-kept`: the war on the one rival that still holds an
     /// original capital a Domination seat needs, every other one already
     /// ours, is offered no peace while we are at least its equal. That war
@@ -1246,8 +1149,6 @@ impl AdvancedAi {
             && self.faith_counter_has_the_edge(g, pid, rival)
             // See `faith_at_match_point`.
             && (!self.faith_counter_waits_for_match_point || self.faith_at_match_point(g, rival))
-            // See `counter_war_has_the_emperor_edge`.
-            && self.counter_war_has_the_emperor_edge(g, pid, rival)
     }
 
     /// `counter-out-of-reach-takes-the-weak`: whether the denial counter on
@@ -1331,29 +1232,6 @@ impl AdvancedAi {
             && self.urgent_victory_threat(g, rival)
             && self.culture_lane_threat(g, rival)
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
-            // See `counter_war_has_the_emperor_edge`.
-            && self.counter_war_has_the_emperor_edge(g, pid, rival)
-    }
-
-    /// `counter-war-needs-the-emperor-edge`: whether a counter war that opens
-    /// without a staged siege may open on `rival`: always with the gene off,
-    /// and under it at [`COUNTER_WAR_EMPEROR_EDGE`] times the rival's steady
-    /// power (`steady_rival_power`). Emperor G188
-    /// (civvis-20261006T031849Z) declared the culture counter on the
-    /// Mapuche at turn 170 at 1,062 against 662; our military stood at 732
-    /// thirty turns on and 320 by 225, the Mapuche's at 1,659. G192
-    /// (civvis-20261006T041656Z) declared it on Greece at 160 at 1,075
-    /// against 693; ours was 454 ten turns on, Greece rebuilt to 1,732 by
-    /// 190 and held four of our ten cities by 200.
-    pub(crate) fn counter_war_has_the_emperor_edge(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        !self.counter_war_needs_the_emperor_edge
-            || g.military_power(pid)
-                >= COUNTER_WAR_EMPEROR_EDGE * self.steady_rival_power(g, rival).max(1.0)
     }
 
     /// `culture-counter-declares`: a culture rival at match point, at peace
@@ -1365,15 +1243,8 @@ impl AdvancedAi {
     /// between turns 140 and 174 against our 45 to 89 domestic, and it won
     /// on Culture at 175 at peace with us. In game 61 Norway's Tourism rose
     /// from 266 to 404 within six turns of a peace.
-    ///
-    /// `counter-war-needs-the-emperor-edge`: never under the gene. Emperor
-    /// G191 (civvis-20261006T040519Z) embargoed India at turn 160, "their
-    /// culture race reads 80% and no city of theirs is located", at 448
-    /// military against 331; by the Culture loss at 188 India's stood at 541
-    /// and ours at 405, and no siege could follow a war with no objective.
-    /// Over October 5-6 the five embargo wars took no city.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.culture_counter_declares || self.counter_war_needs_the_emperor_edge {
+        if !self.culture_counter_declares {
             return None;
         }
         g.players
@@ -1532,14 +1403,7 @@ impl AdvancedAi {
                     .religion
                     .as_deref()
                     .is_some_and(|faith| g.civ_follows_religion(pid, faith)));
-        // `counter-war-needs-parity`: any other clock needs our equal power.
-        if religious {
-            Some(COUNTER_WAR_POWER_FLOOR)
-        } else if self.counter_war_needs_parity {
-            Some(COUNTER_WAR_PARITY)
-        } else {
-            None
-        }
+        religious.then_some(COUNTER_WAR_POWER_FLOOR)
     }
 
     pub(crate) fn counter_war_hopeless(&self, g: &Game, pid: usize, rival: usize) -> bool {
@@ -1985,23 +1849,6 @@ impl AdvancedAi {
             .min()
     }
 
-    /// `declaration-needs-the-edge`: whether a plain staged declaration on
-    /// `target` has the edge -- our military at [`DECLARATION_EDGE_RATIO`]
-    /// times its steady reading (`steady_rival_power`). Always with the gene
-    /// off. The declaration's urgent clock and its counters (religion,
-    /// culture, air, overwhelming power) keep their own waivers. Of the 186
-    /// live declarations of October 4-5, the 25 made under 1.5 times the
-    /// target's power took a city of theirs within 20 turns twice (0 of 15
-    /// after turn 100); one was declared at 0.24 times (game 74, t185, on
-    /// Mali behind 400 walls). Live King civvis-20261005T141932Z (game 135)
-    /// opened a surprise war on the Maya at turn 48 at 196 power against 193
-    /// because the army stood staged within reach.
-    pub(crate) fn declaration_has_the_edge(&self, g: &Game, pid: usize, target: usize) -> bool {
-        !self.declaration_needs_the_edge
-            || g.military_power(pid)
-                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, target).max(1.0)
-    }
-
     /// `declaration-needs-the-edge-2`: the readings the version-2 edge
     /// decides on. A staged declaration passes at
     /// [`DECLARATION_PEAK_EDGE_RATIO`] times the target's peak power of the
@@ -2234,16 +2081,12 @@ impl AdvancedAi {
     /// points with 6 cities at 6-8 times less military than ours; Byzantium
     /// took +5 to 19 at t221 and won on Diplomacy at 241.
     pub(crate) fn diplomatic_contender_to_eliminate(&self, g: &Game, pid: usize) -> Option<usize> {
-        // See `elimination_yields_to_a_shorter_clock` (`capital-taken-moves-on`)
-        // and `elimination_yields_to_a_launch` (`elimination-yields-to-a-launch`).
-        self.diplomatic_contender_base(g, pid).filter(|rival| {
-            !self.elimination_yields_to_a_shorter_clock(g, pid, *rival)
-                && !self.elimination_yields_to_a_launch(g, pid, *rival)
-        })
+        // See `elimination_yields_to_a_launch` (`elimination-yields-to-a-launch`).
+        self.diplomatic_contender_base(g, pid)
+            .filter(|rival| !self.elimination_yields_to_a_launch(g, pid, *rival))
     }
 
-    /// `diplomatic_contender_to_eliminate` before `capital-taken-moves-on`'s
-    /// yield to a shorter clock.
+    /// `diplomatic_contender_to_eliminate` before it yields to a launch.
     pub(crate) fn diplomatic_contender_base(&self, g: &Game, pid: usize) -> Option<usize> {
         if !self.diplomatic_contender_eliminated
             || self.forced_target_player.is_some()
@@ -2627,7 +2470,6 @@ impl AdvancedAi {
                             || (!fresh_front && !self.one_war_front_crushed(g, pid, other)))
                 })
             && !self.one_war_capture_at_hand(g, pid, other)
-            && !self.one_war_foothold_at_hand(g, pid, other)
         {
             return Some(OneWarPeace::VictoryThreat);
         }
@@ -2923,11 +2765,6 @@ impl AdvancedAi {
             .filter(|blocker| *blocker != front)
         {
             return Some(blocker);
-        }
-        // See `capital_moves_on_second_front` (`capital-taken-moves-on`): the
-        // next capital's owner once the beaten rival refuses its peace.
-        if let Some(next) = self.capital_moves_on_second_front(g, pid) {
-            return Some(next);
         }
         // See `diplomatic_contender`: the Diplomatic Victory leader we crush
         // opens the second front at once, the front's refusal or not.

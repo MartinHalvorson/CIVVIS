@@ -557,35 +557,6 @@ fn emperor_conversion_paired_census() {
 }
 
 #[test]
-fn tour_probes_include_the_close_stage_even_when_its_city_was_founded_fourth() {
-    let (mut g, mut ai, _, enemy) = board(VictoryTarget::Culture);
-    g.found_city_for(0, (3, 10), None);
-    g.found_city_for(0, (8, 12), None);
-    let front = g.found_city_for(0, (12, 8), None);
-    let venue = (15, 8);
-    let tile = g.map.tiles.get_mut(&venue).unwrap();
-    tile.owner_city = Some(enemy);
-    tile.wonder = Some(crate::name!("pyramids"));
-    g.cities
-        .get_mut(&enemy)
-        .unwrap()
-        .wonders
-        .insert(crate::name!("pyramids"), venue);
-    g.players[0].civics.insert(crate::name!("cold_war"));
-    g.players[0].faith = 10_000.0;
-    g.players[0].explored.extend(g.map.tiles.keys().copied());
-    ai.enable_culture_faith_reservation();
-    assert_ne!(ai.tourism_opportunity(&g, 0).unwrap().2, front);
-    ai.enable_band_buys_near_the_stage();
-    assert_eq!(ai.tourism_opportunity(&g, 0).unwrap().2, front);
-    assert!(ai.conversion_culture_purchase(&mut g, 0));
-    assert!(g
-        .units
-        .values()
-        .any(|u| u.owner == 0 && u.kind == "rock_band" && u.pos == g.cities[&front].pos));
-}
-
-#[test]
 fn all_genes_respect_recovery_and_other_victory_targets() {
     let (g, mut ai, home, enemy) = board(VictoryTarget::Science);
     for tag in TAGS {

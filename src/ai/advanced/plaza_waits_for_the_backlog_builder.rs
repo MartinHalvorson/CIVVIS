@@ -6,7 +6,7 @@
 //! puts a Builder at the head of the city that trains it soonest, usually
 //! the capital. The Science seat's Plaza claims (`plaza-serves-the-scientist-2`
 //! and `-3`) run later in the same frame. Their displacement rule
-//! (`spies-steal-the-lead`'s) reads a Builder as routine work, so they put
+//! (`spy_displaces`) reads a Builder as routine work, so they put
 //! the Intelligence Agency, the Ancestral Hall or the Plaza itself back over
 //! it. Next frame the Builder claim asks again and loses again, and the
 //! claim keeps choosing the same city, so the backlog waits for the whole

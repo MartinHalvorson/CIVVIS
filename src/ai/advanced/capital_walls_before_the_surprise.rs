@@ -148,7 +148,6 @@ impl AdvancedAi {
         // `watched-capital-keeps-its-defender-gold` and
         // `watched-capital-trains-its-defender` read the same watch.
         if !self.capital_walls_before_the_surprise
-            && !self.capital_watch_arms_the_slinger
             && !self.watched_capital_keeps_its_defender_gold
             && !self.watched_capital_trains_its_defender
             && !self.capital_archers_on()

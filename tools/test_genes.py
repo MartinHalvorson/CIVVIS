@@ -828,7 +828,7 @@ class TheOperatorHolds(unittest.TestCase):
         self.assertEqual(tuple(sorted(expected_holds)), gene_ledger.OPERATOR_DEFAULT_OFF,
                          "sorted, unique")
         # 68 at the cut; six were released on 2026-12-03 (see the list).
-        self.assertEqual(len(expected_holds), 60)
+        self.assertEqual(len(expected_holds), 58)
         self.assertEqual(rules["operator_default_off"], sorted(expected_holds))
         screenable = set(gene_ledger.screenable_tags())
         genome = set(rules["deployment_genome"])
@@ -3104,10 +3104,9 @@ class TheLaneGenes(unittest.TestCase):
 
     def test_the_lane_set_is_read_off_victory_lane_rs(self):
         tags = ranking.lane_tags()
-        self.assertGreaterEqual(len(tags), 4)
+        self.assertGreaterEqual(len(tags), 3)
         for tag in (
             "lane-great-people",
-            "lane-policy-deck",
             "lane-space-race",
             "lane-culture-spending",
         ):

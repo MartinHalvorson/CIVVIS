@@ -505,7 +505,7 @@ impl BasicAi {
     /// a city-state's Suzerain. `urgent` lets the strategic AI spend deeper
     /// into its treasury for Conquest/Recovery plans; the general AI retains
     /// a larger economic reserve. `floor` is Gold the levy must leave in the
-    /// treasury on top of that share (`purchases-keep-the-upkeep-reserve`);
+    /// treasury on top of that share (`purchase_upkeep_floor`);
     /// zero keeps the shipped levy.
     pub(crate) fn levy_city_state_military(
         &self,

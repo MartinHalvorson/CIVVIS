@@ -12,6 +12,8 @@ use std::slice;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::shared_sort::SharedSort;
+
 const EMPTY: u32 = u32::MAX;
 
 #[derive(Clone)]
@@ -113,18 +115,88 @@ impl<T> IdMap<T> {
     }
 
     pub fn insert(&mut self, id: u32, value: T) -> Option<T> {
-        match self.entries.binary_search_by_key(&id, |(key, _)| *key) {
-            Ok(position) => Some(std::mem::replace(&mut self.entries[position].1, value)),
-            Err(position) => {
-                self.entries.insert(position, (id, value));
-                self.reindex();
-                None
+        if let Some(&(last_id, _)) = self.entries.last() {
+            if id > last_id {
+                let pos = self.entries.len();
+                self.entries.push((id, value));
+                if self.entries.len() * 2 <= self.index.len() {
+                    debug_assert!(pos < EMPTY as usize);
+                    let mask = self.index.len() - 1;
+                    let mut slot = Self::hash(id) & mask;
+                    while self.index[slot] != EMPTY {
+                        slot = (slot + 1) & mask;
+                    }
+                    self.index[slot] = pos as u32;
+                } else {
+                    self.reindex();
+                }
+                return None;
             }
+            if let Some(position) = self.position(id) {
+                return Some(std::mem::replace(&mut self.entries[position].1, value));
+            }
+            let position = match self.entries.binary_search_by_key(&id, |(key, _)| *key) {
+                Ok(p) | Err(p) => p,
+            };
+            self.entries.insert(position, (id, value));
+            self.reindex();
+            None
+        } else {
+            self.entries.push((id, value));
+            if self.index.len() >= 8 {
+                let mask = self.index.len() - 1;
+                let slot = Self::hash(id) & mask;
+                self.index[slot] = 0;
+            } else {
+                self.reindex();
+            }
+            None
         }
     }
 
     pub fn remove(&mut self, id: &u32) -> Option<T> {
-        let position = self.position(*id)?;
+        if self.index.is_empty() {
+            return None;
+        }
+        let mask = self.index.len() - 1;
+        let mut slot = Self::hash(*id) & mask;
+        let position = loop {
+            let pos = self.index[slot];
+            if pos == EMPTY {
+                return None;
+            }
+            if self.entries[pos as usize].0 == *id {
+                break pos as usize;
+            }
+            slot = (slot + 1) & mask;
+        };
+        if position + 1 == self.entries.len() {
+            let (_, value) = self.entries.pop().unwrap();
+            if self.entries.is_empty() {
+                self.index.clear();
+            } else {
+                // Linear-probing backward-shift delete: keeps every remaining
+                // probe chain intact in O(1) without rebuilding `index`.
+                let mut hole = slot;
+                let mut probe = (hole + 1) & mask;
+                loop {
+                    let entry_pos = self.index[probe];
+                    if entry_pos == EMPTY {
+                        self.index[hole] = EMPTY;
+                        break;
+                    }
+                    let home = Self::hash(self.entries[entry_pos as usize].0) & mask;
+                    let dist_probe = probe.wrapping_sub(home) & mask;
+                    let dist_hole = hole.wrapping_sub(home) & mask;
+                    if dist_hole < dist_probe {
+                        self.index[hole] = entry_pos;
+                        hole = probe;
+                    }
+                    probe = (probe + 1) & mask;
+                }
+            }
+            return Some(value);
+        }
         let (_, value) = self.entries.remove(position);
         self.reindex();
         Some(value)
@@ -138,13 +210,16 @@ impl<T> IdMap<T> {
     pub fn retain(&mut self, mut keep: impl FnMut(&u32, &mut T) -> bool) {
         // Vec keeps pairs together even when the predicate unwinds. Rebuild
         // the index on that path too, so a caught panic cannot leave it stale.
-        struct ReindexOnDrop<'a, T>(&'a mut IdMap<T>);
+        struct ReindexOnDrop<'a, T>(&'a mut IdMap<T>, usize);
         impl<T> Drop for ReindexOnDrop<'_, T> {
             fn drop(&mut self) {
-                self.0.reindex();
+                if self.0.entries.len() != self.1 {
+                    self.0.reindex();
+                }
             }
         }
-        let guard = ReindexOnDrop(self);
+        let before = self.entries.len();
+        let guard = ReindexOnDrop(self, before);
         guard.0.entries.retain_mut(|(id, value)| keep(id, value));
     }
 
@@ -352,8 +427,30 @@ impl<T> From<BTreeMap<u32, T>> for IdMap<T> {
 }
 impl<T> FromIterator<(u32, T)> for IdMap<T> {
     fn from_iter<I: IntoIterator<Item = (u32, T)>>(items: I) -> Self {
-        // Preserve BTreeMap's last-value-wins behavior for duplicate IDs.
-        BTreeMap::from_iter(items).into()
+        let mut entries: Vec<(u32, T)> = items.into_iter().collect();
+        let strictly_ascending = entries.windows(2).all(|w| w[0].0 < w[1].0);
+        if !strictly_ascending && entries.len() > 1 {
+            // Stable sort preserves arrival order so duplicate IDs keep
+            // BTreeMap's last-value-wins semantics without allocating a tree.
+            entries.sort_by_key_shared(|(k, _)| *k);
+            let mut deduped: Vec<(u32, T)> = Vec::with_capacity(entries.len());
+            for (k, v) in entries {
+                if let Some(last) = deduped.last_mut() {
+                    if last.0 == k {
+                        last.1 = v;
+                        continue;
+                    }
+                }
+                deduped.push((k, v));
+            }
+            entries = deduped;
+        }
+        let mut map = Self {
+            entries,
+            index: Vec::new(),
+        };
+        map.reindex();
+        map
     }
 }
 impl<T: PartialEq> PartialEq for IdMap<T> {
@@ -558,5 +655,48 @@ mod tests {
         agree(&actual, &expected);
         assert_eq!(actual.remove(&3), expected.remove(&3));
         agree(&actual, &expected);
+    }
+
+    #[test]
+    fn monotonic_append_tail_remove_and_noop_retain_preserve_index() {
+        let mut actual = IdMap::new();
+        let mut expected = BTreeMap::new();
+        for id in 0..40u32 {
+            assert_eq!(
+                actual.insert(id, id as i32 * 3),
+                expected.insert(id, id as i32 * 3)
+            );
+        }
+        agree(&actual, &expected);
+        // No-op retain must keep the map and index intact.
+        actual.retain(|_, v| {
+            *v += 1;
+            true
+        });
+        expected.retain(|_, v| {
+            *v += 1;
+            true
+        });
+        agree(&actual, &expected);
+        // Repeated tail removals exercise backward-shift delete down to empty.
+        for id in (0..40u32).rev() {
+            assert_eq!(actual.remove(&id), expected.remove(&id));
+            agree(&actual, &expected);
+        }
+        // Tail removal among hash-colliding keys must preserve probe chains.
+        let colliding: Vec<u32> = (0..u32::MAX)
+            .filter(|id| IdMap::<i32>::hash(*id) & 15 == 3)
+            .take(6)
+            .collect();
+        let mut col_actual = IdMap::new();
+        let mut col_expected = BTreeMap::new();
+        for &id in &colliding {
+            col_actual.insert(id, id as i32);
+            col_expected.insert(id, id as i32);
+        }
+        for &id in colliding.iter().rev() {
+            assert_eq!(col_actual.remove(&id), col_expected.remove(&id));
+            agree(&col_actual, &col_expected);
+        }
     }
 }

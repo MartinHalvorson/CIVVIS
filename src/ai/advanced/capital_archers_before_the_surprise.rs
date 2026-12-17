@@ -109,8 +109,8 @@
 //! Over 62 live Deity games of 2026-11-12 our soldiers stepped out of a
 //! threatened centre on 29% of turns.
 //!
-//! Off: nothing changes. The watch itself is recorded when either this gene,
-//! the walls gene or `capital-watch-arms-the-slinger` is on. Grep the journal
+//! Off: nothing changes. The watch itself is recorded when this gene or
+//! the walls gene is on. Grep the journal
 //! for `capital-archers-before-the-surprise:`.
 
 use super::capital_walls_before_the_surprise::{CAPITAL_WALLS_SETTLER_TURNS, CAPITAL_WATCH_TILES};

@@ -67,7 +67,6 @@ fn fixture() -> (Game, AdvancedAi, [(u32, Pos); 2]) {
     });
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_trade_district_follows_the_campus();
-    ai.enable_rear_cities_grow_through_the_war_hold();
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,

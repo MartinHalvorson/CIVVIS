@@ -16,13 +16,8 @@
 //!   sixth farm for Feudalism. `improvement_value_with_appeal` now adds the
 //!   research a boost would grant, spread over the steps the trigger still
 //!   needs, wherever this improvement on this tile is one of them.
-//! - **`eureka-chasing-production`.** The same table read by the production
-//!   queue: two Galleys for Shipbuilding, three Archers for Machinery, Walls
-//!   for Engineering, a Water Mill for Construction, an Aqueduct for Military
-//!   Engineering, two Markets for Guilds. `production_value` adds the boost's
-//!   research to the item's raw value, spread the same way.
 //!
-//! Both read the shipped `BoostSpec` rows (`data/techs.json`,
+//! It reads the shipped `BoostSpec` rows (`data/techs.json`,
 //! `data/civics.json`) through the same trigger vocabulary
 //! `Game::boost_met` checks, so a trigger the engine cannot detect is never
 //! chased. Off, every path is byte-identical to before.
@@ -30,7 +25,7 @@
 use std::cell::RefCell;
 
 use super::AdvancedAi;
-use crate::game::{Game, Item};
+use crate::game::Game;
 use crate::name::Name;
 use crate::Pos;
 
@@ -49,13 +44,6 @@ pub(super) const EUREKA_BUILDER_VALUE_CAP: f64 = 40.0;
 /// break a close Builder tie. The improvement's own yields remain the reason
 /// to spend a charge there; the boost is the tiebreaker that lands now.
 pub(super) const EUREKA_BUILDER_V2_OWN_VALUE_FRACTION: f64 = 0.75;
-/// `eureka_chasing_production`: what one point of granted research is worth
-/// on `production_value`'s raw scale (a Settler or a district sits in the
-/// hundreds to low thousands before the turns divisor). Machinery's 120
-/// points over three Archers add +160 raw each.
-pub(super) const EUREKA_PRODUCTION_VALUE_PER_POINT: f64 = 4.0;
-/// `eureka_chasing_production`: the ceiling on one item's premium.
-pub(super) const EUREKA_PRODUCTION_VALUE_CAP: f64 = 400.0;
 
 /// One boost the empire can still earn by building something: the trigger as
 /// the rules spell it, how many more of the thing it takes, and the research
@@ -295,30 +283,6 @@ impl AdvancedAi {
             .min(EUREKA_BUILDER_VALUE_CAP)
             .min(base_value.max(0.0) * EUREKA_BUILDER_V2_OWN_VALUE_FRACTION)
     }
-
-    /// `eureka_chasing_production`: the research this queue item earns toward
-    /// a boost, on `production_value`'s raw scale. Zero when the gene is off
-    /// or nothing is chased.
-    pub(super) fn eureka_production_premium(&self, g: &Game, pid: usize, item: &Item) -> f64 {
-        if !self.eureka_chasing_production {
-            return 0.0;
-        }
-        let key = match item {
-            Item::Unit { unit } => format!("units_of:{unit}"),
-            Item::Building { building } => format!("building:{building}"),
-            Item::District { district, .. } => {
-                format!("district:{}", g.district_family(*district))
-            }
-            _ => return 0.0,
-        };
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| chase.trigger == key)
-            .map(|chase| chase.per_step() * EUREKA_PRODUCTION_VALUE_PER_POINT)
-            .sum();
-        premium.min(EUREKA_PRODUCTION_VALUE_CAP)
-    }
 }
 
 #[cfg(test)]
@@ -326,20 +290,13 @@ mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
     use super::super::{AdvancedAi, GrandStrategy};
     use super::*;
-    use crate::game::{Action, Game, Item};
+    use crate::game::{Action, Game};
     use crate::name;
 
     #[test]
     fn eureka_chasing_builder_v2_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("eureka-chasing-builder-2", |ai| {
             ai.eureka_chasing_builder_2
-        });
-    }
-
-    #[test]
-    fn eureka_chasing_production_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("eureka-chasing-production", |ai| {
-            ai.eureka_chasing_production
         });
     }
 
@@ -462,44 +419,6 @@ mod tests {
         assert_eq!(
             v2_partial, 0.0,
             "one of six Feudalism farms is not paid before it can actually trigger the boost"
-        );
-    }
-
-    /// The production half: with Archery known and no Archer alive, each of
-    /// Machinery's three Archers is worth a third of its boost; a Warrior is
-    /// worth nothing extra; a completed trigger pays nothing.
-    #[test]
-    fn eureka_chasing_production_pays_the_archers_that_earn_machinery() {
-        let (mut game, _cid, home) = capital_board(41_005);
-        game.players[0].techs.insert(name!("archery"));
-        let mut ai = AdvancedAi::new();
-        ai.enable_eureka_chasing_production();
-        let archer = Item::Unit {
-            unit: name!("archer"),
-        };
-        let warrior = Item::Unit {
-            unit: name!("warrior"),
-        };
-        let expected = game.game_speed.scale(game.rules.techs["machinery"].cost) * 0.4 / 3.0
-            * EUREKA_PRODUCTION_VALUE_PER_POINT;
-        let premium = ai.eureka_production_premium(&game, 0, &archer);
-        assert!(
-            (premium - expected).abs() < 1e-9,
-            "one of three Archers: {premium} v {expected}"
-        );
-        assert_eq!(ai.eureka_production_premium(&game, 0, &warrior), 0.0);
-        assert_eq!(
-            AdvancedAi::new().eureka_production_premium(&game, 0, &archer),
-            0.0
-        );
-        for _ in 0..3 {
-            game.spawn_unit("archer", 0, home);
-        }
-        game.turn += 1;
-        assert_eq!(
-            ai.eureka_production_premium(&game, 0, &archer),
-            0.0,
-            "three Archers alive complete the trigger; a fourth earns nothing"
         );
     }
 }

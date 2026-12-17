@@ -395,7 +395,6 @@ fn plaza_tier_buildings_do_not_thrash_with_claimed_campus_buildings_or_aqueducts
 
     let mut ai = scientist(VictoryTarget::Science);
     ai.enable_campus_building_claims_the_queue();
-    ai.enable_science_universities_pass_the_claims();
     assert!(
         ai.campus_building_claim_holds(&g, 0, city, &plan(), &university),
         "fixture: University is held by campus_building_claim_holds"

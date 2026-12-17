@@ -114,6 +114,15 @@ struct Generator<'a> {
     by_rows: Vec<Pos>,
     /// Every tile column by column, the order the sea and bonus passes scan.
     by_columns: Vec<Pos>,
+    /// Tiles adjacent to sea ice (immutable throughout resource placement).
+    beside_ice_bits: crate::world::TileBits,
+    /// Cached adjacent resource count per tile index when `cached_neighbor_indices`
+    /// is available, updated incrementally on placement.
+    adj_resources: Option<Vec<u8>>,
+    /// Cached continent plot lists in ascending continent ID order.
+    cached_continents: Vec<Vec<Pos>>,
+    /// Cached count of shallow water plots clear of ice.
+    cached_open_coast: f64,
 }
 
 pub(super) fn place_resources(
@@ -123,9 +132,60 @@ pub(super) fn place_resources(
     rows: Rows,
     rng: &mut Rng,
 ) {
+    let by_rows = rows.south_to_north(wm);
+    let by_columns = rows.west_to_east(wm);
+    let ice = crate::name!("ice");
+    let coast = crate::name!("coast");
+    let n = wm.tiles.len();
+    let mut beside_ice_bits = crate::world::TileBits::with_capacity(n);
+    let adj_resources = if let Some(adj) = wm.cached_neighbor_indices() {
+        let tiles = wm.tiles.values().as_slice();
+        let mut adj_res = vec![0u8; n];
+        for (idx, tile) in tiles.iter().enumerate() {
+            if tile.feature == Some(ice) {
+                for &nb in adj[idx].as_slice() {
+                    beside_ice_bits.insert(nb as usize);
+                }
+            }
+            if tile.resource.is_some() {
+                for &nb in adj[idx].as_slice() {
+                    adj_res[nb as usize] = adj_res[nb as usize].saturating_add(1);
+                }
+            }
+        }
+        Some(adj_res)
+    } else {
+        for (idx, tile) in wm.tiles.values().enumerate() {
+            if wm
+                .neighbors(tile.pos)
+                .into_iter()
+                .any(|nb| wm.tiles.get(&nb).is_some_and(|nt| nt.feature == Some(ice)))
+            {
+                beside_ice_bits.insert(idx);
+            }
+        }
+        None
+    };
+    let mut continents_map: BTreeMap<usize, Vec<Pos>> = BTreeMap::new();
+    let mut open_coast_count = 0usize;
+    for &pos in &by_rows {
+        let idx = wm.tiles.index_of(pos).unwrap();
+        let tile = &wm.tiles.values().as_slice()[idx];
+        if let Some(continent) = tile.continent {
+            continents_map.entry(continent).or_default().push(pos);
+        }
+        if tile.terrain == coast && !beside_ice_bits.contains(idx) {
+            open_coast_count += 1;
+        }
+    }
+    let cached_continents: Vec<Vec<Pos>> = continents_map.into_values().collect();
     let mut generator = Generator {
-        by_rows: rows.south_to_north(wm),
-        by_columns: rows.west_to_east(wm),
+        by_rows,
+        by_columns,
+        beside_ice_bits,
+        adj_resources,
+        cached_continents,
+        cached_open_coast: open_coast_count as f64,
         wm,
         rules,
         rows,
@@ -195,7 +255,13 @@ impl Generator<'_> {
     }
 
     /// `ResourceBuilder.GetAdjacentResourceCount`.
+    #[inline]
     fn crowding(&self, pos: Pos) -> usize {
+        if let Some(adj_res) = &self.adj_resources {
+            if let Some(idx) = self.wm.tiles.index_of(pos) {
+                return usize::from(adj_res[idx]);
+            }
+        }
         self.wm
             .neighbors(pos)
             .into_iter()
@@ -208,25 +274,41 @@ impl Generator<'_> {
             .count()
     }
 
+    #[inline]
+    fn set_resource(&mut self, pos: Pos, resource: Name) {
+        let was_none = self
+            .wm
+            .tiles
+            .get_mut(&pos)
+            .unwrap()
+            .resource
+            .replace(resource)
+            .is_none();
+        if was_none {
+            if let Some(adj_res) = &mut self.adj_resources {
+                if let Some(idx) = self.wm.tiles.index_of(pos) {
+                    if let Some(adj) = self.wm.cached_neighbor_indices() {
+                        for &nb in adj[idx].as_slice() {
+                            adj_res[nb as usize] = adj_res[nb as usize].saturating_add(1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// `IsAdjacentToIce`.
+    #[inline]
     fn beside_ice(&self, pos: Pos) -> bool {
-        self.wm.neighbors(pos).into_iter().any(|neighbor| {
-            self.wm
-                .tiles
-                .get(&neighbor)
-                .is_some_and(|tile| tile.feature.as_deref() == Some("ice"))
-        })
+        self.wm
+            .tiles
+            .index_of(pos)
+            .is_some_and(|idx| self.beside_ice_bits.contains(idx))
     }
 
     /// `Map.GetContinentsInUse` with each one's `Map.GetContinentPlots`.
     fn continents(&self) -> Vec<Vec<Pos>> {
-        let mut continents: BTreeMap<usize, Vec<Pos>> = BTreeMap::new();
-        for pos in &self.by_rows {
-            if let Some(continent) = self.wm.tiles[pos].continent {
-                continents.entry(continent).or_default().push(*pos);
-            }
-        }
-        continents.into_values().collect()
+        self.cached_continents.clone()
     }
 
     /// A plot's score: 500 shared out over the resources already beside it,
@@ -242,7 +324,7 @@ impl Generator<'_> {
     fn place_best(&mut self, mut scored: Vec<(f64, Pos)>, count: f64, resource: Name) {
         scored.sort_by_shared(|a, b| b.0.total_cmp(&a.0));
         for (_, pos) in scored.into_iter().take(count.max(0.0) as usize) {
-            self.wm.tiles.get_mut(&pos).unwrap().resource = Some(resource);
+            self.set_resource(pos, resource);
         }
     }
 
@@ -293,11 +375,9 @@ impl Generator<'_> {
     }
 
     /// `iWaterPlots`: shallow water clear of the ice.
+    #[inline]
     fn open_coast(&self) -> f64 {
-        self.by_rows
-            .iter()
-            .filter(|pos| self.wm.tiles[*pos].terrain == "coast" && !self.beside_ice(**pos))
-            .count() as f64
+        self.cached_open_coast
     }
 
     /// `__GetWaterLuxuryResources`.
@@ -375,13 +455,16 @@ impl Generator<'_> {
     ) {
         let mut first = true;
         let mut placed = 0.0;
+        if placed > cap {
+            return;
+        }
         for index in 0..self.by_columns.len() {
             let pos = self.by_columns[index];
             if !self.rules.is_water(&self.wm.tiles[&pos]) || self.beside_ice(pos) {
                 continue;
             }
             let latitude = self.rows.latitude(self.wm, pos) * 100.0;
-            if !(latitude < below && latitude > above && placed <= cap) {
+            if !(latitude < below && latitude > above) {
                 continue;
             }
             if !self.sea_roll(resource, pos, each, weight) {
@@ -398,6 +481,9 @@ impl Generator<'_> {
                 first = false;
             }
             placed += 1.0;
+            if placed > cap {
+                break;
+            }
         }
     }
 
@@ -411,7 +497,7 @@ impl Generator<'_> {
         if score * weight < 85.0 + 5.0 * each {
             return false;
         }
-        self.wm.tiles.get_mut(&pos).unwrap().resource = Some(resource);
+        self.set_resource(pos, resource);
         true
     }
 

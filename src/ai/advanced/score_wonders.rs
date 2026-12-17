@@ -157,14 +157,17 @@ const SCORE_WONDER_ATTACK_MEMORY: u32 = 4;
 /// hold while the empire is under its city target or a Settler is queued.
 pub(super) const SCORE_WONDER_V2_EXPANSION_STANDARD: u32 = 120;
 
+/// A major with a known city this close to one of ours is a neighbour
+/// (`near-rival-deterrence`'s radius).
+const SCORE_NEIGHBOUR_TILES: i32 = 10;
+
 /// Version 2: the lanes hold while a neighbour fields this many times our
 /// military.
 pub(super) const SCORE_WONDER_V2_THREAT_RATIO: f64 = 1.5;
 
 /// Version 3: the rear lane's city stands at least this many tiles from the
 /// nearest known city of every threat. Ten is the radius inside which
-/// `score-seat-trims-the-idle-army` calls a major a neighbour
-/// (`SCORE_TRIM_NEIGHBOUR_TILES` in `score_seat.rs`), so the rear city lies outside every
+/// a major is a neighbour ([`SCORE_NEIGHBOUR_TILES`]), so the rear city lies outside every
 /// threat's neighbourhood by the same measure that raised the hold. It is
 /// also five or more turns of march for the Classical and Medieval armies
 /// (two moves, less on hills and woods) that took Rome in 011722Z from six
@@ -201,6 +204,43 @@ pub(super) struct ScoreWonderPick {
 }
 
 impl AdvancedAi {
+    /// The strongest met major at peace with us that is not known to stand
+    /// far off, and its military: a major counts unless we know at least one
+    /// of its cities and every one we know is more than
+    /// [`SCORE_NEIGHBOUR_TILES`] from all of ours. A major whose cities we
+    /// have not seen counts: Portugal took Ostia at t58 of
+    /// civvis-20261112T201530Z with none of its cities in sight.
+    pub(super) fn score_seat_neighbour(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
+        let ours: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        g.players
+            .iter()
+            .filter(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && g.has_met(pid, other.id)
+                    && !g.same_team(pid, other.id)
+            })
+            .filter(|other| {
+                let mut known = g.cities.values().filter(|city| city.owner == other.id);
+                let mut any = false;
+                let near = known.any(|city| {
+                    any = true;
+                    ours.iter()
+                        .any(|home| g.wdist(*home, city.pos) <= SCORE_NEIGHBOUR_TILES)
+                });
+                near || !any
+            })
+            .map(|other| (other.id, g.military_power(other.id)))
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+    }
+
     /// Whether the gene acts: on, on a Score target.
     pub(super) fn score_wonders_on(&self) -> bool {
         (self.score_seat_raises_wonders_2 || self.score_seat_raises_wonders_3)

@@ -32,11 +32,13 @@ pub(crate) struct BuildingDistrictLookup {
     district_family: Vec<Option<Name>>,
     /// `family.id()` -> whether any distinct district in the ruleset resolves to this family.
     family_has_replacement: Vec<bool>,
+    encampment: Name,
 }
 
 impl BuildingDistrictLookup {
     fn build(rules: &crate::rules::Rules) -> Self {
         let city_center = crate::name!("city_center");
+        let encampment = crate::name!("encampment");
         let mut building_district: Vec<Option<Option<Name>>> = Vec::new();
         for (&bname, bspec) in &rules.buildings {
             let id = bname.id() as usize;
@@ -76,6 +78,7 @@ impl BuildingDistrictLookup {
             building_district,
             district_family,
             family_has_replacement,
+            encampment,
         }
     }
 
@@ -560,288 +563,300 @@ impl Game {
         // `OrdinaryMoveWatch` reads those three before and after; anything
         // else a move writes (the unit itself, sight, trails, zone-of-control
         // flags) no city yield reads. `Fortify` writes only the unit.
-        let ordinary = match action {
+        // Fast single dispatch over `action` instead of repeated `matches!` checks.
+        let no_host_gate = self.host_gate.is_none();
+        match action {
             Action::Move { unit, .. }
             | Action::MoveTo { unit, .. }
             | Action::AirRebase { unit, .. }
-            | Action::AirPatrol { unit, .. } => Some((*unit, None)),
-            Action::Swap { unit, other } => Some((*unit, Some(*other))),
-            _ => None,
-        };
-        //
-        // ★★ A REFUSED POLICY CARD WROTE NOTHING. The seat's deck review asks
-        // to slot and unslot cards the rules turn down (site seed 7: a fifth
-        // of the city yields derived after an action followed a refused
-        // `SlotPolicy`), and every one dropped all that was kept. Both
-        // handlers check everything before they write the deck, and so does
-        // everything `apply_unbracketed` runs ahead of them, but the host
-        // gate, which may write: so with no host gate a refused card leaves
-        // the board as it found it and what was kept stands. A card that is
-        // slotted or unslotted drops everything at the end instead of at the
-        // start, which is the same: nothing kept is read or filled while an
-        // action is in flight.
-        let deck_card = self.host_gate.is_none()
-            && matches!(
-                action,
-                Action::SlotPolicy { .. } | Action::UnslotPolicy { .. }
-            );
-        //
-        // ★★ A PRODUCE WRITES ONE CITY. Naming what a city builds next
-        // dropped every kept yield of the acting seat's own cities (site seed
-        // 7: 5,308 of them derived again after a `Produce`), though a city's
-        // yields read only its own queue: its citizen plan works the city's
-        // own `owned_tiles` with weights from its own head of queue, a running
-        // project converts and powers only its own city, and the envoy
-        // bonuses ask the city's own head of queue; the empire-wide count of
-        // unworked improvements that reads every plan feeds the builders,
-        // not a yield. A project is the exception: Industrial Zone
-        // Logistics fully powers its city while it runs, and a powered city's
-        // Factory and Power Plant reach its neighbours' production (the
-        // kept-yield audit caught it on site seed 7, turn 143), so a
-        // `Produce` that starts a project or replaces one keeps the old,
-        // empire-wide reach. `do_produce` writes the city's queue, its
-        // production and its progress map, and two more things that are
-        // watched instead: a District places its foundation (so a District
-        // keeps the old reach too), and a unit that needs a strategic resource
-        // takes it from the seat's stockpile, which is read back before and
-        // after with the seat's counters (the first-monopoly moment
-        // `apply_unbracketed` may record afterwards). If either moved, the
-        // old reach applies; if neither did, only that city's kept answers
-        // and its seat's luxury split are dropped.
-        let produce_watch = match action {
-            Action::Produce { city, item }
-                if !matches!(item, Item::District { .. } | Item::Project { .. })
+            | Action::AirPatrol { unit, .. } => {
+                let uid = *unit;
+                let before_on_city = self
+                    .units
+                    .get(&uid)
+                    .is_some_and(|u| self.city_at(u.pos).is_some());
+                let units_epoch = self.units.roster_epoch();
+                let cities_gen = self.cities.generation();
+                let players_epoch = self.players.epoch_beyond_sight();
+                self.query_memo.action_begins(ActionReach::UnitOnly);
+                let result = self.apply_unbracketed(pid, action);
+                let reached = if before_on_city
+                    || self.units.roster_epoch() != units_epoch
+                    || self.cities.generation() != cities_gen
+                    || self.players.epoch_beyond_sight() != players_epoch
+                    || self
+                        .units
+                        .get(&uid)
+                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                {
+                    ActionReach::Board
+                } else {
+                    ActionReach::UnitOnly
+                };
+                self.query_memo.action_ends(reached);
+                return result;
+            }
+            Action::Swap { unit, other } => {
+                let (uid, oid) = (*unit, *other);
+                let before_on_city = self
+                    .units
+                    .get(&uid)
+                    .is_some_and(|u| self.city_at(u.pos).is_some())
+                    || self
+                        .units
+                        .get(&oid)
+                        .is_some_and(|u| self.city_at(u.pos).is_some());
+                let units_epoch = self.units.roster_epoch();
+                let cities_gen = self.cities.generation();
+                let players_epoch = self.players.epoch_beyond_sight();
+                self.query_memo.action_begins(ActionReach::UnitOnly);
+                let result = self.apply_unbracketed(pid, action);
+                let reached = if before_on_city
+                    || self.units.roster_epoch() != units_epoch
+                    || self.cities.generation() != cities_gen
+                    || self.players.epoch_beyond_sight() != players_epoch
+                    || self
+                        .units
+                        .get(&uid)
+                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                    || self
+                        .units
+                        .get(&oid)
+                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                {
+                    ActionReach::Board
+                } else {
+                    ActionReach::UnitOnly
+                };
+                self.query_memo.action_ends(reached);
+                return result;
+            }
+            Action::SlotPolicy { .. } | Action::UnslotPolicy { .. } if no_host_gate => {
+                self.query_memo.action_begins(ActionReach::UnitOnly);
+                let result = self.apply_unbracketed(pid, action);
+                let reached = if result.is_err() {
+                    ActionReach::UnitOnly
+                } else {
+                    ActionReach::Board
+                };
+                self.query_memo.action_ends(reached);
+                return result;
+            }
+            Action::Produce { city, item } => {
+                let single_city = !matches!(item, Item::District { .. } | Item::Project { .. })
                     && !matches!(
                         self.cities.get(city).and_then(|held| held.queue.first()),
                         Some(Item::Project { .. })
-                    ) =>
-            {
-                Some((*city, self.produce_watch(pid)))
-            }
-            _ => None,
-        };
-        // Actions that cannot alter any rival's city yields keep `rival_yields`
-        // alive across replan passes and across non-wrapping `EndTurn` steps
-        // (verified by `Game::audit_rival_yields`).
-        let no_host_gate = self.host_gate.is_none();
-        let unit_only_action = no_host_gate
-            && matches!(
-                action,
-                Action::Fortify { .. }
-                    | Action::Research { .. }
-                    | Action::Civic { .. }
-                    | Action::LinkUnits { .. }
-                    | Action::UnlinkUnits { .. }
-                    | Action::Promote { .. }
-                    | Action::CongressVote { .. }
-                    | Action::AssignSpy { .. }
-                    | Action::PromoteSpy { .. }
-                    | Action::RejectDeal { .. }
-                    | Action::ProposeDeal { .. }
-                    | Action::Denounce { .. }
-                    | Action::RequestPromise { .. }
-            );
-        let own_only_action = no_host_gate
-            && matches!(
-                action,
-                Action::Government { .. }
-                    | Action::ChooseDedication { .. }
-                    | Action::Upgrade { .. }
-                    | Action::UpgradeUnit { .. }
-                    | Action::Buy { .. }
-                    | Action::BuyBuilding { .. }
-                    | Action::SendDelegation { .. }
-                    | Action::SendEmbassy { .. }
-                    | Action::AppointGovernor { .. }
-                    | Action::ReassignGovernor { .. }
-                    | Action::PromoteGovernor { .. }
-            )
-            && !matches!(
-                action,
-                Action::AppointGovernor { governor, .. }
-                    | Action::ReassignGovernor { governor, .. }
-                    | Action::PromoteGovernor { governor, .. }
-                    if governor == "amani"
-            );
-        // Non-wrapping `EndTurn` advances `current` from `pid` to `nxt` and
-        // ticks only `nxt` via `begin_turn(nxt)`. Snapshot every cross-player
-        // input a rival's `city_yields` can read so untouched rivals stay warm
-        // across all seats of the turn whenever nothing cross-player changed.
-        let keeps_rivals = self.query_memo.keeps_rival_yields.get();
-        let end_turn_watch = if matches!(action, Action::EndTurn)
-            && keeps_rivals
-            && self.planning_role != PlanningRole::Seat
-            && !self.is_finished()
-        {
-            let n = self.players.len();
-            let nxt = (1..=n)
-                .map(|i| (self.current + i) % n)
-                .find(|&cand| self.players[cand].alive);
-            match nxt {
-                Some(nxt) if nxt > self.current => Some((
-                    nxt,
-                    self.turn,
-                    self.own_settings_stamp_for(self.current),
-                    self.map.tiles.epoch(),
-                    self.map.tiles.write_chain(),
-                    self.end_turn_rival_watch(nxt),
-                )),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        let combat_watch = if no_host_gate
-            && keeps_rivals
-            && matches!(
-                action,
-                Action::Attack { .. }
-                    | Action::Ranged { .. }
-                    | Action::CityStrike { .. }
-                    | Action::EncampmentStrike { .. }
-                    | Action::DistrictStrike { .. }
-                    | Action::AirStrike { .. }
-                    | Action::PriorityTarget { .. }
-            ) {
-            Some(self.combat_yield_watch(pid))
-        } else {
-            None
-        };
-        let local_tile_watch =
-            if no_host_gate && keeps_rivals && self.players.get(pid).is_some_and(|p| !p.is_minor) {
-                match action {
-                    Action::BuildRailroad { .. } => Some((
-                        true,
-                        self.map.tiles.epoch(),
-                        self.map.tiles.write_chain(),
-                        self.end_turn_rival_watch(pid),
-                    )),
-                    Action::Improve { unit, .. } | Action::RepairImprovement { unit }
-                        if self
-                            .units
-                            .get(unit)
-                            .and_then(|u| self.map.tiles.get(&u.pos))
-                            .is_some_and(Self::tile_safe_for_rival_yields) =>
-                    {
-                        Some((
-                            false,
-                            self.map.tiles.epoch(),
-                            self.map.tiles.write_chain(),
-                            self.end_turn_rival_watch(pid),
-                        ))
-                    }
-                    Action::BuyPlot { pos, .. }
-                        if self
-                            .map
-                            .tiles
-                            .get(pos)
-                            .is_some_and(Self::tile_safe_for_rival_yields) =>
-                    {
-                        Some((
-                            false,
-                            self.map.tiles.epoch(),
-                            self.map.tiles.write_chain(),
-                            self.end_turn_rival_watch(pid),
-                        ))
-                    }
-                    _ => None,
+                    );
+                if single_city {
+                    let cid = *city;
+                    let before = self.produce_watch(pid);
+                    self.query_memo.action_begins(ActionReach::OwnCity(cid));
+                    let result = self.apply_unbracketed(pid, action);
+                    let reached = if self.produce_watch(pid) == before {
+                        ActionReach::OwnCity(cid)
+                    } else {
+                        ActionReach::OwnCities
+                    };
+                    self.query_memo.action_ends(reached);
+                    return result;
                 }
-            } else {
-                None
-            };
-        let reach = match action {
-            Action::Produce { city, .. } if produce_watch.is_some() => ActionReach::OwnCity(*city),
-            Action::Produce { .. } => ActionReach::OwnCities,
-            _ if ordinary.is_some()
-                || deck_card
-                || unit_only_action
-                || end_turn_watch.is_some()
-                || combat_watch.is_some() =>
-            {
-                ActionReach::UnitOnly
+                self.query_memo.action_begins(ActionReach::OwnCities);
+                let result = self.apply_unbracketed(pid, action);
+                self.query_memo.action_ends(ActionReach::OwnCities);
+                return result;
             }
-            _ if own_only_action || local_tile_watch.is_some() => ActionReach::OwnCities,
-            _ => ActionReach::Board,
-        };
-        let watch = ordinary.map(|(uid, other)| self.ordinary_move_watch_pair(uid, other));
-        self.query_memo.action_begins(reach);
+            Action::Fortify { .. }
+            | Action::Research { .. }
+            | Action::Civic { .. }
+            | Action::LinkUnits { .. }
+            | Action::UnlinkUnits { .. }
+            | Action::Promote { .. }
+            | Action::CongressVote { .. }
+            | Action::AssignSpy { .. }
+            | Action::PromoteSpy { .. }
+            | Action::RejectDeal { .. }
+            | Action::ProposeDeal { .. }
+            | Action::Denounce { .. }
+            | Action::RequestPromise { .. }
+                if no_host_gate =>
+            {
+                self.query_memo.action_begins(ActionReach::UnitOnly);
+                let result = self.apply_unbracketed(pid, action);
+                self.query_memo.action_ends(ActionReach::UnitOnly);
+                return result;
+            }
+            Action::Government { .. }
+            | Action::ChooseDedication { .. }
+            | Action::Upgrade { .. }
+            | Action::UpgradeUnit { .. }
+            | Action::Buy { .. }
+            | Action::BuyBuilding { .. }
+            | Action::SendDelegation { .. }
+            | Action::SendEmbassy { .. }
+                if no_host_gate =>
+            {
+                self.query_memo.action_begins(ActionReach::OwnCities);
+                let result = self.apply_unbracketed(pid, action);
+                self.query_memo.action_ends(ActionReach::OwnCities);
+                return result;
+            }
+            Action::AppointGovernor { governor, .. }
+            | Action::ReassignGovernor { governor, .. }
+            | Action::PromoteGovernor { governor, .. }
+                if no_host_gate && governor != "amani" =>
+            {
+                self.query_memo.action_begins(ActionReach::OwnCities);
+                let result = self.apply_unbracketed(pid, action);
+                self.query_memo.action_ends(ActionReach::OwnCities);
+                return result;
+            }
+            Action::EndTurn
+                if self.query_memo.keeps_rival_yields.get()
+                    && self.planning_role != PlanningRole::Seat
+                    && !self.is_finished() =>
+            {
+                let n = self.players.len();
+                let nxt = (1..=n)
+                    .map(|i| (self.current + i) % n)
+                    .find(|&cand| self.players[cand].alive);
+                if let Some(nxt) = nxt.filter(|&nxt| nxt > self.current) {
+                    let ending = self.current;
+                    let turn_before = self.turn;
+                    let ending_own_stamp = self.own_settings_stamp_for(ending);
+                    let epoch_before = self.map.tiles.epoch();
+                    let chain_before = self.map.tiles.write_chain();
+                    let before_watch = self.end_turn_rival_watch(nxt, Some(ending));
+                    self.query_memo.action_begins(ActionReach::UnitOnly);
+                    let result = self.apply_unbracketed(pid, action);
+                    let epoch_after = self.map.tiles.epoch();
+                    if result.is_ok()
+                        && !self.is_finished()
+                        && self.current == nxt
+                        && self.turn == turn_before
+                        && self.end_turn_rival_watch(nxt, Some(ending)) == before_watch
+                        && (epoch_after == epoch_before
+                            || self.tiles_written_only_for_owner(nxt, chain_before))
+                    {
+                        self.query_memo.finish_end_turn_transition(
+                            nxt,
+                            &self.cities,
+                            ending_own_stamp,
+                            epoch_before,
+                            epoch_after,
+                        );
+                    } else {
+                        self.query_memo.action_ends(ActionReach::Board);
+                    }
+                    return result;
+                }
+            }
+            Action::Attack { .. }
+            | Action::Ranged { .. }
+            | Action::CityStrike { .. }
+            | Action::EncampmentStrike { .. }
+            | Action::DistrictStrike { .. }
+            | Action::AirStrike { .. }
+            | Action::PriorityTarget { .. }
+                if no_host_gate && self.query_memo.keeps_rival_yields.get() =>
+            {
+                let (before_rival, before_own) = self.combat_yield_watch(pid);
+                self.query_memo.action_begins(ActionReach::UnitOnly);
+                let result = self.apply_unbracketed(pid, action);
+                let reached = if result.is_err() {
+                    ActionReach::Board
+                } else {
+                    let (after_rival, after_own) = self.combat_yield_watch(pid);
+                    if after_rival == before_rival && after_own == before_own {
+                        ActionReach::UnitOnly
+                    } else if after_rival == before_rival {
+                        ActionReach::OwnCities
+                    } else {
+                        ActionReach::Board
+                    }
+                };
+                self.query_memo.action_ends(reached);
+                return result;
+            }
+            Action::BuildRailroad { .. }
+                if no_host_gate
+                    && self.query_memo.keeps_rival_yields.get()
+                    && self.players.get(pid).is_some_and(|p| !p.is_minor) =>
+            {
+                let epoch_before = self.map.tiles.epoch();
+                let before_watch = self.end_turn_rival_watch(pid, None);
+                self.query_memo.action_begins(ActionReach::OwnCities);
+                let result = self.apply_unbracketed(pid, action);
+                let epoch_after = self.map.tiles.epoch();
+                if result.is_ok() && self.end_turn_rival_watch(pid, None) == before_watch {
+                    self.query_memo
+                        .finish_local_tile_action(epoch_before, epoch_after);
+                } else {
+                    self.query_memo.action_ends(ActionReach::Board);
+                }
+                return result;
+            }
+            Action::Improve { unit, .. } | Action::RepairImprovement { unit }
+                if no_host_gate
+                    && self.query_memo.keeps_rival_yields.get()
+                    && self.players.get(pid).is_some_and(|p| !p.is_minor)
+                    && self
+                        .units
+                        .get(unit)
+                        .and_then(|u| self.map.tiles.get(&u.pos))
+                        .is_some_and(Self::tile_safe_for_rival_yields) =>
+            {
+                let epoch_before = self.map.tiles.epoch();
+                let chain_before = self.map.tiles.write_chain();
+                let before_watch = self.end_turn_rival_watch(pid, None);
+                self.query_memo.action_begins(ActionReach::OwnCities);
+                let result = self.apply_unbracketed(pid, action);
+                let epoch_after = self.map.tiles.epoch();
+                if result.is_ok()
+                    && self.end_turn_rival_watch(pid, None) == before_watch
+                    && (epoch_after == epoch_before
+                        || self.tiles_written_only_for_owner(pid, chain_before))
+                {
+                    self.query_memo
+                        .finish_local_tile_action(epoch_before, epoch_after);
+                } else {
+                    self.query_memo.action_ends(ActionReach::Board);
+                }
+                return result;
+            }
+            Action::BuyPlot { pos, .. }
+                if no_host_gate
+                    && self.query_memo.keeps_rival_yields.get()
+                    && self.players.get(pid).is_some_and(|p| !p.is_minor)
+                    && self
+                        .map
+                        .tiles
+                        .get(pos)
+                        .is_some_and(Self::tile_safe_for_rival_yields) =>
+            {
+                let epoch_before = self.map.tiles.epoch();
+                let chain_before = self.map.tiles.write_chain();
+                let before_watch = self.end_turn_rival_watch(pid, None);
+                self.query_memo.action_begins(ActionReach::OwnCities);
+                let result = self.apply_unbracketed(pid, action);
+                let epoch_after = self.map.tiles.epoch();
+                if result.is_ok()
+                    && self.end_turn_rival_watch(pid, None) == before_watch
+                    && (epoch_after == epoch_before
+                        || self.tiles_written_only_for_owner(pid, chain_before))
+                {
+                    self.query_memo
+                        .finish_local_tile_action(epoch_before, epoch_after);
+                } else {
+                    self.query_memo.action_ends(ActionReach::Board);
+                }
+                return result;
+            }
+            _ => {}
+        }
+        self.query_memo.action_begins(ActionReach::Board);
         let result = self.apply_unbracketed(pid, action);
-        if let Some((
-            nxt,
-            turn_before,
-            ending_own_stamp,
-            epoch_before,
-            chain_before,
-            before_watch,
-        )) = end_turn_watch
-        {
-            let epoch_after = self.map.tiles.epoch();
-            if result.is_ok()
-                && !self.is_finished()
-                && self.current == nxt
-                && self.turn == turn_before
-                && self.end_turn_rival_watch(nxt) == before_watch
-                && (epoch_after == epoch_before
-                    || self.tiles_written_only_for_owner(nxt, chain_before))
-            {
-                self.query_memo.finish_end_turn_transition(
-                    nxt,
-                    &self.cities,
-                    ending_own_stamp,
-                    epoch_before,
-                    epoch_after,
-                );
-            } else {
-                self.query_memo.action_ends(ActionReach::Board);
-            }
-            return result;
-        }
-        if let Some((is_railroad, epoch_before, chain_before, before_watch)) = local_tile_watch {
-            let epoch_after = self.map.tiles.epoch();
-            if result.is_ok()
-                && self.end_turn_rival_watch(pid) == before_watch
-                && (epoch_after == epoch_before
-                    || is_railroad
-                    || self.tiles_written_only_for_owner(pid, chain_before))
-            {
-                self.query_memo
-                    .finish_local_tile_action(epoch_before, epoch_after);
-            } else {
-                self.query_memo.action_ends(ActionReach::Board);
-            }
-            return result;
-        }
-        let reached = match (ordinary, watch) {
-            (Some((uid, other)), Some(before)) => {
-                let after = self.ordinary_move_watch_pair(uid, other);
-                if before.on_a_city_centre || after.on_a_city_centre || before != after {
-                    ActionReach::Board
-                } else {
-                    ActionReach::UnitOnly
-                }
-            }
-            _ if deck_card && result.is_err() => ActionReach::UnitOnly,
-            _ if deck_card => ActionReach::Board,
-            _ if combat_watch.is_some() => {
-                let (before_rival, before_own) = combat_watch.unwrap();
-                let (after_rival, after_own) = self.combat_yield_watch(pid);
-                if after_rival == before_rival && after_own == before_own {
-                    ActionReach::UnitOnly
-                } else if after_rival == before_rival {
-                    ActionReach::OwnCities
-                } else {
-                    ActionReach::Board
-                }
-            }
-            _ => match produce_watch {
-                Some((cid, before)) if self.produce_watch(pid) == before => {
-                    ActionReach::OwnCity(cid)
-                }
-                Some(_) => ActionReach::OwnCities,
-                None => reach,
-            },
-        };
-        self.query_memo.action_ends(reached);
+        self.query_memo.action_ends(ActionReach::Board);
         result
     }
 
@@ -900,12 +915,10 @@ impl Game {
         let mut rh = self.map.tiles.epoch();
         rh = mix(rh, self.cities.len() as u64);
         rh = mix(rh, self.at_war.len() as u64);
-        rh = mix(
-            rh,
-            self.players.iter().map(|p| p.met.len()).sum::<usize>() as u64,
-        );
         let mut oh = rh;
+        let mut met_sum = 0usize;
         for p in &self.players {
+            met_sum += p.met.len();
             let entry = mix(
                 mix(
                     mix(
@@ -930,6 +943,14 @@ impl Game {
                 rh = mix(rh, entry);
             }
         }
+        rh = mix(rh, met_sum as u64);
+        oh = mix(oh, met_sum as u64);
+        let dense_cyl = self.map.sphere().is_none()
+            && self.map.tiles.is_complete_dense()
+            && self.map.topology == crate::world::Topology::Cylinder;
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let slot_slice = self.map.tiles.slot_slice();
         for c in self.cities.values() {
             let mut ch = mix(u64::from(c.id), c.owner as u64);
             ch = mix(ch, c.pop as u64);
@@ -937,7 +958,24 @@ impl Game {
             ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
             ch = mix(ch, c.pillaged_buildings.len() as u64);
             ch = mix(ch, u64::from(c.encampment_pillaged));
-            let occ = self.unit_ids_at(c.pos);
+            let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
+                let mut col = c.pos.0 + (c.pos.1 >> 1);
+                if col < 0 {
+                    col += map_width;
+                    if col < 0 {
+                        col = col.rem_euclid(map_width);
+                    }
+                } else if col >= map_width {
+                    col -= map_width;
+                    if col >= map_width {
+                        col = col.rem_euclid(map_width);
+                    }
+                }
+                self.occ
+                    .get_index(slot_slice[(c.pos.1 * map_width + col) as usize] as usize)
+            } else {
+                self.unit_ids_at(c.pos)
+            };
             ch = mix(ch, occ.len() as u64);
             for &uid in occ {
                 ch = mix(ch, u64::from(uid));
@@ -973,8 +1011,11 @@ impl Game {
 
     /// Snapshot of every board and diplomatic field read by `city_yields`,
     /// citizen plans, and luxury splits for seats other than `skip_pid`.
-    /// Checked before and after a non-wrapping `do_end_turn()`.
-    fn end_turn_rival_watch(&self, skip_pid: usize) -> u64 {
+    /// Checked before and after a non-wrapping `do_end_turn()` or local tile
+    /// action. For seats neither `skip_pid` nor `exact_pid`, folds the per-seat
+    /// non-sight write epoch (`seat_epoch`) and `cities.owner_generation`,
+    /// avoiding `Arc<Player>` dereferences and envoy/governor/alliance scans.
+    fn end_turn_rival_watch(&self, skip_pid: usize, exact_pid: Option<usize>) -> u64 {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         let mix = |hash: u64, value: u64| {
             let state = (hash ^ value).wrapping_mul(SEED);
@@ -1001,7 +1042,105 @@ impl Game {
         }
         h = mix(h, self.active_congress_effects.len() as u64);
         h = mix(h, self.active_emergencies.len() as u64);
-        let use_owner_gen = self.players.len() <= 32;
+        let n_players = self.players.len();
+        if n_players > 32 {
+            return self.end_turn_rival_watch_large(skip_pid, h);
+        }
+        let fold_cross_player = |mut acc: u64, p: &Player| -> u64 {
+            acc = mix(acc, u64::from(p.alive));
+            acc = mix(acc, p.envoys.len() as u64);
+            if !p.envoys.is_empty() {
+                for &(cs, count) in &p.envoys {
+                    acc = mix(acc, ((cs as u64) << 32) ^ (count as u64));
+                }
+            }
+            acc = mix(acc, p.governor_roster.len() as u64);
+            if !p.governor_roster.is_empty() {
+                for (gname, gstate) in &p.governor_roster {
+                    acc = mix(acc, u64::from(gname.id()));
+                    acc = mix(acc, u64::from(gstate.city.unwrap_or(u32::MAX)));
+                    acc = mix(acc, gstate.promotions.len() as u64);
+                    acc = mix(acc, u64::from(gstate.disabled_until));
+                }
+            }
+            acc = mix(acc, p.alliances.len() as u64);
+            if !p.alliances.is_empty() {
+                for (&partner, state) in &p.alliances {
+                    acc = mix(acc, ((partner as u64) << 32) | (state.level as u64));
+                }
+            }
+            acc = mix(acc, u64::from(p.religion.is_some()));
+            mix(acc, p.religion_beliefs.len() as u64)
+        };
+        for pid in 0..n_players {
+            if pid == skip_pid {
+                h = fold_cross_player(h, &self.players[pid]);
+            } else if exact_pid == Some(pid) {
+                let p = &self.players[pid];
+                h = fold_cross_player(h, p);
+                h = mix(h, self.cities.owner_generation(pid));
+                h = mix(h, p.war_weariness.to_bits());
+                h = mix(h, u64::from(p.gold < 0.0));
+                h = mix(h, p.policies.len() as u64);
+                h = mix(h, u64::from(p.pantheon.is_some()));
+                h = mix(h, p.techs.len() as u64);
+                h = mix(h, p.civics.len() as u64);
+                h = mix(h, p.counters.len() as u64);
+                h = mix(h, p.open_borders_until.len() as u64);
+                h = mix(h, p.age.len() as u64);
+                h = mix(h, u64::from(p.anarchy_turns));
+            } else {
+                h = mix(h, self.players.seat_epoch(pid).unwrap_or(0));
+                h = mix(h, self.cities.owner_generation(pid));
+            }
+        }
+        let dense_cyl = self.map.sphere().is_none()
+            && self.map.tiles.is_complete_dense()
+            && self.map.topology == crate::world::Topology::Cylinder;
+        let map_width = self.map.width;
+        let map_height = self.map.height;
+        let slot_slice = self.map.tiles.slot_slice();
+        for c in self.cities.values() {
+            if c.owner != skip_pid {
+                let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
+                    let mut col = c.pos.0 + (c.pos.1 >> 1);
+                    if col < 0 {
+                        col += map_width;
+                        if col < 0 {
+                            col = col.rem_euclid(map_width);
+                        }
+                    } else if col >= map_width {
+                        col -= map_width;
+                        if col >= map_width {
+                            col = col.rem_euclid(map_width);
+                        }
+                    }
+                    self.occ
+                        .get_index(slot_slice[(c.pos.1 * map_width + col) as usize] as usize)
+                } else {
+                    self.unit_ids_at(c.pos)
+                };
+                if !occ.is_empty() {
+                    h = mix(h, (u64::from(c.id) << 32) | (occ.len() as u64));
+                    for &uid in occ {
+                        h = mix(h, u64::from(uid));
+                    }
+                }
+            } else {
+                h = mix(h, c.great_person_foreign_route_gold.to_bits());
+            }
+        }
+        h
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn end_turn_rival_watch_large(&self, skip_pid: usize, mut h: u64) -> u64 {
+        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mix = |hash: u64, value: u64| {
+            let state = (hash ^ value).wrapping_mul(SEED);
+            state ^ (state >> 29)
+        };
         for p in &self.players {
             h = mix(h, u64::from(p.alive));
             h = mix(h, p.envoys.len() as u64);
@@ -1022,9 +1161,6 @@ impl Game {
             h = mix(h, u64::from(p.religion.is_some()));
             h = mix(h, p.religion_beliefs.len() as u64);
             if p.id != skip_pid {
-                if use_owner_gen {
-                    h = mix(h, self.cities.owner_generation(p.id));
-                }
                 h = mix(h, p.war_weariness.to_bits());
                 h = mix(h, u64::from(p.gold < 0.0));
                 h = mix(h, p.policies.len() as u64);
@@ -1037,47 +1173,31 @@ impl Game {
                 h = mix(h, u64::from(p.anarchy_turns));
             }
         }
-        if use_owner_gen {
-            for c in self.cities.values() {
-                if c.owner != skip_pid {
-                    let occ = self.unit_ids_at(c.pos);
-                    if !occ.is_empty() {
-                        h = mix(h, (u64::from(c.id) << 32) | (occ.len() as u64));
-                        for &uid in occ {
-                            h = mix(h, u64::from(uid));
-                        }
-                    }
-                } else {
-                    h = mix(h, c.great_person_foreign_route_gold.to_bits());
+        for c in self.cities.values() {
+            if c.owner != skip_pid {
+                h = mix(h, u64::from(c.id));
+                h = mix(h, c.owner as u64);
+                h = mix(h, c.pop as u64);
+                h = mix(h, c.owned_tiles.len() as u64);
+                h = mix(h, c.loyalty.to_bits());
+                h = mix(h, c.buildings.len() as u64);
+                h = mix(h, c.districts.len() as u64);
+                h = mix(h, c.pillaged_buildings.len() as u64);
+                h = mix(h, u64::from(c.encampment_pillaged));
+                h = mix(h, c.pressure.len() as u64);
+                for (rel, &val) in &c.pressure {
+                    h = mix(h, rel.len() as u64);
+                    h = mix(h, val.to_bits());
                 }
-            }
-        } else {
-            for c in self.cities.values() {
-                if c.owner != skip_pid {
-                    h = mix(h, u64::from(c.id));
-                    h = mix(h, c.owner as u64);
-                    h = mix(h, c.pop as u64);
-                    h = mix(h, c.owned_tiles.len() as u64);
-                    h = mix(h, c.loyalty.to_bits());
-                    h = mix(h, c.buildings.len() as u64);
-                    h = mix(h, c.districts.len() as u64);
-                    h = mix(h, c.pillaged_buildings.len() as u64);
-                    h = mix(h, u64::from(c.encampment_pillaged));
-                    h = mix(h, c.pressure.len() as u64);
-                    for (rel, &val) in &c.pressure {
-                        h = mix(h, rel.len() as u64);
-                        h = mix(h, val.to_bits());
-                    }
-                    h = mix(h, c.atheist_pressure.to_bits());
-                    h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
-                    let occ = self.unit_ids_at(c.pos);
-                    h = mix(h, occ.len() as u64);
-                    for &uid in occ {
-                        h = mix(h, u64::from(uid));
-                    }
-                } else {
-                    h = mix(h, c.great_person_foreign_route_gold.to_bits());
+                h = mix(h, c.atheist_pressure.to_bits());
+                h = mix(h, c.occupied_from.unwrap_or(usize::MAX) as u64);
+                let occ = self.unit_ids_at(c.pos);
+                h = mix(h, occ.len() as u64);
+                for &uid in occ {
+                    h = mix(h, u64::from(uid));
                 }
+            } else {
+                h = mix(h, c.great_person_foreign_route_gold.to_bits());
             }
         }
         h
@@ -1112,6 +1232,7 @@ impl Game {
 
     /// What an ordinary move must leave alone for the yields kept for every
     /// city to stand. See the note in [`Game::apply`].
+    #[allow(dead_code)]
     pub(super) fn ordinary_move_watch_pair(
         &self,
         uid: u32,
@@ -7076,39 +7197,75 @@ impl Game {
 
     fn building_district_is_active_name(&self, city: &City, bname: Name) -> bool {
         with_building_district_lookup(&self.rules, |table| {
-            if let Some(host) = table.building_host(bname) {
-                let Some(family) = host else {
-                    return true;
-                };
-                if city.districts.is_empty() {
-                    return false;
-                }
-                // The district listed on a building is usually present by that
-                // exact name. Its family necessarily matches, even for a replacement.
-                // Only short-circuit a hit. A disabled instance can coexist with
-                // another member of the same family on a captured or mirrored board.
-                if city
-                    .districts
-                    .positions(family)
-                    .iter()
-                    .any(|&pos| self.district_is_active(city, family, pos))
-                {
-                    return true;
-                }
-                let wanted = table.district_family_of(family);
-                if wanted == family && !table.has_replacement(wanted) {
-                    return false;
-                }
-                return city.districts.iter().any(|(district, position)| {
-                    *district != family
-                        && table.district_family_of(*district) == wanted
-                        && self.district_is_active(city, district, *position)
-                });
+            let Some(host) = table.building_host(bname) else {
+                return self.building_district_is_active_uncached(city, bname);
+            };
+            let Some(family) = host else {
+                return true;
+            };
+            if city.districts.0.is_empty() {
+                return false;
             }
-            self.building_district_is_active_uncached(city, bname)
+            // Fast path: the exact district named by the building is present and active.
+            // Scans `city.districts.0` with a single `Name` compare per entry and skips
+            // `district_family_of` / `has_replacement` on the common hit.
+            for &(district, ref positions) in &city.districts.0 {
+                if district == family {
+                    if city.encampment_pillaged && district == table.encampment {
+                        break;
+                    }
+                    let map_tiles = self.map.tiles.values().as_slice();
+                    for &pos in positions {
+                        let pillaged = match self.map.tiles.index_of(pos) {
+                            Some(idx) => map_tiles[idx].pillaged,
+                            None => self.map.tiles[&pos].pillaged,
+                        };
+                        if !pillaged {
+                            return true;
+                        }
+                    }
+                    break;
+                }
+            }
+            let wanted = table.district_family_of(family);
+            if wanted == family && !table.has_replacement(wanted) {
+                return false;
+            }
+            self.building_district_is_active_replacement(city, table, family, wanted)
         })
     }
 
+    #[cold]
+    #[inline(never)]
+    fn building_district_is_active_replacement(
+        &self,
+        city: &City,
+        table: &BuildingDistrictLookup,
+        family: Name,
+        wanted: Name,
+    ) -> bool {
+        if city.encampment_pillaged && wanted == table.encampment {
+            return false;
+        }
+        let map_tiles = self.map.tiles.values().as_slice();
+        for &(district, ref positions) in &city.districts.0 {
+            if district != family && table.district_family_of(district) == wanted {
+                for &pos in positions {
+                    let pillaged = match self.map.tiles.index_of(pos) {
+                        Some(idx) => map_tiles[idx].pillaged,
+                        None => self.map.tiles[&pos].pillaged,
+                    };
+                    if !pillaged {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    #[cold]
+    #[inline(never)]
     fn building_district_is_active_uncached(&self, city: &City, building: Name) -> bool {
         let Some(family) = self.rules.buildings[building].district else {
             return true;
@@ -7139,12 +7296,29 @@ impl Game {
     /// Flood Barriers use their base 1 Gold multiplied by exposed lowlands and
     /// the current whole-meter sea-level multiplier.
     pub(super) fn city_infrastructure_gold_maintenance(&self, city: &City) -> f64 {
-        let districts = city
-            .districts
-            .iter()
-            .filter(|(district, position)| self.district_is_active(city, district, **position))
-            .map(|(district, _)| self.rules.districts[district].maintenance)
-            .sum::<f64>();
+        let mut districts = 0.0;
+        if !city.districts.0.is_empty() {
+            let map_tiles = self.map.tiles.values().as_slice();
+            let encampment = crate::name!("encampment");
+            for &(district, ref positions) in &city.districts.0 {
+                if city.encampment_pillaged && self.district_is_family(district, encampment) {
+                    continue;
+                }
+                let maint = self.rules.districts[district].maintenance;
+                if maint == 0.0 {
+                    continue;
+                }
+                for &position in positions {
+                    let pillaged = match self.map.tiles.index_of(position) {
+                        Some(idx) => map_tiles[idx].pillaged,
+                        None => self.map.tiles[&position].pillaged,
+                    };
+                    if !pillaged {
+                        districts += maint;
+                    }
+                }
+            }
+        }
         let flood_barrier = crate::name!("flood_barrier");
         let buildings = city
             .buildings

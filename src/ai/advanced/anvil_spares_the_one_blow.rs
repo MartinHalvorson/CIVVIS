@@ -18,8 +18,7 @@
 //! with a Tank and a Machine Gun three tiles off; it fortified there and a
 //! Machine Gun killed it in the enemy phase, leaving the city bare.
 //!
-//! With the gene on, after the posts are drawn (and after
-//! `anvil-garrisons-its-melee`):
+//! With the gene on, after the posts are drawn:
 //! 1. If no post holds the City Center and no soldier of ours outside the
 //!    force stands in it, the force's land soldier standing in the city, or
 //!    else the nearest one that can reach it this turn, takes the city post.

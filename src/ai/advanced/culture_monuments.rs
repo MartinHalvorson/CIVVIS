@@ -13,12 +13,11 @@
 //!   t80, but a Theater Square holds no Culture until its buildings and
 //!   Great Works arrive; a Monument is two Culture a turn from the turn it is
 //!   finished, for the cheapest building on the menu.
-//! - `capital-monument-after-the-second-city` covers only the capital, and on
-//!   the live seat the early Settler floor takes that queue first.
+//! - On the live seat the early Settler floor takes the capital's queue first.
 //!
 //! **What the gene does.** For a Culture seat with two cities or more and no
 //! major at war with us, a city with no Monument that can finish one within
-//! `CAPITAL_MONUMENT_MAX_STANDARD` standard turns claims it: an idle queue,
+//! `MONUMENT_MAX_STANDARD` standard turns claims it: an idle queue,
 //! or one over a deferrable head that keeps its progress (the Theater
 //! claim's rule: a Settler, Walls, a wonder, a project, the faith defence's
 //! buildings and anything finishing this turn keep their place). The heads
@@ -44,8 +43,7 @@
 //! - The war holds the claim only for a city that is itself threatened: the
 //!   plan's threatened city, a city attacked within four turns, or one with an
 //!   at-war major's land or naval soldier within
-//!   [`MONUMENT_THREAT_RADIUS`] tiles. `threatened-war-holds-the-claims`
-//!   no longer holds this claim (`advanced/hint_runs_the_claims.rs`).
+//!   [`MONUMENT_THREAT_RADIUS`] tiles.
 //! - A Monument within [`MONUMENT_FINISH_STANDARD`] standard turns of done,
 //!   or with half its cost invested, goes before any head except a Settler
 //!   under the early floor, Walls, a live Great Person commitment, and
@@ -91,8 +89,15 @@
 //! Off, or for any other victory target, nothing changes; a Culture seat
 //! plays as before with the gene on.
 
-use super::capital_monument::{CAPITAL_MONUMENT_MAX_STANDARD, CAPITAL_MONUMENT_MIN_CITIES};
 use super::*;
+
+/// The longest a claimed Monument may take, in standard turns (ten live turns
+/// at Online).
+pub(crate) const MONUMENT_MAX_STANDARD: u32 = 20;
+
+/// Cities standing (not settlers on the road) before a city stops for its
+/// Monument.
+pub(crate) const MONUMENT_MIN_CITIES: usize = 2;
 
 /// Version two: an at-war major's soldier this close to a city holds its
 /// Monument claim.
@@ -104,9 +109,7 @@ pub(crate) const MONUMENT_THREAT_RADIUS: i32 = 6;
 pub(crate) const MONUMENT_FINISH_STANDARD: u32 = 4;
 
 /// `science-seat-monuments`: the city count from which a Science seat claims.
-/// The early Settler floor and the first Campus come first in the opening,
-/// and `capital-monument-after-the-second-city` already covers the capital at
-/// two.
+/// The early Settler floor and the first Campus come first in the opening.
 pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
 
 /// Which Monument claim contract applies to this seat.
@@ -146,17 +149,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether the claim holds at war only in a threatened city (version
-    /// two's gate): version two, Science, or adaptive/Diplomatic. Under it the
-    /// claim also runs through `threatened-war-holds-the-claims`.
-    pub(super) fn culture_monuments_hold_locally(&self, g: &Game) -> bool {
-        self.culture_seat_monuments_2
-            || matches!(
-                self.culture_monument_lane(g),
-                Some(MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat)
-            )
-    }
-
     /// The Monument `cid` would claim and its build turns: a Culture seat's
     /// unthreatened city of ours with none built, once the second city
     /// stands, or a Science / adaptive / Diplomatic seat's from its third.
@@ -175,7 +167,7 @@ impl AdvancedAi {
         let min_cities = if science_like {
             SCIENCE_MONUMENT_MIN_CITIES
         } else {
-            CAPITAL_MONUMENT_MIN_CITIES
+            MONUMENT_MIN_CITIES
         };
         let city = g.cities.get(&cid)?;
         if city.owner != pid
@@ -193,8 +185,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(CAPITAL_MONUMENT_MAX_STANDARD) as f64)
-            .then_some((monument, turns))
+        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD) as f64).then_some((monument, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene claims
@@ -332,7 +323,6 @@ impl AdvancedAi {
                     }
                 } else if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.deterrent_holds_against_culture(g, pid, item)
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
