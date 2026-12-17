@@ -137,18 +137,11 @@
 //! in `genes.rs`, and read nothing when off: every entry point returns before
 //! it touches the board. Fires probes under `docs/gene_screens/fires/`.
 
-use crate::shared_sort::SharedSort;
-use std::collections::{BTreeMap, BTreeSet};
-
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
 use crate::game::Game;
 use crate::hex::Neighbors;
-use crate::think;
 use crate::Pos;
-
-#[cfg(test)]
-mod detour_tests;
 
 /// Every question about a chokepoint is asked inside this many tiles of it.
 /// Six is two Settler turns of walking and rather more than the three rings a
@@ -186,15 +179,6 @@ const SITE_TILES: usize = 2;
 /// one runs 30–60, so a gate is a strong tiebreak and never a site on its own.
 const SITE_MAX: f64 = 10.0;
 
-/// A city center joining two seas, in site value. Above [`SITE_MAX`] because
-/// this one is not a preference over ground the border might cover: the
-/// passage exists only if the city center itself stands on that tile.
-const CANAL_CITY_VALUE: f64 = 8.0;
-
-/// A gate worth the whole [`CUT_DETOUR`], on the Gold plot shortlist's scale
-/// (a Luxury resource is 260, a Natural Wonder 320, and the shortlist buys
-/// nothing below 120).
-const CLAIM_VALUE: f64 = 320.0;
 /// A passage nobody else can reach is scenery. Somebody else's city or camp
 /// has to be within this many tiles of the tile before its closure is worth
 /// Gold.
@@ -204,45 +188,14 @@ const CLAIM_RIVAL_RANGE: i32 = 12;
 /// scale (a first Government Plaza is 420, the Conquest Encampment 170).
 const ENCAMPMENT_SEAL_VALUE: f64 = 180.0;
 
-/// The garrison reads gates this far from one of our cities: inside the
-/// ground the empire can actually supply and reinforce.
-const GATE_CITY_RANGE: i32 = 5;
-/// Somebody has to be able to come through it, from this far out.
-const GATE_SOURCE_RANGE: i32 = 14;
 /// Extra steps a gate must cost before a soldier is spent standing on it —
 /// higher than [`MIN_DETOUR`], because a body is worth more than a tiebreak.
 const GATE_MIN_DETOUR: f64 = 5.0;
-/// How many gates the empire mans at once. Two: this is the ground nothing
-/// else wanted a unit for, and an empire that garrisons every neck has no
-/// field army.
-const GATE_POSTS_MAX: usize = 2;
-/// A unit standing in one of our cities leaves it for a gate only while the
-/// city keeps at least this many military units of its own.
-const GATE_MIN_GARRISON: usize = 2;
-/// A unit further than this from a gate is somebody else's business.
-const GATE_UNIT_RANGE: i32 = 8;
-/// Gate candidates kept per post, so an unmannable one does not spend a post.
-const GATE_CANDIDATE_SLACK: usize = 3;
-
-/// What one tile is worth as a gate, in each of the three senses. Every field
-/// is extra steps, capped at [`CUT_DETOUR`], and zero when the tile is not a
-/// gate in that sense at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Narrows {
-    /// A land mover's detour when this land tile is closed to it: the pass.
-    pub(super) land: f64,
-    /// A hull's detour when this water tile is closed to it: the strait.
-    pub(super) sea: f64,
-    /// A hull's detour around this LAND tile, which is what a naval passage
-    /// standing on it — a city center — would save: the canal.
-    pub(super) canal: f64,
-}
 
 #[derive(Clone, Copy)]
 struct CachedNarrows {
     land: f64,
     sea: f64,
-    canal: Option<f64>,
 }
 
 const FLAG_PASSABLE: u8 = 1 << 0;
@@ -748,77 +701,9 @@ impl NarrowsAtlas {
         let entry = CachedNarrows {
             land: 0.0,
             sea: 0.0,
-            canal: Some(0.0),
         };
         self.overflow_tiles.insert(pos, entry);
         (0.0, 0.0)
-    }
-
-    #[inline]
-    fn get_or_read_full(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pass_tbl: &RulesPassableTable,
-    ) -> Narrows {
-        if let Some(idx) = g.map.tiles.index_of(pos) {
-            let mut entry = match self.tiles[idx] {
-                Some(e) => e,
-                None => AdvancedAi::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
-            };
-            let canal = match entry.canal {
-                Some(c) => c,
-                None => {
-                    let c = AdvancedAi::read_narrows_canal(g, pid, pos, idx, pass_tbl);
-                    entry.canal = Some(c);
-                    c
-                }
-            };
-            self.tiles[idx] = Some(entry);
-            return Narrows {
-                land: entry.land,
-                sea: entry.sea,
-                canal,
-            };
-        }
-        Narrows::default()
-    }
-}
-
-/// One gate the garrison would hold.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Gate {
-    /// The tile held.
-    pub(super) at: Pos,
-    /// Extra steps its closure costs whoever comes through it.
-    pub(super) detour: f64,
-    /// A strait, held by a hull, rather than a pass held by a soldier.
-    pub(super) sea: bool,
-}
-
-/// This turn's gates and who holds them.
-#[derive(Clone, Debug, Default)]
-pub(super) struct GatePlan {
-    /// The turn the plan was drawn for; a step on any other turn has no post.
-    turn: Option<u32>,
-    /// The gates worth holding, best first.
-    gates: Vec<Gate>,
-    /// Post assignments by unit.
-    posts: BTreeMap<u32, Pos>,
-}
-
-impl GatePlan {
-    /// The gates drawn this turn, for explainers and tests.
-    #[cfg(test)]
-    pub(super) fn gates(&self) -> &[Gate] {
-        &self.gates
-    }
-
-    /// The post a unit was sent to, for explainers and tests.
-    #[cfg(test)]
-    pub(super) fn post(&self, uid: u32) -> Option<Pos> {
-        self.posts.get(&uid).copied()
     }
 }
 
@@ -826,14 +711,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // reading the map
     // ------------------------------------------------------------------
-
-    /// What `pos` is worth as a gate, from this turn's atlas.
-    pub(super) fn narrows_at(&self, g: &Game, pid: usize, pos: Pos) -> Narrows {
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        atlas.get_or_read_full(g, pid, pos, &pass_tbl)
-    }
 
     fn narrows_land_sea_at(&self, g: &Game, pid: usize, pos: Pos) -> (f64, f64) {
         let pass_tbl = RulesPassableTable::for_rules(&g.rules);
@@ -858,7 +735,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: 0.0,
-                canal: Some(0.0),
             };
         }
         // ⚠ Fog-honest: unknown ground reads as a wall to both floods below,
@@ -874,7 +750,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: 0.0,
-                canal: Some(0.0),
             };
         }
         if pass_tbl.is_water(tile) {
@@ -888,7 +763,6 @@ impl AdvancedAi {
             return CachedNarrows {
                 land: 0.0,
                 sea: Self::gate_detour_with_tile(g, pos, sea),
-                canal: Some(0.0),
             };
         }
         let land = |t: &crate::world::Tile| {
@@ -897,35 +771,7 @@ impl AdvancedAi {
         CachedNarrows {
             land: Self::gate_detour_with_tile(g, pos, land),
             sea: 0.0,
-            canal: None,
         }
-    }
-
-    fn read_narrows_canal(
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pos_idx: usize,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        let explored = &g.players[pid].explored;
-        let tiles = g.map.tiles.values().as_slice();
-        let tile = &tiles[pos_idx];
-        if pass_tbl.is_water(tile) || !pass_tbl.is_passable(tile) || !explored.contains(&pos) {
-            return 0.0;
-        }
-        let sea = |t: &crate::world::Tile| {
-            pass_tbl.is_water(t) && pass_tbl.is_passable(t) && explored.contains(&t.pos)
-        };
-        Self::gate_detour_with_tile(g, pos, sea)
-    }
-
-    /// Extra steps the worst-hit pair of sides pays when `pos` is closed to
-    /// them, capped at [`CUT_DETOUR`]; zero when the tile is not narrow, when
-    /// no pair has two real bodies behind it, or when the way round is short.
-    #[cfg(test)]
-    fn gate_detour(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> f64 {
-        Self::gate_detour_with_tile(g, pos, |tile| member(tile.pos))
     }
 
     fn gate_detour_with_tile(
@@ -1028,15 +874,6 @@ impl AdvancedAi {
         })
     }
 
-    /// One representative of each group of `pos`'s neighbours that satisfy
-    /// `member` and touch each other. Two or more groups is what "narrow"
-    /// means. Grouped by mutual adjacency rather than by ring order, so the
-    /// answer is the same on a cylinder, a bounded arena and a globe.
-    #[cfg(test)]
-    fn arcs_around(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> Neighbors {
-        Self::arcs_around_with_tile(g, pos, &|tile| member(tile.pos))
-    }
-
     fn arcs_around_with_tile(
         g: &Game,
         pos: Pos,
@@ -1101,7 +938,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<std::sync::Arc<RulesPassableTable>> {
-        if !self.chokepoint_siting && !self.canal_city {
+        if !self.chokepoint_siting {
             return None;
         }
         let pass_tbl = RulesPassableTable::for_rules(&g.rules);
@@ -1115,87 +952,37 @@ impl AdvancedAi {
 
     /// Read both `chokepoint_site_bonus` and `canal_city_bonus` against an
     /// already-synced `narrows_atlas` (prepared by `prepare_narrows_for_scan`).
-    /// Returned separately so callers preserve exact floating-point addition order.
+    /// [`Self::chokepoint_site_bonus`] for a site scan whose atlas is already
+    /// in step with the board.
     #[inline]
-    pub(super) fn chokepoint_and_canal_bonus_synced(
+    pub(super) fn chokepoint_site_bonus_synced(
         &self,
         g: &Game,
         pid: usize,
         pos: Pos,
         pos_idx: Option<usize>,
         pass_tbl: &RulesPassableTable,
-    ) -> (f64, f64) {
-        if let Some(idx) = pos_idx {
-            let atlas = self.narrows_atlas.borrow();
-            let choke_hit = if self.chokepoint_siting {
-                atlas.sites[idx]
-            } else {
-                Some(0.0)
-            };
-            let canal_hit = if self.canal_city {
-                atlas.tiles[idx].and_then(|e| e.canal).map(|saved| {
-                    if saved <= 0.0 {
-                        0.0
-                    } else {
-                        CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
-                    }
-                })
-            } else {
-                Some(0.0)
-            };
-            if let (Some(choke), Some(canal)) = (choke_hit, canal_hit) {
-                return (choke, canal);
-            }
+    ) -> f64 {
+        if !self.chokepoint_siting {
+            return 0.0;
+        }
+        if let Some(bonus) = pos_idx.and_then(|idx| self.narrows_atlas.borrow().sites[idx]) {
+            return bonus;
         }
         let mut atlas = self.narrows_atlas.borrow_mut();
-        let choke = if self.chokepoint_siting {
-            if let Some(idx) = pos_idx {
-                if let Some(bonus) = atlas.sites[idx] {
-                    bonus
-                } else {
-                    let bonus =
-                        Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-                    atlas.sites[idx] = Some(bonus);
-                    bonus
-                }
-            } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-                bonus
-            } else {
-                let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
+        if pos_idx.is_none() {
+            if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
+                return bonus;
+            }
+        }
+        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
+        match pos_idx {
+            Some(idx) => atlas.sites[idx] = Some(bonus),
+            None => {
                 atlas.overflow_sites.insert(pos, bonus);
-                bonus
             }
-        } else {
-            0.0
-        };
-        let canal = if self.canal_city {
-            let saved = if let Some(idx) = pos_idx {
-                let mut entry = match atlas.tiles[idx] {
-                    Some(e) => e,
-                    None => Self::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
-                };
-                let c = match entry.canal {
-                    Some(c) => c,
-                    None => {
-                        let c = Self::read_narrows_canal(g, pid, pos, idx, pass_tbl);
-                        entry.canal = Some(c);
-                        c
-                    }
-                };
-                atlas.tiles[idx] = Some(entry);
-                c
-            } else {
-                0.0
-            };
-            if saved <= 0.0 {
-                0.0
-            } else {
-                CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
-            }
-        } else {
-            0.0
-        };
-        (choke, canal)
+        }
+        bonus
     }
 
     /// What the gates inside a candidate city's own ground are worth to its
@@ -1272,65 +1059,13 @@ impl AdvancedAi {
         (top1 + top2).min(SITE_MAX)
     }
 
-    #[cfg(test)]
-    fn chokepoint_site_bonus_uncached(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let mut worth: Vec<f64> = Vec::new();
-        for tile in g.wdisk(pos, SITE_RINGS) {
-            if g.map.get(tile).is_none_or(|tile| tile.owner_city.is_some()) {
-                continue;
-            }
-            let ring = g.wdist(pos, tile).clamp(0, SITE_RINGS) as usize;
-            let narrows = self.narrows_at(g, pid, tile);
-            let value = (narrows.land / CUT_DETOUR * SITE_LAND_GATE
-                + narrows.sea / CUT_DETOUR * SITE_SEA_GATE)
-                * SITE_RING_WEIGHT[ring];
-            if value > 0.0 {
-                worth.push(value);
-            }
-        }
-        worth.sort_by_shared(|left, right| right.total_cmp(left));
-        worth
-            .into_iter()
-            .take(SITE_TILES)
-            .sum::<f64>()
-            .min(SITE_MAX)
-    }
-
     // ------------------------------------------------------------------
     // canal-city
     // ------------------------------------------------------------------
 
-    /// What a city center standing on this tile would be worth as a naval
-    /// passage no rival may use. Zero with the gene off.
-    pub(super) fn canal_city_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.canal_city {
-            return 0.0;
-        }
-        let saved = self.narrows_at(g, pid, pos).canal;
-        if saved <= 0.0 {
-            return 0.0;
-        }
-        CANAL_CITY_VALUE * (saved / CUT_DETOUR).min(1.0)
-    }
-
     // ------------------------------------------------------------------
     // chokepoint-claim
     // ------------------------------------------------------------------
-
-    /// What closing this plot with our own border is worth on the Gold
-    /// shortlist's scale. Zero with the gene off, for a tile that gates
-    /// nothing, and for a passage no one else can reach.
-    pub(super) fn chokepoint_plot_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.chokepoint_claim {
-            return 0.0;
-        }
-        let (land, sea) = self.narrows_land_sea_at(g, pid, pos);
-        let gate = land.max(sea);
-        if gate <= 0.0 || !Self::a_rival_can_use(g, pid, pos) {
-            return 0.0;
-        }
-        CLAIM_VALUE * (gate / CUT_DETOUR).min(1.0)
-    }
 
     // ------------------------------------------------------------------
     // encampment-seals-the-pass
@@ -1358,238 +1093,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // chokepoint-garrison
     // ------------------------------------------------------------------
-
-    /// Draw this turn's gates and their garrisons from the start-of-turn
-    /// board, so units planned in parallel agree on them. Nothing is read
-    /// with the gene off.
-    pub(super) fn chokepoint_gate_plan(&mut self, g: &Game, pid: usize) {
-        if !self.chokepoint_garrison {
-            return;
-        }
-        if g.is_arena() || self.base.minor || self.base.barb {
-            self.chokepoint_gates = GatePlan::default();
-            return;
-        }
-        let mut plan = GatePlan {
-            turn: Some(g.turn),
-            ..GatePlan::default()
-        };
-        self.read_gates(g, pid, &mut plan);
-        self.man_the_gates(g, pid, &mut plan);
-        self.chokepoint_gates = plan;
-    }
-
-    /// The gates on the approaches to our own cities, best first.
-    fn read_gates(&self, g: &Game, pid: usize, plan: &mut GatePlan) {
-        let explored = &g.players[pid].explored;
-        // A city-state counts: `is_at_war` derives a client's side from its
-        // suzerain, so the minor on our border is a second army the moment
-        // somebody else's envoys take it. A teammate does not.
-        let sources: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| {
-                city.owner != pid && !g.same_team(pid, city.owner) && explored.contains(&city.pos)
-            })
-            .map(|city| city.pos)
-            .chain(
-                g.barb_camps
-                    .keys()
-                    .copied()
-                    .filter(|camp| explored.contains(camp)),
-            )
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let mut gates: BTreeMap<Pos, (Gate, i32)> = BTreeMap::new();
-        for cid in g.player_city_ids(pid) {
-            let home = g.cities[&cid].pos;
-            let near: Vec<Pos> = sources
-                .iter()
-                .copied()
-                .filter(|source| g.wdist(*source, home) <= GATE_SOURCE_RANGE)
-                .collect();
-            if near.is_empty() {
-                continue;
-            }
-            for at in g.wdisk(home, GATE_CITY_RANGE) {
-                if at == home || !Self::gate_stands(g, pid, at) {
-                    continue;
-                }
-                let (land, sea_detour) = self.narrows_land_sea_at(g, pid, at);
-                let sea = sea_detour > land;
-                let detour = land.max(sea_detour);
-                if detour < GATE_MIN_DETOUR {
-                    continue;
-                }
-                // On the approach, not behind us: the gate has to be nearer
-                // to whoever would come through it than our own city is.
-                if !near
-                    .iter()
-                    .any(|source| g.wdist(at, *source) < g.wdist(home, *source))
-                {
-                    continue;
-                }
-                // A corridor is several tiles long and every one of them
-                // cuts it equally. Hold the one nearest home: the same wall,
-                // inside our own reinforcement and healing. Two of our cities
-                // can read the same tile, and the reading itself is a
-                // property of the tile — only the distance home differs.
-                let reach = g.wdist(at, home);
-                let gate = Gate { at, detour, sea };
-                gates
-                    .entry(at)
-                    .and_modify(|(held, held_reach)| {
-                        if reach < *held_reach {
-                            *held = gate;
-                            *held_reach = reach;
-                        }
-                    })
-                    .or_insert((gate, reach));
-            }
-        }
-        let mut ordered: Vec<(Gate, i32)> = gates.into_values().collect();
-        ordered.sort_by_shared(|(left, left_reach), (right, right_reach)| {
-            right
-                .detour
-                .total_cmp(&left.detour)
-                .then(left_reach.cmp(right_reach))
-                .then(left.at.cmp(&right.at))
-        });
-        // ⚠ Keep more candidates than posts. A strait ranks by its own
-        // detour and an empire with no hull in reach cannot hold one, so
-        // truncating to the post count here would let an unmannable gate
-        // spend a post a land gate could have used. `man_the_gates` stops at
-        // the post count instead, once it has bodies for them.
-        ordered.truncate(GATE_POSTS_MAX * GATE_CANDIDATE_SLACK);
-        plan.gates = ordered.into_iter().map(|(gate, _)| gate).collect();
-    }
-
-    /// Whether a gate can be stood on at all: open ground of ours or nobody's,
-    /// with no city on it.
-    fn gate_stands(g: &Game, pid: usize, at: Pos) -> bool {
-        g.city_at(at).is_none()
-            && g.map.get(at).is_some_and(|tile| {
-                tile.owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .is_none_or(|city| city.owner == pid)
-            })
-    }
-
-    /// Send the nearest unit nothing else has claimed to each gate, best gate
-    /// first, and stop once [`GATE_POSTS_MAX`] of them are manned.
-    fn man_the_gates(&self, g: &Game, pid: usize, plan: &mut GatePlan) {
-        let mut taken: BTreeSet<u32> = BTreeSet::new();
-        let mut manned: Vec<Gate> = Vec::new();
-        for gate in plan.gates.clone() {
-            if manned.len() >= GATE_POSTS_MAX {
-                break;
-            }
-            let best = g
-                .player_unit_ids(pid)
-                .into_iter()
-                .filter(|uid| !taken.contains(uid) && self.gate_unit(g, pid, *uid, gate.sea))
-                .map(|uid| (g.wdist(g.units[&uid].pos, gate.at), uid))
-                .filter(|(distance, _)| *distance <= GATE_UNIT_RANGE)
-                .min();
-            if let Some((_, uid)) = best {
-                taken.insert(uid);
-                plan.posts.insert(uid, gate.at);
-                manned.push(gate);
-            }
-        }
-        // The plan keeps the gates it can actually hold: a candidate nothing
-        // could reach is not this turn's business.
-        if !manned.is_empty() {
-            plan.gates = manned;
-        }
-    }
-
-    /// Whether this unit may be sent to a gate: our own military body of the
-    /// gate's domain, not spoken for by the joint plan or a settler escort,
-    /// and — if it stands in one of our cities — a surplus over the garrison
-    /// that city keeps.
-    fn gate_unit(&self, g: &Game, pid: usize, uid: u32, sea: bool) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if self.distance_scout_available(g, pid, uid) {
-            return false;
-        }
-        let spec = &g.rules.units[unit.kind];
-        if unit.owner != pid || spec.class != "military" {
-            return false;
-        }
-        let naval = spec.domain.as_deref() == Some("sea");
-        if naval != sea || spec.domain.as_deref() == Some("air") {
-            return false;
-        }
-        if !naval && g.is_embarked(unit) {
-            return false;
-        }
-        if self.settler_guards.values().any(|guard| *guard == uid) {
-            return false;
-        }
-        // The city keeps its own defenders; only the surplus walks out.
-        if g.city_at(unit.pos).is_some() {
-            let garrison = g
-                .unit_ids_at(unit.pos)
-                .iter()
-                .filter(|other| {
-                    let other = &g.units[*other];
-                    other.owner == pid && g.rules.units[other.kind].class == "military"
-                })
-                .count();
-            if garrison <= GATE_MIN_GARRISON {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// This unit's gate order for the turn. `Some(true)` when it walked,
-    /// `Some(false)` when it holds the gate, `None` when it has no post and
-    /// the ordinary peacetime step follows.
-    pub(super) fn chokepoint_garrison_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        if !self.chokepoint_garrison || self.chokepoint_gates.turn != Some(g.turn) {
-            return None;
-        }
-        let post = self.chokepoint_gates.posts.get(&uid).copied()?;
-        let here = g.units.get(&uid)?.pos;
-        if here == post {
-            // Holding: nothing foreign may enter a tile our military body
-            // stands on, and the fortify is the engine's own defense bonus
-            // for the fight that has to happen if anyone wants through.
-            // `fortify_or_stop` reports that no turn was spent, exactly as
-            // the picket's own hold does.
-            return Some(self.base.fortify_or_stop(g, pid, uid));
-        }
-        let kind = g.units[&uid].kind;
-        let next = g
-            .route_step(uid, post, 0)
-            .filter(|next| g.can_move(uid, *next))?;
-        if !self.base.path_move(g, pid, uid, next) {
-            return None;
-        }
-        think!(self.journal(), Military, Detail,
-               "{kind} {uid} walks to the gate at {post:?}";
-               "closing that tile costs whoever comes through it {:.0} extra steps, and \
-                nothing foreign may enter a tile one of our military units holds",
-               self.chokepoint_gates
-                   .gates
-                   .iter()
-                   .find(|gate| gate.at == post)
-                   .map(|gate| gate.detour)
-                   .unwrap_or_default();
-               post);
-        Some(true)
-    }
 }
 
 #[cfg(test)]
@@ -1605,25 +1108,10 @@ mod tests {
     }
 
     #[test]
-    fn canal_city_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("canal-city", |ai| ai.canal_city);
-    }
-
-    #[test]
-    fn chokepoint_claim_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-claim", |ai| ai.chokepoint_claim);
-    }
-
-    #[test]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass
         });
-    }
-
-    #[test]
-    fn chokepoint_garrison_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-garrison", |ai| ai.chokepoint_garrison);
     }
 
     /// The board every fixture below paints on: two majors who have met, a
@@ -1690,154 +1178,13 @@ mod tests {
         (game, gap)
     }
 
-    /// Two seas the whole width of the world, separated by one row of land:
-    /// every tile of that row is a canal site. Returns the board.
-    fn two_seas(seed: u64, land_row: i32) -> Game {
-        let mut game = flat_board(seed);
-        for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-            let row = pos.1;
-            if row < land_row || (row > land_row && row <= land_row + 6) {
-                paint(&mut game, pos, "coast");
-            }
-        }
-        game
-    }
-
-    /// Start of turn for one unit: full movement, nothing spent.
-    fn fresh(game: &mut Game, uid: u32) {
-        let moves = game.unit_max_moves(uid);
-        let unit = game.units.get_mut(&uid).unwrap();
-        unit.moves_left = moves;
-        unit.attacks_left = 1;
-        unit.moved = false;
-        unit.acted = false;
-    }
-
     // ------------------------------------------------------------------
     // reading the map
     // ------------------------------------------------------------------
 
-    #[test]
-    fn the_gap_in_a_mountain_wall_is_a_pass_and_open_ground_is_not() {
-        let (game, gap) = mountain_wall(717_001, 14, 9);
-        let ai = AdvancedAi::new();
-        let pass = ai.narrows_at(&game, 0, gap);
-        assert_eq!(
-            pass.land, CUT_DETOUR,
-            "the two halves do not reconnect inside the window, so the gap is worth the cap"
-        );
-        assert_eq!(pass.sea, 0.0, "there is no water on this board");
-        assert_eq!(pass.canal, 0.0);
-        let open = at(&game, 4, 9);
-        assert_eq!(
-            ai.narrows_at(&game, 0, open),
-            Narrows::default(),
-            "open ground gates nothing"
-        );
-        // The wall itself is what MAKES the pass; it is not one.
-        let wall = at(&game, 14, 8);
-        assert_eq!(ai.narrows_at(&game, 0, wall), Narrows::default());
-    }
-
-    #[test]
-    fn a_row_of_land_between_two_seas_is_a_canal_and_a_channel_through_it_is_a_strait() {
-        let mut game = two_seas(717_002, 6);
-        let ai = AdvancedAi::new();
-        let bridge = at(&game, 9, 6);
-        let canal = ai.narrows_at(&game, 0, bridge);
-        assert_eq!(
-            canal.canal, CUT_DETOUR,
-            "the two seas never meet, so a city center standing here is the only way through"
-        );
-        assert_eq!(
-            canal.land, 0.0,
-            "a one-tile land bridge has no body of land on either side inside the window, \
-             which is exactly what MIN_BODY refuses"
-        );
-
-        // Cut a channel through the bridge: that water tile is now the only
-        // way a hull passes, which is the strait.
-        let channel = at(&game, 20, 6);
-        paint(&mut game, channel, "coast");
-        let ai = AdvancedAi::new();
-        let strait = ai.narrows_at(&game, 0, channel);
-        assert_eq!(strait.sea, CUT_DETOUR);
-        assert_eq!(strait.land, 0.0);
-        assert_eq!(strait.canal, 0.0);
-
-        // And a land tile far from the channel still reads as a canal site,
-        // because the way round is longer than the window.
-        let ai = AdvancedAi::new();
-        assert_eq!(ai.narrows_at(&game, 0, at(&game, 9, 6)).canal, CUT_DETOUR);
-    }
-
-    #[test]
-    fn the_ice_is_a_wall_and_not_a_sea() {
-        let mut game = two_seas(717_013, 6);
-        let bridge = at(&game, 9, 6);
-        assert_eq!(
-            AdvancedAi::new().narrows_at(&game, 0, bridge).canal,
-            CUT_DETOUR
-        );
-        // Freeze the northern sea. Ice is water the engine refuses to any
-        // hull (`data/features.json`), so there is no longer a second sea to
-        // join, and the ice tiles themselves gate nothing.
-        for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-            if pos.1 < 6 {
-                game.map.tiles.get_mut(&pos).unwrap().feature = Some(name!("ice"));
-            }
-        }
-        let frozen = AdvancedAi::new();
-        assert_eq!(frozen.narrows_at(&game, 0, bridge), Narrows::default());
-        assert_eq!(
-            frozen.narrows_at(&game, 0, at(&game, 9, 3)),
-            Narrows::default(),
-            "a tile nothing may enter is never itself a narrows"
-        );
-    }
-
-    #[test]
-    fn a_tile_whose_own_ring_is_not_charted_is_never_called_a_pass() {
-        let (mut game, gap) = mountain_wall(717_003, 14, 9);
-        let charted = AdvancedAi::new().narrows_at(&game, 0, gap);
-        assert_eq!(charted.land, CUT_DETOUR);
-        let dark = *game
-            .nbrs(gap)
-            .first()
-            .expect("the gap has neighbours on the fixture board");
-        game.players[0].explored.remove(&dark);
-        assert_eq!(
-            AdvancedAi::new().narrows_at(&game, 0, gap),
-            Narrows::default(),
-            "unknown ground reads as a wall to the flood, so a fog edge would be a pass"
-        );
-        assert_eq!(
-            AdvancedAi::new().narrows_at(&game, 1, gap).land,
-            CUT_DETOUR,
-            "the other player has charted it and still sees the pass"
-        );
-    }
-
     // ------------------------------------------------------------------
     // the genes
     // ------------------------------------------------------------------
-
-    #[test]
-    fn every_bonus_is_zero_with_its_gene_off() {
-        let (mut game, gap) = mountain_wall(717_004, 14, 9);
-        let beside = at(&game, 13, 9);
-        game.found_city_for(0, at(&game, 17, 9), None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let off = AdvancedAi::new();
-        assert_eq!(off.chokepoint_site_bonus(&game, 0, beside), 0.0);
-        assert_eq!(off.canal_city_bonus(&game, 0, beside), 0.0);
-        assert_eq!(off.chokepoint_plot_bonus(&game, 0, gap), 0.0);
-        assert_eq!(off.encampment_seal_bonus(&game, 0, "encampment", gap), 0.0);
-        let mut ai = AdvancedAi::new();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert!(ai.chokepoint_gates.gates().is_empty());
-        assert_eq!(ai.chokepoint_garrison_step(&mut game, 0, 0), None);
-    }
 
     #[test]
     fn a_site_beside_the_pass_outscores_one_in_open_ground() {
@@ -1865,45 +1212,6 @@ mod tests {
         assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
     }
 
-    /// A site bonus kept from an earlier pricing is the bonus the site prices
-    /// now: on the same map it is answered from memory, and on a map written
-    /// anywhere since (here far from its rings, then inside them, a gate
-    /// taken into a border) it is priced again and is still right.
-    #[test]
-    fn a_kept_site_bonus_is_the_bonus_the_site_prices_now() {
-        let (game, gap) = mountain_wall(717_005, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let beside = at(&game, 13, 9);
-        let first = ai.chokepoint_site_bonus(&game, 0, beside);
-        assert!(first > 0.0);
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
-        assert_eq!(ai.chokepoint_site_bonus_uncached(&game, 0, beside), first);
-        let mut elsewhere = game.clone();
-        let distant = at(&game, 2, 2);
-        assert!(elsewhere.wdist(distant, beside) > SITE_RINGS * 2);
-        elsewhere.map.tiles.get_mut(&distant).unwrap().hills = true;
-        assert_eq!(
-            ai.chokepoint_site_bonus(&elsewhere, 0, beside),
-            ai.chokepoint_site_bonus_uncached(&elsewhere, 0, beside)
-        );
-        let mut owned = game.clone();
-        owned.found_city_for(1, gap, None);
-        assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, beside), first);
-    }
-
-    #[test]
-    fn the_canal_bonus_is_paid_on_the_land_bridge_and_nowhere_else() {
-        let game = two_seas(717_006, 6);
-        let mut ai = AdvancedAi::new();
-        ai.enable_canal_city();
-        let bridge = at(&game, 9, 6);
-        assert_eq!(ai.canal_city_bonus(&game, 0, bridge), CANAL_CITY_VALUE);
-        let inland = at(&game, 9, 15);
-        assert_eq!(ai.canal_city_bonus(&game, 0, inland), 0.0);
-    }
-
     #[test]
     fn the_site_bonuses_reach_the_settle_value_the_scan_ranks() {
         let (game, _) = mountain_wall(717_007, 14, 9);
@@ -1919,176 +1227,5 @@ mod tests {
             "the gene has to reach the value the site scan ranks: {before} -> {after}"
         );
         assert!((after - before - ai.chokepoint_site_bonus(&game, 0, beside)).abs() < 1e-9);
-    }
-
-    #[test]
-    fn a_passage_nobody_can_reach_is_not_worth_gold_or_a_district() {
-        let (mut game, gap) = mountain_wall(717_008, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_claim();
-        ai.enable_encampment_seals_the_pass();
-        assert_eq!(
-            ai.chokepoint_plot_bonus(&game, 0, gap),
-            0.0,
-            "an empty world has nobody to keep out"
-        );
-        assert_eq!(ai.encampment_seal_bonus(&game, 0, "encampment", gap), 0.0);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let ai = {
-            let mut ai = AdvancedAi::new();
-            ai.enable_chokepoint_claim();
-            ai.enable_encampment_seals_the_pass();
-            ai
-        };
-        assert_eq!(ai.chokepoint_plot_bonus(&game, 0, gap), CLAIM_VALUE);
-        assert_eq!(
-            ai.encampment_seal_bonus(&game, 0, "encampment", gap),
-            ENCAMPMENT_SEAL_VALUE
-        );
-        assert_eq!(
-            ai.encampment_seal_bonus(&game, 0, "campus", gap),
-            0.0,
-            "only the district that is a wall is paid for being one"
-        );
-        assert_eq!(
-            ai.chokepoint_plot_bonus(&game, 0, at(&game, 5, 3)),
-            0.0,
-            "open ground closes nothing"
-        );
-    }
-
-    #[test]
-    fn the_garrison_walks_to_the_gate_and_then_holds_it_fortified() {
-        let (mut game, gap) = mountain_wall(717_009, 14, 9);
-        let home = at(&game, 17, 9);
-        // The tile west of the gap cuts the wall just as the gap does, so
-        // the post is decided by the tie-break: the end nearest home.
-        let gate = gap;
-        assert_eq!(
-            AdvancedAi::new()
-                .narrows_at(&game, 0, at(&game, 13, 9))
-                .land,
-            CUT_DETOUR,
-            "the corridor is more than one tile long"
-        );
-        game.found_city_for(0, home, None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let uid = game.spawn_unit("warrior", 0, at(&game, 16, 9));
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(
-            ai.chokepoint_gates.gates().first().map(|gate| gate.at),
-            Some(gate),
-            "the pass on the approach from the neighbour is the gate, held at the \
-             end of the corridor nearest home"
-        );
-        assert_eq!(ai.chokepoint_gates.post(uid), Some(gate));
-
-        fresh(&mut game, uid);
-        let before = game.wdist(game.units[&uid].pos, gate);
-        assert_eq!(ai.chokepoint_garrison_step(&mut game, 0, uid), Some(true));
-        assert!(
-            game.wdist(game.units[&uid].pos, gate) < before,
-            "the walk closes on the gate"
-        );
-
-        // Standing on it, the order is to hold and fortify.
-        game.remove_unit(uid);
-        let holder = game.spawn_unit("warrior", 0, gate);
-        fresh(&mut game, holder);
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(ai.chokepoint_gates.post(holder), Some(gate));
-        assert_eq!(
-            ai.chokepoint_garrison_step(&mut game, 0, holder),
-            Some(false)
-        );
-        assert!(
-            game.units[&holder].fortified,
-            "a body that holds a gate fortifies on it"
-        );
-    }
-
-    #[test]
-    fn a_city_does_not_send_its_own_last_defender_to_a_gate() {
-        let (mut game, gap) = mountain_wall(717_010, 14, 9);
-        let home = at(&game, 17, 9);
-        game.found_city_for(0, home, None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let lone = game.spawn_unit("warrior", 0, home);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(
-            ai.chokepoint_gates.gates().first().map(|gate| gate.at),
-            Some(gap)
-        );
-        assert_eq!(
-            ai.chokepoint_gates.post(lone),
-            None,
-            "the city's whole garrison is not a surplus"
-        );
-        for _ in 0..GATE_MIN_GARRISON {
-            game.spawn_unit("warrior", 0, home);
-        }
-        ai.chokepoint_gate_plan(&game, 0);
-        assert!(
-            ai.chokepoint_gates.post(lone).is_some()
-                || game
-                    .player_unit_ids(0)
-                    .iter()
-                    .any(|uid| ai.chokepoint_gates.post(*uid) == Some(gap)),
-            "with a garrison to spare one body walks out to the gate"
-        );
-    }
-
-    #[test]
-    fn a_gate_no_body_can_reach_does_not_spend_a_post() {
-        // Two gaps in the same wall, and one soldier who can reach only the
-        // southern one. The northern gate sorts FIRST — it is nearer its own
-        // city — so a plan that spent a post on every candidate in order
-        // would leave the gate we can actually hold unheld.
-        let (mut game, south) = mountain_wall(717_012, 14, 9);
-        let north = at(&game, 14, 2);
-        paint(&mut game, north, "grassland");
-        game.found_city_for(0, at(&game, 17, 9), None);
-        game.found_city_for(0, at(&game, 16, 2), None);
-        game.found_city_for(1, at(&game, 8, 9), None);
-        let uid = game.spawn_unit("warrior", 0, at(&game, 18, 12));
-        assert!(
-            game.wdist(game.units[&uid].pos, north) > GATE_UNIT_RANGE
-                && game.wdist(game.units[&uid].pos, south) <= GATE_UNIT_RANGE,
-            "the fixture puts exactly one of the two gates in reach"
-        );
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert_eq!(ai.chokepoint_gates.post(uid), Some(south));
-        assert_eq!(
-            ai.chokepoint_gates.gates(),
-            &[Gate {
-                at: south,
-                detour: CUT_DETOUR,
-                sea: false,
-            }],
-            "the plan keeps the gates it can hold and no others"
-        );
-    }
-
-    #[test]
-    fn a_gate_behind_us_is_not_manned() {
-        let (mut game, _) = mountain_wall(717_011, 14, 9);
-        // Our city sits WEST of the wall and so does the neighbour: the pass
-        // is behind us, and nothing comes through it.
-        game.found_city_for(0, at(&game, 11, 9), None);
-        game.found_city_for(1, at(&game, 6, 9), None);
-        game.spawn_unit("warrior", 0, at(&game, 12, 9));
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_garrison();
-        ai.chokepoint_gate_plan(&game, 0);
-        assert!(
-            ai.chokepoint_gates.gates().is_empty(),
-            "a gate has to be nearer to whoever comes through it than our own city is"
-        );
     }
 }

@@ -520,15 +520,3 @@ fn envoy_dividends_amani_and_league_match_actual_placements() {
         }
     }
 }
-
-#[test]
-fn hostile_memory_v2_does_not_apply_the_land_guard_rule_to_a_ship() {
-    let (mut game, mut ai, _, settler, _, water) = remembered_naval_escort_field();
-    ai.enable_hostile_memory_2();
-    let ship = game.spawn_test_unit("galley", 0, water);
-    let target = game.units[&settler].pos;
-    assert_eq!(
-        ai.escort_naval_memory_step(&mut game, 0, ship, target),
-        None
-    );
-}

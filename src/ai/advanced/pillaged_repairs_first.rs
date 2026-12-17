@@ -61,23 +61,6 @@
 
 use super::*;
 
-/// Consecutive turns a repair may be asked, never started, before it yields.
-pub(super) const STUCK_REPAIR_TURNS: u32 = 4;
-
-/// How long a stuck repair stands aside before it is asked again.
-pub(super) const STUCK_REPAIR_YIELD_TURNS: u32 = 10;
-
-/// `stuck-repair-yields-the-queue`: one repair site's asking run.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct StuckRepair {
-    /// The first turn of the current run of consecutive asks.
-    pub(super) run_from: u32,
-    /// The last turn it was asked.
-    pub(super) last: u32,
-    /// Withheld before this turn.
-    pub(super) until: u32,
-}
-
 /// A hostile soldier this close to the pillaged site holds its repair: it
 /// would pillage the site again.
 pub(super) const REPAIR_SAFE_TILES: i32 = 2;
@@ -168,11 +151,6 @@ impl AdvancedAi {
                     continue;
                 }
             }
-            if self.stuck_repair_withheld(g, cid, &repair)
-                || self.stuck_repair_yields(g, pid, cid, &repair)
-            {
-                continue;
-            }
             if g.apply(
                 pid,
                 &Action::Produce {
@@ -221,76 +199,6 @@ impl AdvancedAi {
             })
     }
 
-    /// `stuck-repair-yields-the-queue`: whether `item`, a repair in `cid`,
-    /// stands aside this turn. False with the gene off or for any other item.
-    pub(super) fn stuck_repair_withheld(&self, g: &Game, cid: u32, item: &Item) -> bool {
-        if !self.stuck_repair_yields_the_queue {
-            return false;
-        }
-        let Item::Repair { pos, .. } = item else {
-            return false;
-        };
-        if Self::host_is_repairing(g, cid, item) {
-            return false;
-        }
-        self.stuck_repairs
-            .borrow()
-            .get(&(cid, *pos))
-            .is_some_and(|watch| g.turn < watch.until)
-    }
-
-    /// Whether the city's head is `repair` already under way on the host.
-    /// Civilization VI repairs a pillaged district by producing the district
-    /// at its plot and a pillaged building by producing the building, and the
-    /// mirror reads that head back as [`Item::District`] at the repair's plot
-    /// or [`Item::Building`] of the repaired building, not as a repair (live
-    /// `civvis-t7-20261122T120728Z`: Kangaba's head read `DISTRICT_CAMPUS`
-    /// t132-134 over its pillaged Campus, repaired at t135).
-    fn host_is_repairing(g: &Game, cid: u32, repair: &Item) -> bool {
-        let Item::Repair { repair: what, pos } = repair else {
-            return false;
-        };
-        match g.cities.get(&cid).and_then(|city| city.queue.first()) {
-            Some(Item::District { pos: at, .. }) => *what == "district" && at == pos,
-            Some(Item::Building { building }) => building == what,
-            _ => false,
-        }
-    }
-
-    /// `stuck-repair-yields-the-queue`: count this turn's ask of `repair` in
-    /// `cid`; true when it has now been asked long enough without starting
-    /// that it yields (and is then withheld).
-    fn stuck_repair_yields(&self, g: &Game, pid: usize, cid: u32, repair: &Item) -> bool {
-        if !self.stuck_repair_yields_the_queue {
-            return false;
-        }
-        let Item::Repair { pos, .. } = repair else {
-            return false;
-        };
-        // A repair the host is already producing has started: its run ends.
-        if Self::host_is_repairing(g, cid, repair) {
-            self.stuck_repairs.borrow_mut().remove(&(cid, *pos));
-            return false;
-        }
-        let turn = g.turn;
-        let own_turns = (g.item_cost_for_city(pid, cid, repair)
-            / g.city_yields(cid).production.max(0.5))
-        .ceil();
-        let limit = (STUCK_REPAIR_TURNS as f64).max(2.0 * own_turns + 2.0);
-        let mut watches = self.stuck_repairs.borrow_mut();
-        let watch = watches.entry((cid, *pos)).or_default();
-        if watch.last + 1 < turn || watch.last > turn {
-            watch.run_from = turn;
-        }
-        watch.last = turn;
-        if f64::from(turn - watch.run_from + 1) >= limit {
-            watch.until = turn + STUCK_REPAIR_YIELD_TURNS;
-            watch.run_from = turn + STUCK_REPAIR_YIELD_TURNS;
-            return true;
-        }
-        false
-    }
-
     /// See the module. Exact no-op with the gene off.
     pub(super) fn claim_pillaged_repairs(&self, g: &mut Game, pid: usize) {
         if !self.pillaged_districts_repair_first {
@@ -307,19 +215,6 @@ impl AdvancedAi {
             let Some(repair) = self.pillaged_repair_item(g, pid, cid) else {
                 continue;
             };
-            // `stuck-repair-yields-the-queue`: a repair standing aside, or one
-            // asked long enough without starting, leaves the queue alone.
-            if self.stuck_repair_withheld(g, cid, &repair) {
-                continue;
-            }
-            if self.stuck_repair_yields(g, pid, cid, &repair) {
-                think!(self.journal(), Cities, Decision,
-                       "{} gives a stuck repair the queue back: {}", g.cities[&cid].name,
-                       Self::plain_item(&repair);
-                       "stuck-repair-yields-the-queue: asked {} turns running and never started, so \
-                        it stands aside for {} turns", STUCK_REPAIR_TURNS, STUCK_REPAIR_YIELD_TURNS);
-                continue;
-            }
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
                 if !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war) {

@@ -68,19 +68,6 @@ pub(crate) const THREAT_SOLDIER_TILES: i32 = 3;
 /// Tiles within which an enemy siege gun, Battering Ram or Siege Tower arms
 /// the claim: a Trebuchet or Bombard strikes the walls from two or three.
 pub(crate) const THREAT_ENGINE_TILES: i32 = 4;
-/// Live turns the claim holds after the last reading: a party that steps
-/// back out of reach for a turn to heal is still at the door.
-pub(crate) const THREAT_HOLD_TURNS: u32 = 3;
-/// Our land shooters within [`SHOOTER_TILES`] of the capital at which the
-/// head turns to walls. The fallen capitals' war turns averaged 1.6 of ours
-/// within two tiles against a peak of 4.6 enemy soldiers.
-pub(crate) const SHOOTERS_WANTED: usize = 3;
-/// Tiles from the capital a shooter counts within: an Archer or Crossbowman
-/// two tiles out still reaches the City Center's neighbours.
-pub(crate) const SHOOTER_TILES: i32 = 2;
-
-/// The wall tiers in the order they are built.
-const WALL_TIERS: [&str; 3] = ["walls", "medieval_walls", "renaissance_walls"];
 
 /// What the watch read at the capital this turn.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -159,43 +146,6 @@ impl AdvancedAi {
         (reading.soldiers + reading.engines > 0).then_some(reading)
     }
 
-    /// Remember the turn the watch last read, from the turn-start frame.
-    /// No-op with the gene off.
-    #[cfg(test)]
-    pub(super) fn remember_threatened_capital(&mut self, g: &Game, pid: usize) {
-        let mut visible = None;
-        self.remember_threatened_capital_with_vision(g, pid, &mut visible);
-    }
-
-    pub(super) fn remember_threatened_capital_with_vision(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        visible: &mut Option<std::sync::Arc<TileBits>>,
-    ) {
-        if !self.threatened_capital_trains_its_shooters || self.base.minor || self.base.barb {
-            return;
-        }
-        let Some(capital) = Self::capital_watch_city(g, pid) else {
-            return;
-        };
-        if Self::capital_threat_reading_with_vision(g, pid, capital, visible).is_some() {
-            self.threatened_capital_seen = Some(g.turn);
-        }
-    }
-
-    /// Whether the claim holds at `capital` this turn: the watch reads now,
-    /// or read within [`THREAT_HOLD_TURNS`] while a war with a power the
-    /// watch counts lasts.
-    fn threatened_capital_armed(&self, g: &Game, pid: usize, capital: u32) -> bool {
-        if Self::capital_threat_reading(g, pid, capital).is_some() {
-            return true;
-        }
-        self.threatened_capital_seen
-            .is_some_and(|seen| seen <= g.turn && g.turn - seen <= THREAT_HOLD_TURNS)
-            && (0..g.players.len()).any(|other| Self::capital_threat_enemy(g, pid, other))
-    }
-
     /// A land shooter for the claim: a military unit with a ranged attack
     /// that is neither a siege gun nor recon.
     fn capital_shooter_spec(spec: &crate::rules::UnitSpec) -> bool {
@@ -204,75 +154,6 @@ impl AdvancedAi {
             && !spec.siege
             && spec.promotion_class != "recon"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-    }
-
-    /// Our land shooters within [`SHOOTER_TILES`] of `capital`.
-    pub(crate) fn capital_shooters_near(g: &Game, pid: usize, capital: u32) -> usize {
-        let home = g.cities[&capital].pos;
-        g.units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && unit.hp > 0
-                    && g.wdist(unit.pos, home) <= SHOOTER_TILES
-                    && Self::capital_shooter_spec(&g.rules.units[unit.kind])
-                    && !g.is_embarked(unit)
-            })
-            .count()
-    }
-
-    /// The shooter `capital` can train with the highest ranged strength, the
-    /// quicker on a tie, then by name.
-    fn capital_best_shooter(g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        let production = g.city_yields(capital).production.max(0.1);
-        g.producible_items(pid, capital)
-            .into_iter()
-            .filter_map(|item| {
-                let Item::Unit { unit } = &item else {
-                    return None;
-                };
-                let spec = g.rules.units.get(unit)?;
-                if !Self::capital_shooter_spec(spec) {
-                    return None;
-                }
-                let turns = g.item_remaining_cost_for_city(pid, capital, &item) / production;
-                Some((spec.ranged_attack_strength(), turns, unit.to_string(), item))
-            })
-            .max_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
-                    .then_with(|| b.2.cmp(&a.2))
-            })
-            .map(|(_, _, _, item)| item)
-    }
-
-    /// The next wall tier `capital` can build.
-    fn capital_next_walls(g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        WALL_TIERS
-            .iter()
-            .map(|building| Item::Building {
-                building: Name::new(building),
-            })
-            .find(|wall| g.can_produce(pid, capital, wall))
-    }
-
-    /// Whether `head` already answers the claim's `want`: a repair, the
-    /// Repair Outer Defenses project, a wall tier, or a land shooter while a
-    /// shooter is wanted.
-    fn capital_head_answers(g: &Game, head: &Item, shooter_wanted: bool) -> bool {
-        match head {
-            Item::Repair { .. } => true,
-            Item::Project { project } => project.as_str() == "repair_outer_defenses",
-            Item::Building { building } => WALL_TIERS.contains(&building.as_str()),
-            Item::Unit { unit } | Item::Formation { unit, .. } => {
-                shooter_wanted
-                    && g.rules
-                        .units
-                        .get(unit)
-                        .is_some_and(Self::capital_shooter_spec)
-            }
-            _ => false,
-        }
     }
 
     /// The three-seat native opening needs a much smaller handoff than the
@@ -378,7 +259,7 @@ impl AdvancedAi {
         if self.base.minor || self.base.barb {
             return None;
         }
-        if !self.threatened_capital_trains_its_shooters {
+        {
             if g.host_observed.is_empty() {
                 return None;
             }
@@ -398,50 +279,6 @@ impl AdvancedAi {
                    "native-short-reserve-shooter: two hostile land attackers are within two tiles, fewer than two healthy local shooters, and the host offers a defender in at most two turns");
             return Some(item);
         }
-        let capital = Self::capital_watch_city(g, pid)?;
-        if !self.threatened_capital_armed(g, pid, capital) {
-            return None;
-        }
-        let head = g.cities[&capital].queue.first().cloned();
-        if let Some(head) = &head {
-            let production = g.city_yields(capital).production.max(0.1);
-            if g.item_remaining_cost_for_city(pid, capital, head) <= production + f64::EPSILON {
-                return None;
-            }
-        }
-        let shooters = Self::capital_shooters_near(g, pid, capital);
-        let shooter_wanted = shooters < SHOOTERS_WANTED;
-        if head
-            .as_ref()
-            .is_some_and(|head| Self::capital_head_answers(g, head, shooter_wanted))
-        {
-            return None;
-        }
-        let shooter = shooter_wanted
-            .then(|| Self::capital_best_shooter(g, pid, capital))
-            .flatten();
-        let item = shooter
-            .clone()
-            .or_else(|| Self::capital_next_walls(g, pid, capital))?;
-        g.apply(
-            pid,
-            &Action::Produce {
-                city: capital,
-                item: item.clone(),
-            },
-        )
-        .ok()?;
-        let reading = Self::capital_threat_reading(g, pid, capital).unwrap_or_default();
-        think!(self.journal(), Military, Decision,
-            "{} trains {} while the enemy is at its walls",
-            g.cities[&capital].name, Self::plain_item(&item);
-            "threatened-capital-trains-its-shooters: {} enemy soldier(s) within \
-             {THREAT_SOLDIER_TILES} tiles and {} engine(s) within {THREAT_ENGINE_TILES}, \
-             {shooters} of our shooters within {SHOOTER_TILES} (wanted {SHOOTERS_WANTED}){}",
-            reading.soldiers, reading.engines,
-            head.map_or(String::new(), |head| format!(
-                "; {} keeps its progress", Self::plain_item(&head))));
-        Some(item)
     }
 }
 

@@ -37,30 +37,12 @@ impl AdvancedAi {
     pub(super) fn no_front_rivals(&self, g: &Game, pid: usize) -> Vec<usize> {
         let mut exempt: Vec<usize> = Vec::new();
         if self.faith_war_is_no_front
-            || self.faith_war_is_no_front_2
             || self.faith_strike_wipes_the_spreaders
             || self.faith_war_at_match_point_2
         {
             if let Some(war) = self.faith_war_before_the_flip_war.as_ref() {
                 exempt.push(war.rival);
             }
-        }
-        if self.faith_war_is_no_front_2 {
-            if let Some((rival, _)) = self.religious_interception_war {
-                exempt.push(rival);
-            }
-            exempt.extend(
-                g.players
-                    .iter()
-                    .filter(|other| {
-                        other.id != pid
-                            && other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
-                            && g.player_city_ids(other.id).is_empty()
-                    })
-                    .map(|other| other.id),
-            );
         }
         exempt.retain(|rival| g.is_at_war(pid, *rival));
         // `prey-war-is-kept`: a faith war on prey is a front. See
@@ -70,10 +52,6 @@ impl AdvancedAi {
         // our takers can take is a front. See
         // `advanced/open_city_objective.rs`.
         exempt.retain(|rival| !self.open_city_war_is_a_front(g, pid, *rival));
-        // `first-capital-strikes-the-open-window`: while a first capital's
-        // window stands, its home faith wars are no front either. Empty with
-        // the gene off. See `advanced/first_capital_strikes_the_open_window.rs`.
-        exempt.extend(self.first_capital_faith_fronts(g, pid));
         exempt.sort_unstable();
         exempt.dedup();
         exempt

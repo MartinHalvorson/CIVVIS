@@ -27,21 +27,6 @@ fn field() -> (Game, AdvancedAi, Pos) {
 }
 
 #[test]
-fn hostile_memory_v3_releases_cleared_ground_but_v2_keeps_the_old_threat() {
-    let (mut g, mut ai, center) = field();
-    g.host_observed = Arc::new(g.wdisk(center, 3).into_iter().collect());
-    let mut control = ai.clone();
-    control.enable_hostile_memory_2();
-    control.observe_turn_start_hostiles(&g, 0);
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(control
-        .barbarian_reach(&g, 0, center, 10)
-        .covers(&g, center));
-    assert!(!ai.barbarian_reach(&g, 0, center, 10).covers(&g, center));
-    assert!(ai.hostile_last_seen.is_empty());
-}
-
-#[test]
 fn hostile_memory_v3_keeps_a_sighting_when_any_forecast_tile_is_still_fogged() {
     let (mut g, mut ai, center) = field();
     let mut visible: BTreeSet<Pos> = g.wdisk(center, 3).into_iter().collect();
@@ -117,20 +102,4 @@ fn hostile_memory_v3_forecast_is_identical_with_a_hidden_native_unit_or_an_absen
         !native.covers(&g, edge),
         "the hidden upgrade cannot expand the observed Warrior's reach"
     );
-}
-
-#[test]
-fn hostile_memory_v3_is_an_exclusive_opt_in() {
-    test_support::opt_in_off_in_both_controllers("hostile-memory-3", |ai| ai.hostile_memory_3);
-    let mut ai = AdvancedAi::new();
-    for enable in [
-        AdvancedAi::enable_hostile_memory,
-        AdvancedAi::enable_hostile_memory_2,
-    ] {
-        enable(&mut ai);
-        ai.enable_hostile_memory_3();
-        assert!(!ai.hostile_memory && !ai.hostile_memory_2 && ai.hostile_memory_3);
-        enable(&mut ai);
-        assert!(!ai.hostile_memory_3);
-    }
 }

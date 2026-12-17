@@ -225,12 +225,6 @@ pub(super) const ASSAULT_SURVIVOR_HP: i32 = 25;
 pub(super) const ASSAULT_TURNS: f64 = 2.0;
 /// ... counting one turn of the city's heal.
 pub(super) const ASSAULT_HEAL: f64 = 20.0;
-/// `siege-keeps-a-shooter`: walls standing at or under this share of their
-/// pool are a running breach that Civilization VI restores in full after a
-/// few turns without damage, so one shooter keeps firing on them.
-pub(super) const KEEPER_WALL_SHARE: f64 = 0.6;
-/// ... a kept shooter must keep at least this much past the city's strike.
-pub(super) const KEEPER_SURVIVE_MARGIN: f64 = 10.0;
 /// `melee-storms-an-open-city`: against a city with no standing walls the
 /// assault opens when the force's blows, past the city's heal, take it within
 /// this many turns.
@@ -3231,8 +3225,7 @@ impl AdvancedAi {
         // with nothing to show for it. See `BreachReading`.
         let breach = self.siege_needs_a_breaker.then(|| {
             // `stage-reads-the-muster-breakers`: a closed muster's guns.
-            let mut reading =
-                self.breach_reading_within(g, pid, &city, &force, self.stage_breach_radius(cid));
+            let mut reading = self.breach_reading_within(g, pid, &city, &force, STAGING_FAR);
             reading.air_walls = self.air_breach_walls(g, pid, cid);
             if strength >= DOMINANT_BILL_SHARE * bill {
                 reading.horizon = SHOOTER_BREACH_TURNS_DOMINANT;
@@ -4672,19 +4665,7 @@ impl AdvancedAi {
             if let Some(acted) = self.siege_blow(g, pid, uid, city, plan, allow_city) {
                 return acted;
             }
-            // `unwalled-city-takes-the-swarm`: see `swarm_blow`.
-            if let Some(acted) = self.swarm_blow(g, pid, uid, city) {
-                return acted;
-            }
             return self.base.fortify_or_stop(g, pid, uid);
-        }
-        // `unwalled-city-takes-the-swarm`: see `swarm_close`.
-        if let Some(acted) = self.swarm_close(g, pid, uid, city) {
-            return acted;
-        }
-        // `unwalled-ring-steps-in`: see `siege_train/unwalled_ring.rs`.
-        if let Some(acted) = self.unwalled_ring_step(g, pid, uid, city) {
-            return acted;
         }
         if let Some(acted) = self.post_step(g, pid, uid, city) {
             return acted;
@@ -4887,21 +4868,9 @@ impl AdvancedAi {
         let range = g.unit_attack_range(uid).max(1);
         let distance = g.wdist(unit.pos, city.pos);
         if distance <= range && unit.moves_left > 0.0 {
-            // `siege-keeps-a-shooter`: the kept shooter's shot is the walls'.
-            if city.wall_hp > 0 && self.siege_wall_keepers.contains(&uid) {
-                if let Some(acted) = self.city_shot(g, pid, uid, city) {
-                    return acted;
-                }
-            }
             if city.wall_hp > 0 {
                 if let Some(acted) = self.reliever_kill_shot(g, pid, uid, city) {
                     return acted;
-                }
-                // `ring-fires-on-the-city`: see `ring_is_threatened`.
-                if self.ring_fires_on_the_city && !self.ring_is_threatened(g, pid, uid) {
-                    if let Some(acted) = self.city_shot(g, pid, uid, city) {
-                        return acted;
-                    }
                 }
                 if let Some(acted) = self.best_unit_shot(g, pid, uid) {
                     return acted;
@@ -5008,10 +4977,6 @@ impl AdvancedAi {
         }
         if self.safe_taker_pressure(g, pid, uid, city) {
             return true;
-        }
-        // `unwalled-city-takes-the-swarm`: see `swarm_blow`.
-        if let Some(acted) = self.swarm_blow(g, pid, uid, city) {
-            return acted;
         }
         self.base.fortify_or_stop(g, pid, uid)
     }
@@ -5191,33 +5156,6 @@ impl AdvancedAi {
             })
     }
 
-    /// `ring-fires-on-the-city`: whether a hostile in `uid`'s reach stands
-    /// beside a wounded land unit of ours, the one case a shot at a unit
-    /// outranks the shot at the city. See `siege_shooter_step`.
-    pub(super) fn ring_is_threatened(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        let Some(shooter) = g.units.get(&uid) else {
-            return false;
-        };
-        let range = g.unit_attack_range(uid).max(1);
-        g.units.values().any(|hostile| {
-            let spec = &g.rules.units[hostile.kind];
-            hostile.owner != pid
-                && g.is_at_war(pid, hostile.owner)
-                && spec.class == "military"
-                && g.city_at(hostile.pos).is_none()
-                && g.wdist(shooter.pos, hostile.pos) <= range
-                && g.unit_visible_to(hostile.id, pid)
-                && g.nbrs(hostile.pos).into_iter().any(|pos| {
-                    g.unit_ids_at(pos).iter().any(|id| {
-                        let friend = &g.units[id];
-                        friend.owner == pid
-                            && friend.hp < super::battle_planner::ROTATE_HP
-                            && g.rules.units[friend.kind].class == "military"
-                    })
-                })
-        })
-    }
-
     /// `breach-assault-closes-in`: whether this healthy melee unit, off the
     /// ring but within [`CLOSING_REACH`] of a city with no wall standing, is
     /// one the assault can call in: a free land tile beside the city is open
@@ -5360,193 +5298,6 @@ impl AdvancedAi {
             "{dealt} city damage for {taken} immediate damage; at least 60 hp remain after the predicted reply";
             city.pos);
         true
-    }
-
-    /// `unwalled-city-takes-the-swarm`: a fit melee member beside a city with
-    /// no standing wall (never built, or breached to 0: the city cannot
-    /// strike, `Game::city_can_strike`, and repairs a breach only after three
-    /// turns unattacked) strikes it every turn, whether or not this one
-    /// blow pays alone (`siege_blow`) or the force's blows open an assault
-    /// (`assault_pays`). Nothing absorbs the blow and the city heals at most
-    /// 20 a turn, so the ring's swings add up where one priced alone never
-    /// does. Live 10-05/06: 176 sieges reached a city with no walls and 107
-    /// never took it; Kish (G183, civvis-20261006T021637Z) took one blow, at
-    /// turn 96, and stood behind walls by 98. The member stands at
-    /// `ROTATE_HP` (`siege_member_fit`; a wounded one rotates out) and keeps
-    /// [`ASSAULT_SURVIVOR_HP`] past the reply, the reserved taker
-    /// [`STORM_TAKER_SURVIVOR_HP`] so it can still take the city; a blow that
-    /// takes the city lands only where the taker's would (`capture_holdable`).
-    /// `None` where the member does not swing.
-    fn swarm_blow(&mut self, g: &mut Game, pid: usize, uid: u32, city: &CityView) -> Option<bool> {
-        if !self.unwalled_city_takes_the_swarm || city.wall_hp > 0 || city.hp <= 0 {
-            return None;
-        }
-        let unit = g.units.get(&uid)?.clone();
-        if arm_of(g, uid) != Arm::Melee
-            || unit.attacks_left <= 0
-            || unit.moves_left <= 0.0
-            || g.is_embarked(&unit)
-            || !self.siege_member_fit(g, uid)
-            || !g.melee_order_is_legal(pid, uid, city.pos)
-        {
-            return None;
-        }
-        let action = Action::Attack {
-            unit: uid,
-            target: city.pos,
-        };
-        let mut after = g.speculative_clone();
-        after.apply(pid, &action).ok()?;
-        let captures = after.cities.get(&city.id).is_some_and(|c| c.owner == pid);
-        let taker = self
-            .sieges
-            .get(&city.id)
-            .is_some_and(|siege| siege.taker == Some(uid));
-        // A taker relieved by another fit melee member beside the city has
-        // no capture to keep itself for: that member takes it. Live King G191
-        // (civvis-20261006T040519Z) turn 91: the reserved Heavy Chariot at 54
-        // held beside Thebes (154, no walls) at this floor while the
-        // Swordsman that had just struck stood beside it at 85.
-        let relieved = taker
-            && g.nbrs(city.pos).into_iter().any(|pos| {
-                g.unit_ids_at(pos).iter().any(|other| {
-                    *other != uid
-                        && g.units[other].owner == pid
-                        && arm_of(g, *other) == Arm::Melee
-                        && self.siege_member_fit(g, *other)
-                })
-            });
-        let floor = if taker && !relieved {
-            STORM_TAKER_SURVIVOR_HP
-        } else {
-            ASSAULT_SURVIVOR_HP
-        };
-        if captures {
-            if !self.capture_holdable(g, pid, city.id, uid) {
-                return None;
-            }
-        } else if after
-            .units
-            .get(&uid)
-            .is_none_or(|survivor| survivor.hp < floor)
-        {
-            return None;
-        }
-        // `phantom-capture-keeps-the-siege`: see `capture_is_contingent`.
-        let contingent = self.capture_is_contingent(g, city.id);
-        g.apply(pid, &action).ok()?;
-        self.force_groups_dirty = true;
-        let captured = g.cities.get(&city.id).is_some_and(|c| c.owner == pid);
-        if captured && self.board_capture_commits(g, pid, city.id, contingent) {
-            self.remember_hold_from(city.id);
-            if let Some(siege) = self.sieges.get_mut(&city.id) {
-                if let Some(taker) = siege.taker.take() {
-                    self.reserved_units.remove(&taker);
-                }
-                siege.stage = SiegeStage::Hold;
-                siege.entered = g.turn;
-            }
-            self.census.siege_captures += 1;
-        } else if captured {
-            self.journal_contingent_capture(g, city.id, unit.kind.as_str());
-        }
-        let left = g
-            .cities
-            .get(&city.id)
-            .map_or(0, |c| if c.owner == pid { 0 } else { c.hp });
-        think!(self.journal(), Military, Decision,
-            "Siege of {}: the {} swings at the unwalled city", g.cities[&city.id].name, unit.kind;
-            "no standing wall to absorb the blow (walls {}/{}); the city at {} has {left} left; {} hp of ours after the reply; captured {captured}",
-            city.wall_hp, city.wall_max, city.hp, g.units.get(&uid).map_or(0, |u| u.hp);
-            city.pos);
-        Some(true)
-    }
-
-    /// `unwalled-city-takes-the-swarm`: a fit melee member off the ring of a
-    /// city with no standing wall walks to a free land ring tile it reaches this
-    /// turn with its attack still in hand, and swings (`swarm_blow`): the
-    /// post it is walking to may not be the one it reaches, and a member
-    /// that arrives a turn later meets walls. Its own post first, then the
-    /// nearest. The member keeps [`ASSAULT_SURVIVOR_HP`] past the city's
-    /// reply, and more than the hostile blows that reach the tile
-    /// (`approach_danger`) after it. Not the reserved taker, which keeps its
-    /// own step. `None` where no such tile exists; the post step follows.
-    /// Live King G191 (civvis-20261006T040519Z): Thebes stood without walls
-    /// at 200, 176 and 154 from turn 89 to 91 with the budget reading 1.8
-    /// turns; one Heavy Chariot struck at 89 and 90 and a Swordsman at 91,
-    /// while two Men-at-Arms closed one tile a turn and never reached the
-    /// ring; walls rose at 92.
-    fn swarm_close(&mut self, g: &mut Game, pid: usize, uid: u32, city: &CityView) -> Option<bool> {
-        if !self.unwalled_city_takes_the_swarm || city.wall_hp > 0 || city.hp <= 0 {
-            return None;
-        }
-        let unit = g.units.get(&uid)?.clone();
-        let distance = g.wdist(unit.pos, city.pos);
-        let siege = self.sieges.get(&city.id);
-        if arm_of(g, uid) != Arm::Melee
-            || !(2..=CLOSING_REACH).contains(&distance)
-            || unit.attacks_left <= 0
-            || unit.moves_left <= 0.0
-            || g.is_embarked(&unit)
-            || !self.siege_member_fit(g, uid)
-            || siege.is_some_and(|siege| siege.taker == Some(uid))
-        {
-            return None;
-        }
-        let post = siege.and_then(|siege| siege.posts.get(&uid)).copied();
-        let reachable: BTreeSet<Pos> = g.reachable(uid).into_iter().collect();
-        let mut ring: Vec<Pos> = g
-            .nbrs(city.pos)
-            .into_iter()
-            .filter(|pos| {
-                reachable.contains(pos)
-                    && g.unit_ids_at(*pos).is_empty()
-                    && g.map
-                        .get(*pos)
-                        .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-            })
-            .collect();
-        ring.sort_by_key_shared(|pos| (Some(*pos) != post, g.wdist(unit.pos, *pos), *pos));
-        let strike = Action::Attack {
-            unit: uid,
-            target: city.pos,
-        };
-        for dest in ring {
-            let mut after = g.speculative_clone();
-            if after
-                .apply(
-                    pid,
-                    &Action::MoveTo {
-                        unit: uid,
-                        to: dest,
-                    },
-                )
-                .is_err()
-                || after.units.get(&uid).map(|moved| moved.pos) != Some(dest)
-                || !after.melee_order_is_legal(pid, uid, city.pos)
-                || after.apply(pid, &strike).is_err()
-            {
-                continue;
-            }
-            let captures = after.cities.get(&city.id).is_some_and(|c| c.owner == pid);
-            let holds = after.units.get(&uid).is_some_and(|survivor| {
-                survivor.hp >= ASSAULT_SURVIVOR_HP
-                    && self.approach_danger(&after, pid, dest, uid) < f64::from(survivor.hp)
-            });
-            if !captures && !holds {
-                continue;
-            }
-            if !self.base.path_walk_to(g, pid, uid, dest) {
-                return None;
-            }
-            self.force_groups_dirty = true;
-            think!(self.journal(), Military, Decision,
-                "Siege of {}: the {} closes on the unwalled city to swing", g.cities[&city.id].name, unit.kind;
-                "{distance} tiles out, {dest:?} on the ring is in this turn's reach with the attack still in hand";
-                city.pos);
-            return Some(self.swarm_blow(g, pid, uid, city).unwrap_or(true));
-        }
-        None
     }
 
     /// Toward the unit's post for the turn, when it has one it is not on.
@@ -6024,80 +5775,6 @@ impl AdvancedAi {
             })
             .map(|(uid, _)| *uid)
             .collect()
-    }
-
-    /// `siege-keeps-a-shooter`: for each walled siege in Invest or Reduce
-    /// whose walls stand at or under [`KEEPER_WALL_SHARE`] of their pool, the
-    /// one ranged unit of ours that stays to fire on them this turn when every
-    /// one in range of the city would otherwise rotate out to heal: the
-    /// healthiest that keeps [`KEEPER_SURVIVE_MARGIN`] past its danger. None
-    /// when a healthy one in range already fires. Live King
-    /// civvis-20261005T104725Z (game 122): Tenochtitlan's walls went 13 ->
-    /// 100 (turns 82-87), 59 -> 100 (98-102) and 40 -> 100 (111-116) while
-    /// its gun and Crossbowmen all rotated out to heal together.
-    pub(super) fn siege_wall_keepers(
-        &self,
-        g: &Game,
-        pid: usize,
-        field: &mut super::battle_planner::DangerField,
-    ) -> BTreeSet<u32> {
-        let mut keepers = BTreeSet::new();
-        if !self.siege_keeps_a_shooter {
-            return keepers;
-        }
-        let heals = !g.is_arena() || g.tactics.heal;
-        for (cid, siege) in &self.sieges {
-            if !matches!(siege.stage, SiegeStage::Invest | SiegeStage::Reduce) {
-                continue;
-            }
-            let Some(city) = CityView::of(g, *cid) else {
-                continue;
-            };
-            if city.owner == pid
-                || !g.is_at_war(pid, city.owner)
-                || city.wall_hp <= 0
-                || city.wall_max <= 0
-                || f64::from(city.wall_hp) > KEEPER_WALL_SHARE * f64::from(city.wall_max)
-            {
-                continue;
-            }
-            let in_range: Vec<u32> = g
-                .units
-                .values()
-                .filter(|unit| {
-                    let spec = &g.rules.units[unit.kind];
-                    unit.owner == pid
-                        && spec.class == "military"
-                        && spec.has_ranged_attack()
-                        && spec.domain.as_deref() != Some("air")
-                        && !g.is_embarked(unit)
-                        && unit.attacks_left > 0
-                        && unit.moves_left > 0.0
-                        && g.wdist(unit.pos, city.pos) <= g.unit_attack_range(unit.id).max(1)
-                })
-                .map(|unit| unit.id)
-                .collect();
-            let wounded = |uid: u32| {
-                heals
-                    && (g.units[&uid].hp < super::battle_planner::ROTATE_HP
-                        || self.battle_planner_recovering.contains(&uid))
-            };
-            if in_range.iter().any(|uid| !wounded(*uid)) {
-                continue;
-            }
-            let keeper = in_range
-                .into_iter()
-                .filter_map(|uid| {
-                    let unit = &g.units[&uid];
-                    let danger = field.rotation_danger(unit.pos, uid);
-                    (f64::from(unit.hp) - danger >= KEEPER_SURVIVE_MARGIN)
-                        .then_some((unit.hp, Reverse(uid)))
-                })
-                .max()
-                .map(|(_, Reverse(uid))| uid);
-            keepers.extend(keeper);
-        }
-        keepers
     }
 
     /// Whether a fit gun near a walled siege serves it whatever row the
@@ -6637,10 +6314,6 @@ mod capture_tests;
 #[cfg(test)]
 mod breach_tests;
 
-/// `breaker-bought-for-the-siege`: the wall-breaker a held siege waits for,
-/// bought. See `siege_train/breaker_purchase.rs`.
-mod breaker_purchase;
-
 mod muster_home_screen;
 /// `siege-guns-take-a-reachable-post`: a gun that cannot close on its post
 /// takes one it can reach. See `siege_train/reachable_post.rs`.
@@ -6649,9 +6322,6 @@ pub(super) use reachable_post::HeldPost;
 
 #[cfg(test)]
 mod reachable_post_tests;
-
-#[cfg(test)]
-mod breaker_purchase_tests;
 
 #[cfg(test)]
 mod breaker_tests;
@@ -7319,9 +6989,6 @@ mod storm_tests;
 mod capture_hold_tests;
 
 #[cfg(test)]
-mod keeper_tests;
-
-#[cfg(test)]
 mod tower_ring_tests;
 
 #[cfg(test)]
@@ -7340,9 +7007,6 @@ mod air_tests;
 mod swarm_tests;
 
 #[cfg(test)]
-mod spared_tests;
-
-#[cfg(test)]
 mod seal_tests;
 
 #[cfg(test)]
@@ -7350,18 +7014,3 @@ mod post_reachability_tests;
 
 #[cfg(test)]
 mod native_route_predicate_tests;
-
-#[cfg(test)]
-mod native_muster_approach_tests;
-
-/// `stage-reads-the-muster-breakers`: see the module.
-mod stage_reads_the_muster;
-
-#[cfg(test)]
-mod stage_reads_the_muster_tests;
-
-/// `unwalled-ring-steps-in`: see the module.
-mod unwalled_ring;
-
-#[cfg(test)]
-mod unwalled_ring_tests;

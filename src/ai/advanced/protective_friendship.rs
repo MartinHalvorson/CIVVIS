@@ -270,15 +270,9 @@ impl AdvancedAi {
         // not while `denial-war-needs-the-lane-edge` would refuse that war.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
-        // `racer-friend-lapses-at-the-edge`: on that seat too, once our army
-        // clears the denial war's edge against the racer.
         if self.friendship_ends_at_the_race
-            && (!self.score_keeps_friends_on(g)
-                || self.racer_friend_lapses_at_the_edge_at(g, pid, other))
+            && !self.score_keeps_friends_on(g)
             && self.friend_is_racing(g, other)
-            && self
-                .gated_race_keeps_the_friend(g, pid, other, lapsed)
-                .is_none()
         {
             return Some(if self.score_keeps_friends_on(g) {
                 "racer-friend-lapses-at-the-edge: they are racing to win and our army clears the denial edge, so they are left to the counter"
@@ -293,11 +287,6 @@ impl AdvancedAi {
             && g.military_power(other) < FRIENDSHIP_PREY_RATIO * g.military_power(pid)
         {
             return Some("friendship-spares-the-prey: a conquest to make");
-        }
-        // `first-capital-before-the-walls`: a declared friendship forbids the
-        // war the opening is for. `false` with the gene off.
-        if self.first_capital_spares_friendship(g, pid, other) {
-            return Some("first-capital-before-the-walls: their capital is the opening's target");
         }
         // `edge-unit-rushes-from-the-capital`: a declared friendship forbids
         // the war the rush is for. `false` off the rush.
@@ -450,9 +439,6 @@ impl AdvancedAi {
             && self.journal().wants(crate::reasoning::Level::Decision)
         {
             let civ = g.players[partner].civ.clone();
-            if let Some(power) = self.gated_race_keeps_the_friend(g, pid, partner, &lapsed) {
-                self.journal_gated_race_renewal(g, partner, power);
-            }
             if keeps_friends {
                 let tiles = Self::score_friend_distance(g, pid, partner);
                 let power = g.military_power(partner);

@@ -38,45 +38,6 @@ fn plan() -> StrategicPlan {
 }
 
 #[test]
-fn free_scout_leaves_home_and_continues_revealing_distant_ground() {
-    let (mut g, mut ai, scout, home) = board();
-    ai.chokepoint_garrison = true;
-    let known = g.players[0].explored.len();
-    for _ in 0..8 {
-        g.turn += 1;
-        let moves = g.unit_max_moves(scout);
-        let unit = g.units.get_mut(&scout).unwrap();
-        unit.moves_left = moves;
-        unit.moved = false;
-        unit.acted = false;
-        unit.attacks_left = 1;
-        assert!(ai.advanced_military_step_with_decline(&mut g, 0, scout, &plan(), true));
-    }
-    assert!(g.wdist(home, g.units[&scout].pos) >= 7);
-    assert!(g.players[0].explored.len() > known + 15);
-}
-
-#[test]
-fn routine_gate_goes_to_a_combat_unit_instead_of_the_scout() {
-    let (mut g, mut ai, scout, _) = board();
-    for row in 0..18 {
-        if row != 9 {
-            let at = crate::hex::offset_to_axial(14, row);
-            g.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("mountain");
-        }
-    }
-    let gap = crate::hex::offset_to_axial(14, 9);
-    g.units.get_mut(&scout).unwrap().pos = gap;
-    let warrior = g.spawn_test_unit("warrior", 0, crate::hex::offset_to_axial(16, 9));
-    g.found_city_for(1, crate::hex::offset_to_axial(8, 9), None);
-    g.players[0].explored = g.map.tiles.keys().copied().collect();
-    ai.chokepoint_garrison = true;
-    ai.chokepoint_gate_plan(&g, 0);
-    assert_eq!(ai.chokepoint_gates.post(scout), None);
-    assert!(ai.chokepoint_gates.post(warrior).is_some());
-}
-
-#[test]
 fn bound_guard_and_frozen_controller_keep_their_existing_roles() {
     let (mut g, mut ai, scout, home) = board();
     let settler = g.spawn_test_unit("settler", 0, home);

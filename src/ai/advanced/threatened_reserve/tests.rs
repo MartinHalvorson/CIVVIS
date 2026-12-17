@@ -170,19 +170,3 @@ fn local_reserve_releases_a_purchase_blocked_by_an_existing_or_queued_defender()
     });
     assert_eq!(ai().threatened_city_gold_floor(&g, 0, &plan), 0.0);
 }
-
-#[test]
-fn local_reserve_preserves_the_selected_native_emergency_signal() {
-    let (mut g, cid, _, mut plan) = board();
-    plan.threatened_city = None;
-    g.turn = 50;
-    g.cities.get_mut(&cid).unwrap().hp = 150;
-    g.cities.get_mut(&cid).unwrap().last_attacked = 49;
-    let mut controller = ai();
-    assert_eq!(controller.threatened_city_gold_floor(&g, 0, &plan), 0.0);
-    controller.enable_native_emergency_purchase();
-    let quote = g.unit_purchase_cost(0, cid, "archer", "gold").unwrap();
-    assert_eq!(controller.threatened_city_gold_floor(&g, 0, &plan), quote);
-    g.turn += 10;
-    assert_eq!(controller.threatened_city_gold_floor(&g, 0, &plan), 0.0);
-}

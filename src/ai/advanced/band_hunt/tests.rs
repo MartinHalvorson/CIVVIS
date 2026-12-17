@@ -23,7 +23,7 @@ fn fixture() -> (Game, AdvancedAi, u32) {
     g.current = 0;
     g.turn = 180;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_war_kills_the_bands();
+    ai.enable_war_kills_the_bands_2();
     (g, ai, rival_city)
 }
 
@@ -37,11 +37,6 @@ fn plan_on(city: Option<u32>) -> StrategicPlan {
         assessed_turn: 0,
         rush: false,
     }
-}
-
-#[test]
-fn war_kills_the_bands_is_opt_in() {
-    opt_in_off_in_both_controllers("war-kills-the-bands", |ai| ai.war_kills_the_bands);
 }
 
 /// G409's shape: a Spanish band three tiles from a cavalry of ours, at war.
@@ -69,7 +64,7 @@ fn both_hunts_reserve_the_army_for_enabled_victories() {
             })
             .unwrap();
             if use_early_hunt {
-                ai.disable_war_kills_the_bands();
+                ai.disable_war_kills_the_bands_2();
                 ai.enable_war_kills_the_bands_2();
             }
             let start = (13, 12);
@@ -92,47 +87,6 @@ fn both_hunts_reserve_the_army_for_enabled_victories() {
 }
 
 #[test]
-fn no_kill_off_the_gene_at_peace_out_of_reach_reserved_escorted_or_on_the_ring() {
-    for case in ["off", "peace", "far", "reserved", "escorted", "ring"] {
-        let (mut g, mut ai, rival_city) = fixture();
-        let at = match case {
-            "far" => (24, 18),
-            "ring" => (21, 12),
-            _ => (16, 12),
-        };
-        let band = g.spawn_test_unit("rock_band", 1, at);
-        let start = if case == "ring" { (24, 12) } else { (13, 12) };
-        let hunter = g.spawn_test_unit("cavalry", 0, start);
-        let mut reserved = BTreeSet::new();
-        let mut plan = plan_on(None);
-        match case {
-            "off" => ai.disable_war_kills_the_bands(),
-            "peace" => g.at_war.clear(),
-            "reserved" => {
-                reserved.insert(hunter);
-            }
-            "escorted" => {
-                g.spawn_test_unit("warrior", 1, at);
-            }
-            "ring" => {
-                // The hunter stands on the siege ring of the campaign's
-                // objective, and the band is in its reach.
-                plan = plan_on(Some(rival_city));
-            }
-            _ => {}
-        }
-        let hunters = ai.plan_band_hunt(&mut g, 0, &plan, &reserved);
-        assert!(hunters.is_empty(), "{case}: no hunt");
-        assert!(g.units.contains_key(&band), "{case}: the band stands");
-        if case == "ring" {
-            // The control: off the ring's campaign, the same walk is taken.
-            let hunters = ai.plan_band_hunt(&mut g, 0, &plan_on(None), &reserved);
-            assert_eq!(hunters, BTreeSet::from([hunter]), "ring control");
-        }
-    }
-}
-
-#[test]
 fn war_kills_the_bands_2_is_opt_in() {
     opt_in_off_in_both_controllers("war-kills-the-bands-2", |ai| ai.war_kills_the_bands_2);
 }
@@ -142,33 +96,23 @@ fn war_kills_the_bands_2_is_opt_in() {
 /// melee-capable one.
 #[test]
 fn version_two_hunts_with_melee_bodies_only() {
-    let run = |v2: bool, with_cavalry: bool| {
+    let run = |with_cavalry: bool| {
         let (mut g, mut ai, _) = fixture();
-        if v2 {
-            ai.disable_war_kills_the_bands();
-            ai.enable_war_kills_the_bands_2();
-        }
+        ai.enable_war_kills_the_bands_2();
         let band = g.spawn_test_unit("rock_band", 1, (15, 12));
-        let trebuchet = g.spawn_test_unit("trebuchet", 0, (13, 12));
+        g.spawn_test_unit("trebuchet", 0, (13, 12));
         let cavalry = with_cavalry.then(|| g.spawn_test_unit("cavalry", 0, (11, 12)));
         let hunters = ai.plan_band_hunt(&mut g, 0, &plan_on(None), &BTreeSet::new());
-        (hunters, trebuchet, cavalry, g.units.contains_key(&band))
+        (hunters, cavalry, g.units.contains_key(&band))
     };
-    let (hunters, trebuchet, _, standing) = run(false, false);
-    assert_eq!(
-        hunters,
-        BTreeSet::from([trebuchet]),
-        "v1 sends the siege gun"
-    );
-    assert!(!standing);
-    let (hunters, _, _, standing) = run(true, false);
-    assert!(hunters.is_empty(), "v2: no melee body, no hunt");
+    let (hunters, _, standing) = run(false);
+    assert!(hunters.is_empty(), "a siege gun is no hunter");
     assert!(standing);
-    let (hunters, _, cavalry, standing) = run(true, true);
+    let (hunters, cavalry, standing) = run(true);
     assert_eq!(
         hunters,
         BTreeSet::from([cavalry.unwrap()]),
-        "v2 sends the cavalry"
+        "the cavalry goes"
     );
     assert!(!standing);
 }
@@ -179,7 +123,7 @@ fn version_two_hunts_with_melee_bodies_only() {
 fn version_two_hunts_in_the_military_pass() {
     let run = |v2: bool| {
         let (mut g, mut ai, _) = fixture();
-        ai.disable_war_kills_the_bands();
+        ai.disable_war_kills_the_bands_2();
         if v2 {
             ai.enable_war_kills_the_bands_2();
         }

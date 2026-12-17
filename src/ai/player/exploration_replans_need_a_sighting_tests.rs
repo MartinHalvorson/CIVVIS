@@ -32,9 +32,8 @@ fn exploring_step(seed: u64) -> (Game, u32, Pos) {
     (game, unit, to)
 }
 
-/// Whether `move unit to` re-opens the turn on `game`, with the gene as `on`.
-fn reopens(mut game: Game, unit: u32, to: Pos, on: bool) -> Option<bool> {
-    game.exploration_replans_need_a_sighting = on;
+/// Whether `move unit to` re-opens the turn on `game`.
+fn reopens(mut game: Game, unit: u32, to: Pos) -> Option<bool> {
     let explored = game.players[0].explored.len();
     let reopened = execute_observed_action_recorded(
         &mut game,
@@ -49,18 +48,6 @@ fn reopens(mut game: Game, unit: u32, to: Pos, on: bool) -> Option<bool> {
         "fixture: the step must explore ground"
     );
     reopened
-}
-
-#[test]
-fn explored_empty_ground_re_opens_the_turn_only_without_the_gene() {
-    let (game, unit, to) = exploring_step(1);
-    assert_eq!(
-        foreign_in_sight(&game, 0),
-        0,
-        "fixture: nobody foreign in sight"
-    );
-    assert_eq!(reopens(game.clone(), unit, to, false), Some(true));
-    assert_eq!(reopens(game, unit, to, true), Some(false));
 }
 
 /// A board, the step, and a land tile the step brings into sight that was
@@ -97,5 +84,5 @@ fn explored_ground_showing_a_foreign_unit_re_opens_the_turn() {
     let mut sighted = game;
     let foreign = sighted.player_unit_ids(1)[0];
     sighted.units.get_mut(&foreign).unwrap().pos = newly;
-    assert_eq!(reopens(sighted, unit, to, true), Some(true));
+    assert_eq!(reopens(sighted, unit, to), Some(true));
 }

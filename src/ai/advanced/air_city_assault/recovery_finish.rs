@@ -332,7 +332,7 @@ mod tests {
             rush: false,
         };
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        ai.air_surge = true;
+        ai.air_surge_2 = true;
         ai.phantom_capture_keeps_the_siege = true;
         ai.observe_frame_cities(&g);
         ai.observe_air_assault_frame(BTreeSet::from([TARGET]), 2);

@@ -592,7 +592,7 @@ impl AdvancedAi {
     /// station could start before 231, and Gran Colombia won at 233.
     /// `false` with both genes off.
     pub(super) fn answer_holds_the_pad(&self, g: &Game, pid: usize) -> bool {
-        if !self.science_drive_answers_from_the_pad && !self.science_drive_answers_from_the_pad_2 {
+        if !self.science_drive_answers_from_the_pad_2 {
             return false;
         }
         let slack = usize::from(self.science_drive_answers_from_the_pad_2);

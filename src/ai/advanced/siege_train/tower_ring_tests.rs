@@ -97,65 +97,6 @@ fn cavalry_beside_a_tower_gets_no_bypass() {
     assert!(!ai.tower_bypasses(&g, 0, knight, &city));
 }
 
-/// An Archer two tiles from walled `city_behind`, a hostile Warrior it can
-/// reach, and nothing it can kill.
-fn archer_and_warrior(g: &mut Game, cid: u32) -> (u32, u32) {
-    let post = at_distance(g, cid, 2)[0];
-    let archer = g.spawn_unit("archer", 0, post);
-    let enemy_at = g
-        .nbrs(post)
-        .into_iter()
-        .find(|pos| g.wdist(*pos, g.cities[&cid].pos) >= 2 && g.unit_ids_at(*pos).is_empty())
-        .unwrap();
-    let warrior = g.spawn_unit("warrior", 1, enemy_at);
-    (archer, warrior)
-}
-
-#[test]
-fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid) = city_behind(&["walls"]);
-        let (archer, warrior) = archer_and_warrior(&mut g, cid);
-        let before = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        let mut ai = AdvancedAi::new();
-        ai.enable_siege_train();
-        if gene {
-            ai.enable_ring_fires_on_the_city();
-        }
-        let city = CityView::of(&g, cid).unwrap();
-        assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
-        let after = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        let hit_unit = g.units.get(&warrior).is_none_or(|unit| unit.hp < 100);
-        if gene {
-            assert_ne!(after, before, "the shot went to the city");
-            assert!(!hit_unit);
-        } else {
-            assert_eq!(after, before);
-            assert!(hit_unit, "the shot went to the Warrior");
-        }
-    }
-}
-
-#[test]
-fn a_hostile_beside_a_wounded_friend_still_draws_the_shot() {
-    let (mut g, cid) = city_behind(&["walls"]);
-    let (archer, warrior) = archer_and_warrior(&mut g, cid);
-    let beside = g
-        .nbrs(g.units[&warrior].pos)
-        .into_iter()
-        .find(|pos| g.unit_ids_at(*pos).is_empty() && g.city_at(*pos).is_none())
-        .unwrap();
-    let friend = g.spawn_unit("swordsman", 0, beside);
-    g.units.get_mut(&friend).unwrap().hp = 30;
-    let mut ai = AdvancedAi::new();
-    ai.enable_siege_train();
-    ai.enable_ring_fires_on_the_city();
-    assert!(ai.ring_is_threatened(&g, 0, archer));
-    let city = CityView::of(&g, cid).unwrap();
-    assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
-    assert!(g.units.get(&warrior).is_none_or(|unit| unit.hp < 100));
-}
-
 #[test]
 fn relief_army_contests_yields_siege_train_and_releases_taker() {
     let (mut g, cid) = city_behind(&["walls"]);

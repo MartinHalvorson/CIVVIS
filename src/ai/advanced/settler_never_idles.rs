@@ -380,7 +380,7 @@ impl AdvancedAi {
                     the forecast cannot price that Loyalty pressure, and the exhaustion \
                     search will not guess at a city it would hand to that rival");
         }
-        if !self.exhaustion_loyalty_guard && !self.science_targeted(g) {
+        if !self.science_targeted(g) {
             return;
         }
         let before = candidates.len();
@@ -752,11 +752,10 @@ impl AdvancedAi {
                 }
             }
             if defer_loyalty {
-                let check_sphere = self.exhaustion_loyalty_guard || science_targeted;
                 risk_passed.retain(|&pos| {
                     self.exhaustion_site_unpriceable_cached(g, pid, cache, pos)
                         .is_none()
-                        && !(check_sphere && cache.inside_rival_sphere(g, pid, pos))
+                        && !(science_targeted && cache.inside_rival_sphere(g, pid, pos))
                 });
             } else if live_fallback_loyalty {
                 risk_passed.retain(|&pos| {
@@ -797,7 +796,7 @@ impl AdvancedAi {
         }
         // The prior present-age forecast remains optional. Price the imminent
         // age on the nearest reachable shortlist even without that option.
-        let price_present = self.exhaustion_loyalty_guard || science_targeted;
+        let price_present = science_targeted;
         let mut remaining = legal.as_slice();
         let mut retries = 0usize;
         while retries <= STRANDED_FORECAST_RETRIES {
@@ -862,7 +861,7 @@ impl AdvancedAi {
             // fleet. `false` with the gene off.
             && !self.raiders_refuse_the_fallback_founding(g, pid, uid, here)
             && self.exhaustion_site_unpriceable(g, pid, here).is_none()
-            && !((self.exhaustion_loyalty_guard || science_targeted)
+            && !(science_targeted
                 && Self::inside_rival_sphere(g, pid, here))
             && self
                 .exhaustion_site_hold_verdict(g, pid, here, true)

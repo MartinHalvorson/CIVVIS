@@ -536,9 +536,6 @@ impl AdvancedAi {
         let supply_wanted = (g.city_max_wall_hp(target) as usize)
             .div_ceil(100)
             .clamp(1, SUPPLY_GUNS_MAX);
-        let supply_short = self.breaker_supply_scales
-            && g.city_max_wall_hp(target) >= SUPPLY_WALL_HP
-            && counts.siege < supply_wanted;
         // `breaker-supply-scales-2`: the same parallel supply, only for an
         // original capital Domination needs, without setting aside a
         // building already under way, and the stronger gun only when it is
@@ -549,7 +546,7 @@ impl AdvancedAi {
             && g.city_max_wall_hp(target) >= SUPPLY_WALL_HP
             && counts.siege < supply_wanted;
         let walls_short = matched.is_some_and(|guns| counts.siege < guns);
-        let parallel = supply_short || supply_v2 || walls_short;
+        let parallel = supply_v2 || walls_short;
         let queued_arrival = if counts.land_siege_power > 0.0
             && !breach_shortfall
             && counts.siege == 1
@@ -627,15 +624,6 @@ impl AdvancedAi {
                     continue;
                 }
                 let city = &g.cities[&cid];
-                // `breaker-supply-scales`: a building already under way, not
-                // a defence, may yield to the gun if the gun arrives soon.
-                let displaceable = supply_short
-                    && matches!(city.queue.first(), Some(Item::Building { building })
-                    if !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    ))
-                    && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
                 let fresh_routine = match city.queue.as_slice() {
                     [] => false,
                     [queued]
@@ -654,7 +642,7 @@ impl AdvancedAi {
                     }
                     _ => continue,
                 };
-                if !city.queue.is_empty() && !fresh_routine && !displaceable {
+                if !city.queue.is_empty() && !fresh_routine {
                     continue;
                 }
                 let busy = !city.queue.is_empty() && !fresh_routine;
@@ -694,11 +682,9 @@ impl AdvancedAi {
                 let soonest = bucket.iter().map(|c| c.1).min_by(f64::total_cmp)?;
                 bucket
                     .into_iter()
-                    .filter(|c| {
-                        !supply_v2 || supply_short || c.1 <= soonest + SUPPLY_STRENGTH_WINDOW
-                    })
+                    .filter(|c| !supply_v2 || c.1 <= soonest + SUPPLY_STRENGTH_WINDOW)
                     .min_by(|a, b| {
-                        let by_strength = if supply_short || supply_v2 {
+                        let by_strength = if supply_v2 {
                             strength(&b.3).total_cmp(&strength(&a.3))
                         } else {
                             std::cmp::Ordering::Equal

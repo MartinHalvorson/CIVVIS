@@ -64,7 +64,7 @@ fn spawn(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
 
 fn gene_on() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_defend_force_holds_the_city();
+    ai.enable_defend_force_holds_the_city_2();
     ai
 }
 
@@ -76,47 +76,12 @@ fn front() -> (Game, Pos) {
     (g, city)
 }
 
-/// Every unit's (id, position, health, owner) and every city's: what a pass
-/// that did nothing leaves unchanged.
-fn board_print(g: &Game) -> Vec<(u32, Pos, i32, usize)> {
-    let mut out: Vec<(u32, Pos, i32, usize)> = g
-        .units
-        .values()
-        .map(|unit| (unit.id, unit.pos, unit.hp, unit.owner))
-        .collect();
-    out.extend(
-        g.cities
-            .values()
-            .map(|city| (city.id, city.pos, city.hp, city.owner)),
-    );
-    out.sort();
-    out
-}
-
 /// A free ring tile of `city` on the side of `toward`.
 fn ring_tile_toward(g: &Game, city: Pos, toward: Pos) -> Pos {
     g.nbrs(city)
         .into_iter()
         .min_by_key(|tile| (g.wdist(*tile, toward), *tile))
         .unwrap()
-}
-
-#[test]
-fn off_draws_nothing_and_leaves_the_board() {
-    let (mut g, city) = front();
-    let warrior = spawn(&mut g, "warrior", 0, city);
-    spawn(&mut g, "archer", 0, at(9, 9));
-    spawn(&mut g, "spearman", 0, at(7, 9));
-    spawn(&mut g, "swordsman", 1, at(11, 8));
-    let mut ai = AdvancedAi::new();
-    ai.disable_defend_force_holds_the_city();
-    let before = board_print(&g);
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan, HoldPlan::default());
-    assert_eq!(board_print(&g), before, "the gene off touches nothing");
-    assert_eq!(ai.defend_hold_step(&mut g, 0, warrior), None);
-    let cid = g.city_at(city).unwrap();
-    assert!(!ai.defend_hold_holds(cid));
 }
 
 #[test]
@@ -334,31 +299,11 @@ fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
         (cid, centre, HoldRole::Centre)
     );
     assert_eq!(ai.coastal_garrison_post(&g, 0, spare), None);
-    assert_eq!(gene_on().coastal_garrison_post(&g, 0, warrior), None);
     g.cities.get_mut(&cid).unwrap().wall_hp = 50;
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
     g.map.tiles.get_mut(&beside).unwrap().terrain = name!("grassland");
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
-}
-
-#[test]
-fn version_two_turns_version_one_off_and_carries_its_reads() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_defend_force_holds_the_city();
-    ai.enable_defend_force_holds_the_city_2();
-    assert!(!ai.defend_force_holds_the_city);
-    assert!(ai.defend_force_holds_the_city_2);
-    assert!(ai.defend_hold_on());
-    let (mut g, city) = front();
-    let warrior = spawn(&mut g, "warrior", 0, city);
-    {
-        let beside = ring_tile_toward(&g, city, at(12, 8));
-        spawn(&mut g, "swordsman", 1, beside)
-    };
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan.posts[&warrior].role, HoldRole::Centre);
-    assert!(ai.defend_hold_holds(g.city_at(city).unwrap()));
 }
 
 #[test]
@@ -383,11 +328,6 @@ fn barbarians_form_no_hold_under_version_two() {
         "a raider is no capturer"
     );
     assert!(ai.defend_hold_plan.posts.is_empty());
-    // Version one held it.
-    let mut g = build();
-    let mut ai = gene_on();
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan.cities.len(), 1);
 }
 
 #[test]
@@ -512,6 +452,7 @@ fn the_positions_plan_leaves_this_turns_posts_alone() {
     assert!(ai.defend_hold_member_v2(warrior));
     // Version one leaves the planner as it was.
     let mut ai = gene_on();
+    ai.disable_defend_force_holds_the_city_2();
     ai.preview_hold_members(&g, 0);
     assert!(!ai.defend_hold_member_v2(warrior));
     assert!(ai.defend_hold_members.is_empty());
@@ -590,11 +531,7 @@ fn our_seat(arm: Arm) -> AdvancedAi {
             (gene.enable)(&mut ai);
         }
     }
-    ai.disable_defend_force_holds_the_city();
     ai.disable_defend_force_holds_the_city_2();
-    if arm.v1 {
-        ai.enable_defend_force_holds_the_city();
-    }
     if arm.v2 {
         ai.enable_defend_force_holds_the_city_2();
     }

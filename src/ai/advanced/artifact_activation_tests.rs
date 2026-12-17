@@ -61,8 +61,7 @@ fn fixture() -> (AdvancedAi, Game, Vec<u32>, crate::Pos) {
             required_great_work: Some("artifact".into()),
             ..Default::default()
         });
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_artifact_before_more_museums();
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
     assert!(g.can_produce(0, cities[0], &digger()));
     assert!(!g.excavation_sites(0).is_empty());
     (ai, g, cities, site)
@@ -72,65 +71,6 @@ fn digger() -> Item {
     Item::Unit {
         unit: crate::name!("archaeologist"),
     }
-}
-
-#[test]
-fn artifact_activation_is_reversible_and_off_in_both_controllers() {
-    super::test_support::opt_in_off_in_both_controllers("artifact-before-more-museums", |ai| {
-        ai.artifact_before_more_museums
-    });
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.base.artifact_before_more_museums);
-    ai.enable_artifact_before_more_museums();
-    assert!(ai.base.artifact_before_more_museums);
-    ai.disable_artifact_before_more_museums();
-    assert!(!ai.base.artifact_before_more_museums);
-}
-
-#[test]
-fn artifact_activation_supplies_a_digger_instead_of_more_empty_museums() {
-    let (ai, mut g, cities, _) = fixture();
-    assert_eq!(
-        ai.base
-            .live_great_person_cultural_item(&g, 0, cities[0], "artifact"),
-        Some(digger())
-    );
-    assert_eq!(
-        ai.base
-            .live_great_person_cultural_item(&g, 0, cities[1], "artifact"),
-        None
-    );
-    let off = BasicAi::new();
-    assert!(
-        matches!(off.live_great_person_cultural_item(&g, 0, cities[1], "artifact"),
-        Some(Item::Building { building }) if building == "archaeological_museum")
-    );
-    assert!(ai.base.prioritize_live_great_person_activation(&mut g, 0));
-    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&digger()));
-    assert_eq!(
-        g.cities
-            .values()
-            .filter(|c| c.queue.contains(&digger()))
-            .count(),
-        1
-    );
-    let plan = ai.assess(&g, 0);
-    ai.reconcile_production_commitments(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&digger()));
-}
-
-#[test]
-fn artifact_activation_waits_for_existing_or_queued_digger() {
-    let (ai, mut g, cities, _) = fixture();
-    let uid = g.spawn_test_unit("archaeologist", 0, g.cities[&cities[0]].pos);
-    assert_eq!(
-        ai.base
-            .live_great_person_cultural_item(&g, 0, cities[0], "artifact"),
-        None
-    );
-    g.remove_unit(uid);
-    g.cities.get_mut(&cities[1]).unwrap().queue.push(digger());
-    assert!(!ai.base.prioritize_live_great_person_activation(&mut g, 0));
 }
 
 #[test]
@@ -180,32 +120,4 @@ fn artifact_activation_respects_owned_land_digs_legal_builds_and_deadline() {
             .live_great_person_cultural_item(&g, 0, cities[0], "artifact"),
         None
     );
-}
-
-#[test]
-fn artifact_activation_leaves_active_units_and_damaged_city_queues_alone() {
-    let (ai, mut g, cities, _) = fixture();
-    g.cities
-        .get_mut(&cities[0])
-        .unwrap()
-        .queue
-        .push(Item::Unit {
-            unit: crate::name!("builder"),
-        });
-    assert!(!ai.base.prioritize_live_great_person_activation(&mut g, 0));
-    g.cities.get_mut(&cities[0]).unwrap().queue.clear();
-    g.cities.get_mut(&cities[0]).unwrap().hp = 190;
-    assert_eq!(
-        ai.base
-            .live_great_person_cultural_item(&g, 0, cities[0], "artifact"),
-        None
-    );
-}
-
-#[test]
-fn artifact_activation_does_not_rebuild_capacity_when_slots_are_known_full() {
-    let (ai, mut g, cities, _) = fixture();
-    g.players[0].live_open_great_work_slots = Some(Default::default());
-    assert!(!ai.base.prioritize_live_great_person_activation(&mut g, 0));
-    assert!(cities.iter().all(|cid| g.cities[cid].queue.is_empty()));
 }

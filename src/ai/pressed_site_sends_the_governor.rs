@@ -95,10 +95,7 @@ impl BasicAi {
                 }
                 match state.city {
                     None => true,
-                    Some(source) => {
-                        self.capital_governor_may_depart(g, pid, governor)
-                            && self.pressed_site_source_gives_up(g, pid, source)
-                    }
+                    Some(source) => self.pressed_site_source_gives_up(g, pid, source),
                 }
             })
             .count()

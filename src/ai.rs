@@ -425,7 +425,6 @@ mod barbarians;
 mod builders;
 mod campus_buildings;
 mod campus_sites;
-mod capital_keeps_its_governor;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
@@ -1363,8 +1362,6 @@ impl PartialEq for SafeHealingTargets {
     }
 }
 
-impl Eq for SafeHealingTargets {}
-
 /// A cache slot that a clone does NOT inherit.
 ///
 /// ⚠⚠ Every other `Arc<Mutex<..>>` cache on `BasicAi` is keyed by CONTENT --
@@ -1670,14 +1667,6 @@ pub struct BasicAi {
     pub(crate) gold_unit_buys_read_the_host_quote: bool,
     /// Scale each district family by how much of the empire still lacks it.
     pub(crate) district_coverage: bool,
-    /// Version 2 of `district_coverage`: the same coverage term with a
-    /// deeper floor — a family every city holds falls to a quarter of its
-    /// bred weight, not half. Version 1's record is a score-share gain (z
-    /// +2.2 on the 08-24 screen) with no win column, so the lever is pushed
-    /// further in the direction that paid; a probe of the opposite direction
-    /// (queued districts counted as held) lost share. Implies version 1; its
-    /// enable turns version 1 off. Opt-in gene `district-coverage-2`.
-    pub(crate) district_coverage_2: bool,
     /// Break a production COST TIE by which great-work slots can actually be filled.
     pub(crate) slot_kind_tiebreak: bool,
     pursue_religion: bool,
@@ -1743,8 +1732,6 @@ pub struct BasicAi {
     /// five-turn Governor when the city's runway is under
     /// [`VICTOR_SHORT_RUNWAY_TURNS`].
     pub(crate) victor_first_for_a_short_runway: bool,
-    /// Opt-in: an original capital keeps a Governor needed for its Loyalty.
-    pub(crate) capital_keeps_its_governor: bool,
     /// Build a building that MAKES SCIENCE before one that does not.
     ///
     /// Buildings are picked cheapest-first, and that order is deliberate policy
@@ -1774,26 +1761,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `first-granary-reserve-3`.
     pub(crate) housing_reserve: bool,
-    /// A city's first Campus ahead of its Harbor in this governor. The
-    /// coastal block below asked every coastal city for a Harbor before any
-    /// specialty district, and the four-player Tiny Pangaea is mostly coast:
-    /// live King Gran Colombia started ZERO Campuses between turns 20 and 65
-    /// in two of three games (first Campus turn 86 after seven Harbors in
-    /// 2026-10-01T030914Z), and science fell from parity at turn 40 to a third
-    /// of the best rival's by turn 65 in every game but the one that opened a
-    /// Campus at turn 43.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor`.
-    pub(crate) campus_before_harbor: bool,
-    /// The capital's first Campus before its next Settler, once the empire
-    /// holds three cities. The capital is the settler pump of the land grab:
-    /// on live King Gran Colombia it trained eight Settlers between turns 6
-    /// and 57 (2026-10-01T053931Z) and sat at population 2-3 with no Campus
-    /// until turn 66 (none by turn 75 in T050754Z), while science trailed
-    /// 15 against 56 at turn 60.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor-2`.
-    pub(crate) capital_campus_first: bool,
     /// A city's Monument ahead of the military floor and the Settler step.
     /// In the opening book the capital's Monument is its second build
     /// (`ai/monument_opens_the_city.rs`); past the book this governor's step
@@ -1851,10 +1818,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `builder-before-the-army-3`.
     pub(crate) builder_before_the_army_3: bool,
-    /// `builders-before-the-lent-floor`: above the genome's own army floor,
-    /// a unit for a Domination war's lent margin waits for the Builder
-    /// backlog. Set from `AdvancedAi`.
-    pub(crate) builders_before_the_lent_floor: bool,
     /// `best_military` credits the civilization's own unique unit with
     /// `UNIQUE_UNIT_POWER_CREDIT` strength for the abilities its strength
     /// column omits — the Llanero's adjacency bonus and Gran Colombia's
@@ -1917,19 +1880,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `settler-before-the-navy`.
     pub(crate) settler_before_the_navy: bool,
-    /// `housing_reserve_item` (a city within one of its housing: its Granary,
-    /// else its Aqueduct within `FIRST_CAMPUS_MAX_TURNS`) ahead of the
-    /// military floor, behind the Monument and the capital Settler, and never
-    /// while the city is due a Settler. `first-granary-reserve-3` arms the
-    /// stock step, which comes after the floor and the Settler, and the
-    /// Advanced reserve ahead of the strategic scorer, which a delegated live
-    /// seat never runs. Live King at t100: 2026-10-03T155014Z had 5 of 6
-    /// cities at their housing and no Granary; 164758Z 3 of 9 with 3
-    /// Granaries; 135713Z 4 of 10 with 1. Our cities held 4-5 citizens
-    /// against the rivals' 7-9.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `granary-before-the-army`.
-    pub(crate) granary_before_the_army: bool,
     /// The military floor's unit is built where it reaches the campaign's
     /// target soonest: a city skips the floor while another city of ours that
     /// can build the same unit would put it at `front_objective` at least
@@ -1988,8 +1938,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the HostOnly gene `activation-keeps-its-building`.
     pub(crate) activation_keeps_its_building: bool,
-    /// Native activation opt-in: an empty Museum needs a digger, not another Museum.
-    pub(crate) artifact_before_more_museums: bool,
     /// `stranded-scientist-frees-the-queue`: no activation path is built or
     /// resumed for a held Great Scientist that our own production cannot
     /// serve. Margaret Mead activates only on a FOREIGN Campus, so a Campus of
@@ -2251,15 +2199,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first`.
     pub(crate) district_buildings_first: bool,
-    /// The capital's Library ahead of its next Settler once it holds a
-    /// Campus, at the slot `capital_campus_first` gives the Campus itself.
-    /// `campus-before-harbor-2` opens the capital's Campus there, but its
-    /// Library then waited behind the military floor, the Settlers and every
-    /// district the city lacked: live King 2026-10-03T040354Z, the best game
-    /// of the series, held 7 Campuses and 2 Libraries at turn 100.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first-2`.
-    pub(crate) capital_library_first: bool,
     /// A city whose standing Campus can build its next building -- the
     /// Library, else the University, else the Research Lab, each within
     /// `campus_buildings::CAMPUS_BUILDING_MAX_TURNS` -- builds it before the
@@ -2310,11 +2249,6 @@ pub struct BasicAi {
     /// build a Spaceport or launch project. The King Gran Colombia game won
     /// by Science at turn 229 while its public plan remained Conquest.
     pub(crate) exclude_space_race: bool,
-    /// Lent every turn by an AdvancedAi seat with
-    /// `domination-spends-the-stock`: the delegated governor's combined-arms
-    /// pick takes a melee unit priced in a strategic resource whenever a city
-    /// can start one. See `BasicAi::priced_melee_ready`.
-    pub(crate) prefers_priced_melee: bool,
     /// Set every turn by an AdvancedAi seat assigned the Diplomatic lane
     /// (`diplomatic_lane_refuses_fossil_power`): the baseline governor builds
     /// no Coal or Oil Power Plant. Under the live `lane-delegates-production-2`
@@ -2540,10 +2474,6 @@ pub struct BasicAi {
     /// The wartime second-eye exception is unchanged. Opt-in gene
     /// `naval-recon-3`.
     pub(crate) naval_recon_3: bool,
-    /// When the capital's landmass is nearly full, chart water toward known
-    /// foreign landfalls rather than treating every coast as interchangeable.
-    /// Opt-in gene `island-exploration`.
-    pub(crate) island_exploration: bool,
     /// While a living major is unmet or unlocated, or a city-state is unmet,
     /// keep the one queued sea scout against the governor's rescoring, route
     /// ships toward foreign landfall, and prefer the faster hull. Opt-in gene
@@ -2922,13 +2852,6 @@ pub struct BasicAi {
     /// has not been hit. See `holy_site_holds_the_opening_defense` in
     /// `ai/barbarians.rs`. Opt-in gene, off by default.
     pub(crate) opening_defense_spares_the_holy_site: bool,
-    /// Version two preserves every wonder pocket V1 would scout, but among
-    /// goals no more than one tile beyond V1's nearest it picks the tile that
-    /// reveals the most of the pocket. It therefore buys information without
-    /// turning the local errand into a longer expedition. Opt-in gene
-    /// `wonder-ring-recon-2`; see `wonder_ring_goal_2` in
-    /// `advanced/wonder_sites.rs`.
-    pub(crate) wonder_ring_recon_2: bool,
     /// Walk an exploring unit onto a tribal village it can see and reach this
     /// turn before it marches past toward fog. A village is an economy prize
     /// (techs, boosts, builders, envoys, era score) that rivals consume first
@@ -3009,17 +2932,6 @@ pub struct BasicAi {
     /// is the fallback if the sharper one is refused. Opt-in gene
     /// `deals-at-the-ceiling`.
     pub(crate) deals_at_the_ceiling: bool,
-    /// ★★ ONE-WAY PASSAGE RODE FREE ON EVERY FRIENDSHIP ASK. Both alliance
-    /// proposals bundled `open_borders` once Early Empire was in, and
-    /// `do_accept_deal` grants borders from the proposer to the recipient —
-    /// so every friendship or alliance ask handed out passage through the
-    /// whole empire, priced at 9–33 Gold by our own book and the tourism
-    /// vector `audit.rs` names as a gift, for nothing in return; a
-    /// counterparty that wants a friendship accepts it without the rider.
-    /// With this on, proposals carry no Open Borders; passage is sold
-    /// through the quote lane like any other asset. Opt-in gene
-    /// `no-free-passage`.
-    pub(crate) no_free_passage: bool,
     /// ★★★★★ WE DO NOT LOSE THE FIGHTS. WE DO NOT TAKE ENOUGH OF THEM.
     ///
     /// MEASURED across every live run since the melee bridge was repaired
@@ -3092,14 +3004,6 @@ pub struct BasicAi {
     /// `AdvancedAi::siege_preemption_item` (`advanced/siege_response.rs`).
     pub(crate) siege_preempts_the_queue: bool,
     pub(crate) adjacent_camp_clear: bool,
-    /// Leave a barbarian camp standing when it is a neighbour's problem
-    /// more than ours: a living major we are not allied with has a city
-    /// strictly nearer the camp than any of ours, and the camp is outside
-    /// our own worked ring. Every deliberate clear consults
-    /// `camp_is_a_neighbours_problem`; raiders that reach home are still
-    /// answered. Opt-in gene `enemy-of-my-enemy`; see
-    /// `advanced/enemy_of_my_enemy.rs`.
-    pub(crate) enemy_of_my_enemy: bool,
     /// The camp errand prefers the exact Barbarian Outpost a city-state's
     /// quest named — the only one whose clearing pays its Envoy — over a
     /// nearer unnamed camp, and reaches further out for it. Opt-in gene
@@ -3208,11 +3112,6 @@ pub struct BasicAi {
     /// instead of the Warlord's Throne and the Grand Master's Chapel. See
     /// `BasicAi::plaza_building_item_for`. False on a bare `BasicAi`.
     pub(crate) plaza_serves_science: bool,
-    /// `score-seat-expands-hard`: set by `AdvancedAi` each turn while the gene
-    /// acts; the Government Plaza's tier buildings are then the Ancestral Hall
-    /// and the Grand Master's Chapel. See `BasicAi::plaza_hall_first_item`.
-    /// False on a bare `BasicAi`.
-    pub(crate) plaza_hall_first: bool,
     /// `launch-pad-keeps-its-rung`: an idle city resumes its own placed,
     /// unfinished Spaceport foundation while no pad of ours stands. See
     /// `launch_pad_resume.rs`. Set by the Advanced gene; off by default.
@@ -4350,16 +4249,6 @@ impl BasicAi {
         self.rapid_city_expansion_2 = false;
     }
 
-    /// Enable the baseline half of the capital-settler-after-completion gene.
-    /// Whether the capital is still inside the opening book's first four
-    /// builds AND a population-two Settler gene (`capital-settler-after-completion`
-    /// or `rapid-city-expansion-2`) will queue a Settler the next time the
-    /// capital's queue empties, ahead of anything the strategic layer asks
-    /// for. `conquest-opening-needs-the-production` prices that Settler.
-    pub(crate) fn book_settler_ahead(&self) -> bool {
-        (self.capital_settler_after_completion || self.rapid_city_expansion_2) && self.book_pos < 4
-    }
-
     pub(crate) fn enable_capital_settler_after_completion(&mut self) {
         self.capital_settler_after_completion = true;
     }
@@ -4610,7 +4499,6 @@ impl BasicAi {
             legacy_defender_purchases: false,
             gold_unit_buys_read_the_host_quote: false,
             district_coverage: false,
-            district_coverage_2: false,
             slot_kind_tiebreak: false,
             pursue_religion: true,
             bank_faith_for_apostle: false,
@@ -4621,23 +4509,17 @@ impl BasicAi {
             prophet_race_takes_a_district_slot: false,
             prophet_race_takes_a_district_slot_2: false,
             victor_first_for_a_short_runway: false,
-            capital_keeps_its_governor: false,
             science_building_first: false,
             housing_reserve: false,
-            campus_before_harbor: false,
-            capital_campus_first: false,
             monument_first: false,
             builder_before_the_army: false,
             builder_before_the_army_2: false,
             builder_before_the_army_3: false,
-            builders_before_the_lent_floor: false,
             unique_unit_preference: false,
-            prefers_priced_melee: false,
             campus_before_the_army: false,
             campus_before_the_army_2: false,
             campus_before_the_army_3: false,
             settler_before_the_navy: false,
-            granary_before_the_army: false,
             front_weighted_floor: false,
             front_objective: None,
             front_weighted_floor_2: false,
@@ -4645,7 +4527,6 @@ impl BasicAi {
             activation_keeps_its_building: false,
             stranded_scientist_frees_the_queue: false,
             activation_serves_the_culture_lane: false,
-            artifact_before_more_museums: false,
             granary_before_the_army_2: false,
             housing_bound_city_builds_its_granary: false,
             housing_cap_builds_the_aqueduct: false,
@@ -4663,7 +4544,6 @@ impl BasicAi {
             industrial_hub: false,
             industrial_zone_in_the_producers: false,
             district_buildings_first: false,
-            capital_library_first: false,
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
             lent_military_floor_base: None,
@@ -4688,7 +4568,6 @@ impl BasicAi {
             naval_recon: false,
             naval_recon_2: false,
             naval_recon_3: false,
-            island_exploration: false,
             contact_fleet: false,
             camp_party: false,
             come_ashore: false,
@@ -4734,13 +4613,11 @@ impl BasicAi {
             opening_defense_preempts: 0,
             opening_defense_preempts_once: false,
             opening_defense_spares_the_holy_site: false,
-            wonder_ring_recon_2: false,
             hut_collection: false,
             village_seeking: false,
             sea_answers: false,
             camp_bounty: false,
             adjacent_camp_clear: true,
-            enemy_of_my_enemy: false,
             quest_camp_errand: false,
             contested_land_first: false,
             exchange_is_the_engines: false,
@@ -4749,7 +4626,6 @@ impl BasicAi {
             barbarian_heretic_hunt: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
-            no_free_passage: false,
             barbarian_bargain: false,
             barbarian_ranged_answer: false,
             city_strikes_left_to_the_planner: false,
@@ -4768,7 +4644,6 @@ impl BasicAi {
             obsolete_military_buys_barred: false,
             obsolete_buys_read_our_techs: false,
             plaza_serves_science: false,
-            plaza_hall_first: false,
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,

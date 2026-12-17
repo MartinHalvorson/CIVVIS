@@ -69,8 +69,7 @@ impl AdvancedAi {
                 format!("{} fields {ratio:.1}x our power", g.players[rival].civ)
             }
             None => {
-                let (rival, lead) = self.tech_lead_peace_rival(g, pid)?;
-                format!("{} leads us by {lead} technologies", g.players[rival].civ)
+                return None;
             }
         };
         Some(format!(

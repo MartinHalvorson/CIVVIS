@@ -35,7 +35,9 @@ impl AdvancedAi {
             return false;
         }
         match pressure.strategy {
-            GrandStrategy::Culture => pressure.progress >= self.culture_threat_pressure(),
+            GrandStrategy::Culture => {
+                pressure.progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE
+            }
             // The launch chain is serial and public: a rival that has landed
             // on the Moon has two launches left and its Spaceport is the one
             // bottleneck an army can take. Waiting for the expedition (78)
