@@ -569,8 +569,31 @@ impl Game {
 
     /// Route an attack roll into a walled city: walls absorb it (melee does
     /// 15%, ranged 50%, siege 100% of the roll to walls), while the city
-    /// itself takes 1 damage behind healthy walls (>=80%), half through
-    /// damaged walls, and full damage once breached (<20%) or bare (Civ 6).
+    /// itself takes the share of the roll its walls have lost: the roll times
+    /// `1 - walls / full walls` before the blow, at least 1, and all of it
+    /// once the walls are gone (Civ 6).
+    ///
+    /// ⭐ The live host's rule (2026-12-17). Every major's blow on a walled
+    /// city centre of ours in 178 live 6-player Deity games (12-08..15), the
+    /// roll read back from the walls' loss: the city lost a median 2%, 16%,
+    /// 27%, 38%, 47%, 60%, 71%, 78%, 97% and 106% of the melee roll with its
+    /// walls at 90%, 80%, ... 0% of full. Read this way the city's loss is
+    /// off by a median 1.2 points a melee blow (839 blows), 0.8 a ranged one
+    /// (111) and 0.0 a siege gun's (100). The steps this replaced (1 behind
+    /// walls at 80% or more, half the roll to 20%, then all of it) were off
+    /// by 4.3, 2.0 and 0.0, and gave a city whose walls stood at 85% nothing
+    /// where the host takes a tenth of the roll.
+    /// The share of a roll `dmg` a city takes behind walls standing at
+    /// `wall` of `max`: `dmg * (1 - wall / max)`, at least 1. See
+    /// [`Game::city_take_damage`].
+    pub fn city_damage_through_walls(dmg: i32, wall: i32, max: i32) -> i32 {
+        if wall <= 0 || max <= 0 {
+            return dmg;
+        }
+        let lost = 1.0 - (wall.min(max) as f64 / max as f64);
+        ((dmg as f64 * lost).round() as i32).max(1)
+    }
+
     pub(super) fn city_take_damage(
         &mut self,
         attacker: usize,
@@ -587,15 +610,10 @@ impl Game {
         c.last_attacked = self.turn;
         let before_hp = c.hp;
         if wall > 0 && max > 0 {
-            let frac = wall as f64 / max as f64;
             let through = if bypass_walls {
                 dmg // siege tower: attackers pour past the walls (Civ 6)
-            } else if frac >= 0.8 {
-                1
-            } else if frac >= 0.2 {
-                dmg / 2
             } else {
-                dmg
+                Self::city_damage_through_walls(dmg, wall, max)
             };
             c.wall_hp = (wall - ((dmg as f64 * wall_mult).round() as i32).max(1)).max(0);
             c.hp -= through.max(1);

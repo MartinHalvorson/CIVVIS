@@ -359,12 +359,16 @@ impl TileMemory {
 
     #[inline]
     pub fn contains_key(&self, pos: &Pos) -> bool {
-        self.tiles.contains_key(pos)
-            || (self.overrides_new_count > 0
-                && self
-                    .overrides
-                    .as_deref()
-                    .is_some_and(|ov| ov.binary_search_by_key(pos, |&(p, _)| p).is_ok()))
+        // Every remembered position is tracked in `stamps` or `stamp_overrides`
+        // (and entries are never individually removed), so querying the O(1)
+        // stamp index avoids walking `BTreeMap<Pos, RememberedTile>`.
+        self.stamps.contains_key(pos)
+            || self.stamp_overrides.as_deref().is_some_and(|ov| {
+                !ov.is_empty()
+                    && *pos >= ov[0].0
+                    && *pos <= ov[ov.len() - 1].0
+                    && ov.binary_search_by_key(pos, |&(p, _)| p).is_ok()
+            })
     }
 
     #[inline]
@@ -428,17 +432,18 @@ impl TileMemory {
             if !is_hidden(res) {
                 continue;
             }
-            let entry_opt = if has_overrides {
-                self.get(&pos)
-            } else {
-                self.tiles.get(&pos)
-            };
-            if let Some(&entry) = entry_opt {
-                if entry.tile.resource.is_some_and(&mut is_hidden) {
-                    let mut copy = entry;
-                    copy.tile.resource = None;
-                    redacted.push((pos, copy));
+            if has_overrides {
+                if let Some(&entry) = self.get(&pos) {
+                    if entry.tile.resource.is_some_and(&mut is_hidden) {
+                        let mut copy = entry;
+                        copy.tile.resource = None;
+                        redacted.push((pos, copy));
+                    }
                 }
+            } else if let Some(&entry) = self.tiles.get(&pos) {
+                let mut copy = entry;
+                copy.tile.resource = None;
+                redacted.push((pos, copy));
             }
         }
         if redacted.is_empty() {
@@ -617,8 +622,10 @@ impl TileMemory {
     #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
         if let Some(ov) = self.stamp_overrides.as_deref() {
-            if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
-                return ov[i].1;
+            if !ov.is_empty() && *position >= ov[0].0 && *position <= ov[ov.len() - 1].0 {
+                if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
+                    return ov[i].1;
+                }
             }
         }
         self.stamps.get(position).copied().unwrap_or_default()
@@ -627,8 +634,10 @@ impl TileMemory {
     #[inline]
     fn stamp_for_save(&self, position: &Pos) -> Option<u32> {
         if let Some(ov) = self.stamp_overrides.as_deref() {
-            if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
-                return Some(ov[i].1);
+            if !ov.is_empty() && *position >= ov[0].0 && *position <= ov[ov.len() - 1].0 {
+                if let Ok(i) = ov.binary_search_by_key(position, |&(p, _)| p) {
+                    return Some(ov[i].1);
+                }
             }
         }
         self.stamps.get(position).copied()
@@ -638,7 +647,10 @@ impl TileMemory {
     /// touch the shared map, and avoids cloning `stamps` when already stamped.
     #[inline]
     pub fn mark_seen(&mut self, position: Pos, turn: u32) {
-        if self.contains_key(&position) && self.seen_turn(&position) != turn {
+        if self
+            .stamp_for_save(&position)
+            .is_some_and(|last| last != turn)
+        {
             self.apply_sorted_stamp_updates(&[(position, turn)]);
         }
     }
@@ -657,30 +669,29 @@ impl TileMemory {
                 v.clear();
                 v
             });
-            let same_keys = self.overrides.is_none() && self.stamps.len() == self.tiles.len();
-            if same_keys {
-                if let Some(ov) = self.stamp_overrides.as_deref() {
-                    for pos in positions {
-                        if let Some(&base_last) = self.stamps.get(&pos) {
-                            let cur = match ov.binary_search_by_key(&pos, |&(p, _)| p) {
-                                Ok(i) => ov[i].1,
-                                Err(_) => base_last,
-                            };
-                            if cur != turn {
+            // `keys(tiles ∪ overrides) == keys(stamps ∪ stamp_overrides)` holds
+            // as an invariant across every `TileMemory` mutation, so probing
+            // `stamp_overrides` + `stamps` checks both membership and current
+            // turn in O(1) without ever walking `BTreeMap<Pos, RememberedTile>`.
+            if let Some(ov) = self.stamp_overrides.as_deref().filter(|ov| !ov.is_empty()) {
+                let ov_lo = ov[0].0;
+                let ov_hi = ov[ov.len() - 1].0;
+                for pos in positions {
+                    if pos >= ov_lo && pos <= ov_hi {
+                        if let Ok(i) = ov.binary_search_by_key(&pos, |&(p, _)| p) {
+                            if ov[i].1 != turn {
                                 dirty.push((pos, turn));
                             }
+                            continue;
                         }
                     }
-                } else {
-                    for pos in positions {
-                        if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
-                            dirty.push((pos, turn));
-                        }
+                    if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
+                        dirty.push((pos, turn));
                     }
                 }
             } else {
                 for pos in positions {
-                    if self.contains_key(&pos) && self.seen_turn(&pos) != turn {
+                    if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
                         dirty.push((pos, turn));
                     }
                 }
@@ -2363,6 +2374,12 @@ impl WorldMap {
                 return self.adjacency[index];
             }
         }
+        self.neighbors_slow(pos)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn neighbors_slow(&self, pos: Pos) -> hex::Neighbors {
         if let Some(sphere) = self.sphere() {
             return sphere.neighbors(pos);
         }

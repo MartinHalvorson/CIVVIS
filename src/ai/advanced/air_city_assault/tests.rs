@@ -571,6 +571,10 @@ fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
     g.cities.get_mut(&cid).unwrap().wall_hp = 400;
     std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(&mut g.host).observed_city_max_wall_hp)
         .insert(cid, 400);
+    // A garrisoned city: a blow on an empty one runs to 200 as the host's
+    // does (#8222), and two Bombers would bring its walls down for the
+    // picket to walk in. Here the wing leaves the walls standing.
+    g.spawn_test_unit("infantry", 1, (20, 10));
     ai.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 2);
     let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
     for uid in &bombers {
