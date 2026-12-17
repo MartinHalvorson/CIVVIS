@@ -241,7 +241,7 @@ fn taker_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
     ai.open_unit_orders(&g, 0);
     let plan = plan();
     ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
-        ai.prioritize_immediate_kills(g, 0, &plan, &BTreeSet::new())
+        ai.prioritize_immediate_kills(g, 0, &plan)
     });
     (g, ai, taker, victim)
 }
@@ -427,7 +427,7 @@ fn off_the_pass_runs_once_and_unchanged() {
     let mut calls = 0;
     ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
         calls += 1;
-        ai.prioritize_immediate_kills(g, 0, &p, &BTreeSet::new())
+        ai.prioritize_immediate_kills(g, 0, &p)
     });
     assert_eq!(calls, 2, "actual crossing rehearses then re-runs held");
     assert!(g.units.contains_key(&victim), "crossing was refused");

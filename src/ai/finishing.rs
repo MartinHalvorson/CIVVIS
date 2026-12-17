@@ -400,7 +400,6 @@ impl FinishingBoardCache {
         pid: usize,
         mapped: &std::collections::BTreeMap<u32, i64>,
         excluded: Option<&BTreeSet<u32>>,
-        withdrawing: Option<&BTreeSet<u32>>,
     ) -> &[EligibleFriendly] {
         if self.eligible_friendlies.is_none() {
             if mapped.is_empty() {
@@ -415,7 +414,6 @@ impl FinishingBoardCache {
                     for &uid in ids {
                         if !mapped.contains_key(&uid)
                             || excluded.is_some_and(|set| set.contains(&uid))
-                            || withdrawing.is_some_and(|set| set.contains(&uid))
                         {
                             continue;
                         }
@@ -476,7 +474,7 @@ pub fn live_finishing_candidates(
 ) -> Vec<FinishingCandidate> {
     let mut cache = FinishingBoardCache::default();
     live_finishing_candidates_scored(
-        game, pid, target, mapped, None, None, committed, &mut cache, false,
+        game, pid, target, mapped, None, committed, &mut cache, false,
     )
     .into_iter()
     .map(|scored| scored.candidate)
@@ -490,7 +488,6 @@ fn live_finishing_candidates_scored(
     target: u32,
     mapped: &std::collections::BTreeMap<u32, i64>,
     excluded: Option<&BTreeSet<u32>>,
-    withdrawing: Option<&BTreeSet<u32>>,
     committed: &std::collections::BTreeSet<u32>,
     cache: &mut FinishingBoardCache,
     retain_after: bool,
@@ -499,7 +496,7 @@ fn live_finishing_candidates_scored(
         return Vec::new();
     };
     let target_pos = defender.pos;
-    let friendlies = cache.ensure_friendlies_filtered(game, pid, mapped, excluded, withdrawing);
+    let friendlies = cache.ensure_friendlies_filtered(game, pid, mapped, excluded);
     if friendlies.is_empty() {
         return Vec::new();
     }
@@ -919,51 +916,19 @@ pub fn finish_live_war_units_excluding(
     let mut result = WarFinishingVolley::default();
     let mut committed = std::collections::BTreeSet::new();
     let mut board_cache = FinishingBoardCache::default();
-    // Check whether any eligible friendly can reach any wounded hostile before
-    // paying for `live_wounded_unit_reservations` (which computes enemy attack
-    // envelopes and refuge scans across the map).
-    let (any_reachable_target, any_open_in_reach_friendly) = {
-        let friendlies =
-            board_cache.ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt, None);
-        if friendlies.is_empty() {
-            return result;
-        }
-        targets.retain(|&(_, _, _, target_pos, _)| {
-            friendlies
-                .iter()
-                .any(|f| planned_game.wdist(f.pos, target_pos) <= f.max_reach)
-        });
-        if targets.is_empty() {
-            return result;
-        }
-        let open_in_reach = friendlies.iter().any(|f| {
-            planned_game.city_at(f.pos).is_none()
-                && planned_game.defending_district_at(f.pos).is_none()
-                && targets
-                    .iter()
-                    .any(|&(_, _, _, tpos, _)| planned_game.wdist(f.pos, tpos) <= f.max_reach)
-        });
-        (true, open_in_reach)
-    };
-    if !any_reachable_target {
+    // Skip the volley when no eligible friendly can reach any wounded hostile.
+    let friendlies =
+        board_cache.ensure_friendlies_filtered(planned_game, pid, mapped, excluded_opt);
+    targets.retain(|&(_, _, _, target_pos, _)| {
+        friendlies
+            .iter()
+            .any(|f| planned_game.wdist(f.pos, target_pos) <= f.max_reach)
+    });
+    if targets.is_empty() {
         return result;
     }
     targets.sort_unstable();
 
-    let withdrawing = if any_open_in_reach_friendly {
-        ai.live_wounded_unit_reservations(planned_game, pid)
-    } else {
-        BTreeSet::new()
-    };
-    let withdrawing_opt = (!withdrawing.is_empty()).then_some(&withdrawing);
-    if !withdrawing.is_empty() {
-        if let Some(friendlies) = board_cache.eligible_friendlies.as_mut() {
-            friendlies.retain(|f| !withdrawing.contains(&f.uid));
-            if friendlies.is_empty() {
-                return result;
-            }
-        }
-    }
     for (_, _, _, _, target) in targets {
         if !planned_game.units.contains_key(&target) {
             continue;
@@ -974,7 +939,6 @@ pub fn finish_live_war_units_excluding(
             target,
             mapped,
             excluded_opt,
-            withdrawing_opt,
             &committed,
             &mut board_cache,
             true,
@@ -1019,7 +983,6 @@ pub fn finish_live_war_units_excluding(
                         target,
                         mapped,
                         excluded_opt,
-                        withdrawing_opt,
                         &proof_committed,
                         &mut proof_cache,
                         true,

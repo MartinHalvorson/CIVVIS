@@ -1057,9 +1057,6 @@ impl AdvancedAi {
         /// seat's first Settler before the Holy Site chain; see
         /// `advanced/religion_seat_second_city_first.rs`.
         religion_seat_second_city_first => enable_religion_seat_second_city_first, disable_religion_seat_second_city_first;
-        /// Opt-in gene `refusals-alone-reopen-the-turn`; see
-        /// `ai::player::take_turn`.
-        refusals_alone_reopen_the_turn => enable_refusals_alone_reopen_the_turn, disable_refusals_alone_reopen_the_turn;
         /// Opt-in gene `religious-seat-dedicates-to-the-evangelists`: a Religion
         /// seat takes Exodus of the Evangelists; see
         /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
@@ -1446,9 +1443,6 @@ impl AdvancedAi {
         /// `unique-unit-closes-the-dark-age`: see
         /// `advanced/unique_unit_closes_the_age.rs`.
         unique_unit_closes_the_dark_age => enable_unique_unit_closes_the_dark_age, disable_unique_unit_closes_the_dark_age;
-        /// Opt-in gene `upgrade-card-for-the-backlog`; see
-        /// `advanced/upgrade_card_for_the_backlog.rs`.
-        upgrade_card_for_the_backlog => enable_upgrade_card_for_the_backlog, disable_upgrade_card_for_the_backlog;
         /// Opt-in gene `trade-district-follows-the-campus`; see
         /// `advanced/trade_district_follows_the_campus.rs`.
         trade_district_follows_the_campus => enable_trade_district_follows_the_campus, disable_trade_district_follows_the_campus;
@@ -1564,12 +1558,6 @@ impl AdvancedAi {
         /// instead of spending a weak charge. Off in production; opted into by
         /// name. See [`AdvancedAi::religious_units_heal_first`].
         religious_units_heal_first => enable_religious_units_heal_first, disable_religious_units_heal_first;
-        /// Build a Holy Site in the city losing its religious majority so defenders
-        /// can be bought there directly. Put a Holy Site in the city that is
-        /// actually losing its majority, so its defender can be bought there
-        /// instead of walking from the Holy City. Off in production; opted into by
-        /// name. See [`AdvancedAi::holy_site_where_the_threat_is`].
-        holy_site_where_the_threat_is => enable_holy_site_where_the_threat_is, disable_holy_site_where_the_threat_is;
         /// Choose the enhancer beliefs that multiply religious spread while the
         /// corps has a job to do. Off in production; opted into by name. See
         /// [`AdvancedAi::enhancer_for_the_corps`].
@@ -2992,9 +2980,6 @@ impl AdvancedAi {
         /// Opt-in gene `urban-planning-fills-the-slot`; see
         /// `AdvancedAi::urban_planning_fills_the_slot`.
         urban_planning_fills_the_slot => enable_urban_planning_fills_the_slot, disable_urban_planning_fills_the_slot;
-        /// Opt-in gene `growth-prices-the-farm`; see
-        /// `AdvancedAi::growth_prices_the_farm`.
-        growth_prices_the_farm => enable_growth_prices_the_farm, disable_growth_prices_the_farm;
         /// Opt-in gene `siege-buys-the-passage`; see
         /// [`Self::siege_buys_the_passage`].
         siege_buys_the_passage => enable_siege_buys_the_passage, disable_siege_buys_the_passage;
@@ -3191,9 +3176,6 @@ impl AdvancedAi {
         /// turns is declared on. Opt-in gene `closed-border-blocker-declares`;
         /// see [`Self::closed_border_front`].
         closed_border_blocker_declares => enable_closed_border_blocker_declares, disable_closed_border_blocker_declares;
-        /// Opt-in gene `growth-prices-the-farm-2`; see
-        /// `AdvancedAi::growth_prices_the_farm_2`.
-        growth_prices_the_farm_2 => enable_growth_prices_the_farm_2, disable_growth_prices_the_farm_2;
         /// Once Industrialization is known, the zone city whose Factory reaches
         /// the most new cities (then, with Coal, the Factory city whose plant
         /// powers the most Factories) claims its queue. Opt-in gene
@@ -4028,20 +4010,6 @@ impl AdvancedAi {
         self.base.district_coverage_2 = false;
     }
 
-    /// A slipping city with no Holy Site claims one only when Gold can buy
-    /// it; the district is never put at the front of the city's own queue.
-    ///
-    /// Version 2 of `holy_site_where_the_threat_is`; one version of a family plays, so this
-    /// turns version 1 off. Opt-in gene `holy-site-where-the-threat-is-2`. See `AdvancedAi::holy_site_where_the_threat_is_2`.
-    pub fn enable_holy_site_where_the_threat_is_2(&mut self) {
-        self.holy_site_where_the_threat_is = false;
-        self.holy_site_where_the_threat_is_2 = true;
-    }
-
-    pub fn disable_holy_site_where_the_threat_is_2(&mut self) {
-        self.holy_site_where_the_threat_is_2 = false;
-    }
-
     /// Two peacetime naval eyes instead of one while unseen water remains, so
     /// the second coast is charted while the first Galley is still out.
     ///
@@ -4084,21 +4052,6 @@ impl AdvancedAi {
 
     pub fn disable_power_the_laboratory_2(&mut self) {
         self.power_the_laboratory_2 = false;
-    }
-
-    /// A settler's bound guard is no protection when two visible hostiles
-    /// that can reach the tile each match its strength, not only when one is
-    /// 1.5× it.
-    ///
-    /// Version 2 of `settler_guard_holds`; one version of a family plays, so this
-    /// turns version 1 off. Opt-in gene `settler-guard-holds-2`. See `AdvancedAi::settler_guard_holds_2`.
-    pub fn enable_settler_guard_holds_2(&mut self) {
-        self.settler_guard_holds = false;
-        self.settler_guard_holds_2 = true;
-    }
-
-    pub fn disable_settler_guard_holds_2(&mut self) {
-        self.settler_guard_holds_2 = false;
     }
 
     /// A settle site one settler drops for an empire-wide invalidation is set
@@ -4748,32 +4701,6 @@ impl AdvancedAi {
     /// The twin of `enable_early_project_restraint`.
     pub fn disable_early_project_restraint(&mut self) {
         self.early_project_restraint = false;
-    }
-
-    /// A unit the next blow could remove leaves the reach of whatever can
-    /// strike it — the roll-top total of visible attackers, or a raider
-    /// remembered in the fog — and a shooter or scout does not end the
-    /// turn inside a raider's reach without a melee unit beside it. See
-    /// `advanced/wounded_out_of_reach.rs`. Opt-in gene `wounded-out-of-reach`.
-    pub fn enable_wounded_out_of_reach(&mut self) {
-        self.wounded_out_of_reach_2 = false;
-        self.wounded_out_of_reach = true;
-    }
-
-    /// The twin of `enable_wounded_out_of_reach`.
-    pub fn disable_wounded_out_of_reach(&mut self) {
-        self.wounded_out_of_reach = false;
-    }
-
-    /// Version two retains the original withdrawal and also considers a
-    /// nominal lethal shot from a recently observed gun. One version plays.
-    pub fn enable_wounded_out_of_reach_2(&mut self) {
-        self.wounded_out_of_reach = false;
-        self.wounded_out_of_reach_2 = true;
-    }
-
-    pub fn disable_wounded_out_of_reach_2(&mut self) {
-        self.wounded_out_of_reach_2 = false;
     }
 
     /// An improvement that completes an unresearched technology's or civic's
@@ -5802,32 +5729,6 @@ impl AdvancedAi {
     pub fn disable_monument_first(&mut self) {
         self.monument_first = false;
         self.base.monument_first = false;
-    }
-
-    /// See `BasicAi::culture_defense_theater`: a Theater Square while the
-    /// empire's Culture trails the strongest rival's.
-    pub fn enable_culture_defense_theater(&mut self) {
-        self.culture_defense_theater = true;
-        self.base.culture_defense_theater = true;
-    }
-
-    /// The twin of `enable_culture_defense_theater`.
-    pub fn disable_culture_defense_theater(&mut self) {
-        self.culture_defense_theater = false;
-        self.base.culture_defense_theater = self.culture_defense_theater_2;
-    }
-
-    /// See `AdvancedAi::culture_defense_theater_2`: version 1, but a
-    /// housing-bound city builds its Granary before the reservation's Theater.
-    pub fn enable_culture_defense_theater_2(&mut self) {
-        self.culture_defense_theater_2 = true;
-        self.base.culture_defense_theater = true;
-    }
-
-    /// The twin of `enable_culture_defense_theater_2`.
-    pub fn disable_culture_defense_theater_2(&mut self) {
-        self.culture_defense_theater_2 = false;
-        self.base.culture_defense_theater = self.culture_defense_theater;
     }
 
     /// See `BasicAi::campus_before_harbor`: a city's first Campus before its

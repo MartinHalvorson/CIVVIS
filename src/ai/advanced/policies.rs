@@ -1222,11 +1222,7 @@ impl AdvancedAi {
                    "standing Industrial Zones gain {production:.1} Production per turn; \
                     routine Logistics ranks below it while at peace");
         }
-        // `upgrade-card-for-the-backlog`: every other target's backlog takes
-        // the same card through the same slot. `None` with the gene off.
-        let upgrade_card = self
-            .domination_upgrade_policy(g, pid)
-            .or_else(|| self.backlog_upgrade_card(g, pid));
+        let upgrade_card = self.domination_upgrade_policy(g, pid);
         if let Some(card) = upgrade_card {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);

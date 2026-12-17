@@ -6322,14 +6322,12 @@ fn live_capture_lessons_activate_guard_survival_when_the_screen_is_withheld() {
     live.enable_live_bridge();
     assert!(live.live_settler_capture_lessons);
     live.disable_settler_guard_holds();
-    live.disable_settler_guard_holds_2();
     assert!(!live.settler_guard_holds);
     assert!(live.settler_guard_holds_on());
 
     let mut unsafe_controller = AdvancedAi::new();
     unsafe_controller.enable_live_bridge();
     unsafe_controller.disable_settler_guard_holds();
-    unsafe_controller.disable_settler_guard_holds_2();
     unsafe_controller.settlement_safety = false;
     assert!(!unsafe_controller.settler_guard_holds_on());
 }
@@ -7593,10 +7591,6 @@ fn the_religious_corps_genes_are_registered_reversible_opt_ins() {
         ("religious_defence_scales", "religious-defence-scales"),
         ("guru_heals_the_corps_2", "guru-heals-the-corps-2"),
         ("religious_units_heal_first", "religious-units-heal-first"),
-        (
-            "holy_site_where_the_threat_is",
-            "holy-site-where-the-threat-is",
-        ),
         ("enhancer_for_the_corps", "enhancer-for-the-corps"),
     ] {
         assert!(
@@ -7627,32 +7621,24 @@ fn the_religious_corps_genes_are_registered_reversible_opt_ins() {
         "the bare controller starts it off"
     );
     assert!(
-        !ai.holy_site_where_the_threat_is,
-        "the bare controller starts it off"
-    );
-    assert!(
         !ai.enhancer_for_the_corps,
         "the bare controller starts it off"
     );
     ai.enable_religious_defence_scales();
     ai.enable_guru_heals_the_corps_2();
     ai.enable_religious_units_heal_first();
-    ai.enable_holy_site_where_the_threat_is();
     ai.enable_enhancer_for_the_corps();
     assert!(ai.religious_defence_scales);
     assert!(ai.guru_heals_the_corps_2);
     assert!(ai.religious_units_heal_first);
-    assert!(ai.holy_site_where_the_threat_is);
     assert!(ai.enhancer_for_the_corps);
     ai.disable_religious_defence_scales();
     ai.disable_guru_heals_the_corps_2();
     ai.disable_religious_units_heal_first();
-    ai.disable_holy_site_where_the_threat_is();
     ai.disable_enhancer_for_the_corps();
     assert!(!ai.religious_defence_scales);
     assert!(!ai.guru_heals_the_corps_2);
     assert!(!ai.religious_units_heal_first);
-    assert!(!ai.holy_site_where_the_threat_is);
     assert!(!ai.enhancer_for_the_corps);
 }
 
@@ -9942,9 +9928,7 @@ fn civilian_out_of_reach_is_a_registered_reversible_opt_in() {
 fn version_two_genes_are_opt_in_and_turn_version_one_off() {
     let families = [
         "amenity-project-preemption",
-        "settler-guard-holds",
         "campus-adjacency-threshold",
-        "holy-site-where-the-threat-is",
         "naval-recon",
         "settler-target-hysteresis",
         "district-coverage",
@@ -9958,14 +9942,9 @@ fn version_two_genes_are_opt_in_and_turn_version_one_off() {
                 ai.amenity_project_preemption,
                 ai.amenity_project_preemption_2,
             ),
-            (ai.settler_guard_holds, ai.settler_guard_holds_2),
             (
                 ai.campus_adjacency_threshold,
                 ai.campus_adjacency_threshold_2,
-            ),
-            (
-                ai.holy_site_where_the_threat_is,
-                ai.holy_site_where_the_threat_is_2,
             ),
             (ai.base.naval_recon, ai.base.naval_recon_2),
             (ai.settler_target_hysteresis, ai.settler_target_hysteresis_2),
@@ -11116,202 +11095,6 @@ fn a_unit_that_moved_wipes_the_refusal_slate() {
         !ai.base.move_refusal_blocked(&g, uid),
         "movement clears the count; a stale strike must not complete a bar"
     );
-}
-
-/// The recovery evacuates on the MEAN blow; a unit in the band between the
-/// mean and the top of the roll stands, and dies to the roll. With the gene
-/// on it leaves the raider's reach; off, the same board leaves it standing.
-#[test]
-fn a_unit_the_roll_could_kill_leaves_the_raiders_reach() {
-    let Some((mut g, front, refuge, barbarian)) = wounded_out_of_reach_board(91_611) else {
-        assert!(fixture_holds(false, "a board with a barbarian seat"));
-        return;
-    };
-    let Some(lair) = far_side_of(&g, front, refuge) else {
-        assert!(fixture_holds(false, "a far-side tile for the raider"));
-        return;
-    };
-    let ours = g.spawn_test_unit("warrior", 0, front);
-    let raider = g.spawn_test_unit("horseman", barbarian, lair);
-    if !fixture_holds(
-        g.attack_reach(raider).contains(&front) && g.unit_visible_to(raider, 0),
-        "the raider is in reach of the front tile and in sight",
-    ) {
-        return;
-    }
-    let ai_off = AdvancedAi::new();
-    let envelopes = ai_off.base.enemy_attack_envelopes(&g, 0);
-    // The mean blow depends on the defender's hit points (a damaged unit
-    // defends weaker), so walk the hit points down until they sit in the
-    // band between the mean and the top of the roll.
-    let mut band = None;
-    for hp in (46..=100).rev() {
-        g.units.get_mut(&ours).unwrap().hp = hp;
-        let mean = BasicAi::incoming_damage(&g, 0, ours, front, &envelopes).total;
-        if f64::from(hp) > mean && f64::from(hp) <= mean * crate::ai::COMBAT_ROLL_MAX {
-            band = Some((hp, mean));
-            break;
-        }
-    }
-    let Some((hp, mean)) = band else {
-        if !fixture_holds(false, "an hp in the roll band above the withdrawal line") {
-            return;
-        }
-        unreachable!();
-    };
-    g.units.get_mut(&ours).unwrap().hp = hp;
-    assert!(
-        f64::from(hp) > mean,
-        "the mean blow leaves it alive: {hp} vs {mean:.1}"
-    );
-    assert!(
-        f64::from(hp) <= mean * crate::ai::COMBAT_ROLL_MAX,
-        "the top of the roll does not: {hp} vs {:.1}",
-        mean * crate::ai::COMBAT_ROLL_MAX
-    );
-
-    // Off: the recovery reads the mean and leaves it standing.
-    let mut untouched = g.clone();
-    assert_eq!(
-        ai_off.wounded_out_of_reach_step(&mut untouched, 0, ours),
-        None
-    );
-    assert_eq!(ai_off.base.retreat_step(&mut untouched, 0, ours), None);
-    assert_eq!(
-        untouched.units[&ours].pos, front,
-        "the shipped recovery left it in reach"
-    );
-
-    // On: it leaves the reach.
-    let mut ai_on = AdvancedAi::new();
-    ai_on.enable_wounded_out_of_reach();
-    ai_on.attach_journal(Journal::recording());
-    assert_eq!(ai_on.wounded_out_of_reach_step(&mut g, 0, ours), Some(true));
-    let after = g.units[&ours].pos;
-    assert_ne!(after, front, "it moved");
-    // Four movement points of cavalry cover most of an open plain; the
-    // refuge a two-move warrior can reach is the city, where the blow lands
-    // on the district, or failing that a tile outside the envelope.
-    assert!(
-        after == refuge || !g.attack_reach(raider).contains(&after),
-        "it stands in the city or where the horseman cannot strike it: {after:?} (city {refuge:?})"
-    );
-}
-
-/// A shooter with a melee raider two tiles away and nothing beside it steps
-/// out of the raider's reach; with a warrior standing between them it holds.
-#[test]
-fn an_unscreened_shooter_steps_out_of_a_raiders_reach_and_a_screened_one_holds() {
-    let Some((mut g, front, refuge, barbarian)) = wounded_out_of_reach_board(91_613) else {
-        assert!(fixture_holds(false, "a board with a barbarian seat"));
-        return;
-    };
-    let Some(lair) = far_side_of(&g, front, refuge) else {
-        assert!(fixture_holds(false, "a far-side tile for the raider"));
-        return;
-    };
-    let archer = g.spawn_test_unit("archer", 0, front);
-    let raider = g.spawn_test_unit("warrior", barbarian, lair);
-    if !fixture_holds(
-        g.attack_reach(raider).contains(&front) && g.unit_visible_to(raider, 0),
-        "the raider is in reach of the front tile and in sight",
-    ) {
-        return;
-    }
-    let ai_off = AdvancedAi::new();
-    let mut untouched = g.clone();
-    assert_eq!(
-        ai_off.wounded_out_of_reach_step(&mut untouched, 0, archer),
-        None
-    );
-    assert_eq!(
-        ai_off.base.retreat_step(&mut untouched, 0, archer),
-        None,
-        "a full-health archer is nothing the recovery evacuates"
-    );
-
-    let mut ai_on = AdvancedAi::new();
-    ai_on.enable_wounded_out_of_reach();
-    ai_on.attach_journal(Journal::recording());
-
-    // Screened: a warrior on the tile between them, no farther from the
-    // raider than the archer is.
-    let Some(between) = g.nbrs(front).into_iter().find(|position| {
-        g.wdist(*position, lair) <= g.wdist(front, lair) && g.can_stop(archer, *position)
-    }) else {
-        assert!(fixture_holds(
-            false,
-            "a tile between the archer and the raider"
-        ));
-        return;
-    };
-    let mut screened = g.clone();
-    let guard = screened.spawn_test_unit("warrior", 0, between);
-    assert_eq!(screened.units[&guard].pos, between);
-    assert_eq!(
-        ai_on.wounded_out_of_reach_step(&mut screened, 0, archer),
-        None,
-        "with a melee unit beside it the archer keeps its ground"
-    );
-
-    // Unscreened: it leaves the reach.
-    assert_eq!(
-        ai_on.wounded_out_of_reach_step(&mut g, 0, archer),
-        Some(true)
-    );
-    let after = g.units[&archer].pos;
-    assert_ne!(after, front);
-    assert!(
-        !g.attack_reach(raider).contains(&after),
-        "the archer ended its turn outside the warrior's reach: {after:?}"
-    );
-}
-
-/// One attack this turn that kills the last thing in reach is the attack
-/// scan's decision: the step stands down rather than walking away from a
-/// kill.
-#[test]
-fn a_wounded_unit_that_can_finish_its_only_threat_is_left_to_the_attack_scan() {
-    let Some((mut g, front, refuge, barbarian)) = wounded_out_of_reach_board(91_617) else {
-        assert!(fixture_holds(false, "a board with a barbarian seat"));
-        return;
-    };
-    let Some(adjacent) = g
-        .nbrs(front)
-        .into_iter()
-        .find(|position| g.wdist(*position, refuge) >= 2)
-    else {
-        assert!(fixture_holds(
-            false,
-            "a neighbour of the front tile away from the city"
-        ));
-        return;
-    };
-    let ours = g.spawn_test_unit("warrior", 0, front);
-    g.units.get_mut(&ours).unwrap().hp = 40;
-    let raider = g.spawn_test_unit("warrior", barbarian, adjacent);
-    g.units.get_mut(&raider).unwrap().hp = 5;
-    if !fixture_holds(
-        g.attack_reach(raider).contains(&front) && g.unit_visible_to(raider, 0),
-        "the raider is in reach of the front tile and in sight",
-    ) {
-        return;
-    }
-    let can_attack = g
-        .legal_actions_within(0, crate::game::ActionFamilies::UNITS)
-        .into_iter()
-        .any(|action| matches!(action, Action::Attack { unit, .. } if unit == ours));
-    if !fixture_holds(can_attack, "an attack on the adjacent raider is legal") {
-        return;
-    }
-    let mut ai_on = AdvancedAi::new();
-    ai_on.enable_wounded_out_of_reach();
-    assert_eq!(
-        ai_on.wounded_out_of_reach_step(&mut g, 0, ours),
-        None,
-        "a 5 HP raider beside a 40 HP warrior is a kill, not a reason to withdraw"
-    );
-    assert_eq!(g.units[&ours].pos, front, "and nothing moved");
 }
 
 /// See `campus_through_expansion`. A Science seat whose plan still reads

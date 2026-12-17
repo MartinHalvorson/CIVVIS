@@ -609,7 +609,6 @@ pub const GENES: &[Gene] = &[
     // fraction of their strength. See `advanced/religion.rs`.
     Gene { tag: "religious-defence-scales", field: "religious_defence_scales", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_defence_scales, disable: AdvancedAi::disable_religious_defence_scales },
     Gene { tag: "religious-units-heal-first", field: "religious_units_heal_first", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_units_heal_first, disable: AdvancedAi::disable_religious_units_heal_first },
-    Gene { tag: "holy-site-where-the-threat-is", field: "holy_site_where_the_threat_is", kind: Kind::OptIn, enable: AdvancedAi::enable_holy_site_where_the_threat_is, disable: AdvancedAi::disable_holy_site_where_the_threat_is },
     Gene { tag: "enhancer-for-the-corps", field: "enhancer_for_the_corps", kind: Kind::OptIn, enable: AdvancedAi::enable_enhancer_for_the_corps, disable: AdvancedAi::disable_enhancer_for_the_corps },
     // Every major adopts Early Empire on turns 23-30, and a Scout's sight of 2
     // cannot see a city-state's seat from outside its border. The land route
@@ -1124,10 +1123,6 @@ pub const GENES: &[Gene] = &[
     // A damaged religious corps may hold one Guru for its only field heal.
     // See `AdvancedAi::enable_guru_heals_the_corps_2`.
     Gene { tag: "guru-heals-the-corps-2", field: "guru_heals_the_corps_2", kind: Kind::OptIn, enable: AdvancedAi::enable_guru_heals_the_corps_2, disable: AdvancedAi::disable_guru_heals_the_corps_2 },
-    // Version 2 of `holy-site-where-the-threat-is` (2026-08-24): one gated delta on version 1; the
-    // family draw is biased toward the best version and the ledger ships the
-    // best by pooled Diff. See `AdvancedAi::enable_holy_site_where_the_threat_is_2`.
-    Gene { tag: "holy-site-where-the-threat-is-2", field: "holy_site_where_the_threat_is_2", kind: Kind::OptIn, enable: AdvancedAi::enable_holy_site_where_the_threat_is_2, disable: AdvancedAi::disable_holy_site_where_the_threat_is_2 },
     // Version 2 of `naval-recon` (2026-08-24): one gated delta on version 1; the
     // family draw is biased toward the best version and the ledger ships the
     // best by pooled Diff. See `AdvancedAi::enable_naval_recon_2`.
@@ -1136,10 +1131,6 @@ pub const GENES: &[Gene] = &[
     // family draw is biased toward the best version and the ledger ships the
     // best by pooled Diff. See `AdvancedAi::enable_power_the_laboratory_2`.
     Gene { tag: "power-the-laboratory-2", field: "power_the_laboratory_2", kind: Kind::OptIn, enable: AdvancedAi::enable_power_the_laboratory_2, disable: AdvancedAi::disable_power_the_laboratory_2 },
-    // Version 2 of `settler-guard-holds` (2026-08-24): one gated delta on version 1; the
-    // family draw is biased toward the best version and the ledger ships the
-    // best by pooled Diff. See `AdvancedAi::enable_settler_guard_holds_2`.
-    Gene { tag: "settler-guard-holds-2", field: "settler_guard_holds_2", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_guard_holds_2, disable: AdvancedAi::disable_settler_guard_holds_2 },
     // Version 2 of `settler-target-hysteresis` (2026-08-24): one gated delta on version 1; the
     // family draw is biased toward the best version and the ledger ships the
     // best by pooled Diff. See `AdvancedAi::enable_settler_target_hysteresis_2`.
@@ -1903,14 +1894,6 @@ pub const GENES: &[Gene] = &[
     // Version 2 of `diplomatic-lane-forecast`: Favor alone is not a race;
     // require an earned foothold and cap the Congress projection below a real opening.
     Gene { tag: "diplomatic-lane-forecast-2", field: "diplomatic_lane_forecast_2", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_lane_forecast_2, disable: AdvancedAi::disable_diplomatic_lane_forecast_2 },
-    // Appended at the END so a running screen keeps its positional genome.
-    // 461 of our units died in combat across the 32 live runs of 2026-08-30..09-01,
-    // 408 to barbarians; 352 were at or below 50 HP at the killing blow, 334 had been
-    // hit on an earlier turn and left in reach, 135 were shooters a melee unit walked
-    // onto. The recovery withdraws on the mean blow from visible units; this withdraws
-    // on the top of the roll, remembers raiders in the fog, and screens shooters.
-    // See `advanced/wounded_out_of_reach.rs`.
-    Gene { tag: "wounded-out-of-reach", field: "wounded_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_wounded_out_of_reach, disable: AdvancedAi::disable_wounded_out_of_reach },
     // Version 2 of `coalition-before-war`: court only a credible military
     // partner, spend Envoys only to flip the target's client, and make one
     // joint-war invitation at the ready strike.
@@ -2195,9 +2178,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "culture-threat-early", field: "culture_threat_early", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_threat_early, disable: AdvancedAi::disable_culture_threat_early },
     // Retain hostile sightings for civilians and a land escort about to embark.
     Gene { tag: "hostile-memory-2", field: "hostile_memory_2", kind: Kind::OptIn, enable: AdvancedAi::enable_hostile_memory_2, disable: AdvancedAi::disable_hostile_memory_2 },
-    // Version two also withdraws healthy units exposed to a nominal lethal
-    // shot from one recently observed gun; v1 remains the deployed control.
-    Gene { tag: "wounded-out-of-reach-2", field: "wounded_out_of_reach_2", kind: Kind::OptIn, enable: AdvancedAi::enable_wounded_out_of_reach_2, disable: AdvancedAi::disable_wounded_out_of_reach_2 },
     // A short, deadlined plan for the Eurekas and Inspirations the beeline is
     // about to walk past: the next six technologies and four civics, a trigger
     // cost table, and at most three cheap side objectives carrying the turn
@@ -2440,14 +2420,6 @@ pub const GENES: &[Gene] = &[
     // Library and 13 of 19 Commercial Hubs without a Market. See
     // `BasicAi::district_buildings_first`.
     Gene { tag: "district-buildings-first", field: "district_buildings_first", kind: Kind::OptIn, enable: AdvancedAi::enable_district_buildings_first, disable: AdvancedAi::disable_district_buildings_first },
-    // Culture buys civics and is one bar of the culture-victory defense
-    // (domestic Tourists are lifetime Culture over 100); our Culture ran a
-    // third to a half of the strongest rival's and the bred district order
-    // always ranks the Theater Square last. See `BasicAi::culture_defense_theater`.
-    Gene { tag: "culture-defense-theater", field: "culture_defense_theater", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_defense_theater, disable: AdvancedAi::disable_culture_defense_theater },
-    // Live King 2026-10-05: 11 of 55 housing-bound cities at t75 built the
-    // reservation's Theater instead of a Granary; see `culture_defense.rs`.
-    Gene { tag: "culture-defense-theater-2", field: "culture_defense_theater_2", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_defense_theater_2, disable: AdvancedAi::disable_culture_defense_theater_2 },
     // V3 carries version one's housing rule into the delegated city governor,
     // where most live builds are placed, and follows the Granary with an
     // Aqueduct while the city stays housing-bound.
@@ -3307,16 +3279,6 @@ pub const GENES: &[Gene] = &[
     // `urban-planning-fills-the-slot`: Urban Planning is wanted at the tail
     // of every portfolio, so it fills a slot no wanted card holds.
     Gene { tag: "urban-planning-fills-the-slot", field: "urban_planning_fills_the_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_urban_planning_fills_the_slot, disable: AdvancedAi::disable_urban_planning_fills_the_slot },
-    // `growth-prices-the-farm`: 122 Emperor runs: our cities hold 5.1 citizens
-    // against the best rival's 8.6; 52-60% sit within one of their Housing and
-    // grow 1.19 citizens in 20 turns against 1.91 with room; 19-30% have no
-    // Food surplus and grow 0.50. Builders laid 6.1 Mines to 4.3 Farms a run by
-    // turn 100 because the Farm's Housing was never priced and Food weighs 1.2
-    // to Production's 2.8 under Conquest. In a city below 12 citizens an
-    // improvement's Housing is worth 6.0 a point while the city is Housing-bound
-    // and its Food a further 1.6 while the surplus is at most one. See
-    // `advanced/growth_farm.rs`.
-    Gene { tag: "growth-prices-the-farm", field: "growth_prices_the_farm", kind: Kind::OptIn, enable: AdvancedAi::enable_growth_prices_the_farm, disable: AdvancedAi::disable_growth_prices_the_farm },
     // `breakers-match-the-walls`: 6,060 hopeless siege decisions of 10-06/07
     // (inf or 20+ turns): 69% sat in Stage with no fit gun though guns were
     // alive in 87% of them, and ~70% of the infinite budgets were the gun
@@ -3768,18 +3730,6 @@ pub const GENES: &[Gene] = &[
     // now claims its city's queue over a deferrable head. See
     // `advanced/campus_building_claims_the_queue.rs`.
     Gene { tag: "campus-building-claims-the-queue", field: "campus_building_claims_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_building_claims_the_queue, disable: AdvancedAi::disable_campus_building_claims_the_queue },
-    // 10-13, 5 Immortal runs + 33 surviving 10-10/11 copies: our worked land
-    // yields 2.04 Food a tile at turn 60 (1.80 at 100) against the two a
-    // citizen eats, so a city's surplus stays its centre's +3-4 and growth is
-    // linear; Food a citizen 2.74 against the rivals' 3.06. Farms are 14-25% of
-    // our improvements and 45-56% of the rivals'; the day's Builders laid 93
-    // Mines (worth 15.5) and 63 Lumber Mills (13.9) to 40 Farms (6.2), and
-    // improvements gave our cities 0.29 Housing at turn 60 while 45-50% grow at
-    // x0.5/x0.25 from their cap. Version 1 priced nothing in a city with room.
-    // Version 2 prices a growing city's Food as the citizens it grows, under
-    // the multipliers a Mine's Production gets, and ramps the Housing price in
-    // from three citizens of room. See `advanced/growth_farm.rs`.
-    Gene { tag: "growth-prices-the-farm-2", field: "growth_prices_the_farm_2", kind: Kind::OptIn, enable: AdvancedAi::enable_growth_prices_the_farm_2, disable: AdvancedAi::disable_growth_prices_the_farm_2 },
     // 2026-10-12 capital-staging tally, five live gate passers with logs:
     // when a major's capital was the siege objective after t150, the top hold
     // in two of five was water ("the bombard holds on land short of the
@@ -7263,11 +7213,6 @@ pub const GENES: &[Gene] = &[
     // (never for Arabia). Opt-in; see
     // `advanced/religion_seat_second_city_first.rs`.
     Gene { tag: "religion-seat-second-city-first", field: "religion_seat_second_city_first", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_second_city_first, disable: AdvancedAi::disable_religion_seat_second_city_first },
-    // A turn re-opens (a fresh view, a second plan) only when the board
-    // refused one of its orders. Replan frames were a third of a gene-screen
-    // game's compute (2026-11-22, three seeds, 30-37% per turn); this prices
-    // what they buy. Opt-in, unpriced; see `ai::player::take_turn`.
-    Gene { tag: "refusals-alone-reopen-the-turn", field: "refusals_alone_reopen_the_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_refusals_alone_reopen_the_turn, disable: AdvancedAi::disable_refusals_alone_reopen_the_turn },
     // Live Tournaments 6 and 7 2026-11-22: Exodus of the Evangelists (+2 Era
     // Score a city converted to our religion, Normal and Dark Ages; +2
     // Movement and Charges for religious units in a Golden Age) projects 0 on
@@ -8079,11 +8024,6 @@ pub const GENES: &[Gene] = &[
     // Granary, deterrent and Settler claims ahead of the backlog's took the
     // queues. See `advanced/the_worked_backlog_gets_its_builder_first.rs`.
     Gene { tag: "the-worked-backlog-gets-its-builder-first", field: "the_worked_backlog_gets_its_builder_first", kind: Kind::OptIn, enable: AdvancedAi::enable_the_worked_backlog_gets_its_builder_first, disable: AdvancedAi::disable_the_worked_backlog_gets_its_builder_first },
-    // Live Deity 11-12/13, 142 replayed frames at t100/t150: the treasury held
-    // 82-85% of the upgradeable land army back, upgrades already took the most
-    // Gold, and Score seats slotted the half-price card in 0 of 48 frames
-    // holding Mercenaries. See `advanced/upgrade_card_for_the_backlog.rs`.
-    Gene { tag: "upgrade-card-for-the-backlog", field: "upgrade_card_for_the_backlog", kind: Kind::OptIn, enable: AdvancedAi::enable_upgrade_card_for_the_backlog, disable: AdvancedAi::disable_upgrade_card_for_the_backlog },
     // Live Deity 11-18, three Science and Diplomatic games: trade capacity 1
     // until t145 or the end; 13 of 30 cities never placed a Commercial Hub or
     // Harbor and 8 of the 15 that finished one never built its Market or
@@ -9208,8 +9148,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("culture-core-ends-expansion", [Some(-3), Some(-2), Some(-9)]),
     ("culture-counter-declares", [Some(15), Some(6), Some(-6)]),
     ("culture-deck-seats-the-great-person-cards", [Some(-8), Some(-8), Some(0)]),
-    ("culture-defense-theater", [Some(-22), Some(0), Some(-11)]),
-    ("culture-defense-theater-2", [Some(-5), Some(-2), Some(4)]),
     ("culture-denial-heist", [Some(4), Some(-1), Some(-7)]),
     ("culture-digs-every-site", [Some(-8), Some(-8), Some(-9)]),
     ("culture-digs-one-museum", [Some(5), Some(2), Some(-2)]),
@@ -9521,8 +9459,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("great-work-completion-value", [Some(-4), Some(15), Some(2)]),
     ("great-works-never-wait", [Some(-8), Some(0), Some(8)]),
     ("group-steps-read-the-field", [Some(-4), Some(6), Some(-6)]),
-    ("growth-prices-the-farm", [Some(0), Some(-5), Some(-3)]),
-    ("growth-prices-the-farm-2", [Some(0), Some(-13), Some(0)]),
     ("growth-to-settle", [Some(1), Some(-4), Some(2)]),
     ("gun-queue-follows-the-road", [Some(6), Some(-2), Some(14)]),
     ("gun-queues-behind-the-column", [Some(-14), Some(-11), Some(3)]),
@@ -9547,8 +9483,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("holdout-keeps-the-faith-war", [Some(6), Some(-3), Some(-1)]),
     ("holdout-keeps-the-faith-war-2", [Some(3), Some(5), Some(-2)]),
     ("holy-lane-parity", [Some(-15), Some(-1), Some(6)]),
-    ("holy-site-where-the-threat-is", [Some(-12), Some(-14), Some(-18)]),
-    ("holy-site-where-the-threat-is-2", [Some(-11), Some(-3), Some(-11)]),
     ("home-war-calls-off-the-camp", [Some(-8), Some(-9), Some(12)]),
     ("hopeless-army-yields-the-queue", [Some(5), Some(-7), Some(-1)]),
     ("hopeless-duel-plays-for-score", [Some(-13), Some(11), Some(3)]),
@@ -9817,7 +9751,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("recovery-peace-waits", [Some(-12), Some(-18), Some(-2)]),
     ("recovery-reads-the-war", [Some(6), Some(5), Some(4)]),
     ("recovery-reads-the-war-2", [Some(-10), Some(-1), Some(8)]),
-    ("refusals-alone-reopen-the-turn", [Some(-27), Some(-17), Some(-34)]),
     ("refused-friendship-waits", [Some(10), Some(-2), Some(10)]),
     ("reinforce-before-stall", [Some(9), Some(0), Some(-16)]),
     ("relief-column-marches", [Some(7), Some(-7), Some(-8)]),
@@ -9983,7 +9916,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("settler-fallback-takes-seen-ground", [Some(11), Some(12), Some(8)]),
     ("settler-founds-under-raiders", [Some(4), Some(-3), Some(7)]),
     ("settler-guard-holds", [Some(17), Some(11), Some(11)]),
-    ("settler-guard-holds-2", [Some(-14), Some(-17), Some(-11)]),
     ("settler-keeps-its-named-site", [Some(12), Some(9), Some(10)]),
     ("settler-marches-alone-when-clear", [Some(-6), Some(2), Some(3)]),
     ("settler-never-idles", [Some(44), Some(34), Some(48)]),
@@ -10158,7 +10090,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("unwalled-city-takes-the-swarm", [Some(4), Some(-7), Some(-19)]),
     ("unwalled-ring-steps-in", [Some(-10), Some(0), Some(13)]),
     ("unwalled-target-declares-into-the-strike", [Some(2), Some(3), Some(11)]),
-    ("upgrade-card-for-the-backlog", [Some(-5), Some(4), Some(2)]),
     ("upgrade-the-garrison", [Some(18), Some(-4), Some(-3)]),
     ("upgrade-window-campaign", [Some(5), Some(-3), Some(1)]),
     ("upkeep-reserve", [Some(-12), Some(-2), Some(14)]),
@@ -10206,8 +10137,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("world-leader-outvotes-the-self-votes", [Some(-11), Some(-14), Some(-6)]),
     ("world-religion-condemns-the-faith", [Some(4), Some(1), Some(-1)]),
     ("world-religion-condemns-the-faith-2", [Some(-4), Some(-6), Some(4)]),
-    ("wounded-out-of-reach", [Some(9), Some(-15), Some(-17)]),
-    ("wounded-out-of-reach-2", [Some(-12), Some(-13), Some(-16)]),
     ("wounded-ship-sails-on", [Some(4), Some(1), Some(3)]),
     ("wounded-spreader-spends-far-from-home", [Some(-12), Some(-6), Some(-21)]),
     ("wounded-taker-finishes-the-breach", [Some(17), Some(3), Some(8)]),
@@ -10245,7 +10174,6 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "garrison-under-fire", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(31), wins_prior_10k: Some(-27), win_diff_pp: Some(0.234065), posterior_pp: Some(15.397499), posterior_se_pp: Some(16.420664), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.617, win_z: 1.615, share_delta_pp: 0.118, share_z: 1.499, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "great-person-housing", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(38), wins_prior_10k: Some(94), win_diff_pp: Some(1.583612), posterior_pp: Some(84.173107), posterior_se_pp: Some(10.509873), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.499, win_z: 3.464, share_delta_pp: 0.375, share_z: 4.121, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "holy-lane-parity", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(5), wins_prior_10k: Some(19), win_diff_pp: Some(0.623541), posterior_pp: Some(32.349037), posterior_se_pp: Some(19.66726), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.185, win_z: 0.421, share_delta_pp: -0.184, share_z: -1.997, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "holy-site-where-the-threat-is", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(19), wins_prior_10k: Some(-19), win_diff_pp: Some(-0.031224), posterior_pp: Some(-1.100691), posterior_se_pp: Some(19.032158), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.391, win_z: 1.034, share_delta_pp: -0.088, share_z: -1.141, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "housing-research", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-5), wins_prior_10k: Some(-17), win_diff_pp: Some(-0.009393), posterior_pp: Some(0.465459), posterior_se_pp: Some(11.264612), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.107, win_z: -0.282, share_delta_pp: -0.004, share_z: -0.048, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "idle-faith-patronage", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-1), wins_prior_10k: Some(39), win_diff_pp: Some(0.505304), posterior_pp: Some(25.778142), posterior_se_pp: Some(7.31643), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.056, win_z: -0.127, share_delta_pp: 0.148, share_z: 1.622, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-culture-spending", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(9), wins_prior_10k: Some(8), win_diff_pp: Some(0.172513), posterior_pp: Some(8.564803), posterior_se_pp: Some(12.159394), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.187, win_z: 0.486, share_delta_pp: -0.01, share_z: -0.13, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },

@@ -1573,13 +1573,6 @@ impl BasicAi {
                 return Some(self.race_takes_the_district_slot(g, pid, cid, item));
             }
         }
-        // `culture-defense-theater`: a Theater Square while the empire's
-        // Culture trails, ahead of the Harbor and the bred district order.
-        if self.culture_defense_theater && !self.minor && !self.barb {
-            if let Some(item) = Self::culture_defense_theater_item(g, pid, cid, n_cities) {
-                return Some(self.race_takes_the_district_slot(g, pid, cid, item));
-            }
-        }
         // Coastal infrastructure is part of the water strategy, not an
         // accidental fallback after every land district. A harbor also gives
         // later naval production somewhere sensible to concentrate.
@@ -2548,11 +2541,6 @@ impl BasicAi {
     /// and cities held at turn 60 drive the rest of the game.
     const MONUMENT_CAPITAL_MIN_CITIES: usize = 3;
 
-    /// `culture_defense_theater` answers while the empire's Culture a turn is
-    /// under this share of the strongest living rival major's — the bar the
-    /// Advanced governor's `culture-floor` uses (`CULTURE_FLOOR_RATIO`).
-    const CULTURE_DEFENSE_RATIO: f64 = 0.7;
-
     /// A seat's Culture a turn: what its cities make, plus the host's
     /// correction for that seat. On the live board a rival's cities are
     /// rebuilt from what the seat has seen and its public Culture figure
@@ -2568,22 +2556,6 @@ impl BasicAi {
             + g.observed_yield_adjustments
                 .get(&seat)
                 .map_or(0.0, |adjustment| adjustment.culture)
-    }
-
-    /// Whether the empire's Culture trails `CULTURE_DEFENSE_RATIO` of the
-    /// strongest living rival major's.
-    pub(crate) fn culture_trails_the_field(g: &Game, pid: usize) -> bool {
-        // One memo for every seat's sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        let best = g
-            .players
-            .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
-            .map(|player| Self::seat_culture_per_turn(g, player.id))
-            .fold(0.0_f64, f64::max);
-        best > 0.0 && Self::seat_culture_per_turn(g, pid) < Self::CULTURE_DEFENSE_RATIO * best
     }
 
     /// See `culture_defense_theater`: this city's Theater Square at its best
@@ -2654,57 +2626,6 @@ impl BasicAi {
             && Self::unit_build_turns(g, pid, cid, "builder")
                 <= g.standard_duration(LENT_FLOOR_MAX_BUILD_TURNS) as f64)
             .then_some(builder)
-    }
-
-    pub(crate) fn culture_defense_theater_item(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        n_cities: usize,
-    ) -> Option<Item> {
-        let city = &g.cities[&cid];
-        if g.city_has_district_family(city, crate::name!("theater_square")) {
-            return None;
-        }
-        // A ruined Campus is not a functioning research base. Qaraqorum's
-        // Campus was pillaged t69 while this reservation chose a Theater
-        // Square. The Theater stayed in front until t76. Let the normal
-        // defense and repair writers choose before adding another district.
-        if city.districts.iter().any(|(district, pos)| {
-            g.district_family(*district) == crate::name!("campus")
-                && g.map.get(*pos).is_some_and(|tile| tile.pillaged)
-        }) {
-            return None;
-        }
-        let held = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|other| {
-                let city = &g.cities[other];
-                g.city_has_district_family(city, crate::name!("theater_square"))
-                    || matches!(
-                        city.queue.first(),
-                        Some(Item::District { district, .. })
-                            if g.district_family(*district) == "theater_square"
-                    )
-            })
-            .count();
-        if 2 * held >= n_cities.max(1) || !Self::culture_trails_the_field(g, pid) {
-            return None;
-        }
-        let theater = Self::civ_district(g, pid, "theater_square");
-        let pos = g.district_sites(cid, theater).into_iter().max_by(|a, b| {
-            g.district_site_yields(theater, *a)
-                .total()
-                .partial_cmp(&g.district_site_yields(theater, *b).total())
-                .unwrap_or(Ordering::Equal)
-                .then(a.cmp(b))
-        })?;
-        let item = Item::District {
-            district: theater,
-            pos,
-        };
-        g.can_produce(pid, cid, &item).then_some(item)
     }
 
     /// District families whose first building `district_buildings_first`
