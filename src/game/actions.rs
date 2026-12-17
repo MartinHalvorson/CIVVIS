@@ -172,29 +172,31 @@ impl Game {
 
     pub(super) fn pending_city_capture_actions(&self, pid: usize) -> Vec<Action> {
         let mut actions = Vec::new();
-        for city in self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && city.captured_from.is_some())
-        {
-            let can_raze = self.city_can_be_razed_by(pid, city);
-            if !self.players[pid].is_minor || !can_raze {
-                actions.push(Action::KeepCity { city: city.id });
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for cid in cids {
+                let city = &self.cities[cid];
+                if city.captured_from.is_none() {
+                    continue;
+                }
+                let can_raze = self.city_can_be_razed_by(pid, city);
+                if !self.players[pid].is_minor || !can_raze {
+                    actions.push(Action::KeepCity { city: city.id });
+                }
+                if can_raze {
+                    actions.push(Action::RazeCity { city: city.id });
+                }
+                if !self.players[pid].is_minor
+                    && city.original_owner != pid
+                    && city.captured_from != Some(city.original_owner)
+                    && self
+                        .players
+                        .get(city.original_owner)
+                        .is_some_and(|founder| !founder.is_barbarian)
+                {
+                    actions.push(Action::LiberateCity { city: city.id });
+                }
             }
-            if can_raze {
-                actions.push(Action::RazeCity { city: city.id });
-            }
-            if !self.players[pid].is_minor
-                && city.original_owner != pid
-                && city.captured_from != Some(city.original_owner)
-                && self
-                    .players
-                    .get(city.original_owner)
-                    .is_some_and(|founder| !founder.is_barbarian)
-            {
-                actions.push(Action::LiberateCity { city: city.id });
-            }
-        }
+        });
         actions
     }
 
@@ -1191,9 +1193,15 @@ impl Game {
                 return Err(reason.into());
             }
         }
-        let capture_actions = self.pending_city_capture_actions(pid);
-        if !capture_actions.is_empty() && !capture_actions.contains(action) {
-            return Err("resolve the captured city's fate first".into());
+        let has_pending_capture = self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .any(|cid| self.cities[cid].captured_from.is_some())
+        });
+        if has_pending_capture {
+            let capture_actions = self.pending_city_capture_actions(pid);
+            if !capture_actions.is_empty() && !capture_actions.contains(action) {
+                return Err("resolve the captured city's fate first".into());
+            }
         }
         // The empire game is off on a battlefield, for every seat alike —
         // refused here as well as left out of `legal_actions`, so an AI that
