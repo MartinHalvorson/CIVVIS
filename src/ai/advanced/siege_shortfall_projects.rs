@@ -30,28 +30,7 @@
 
 use super::*;
 
-/// Land units a city the force-gap redirect asks while a siege is short:
-/// one more than the ordinary gap's two.
-pub(crate) const SIEGE_SHORTFALL_LAND_PER_CITY: usize = 3;
-
-/// Turns a short siege reading keeps the redirect open.
-const SIEGE_SHORTFALL_FRESH_TURNS: u32 = 1;
-
-impl AdvancedAi {
-    /// Whether, on a Domination seat, a siege train held short of its bill
-    /// within the last [`SIEGE_SHORTFALL_FRESH_TURNS`] on a city whose owner
-    /// we are still at war with. Always `false` with the gene off.
-    pub(super) fn siege_force_is_short(&self, g: &Game, pid: usize) -> bool {
-        self.siege_shortfall_claims_the_projects
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && self.siege_force_short.iter().any(|(cid, turn)| {
-                g.turn.saturating_sub(*turn) <= SIEGE_SHORTFALL_FRESH_TURNS
-                    && g.cities
-                        .get(cid)
-                        .is_some_and(|city| city.owner != pid && g.is_at_war(pid, city.owner))
-            })
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests {

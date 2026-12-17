@@ -62,11 +62,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether `diplo-seat-wonder-claim` admits the Statue in a rear city
-    /// under the hold whatever the points in hand. Always false with the
-    /// gene off or Diplomatic Victory off.
-    pub(super) fn statue_runs_behind_the_front(&self, g: &Game) -> bool {
-        self.statue_claims_run_behind_the_front && g.victory_conditions.diplomatic
-    }
-}
+impl AdvancedAi {}

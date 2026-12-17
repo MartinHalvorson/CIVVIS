@@ -3348,11 +3348,6 @@ pub const GENES: &[Gene] = &[
     // t118, after rival walls reached 400). The yield now waits until the
     // Bomber is near. See `AdvancedAi::window_yields_to_the_bombers`.
     Gene { tag: "siege-tier-yields-to-the-bombers-2", field: "siege_tier_yields_to_the_bombers_2", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_tier_yields_to_the_bombers_2, disable: AdvancedAi::disable_siege_tier_yields_to_the_bombers_2 },
-    // `siege-shortfall-claims-the-projects`: retained live Immortal games to
-    // 10-27, capital sieges sat in Stage on 89% of 1,248 turns at a median
-    // 0.09 of their bill while Theater and Campus projects took 4.8% of
-    // wartime Production. See `advanced/siege_shortfall_projects.rs`.
-    Gene { tag: "siege-shortfall-claims-the-projects", field: "siege_shortfall_claims_the_projects", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_shortfall_claims_the_projects, disable: AdvancedAi::disable_siege_shortfall_claims_the_projects },
     // `disrupt-before-the-sources`: retained live Immortal games to 10-27,
     // with Disrupt Rocketry offered, a green Spy ran Gain Sources 71 times
     // against 91 disruptions; 061046Z held a Spy in Beijing 168-196 with it
@@ -5640,12 +5635,6 @@ pub const GENES: &[Gene] = &[
     // bridge's five-turn retry lands the first ask on the first turn the host
     // signs. Opt-in; see `advanced/unchosen_war_peace.rs`.
     Gene { tag: "peace-waits-for-the-host-minimum", field: "peace_waits_for_the_host_minimum", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_waits_for_the_host_minimum, disable: AdvancedAi::disable_peace_waits_for_the_host_minimum },
-    // Gran Colombia Deity Domination 11-11/12: the war's hold held every city's
-    // growth claims for a median 36 turns a game, while the threat stood at one
-    // city. Rear cities keep the Granary, Aqueduct, Neighbourhood, backlog
-    // Builder, Campus building and Trader claims under the hold. Opt-in; see
-    // `advanced/rear_cities_grow_through_the_war_hold.rs`.
-    Gene { tag: "rear-cities-grow-through-the-war-hold", field: "rear_cities_grow_through_the_war_hold", kind: Kind::OptIn, enable: AdvancedAi::enable_rear_cities_grow_through_the_war_hold, disable: AdvancedAi::disable_rear_cities_grow_through_the_war_hold },
     // Live Deity Gran Colombia 2026-11-12 (`civvis-20261112T075931Z`) t192: a
     // free policy window at +40.8 Gold a turn re-seated the deck without
     // Levée en Masse and Economic Union; income read -29.8 the next frame,
@@ -5790,14 +5779,6 @@ pub const GENES: &[Gene] = &[
     // "Slotted total war over retainers" at t155; all 12 cities short by
     // t200. See `advanced/retainers_leads_an_amenity_crisis.rs`.
     Gene { tag: "retainers-leads-an-amenity-crisis", field: "retainers_leads_an_amenity_crisis", kind: Kind::OptIn, enable: AdvancedAi::enable_retainers_leads_an_amenity_crisis, disable: AdvancedAi::disable_retainers_leads_an_amenity_crisis },
-    // `rear-cities-industrialize-through-the-war` (2026-12-12): in 15 lost
-    // live Domination games of 12-11/12, 51% of the city-turns with an
-    // Industrial Zone, a Workshop and Industrialization had no Factory (22%
-    // in the 6 won), and 42% of those trained a soldier: at war with a major
-    // a soldier keeps its queue against both industry claims, and the war
-    // hold (29% of turns from t100) stops them in every city. See
-    // `advanced/rear_cities_industrialize_through_the_war.rs`.
-    Gene { tag: "rear-cities-industrialize-through-the-war", field: "rear_cities_industrialize_through_the_war", kind: Kind::OptIn, enable: AdvancedAi::enable_rear_cities_industrialize_through_the_war, disable: AdvancedAi::disable_rear_cities_industrialize_through_the_war },
     // `religion-seat-builds-the-worship-house` (2026-12-13): live Emperor+
     // Religious seats 12-11..13 earned 211 Faith a turn at t120 in the 5 wins
     // and 72 in the 7 losses. In the 25 turns after their Mosque belief the
@@ -6230,13 +6211,6 @@ pub const GENES: &[Gene] = &[
     // Settler for Colonization and Expropriation. See
     // `advanced/settler_card_needs_a_settler.rs`.
     Gene { tag: "settler-card-needs-a-settler", field: "settler_card_needs_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_card_needs_a_settler, disable: AdvancedAi::disable_settler_card_needs_a_settler },
-    // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, 60 games): from
-    // t90 the threatened war's claim hold was on at 24% of a losing seat's
-    // turns, and it held the Statue's Harbor claim on 45 of the 85 turns a
-    // losing seat had a Harbor site and no Harbor; under it the Statue
-    // itself waits for 16 points. See
-    // `advanced/statue_claims_run_behind_the_front.rs`.
-    Gene { tag: "statue-claims-run-behind-the-front", field: "statue_claims_run_behind_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claims_run_behind_the_front, disable: AdvancedAi::disable_statue_claims_run_behind_the_front },
     // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, today's live
     // genome, 60 games): Civil Engineering came at a median t131 in wins and
     // t153 in losses. The Statue's civic goal waited for a tier-two

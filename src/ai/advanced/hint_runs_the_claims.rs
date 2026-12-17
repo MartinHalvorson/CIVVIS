@@ -44,25 +44,9 @@ use super::*;
 pub(crate) const HINT_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// The claim chain as the main path runs it, for a production hint's
+    /// The idle-queue claim chain, for the turn and for a production hint's
     /// throwaway board.
-    pub(super) fn run_idle_queue_claims(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.run_idle_queue_claims_with_repairs(g, pid, plan).0
-    }
-
-    /// The turn keeps the affordable repairs until both governors have
-    /// filled the queues. A next-production preview has no final head yet.
-    pub(super) fn run_idle_queue_claims_with_repairs(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> (bool, Vec<(u32, Item)>) {
+    pub(super) fn run_idle_queue_claims(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         // `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
         // or the original capital at war with a major, starts one ground
         // anti-air unit, ahead of every economy claim and under the war hold
@@ -174,7 +158,6 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/industrial_zone_claims_the_factory.rs`.
         self.claim_factory(g, pid, plan);
-        self.close_rear_industry_under_the_war_hold();
         // `campus-building-claims-the-queue`: a standing Campus's next
         // building, after the Industrial Zone and ahead of the Prophet race
         // and the routine claims. Exact no-op while the gene is off. See
@@ -291,9 +274,6 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/endgame_army_takes_the_queue.rs`.
         self.claim_endgame_army_queues(g, pid, plan);
-        let repairs = self.idle_rear_repairs(g, pid);
-        self.close_rear_cities_under_the_war_hold();
-        (false, repairs)
     }
 
     /// Keep the capital's assault body or breaker through the peacetime

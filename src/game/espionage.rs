@@ -388,7 +388,7 @@ impl Game {
             });
             let Some(target) = native_pad
                 .or_else(|| self.active_spy_target_position(city, Name::new(family)))
-                .or_else(|| self.spy_targets_read_the_host.then(host_target).flatten())
+                .or_else(host_target)
             else {
                 continue;
             };

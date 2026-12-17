@@ -1114,11 +1114,6 @@ pub(super) struct DangerField {
     /// land units inside its reach. Empty with the gene off, and then every
     /// reading below is the full field.
     shares: crate::fast_map::FastMap<u32, f64>,
-    /// `field-reads-the-tile-it-leaves`: each hostile's movement flood, kept
-    /// beside its strike reach. Empty without `strike-reach`.
-    floods: crate::fast_map::FastMap<u32, Arc<[Pos]>>,
-    /// `field-reads-the-tile-it-leaves`: see `steps_into_the_tile_left`.
-    pub(super) reads_the_tile_it_leaves: bool,
     /// A native duel should not move a ground shooter into a fresh fort
     /// shot for a clearly unfavorable exchange.
     native_duel_city_trade: bool,
@@ -1395,7 +1390,6 @@ impl DangerField {
     pub(super) fn from_shared_hostiles(g: &Game, pid: usize, hostiles: Vec<SharedHostile>) -> Self {
         let probe = g.speculative_clone();
         let mut reaches = Vec::with_capacity(hostiles.len());
-        let mut floods = crate::fast_map::FastMap::default();
         let mut widened = 0u32;
         for (id, flood, strike) in hostiles {
             let reach = match strike {
@@ -1403,7 +1397,6 @@ impl DangerField {
                     if sorted_has_tile_not_in(&strike, &flood) {
                         widened += 1;
                     }
-                    floods.insert(id, flood);
                     strike
                 }
                 None => flood,
@@ -1427,8 +1420,6 @@ impl DangerField {
             cache: crate::fast_map::FastMap::default(),
             widened,
             shares: crate::fast_map::FastMap::default(),
-            floods,
-            reads_the_tile_it_leaves: false,
             native_duel_city_trade: Self::native_duel_city_trade(g, pid),
         }
     }
@@ -1444,48 +1435,6 @@ impl DangerField {
                 .iter()
                 .zip(other.reaches.iter())
                 .all(|((id_a, a), (id_b, b))| id_a == id_b && a.tiles.as_ref() == b.tiles.as_ref())
-            && self.floods.len() == other.floods.len()
-            && self.floods.iter().all(|(id, a)| {
-                other
-                    .floods
-                    .get(id)
-                    .is_some_and(|b| a.as_ref() == b.as_ref())
-            })
-    }
-
-    /// `field-reads-the-tile-it-leaves`: whether `enemy`, which cannot strike
-    /// `tile` as the board stands, could once the unit asked about has left
-    /// `left`. The strike reach stops at tiles our units hold, so it never
-    /// stands a hostile on the tile a unit is about to vacate, and a unit that
-    /// steps back one tile reads no danger from the attacker beside it. Only
-    /// that unit's own tile opens: the hostile must already strike `left`, its
-    /// flood (which reads through units) must hold `tile`, and `tile` must lie
-    /// within its range of `left`.
-    ///
-    /// The hostile must also still stand on the probe. A kill preview
-    /// ([`Self::at_stand`]) walks our unit on the probe with a real `MoveTo`
-    /// and puts back only that unit, so a hostile the move took off the probe
-    /// stays off it; `blow_pairs_at_hp` already skips such a hostile's blow,
-    /// and its range is not read here. Live: game 1,647 of the m4max 10k
-    /// batch `20261211T091304Z-0ffc` (seed 20261216001647), turn 123, Byzantium,
-    /// where reading the missing archer's range panicked and the panic stopped
-    /// the whole 14-game segment.
-    fn steps_into_the_tile_left(
-        &self,
-        enemy: u32,
-        entry: &HostileReach,
-        left: Pos,
-        tile: Pos,
-    ) -> bool {
-        self.reads_the_tile_it_leaves
-            && left != tile
-            && entry.contains(&left)
-            && self
-                .floods
-                .get(&enemy)
-                .is_some_and(|flood| flood.binary_search(&tile).is_ok())
-            && self.probe.units.contains_key(&enemy)
-            && self.probe.wdist(left, tile) <= self.probe.unit_attack_range(enemy).max(1)
     }
 
     /// `shared-danger`: a hostile strikes once a turn, so its blow lands on
@@ -1675,16 +1624,11 @@ impl DangerField {
         let garrisoned =
             self.probe.city_at(tile).is_some() || self.probe.defending_district_at(tile).is_some();
         if !garrisoned {
-            let saved_pos = saved.0;
             let mut hitting_stack = [0u32; 16];
             let mut hitting_len = 0usize;
             let mut hitting_overflow: Vec<u32> = Vec::new();
             if !self.reaches.is_empty() {
-                let tile_in_union = self.union_contains(tile);
-                let left_in_union = self.reads_the_tile_it_leaves
-                    && saved_pos != tile
-                    && self.union_contains(saved_pos);
-                if tile_in_union || left_in_union {
+                if self.union_contains(tile) {
                     let mut push_enemy = |enemy: u32| {
                         if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
                             hitting_stack[hitting_len] = enemy;
@@ -1699,37 +1643,20 @@ impl DangerField {
                     };
                     if !self.row_masks.is_empty() {
                         let mut cand_mask = 0u64;
-                        if tile_in_union && tile.1 >= 0 && (tile.1 as usize) < self.row_masks.len()
-                        {
+                        if tile.1 >= 0 && (tile.1 as usize) < self.row_masks.len() {
                             cand_mask |= self.row_masks[tile.1 as usize];
-                        }
-                        if left_in_union
-                            && saved_pos.1 >= 0
-                            && (saved_pos.1 as usize) < self.row_masks.len()
-                        {
-                            cand_mask |= self.row_masks[saved_pos.1 as usize];
                         }
                         while cand_mask != 0 {
                             let slot = cand_mask.trailing_zeros() as usize;
                             cand_mask &= cand_mask - 1;
                             let (enemy, ref entry) = self.reaches[slot];
-                            if ((tile_in_union && entry.contains(&tile))
-                                || (left_in_union
-                                    && self
-                                        .steps_into_the_tile_left(enemy, entry, saved_pos, tile)))
-                                && self.probe.units.contains_key(&enemy)
-                            {
+                            if entry.contains(&tile) && self.probe.units.contains_key(&enemy) {
                                 push_enemy(enemy);
                             }
                         }
                     } else {
                         for (enemy, entry) in &self.reaches {
-                            if ((tile_in_union && entry.contains(&tile))
-                                || (left_in_union
-                                    && self
-                                        .steps_into_the_tile_left(*enemy, entry, saved_pos, tile)))
-                                && self.probe.units.contains_key(enemy)
-                            {
+                            if entry.contains(&tile) && self.probe.units.contains_key(enemy) {
                                 push_enemy(*enemy);
                             }
                         }
@@ -1747,9 +1674,7 @@ impl DangerField {
                     .reaches
                     .iter()
                     .filter(|(enemy, entry)| {
-                        (entry.contains(&tile)
-                            || self.steps_into_the_tile_left(*enemy, entry, saved_pos, tile))
-                            && self.probe.units.contains_key(enemy)
+                        entry.contains(&tile) && self.probe.units.contains_key(enemy)
                     })
                     .map(|(enemy, _)| *enemy)
                     .collect();
@@ -1911,8 +1836,7 @@ impl DangerField {
     }
 
     /// Sound distance filter: returns `false` only when no hostile unit reach
-    /// (including `steps_into_the_tile_left`) and no hostile firing structure
-    /// can possibly touch any tile within `max_steps` hexes of `origin`.
+    /// and no hostile firing structure can possibly touch any tile within `max_steps` hexes of `origin`.
     pub(super) fn may_threaten_within(&self, g: &Game, origin: Pos, max_steps: i32) -> bool {
         let structure_limit = max_steps.saturating_add(2);
         let structure_cap = structure_limit.saturating_add(1);
@@ -1923,16 +1847,6 @@ impl DangerField {
         }
         if self.reaches.is_empty() {
             return false;
-        }
-        if self.reads_the_tile_it_leaves
-            && self.union_contains(origin)
-            && (self.union_complete
-                || self
-                    .reaches
-                    .iter()
-                    .any(|(_, entry)| entry.contains(&origin)))
-        {
-            return true;
         }
         if max_steps == 0 {
             return self.reaches_tile(origin);
@@ -2705,7 +2619,6 @@ impl AdvancedAi {
                         .ok()
                         .map(|at| envelopes[at].1.as_slice());
                     let flood = g.attack_reach(id);
-                    let kept_flood = field.floods.get(&id).map(|v| v.as_ref());
                     let kept_reach = field
                         .reaches
                         .iter()
@@ -2717,7 +2630,6 @@ impl AdvancedAi {
                         .find(|(hostile, _)| *hostile == id)
                         .map(|(_, entry)| entry.tiles.as_ref());
                     if envelope.is_some_and(|tiles| tiles != flood.as_slice())
-                        || kept_flood != fresh.floods.get(&id).map(|v| v.as_ref())
                         || kept_reach != fresh_reach
                     {
                         eprintln!(
@@ -2961,7 +2873,6 @@ impl AdvancedAi {
                 .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP)
         });
         let mut field = self.danger_field(g, pid, self.strike_reach);
-        field.reads_the_tile_it_leaves = false;
         if self.shared_danger {
             field.share(g);
         }
@@ -2992,7 +2903,6 @@ impl AdvancedAi {
         }
         if struck {
             field = self.danger_field(g, pid, self.strike_reach);
-            field.reads_the_tile_it_leaves = false;
             if self.shared_danger {
                 field.share(g);
             }

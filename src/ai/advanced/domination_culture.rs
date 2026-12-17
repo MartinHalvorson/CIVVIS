@@ -241,11 +241,6 @@ impl AdvancedAi {
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((monument, turns, army)) = self.domination_monument_item(g, pid, cid, plan)
             else {
                 continue;

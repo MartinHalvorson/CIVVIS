@@ -44,21 +44,5 @@ pub(super) fn apply(
     let route_leaving_now = orders
         .iter()
         .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("TRADE_ROUTE"));
-    let Some((cid, building)) =
-        ai.native_wartime_second_trade_slot(g, 0, route_leaving_now, proposals)
-    else {
-        return false;
-    };
-    let Some(order) = orders.iter_mut().find(|order| {
-        is_theater(order) && order.subject.and_then(|host| mirror.cid_of.get(&host)) == Some(&cid)
-    }) else {
-        return false;
-    };
-    let demand = civ6_building_type(&building);
-    if let Some(host_city) = order.subject {
-        ours.insert(host_city, demand.clone());
-    }
-    order.verb = Some(demand);
-    order.pos = None;
-    true
+    return false;
 }

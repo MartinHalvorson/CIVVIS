@@ -3230,8 +3230,6 @@ impl AdvancedAi {
     }
 
     pub(super) fn advanced_spies(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        // `spies-steal-the-lead`: see `Game::spy_targets_read_the_host`.
-        g.spy_targets_read_the_host = false;
         self.spy_orders_until.retain(|_, until| *until > g.turn);
         // The host's report outranks the blind mirror's window: a Spy idle
         // on a later turn than its order has finished or lost that order.
@@ -3644,8 +3642,7 @@ impl AdvancedAi {
                         && Self::racer_spy_disrupt_offered(g, spy_id, &legal)
                 })
                 .map(|city| (g.players[city.owner].civ.to_string(), city.name.clone()));
-            // `spies-steal-the-lead`: a Science aim posts to a Campus city.
-            if let Some(post) = Self::racer_spy_post_for(
+            if let Some(post) = Self::racer_spy_post(
                 g,
                 spy_id,
                 current_city,
@@ -3653,8 +3650,6 @@ impl AdvancedAi {
                 &racer_spy_racers,
                 &legal,
                 self.racer_spy_search(),
-                false,
-                &self.steal_dry_cities,
                 &every_pad_threats,
             ) {
                 if let Some(action) = legal.iter().find(

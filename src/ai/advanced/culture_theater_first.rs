@@ -450,9 +450,6 @@ impl AdvancedAi {
         let city_ids = g.player_city_ids(pid);
         let mut can_start_campus = false;
         for cid in city_ids {
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -550,9 +547,6 @@ impl AdvancedAi {
         while campuses < 2 {
             let mut best: Option<(f64, u32, Item)> = None;
             for cid in g.player_city_ids(pid) {
-                if !self.claim_open_behind_the_front(cid) {
-                    continue;
-                }
                 let city = &g.cities[&cid];
                 if city.pop < min_pop
                     || plan.threatened_city == Some(cid)
@@ -846,8 +840,7 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                if !self.claim_open_behind_the_front(cid)
-                    || city.queue.contains(&item)
+                if city.queue.contains(&item)
                     || plan.threatened_city == Some(cid)
                     || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                     || !g.can_produce(pid, cid, &item)

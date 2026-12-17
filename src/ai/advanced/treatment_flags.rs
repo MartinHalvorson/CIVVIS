@@ -820,9 +820,6 @@ impl AdvancedAi {
         /// `peace-waits-for-the-host-minimum`: see
         /// `advanced/unchosen_war_peace.rs`.
         peace_waits_for_the_host_minimum => enable_peace_waits_for_the_host_minimum, disable_peace_waits_for_the_host_minimum;
-        /// `rear-cities-grow-through-the-war-hold`: see
-        /// `advanced/rear_cities_grow_through_the_war_hold.rs`.
-        rear_cities_grow_through_the_war_hold => enable_rear_cities_grow_through_the_war_hold, disable_rear_cities_grow_through_the_war_hold;
         /// Opt-in gene `policy-swap-keeps-the-army-paid`: no policy swap takes
         /// projected income to zero or below; see
         /// `advanced/policy_swap_keeps_the_army_paid.rs`.
@@ -886,9 +883,6 @@ impl AdvancedAi {
         /// Opt-in gene `retainers-leads-an-amenity-crisis`; see
         /// `advanced/retainers_leads_an_amenity_crisis.rs`.
         retainers_leads_an_amenity_crisis => enable_retainers_leads_an_amenity_crisis, disable_retainers_leads_an_amenity_crisis;
-        /// Opt-in gene `rear-cities-industrialize-through-the-war`; see
-        /// `advanced/rear_cities_industrialize_through_the_war.rs`.
-        rear_cities_industrialize_through_the_war => enable_rear_cities_industrialize_through_the_war, disable_rear_cities_industrialize_through_the_war;
         /// Opt-in gene `religion-seat-builds-the-worship-house`; see
         /// `advanced/religion_seat_builds_the_worship_house.rs`.
         religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
@@ -1096,9 +1090,6 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-before-the-match-point`; see
         /// `advanced/statue_civic_before_the_match_point.rs`.
         statue_civic_before_the_match_point => enable_statue_civic_before_the_match_point, disable_statue_civic_before_the_match_point;
-        /// Opt-in gene `statue-claims-run-behind-the-front`; see
-        /// `advanced/statue_claims_run_behind_the_front.rs`.
-        statue_claims_run_behind_the_front => enable_statue_claims_run_behind_the_front, disable_statue_claims_run_behind_the_front;
         /// Opt-in gene `statue-civic-skips-the-tier-two-wait`; see
         /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
         statue_civic_skips_the_tier_two_wait => enable_statue_civic_skips_the_tier_two_wait, disable_statue_civic_skips_the_tier_two_wait;
@@ -4948,18 +4939,6 @@ impl AdvancedAi {
     pub fn disable_forward_airfield_project(&mut self) {
         self.forward_airfield_project = false;
         self.forward_airfield_project_state = None;
-    }
-
-    /// Let a siege short of its bill take the repeatable-project queues. See
-    /// [`Self::siege_shortfall_claims_the_projects`].
-    pub fn enable_siege_shortfall_claims_the_projects(&mut self) {
-        self.siege_shortfall_claims_the_projects = true;
-    }
-
-    /// The twin of `enable_siege_shortfall_claims_the_projects`.
-    pub fn disable_siege_shortfall_claims_the_projects(&mut self) {
-        self.siege_shortfall_claims_the_projects = false;
-        self.siege_force_short.clear();
     }
 
     /// Turn on `culture-keeps-every-border-open`. See

@@ -9082,16 +9082,6 @@ pub struct AdvancedAi {
     /// bridge's retry window is not spent on an offer the host never signs.
     /// See `advanced/unchosen_war_peace.rs`. Opt-in.
     peace_waits_for_the_host_minimum: bool,
-    /// `rear-cities-grow-through-the-war-hold`: while
-    /// `threatened-war-holds-the-claims` holds the claims, the Granary,
-    /// Aqueduct, Neighbourhood, backlog Builder, Campus building, parallel
-    /// Library and idle-route Trader claims still run for the cities away
-    /// from the front. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
-    /// Off by default.
-    rear_cities_grow_through_the_war_hold: bool,
-    /// The rear cities those claims may take during one idle-queue pass under
-    /// the hold. `None` outside such a pass, so every claim reads every city.
-    rear_cities_open_under_the_hold: Option<BTreeSet<u32>>,
     /// `policy-swap-keeps-the-army-paid`: the policy pass projects income
     /// against the deck the turn began with and does not give up a card
     /// (upkeep relief, priced Gold) whose loss would take it to zero or
@@ -9194,16 +9184,6 @@ pub struct AdvancedAi {
     /// Amenities. See `advanced/retainers_leads_an_amenity_crisis.rs`.
     /// Opt-in.
     retainers_leads_an_amenity_crisis: bool,
-    /// `rear-cities-industrialize-through-the-war`: at war with a major, a
-    /// city away from the front lets the Industrial Zone, Workshop, Factory
-    /// and power plant claims take a soldier's place when the build is done
-    /// within ten turns, and under `threatened-war-holds-the-claims` those
-    /// claims still run for the rear cities. See
-    /// `advanced/rear_cities_industrialize_through_the_war.rs`. Opt-in.
-    rear_cities_industrialize_through_the_war: bool,
-    /// The rear cities the industry claims may take during one idle-queue
-    /// pass under the war hold. `None` outside such a pass.
-    rear_industry_open_under_the_hold: Option<BTreeSet<u32>>,
     /// `religion-seat-builds-the-worship-house`: a Religion-target founder
     /// buys its religion's worship building before the corps spends the
     /// turn's Faith, first in the corps' purchase city. See
@@ -9275,11 +9255,6 @@ pub struct AdvancedAi {
     /// simulator never reads this field.
     #[allow(dead_code)]
     science_seat_races_the_congress: bool,
-    /// `spies-steal-the-lead`: foreign cities where a Spy of ours stood and
-    /// the host's menu offered no Steal Tech Boost (no Campus, or nothing
-    /// left to steal), and the turn it last did. See
-    /// `AdvancedAi::racer_spy_post_for`.
-    steal_dry_cities: BTreeMap<u32, u32>,
     /// `settler-shelters-from-the-war-2`: version two, which shelters only
     /// from a major at war with us (no peace clause). Carries version one. See
     /// `advanced/settler_shelters_from_the_war.rs`. Off by default.
@@ -9524,10 +9499,6 @@ pub struct AdvancedAi {
     /// `stage-musters-out-of-reach`: per besieged city, the turn its train
     /// last closed from the muster line. See `siege_train::MUSTER_COMMIT_TURNS`.
     stage_muster_closed: BTreeMap<u32, u32>,
-    /// `siege-shortfall-claims-the-projects`: a short siege's repeatable
-    /// projects yield to land units. See
-    /// `advanced/siege_shortfall_projects.rs`. Off by default.
-    siege_shortfall_claims_the_projects: bool,
     /// `siege-shortfall-claims-the-projects`: per besieged city, the turn its
     /// Stage train last held with the force short of its bill.
     siege_force_short: BTreeMap<u32, u32>,
@@ -10200,11 +10171,6 @@ pub struct AdvancedAi {
     /// Engineering goal stands. See
     /// `advanced/statue_civic_before_the_match_point.rs`. Off by default.
     statue_civic_before_the_match_point: bool,
-    /// `statue-claims-run-behind-the-front`: under the threatened war's
-    /// claim hold, the Statue of Liberty's Harbor and the Statue itself are
-    /// still claimed in the rear cities. See
-    /// `advanced/statue_claims_run_behind_the_front.rs`. Off by default.
-    statue_claims_run_behind_the_front: bool,
     /// `statue-civic-skips-the-tier-two-wait`: an assigned Diplomatic seat
     /// names Civil Engineering once the Statue of Liberty's Harbor is there,
     /// without a tier-two government civic first and ahead of the decisive
@@ -11089,9 +11055,6 @@ mod embassy_capital;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
-/// `rear-cities-industrialize-through-the-war`: see
-/// `advanced/rear_cities_industrialize_through_the_war.rs`.
-mod rear_cities_industrialize_through_the_war;
 /// `religion-seat-builds-the-worship-house`: see
 /// `advanced/religion_seat_builds_the_worship_house.rs`.
 mod religion_seat_builds_the_worship_house;
@@ -12296,9 +12259,6 @@ mod raiders_holding_a_settler;
 /// Version two of rapid city expansion keeps the measured-positive opening
 /// pace and safety gates without version one's forced queues, sprawl, or war.
 pub(super) mod rapid_city_expansion;
-/// `rear-cities-grow-through-the-war-hold`: see
-/// `advanced/rear_cities_grow_through_the_war_hold.rs`.
-mod rear_cities_grow_through_the_war_hold;
 /// The exhaustion fallback takes seen ground before the fog. One opt-in
 /// gene; see `advanced/settler_fallback_takes_seen_ground.rs`.
 mod settler_fallback_takes_seen_ground;
@@ -19848,23 +19808,15 @@ impl AdvancedAi {
             return;
         }
         let peacetime_target = self.peacetime_deterrence_force_gap(g, pid, plan);
-        // `siege-shortfall-claims-the-projects`: a siege train short of its
-        // bill opens the gap on any plan, at a higher land count.
-        let siege_short = self.siege_force_is_short(g, pid);
         if !matches!(
             plan.strategy,
             GrandStrategy::Conquest | GrandStrategy::Recovery
         ) && peacetime_target.is_none()
-            && !siege_short
         {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        let per_city = if siege_short {
-            siege_shortfall_projects::SIEGE_SHORTFALL_LAND_PER_CITY
-        } else {
-            2
-        };
+        let per_city = 2;
         let desired_land = peacetime_target.unwrap_or(per_city * city_ids.len());
         for cid in city_ids {
             let counts = self.counts(g, pid);
@@ -27492,9 +27444,8 @@ impl AdvancedAi {
             }
             // The idle-queue claims, in their fixed order. Moved verbatim into
             // `advanced/hint_runs_the_claims.rs` so the live production hint
-            // can run the same chain (`hint-runs-the-claims`). It returns
-            // `threatened-war-holds-the-claims`' hold for the claims below.
-            let (war_holds, rear_repairs) = self.run_idle_queue_claims_with_repairs(g, pid, &plan);
+            // can run the same chain (`hint-runs-the-claims`).
+            self.run_idle_queue_claims(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills
             // the remaining idle cities with unrelated new investments.
@@ -27531,9 +27482,7 @@ impl AdvancedAi {
             // one idle queue ahead of the routine claims below, or is bought.
             // Exact no-op while the gene is off. See
             // `advanced/worked_backlog_claim.rs`.
-            if !war_holds {
-                self.claim_idle_queue_for_worked_backlog(g, pid, &plan);
-            }
+            self.claim_idle_queue_for_worked_backlog(g, pid, &plan);
             // `science-denial-trains-spies`: against a decisive space racer,
             // the top-Production cities train the Spies its pads need, ahead
             // of the routine claims below (the defence redirects at the end of
@@ -27564,7 +27513,7 @@ impl AdvancedAi {
             // standing races are resolved. No new race while the war holds the
             // claims. Exact no-op while the gene is off. See
             // `advanced/score_wonders.rs`.
-            self.claim_queue_for_the_score_wonder(g, pid, &plan, !war_holds);
+            self.claim_queue_for_the_score_wonder(g, pid, &plan, true);
             // A broad host-observed Amenity deficit can persist through an
             // active Conquest plan while every city finishes an unrelated
             // queue. This comes after force, settlement, envoy, religion, and
@@ -27579,12 +27528,8 @@ impl AdvancedAi {
             // while the gene is off. See
             // `advanced/faith_bank_raises_the_chapel.rs`.
             self.claim_queue_for_the_chapel(g, pid, &plan);
-            if !war_holds {
-                self.claim_capital_campus(g, pid, &plan);
-            }
-            if !war_holds {
-                self.reserve_higher_level_investment(g, pid, &plan);
-            }
+            self.claim_capital_campus(g, pid, &plan);
+            self.reserve_higher_level_investment(g, pid, &plan);
             self.reserve_idle_entertainment_path_for_widespread_crisis(g, pid, &plan);
             // One bounded forward-field project takes an idle queue only
             // after the emergency, victory and economy reservations above.
@@ -27652,7 +27597,6 @@ impl AdvancedAi {
                 // call without leaking it to later consumers.
                 self.delegated_cities(g, pid, &plan);
             }
-            self.claim_rear_repairs(g, pid, rear_repairs);
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::restore_recovery_breach_production(g, held_recovery_breach);
