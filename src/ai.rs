@@ -1732,20 +1732,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `science-building-first`.
     pub(crate) science_building_first: bool,
-    /// A city grown to its housing builds its Granary, then its Aqueduct,
-    /// ahead of another Builder, the Monument, every district and every later
-    /// building. Housing caps growth: a city at its housing grows at a quarter
-    /// speed, one short at half. On King civvis-20261001T003717Z, 89% of the
-    /// city-turns from turn 40 to 150 were housing-bound (55% at the cap) and
-    /// 88% were bound without a Granary. Pottery came at turn 12, yet not one
-    /// of nine cities had a Granary at turn 127, and none had an Aqueduct.
-    /// Seven of nine cities sat at 2 to 7 population while the rivals' cores
-    /// reached 13, and science trailed 46 against 93 to 143. This governor
-    /// reaches a Granary only after every district a city still lacks, which
-    /// a growing city never runs out of.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `first-granary-reserve-3`.
-    pub(crate) housing_reserve: bool,
     /// A city's Monument ahead of the military floor and the Settler step.
     /// In the opening book the capital's Monument is its second build
     /// (`ai/monument_opens_the_city.rs`); past the book this governor's step
@@ -2988,11 +2974,6 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
-    /// `curator-sits-with-the-works`: while a Culture seat's Pingala holds
-    /// Curator, `reassign_governor_for_loyalty` sends another Governor to a
-    /// loyalty emergency whenever one can go, instead of pulling Pingala off
-    /// the works. Set by `AdvancedAi` each turn; false (off) by default.
-    pub(crate) curator_keeps_his_seat: bool,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, even while `loyalty_rate_alarm` is
@@ -4247,7 +4228,6 @@ impl BasicAi {
             prophet_race_takes_a_district_slot: false,
             victor_first_for_a_short_runway: false,
             science_building_first: false,
-            housing_reserve: false,
             monument_first: false,
             builder_before_the_army: false,
             builder_before_the_army_2: false,
@@ -4371,7 +4351,6 @@ impl BasicAi {
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
-            curator_keeps_his_seat: false,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,

@@ -40,13 +40,7 @@ impl AdvancedAi {
         else {
             return false;
         };
-        let Some(started) = self
-            .one_war
-            .as_ref()
-            .filter(|front| front.target == other)
-            .map(|front| front.since)
-            .or(self.major_war_since)
-        else {
+        let Some(started) = self.major_war_since else {
             return false;
         };
         if g.turn.saturating_sub(started) >= SIEGE_TRAIN_WAR_LIMIT {

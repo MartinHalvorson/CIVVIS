@@ -59,7 +59,7 @@
 
 use super::open_city_front::{OPEN_CITY_MARCH, OPEN_CITY_ROAD_STEPS, OPEN_CITY_TIER_MARGIN};
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
-use super::{one_war, AdvancedAi, CITY_MAX_HP};
+use super::{AdvancedAi, CITY_MAX_HP};
 use crate::game::{effective_strength, expected_damage, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;

@@ -50,9 +50,6 @@
 //! to a declaration on a major passes here. Off, nothing reads it and every
 //! opening is what it was.
 
-mod declared_objective;
-pub(crate) use declared_objective::DeclaredCapture;
-
 use super::assault_forecast::{AssaultCorps, ShortOf, CALIBRATED_FROM, HIGH_BIN_TAKEN};
 use super::AdvancedAi;
 use crate::game::Game;
@@ -112,9 +109,6 @@ pub(crate) struct CaptureMemo {
     turn: u32,
     windows: BTreeMap<usize, Option<usize>>,
     reported_runway: BTreeSet<usize>,
-    /// `declared-capture-is-the-objective`: this turn's Go readings, by
-    /// target. See `declaration_needs_a_capture/declared_objective.rs`.
-    go: BTreeMap<usize, CaptureReading>,
 }
 
 /// The raw reading whose calibrated value is `bar` against `walls`.
@@ -204,10 +198,8 @@ impl AdvancedAi {
                 memo.turn = g.turn;
                 memo.windows.clear();
                 memo.reported_runway.clear();
-                memo.go.clear();
             }
             memo.windows.insert(target, window);
-            declared_objective::remember_go(&mut memo, target, &verdict);
             window
         });
         let Some(window) = window else { return true };

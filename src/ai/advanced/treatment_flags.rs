@@ -3565,7 +3565,6 @@ impl AdvancedAi {
     /// one ahead of the argmax. See `AdvancedAi::first_granary_reserve`.
     pub fn enable_first_granary_reserve(&mut self) {
         self.first_granary_reserve = true;
-        self.base.housing_reserve = false;
     }
 
     /// The twin of `enable_first_granary_reserve`.

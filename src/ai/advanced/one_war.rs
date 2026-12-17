@@ -61,7 +61,6 @@
 //! displayed pooled Diff; the registry row stays a reversible `Kind::OptIn`
 //! so `gene_screen --genes one-war-at-a-time` can still price it.
 
-use std::collections::{BTreeMap, VecDeque};
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
@@ -253,34 +252,6 @@ pub(crate) const COUNTER_WAR_POWER_FLOOR: f64 = 0.7;
 /// `culture_counter_due`.
 pub(crate) const CULTURE_COUNTER_RATIO: f64 = 1.5;
 
-/// The campaign front as the gene sees it, carried across turns.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct OneWarFront {
-    /// The major we are concentrating on.
-    pub(crate) target: usize,
-    /// The turn this front was chosen.
-    pub(crate) since: u32,
-    /// The war ledger's loss counts at the last observation:
-    /// (our units, their units, our cities, their cities).
-    pub(crate) ledger: (u32, u32, u32, u32),
-    /// Net exchange per observation over the tide window, newest last.
-    pub(crate) window: VecDeque<(u32, i32)>,
-    /// The turn the tide turned against us, if it has and has not turned
-    /// back since.
-    pub(crate) tide_against_since: Option<u32>,
-    /// City and wall health of the front's cities at the last observation,
-    /// by city tile. The live seat renumbers its cities every turn, so an id
-    /// key compared each city with whichever city held its id the turn
-    /// before.
-    pub(crate) city_health: BTreeMap<Pos, (i32, i32)>,
-    /// Cities of the front whose health fell at the last observation.
-    pub(crate) sieges_advancing: usize,
-    /// The first turn of the current run of observations in which the gene
-    /// wanted this front closed for a purpose elsewhere (a secured capital, a
-    /// displaced one, or a victory threat). See `one_war_second_front`.
-    pub(crate) closure_wanted_since: Option<u32>,
-}
-
 impl AdvancedAi {
     /// The living majors whose cities still form a war front. A defeated
     /// rival can remain alive and at war in a live host after losing its last
@@ -345,15 +316,6 @@ impl AdvancedAi {
             ledger.1 = losses.get(&(other, pid)).copied().unwrap_or(0);
         }
         ledger
-    }
-
-    /// The observation pass: pick or keep the front, read the exchange since
-    /// the last observation off the war ledger, and run the tide clock.
-    /// Called once per acting turn from `observe_campaign`; exact no-op with
-    /// the gene off.
-    pub(crate) fn one_war_observe(&mut self) {
-        self.one_war = None;
-        return;
     }
 
     /// `last-capital-war-kept`: the war on the one rival that still holds an

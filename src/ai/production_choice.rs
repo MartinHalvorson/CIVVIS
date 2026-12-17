@@ -1344,13 +1344,6 @@ impl BasicAi {
                        self.w.city_target, g.turn, self.w.settler_stop_turn);
             }
         }
-        // `first-granary-reserve-3`: a housing-bound city grows before it
-        // trains another Builder or opens a specialty district.
-        if self.housing_reserve && !self.minor && !self.barb {
-            if let Some(item) = Self::housing_reserve_item(g, pid, cid) {
-                return Some(item);
-            }
-        }
         if (builders as f64) < self.w.builder_per_city * n_cities as f64
             && Self::has_builder_work(g, pid)
         {
@@ -2302,10 +2295,6 @@ impl BasicAi {
         (turns <= Self::FIRST_CAMPUS_MAX_TURNS).then_some(item)
     }
 
-    /// See `housing_reserve`: the Granary, then the Aqueduct, for a city whose
-    /// population is within one of its housing. Neither while the city has
-    /// room to grow, and the Aqueduct only once the Granary stands or cannot
-    /// be built here.
     /// Cities founded or on the road before `monument_first` lets the capital
     /// stop for its Monument: the capital is the land grab's settler pump,
     /// and cities held at turn 60 drive the rest of the game.
@@ -2328,9 +2317,6 @@ impl BasicAi {
                 .map_or(0.0, |adjustment| adjustment.culture)
     }
 
-    /// See `culture_defense_theater`: this city's Theater Square at its best
-    /// site while the empire's Culture trails, the city holds none, and fewer
-    /// than half of the empire's cities hold or have queued one.
     /// See `builder_before_the_army`: a Builder while the empire holds (or
     /// has queued) fewer than its quota, there is land to improve, and this
     /// city finishes one within `LENT_FLOOR_MAX_BUILD_TURNS`. The quota is

@@ -5687,10 +5687,6 @@ pub struct AdvancedAi {
     /// version instead of version 1. Opt-in gene `coastal-city-sites-2`.
     coastal_city_sites_2: bool,
 
-    /// The at-war cities an own unit has already reached this campaign;
-    /// state for `siege_is_progress_2`, rebuilt from the current at-war set
-    /// each observation.
-    campaign_cities_reached: BTreeSet<u32>,
     /// Last observed city and wall health for each current enemy city. Version
     /// 3 compares this baseline only while one of our land units is on the
     /// siege ring, so damage elsewhere is not credited to our campaign.
@@ -7510,9 +7506,6 @@ pub struct AdvancedAi {
     /// visible barbarian raider can reach next turn. Opt-in gene
     /// `missionary-evades-raiders`; see `advanced/missionary_field.rs`.
     missionary_evades_raiders: bool,
-    /// The gene's chosen front and its tide clock; `None` at peace or with
-    /// the gene off.
-    one_war: Option<one_war::OneWarFront>,
     /// `lane-delegates-production-2`: an assigned lane's cities take the
     /// unassigned seat's production dispatch — the strategic scorer only where
     /// that seat would run it, then `advanced_support_production` and the
@@ -12532,10 +12525,6 @@ impl AdvancedAi {
             self.last_campaign_progress = g.turn;
         }
         self.last_city_count = cities;
-        // The first own land unit within two tiles of an at-war city is the
-        // campaign arriving. Rebuild the reached set from the current war so
-        // peace forgets a city and a later war gets one fresh arrival reset.
-        self.campaign_cities_reached.clear();
         // Version 3 requires proof that an arrived force is changing the
         // board. Each enemy city can buy exactly one reset in a continuous
         // war: leaving and returning, or landing more damage, does not renew
@@ -12593,9 +12582,6 @@ impl AdvancedAi {
         // `prey-reads-a-steady-power`: before the front is chosen. See
         // `one_war::steady_rival_power`.
         self.record_rival_power(g, pid);
-        // The front and its tide clock; exact no-op with the gene off. See
-        // `advanced/one_war.rs`.
-        self.one_war_observe();
         // `score-seat-takes-what-pays`: the paying city the plan names, the
         // board line and a capture; exact no-op with the gene off. See
         // `advanced/score_takes_what_pays.rs`.
@@ -25449,10 +25435,6 @@ impl AdvancedAi {
             self.strategic_governors(g, pid, &plan);
             self.relocate_governors_for_dividends(g, pid, &plan);
         }
-        // `curator-sits-with-the-works`: both loyalty backstops below (this
-        // one and the ancillary pass's) send another Governor before a
-        // Pingala holding Curator. False with the gene off.
-        self.base.curator_keeps_his_seat = false;
         // AdvancedAi owns its turn pipeline instead of delegating through
         // BasicAi::take_turn, so explicitly retain the live-only governor
         // emergency pass that protects an ungoverned city with a measured
