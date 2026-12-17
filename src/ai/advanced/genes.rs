@@ -5201,6 +5201,11 @@ pub const GENES: &[Gene] = &[
     // eliminated). Version two shelters only from a major at war with us. See
     // `settler_shelters_from_the_war.rs`.
     Gene { tag: "settler-shelters-from-the-war-2", field: "settler_shelters_from_the_war_2", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_shelters_from_the_war_2, disable: AdvancedAi::disable_settler_shelters_from_the_war_2 },
+    // Hotseat rhai5 matches 1-3: version two held our Settlers in a city for
+    // 270 seat-turns while a war soldier stood within six tiles, wherever the
+    // site lay. Version three shelters only from a soldier that can reach the
+    // walk to the site. See `settler_shelters_from_the_war.rs`.
+    Gene { tag: "settler-shelters-from-the-war-3", field: "settler_shelters_from_the_war_3", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_shelters_from_the_war_3, disable: AdvancedAi::disable_settler_shelters_from_the_war_3 },
     // Native 103825 t179: Smart Materials revealed; the earlier AI path still runs.
     Gene { tag: "revealed-launch-tech-takes-the-slot", field: "revealed_launch_tech_takes_the_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_revealed_launch_tech_takes_the_slot, disable: AdvancedAi::disable_revealed_launch_tech_takes_the_slot },
     // Independently price the first launch job without changing rated Pingala v1.
