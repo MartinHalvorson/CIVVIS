@@ -509,7 +509,15 @@ impl AdvancedAi {
         uid: u32,
         strategy: GrandStrategy,
     ) -> Option<bool> {
-        let current = g.units.get(&uid)?.pos;
+        let unit = g.units.get(&uid)?;
+        if unit.owner != pid || unit.charges <= 0 {
+            return None;
+        }
+        let kind = unit.kind;
+        if g.rules.units[kind].builds.is_empty() {
+            return None;
+        }
+        let current = unit.pos;
         if let Some((_, improvement)) =
             self.special_improvement_choice(g, pid, uid, current, strategy)
         {
@@ -525,23 +533,40 @@ impl AdvancedAi {
                 .map(|_| true);
         }
 
-        let candidates = {
-            let _memo = g.query_memo();
-            g.map
-                .tiles
-                .keys()
-                .copied()
-                .filter_map(|position| {
-                    if position == current {
-                        return None;
-                    }
-                    self.special_improvement_choice(g, pid, uid, position, strategy)
-                        .map(|(value, _)| {
-                            (value - g.wdist(current, position) as f64 * 0.7, position)
-                        })
-                })
-                .collect::<Vec<_>>()
-        };
+        let mut candidates = Vec::new();
+        BasicAi::for_each_special_improver_candidate(
+            g,
+            pid,
+            &g.rules.units[kind].builds,
+            current,
+            |position, valid| {
+                if let Some((value, _)) = valid
+                    .into_iter()
+                    .map(|improvement| {
+                        (
+                            self.special_improvement_value(
+                                g,
+                                pid,
+                                position,
+                                &improvement,
+                                strategy,
+                            ),
+                            improvement,
+                        )
+                    })
+                    .max_by(|(left_value, left), (right_value, right)| {
+                        left_value
+                            .total_cmp(right_value)
+                            .then_with(|| right.cmp(left))
+                    })
+                {
+                    candidates.push((value - g.wdist(current, position) as f64 * 0.7, position));
+                }
+            },
+        );
+        if candidates.is_empty() {
+            return None;
+        }
         let preferred = candidates
             .iter()
             .max_by(|(left_value, left), (right_value, right)| {
@@ -1291,10 +1316,24 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> bool {
+        self.builder_step_toward_job_with_unreachable(game, pid, uid, target, None)
+    }
+
+    fn builder_step_toward_job_with_unreachable(
+        &mut self,
+        game: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        unreachable_component: Option<&mut Option<crate::world::TileBits>>,
+    ) -> bool {
         let before = game.units[&uid].pos;
         let track_progress = !self.base.legacy_movement;
         let routed = if track_progress {
-            game.route_step(uid, target, 0)
+            match unreachable_component {
+                Some(slot) => game.route_step_with_unreachable(uid, target, 0, slot),
+                None => game.route_step(uid, target, 0),
+            }
         } else {
             None
         };
@@ -1485,8 +1524,15 @@ impl AdvancedAi {
             })
         };
         let mut attempts = BUILDER_ROUTE_ATTEMPTS;
+        let mut unreachable_component: Option<crate::world::TileBits> = None;
         if let Some(pos) = pinned {
-            if self.builder_step_toward_job(g, pid, uid, pos) {
+            if self.builder_step_toward_job_with_unreachable(
+                g,
+                pid,
+                uid,
+                pos,
+                Some(&mut unreachable_component),
+            ) {
                 return true;
             }
             // ⚠ A Builder with nothing left to spend refuses EVERY tile, and
@@ -1511,7 +1557,13 @@ impl AdvancedAi {
             .filter(|pos| Some(*pos) != pinned)
             .take(attempts)
         {
-            if self.builder_step_toward_job(g, pid, uid, pos) {
+            if self.builder_step_toward_job_with_unreachable(
+                g,
+                pid,
+                uid,
+                pos,
+                Some(&mut unreachable_component),
+            ) {
                 return true;
             }
             if g.units[&uid].moves_left <= 0.0 {
