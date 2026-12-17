@@ -148,6 +148,9 @@ class SetupPage(unittest.TestCase):
         # that fetches cleanly without browser quarantine/Mark-of-the-Web.
         self.assertIn(
             f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-x86_64.zip" -OutFile $z; '
+            # Before the old copy goes: Windows will not replace a running program,
+            # and the half that was replaced did not start.
+            'Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; '
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
             'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe"', windows)
