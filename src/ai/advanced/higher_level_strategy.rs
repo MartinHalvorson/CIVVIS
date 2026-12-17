@@ -25,7 +25,7 @@ impl Debt {
             }
             Self::Trade => "trade-building-before-bankruptcy",
             Self::Expansion if ai.expansion_best_idle_city_2 => "expansion-best-idle-city-2",
-            Self::Expansion => "expansion-best-idle-city",
+            Self::Expansion => "expansion-scales-with-difficulty",
             Self::Culture if ai.culture_building_catchup_3 => "culture-building-catchup-3",
             Self::Culture if ai.culture_building_catchup_2 => "culture-building-catchup-2",
             Self::Culture => "culture-building-catchup",
@@ -369,10 +369,6 @@ impl AdvancedAi {
     pub fn disable_culture_building_catchup(&mut self) {
         self.culture_building_catchup = false;
     }
-    /// Enable `expansion-best-idle-city` for screening.
-    pub fn enable_expansion_best_idle_city(&mut self) {
-        self.expansion_best_idle_city_2 = false;
-    }
     /// Enable `research-building-catchup` for screening.
     pub fn enable_research_building_catchup(&mut self) {
         self.research_building_catchup = true;
@@ -400,7 +396,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<(u32, Item, Debt)> {
         // `expansion-scales-with-difficulty` shares the Expansion arm with the
-        // `expansion-best-idle-city` family and supplies its horizon, pace and
+        // `expansion-best-idle-city-2` and supplies its horizon, pace and
         // walker rule; all three are exactly the shipped ones while it is
         // off. See `advanced/expansion_scales_with_difficulty.rs`.
         let wide_cadence = self.expansion_wide_level(g).is_some();

@@ -48,7 +48,7 @@ class Discovery(unittest.TestCase):
         # silently lost a kind fails here instead of under-reporting forever.
         self.assertEqual(genes["camp-party"], "Kind::Repair(Axis::War)")
         self.assertEqual(genes["strategic-wonders"], "Kind::Production")
-        self.assertEqual(genes["holy-lane-parity"], "Kind::OptIn")
+        self.assertEqual(genes["lane-great-people"], "Kind::OptIn")
         self.assertNotIn("land-grab", genes, "a plain host-only gene is never screened")
 
     def test_a_new_row_reaches_the_gate_without_touching_this_tool(self):
