@@ -25,14 +25,25 @@ const UV_SUPPORT: u8 = 8;
 const UV_NAVAL_RAIDER: u8 = 16;
 
 #[inline]
-fn extend_positions_except(
+fn extend_positions_except_span(
     out: &mut BTreeSet<Pos>,
     tiles: &[Tile],
     bits: &TileBits,
     covered: &TileBits,
+    start: usize,
+    end: usize,
 ) {
+    let words = bits.words();
+    let end = end.min(words.len());
+    if start >= end {
+        return;
+    }
     let skip = covered.words();
-    for (slot, &word) in bits.words().iter().enumerate() {
+    for (offset, &word) in words[start..end].iter().enumerate() {
+        let slot = start + offset;
+        if word == 0 {
+            continue;
+        }
         let mut diff = word & !skip.get(slot).copied().unwrap_or(0);
         let base = slot * 64;
         while diff != 0 {
@@ -43,6 +54,12 @@ fn extend_positions_except(
             }
         }
     }
+}
+
+enum ContactRosterSource<'a> {
+    None,
+    Shared(&'a ContactRoster),
+    Lazy(&'a mut Option<ContactRoster>),
 }
 
 struct BitPositions<'a> {
@@ -738,10 +755,11 @@ impl Game {
             return;
         }
         let height = self.see_from_level(pos);
-        let visible = self.with_tls_height_field(None, |heights| {
-            self.rays_from(heights, pos, radius, height, false, false)
+        let shared = self.with_tls_height_field(None, |heights| {
+            self.rays_from_shared(heights, pos, radius, height, false, false, true)
         });
-        let visible = &*visible;
+        let span = shared.word_span();
+        let visible = &**shared.bits();
         // `apply` refreshes the complete team view after an ordinary action.
         // Here only the sight just revealed by this mutation is needed. In
         // particular, a moving unit must keep ground and Wonders seen en route
@@ -749,8 +767,16 @@ impl Game {
         // unit's unchanged sight at every step merely duplicates the refresh
         // below. Recording contacts locally preserves the same mid-turn
         // diplomacy unlocks while an AI turn is being coalesced.
-        self.record_contacts_in_sight_bounded(pid, visible, None, Some((pos, radius)));
-        self.refresh_visibility_snapshot(pid, visible);
+        self.record_contacts_in_sight_bounded(
+            pid,
+            visible,
+            span,
+            None,
+            ContactRosterSource::None,
+            Some((pos, radius)),
+        );
+        let mut memory_world = None;
+        self.refresh_visibility_snapshot_span(pid, visible, span, &mut memory_world);
     }
 
     /// A sight height the sweep has already worked out, or a fresh one.
@@ -1779,6 +1805,7 @@ impl Game {
             viewer_height,
             see_through_woods,
             flying,
+            false,
         );
         seen.add_to(into);
         self.vision
@@ -1795,6 +1822,7 @@ impl Game {
     /// rebuilt after the action then missed that unit's own entry, because
     /// its position moved, and cast the very same rays again. Both now read
     /// one table.
+    #[cfg(test)]
     pub(super) fn rays_from(
         &self,
         heights: &mut HeightField,
@@ -1812,6 +1840,7 @@ impl Game {
                 viewer_height,
                 see_through_woods,
                 flying,
+                true,
             )
             .bits(),
         )
@@ -1820,6 +1849,7 @@ impl Game {
     /// Like [`Self::rays_from`], returning a pre-trimmed [`SharedSight`] backed
     /// by a cross-clone/cross-view TLS ray table keyed on `(heights.stamp,
     /// rules, tile slot layout, shape, origin, radius, viewer_height, flags)`.
+    #[allow(clippy::too_many_arguments)]
     fn rays_from_shared(
         &self,
         heights: &mut HeightField,
@@ -1828,6 +1858,7 @@ impl Game {
         viewer_height: i32,
         see_through_woods: bool,
         flying: bool,
+        populate_ray_at: bool,
     ) -> SharedSight {
         const TLS_RAY_SETS: usize = 2048;
         const TLS_RAY_WAYS: usize = 4;
@@ -1873,7 +1904,9 @@ impl Game {
             see_through_woods,
             flying,
         };
-        self.rebase_ray_cache(stamp);
+        if populate_ray_at {
+            self.rebase_ray_cache(stamp);
+        }
 
         let flags = u8::from(see_through_woods) | (u8::from(flying) << 1);
         let grid = &self.map.tiles;
@@ -1935,11 +1968,16 @@ impl Game {
                     self.turn
                 );
             }
-            let mut cache = self.vision.borrow_mut();
-            if cache.ray_at(stamp, &at).is_none() {
-                cache.put_ray_at(stamp, at, Arc::clone(shared.bits()));
+            if populate_ray_at {
+                let mut cache = self.vision.borrow_mut();
+                if cache.ray_at(stamp, &at).is_none() {
+                    cache.put_ray_at(stamp, at, Arc::clone(shared.bits()));
+                }
             }
             return shared;
+        }
+        if !populate_ray_at {
+            self.rebase_ray_cache(stamp);
         }
 
         let insert_tls = |shared: &SharedSight| {
@@ -2156,6 +2194,7 @@ impl Game {
             viewer_height,
             see_through_woods,
             flying,
+            false,
         );
         seen.add_to(into);
         cache
@@ -2233,6 +2272,7 @@ impl Game {
             viewer_height,
             see_through_woods,
             flying,
+            false,
         );
         seen.add_to(into);
         cache
@@ -2863,7 +2903,7 @@ impl Game {
                     continue;
                 };
                 let height = self.see_from_level(position);
-                self.rays_from_shared(heights, position, 3, height, false, false)
+                self.rays_from_shared(heights, position, 3, height, false, false, false)
                     .add_to(&mut visible);
             }
         }
@@ -3038,28 +3078,82 @@ impl Game {
     /// visible to that player. Nothing under fog is touched.
     #[cfg(test)]
     pub(super) fn refresh_player_visibility(&mut self, pid: usize) {
-        let memory_world = self.snapshot_world_stamp(pid);
-        self.refresh_player_visibility_via(pid, memory_world, None, true);
+        let mut memory_world = None;
+        self.refresh_player_visibility_via(
+            pid,
+            &mut memory_world,
+            ContactRosterSource::None,
+            None,
+            true,
+        );
+    }
+
+    /// Per-seat city memory world stamp keying only on global city structure
+    /// (`location_stamp`, `vision_geometry`) plus the `(owner_generation, techs,
+    /// civics)` of owners whose cities or defending districts are in `pid`'s
+    /// sight (`owners_mask`). Unrelated rival/minor city ticks leave this stamp
+    /// invariant so non-acting major seats hit the snapshot early-out on every
+    /// `EndTurn` sweep.
+    pub(super) fn seat_city_world_stamp(&self, owners_mask: u64) -> Option<u64> {
+        if owners_mask == u64::MAX
+            || self.players.len() > 64
+            || !self.observed_city_max_wall_hp.is_empty()
+        {
+            return None;
+        }
+        let mut key = vision_key(&[
+            self.map.tiles.len() as u64,
+            self.turn as u64,
+            self.world_era as u64,
+            self.track_fog_memory as u64,
+            self.cities.location_stamp(),
+            self.cities.vision_geometry(),
+            owners_mask,
+        ]);
+        let mut bits = owners_mask;
+        while bits != 0 {
+            let owner = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            if let Some(other) = self.players.get(owner) {
+                key = vision_key(&[
+                    key,
+                    owner as u64,
+                    self.cities.owner_generation(owner),
+                    other.techs.len() as u64,
+                    other.civics.len() as u64,
+                ]);
+            }
+        }
+        Some(key)
     }
 
     fn refresh_player_visibility_via(
         &mut self,
         pid: usize,
-        memory_world: u64,
-        roster: Option<&ContactRoster>,
+        memory_world: &mut Option<u64>,
+        roster: ContactRosterSource<'_>,
+        shared_key: Option<&mut Option<vision_memo::PrecomputedVisionKey>>,
         check_contacts: bool,
     ) {
         if self.visibility_suppressed || pid >= self.players.len() {
             return;
         }
-        let visible = self.vision_frame_cached(pid);
+        let (frame_stamp, visible) = self.vision_frame_cached_with_shared_key(pid, shared_key);
+        let span = (0, visible.words().len());
         // Ahead of the snapshot's early-out rather than inside it: that guard
         // is keyed on the seat's own memory and the world's cities, so a rival
         // unit walking into a standing scout's sight would not disturb it.
         if check_contacts {
-            self.record_contacts_in_sight(pid, &visible, roster);
+            self.record_contacts_in_sight_bounded(
+                pid,
+                &visible,
+                span,
+                Some(frame_stamp),
+                roster,
+                None,
+            );
         }
-        self.refresh_visibility_snapshot_with_world(pid, &visible, memory_world);
+        self.refresh_visibility_snapshot_span(pid, &visible, span, memory_world);
     }
 
     /// Whether a player's memory of one tile already matches what is there.
@@ -3280,6 +3374,24 @@ impl Game {
         result
     }
 
+    #[inline]
+    pub(crate) fn unit_has_special_sight(&self, uid: u32) -> bool {
+        let Some(unit) = self.units.get(&uid) else {
+            return false;
+        };
+        let unit_vis = UnitVisionTable::get(&self.rules);
+        let entry = unit_vis.entry(unit.kind);
+        (entry.flags & (UV_SEE_THROUGH_WOODS | UV_FLYING)) != 0
+            || unit_vis.promo_see_through_woods(unit)
+    }
+
+    #[inline]
+    pub(crate) fn flush_deferred_visibility_if_pending(&mut self) {
+        if self.visibility_batch.refresh_all || !self.visibility_batch.refresh_teams.is_empty() {
+            self.flush_deferred_visibility();
+        }
+    }
+
     fn flush_deferred_visibility(&mut self) {
         if self.planning_role == PlanningRole::Seat {
             // A planning seat's deliberation is the only reader its private
@@ -3341,18 +3453,98 @@ impl Game {
         }
     }
 
-    fn refresh_visibility_snapshot(&mut self, pid: usize, visible: &TileBits) {
-        let memory_world = self.snapshot_world_stamp(pid);
-        self.refresh_visibility_snapshot_with_world(pid, visible, memory_world);
-    }
-
-    fn refresh_visibility_snapshot_with_world(
+    fn refresh_visibility_snapshot_span(
         &mut self,
         pid: usize,
         visible: &TileBits,
-        memory_world: u64,
+        span: (usize, usize),
+        memory_world: &mut Option<u64>,
     ) {
         if self.visibility_suppressed {
+            return;
+        }
+        let keeps_memory =
+            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        if !keeps_memory {
+            let map_len = self.map.tiles.len() as u64;
+            let exp_sid = self.players[pid].explored.state_id();
+            if let Some(under) = self.remembered_under.get(pid) {
+                if under.explored_only
+                    && under.tiles == map_len
+                    && exp_sid != 0
+                    && under.explored_state_id == exp_sid
+                    && visible.is_subset_of_span(&under.covered, span.0, span.1)
+                {
+                    return;
+                }
+            }
+            if self.remembered_under.len() < self.players.len() {
+                self.remembered_under
+                    .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
+            }
+            let mut under = self
+                .remembered_under
+                .get_mut(pid)
+                .map(|slot| std::mem::take(Arc::make_mut(slot)))
+                .unwrap_or_default();
+            let has_covered = under.explored_only
+                && under.tiles == map_len
+                && exp_sid != 0
+                && under.explored_state_id == exp_sid;
+            let mut fresh = FRESH_VIS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            fresh.clear();
+            {
+                let grid_tiles = self.map.tiles.values().as_slice();
+                let tile_len = grid_tiles.len();
+                let vis_words = visible.words();
+                let cov_words: &[u64] = if has_covered {
+                    under.covered.words()
+                } else {
+                    &[]
+                };
+                let start = span.0.min(vis_words.len());
+                let end = span.1.min(vis_words.len());
+                for (offset, &w) in vis_words[start..end].iter().enumerate() {
+                    let word_idx = start + offset;
+                    if w == 0 {
+                        continue;
+                    }
+                    let mut bits = w & !cov_words.get(word_idx).copied().unwrap_or(0);
+                    let base = word_idx << 6;
+                    while bits != 0 {
+                        let index = base + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        if index < tile_len {
+                            fresh.push((index as u32, grid_tiles[index].pos));
+                        }
+                    }
+                }
+            }
+            if !fresh.is_empty() {
+                let _ = self.refresh_visibility_snapshot_inner(pid, visible, &fresh, false, None);
+            }
+            fresh.clear();
+            FRESH_VIS_SCRATCH.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                if fresh.capacity() > slot.capacity() {
+                    *slot = fresh;
+                }
+            });
+            if has_covered {
+                under.covered.union_with_span(visible, span.0, span.1);
+            } else {
+                under.covered.clone_from(visible);
+            }
+            under.explored_only = true;
+            under.explored_state_id = self.players[pid].explored.state_id();
+            under.tiles = map_len;
+            under.stamp = 0;
+            under.city_world_stamp = 0;
+            under.city_owners_mask = 0;
+            under.turn_vis_flags = 0;
+            if let Some(slot) = self.remembered_under.get_mut(pid) {
+                *Arc::make_mut(slot) = under;
+            }
             return;
         }
         // This active-turn union is deliberately recorded before the
@@ -3360,47 +3552,39 @@ impl Game {
         // whose tile memory is already current; the browser still needs to
         // know that it was in sight earlier in this player turn.
         let (turn_vis_memo, known_subset_of_under_sight) =
-            self.record_turn_visibility(pid, visible);
+            self.record_turn_visibility(pid, visible, span);
         if self.remembered_under.len() < self.players.len() {
             self.remembered_under
                 .resize_with(self.players.len(), || Arc::new(MemoryUnder::default()));
         }
-        // A refresh that follows another over the same sight, with nothing it
-        // reads moved since, has nothing to record: everything it would
-        // record was recorded a moment ago.
-        let stamp = self.memory_stamp_with_world(pid, memory_world);
-        // When the stamp still matches, every tile the last pass covered was
-        // reconciled then and nothing it reads has moved since — the stamp is
-        // exactly the statement that the map, the cities and this seat's
-        // memory are as they were. So a wider sight is not a reason to walk
-        // the whole of it again: only the hexes that were not covered can
-        // differ, and a step reveals a handful of those out of a few hundred.
-        //
-        // ★★ A write elsewhere on the map is not a reason either. Every route
-        // that writes a tile is logged (`TileGrid::writes_since`), and a
-        // covered tile nobody wrote reads as it did when it was reconciled:
-        // its contents are the same, and so are the cities that own the
-        // hexes, this seat's memory and the turn, which the tile stamp still
-        // holds. So only the written tiles are taken back out of the covered
-        // set. The epoch used to stand in the stamp, and any improvement,
-        // border or chop anywhere sent every seat back over all of its sight.
-        // A chain the log cannot follow (another branch, a whole-map write)
-        // still walks everything.
-        let keeps_memory =
-            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
-        let tracks_tile_memory = keeps_memory && self.planning_role != PlanningRole::Seat;
+        let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let tile_stamp = self.tile_memory_stamp(pid);
         let cur_chain = self.map.tiles.write_chain();
+        let mut same_world_turn = false;
+        let mut fallback_stamp: Option<u64> = None;
         if let Some(under) = self.remembered_under.get(pid) {
+            if !under.explored_only && under.turn == self.turn {
+                if under.city_world_stamp != 0 && under.city_owners_mask != u64::MAX {
+                    if let Some(cw) = self.seat_city_world_stamp(under.city_owners_mask) {
+                        same_world_turn =
+                            self.memory_stamp_with_world(pid, cw) == under.city_world_stamp;
+                    }
+                } else {
+                    let mw = *memory_world.get_or_insert_with(|| self.memory_world_stamp());
+                    let st = self.memory_stamp_with_world(pid, mw);
+                    fallback_stamp = Some(st);
+                    same_world_turn = under.stamp == st;
+                }
+            }
             // ⚠ The last pass's *sight*, not everything it covered: cities are
             // remembered only while in sight, so a hex seen earlier this turn
             // but not at the last pass may hold a city that changed since.
             // Map tile writes outside `visible` (e.g. a distant builder's
             // improvement or border expansion) do not invalidate any tile or
             // city currently in `visible`.
-            if under.stamp == stamp
-                && under.turn == self.turn
-                && (known_subset_of_under_sight || visible.is_subset_of(&under.sight))
+            if same_world_turn
+                && (known_subset_of_under_sight
+                    || visible.is_subset_of_span(&under.sight, span.0, span.1))
             {
                 let no_visible_tile_writes = if !tracks_tile_memory {
                     true
@@ -3421,6 +3605,31 @@ impl Game {
                         })
                 };
                 if no_visible_tile_writes {
+                    if Self::memory_audit_enabled() {
+                        let grid_sight = GridSight::new(&self.map.tiles, visible);
+                        let remembered_cities = &self.players[pid].remembered_cities;
+                        let explored = &self.players[pid].explored;
+                        for city in self.cities.values() {
+                            let in_sight = grid_sight.sees_tile(city.pos);
+                            if !in_sight && !explored.contains(&city.pos) {
+                                continue;
+                            }
+                            let prev = remembered_cities.get(&city.id);
+                            if !in_sight && prev.is_some() {
+                                continue;
+                            }
+                            let prev = prev.expect(
+                                "CIVVIS_MEMORY_AUDIT: early-out missed remembered city entry",
+                            );
+                            assert!(
+                                self.remembered_city_matches_fields(prev, city, pid, &grid_sight)
+                                    && prev.seen_turn == self.turn,
+                                "CIVVIS_MEMORY_AUDIT: early-out missed city {} update for seat {pid} on turn {}",
+                                city.id,
+                                self.turn
+                            );
+                        }
+                    }
                     if let Some((
                         unit_epoch,
                         seat_epoch,
@@ -3463,7 +3672,7 @@ impl Game {
         // Whether every tile `under.covered` keeps was already marked seen this
         // turn. When it was not, the pass marks all of `visible`.
         let mut marked_this_turn = true;
-        if under.tiles == tile_stamp {
+        if !under.explored_only && under.tiles == tile_stamp {
             if !tracks_tile_memory || under.chain == cur_chain {
                 has_reconciled = true;
                 marked_this_turn = under.turn == self.turn;
@@ -3499,8 +3708,7 @@ impl Game {
         // collecting in a single pass into a reused TLS buffer.
         let mut fresh = FRESH_VIS_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         fresh.clear();
-        let same_world_turn = under.stamp == stamp && under.turn == self.turn;
-        let check_skip_cities = keeps_memory && same_world_turn;
+        let check_skip_cities = same_world_turn;
         let mut saw_city_or_district = false;
         {
             let grid_tiles = self.map.tiles.values().as_slice();
@@ -3516,7 +3724,10 @@ impl Game {
             } else {
                 &[]
             };
-            for (word_idx, &w) in vis_words.iter().enumerate() {
+            let start = span.0.min(vis_words.len());
+            let end = span.1.min(vis_words.len());
+            for (offset, &w) in vis_words[start..end].iter().enumerate() {
+                let word_idx = start + offset;
                 if w == 0 {
                     continue;
                 }
@@ -3547,17 +3758,13 @@ impl Game {
         let can_skip_cities = check_skip_cities && !saw_city_or_district;
         let cities_gen_before = self.cities.generation();
         let tiles_epoch_before = self.map.tiles.epoch();
-        let mutated = if !keeps_memory && fresh.is_empty() {
-            false
-        } else {
-            self.refresh_visibility_snapshot_inner(
-                pid,
-                visible,
-                &fresh,
-                tracks_tile_memory && !marked_this_turn,
-                can_skip_cities.then_some(&under.sight),
-            )
-        };
+        let (mutated, seen_owners_opt) = self.refresh_visibility_snapshot_inner(
+            pid,
+            visible,
+            &fresh,
+            tracks_tile_memory && !marked_this_turn,
+            can_skip_cities.then_some(&under.sight),
+        );
         fresh.clear();
         FRESH_VIS_SCRATCH.with(|cell| {
             let mut slot = cell.borrow_mut();
@@ -3565,50 +3772,51 @@ impl Game {
                 *slot = fresh;
             }
         });
-        // Record the world as it stands *after* the snapshot: taking one grows
-        // what the seat has explored, which is itself part of the stamp the
-        // next call will compute.
-        // ★ What stays reconciled is everything this turn's passes covered
-        // and nobody has written since, not only this pass's sight. A step's
-        // `reveal` passes the one ray it cast, and the team refresh after the
-        // action passes the seat's whole sight: keeping only the ray sent
-        // that refresh back over every hex in sight but the ray's, after
-        // every step. A hex kept from an earlier pass was reconciled then,
-        // and since then neither the hex (the write log) nor what its memory
-        // is read from (the tile stamp) has moved, or `has_reconciled` would
-        // be `false`. Only within a turn, because each kept hex must already
-        // be marked seen on `turn`.
         if has_reconciled && marked_this_turn {
-            under.covered.union_with(visible);
+            under.covered.union_with_span(visible, span.0, span.1);
         } else {
             under.covered.clone_from(visible);
         }
-        // When `same_world_turn` held and this pass did not alter the map or
-        // cities, every tile already in `under.sight` remains reconciled
-        // against the exact same world on the exact same turn. Unioning avoids
-        // shrinking a full-army `under.sight` down to a single moving unit's
-        // `reveal` ray (which otherwise forced the immediately following
-        // `refresh_team_visibility` to miss the early-out and rewalk cities).
-        // Because `record_turn_visibility` only scanned `visible`, invalidate
-        // `turn_vis_flags` whenever `under.sight` stays strictly wider than
-        // `visible` at a new unit epoch.
         let preserved_wider_sight = same_world_turn
             && (!tracks_tile_memory || has_reconciled)
             && self.cities.generation() == cities_gen_before
             && self.map.tiles.epoch() == tiles_epoch_before
             && !under.sight.is_subset_of(visible);
         if preserved_wider_sight {
-            under.sight.union_with(visible);
+            under.sight.union_with_span(visible, span.0, span.1);
         } else {
             under.sight.clone_from(visible);
         }
-        if mutated {
-            under.stamp = self.memory_stamp_with_world(pid, memory_world);
-            under.tiles = self.tile_memory_stamp(pid);
-        } else {
-            under.stamp = stamp;
-            under.tiles = tile_stamp;
+        if let Some(seen_owners) = seen_owners_opt {
+            under.city_owners_mask = if preserved_wider_sight {
+                if under.city_owners_mask == u64::MAX || seen_owners == u64::MAX {
+                    u64::MAX
+                } else {
+                    under.city_owners_mask | seen_owners
+                }
+            } else {
+                seen_owners
+            };
         }
+        if let Some(cw) = self.seat_city_world_stamp(under.city_owners_mask) {
+            under.city_world_stamp = self.memory_stamp_with_world(pid, cw);
+            under.stamp = 0;
+        } else {
+            under.city_world_stamp = 0;
+            let mw = *memory_world.get_or_insert_with(|| self.memory_world_stamp());
+            under.stamp = if mutated {
+                self.memory_stamp_with_world(pid, mw)
+            } else {
+                fallback_stamp.unwrap_or_else(|| self.memory_stamp_with_world(pid, mw))
+            };
+        }
+        under.tiles = if mutated {
+            self.tile_memory_stamp(pid)
+        } else {
+            tile_stamp
+        };
+        under.explored_only = false;
+        under.explored_state_id = 0;
         under.chain = self.map.tiles.write_chain();
         under.turn = self.turn;
         if let Some((unit_epoch, seat_epoch, extra_stamp, map_len, flags, used_incremental)) =
@@ -3654,6 +3862,7 @@ impl Game {
         &mut self,
         pid: usize,
         visible: &TileBits,
+        span: (usize, usize),
     ) -> (Option<TurnVisStamp>, bool) {
         const TV_VALID: u8 = 1;
         const TV_STEALTH: u8 = 2;
@@ -3673,7 +3882,7 @@ impl Game {
         if self.planning_role == PlanningRole::Seat {
             let seat = &self.players[pid];
             let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
-                || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+                || !visible.is_subset_of_span(&seat.turn_visible_bits.bits, span.0, span.1);
             if needs_visible_update {
                 let tiles = &self.map.tiles;
                 let player = self.players.sight_mut(pid).memory();
@@ -3687,8 +3896,15 @@ impl Game {
                         known.bits.insert(index);
                     }
                 }
-                extend_positions_except(union, tiles.values().as_slice(), visible, &known.bits);
-                known.bits.union_with(visible);
+                extend_positions_except_span(
+                    union,
+                    tiles.values().as_slice(),
+                    visible,
+                    &known.bits,
+                    span.0,
+                    span.1,
+                );
+                known.bits.union_with_span(visible, span.0, span.1);
                 known.len = union.len();
             }
             return (None, false);
@@ -3714,11 +3930,11 @@ impl Game {
                 && under.turn_vis_map_len == map_len
                 && ((under.turn_vis_flags & TV_STEALTH) == 0
                     || under.turn_vis_extra_stamp == extra_stamp_of(self))
-                && visible.is_subset_of(&under.sight)
+                && visible.is_subset_of_span(&under.sight, span.0, span.1)
                 && {
                     let seat = &self.players[pid];
                     seat.turn_visible_bits.len == seat.turn_visible.len()
-                        && visible.is_subset_of(&seat.turn_visible_bits.bits)
+                        && visible.is_subset_of_span(&seat.turn_visible_bits.bits, span.0, span.1)
                 }
         });
         if can_skip && !audit {
@@ -3787,7 +4003,10 @@ impl Game {
             let mut checked_stealth = (prev_under.turn_vis_flags & TV_STEALTH) != 0;
             let mut changed: Vec<Unit> = Vec::new();
             let mut any_diff = false;
-            for (word_idx, &w) in vis_words.iter().enumerate() {
+            let start = span.0.min(vis_words.len());
+            let end = span.1.min(vis_words.len());
+            for (offset, &w) in vis_words[start..end].iter().enumerate() {
+                let word_idx = start + offset;
                 let mut bits = w & !prev_words.get(word_idx).copied().unwrap_or(0);
                 if bits == 0 {
                     continue;
@@ -3831,7 +4050,7 @@ impl Game {
             }
             let seat = &self.players[pid];
             let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
-                || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+                || !visible.is_subset_of_span(&seat.turn_visible_bits.bits, span.0, span.1);
             let extra_stamp = if checked_stealth {
                 extra_stamp_of(self)
             } else {
@@ -3865,13 +4084,15 @@ impl Game {
                                 known.bits.insert(index);
                             }
                         }
-                        extend_positions_except(
+                        extend_positions_except_span(
                             union,
                             tiles.values().as_slice(),
                             visible,
                             &known.bits,
+                            span.0,
+                            span.1,
                         );
-                        known.bits.union_with(visible);
+                        known.bits.union_with_span(visible, span.0, span.1);
                         known.len = union.len();
                     }
                 }
@@ -3988,7 +4209,7 @@ impl Game {
         }
         let seat = &self.players[pid];
         let needs_visible_update = seat.turn_visible_bits.len != seat.turn_visible.len()
-            || !visible.is_subset_of(&seat.turn_visible_bits.bits);
+            || !visible.is_subset_of_span(&seat.turn_visible_bits.bits, span.0, span.1);
         if can_skip && audit {
             assert!(
                 !needs_retain && changed.is_empty() && !needs_visible_update,
@@ -4064,8 +4285,15 @@ impl Game {
                     known.bits.insert(index);
                 }
             }
-            extend_positions_except(union, tiles.values().as_slice(), visible, &known.bits);
-            known.bits.union_with(visible);
+            extend_positions_except_span(
+                union,
+                tiles.values().as_slice(),
+                visible,
+                &known.bits,
+                span.0,
+                span.1,
+            );
+            known.bits.union_with_span(visible, span.0, span.1);
             known.len = union.len();
         }
         (
@@ -4082,20 +4310,13 @@ impl Game {
     /// pass is skipped once it is empty, so a table that has already been
     /// introduced pays one loop over the seats and nothing else — the common
     /// case, since this runs behind every action a player takes.
-    fn record_contacts_in_sight(
-        &mut self,
-        pid: usize,
-        visible: &TileBits,
-        roster: Option<&ContactRoster>,
-    ) {
-        self.record_contacts_in_sight_bounded(pid, visible, roster, None);
-    }
-
     fn record_contacts_in_sight_bounded(
         &mut self,
         pid: usize,
         visible: &TileBits,
-        roster: Option<&ContactRoster>,
+        span: (usize, usize),
+        frame_stamp: Option<u64>,
+        mut roster: ContactRosterSource<'_>,
         reveal_disk: Option<(Pos, i32)>,
     ) {
         if self.visibility_suppressed
@@ -4133,8 +4354,159 @@ impl Game {
                 if unmet_mask == 0 {
                     return;
                 }
+                let tiles = &self.map.tiles;
+                let initial_unmet = unmet_mask;
+                // Fold only unmet seats' unit sight epochs so moves by
+                // barbarians or already-met civilizations never invalidate
+                // this seat's contact memo.
+                let mut unmet_units_epoch = 0xcbf2_9ce4_8422_2325u64;
+                {
+                    let mut rem = initial_unmet;
+                    while rem != 0 {
+                        let other = rem.trailing_zeros() as usize;
+                        rem &= rem - 1;
+                        unmet_units_epoch = unmet_units_epoch.wrapping_mul(0x1000_0000_01b3)
+                            ^ self.units.owner_sight_epoch(other);
+                    }
+                }
+                // Unmet-city contact checks read only city ownership and
+                // position, so key off `location_stamp` rather than
+                // `generation` to survive routine city ticks.
+                let city_gen = self.cities.location_stamp();
+                let map_len = tiles.len();
+                let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
                 let mut found_mask: u64 = 0;
-                match roster {
+                let mut delta_indices = [0usize; 65];
+                let mut delta_len = usize::MAX;
+                {
+                    let contacts = self.vision_frames.contacts.borrow();
+                    if let Some(Some(memo)) = contacts.get(pid) {
+                        if memo.unmet_mask == initial_unmet
+                            && memo.unmet_units_epoch == unmet_units_epoch
+                            && memo.city_gen == city_gen
+                            && memo.map_len == map_len
+                            && memo.slot_ptr == slot_ptr
+                        {
+                            if frame_stamp.is_some() && memo.full_frame_stamp == frame_stamp {
+                                return;
+                            }
+                            // Single-pass subset + delta collection over the
+                            // active word span: returns immediately on subset
+                            // hit (`n == 0`) and avoids scanning zero words on
+                            // single-unit `reveal` rays.
+                            let mut n = 0usize;
+                            let vis_words = visible.words();
+                            let chk_words = memo.checked_sight.words();
+                            let start = span.0.min(vis_words.len());
+                            let end = span.1.min(vis_words.len());
+                            'diff_words: for (offset, &w) in
+                                vis_words[start..end].iter().enumerate()
+                            {
+                                let word_idx = start + offset;
+                                if w == 0 {
+                                    continue;
+                                }
+                                let mut bits = w & !chk_words.get(word_idx).copied().unwrap_or(0);
+                                if bits == 0 {
+                                    continue;
+                                }
+                                let base = word_idx << 6;
+                                while bits != 0 {
+                                    let idx = base + bits.trailing_zeros() as usize;
+                                    bits &= bits - 1;
+                                    if idx < map_len {
+                                        if n < delta_indices.len() {
+                                            delta_indices[n] = idx;
+                                        }
+                                        n += 1;
+                                        if n == delta_indices.len() {
+                                            break 'diff_words;
+                                        }
+                                    }
+                                }
+                            }
+                            if n == 0 {
+                                drop(contacts);
+                                if frame_stamp.is_some() {
+                                    if let Some(Some(memo)) =
+                                        self.vision_frames.contacts.borrow_mut().get_mut(pid)
+                                    {
+                                        memo.full_frame_stamp = frame_stamp;
+                                    }
+                                }
+                                return;
+                            }
+                            delta_len = n;
+                            if delta_len <= 64 {
+                                for &(owner, tile_idx) in &memo.unmet_cities {
+                                    let bit = 1u64 << owner;
+                                    if (unmet_mask & bit) != 0
+                                        && visible.contains(tile_idx as usize)
+                                    {
+                                        found_mask |= bit;
+                                        unmet_mask &= !bit;
+                                        if unmet_mask == 0 {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if delta_len <= 64 {
+                    if unmet_mask != 0 {
+                        'delta: for &idx in &delta_indices[..delta_len] {
+                            let occupants = self.occ.get_index(idx);
+                            if !occupants.is_empty() {
+                                for uid in occupants {
+                                    if let Some(unit) = self.units.get(uid) {
+                                        let owner = unit.owner;
+                                        if owner < seats {
+                                            let bit = 1u64 << owner;
+                                            if (unmet_mask & bit) != 0 {
+                                                found_mask |= bit;
+                                                unmet_mask &= !bit;
+                                                if unmet_mask == 0 {
+                                                    break 'delta;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    {
+                        let mut contacts = self.vision_frames.contacts.borrow_mut();
+                        if let Some(slot) = contacts.get_mut(pid) {
+                            if found_mask != 0 {
+                                *slot = None;
+                            } else if let Some(memo) = slot.as_mut() {
+                                for &idx in &delta_indices[..delta_len] {
+                                    memo.checked_sight.insert(idx);
+                                }
+                                if frame_stamp.is_some() {
+                                    memo.full_frame_stamp = frame_stamp;
+                                }
+                            }
+                        }
+                    }
+                    while found_mask != 0 {
+                        let other = found_mask.trailing_zeros() as usize;
+                        found_mask &= found_mask - 1;
+                        self.record_contact(pid, other);
+                    }
+                    return;
+                }
+                let roster_ref: Option<&ContactRoster> = match &mut roster {
+                    ContactRosterSource::None => None,
+                    ContactRosterSource::Shared(r) => Some(*r),
+                    ContactRosterSource::Lazy(slot) => {
+                        Some(slot.get_or_insert_with(|| self.contact_roster()))
+                    }
+                };
+                match roster_ref {
                     Some(roster) => {
                         let (cities, units) = roster.entries.split_at(roster.cities);
                         for entries in [cities, units] {
@@ -4155,119 +4527,46 @@ impl Game {
                                 }
                             }
                         }
+                        let mut contacts = self.vision_frames.contacts.borrow_mut();
+                        if found_mask != 0 {
+                            if let Some(slot) = contacts.get_mut(pid) {
+                                *slot = None;
+                            }
+                        } else {
+                            if contacts.len() <= pid {
+                                contacts.resize_with(pid + 1, || None);
+                            }
+                            let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
+                            let same_world = memo.unmet_mask == initial_unmet
+                                && memo.unmet_units_epoch == unmet_units_epoch
+                                && memo.city_gen == city_gen
+                                && memo.map_len == map_len
+                                && memo.slot_ptr == slot_ptr;
+                            if same_world {
+                                memo.checked_sight.union_with_span(visible, span.0, span.1);
+                                if frame_stamp.is_some() {
+                                    memo.full_frame_stamp = frame_stamp;
+                                }
+                            } else {
+                                memo.unmet_mask = initial_unmet;
+                                memo.unmet_units_epoch = unmet_units_epoch;
+                                memo.city_gen = city_gen;
+                                memo.map_len = map_len;
+                                memo.slot_ptr = slot_ptr;
+                                memo.full_frame_stamp = frame_stamp;
+                                memo.checked_sight.clone_from(visible);
+                                memo.unmet_cities.clear();
+                                for &(owner, tile) in cities {
+                                    if (owner as usize) < seats
+                                        && (initial_unmet & (1u64 << owner)) != 0
+                                    {
+                                        memo.unmet_cities.push((owner as u8, tile));
+                                    }
+                                }
+                            }
+                        }
                     }
                     None => {
-                        let tiles = &self.map.tiles;
-                        let foreign_epoch = self.units.foreign_epoch_for(pid);
-                        // Unmet-city contact checks read only city ownership
-                        // and position, so key off `location_stamp` rather
-                        // than `generation` to survive routine city ticks.
-                        let city_gen = self.cities.location_stamp();
-                        let map_len = tiles.len();
-                        let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
-                        let initial_unmet = unmet_mask;
-                        let mut delta_indices = [0usize; 65];
-                        let mut delta_len = usize::MAX;
-                        {
-                            let contacts = self.vision_frames.contacts.borrow();
-                            if let Some(Some(memo)) = contacts.get(pid) {
-                                if memo.unmet_mask == initial_unmet
-                                    && memo.foreign_epoch == foreign_epoch
-                                    && memo.city_gen == city_gen
-                                    && memo.map_len == map_len
-                                    && memo.slot_ptr == slot_ptr
-                                {
-                                    // Single-pass subset + delta collection: returns
-                                    // immediately on subset hit (`n == 0`) and avoids
-                                    // a second full-word scan when new tiles appeared.
-                                    let mut n = 0usize;
-                                    let vis_words = visible.words();
-                                    let chk_words = memo.checked_sight.words();
-                                    'diff_words: for (word_idx, &w) in vis_words.iter().enumerate()
-                                    {
-                                        let mut bits =
-                                            w & !chk_words.get(word_idx).copied().unwrap_or(0);
-                                        if bits == 0 {
-                                            continue;
-                                        }
-                                        let base = word_idx << 6;
-                                        while bits != 0 {
-                                            let idx = base + bits.trailing_zeros() as usize;
-                                            bits &= bits - 1;
-                                            if idx < map_len {
-                                                if n < delta_indices.len() {
-                                                    delta_indices[n] = idx;
-                                                }
-                                                n += 1;
-                                                if n == delta_indices.len() {
-                                                    break 'diff_words;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if n == 0 {
-                                        return;
-                                    }
-                                    delta_len = n;
-                                    if delta_len <= 64 {
-                                        for &(owner, tile_idx) in &memo.unmet_cities {
-                                            let bit = 1u64 << owner;
-                                            if (unmet_mask & bit) != 0
-                                                && visible.contains(tile_idx as usize)
-                                            {
-                                                found_mask |= bit;
-                                                unmet_mask &= !bit;
-                                                if unmet_mask == 0 {
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if delta_len <= 64 {
-                            if unmet_mask != 0 {
-                                'delta: for &idx in &delta_indices[..delta_len] {
-                                    let occupants = self.occ.get_index(idx);
-                                    if !occupants.is_empty() {
-                                        for uid in occupants {
-                                            if let Some(unit) = self.units.get(uid) {
-                                                let owner = unit.owner;
-                                                if owner < seats {
-                                                    let bit = 1u64 << owner;
-                                                    if (unmet_mask & bit) != 0 {
-                                                        found_mask |= bit;
-                                                        unmet_mask &= !bit;
-                                                        if unmet_mask == 0 {
-                                                            break 'delta;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            {
-                                let mut contacts = self.vision_frames.contacts.borrow_mut();
-                                if let Some(slot) = contacts.get_mut(pid) {
-                                    if found_mask != 0 {
-                                        *slot = None;
-                                    } else if let Some(memo) = slot.as_mut() {
-                                        for &idx in &delta_indices[..delta_len] {
-                                            memo.checked_sight.insert(idx);
-                                        }
-                                    }
-                                }
-                            }
-                            while found_mask != 0 {
-                                let other = found_mask.trailing_zeros() as usize;
-                                found_mask &= found_mask - 1;
-                                self.record_contact(pid, other);
-                            }
-                            return;
-                        }
                         let used_disk = if let Some((center, radius)) = reveal_disk {
                             let width = self.map.width;
                             let height = self.map.height;
@@ -4451,18 +4750,22 @@ impl Game {
                                 }
                                 let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
                                 let same_world = memo.unmet_mask == initial_unmet
-                                    && memo.foreign_epoch == foreign_epoch
+                                    && memo.unmet_units_epoch == unmet_units_epoch
                                     && memo.city_gen == city_gen
                                     && memo.map_len == map_len
                                     && memo.slot_ptr == slot_ptr;
                                 if same_world {
-                                    memo.checked_sight.union_with(visible);
+                                    memo.checked_sight.union_with_span(visible, span.0, span.1);
+                                    if frame_stamp.is_some() {
+                                        memo.full_frame_stamp = frame_stamp;
+                                    }
                                 } else {
                                     memo.unmet_mask = initial_unmet;
-                                    memo.foreign_epoch = foreign_epoch;
+                                    memo.unmet_units_epoch = unmet_units_epoch;
                                     memo.city_gen = city_gen;
                                     memo.map_len = map_len;
                                     memo.slot_ptr = slot_ptr;
+                                    memo.full_frame_stamp = frame_stamp;
                                     memo.checked_sight.clone_from(visible);
                                     memo.unmet_cities.clear();
                                     let mut rem_cities = unmet_city_owners;
@@ -4516,7 +4819,14 @@ impl Game {
         // units, and a civilization with a city in sight needs no second look.
         let mut found = vec![false; seats];
         let mut found_count = 0;
-        match roster {
+        let roster_ref: Option<&ContactRoster> = match &mut roster {
+            ContactRosterSource::None => None,
+            ContactRosterSource::Shared(r) => Some(*r),
+            ContactRosterSource::Lazy(slot) => {
+                Some(slot.get_or_insert_with(|| self.contact_roster()))
+            }
+        };
+        match roster_ref {
             Some(roster) => {
                 let (cities, units) = roster.entries.split_at(roster.cities);
                 for entries in [cities, units] {
@@ -4667,7 +4977,7 @@ impl Game {
         fresh: &[(u32, Pos)],
         mark_all_seen: bool,
         skip_cities_prev_sight: Option<&TileBits>,
-    ) -> bool {
+    ) -> (bool, Option<u64>) {
         // The tiles of `fresh` the seat has not explored, in `fresh`'s own
         // (position) order: what `BTreeSet::difference` yields, asked of the
         // explored set's hashed index. ★ The ordered difference merges the two
@@ -4700,6 +5010,7 @@ impl Game {
         let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
         let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
+        let mut seen_city_owners: Option<u64> = None;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
@@ -4808,8 +5119,14 @@ impl Game {
             let has_removed_city = if skip_cities && !audit {
                 false
             } else {
+                let track_owners =
+                    self.players.len() <= 64 && self.observed_city_max_wall_hp.is_empty();
+                let mut owners_mask = if track_owners { 0u64 } else { u64::MAX };
                 for city in self.cities.values() {
                     let in_sight = sees_pos(city.pos);
+                    if in_sight && track_owners && city.owner < 64 {
+                        owners_mask |= 1u64 << city.owner;
+                    }
                     if !in_sight && !explored.contains(&city.pos) {
                         continue;
                     }
@@ -4833,6 +5150,9 @@ impl Game {
                 let mut removed = false;
                 for (cid, previous) in remembered_cities.iter() {
                     if sees_pos(previous.pos) {
+                        if track_owners && previous.owner < 64 {
+                            owners_mask |= 1u64 << previous.owner;
+                        }
                         if !removed && !self.cities.contains_key(cid) {
                             removed = true;
                         }
@@ -4855,11 +5175,17 @@ impl Game {
                     {
                         continue;
                     }
+                    if track_owners && city.owner < 64 {
+                        owners_mask |= 1u64 << city.owner;
+                    }
                     let mut memory = previous.clone();
                     self.refresh_defending_district_memory(&mut memory, visible);
                     if memory.defending_districts != previous.defending_districts {
                         cities.push(memory);
                     }
+                }
+                if !skip_cities {
+                    seen_city_owners = Some(owners_mask);
                 }
                 if skip_cities && audit {
                     assert!(
@@ -4940,7 +5266,7 @@ impl Game {
                     }
                 });
             }
-            return mutated;
+            return (mutated, seen_city_owners);
         }
 
         let mut continent_mask: u64 = 0;
@@ -5061,7 +5387,7 @@ impl Game {
                 }
             }
         }
-        true
+        (true, seen_city_owners)
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of
@@ -5191,19 +5517,21 @@ impl Game {
         if self.visibility_suppressed {
             return;
         }
-        let memory_world = if self.track_fog_memory {
-            self.memory_world_stamp()
-        } else {
-            self.snapshot_world_stamp(0)
-        };
+        let mut memory_world = None;
         self.with_suzerain_memo(|game| {
-            let roster = game.any_unmet_contact().then(|| game.contact_roster());
-            let check_contacts = roster.is_some();
+            let check_contacts = game.any_unmet_contact();
+            let mut lazy_roster: Option<ContactRoster> = None;
+            let mut shared_key: Option<vision_memo::PrecomputedVisionKey> = None;
             for pid in 0..game.players.len() {
                 game.refresh_player_visibility_via(
                     pid,
-                    memory_world,
-                    roster.as_ref(),
+                    &mut memory_world,
+                    if check_contacts {
+                        ContactRosterSource::Lazy(&mut lazy_roster)
+                    } else {
+                        ContactRosterSource::None
+                    },
+                    Some(&mut shared_key),
                     check_contacts,
                 );
             }
@@ -5289,6 +5617,7 @@ impl Game {
         // cached frame saves the ray work but not this serial publication.
         let check_contacts = players.len() <= 1 || self.any_unmet_contact();
         let roster = (players.len() > 1 && check_contacts).then(|| self.contact_roster());
+        let mut memory_world_opt = Some(memory_world);
         for pid in players {
             let (input_stamp, visible) = if let Some((_, stamp, visible)) =
                 cached.iter().find(|(cached_pid, _, _)| *cached_pid == pid)
@@ -5303,10 +5632,21 @@ impl Game {
                 (stamp, Arc::new(visible))
             };
             self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
+            let span = (0, visible.words().len());
             if check_contacts {
-                self.record_contacts_in_sight(pid, &visible, roster.as_ref());
+                self.record_contacts_in_sight_bounded(
+                    pid,
+                    &visible,
+                    span,
+                    Some(input_stamp),
+                    match roster.as_ref() {
+                        Some(r) => ContactRosterSource::Shared(r),
+                        None => ContactRosterSource::None,
+                    },
+                    None,
+                );
             }
-            self.refresh_visibility_snapshot_with_world(pid, &visible, memory_world);
+            self.refresh_visibility_snapshot_span(pid, &visible, span, &mut memory_world_opt);
         }
     }
 
@@ -5327,15 +5667,18 @@ impl Game {
             return;
         }
         let members = self.team_members(pid);
-        let memory_world = if self.track_fog_memory {
-            self.memory_world_stamp()
-        } else {
-            self.snapshot_world_stamp(pid)
-        };
+        let mut memory_world = None;
         self.with_suzerain_memo(|game| {
+            let mut shared_key: Option<vision_memo::PrecomputedVisionKey> = None;
             for member in members {
                 if game.players[member].alive {
-                    game.refresh_player_visibility_via(member, memory_world, None, true);
+                    game.refresh_player_visibility_via(
+                        member,
+                        &mut memory_world,
+                        ContactRosterSource::None,
+                        Some(&mut shared_key),
+                        true,
+                    );
                 }
             }
         });
@@ -5419,6 +5762,10 @@ impl Game {
             under.stamp = 0;
             under.tiles = 0;
             under.turn_vis_flags = 0;
+            under.explored_only = false;
+            under.explored_state_id = 0;
+            under.city_owners_mask = 0;
+            under.city_world_stamp = 0;
         });
         // Allies pool what they know, and a ring closed between two of them is
         // still a closed ring: each side has sailed its half and the charts
