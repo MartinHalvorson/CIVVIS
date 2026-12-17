@@ -202,14 +202,21 @@ impl AdvancedAi {
             .map(|other| other.id)
     }
 
-    /// The nearest pair of our city and one of `other`'s, as (distance, ours,
-    /// theirs).
+    /// The nearest pair of our city and one of `other`'s (live or remembered),
+    /// as (distance, ours, theirs).
     fn nearest_cities(g: &Game, pid: usize, other: usize) -> Option<(i32, Pos, Pos)> {
-        let theirs: Vec<Pos> = g
+        let mut theirs: Vec<Pos> = g
             .player_city_ids(other)
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
+        if let Some(seat) = g.players.get(pid) {
+            for remembered in seat.remembered_cities.values() {
+                if remembered.owner == other && !theirs.contains(&remembered.pos) {
+                    theirs.push(remembered.pos);
+                }
+            }
+        }
         g.player_city_ids(pid)
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
@@ -223,6 +230,26 @@ impl AdvancedAi {
 
     fn friendly(g: &Game, pid: usize, other: usize) -> bool {
         g.are_friends(pid, other) || g.alliance_with(pid, other).is_some()
+    }
+
+    /// Whether `other` has a visible land soldier within [`NEIGHBOUR_RADIUS`]
+    /// of any city in `own_positions`.
+    fn rival_soldier_near_cities(
+        g: &Game,
+        pid: usize,
+        other: usize,
+        own_positions: &[Pos],
+        visible: &crate::world::TileBits,
+    ) -> bool {
+        g.units.values().any(|unit| {
+            unit.owner == other
+                && Self::napoleon_land_soldier(g, unit)
+                && g.sees(visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && own_positions.iter().any(|ours| {
+                    g.wdist_capped(*ours, unit.pos, NEIGHBOUR_RADIUS + 1) <= NEIGHBOUR_RADIUS
+                })
+        })
     }
 
     /// I: water and impassable tiles on a straight walk from `from` to `to`.
@@ -272,19 +299,40 @@ impl AdvancedAi {
             max_turns: g.max_turns,
             ..CampaignRead::default()
         };
+        let own_positions: Vec<Pos> = own.iter().map(|cid| g.cities[cid].pos).collect();
+        let visible = g.player_vision_frame(pid);
         for other in Self::rival_majors(g, pid) {
             let power = g.military_power(other);
-            if g.is_at_war(pid, other) {
+            let at_war = g.is_at_war(pid, other);
+            if at_war {
                 read.enemies += 1;
                 read.enemy_power = read.enemy_power.max(power);
             }
+            let friendly = Self::friendly(g, pid, other);
+            let soldier_near = !at_war
+                && !friendly
+                && Self::rival_soldier_near_cities(g, pid, other, &own_positions, &visible);
+            if soldier_near {
+                read.neighbour_power = read.neighbour_power.max(power);
+                read.natural_frontier = false;
+            }
             let Some((distance, ours, theirs)) = Self::nearest_cities(g, pid, other) else {
+                // On a live board a met rival's cities stay hidden under fog until
+                // explored. Do not assume an uncharted non-friendly rival sits behind
+                // a natural barrier, and count its power when it is hostile or met
+                // before ocean-crossing (same-continent contact).
+                if !friendly {
+                    read.natural_frontier = false;
+                    let pre_ocean_contact =
+                        !crate::ai::BasicAi::naval_recon_can_cross_ocean(g, pid)
+                            && !crate::ai::BasicAi::naval_recon_can_cross_ocean(g, other);
+                    if !at_war && (Self::border_rival_hostile(g, pid, other) || pre_ocean_contact) {
+                        read.neighbour_power = read.neighbour_power.max(power);
+                    }
+                }
                 continue;
             };
-            if distance <= NEIGHBOUR_RADIUS
-                && !g.is_at_war(pid, other)
-                && !Self::friendly(g, pid, other)
-            {
+            if distance <= NEIGHBOUR_RADIUS && !at_war && !friendly {
                 read.neighbour_power = read.neighbour_power.max(power);
             }
             if distance < FAR_FRONTIER && Self::barrier_tiles(g, ours, theirs) < BARRIER_TILES {
