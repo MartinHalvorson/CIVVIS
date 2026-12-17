@@ -396,9 +396,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Units now carry `GameplayDB.Units` `Cost` for all MustPurchase units
     // (`missionary` 75, `naturalist`/`rock_band` 300) and `cost_per_copy` /
     // `cost_progression_max_pct` from `CostProgressionModel`/`Param1`.
+    // `data/modifiers.json` gains the `rhai5*` bundles `gene_screen
+    // --rival-mod rhai-5` attaches to rival chairs. Nothing attaches them
+    // otherwise, so no shipped rule changed.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c5c5532ef0621be4"
+        "fnv1a64:daa2e973f492aaf3"
     );
 }
 

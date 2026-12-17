@@ -1133,6 +1133,26 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 /// A `firaxis-faithful` chair: the deployment genome on its own lane. It
 /// takes no genome argument on purpose — nothing a measured arm drew, and no
 /// `--live-genome` file, can reach the opposition.
+/// The AI mods `--rival-mod` can seat in the rival chairs.
+const RIVAL_MODS: &[&str] = &["rhai-5"];
+
+/// ⭐ `--rival-mod`: the runtime modifier bundles (`data/modifiers.json`) a
+/// rival chair carries to play under an AI mod's AI-only rules, by the mod's
+/// name in the rival mod registry (`tools/civ6_control/rival_mods.py`).
+///
+/// `rhai-5`, RHAI v5.222 Beta (audit: `docs/CHEAT_SCALE.md`): its Lua gold
+/// purchase discounts (Settlers, Builders, Medieval+ and Modern+ units),
+/// 45%/35% upgrade discounts, -1/-2/-4 unit maintenance, -20% strategic unit
+/// cost, a Corps/Army discount and Siege Move-and-Shoot. The rest of the
+/// audit (free strategics and amenities, Tourism, faith-bought civilians,
+/// free Settlers and Builders from buildings, the gold vault) is not modelled.
+fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "rhai-5" => Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"]),
+        _ => None,
+    }
+}
+
 fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> AdvancedAi {
     let mut ai = seat_from_bits(genes, &faithful_genome(genes), false);
     if let Some(target) = faithful_lane(seed, offset) {
@@ -2717,6 +2737,11 @@ struct Header {
     /// (`src/host_tactics.rs`). False — and absent — in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_host_tactics: bool,
+    /// ⭐ `--rival-mod` (2026-12-17): the Civilization VI AI mod whose
+    /// AI-only rules the rival chairs play under (`rival_mod_bundles`), or
+    /// empty for none, which every earlier file played.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    rival_mod: String,
     /// ⭐ `--seat-civ` (2026-11-05): the civilization every measured seat
     /// plays, or empty for the shuffled draw, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -3195,6 +3220,9 @@ struct Profile {
     /// measured seat strike, pick targets and hold at the live host's fitted
     /// rates (`civvis::host_tactics`). Off: no seat is wrapped.
     rival_host_tactics: bool,
+    /// ⭐ `--rival-mod`: the AI mod whose AI-only rules every rival chair
+    /// plays under (`rival_mod_bundles`). `None`: Civilization VI's own.
+    rival_mod: Option<String>,
     /// ⭐ `--chair-tactics-census`: read how the chairs fight (the same table
     /// as `tools/fit_host_enemy.py rates`) onto each measured row, without
     /// changing anything they do.
@@ -3563,6 +3591,16 @@ fn play_game_with_target(
     }
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
+    // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
+    // player attachments, which the engine's consumers already sum.
+    let rival_bundles = profile.rival_mod.as_deref().and_then(rival_mod_bundles);
+    for &bundle in rival_bundles.unwrap_or(&[]) {
+        for index in (0..profile.players).filter(|&index| rival_chair(index).is_some()) {
+            world
+                .attach_modifier_to_player(index, bundle)
+                .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
+        }
+    }
     let pinned = pinned_seats(profile.players, game, &profile.field);
     let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
     let mut majors = Vec::new();
@@ -3578,11 +3616,19 @@ fn play_game_with_target(
                     (Some(target), _) => field_seat(target, &profile.field_genes),
                     // ⭐ A faithful chair is built from the registry alone:
                     // `genomes[index]` — the arm's draw — never reaches it.
-                    (None, Some(offset)) if profile.faithful => {
-                        faithful_rival_seat(genes, seed, offset, profile.rival_pace)
-                    }
                     (None, Some(offset)) => {
-                        rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
+                        let mut ai = if profile.faithful {
+                            faithful_rival_seat(genes, seed, offset, profile.rival_pace)
+                        } else {
+                            rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
+                        };
+                        // A mod's purchase discounts only change what a chair
+                        // buys if it tests its reserve against the quoted
+                        // price rather than the list price.
+                        if rival_bundles.is_some() {
+                            ai.enable_gold_unit_buys_read_the_host_quote();
+                        }
+                        ai
                     }
                     (None, None) => {
                         let mut ai = seat_with_genome(genes, &genomes[index]);
@@ -6912,6 +6958,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_war_pace != found.rival_war_pace
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
+                                || first.rival_mod != found.rival_mod
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
                                 || first.design != found.design
@@ -7015,6 +7062,7 @@ fn shape_of(header: &Header) -> &'static str {
         // written before 2026-08-24 keeps the shape it always had.
         && header.contested_field.is_empty()
         && header.turn_structure.is_empty()
+        && header.rival_mod.is_empty()
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
         && header.baseline == "best";
@@ -7997,6 +8045,12 @@ fn calibration_read(header: &Header) -> String {
     }
     if header.rival_host_tactics {
         line.push_str(", the chairs' soldiers strike and hold at the live host's rates");
+    }
+    if !header.rival_mod.is_empty() {
+        line.push_str(&format!(
+            ", the chairs play {}'s AI-only rules",
+            header.rival_mod
+        ));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9144,6 +9198,22 @@ fn main() {
     // fight onto each measured row and changes nothing.
     let rival_host_tactics = present(&args, "--rival-host-tactics");
     let chair_tactics_census = present(&args, "--chair-tactics-census");
+    // ⭐ `--rival-mod NAME`: every rival chair plays under that Civilization
+    // VI AI mod's AI-only rules (`rival_mod_bundles`).
+    let rival_mod = text(&args, "--rival-mod");
+    if let Some(name) = &rival_mod {
+        if rival_mod_bundles(name).is_none() {
+            eprintln!(
+                "unknown --rival-mod {name:?}; use {}",
+                RIVAL_MODS.join(", ")
+            );
+            std::process::exit(2);
+        }
+        if !rivals {
+            eprintln!("--rival-mod sets the rival chairs' rules, so it needs --rivals");
+            std::process::exit(2);
+        }
+    }
     if (rival_host_tactics || chair_tactics_census) && !rivals {
         eprintln!(
             "--rival-host-tactics and --chair-tactics-census act on the rival chairs, so they need --rivals"
@@ -9623,6 +9693,7 @@ fn main() {
         rival_war_pace: rival_war_pace.unwrap_or(0),
         rival_walls: rival_walls.unwrap_or(0),
         rival_host_tactics,
+        rival_mod: rival_mod.clone().unwrap_or_default(),
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
         design: "independent".to_string(),
@@ -9727,6 +9798,7 @@ fn main() {
         rival_war_pace,
         rival_walls,
         rival_host_tactics,
+        rival_mod,
         chair_tactics_census,
         seat_civ,
         rival_chairs,
@@ -10108,6 +10180,7 @@ mod tests {
             rival_war_pace: 0,
             rival_walls: 0,
             rival_host_tactics: false,
+            rival_mod: String::new(),
             seat_civ: String::new(),
             design: "independent".into(),
             prior: vec![0.5; genes.len()],
