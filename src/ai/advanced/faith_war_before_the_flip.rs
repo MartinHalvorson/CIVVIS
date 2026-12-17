@@ -240,7 +240,6 @@ impl AdvancedAi {
     }
 
     /// The journal's name for the gene deciding the faith war on `rival`:
-    /// `own-flip-faith-war-asks-no-power` when its reading alone opens it,
     /// `faith-war-on-a-small-world` while its reading holds, else
     /// [`Self::faith_war_tag`].
     fn faith_war_tag_for(&self, g: &Game, pid: usize, rival: usize) -> &'static str {
@@ -399,12 +398,6 @@ impl AdvancedAi {
     /// rout ratio, the treasury reserve and the income gate while its
     /// reading holds (`faith_war_small_world`), and names a declared
     /// friendship or alliance as the legality that holds the war.
-    ///
-    /// `own-flip-faith-war-asks-no-power`: on the war its reading alone
-    /// opens, only the power floor, the edge and the rout ratio are lifted,
-    /// and each hold names the power it would waive. On any small-world war
-    /// under the gene, a threatened city holds only while a major's army is
-    /// the threat (`own_flip_threat_waived`).
     pub(super) fn faith_war_gate(
         &self,
         g: &Game,
@@ -527,7 +520,7 @@ impl AdvancedAi {
     /// Denounce `rival` when the host allows no war on it yet, so a Formal
     /// War is legal once the denouncement's five turns have passed;
     /// journalled with `why`. `true` when the denouncement was made. Used by
-    /// `faith-war-at-match-point` and `own-flip-faith-war-asks-no-power`.
+    /// `faith-war-at-match-point`.
     pub(super) fn faith_war_denounce(
         &mut self,
         g: &mut Game,
@@ -767,18 +760,6 @@ impl AdvancedAi {
     /// at match point against us and a spreader of it stood at our cities
     /// within the exit's clear turns, a city of ours falling included
     /// (`faith_war_match_point_keeps`).
-    ///
-    /// `own-flip-faith-war-asks-no-power` also keeps it while any city of
-    /// ours follows or is converting to the faith, or a spreader of it stood
-    /// at our cities within the exit's clear turns, unless a city of ours is
-    /// falling or the one-war rule reads the last window as a rout
-    /// (`own_flip_keeps`). A quiet own-flip war can also stop vetoing peace
-    /// against a publicly armed founder whose faith cannot win on our flip.
-    ///
-    /// `faith-war-yields-at-our-walls` ends those three keeps (not the
-    /// match-point one) once the rival holds a city we founded or its land
-    /// soldier stands at a city of ours hit within two turns
-    /// (`faith_war_at_our_walls`).
     pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
         if self
             .faith_war_before_the_flip_war
