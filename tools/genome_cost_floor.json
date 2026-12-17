@@ -1,11 +1,11 @@
 {
  "what": "The deployed genome's per-gene compute cost, from the screens docs/gene_ledger.json draws on. compute_cost_pct is the percent change in seconds per completed turn per enabled major seat. cost_clock is the source report's clock (cpu or wall) when recorded (docs/GENE_SCREEN.md). Regenerate with `python3 tools/genome_cost.py write`; `check` fails when this file and the ledger disagree, so the bill cannot move without the diff showing which gene moved it.",
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
- "deployed_genes": 481,
- "priced": 481,
- "resolved_beyond_one_se": 160,
- "summed_cost_pct": 3.537,
- "summed_positive_cost_pct": 19.862,
+ "deployed_genes": 473,
+ "priced": 473,
+ "resolved_beyond_one_se": 156,
+ "summed_cost_pct": 4.024,
+ "summed_positive_cost_pct": 19.711,
  "genes": [
   {
    "tag": "naval-recon",
@@ -702,16 +702,6 @@
    "compute_cost_pct": 0.151,
    "compute_cost_se_pct": 0.129,
    "win_diff_pp": 0.061395,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "denial-war-needs-the-lane-edge",
-   "compute_cost_pct": 0.151,
-   "compute_cost_se_pct": 0.124,
-   "win_diff_pp": 0.015794,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
@@ -1648,16 +1638,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "front-finishes-its-capital",
-   "compute_cost_pct": 0.064,
-   "compute_cost_se_pct": 0.128,
-   "win_diff_pp": 0.000494,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "surprise-war-mobilization",
    "compute_cost_pct": 0.064,
    "compute_cost_se_pct": 0.129,
@@ -2092,16 +2072,6 @@
    "compute_cost_pct": 0.028,
    "compute_cost_se_pct": 0.137,
    "win_diff_pp": 0.151537,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "medina-yields-to-the-amenities",
-   "compute_cost_pct": 0.028,
-   "compute_cost_se_pct": 0.126,
-   "win_diff_pp": 0.226139,
    "resolved": false,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
@@ -2928,16 +2898,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "second-front-waits-for-its-war",
-   "compute_cost_pct": -0.038,
-   "compute_cost_se_pct": 0.126,
-   "win_diff_pp": -0.115234,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "napoleon-objects-to-the-lost-blow",
    "compute_cost_pct": -0.039,
    "compute_cost_se_pct": 0.128,
@@ -3718,16 +3678,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "stalled-settler-keeps-its-safe-site",
-   "compute_cost_pct": -0.1,
-   "compute_cost_se_pct": 0.124,
-   "win_diff_pp": 0.015272,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "stalled-surge-takes-the-peace",
    "compute_cost_pct": -0.101,
    "compute_cost_se_pct": 0.128,
@@ -4073,16 +4023,6 @@
    "compute_cost_se_pct": 0.147,
    "win_diff_pp": 0.19461,
    "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "rout-spares-the-counter",
-   "compute_cost_pct": -0.134,
-   "compute_cost_se_pct": 0.125,
-   "win_diff_pp": 0.007901,
-   "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
    "cost_per_point": null
@@ -4608,16 +4548,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "diplomatic-contender-kept",
-   "compute_cost_pct": -0.249,
-   "compute_cost_se_pct": 0.137,
-   "win_diff_pp": 0.034459,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "one-launch-pad",
    "compute_cost_pct": -0.251,
    "compute_cost_se_pct": 0.129,
@@ -4642,16 +4572,6 @@
    "compute_cost_pct": -0.253,
    "compute_cost_se_pct": 0.15,
    "win_diff_pp": -0.231984,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "front-needs-a-declarable-rival",
-   "compute_cost_pct": -0.255,
-   "compute_cost_se_pct": 0.129,
-   "win_diff_pp": 0.015234,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json",
