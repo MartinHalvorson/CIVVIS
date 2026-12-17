@@ -529,7 +529,7 @@ pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
-/// Battle board: the engine reads a local battle solver takes once per fight.
+/// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
 /// Boosts: eurekas and inspirations, their triggers and progress, and tree

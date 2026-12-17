@@ -40,29 +40,20 @@ version will use the one version."* That is the whole design:
 | estimate | seats-on minus seats-off, per gene, with every error **clustered by game** (the seats of one game share a winner) |
 | adjusted | the same Δ from one regression of the seat outcome on every screened gene at once, so a gene is not credited with its neighbours' chance imbalance |
 
-The full six-seat tournament samples a costly, default-off single-version gene
-at **5%** (`COST_LIMITED_GENES`). One is left, `battle-solver`: eight disjoint
-published batches with CPU timing (31,705 games through December 11, 2026)
-read +4.11% ± 0.12% SE CPU time per turn and −0.35 pp ± 0.20 pp SE win rate.
-
-Four others were on that list and were cut from the code on December 16, 2026
-(#8154). Each was off in the default genome, armed on no live lane, failed the
-operator's gene rule (Δ below −0.2 pp or P(Δ>0) below 20%) and had no later
-version:
+From 2026-12-11 to 2026-12-16 the tournament drew five costly, losing opt-in
+genes at 5% instead of 25%. All five were cut from the code and the limit with
+them (#8154, #8164): a gene that costs time and loses games is deleted, not
+drawn less often. Each was off in the default genome, armed on no live lane,
+failed the operator's gene rule (Δ below −0.2 pp or P(Δ>0) below 20%) and had
+no later version:
 
 | Gene | CPU time per turn | Win rate | Source |
 |---|---:|---:|---|
-| `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE | the eight batches above |
+| `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE | eight disjoint batches, 31,705 games through 2026-12-11 |
+| `battle-solver` | +4.11% ± 0.12% SE | −0.35 pp ± 0.20 pp SE | the same eight (`docs/BATTLE_SOLVER.md`) |
 | `land-grab-outlasts-the-opening` | +1.21% ± 0.26% SE | −1.3 pp ± 0.4 pp SE | batch 20261211T171649Z-2658, 41,556 seats |
 | `every-lane-fights-the-conversion` | +0.96% ± 0.24% SE | −1.1 pp ± 0.4 pp SE | the same batch |
 | `friendship-spares-the-target` | +0.97% ± 0.24% SE | −0.7 pp ± 0.4 pp SE | the same batch |
-
-A 10,000-game batch still draws about 3,000 treated seats for a 5% gene.
-Pass `--p-on 0.25` to reproduce the uniform default-off draw for a control.
-Targeted screens, explicit draw rates, and live-genome probes use their
-requested rates. A gene that ships on or joins a version family uses the
-ordinary deployment or family rate. Each segment records its actual rates
-in the header's `prior` array.
 
 The standing cadence this implies:
 

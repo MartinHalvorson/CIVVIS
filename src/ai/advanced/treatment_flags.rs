@@ -109,8 +109,6 @@ impl AdvancedAi {
         /// Opt-in gene `apostle-evangelizes-unspent`; see
         /// `advanced/apostle_evangelizes_unspent.rs`.
         apostle_evangelizes_unspent => enable_apostle_evangelizes_unspent, disable_apostle_evangelizes_unspent;
-        /// `battle-solver`: see `advanced/battle_solver.rs`.
-        battle_solver => enable_battle_solver, disable_battle_solver;
         /// `band-plays-its-stage`: Rock Bands take the promotions and tours that
         /// keep them alive, because album sales compound over a band's career.
         base.band_plays_its_stage => enable_band_plays_its_stage, disable_band_plays_its_stage;
@@ -1207,9 +1205,6 @@ impl AdvancedAi {
         /// the turn the empire holds two cities; see
         /// `advanced/second_city_closes_the_book.rs`.
         second_city_closes_the_book => enable_second_city_closes_the_book, disable_second_city_closes_the_book;
-        /// Opt-in gene `solver-plays-the-host`; see
-        /// `advanced/battle_solver/host_enemy.rs`.
-        solver_plays_the_host => enable_solver_plays_the_host, disable_solver_plays_the_host;
         /// Opt-in `score-seat-takes-what-pays`; see
         /// `advanced/score_takes_what_pays.rs`.
         score_seat_takes_what_pays => enable_score_seat_takes_what_pays, disable_score_seat_takes_what_pays;

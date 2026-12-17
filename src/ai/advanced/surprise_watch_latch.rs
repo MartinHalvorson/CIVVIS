@@ -44,7 +44,6 @@ use super::*;
 pub(crate) const LATCH_TILES: i32 = 10;
 
 impl AdvancedAi {
-
     pub(super) fn remember_surprise_watch_latches_with_vision(
         &mut self,
         g: &Game,

@@ -1,10 +1,10 @@
 {
  "what": "The deployed genome's per-gene compute cost, from the screens docs/gene_ledger.json draws on. compute_cost_pct is the percent change in seconds per completed turn per enabled major seat. cost_clock is the source report's clock (cpu or wall) when recorded (docs/GENE_SCREEN.md). Regenerate with `python3 tools/genome_cost.py write`; `check` fails when this file and the ledger disagree, so the bill cannot move without the diff showing which gene moved it.",
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
- "deployed_genes": 555,
- "priced": 555,
- "resolved_beyond_one_se": 188,
- "summed_cost_pct": 0.325,
+ "deployed_genes": 554,
+ "priced": 554,
+ "resolved_beyond_one_se": 187,
+ "summed_cost_pct": 0.512,
  "summed_positive_cost_pct": 21.697,
  "genes": [
   {
@@ -4972,16 +4972,6 @@
    "compute_cost_pct": -0.186,
    "compute_cost_se_pct": 0.172,
    "win_diff_pp": 0.671655,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T005315Z-4553.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "solver-plays-the-host",
-   "compute_cost_pct": -0.187,
-   "compute_cost_se_pct": 0.134,
-   "win_diff_pp": -0.22421,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T005315Z-4553.json",

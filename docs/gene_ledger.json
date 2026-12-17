@@ -503,7 +503,6 @@
       "slot-kind-tiebreak",
       "solvency-first-trade-slot",
       "solvent-or-hold",
-      "solver-plays-the-host",
       "space-denial-promotes-the-rocket-scientist",
       "space-person-is-worth-the-wait",
       "spaceport-surplus-veto",
@@ -871,7 +870,6 @@
       "slot-kind-tiebreak",
       "solvency-first-trade-slot",
       "solvent-or-hold",
-      "solver-plays-the-host",
       "space-denial-promotes-the-rocket-scientist",
       "spears-answer-the-horse",
       "spies-price-the-science-head",
@@ -1251,11 +1249,6 @@
         15,
         21,
         16
-      ],
-      "battle-solver": [
-        -2,
-        -4,
-        -5
       ],
       "beeline-orders-by-value": [
         6,
@@ -6477,11 +6470,6 @@
         11,
         -6
       ],
-      "solver-plays-the-host": [
-        0,
-        -7,
-        -5
-      ],
       "space-city-leans-on-production": [
         -3,
         7,
@@ -7434,7 +7422,6 @@
       "battle-planner": "off",
       "battle-planner-2": "on",
       "battle-planner-3": "on",
-      "battle-solver": "off",
       "beeline-orders-by-value": "on",
       "befriend-the-strongest": "off",
       "besieged-capital-holds-the-chest": "off",
@@ -8479,7 +8466,6 @@
       "slots-survive-the-roll": "off",
       "solvency-first-trade-slot": "off",
       "solvent-or-hold": "off",
-      "solver-plays-the-host": "off",
       "space-city-leans-on-production": "off",
       "space-denial-promotes-the-rocket-scientist": "off",
       "space-denial-slots-the-spy-cards": "off",
@@ -9201,7 +9187,6 @@
       "slot-kind-tiebreak",
       "solvency-first-trade-slot",
       "solvent-or-hold",
-      "solver-plays-the-host",
       "space-denial-promotes-the-rocket-scientist",
       "space-person-is-worth-the-wait",
       "spaceport-surplus-veto",
@@ -10917,7 +10902,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target); their rows are history."
+      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target), and #8164 cut battle-solver and solver-plays-the-host; their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261216T234145Z-25c3.json",
@@ -10965,7 +10950,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target); their rows are history."
+      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target), and #8164 cut battle-solver and solver-plays-the-host; their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-16-standard-continuous-60000-total-seats-20261216T222646Z-c02e.json",
@@ -11013,14 +10998,14 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target); their rows are history."
+      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target), and #8164 cut battle-solver and solver-plays-the-host; their rows are history."
     }
   ],
   "counts": {
     "helps": 16,
     "hurts": 0,
     "unresolved": 56,
-    "default_on": 555
+    "default_on": 554
   },
   "genes": [
     {

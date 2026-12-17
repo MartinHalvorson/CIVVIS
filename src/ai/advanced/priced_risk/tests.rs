@@ -1,7 +1,7 @@
 //! `risk-is-priced`: the reading, the price, the allowance by mission, and
 //! the gene's reach into the pathed moves.
 use super::*;
-use crate::ai::advanced::battle_solver::dice::kill_probability;
+use crate::ai::advanced::fight_model::dice::kill_probability;
 use crate::ai::advanced::objective_board::TaskForce;
 use crate::ai::advanced::siege_train::{Siege, SiegeStage};
 use crate::ai::advanced::{ForceDomain, ForceGroup, GrandStrategy, VictoryTarget};
@@ -96,7 +96,7 @@ fn the_gene_ships_off_and_is_registered() {
     });
 }
 
-/// With every blow certain the reading is the battle solver's own volley
+/// With every blow certain the reading is `dice`'s own volley
 /// kill chance; below that it is the mixture over which sources land.
 #[test]
 fn the_death_chance_is_the_dice_kill_probability() {
