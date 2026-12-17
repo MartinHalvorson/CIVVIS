@@ -1059,7 +1059,10 @@ fn version_two_without_free_slot_campus_funds_two_campuses_then_opens_all_theate
         })
         .count();
     assert_eq!(theaters_pass1, 1, "first Theater goes down first");
-    assert_eq!(campuses_pass1, 2, "two balancing Campuses break the deadlock");
+    assert_eq!(
+        campuses_pass1, 2,
+        "two balancing Campuses break the deadlock"
+    );
 
     // With 2 Campuses queued on a 5-city empire, remaining cities claim Theater Squares.
     assert!(AdvancedAi::theaters_trail_campuses(&game, 0));

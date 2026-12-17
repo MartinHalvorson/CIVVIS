@@ -236,7 +236,8 @@ impl AdvancedAi {
             theaters += usize::from(holds(city, "theater_square"));
             campuses += usize::from(holds(city, "campus"));
         }
-        if (campuses >= 2 && cities >= 4) || g.players[pid].techs.contains(&crate::name!("flight")) {
+        if (campuses >= 2 && cities >= 4) || g.players[pid].techs.contains(&crate::name!("flight"))
+        {
             return true;
         }
         theaters < campuses.max(1)
