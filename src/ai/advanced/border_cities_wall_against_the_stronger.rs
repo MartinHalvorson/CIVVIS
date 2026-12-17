@@ -155,9 +155,8 @@ impl AdvancedAi {
             {
                 return None;
             }
-            let land_military = g.rules.units.get(&unit.kind).is_some_and(|spec| {
-                spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            let land_military = g.rules.units.get(unit.kind).is_some_and(|spec| {
+                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             });
             if !land_military {
                 return None;
