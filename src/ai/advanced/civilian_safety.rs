@@ -831,11 +831,25 @@ impl AdvancedAi {
                         super::hostile_memory_key(g, unit)
                     };
                     let remembered_record = self.hostile_last_seen.get(&key);
-                    if remembered_record.is_none()
-                        && ((can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius)
-                            || flat_dist.dist(g, unit.pos, around) > radius)
-                    {
-                        return;
+                    let unit_far = (can_use_geometric_base
+                        && (unit.pos.1 - around.1).abs() > radius)
+                        || flat_dist.dist(g, unit.pos, around) > radius;
+                    if unit_far {
+                        let record_far = match remembered_record {
+                            None => true,
+                            Some(record) => {
+                                let elapsed = g.turn.saturating_sub(record.when);
+                                elapsed > HOSTILE_MEMORY_TURNS || {
+                                    let limit = radius + elapsed as i32;
+                                    (can_use_geometric_base
+                                        && (record.pos.1 - around.1).abs() > limit)
+                                        || flat_dist.dist(g, record.pos, around) > limit
+                                }
+                            }
+                        };
+                        if record_far {
+                            return;
+                        }
                     }
                     let visible =
                         visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
@@ -885,7 +899,17 @@ impl AdvancedAi {
                 }
                 if has_memory && self.hostile_memory_3 {
                     if host_facts_empty {
-                        for &key in self.hostile_last_seen.keys() {
+                        for (&key, record) in &self.hostile_last_seen {
+                            let elapsed = g.turn.saturating_sub(record.when);
+                            if elapsed > HOSTILE_MEMORY_TURNS {
+                                continue;
+                            }
+                            let limit = radius + elapsed as i32;
+                            if (can_use_geometric_base && (record.pos.1 - around.1).abs() > limit)
+                                || flat_dist.dist(g, record.pos, around) > limit
+                            {
+                                continue;
+                            }
                             if let Ok(uid_u32) = u32::try_from(key) {
                                 if let Some(unit) = g.units.get(&uid_u32) {
                                     if !in_scope(unit.owner) {
@@ -952,11 +976,15 @@ impl AdvancedAi {
             // for a different hostile.
             if has_memory {
                 for (key, record) in &self.hostile_last_seen {
-                    if current_keys.contains(key) || !in_scope(record.owner) {
-                        continue;
-                    }
                     let elapsed = g.turn.saturating_sub(record.when);
                     if elapsed > HOSTILE_MEMORY_TURNS {
+                        continue;
+                    }
+                    let limit = radius + elapsed as i32;
+                    if can_use_geometric_base && (record.pos.1 - around.1).abs() > limit {
+                        continue;
+                    }
+                    if !in_scope(record.owner) || current_keys.contains(key) {
                         continue;
                     }
                     add_raider(

@@ -440,18 +440,25 @@ impl Striker {
 /// What the frame knows about the hostiles: each visible striker, and where
 /// our units that a city could strike stand.
 struct Frame {
-    strikers: std::collections::HashMap<u32, Striker>,
+    strikers: crate::fast_map::FastMap<u32, Striker>,
     /// Our units a structure could strike: not garrisoned, on land.
     exposed: Vec<(u32, Pos)>,
 }
 
 impl Frame {
-    fn read(g: &Game, pid: usize, hostiles: &[u32], field: &mut DangerField) -> Self {
-        let mut strikers: std::collections::HashMap<u32, Striker> = hostiles
-            .iter()
-            .copied()
-            .map(|id| (id, Striker::read(g, id)))
-            .collect();
+    fn read(
+        g: &Game,
+        pid: usize,
+        hostiles: &[u32],
+        field: &mut DangerField,
+        pairs_buf: &mut Vec<(Option<u32>, BlowPair)>,
+    ) -> Self {
+        let mut strikers: crate::fast_map::FastMap<u32, Striker> =
+            crate::fast_map::FastMap::default();
+        strikers.reserve(hostiles.len());
+        for &id in hostiles {
+            strikers.insert(id, Striker::read(g, id));
+        }
         let has_unit_reaches = field.has_unit_reaches();
         let mut exposed = Vec::new();
         g.units.with_owner_ids(pid, |own_ids| {
@@ -470,7 +477,8 @@ impl Frame {
                 if !has_unit_reaches {
                     continue;
                 }
-                for (source, pair) in field.blow_pairs_at_hp(unit.pos, uid, unit.hp) {
+                field.blow_pairs_at_hp_into(unit.pos, uid, unit.hp, pairs_buf);
+                for &(source, pair) in pairs_buf.iter() {
                     let (Some(id), BlowPair::Strike { att, def }) = (source, pair) else {
                         continue;
                     };
@@ -540,8 +548,17 @@ impl TileRisk {
                 }
             }
         }
-        let volley: Vec<(f32, f32, f64)> = blows.iter().map(|b| (b.att, b.def_base, b.p)).collect();
-        let death = death_chance(hp, hazard, &volley);
+        let death = if blows.len() <= 12 {
+            let mut volley_stack = [(0.0_f32, 0.0_f32, 0.0_f64); 12];
+            for (slot, b) in volley_stack.iter_mut().zip(blows.iter()) {
+                *slot = (b.att, b.def_base, b.p);
+            }
+            death_chance(hp, hazard, &volley_stack[..blows.len()])
+        } else {
+            let volley: Vec<(f32, f32, f64)> =
+                blows.iter().map(|b| (b.att, b.def_base, b.p)).collect();
+            death_chance(hp, hazard, &volley)
+        };
         TileRisk {
             hazard,
             blows,
@@ -1199,7 +1216,8 @@ impl AdvancedAi {
         });
         let mut field = self.danger_field(g, pid, true);
         let _memo = g.movement_query_memo();
-        let frame = Frame::read(g, pid, &hostiles, &mut field);
+        let mut pairs_buf: Vec<(Option<u32>, BlowPair)> = Vec::new();
+        let frame = Frame::read(g, pid, &hostiles, &mut field, &mut pairs_buf);
         let has_combat_threat = field.has_any_combat_threat();
         let (any_map_hazard, mut min_step) = priced_risk_map_scan_cached(g);
         let (zero_cost_terrain, min_terrain_step) = terrain_step_bounds(&g.rules);
@@ -1234,11 +1252,11 @@ impl AdvancedAi {
                 for tile in std::iter::once(unit.pos)
                     .chain(g.reachable(uid).into_iter().filter(|&p| p != unit.pos))
                 {
-                    let pairs = field.blow_pairs_at_hp(tile, uid, hp);
-                    if pairs.is_empty() {
+                    field.blow_pairs_at_hp_into(tile, uid, hp, &mut pairs_buf);
+                    if pairs_buf.is_empty() {
                         continue;
                     }
-                    tiles.insert(tile, TileRisk::read(g, &frame, uid, tile, &pairs, hp));
+                    tiles.insert(tile, TileRisk::read(g, &frame, uid, tile, &pairs_buf, hp));
                 }
             }
             map.insert(

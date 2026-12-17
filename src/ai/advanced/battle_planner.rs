@@ -1974,18 +1974,33 @@ impl DangerField {
         uid: u32,
         hp: i32,
     ) -> Vec<(Option<u32>, BlowPair)> {
+        let mut out = Vec::new();
+        self.blow_pairs_at_hp_into(tile, uid, hp, &mut out);
+        out
+    }
+
+    pub(super) fn blow_pairs_at_hp_into(
+        &mut self,
+        tile: Pos,
+        uid: u32,
+        hp: i32,
+        out: &mut Vec<(Option<u32>, BlowPair)>,
+    ) {
+        out.clear();
         let Some(saved) = self
             .probe
             .units
             .get(&uid)
             .map(|u| (u.pos, u.fortified, u.fortify_turns, u.hp))
         else {
-            return Vec::new();
+            return;
         };
-        let mut out = Vec::new();
         let hazard = crate::ai::BasicAi::movement_hazard_damage(&self.probe, self.pid, tile);
         if hazard > 0.0 {
             out.push((None, BlowPair::Hazard(hazard)));
+        }
+        if self.reaches.is_empty() && self.hostile_structures.is_empty() {
+            return;
         }
         // A garrison is not a combat target: blows on a City Center or an
         // Encampment damage the district, not the unit inside it.
@@ -2082,11 +2097,10 @@ impl DangerField {
                     hp,
                     saved,
                     hitting_enemies,
-                    &mut out,
+                    out,
                 );
             }
         }
-        out
     }
 
     /// Price expected blows at `(tile, uid, hp)` directly on a mutable board
