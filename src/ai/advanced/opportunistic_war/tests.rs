@@ -159,6 +159,31 @@ fn science_target_does_not_open_an_opportunistic_raid() {
 }
 
 #[test]
+fn peaceful_victory_lanes_do_not_open_an_opportunistic_raid_while_domination_keeps_it() {
+    let game = pillage_raid_board();
+    for target in [
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+    ] {
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_opportunistic_war();
+        ai.enable_raid_pillage_prizes();
+        assert!(
+            ai.raid_opportunity(&game, 0).is_none(),
+            "peaceful lane {target:?} must not trade its lane for an opportunistic surprise raid"
+        );
+    }
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_opportunistic_war();
+    dom.enable_raid_pillage_prizes();
+    assert!(
+        dom.raid_opportunity(&game, 0).is_some(),
+        "Domination keeps opportunistic raids"
+    );
+}
+
+#[test]
 fn mountains_between_the_army_and_prizes_do_not_justify_a_war() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();

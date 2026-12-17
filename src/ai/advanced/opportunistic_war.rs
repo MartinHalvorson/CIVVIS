@@ -359,10 +359,22 @@ impl AdvancedAi {
 
     /// The best raid on the table this turn, if any clears the bar.
     pub(crate) fn raid_opportunity(&self, g: &Game, pid: usize) -> Option<RaidOpportunity> {
-        // `army-edge-raids-the-neighbour`: a Science seat raids only a
-        // neighbour it holds the edge over, read per target below.
-        let science_seat = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        if (science_seat && !self.army_edge_raids_the_neighbour)
+        // `army-edge-raids-the-neighbour`: peaceful victory lanes (Science,
+        // Culture, Religion, Diplomacy) raid only a neighbour they hold the
+        // edge over, read per target below. Surprise pillage wars cost Culture
+        // Open Borders, Trade Route Tourism and Rock Band access, keep Religion
+        // spreaders out of the rival's cities, and cost Diplomacy 150
+        // surprise-war grievances.
+        let peaceful_seat = matches!(
+            self.active_victory_target(g),
+            Some(
+                VictoryTarget::Science
+                    | VictoryTarget::Culture
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy
+            )
+        );
+        if (peaceful_seat && !self.army_edge_raids_the_neighbour)
             || !(self.opportunistic_war || self.opportunistic_war_2)
             || self.raid_war.is_some()
             || g.turn < g.standard_duration(RAID_MIN_TURN)
@@ -399,7 +411,7 @@ impl AdvancedAi {
             // with the gene off. See
             // `advanced/army_edge_raids_the_neighbour.rs`.
             let edge = self.raid_edge_over(g, pid, target);
-            if science_seat && !edge {
+            if peaceful_seat && !edge {
                 continue;
             }
             let bar = if edge {
