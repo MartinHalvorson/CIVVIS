@@ -2034,11 +2034,6 @@ impl AdvancedAi {
             && g.observed_leader_types
                 .get(&pid)
                 .is_some_and(|leader| leader == "LEADER_MENELIK");
-        let check_contested = prefilter_limit.is_some()
-            && self.contested_land_first()
-            && !self.base.minor
-            && !self.base.barb
-            && self.contested_land_frame(g, pid).posture;
         let mut prefilter_for_slot = |index: usize, pos: Pos| -> f64 {
             if prefilter_limit.is_none() {
                 return 0.0;
@@ -2060,11 +2055,7 @@ impl AdvancedAi {
             };
             // The cheaper shortlist must see the same native
             // site bonus that the full settlement score reads.
-            let contested = if check_contested {
-                self.contested_land_credit(g, pid, pos)
-            } else {
-                0.0
-            };
+            let contested = 0.0;
             let menelik = if is_menelik {
                 Self::menelik_hill_site_credit(g, pid, pos)
             } else {
@@ -2491,11 +2482,6 @@ impl AdvancedAi {
             && g.observed_leader_types
                 .get(&pid)
                 .is_some_and(|leader| leader == "LEADER_MENELIK");
-        let check_contested = prefilter_limit.is_some()
-            && self.contested_land_first()
-            && !self.base.minor
-            && !self.base.barb
-            && self.contested_land_frame(g, pid).posture;
         let mut ranked: Vec<(Pos, f64)> = Vec::new();
         let base_words = settleable_base.words();
         let city_words = city_exclusion.words();
@@ -2527,11 +2513,7 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                    let contested = if check_contested {
-                        self.contested_land_credit(g, pid, pos)
-                    } else {
-                        0.0
-                    };
+                    let contested = 0.0;
                     let menelik = if is_menelik {
                         Self::menelik_hill_site_credit(g, pid, pos)
                     } else {
@@ -4519,11 +4501,6 @@ impl AdvancedAi {
             let risk = self.settlement_tile_risk(g, pid, Some(uid), current, &visible);
             let guard_pos = g.units[&guard].pos;
             if risk > 0.0 {
-                // See `settler_marches_alone_when_clear`: nothing hostile can
-                // come near the road, so the fallback gives way.
-                if self.settler_marches_alone(g, pid, uid, waited) {
-                    return None;
-                }
                 think!(self.journal(), Expansion, Detail, "Settler falls back toward its guard";
                        "its tile is threatened (risk {risk:.0}) and the guard is {} tiles \
                         away — waiting here is how the last settler was captured",
@@ -4585,12 +4562,6 @@ impl AdvancedAi {
             think!(self.journal(), Expansion, Detail, "Settler stops waiting for its guard";
                    "{waited} turns waited and the guard has not stacked; the third \
                     city cannot wait longer than the opening does");
-            return None;
-        }
-        // See `settler_marches_alone_when_clear`: nothing hostile can come
-        // near the road and this turn's steps are in sight, so the wait gives
-        // way; the guard stays assigned and keeps following.
-        if self.settler_marches_alone(g, pid, uid, waited) {
             return None;
         }
         think!(self.journal(), Expansion, Detail, "Settler waits for its guard";
@@ -4870,10 +4841,7 @@ impl AdvancedAi {
         if self.settler_never_idles {
             self.note_settler_idle(g, uid);
         }
-        if self.settle_sooner
-            || self.fog_yields_to_a_stranded_settler
-            || self.fog_yields_to_a_stranded_settler_2
-        {
+        if self.settle_sooner || self.fog_yields_to_a_stranded_settler {
             // The walk clock starts the first turn the Settler is stepped,
             // whichever branch below steps it. See `settle_sooner` and
             // `advanced/fog_yields_stranded.rs`.
@@ -5269,12 +5237,6 @@ impl AdvancedAi {
                 return acted;
             }
         }
-        // See `stalled_settler_takes_a_safe_site`: past its walk allowance a
-        // Settler takes a safe site within a few tiles before the target
-        // search hands it another exposed one.
-        if let Some(acted) = self.stalled_settler_step(g, pid, uid) {
-            return acted;
-        }
         let visible = self.battlefront_visibility(g, pid);
         // The checks in dropping order, each with a name. Run 212725Z spent
         // t224-t248 with FOUR settlers orbiting one site — "sets (22, 21)
@@ -5651,28 +5613,12 @@ impl AdvancedAi {
             // The APPLY still gates the line — see the capital branch: a
             // Decision asserts an applied action, never an intention.
             let worth = self.settle_value(g, pid, current);
-            // `contested_land_first`: read the front before the apply as
-            // well — founding here makes this city our nearest, and the gap
-            // it closed is gone.
-            let contested = self.contested_land_front(g, pid, current);
             let yielded = self.hidden_border_yield_before_founding(g, pid, current);
             let fogged = self.fog_yield_before_founding(g, pid, current);
             let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
             if founded {
                 self.note_hidden_border_founding(current, yielded);
                 self.note_fog_founding(current, fogged);
-                if let Some((front, credit)) = contested {
-                    *g.players[pid]
-                        .counters
-                        .entry("contested_land:founded".to_string())
-                        .or_insert(0) += 1;
-                    think!(self.journal(), Expansion, Detail, "The city claims contested ground";
-                           "{current:?} lies {} tiles from {}'s city at {:?}, worth {credit:.1} \
-                            for the gap it closes",
-                           g.wdist(current, front.their_city),
-                           g.players[front.rival].civ,
-                           front.their_city; current);
-                }
                 think!(self.journal(), Expansion, Decision, "Founding a city at {current:?}";
                        "the site is worth {:.1}; the empire holds {} cities and wants {}",
                        worth,
@@ -6173,9 +6119,6 @@ impl AdvancedAi {
             think!(self.journal(), Expansion, Detail, "Guard stands with its settler";
                    "sharing the tile blocks capture outright"; settler_pos);
             return Some(self.base.fortify_or_stop(g, pid, uid));
-        }
-        if let Some(acted) = self.escort_naval_memory_step(g, pid, uid, settler_pos) {
-            return Some(acted);
         }
         // A guard that cannot close this turn stays a guard: the settler's
         // own bounded patience decides when to stop waiting, and an idle

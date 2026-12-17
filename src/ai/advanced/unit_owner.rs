@@ -525,92 +525,11 @@ impl AdvancedAi {
         step: OrderStep,
         mut pass: impl FnMut(&mut Self, &mut Game) -> R,
     ) -> R {
-        if !self.one_owner_per_unit
-            || !self.has_unit_orders_seat()
-            || self.owned_pass_cannot_cross(g, pid, step)
         {
             let out = pass(self, g);
             self.credit_orders(g, step);
             return out;
         }
-        let crossings = if !self.journal().is_recording() {
-            // Execute once directly on `(self, g)` while keeping a backup only
-            // in case a crossing forces a retry. On the common no-crossing path
-            // this avoids running the entire pass a second time and preserves
-            // warm kept-yield and settlement caches. Temporarily move the three
-            // large non-semantic atlases out of `self` across `self.clone()` so
-            // `backup_ai` never deep-clones and drops them only to be discarded
-            // or swapped back on rollback.
-            let kept_flags = g.kept_yield_flags();
-            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
-            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
-            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
-            let mut backup_ai = self.clone();
-            self.settlement_atlas = saved_settlement_atlas;
-            self.settlement_prefilter = saved_settlement_prefilter;
-            self.narrows_atlas = saved_narrows_atlas;
-            let mut backup_g = g.clone();
-            self.watch_crossings();
-            let out = pass(self, g);
-            self.credit_orders(g, step);
-            let crossings = self.take_watched_crossings();
-            if crossings.is_empty() {
-                return out;
-            }
-            // Carry non-semantic memo caches back across rollback.
-            std::mem::swap(&mut self.settlement_atlas, &mut backup_ai.settlement_atlas);
-            std::mem::swap(
-                &mut self.settlement_prefilter,
-                &mut backup_ai.settlement_prefilter,
-            );
-            std::mem::swap(&mut self.narrows_atlas, &mut backup_ai.narrows_atlas);
-            backup_g.restore_kept_yield_flags(kept_flags);
-            *self = backup_ai;
-            *g = backup_g;
-            crossings
-        } else {
-            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
-            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
-            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
-            let mut rehearsal = self.clone();
-            self.settlement_atlas = saved_settlement_atlas;
-            self.settlement_prefilter = saved_settlement_prefilter;
-            self.narrows_atlas = saved_narrows_atlas;
-            let mut board = g.clone();
-            rehearsal.watch_crossings();
-            pass(&mut rehearsal, &mut board);
-            rehearsal.credit_orders(&board, step);
-            let crossings = rehearsal.watched_crossings();
-            if crossings.is_empty() {
-                let out = pass(self, g);
-                self.credit_orders(g, step);
-                return out;
-            }
-            crossings
-        };
-        let mut held = Vec::new();
-        for (uid, owner, crossing) in &crossings {
-            self.census.claims.count_refusal(*owner, *crossing);
-            let kind = g.units.get(uid).map_or("unit", |unit| unit.kind.as_str());
-            think!(self.journal(), Military, Detail,
-                   "Kept {kind} {uid} for its {}: `{}` would have ordered it",
-                   owner.as_str(), crossing.as_str();
-                   "one-owner-per-unit: a step that would cross a claim does not order the unit");
-            if let Some(unit) = g.units.get_mut(uid).filter(|unit| unit.owner == pid) {
-                held.push((*uid, unit.moves_left, unit.attacks_left));
-                unit.moves_left = 0.0;
-                unit.attacks_left = 0;
-            }
-        }
-        let out = pass(self, g);
-        for (uid, moves, attacks) in held {
-            if let Some(unit) = g.units.get_mut(&uid) {
-                unit.moves_left = moves;
-                unit.attacks_left = attacks;
-            }
-        }
-        self.credit_orders(g, step);
-        out
     }
 
     /// `one-owner-per-unit` for one ladder pass of an owned unit: rehearse

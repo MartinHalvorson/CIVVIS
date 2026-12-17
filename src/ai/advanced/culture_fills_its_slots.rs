@@ -89,45 +89,7 @@ const CULTURE_SLOT_ATTACK_MEMORY: u32 = 4;
 impl AdvancedAi {
     /// The gene is on and the seat aims at Culture.
     pub(super) fn culture_fills_its_slots(&self) -> bool {
-        self.culture_seat_fills_its_district_slots
-            && self.victory_target == Some(VictoryTarget::Culture)
-    }
-
-    /// The district `cid` would claim and its cost: see the module. `None`
-    /// with the gene off.
-    pub(super) fn culture_slot_item(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-    ) -> Option<(Item, f64)> {
-        if !self.culture_fills_its_slots()
-            || g.turn < g.standard_duration(CULTURE_SLOT_START_STANDARD)
-        {
-            return None;
-        }
-        let city = g.cities.get(&cid)?;
-        if city.owner != pid
-            || city.pop < CULTURE_SLOT_MIN_POP
-            || plan.threatened_city == Some(cid)
-            || (city.last_attacked > 0
-                && g.turn.saturating_sub(city.last_attacked) <= CULTURE_SLOT_ATTACK_MEMORY)
-            || !g.city_has_district_family(city, crate::name!("theater_square"))
-            || city.queue.iter().any(|item| {
-                matches!(item, Item::District { district, .. }
-                    if g.rules.districts.get(district).is_some_and(|spec| spec.specialty))
-            })
-            || self.culture_faith_slot_is_kept(g, pid, cid)
-        {
-            return None;
-        }
-        let budget = g.standard_duration(CULTURE_SLOT_MAX_STANDARD) as f64;
-        CULTURE_SLOT_FAMILIES.iter().find_map(|family| {
-            let item = BasicAi::first_district_item_with_budget(g, pid, cid, family, budget)?;
-            let cost = g.item_cost_for_city(pid, cid, &item);
-            Some((item, cost))
-        })
+        false
     }
 
     /// Whether the queue head `item` may wait for a district that costs
@@ -159,50 +121,6 @@ impl AdvancedAi {
         yields
             && invested <= CULTURE_SLOT_HEAD_PAID_SHARE * cost
             && cost - invested >= district_cost
-    }
-
-    /// See the module: every Theater city with a free slot, a district it
-    /// can place in time and a queue that may wait puts that district at its
-    /// head. Exact no-op with the gene off.
-    pub(super) fn claim_culture_slots(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.culture_fills_its_slots() {
-            return;
-        }
-        for cid in g.player_city_ids(pid) {
-            let Some((district, cost)) = self.culture_slot_item(g, pid, cid, plan) else {
-                continue;
-            };
-            let displaced = match g.cities[&cid].queue.first() {
-                Some(head) => {
-                    if !Self::culture_slot_may_defer(g, pid, cid, head, cost) {
-                        continue;
-                    }
-                    Some(head.clone())
-                }
-                None => None,
-            };
-            let name = g.cities[&cid].name.clone();
-            let label = Self::plain_item(&district);
-            let turns = g
-                .host_production_turns(cid, &district)
-                .unwrap_or_else(|| cost / g.city_yields(cid).production.max(0.5));
-            if g.apply(
-                pid,
-                &Action::Produce {
-                    city: cid,
-                    item: district,
-                },
-            )
-            .is_ok()
-            {
-                think!(self.journal(), Economy, Decision,
-                    "{name} fills its free district slot with {label}";
-                    "culture-seat-fills-its-district-slots: {cost:.0} Production in {turns:.1} \
-                     turns beside its Theater Square{}",
-                    displaced.map_or(String::new(), |item| format!(
-                        "; {} keeps its progress", Self::plain_item(&item))));
-            }
-        }
     }
 }
 

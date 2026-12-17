@@ -32,7 +32,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
         },
     );
     let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
-    ai.enable_research_building_catchup();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Expansion,
         target_player: None,
@@ -113,37 +112,4 @@ fn a_queued_foundation_does_not_start_another_or_block_an_available_library() {
             building: name!("library")
         }
     );
-}
-
-#[test]
-fn missing_campus_reservation_respects_growth_lane_recovery_and_existing_work() {
-    for case in [
-        "small", "tech", "lane", "parity", "recovery", "threat", "queue", "clock",
-    ] {
-        let (mut g, mut ai, mut plan, city) = fixture();
-        match case {
-            "small" => g.cities.get_mut(&city).unwrap().pop = 3,
-            "tech" => {
-                g.players[0].techs.remove(&name!("writing"));
-            }
-            "lane" => {
-                ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
-                ai.enable_research_building_catchup();
-            }
-            "parity" => {
-                std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).clear();
-            }
-            "recovery" => plan.strategy = GrandStrategy::Recovery,
-            "threat" => plan.threatened_city = Some(city),
-            "queue" => g.cities.get_mut(&city).unwrap().queue.push(Item::Unit {
-                unit: name!("warrior"),
-            }),
-            "clock" => g.turn = 249,
-            _ => unreachable!(),
-        }
-        assert!(
-            ai.higher_level_investment_target(&g, 0, &plan).is_none(),
-            "{case}"
-        );
-    }
 }

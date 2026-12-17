@@ -294,7 +294,7 @@ impl AdvancedAi {
     ) -> bool {
         self.military_alliance_shield_ask = None;
         let v2 = self.military_alliance_shield_2;
-        if !(self.military_alliance_shield || v2)
+        if !v2
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("civil_service"))

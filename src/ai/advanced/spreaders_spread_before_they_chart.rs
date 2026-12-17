@@ -73,67 +73,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether `uid`, a spreader of our own faith on a seat
-    /// `religion-seat-charts-the-rivals` acts for, came to the end of its
-    /// targets `sites` with one of them still on a route it can follow: its
-    /// march was held, so it waits for the city instead of charting. False
-    /// with the gene off, for another faith, or when no site is reachable.
-    pub(super) fn held_spreader_waits_for_its_city(
-        &self,
-        g: &Game,
-        uid: u32,
-        religion: &str,
-        sites: &[Pos],
-    ) -> bool {
-        if !self.spreads_before_it_charts() || sites.is_empty() {
-            return false;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let pid = unit.owner;
-        if g.players[pid].religion.as_deref() != Some(religion)
-            || !self.religion_seat_charts_the_rivals_active(g, pid)
-        {
-            return false;
-        }
-        let Some(site) = sites
-            .iter()
-            .copied()
-            .find(|site| g.route_step(uid, *site, 1).is_some())
-        else {
-            return false;
-        };
-        think!(self.journal(), Faith, Detail,
-            "{} spreader {} waits for the city it was sent to", religion, uid;
-            "spreaders-spread-before-they-chart: its march was held, not finished, and a city we still owe is on its road {} tiles away; charting would walk it away from that city",
-            g.wdist(unit.pos, site);
-            site);
-        true
-    }
-
-    /// Count only seekers assigned by the active scouting policy. Their
-    /// charges are committed to searching, even when they carry more than
-    /// a fresh Missionary.
-    pub(super) fn charting_seekers(
-        &self,
-        g: &Game,
-        pid: usize,
-        religion: &str,
-        offensive: bool,
-    ) -> Vec<u32> {
-        if !self.spreads_before_it_charts() {
-            return Vec::new();
-        }
-        self.unseen_rival_seekers(g, pid, religion, offensive)
-    }
-
-    /// Either version of the family is on: version two carries version one.
-    fn spreads_before_it_charts(&self) -> bool {
-        self.spreaders_spread_before_they_chart
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -135,7 +135,7 @@ impl AdvancedAi {
     /// Draw this turn's recon orders from the start-of-turn board. Nothing is
     /// read with the gene off.
     pub(super) fn recon_disruption_plan(&mut self, g: &Game, pid: usize) {
-        if !(self.pass_picket || self.pass_picket_2) {
+        if !self.pass_picket_2 {
             return;
         }
         if g.is_arena() || self.base.minor || self.base.barb {
@@ -580,7 +580,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !(self.pass_picket || self.pass_picket_2) || self.recon_disruption.turn != Some(g.turn) {
+        if !self.pass_picket_2 || self.recon_disruption.turn != Some(g.turn) {
             return None;
         }
         let here = g.units.get(&uid)?.pos;
@@ -610,7 +610,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.pass_picket || self.pass_picket_2 {
+        if self.pass_picket_2 {
             if let Some(post) = self.recon_disruption.pickets.get(&uid).copied() {
                 if self.pass_picket_2 && self.settler_at_picket(g, pid, post) {
                     if here == post {

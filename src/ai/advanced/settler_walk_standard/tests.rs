@@ -279,34 +279,3 @@ fn a_site_another_settler_is_walking_to_leaves_the_standard() {
         Some(rich)
     );
 }
-
-/// With the three fast foundings off nothing is remembered, and the memory follows the unit through a rebuilt
-/// board and dies with it.
-#[test]
-fn the_memory_is_kept_only_for_a_reader_and_follows_the_unit() {
-    let PoorStand {
-        game,
-        settler,
-        rich,
-        ..
-    } = poor_stand();
-    let mut off = AdvancedAi::new();
-    off.score_seat_founds_early = false;
-    off.stalled_settler_takes_a_safe_site = false;
-    off.settler_walk_deadline = false;
-    assert!(!off.settler_walk_standard_on());
-    off.settler_targets.insert(settler, rich);
-    off.note_settler_plan(settler);
-    assert!(off.settler_walk_plans.is_empty());
-    assert_eq!(off.settler_walk_standard(&game, 0, settler), None);
-
-    let mut ai = seat();
-    ai.settler_targets.insert(settler, rich);
-    ai.note_settler_plan(settler);
-    let renamed = settler + 1_000;
-    ai.remap_unit_memory(&BTreeMap::from([(settler, renamed)]));
-    assert!(!ai.settler_walk_plans.contains_key(&settler));
-    assert!(ai.settler_walk_plans[&renamed].contains(&rich));
-    ai.remap_unit_memory(&BTreeMap::new());
-    assert!(ai.settler_walk_plans.is_empty());
-}

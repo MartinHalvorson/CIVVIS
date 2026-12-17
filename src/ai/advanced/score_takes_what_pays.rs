@@ -1029,8 +1029,6 @@ impl AdvancedAi {
             || g.is_at_war(pid, rival)
             || g.turn < self.peace_until
             || !self.campaign_target_legal(g, pid, rival)
-            || self.one_war_holds_declaration(g, pid, rival)
-            || !self.war_is_affordable(g, pid)
         {
             return false;
         }

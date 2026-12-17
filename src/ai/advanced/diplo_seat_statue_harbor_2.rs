@@ -95,7 +95,7 @@ impl AdvancedAi {
     /// Whether either version of `diplo-seat-statue-harbor` is on: the
     /// Harbor claim and the Statue road run.
     pub(super) fn statue_harbor_on(&self) -> bool {
-        self.diplo_seat_statue_harbor || self.diplo_seat_statue_harbor_2
+        self.diplo_seat_statue_harbor_2
     }
 
     /// `diplo-seat-statue-harbor-2`: whether a Science, Culture or Religious

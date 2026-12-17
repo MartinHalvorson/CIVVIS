@@ -405,9 +405,7 @@ fn an_active_siege_shooter_keeps_its_post() {
         if priced {
             ai.enable_risk_is_priced();
         }
-        if v1 {
-            ai.enable_guns_stay_out_of_reach();
-        }
+        if v1 {}
         let target = g.cities[&city].pos;
         ai.force_groups = vec![group(vec![gun], target, ForcePosture::Engage)];
         ai.sieges.insert(city, siege(stage, g.turn));

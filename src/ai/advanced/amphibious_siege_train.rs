@@ -615,14 +615,12 @@ fn start_name(g: &Game, train: &AmphibiousTrain) -> String {
 impl AdvancedAi {
     /// Whether any version of the gene runs.
     pub(super) fn amphibious_on(&self) -> bool {
-        self.amphibious_siege_train
-            || self.amphibious_siege_train_2
-            || self.amphibious_siege_train_3
+        self.amphibious_siege_train || self.amphibious_siege_train_3
     }
 
     /// Whether version two or its superset version three runs.
     pub(super) fn amphibious_v2_or_3(&self) -> bool {
-        self.amphibious_siege_train_2 || self.amphibious_siege_train_3
+        self.amphibious_siege_train_3
     }
 
     /// Version two's membership lock: `uid` belongs to the crossing in hand,

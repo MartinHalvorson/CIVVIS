@@ -405,75 +405,6 @@ impl AdvancedAi {
         });
     }
 
-    /// Keep a safe land escort out of a known fleet's reach while chasing its
-    /// settler. The ordinary follow step is tried on isolated state so this
-    /// covers its actual choice, including risk-aware routing and fallback.
-    pub(super) fn escort_naval_memory_step(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        target: Pos,
-    ) -> Option<bool> {
-        let unit = g.units.get(&uid)?;
-        let current = unit.pos;
-        if !self.hostile_memory_3
-            || matches!(
-                g.rules.units[unit.kind].domain.as_deref(),
-                Some("sea" | "air")
-            )
-            || g.map
-                .get(current)
-                .is_some_and(|tile| g.rules.is_water(tile))
-        {
-            return None;
-        }
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
-        if !g.nbrs(current).into_iter().any(|pos| {
-            g.map.get(pos).is_some_and(|tile| g.rules.is_water(tile)) && reach.naval_covers(g, pos)
-        }) || reach.land_covers(g, current)
-            || super::battle_planner::strike_danger(g, pid, current, uid) != 0.0
-        {
-            return None;
-        }
-        let mut trial = g.speculative_clone();
-        let mut trial_base = self.base.clone();
-        trial_base.journal = Default::default();
-        if !trial_base.step_toward(&mut trial, pid, uid, target) {
-            return None;
-        }
-        let chosen = trial.units.get(&uid)?.pos;
-        if !g.map.get(chosen).is_some_and(|tile| g.rules.is_water(tile))
-            || !reach.naval_covers(g, chosen)
-        {
-            return None;
-        }
-        let here = g.wdist(current, target);
-        let mut dry: Vec<_> = g
-            .nbrs(current)
-            .into_iter()
-            .filter(|pos| {
-                g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
-                    && g.wdist(*pos, target) < here
-                    && g.can_move(uid, *pos)
-                    && !reach.land_covers(g, *pos)
-                    && super::battle_planner::strike_danger(g, pid, *pos, uid) == 0.0
-            })
-            .collect();
-        dry.sort_by_key_shared(|pos| (g.wdist(*pos, target), *pos));
-        for pos in dry {
-            if self.base.path_move(g, pid, uid, pos) {
-                think!(self.journal(), Expansion, Detail, "Guard follows on land";
-                       "the ordinary step would embark into a known fleet's reach"; pos);
-                return Some(true);
-            }
-        }
-        think!(self.journal(), Expansion, Detail, "Guard waits ashore";
-               "the next escort step enters a known fleet's reach; no safe forward land step exists";
-               current);
-        Some(self.base.fortify_or_stop(g, pid, uid))
-    }
-
     /// The exact one-turn reach constraint is an opt-in on native boards,
     /// but the live bridge always carries the capture lessons.  Keeping that
     /// distinction here lets the host protect both civilian kinds without
@@ -605,8 +536,7 @@ impl AdvancedAi {
         // answer. The live host has proved that the same capture rule applies
         // to any visible owner at war with the seat, even when no Barbarian
         // player is present in the mirrored unit table.
-        let current_frame_includes_all_hostiles =
-            self.hostile_memory_3 || self.live_settler_capture_lessons;
+        let current_frame_includes_all_hostiles = self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let in_scope_slow = |owner: usize| {
@@ -836,13 +766,6 @@ impl AdvancedAi {
                     let visible =
                         visible_cache.get_or_insert_with(|| self.battlefront_visibility(g, pid));
                     let seen_now = g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid);
-                    // V3 gives the native hidden roster the same treatment as the
-                    // live visible-only export: unseen units are represented solely
-                    // by their records in the second pass. Their current owner,
-                    // kind and movement bonuses are not observations.
-                    if self.hostile_memory_3 && !seen_now {
-                        return;
-                    }
                     let (from, pad) = if seen_now {
                         if remembered_record.is_some() {
                             current_keys.insert(key);
@@ -879,70 +802,9 @@ impl AdvancedAi {
                         }
                     }
                 }
-                if has_memory && self.hostile_memory_3 {
-                    if host_facts_empty {
-                        for (&key, record) in &self.hostile_last_seen {
-                            let elapsed = g.turn.saturating_sub(record.when);
-                            if elapsed > HOSTILE_MEMORY_TURNS {
-                                continue;
-                            }
-                            let limit = radius + elapsed as i32;
-                            if (can_use_geometric_base && (record.pos.1 - around.1).abs() > limit)
-                                || flat_dist.dist(g, record.pos, around) > limit
-                            {
-                                continue;
-                            }
-                            if let Ok(uid_u32) = u32::try_from(key) {
-                                if let Some(unit) = g.units.get(&uid_u32) {
-                                    if !in_scope(unit.owner) {
-                                        let visible = visible_cache.get_or_insert_with(|| {
-                                            self.battlefront_visibility(g, pid)
-                                        });
-                                        if g.sees(visible, unit.pos)
-                                            && g.unit_visible_to(unit.id, pid)
-                                        {
-                                            current_keys.insert(key);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        for unit in g.units.values() {
-                            if in_scope(unit.owner) {
-                                continue;
-                            }
-                            let key = super::hostile_memory_key(g, unit);
-                            if !self.hostile_last_seen.contains_key(&key) {
-                                continue;
-                            }
-                            let visible = visible_cache
-                                .get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                            if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
-                                current_keys.insert(key);
-                            }
-                        }
-                    }
-                }
             } else {
                 for unit in g.units.values() {
                     if !in_scope(unit.owner) {
-                        if !has_memory || !self.hostile_memory_3 {
-                            continue;
-                        }
-                        let key = if host_facts_empty {
-                            unit.id as i64
-                        } else {
-                            super::hostile_memory_key(g, unit)
-                        };
-                        if !self.hostile_last_seen.contains_key(&key) {
-                            continue;
-                        }
-                        let visible = visible_cache
-                            .get_or_insert_with(|| self.battlefront_visibility(g, pid));
-                        if g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
-                            current_keys.insert(key);
-                        }
                         continue;
                     }
                     visit_scoped_unit(unit, &mut visible_cache, &mut current_keys, &mut add_raider);
@@ -994,8 +856,7 @@ impl AdvancedAi {
         radius: i32,
     ) -> i32 {
         let mut nearest = i32::MAX;
-        let current_frame_includes_all_hostiles =
-            self.hostile_memory_3 || self.live_settler_capture_lessons;
+        let current_frame_includes_all_hostiles = self.live_settler_capture_lessons;
         let uses_memory = current_frame_includes_all_hostiles;
         let has_memory = uses_memory && !self.hostile_last_seen.is_empty();
         let visible = self.battlefront_visibility(g, pid);
@@ -1058,26 +919,9 @@ impl AdvancedAi {
         for unit in g.units.values() {
             let scoped = in_scope(unit.owner);
             if !scoped {
-                if !has_memory || !self.hostile_memory_3 {
-                    continue;
-                }
-                let key = if host_facts_empty {
-                    unit.id as i64
-                } else {
-                    super::hostile_memory_key(g, unit)
-                };
-                if !self.hostile_last_seen.contains_key(&key) {
-                    continue;
-                }
-                if g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid) {
-                    current_keys.insert(key);
-                }
                 continue;
             }
             let seen_now = g.sees(&visible, unit.pos) && g.unit_visible_to(unit.id, pid);
-            if self.hostile_memory_3 && !seen_now {
-                continue;
-            }
             let (from, pad) = if seen_now {
                 if has_memory {
                     let key = if host_facts_empty {
@@ -1869,7 +1713,6 @@ impl AdvancedAi {
             // in the same turn, the follow never landed, taken that night.
             if self.live_settler_capture_lessons
                 && self.summoned_guard_turn.get(&uid) == Some(&g.turn)
-                && !self.settler_marches_alone(g, pid, uid, 0)
             {
                 think!(self.journal(), Expansion, Detail, "Settler waits with the guard it just called";
                        "the guard spent its move reaching this tile; the pair marches next turn"; current);

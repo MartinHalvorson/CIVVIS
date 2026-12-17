@@ -79,61 +79,6 @@ impl AdvancedAi {
             .count()
     }
 
-    /// `holdout-keeps-the-faith-war`: whether the war with `rival` is kept —
-    /// we are its founded faith's last holdout, a city of ours follows or is
-    /// converting to that faith, and no city of ours is falling. `false` with
-    /// the gene off.
-    ///
-    /// Version two (`holdout-keeps-the-faith-war-2`) also keeps it at match
-    /// point; see [`Self::holdout_match_point`].
-    pub(crate) fn holdout_keeps_the_faith_war_with(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        let Some(faith) = self.holdout_faith(g, pid, rival) else {
-            return false;
-        };
-        self.holdout_match_point(g, pid, rival).is_some()
-            || (Self::our_cities_on_the_faith(g, pid, faith) > 0
-                && !Self::our_cities_falling(g, pid))
-    }
-
-    /// `rival`'s founded faith, when either version is on, a Religious
-    /// Victory is in play, `rival` is a living major and we are that faith's
-    /// last holdout.
-    fn holdout_faith<'g>(&self, g: &'g Game, pid: usize, rival: usize) -> Option<&'g str> {
-        if !(self.holdout_keeps_the_faith_war || self.holdout_keeps_the_faith_war_2)
-            || !g.victory_conditions.religious
-        {
-            return None;
-        }
-        let player = g.players.get(rival)?;
-        if !player.alive || player.is_minor || player.is_barbarian {
-            return None;
-        }
-        let faith = player.religion.as_deref()?;
-        Self::we_are_the_last_holdout(g, pid, rival).then_some(faith)
-    }
-
-    /// `holdout-keeps-the-faith-war-2`: the founder's race reading when its
-    /// last holdout keeps the war at match point — the reading is at least
-    /// [`MATCH_POINT_RACE`], no city of ours is actually falling and our
-    /// capital is not under siege. `None` with the version off.
-    pub(crate) fn holdout_match_point(&self, g: &Game, pid: usize, rival: usize) -> Option<usize> {
-        if !self.holdout_keeps_the_faith_war_2 {
-            return None;
-        }
-        self.holdout_faith(g, pid, rival)?;
-        let (converted, living) = self.religious_conversion_tally(g, rival);
-        let race = 100 * converted / living.max(1);
-        (race >= MATCH_POINT_RACE
-            && !Self::our_cities_falling(g, pid)
-            && !self.our_capital_besieged(g, pid))
-        .then_some(race)
-    }
-
     /// Our capital hit within [`RECENTLY_HIT_TURNS`] turns, or under fire on
     /// the board: the war that threatens elimination.
     fn our_capital_besieged(&self, g: &Game, pid: usize) -> bool {
@@ -155,12 +100,6 @@ impl AdvancedAi {
         refused: bool,
     ) {
         if !self.journal().wants(crate::reasoning::Level::Decision) {
-            return;
-        }
-        if let Some(race) = self.holdout_match_point(g, pid, rival) {
-            think!(self.journal(), Diplomacy, Decision,
-                   "Refusing peace with {}", g.players[rival].civ;
-                   "holdout-keeps-the-faith-war-2: last holdout at match point (race {race}%); its apostles convert a founder's cities in 3-5 turns");
             return;
         }
         let faith = g.players[rival].religion.clone().unwrap_or_default();

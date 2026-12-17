@@ -42,7 +42,6 @@ fn ranged_pressure_jobs() -> (Game, AdvancedAi, u32, Pos, Pos) {
     game.spawn_test_unit("scout", 0, (7, 2));
     let builder = game.spawn_test_unit("builder", 0, (5, 5));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_builder_barbarian_safety();
     ai.enable_builders_work_through_raiders();
     (game, ai, builder, preferred, alternate)
 }

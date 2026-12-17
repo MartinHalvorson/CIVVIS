@@ -64,30 +64,7 @@ impl AdvancedAi {
         pid: usize,
         city_ids: &[u32],
     ) -> Vec<&'static str> {
-        if !self.culture_deck_seats_the_great_person_cards
-            || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-        {
-            return Vec::new();
-        }
-        let museums = Self::art_museums(g, city_ids);
-        let mut order = [("literary_tradition", "writer"), ("frescoes", "artist")];
-        if museums > 0 {
-            order.reverse();
-        }
-        let cards: Vec<_> = order
-            .into_iter()
-            .filter_map(|(card, kind)| Self::creator_card_can_help(g, pid, kind).then_some(card))
-            .collect();
-        think!(self.journal(), Policies, Detail,
-        "Great Person cards for the Culture deck";
-        "culture-deck-seats-the-great-person-cards: {} wanted with {museums} Art Museums",
-        if cards.is_empty() {
-            "neither card".to_owned()
-        } else {
-            cards.iter().map(|card| plain(card)).collect::<Vec<_>>().join(" then ")
-        });
-        cards
+        Vec::new()
     }
 
     fn creator_card_can_help(g: &Game, pid: usize, kind: &str) -> bool {

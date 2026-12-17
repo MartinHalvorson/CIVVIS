@@ -31,7 +31,6 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     let uid = g.spawn_test_unit("builder", 0, HOME);
     g.units.get_mut(&uid).unwrap().charges = 1;
     let mut ai = AdvancedAi::new();
-    ai.enable_builder_barbarian_safety();
     ai.enable_builders_work_through_raiders();
     (g, ai, uid, city)
 }
@@ -48,73 +47,4 @@ fn an_idle_builder_walks_and_repairs_without_spending_its_last_charge() {
     assert_eq!(g.units[&uid].moves_left, 0.0);
     assert!(!g.map.tiles[&FARM].pillaged);
     assert!(!ai.builder_targets.contains_key(&uid));
-}
-
-#[test]
-fn culture_keeps_the_builder_for_adjacent_ski_resorts_after_professional_sports() {
-    let (mut g, mut ai, uid, _) = fixture();
-    ai.victory_target = Some(VictoryTarget::Culture);
-    assert!(ai
-        .clone()
-        .idle_builder_repair(&mut g.clone(), 0, uid, &HashSet::new()));
-    g.players[0]
-        .civics
-        .insert(crate::name!("professional_sports"));
-    assert!(!ai.idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
-    assert_eq!(g.units[&uid].pos, HOME);
-    assert!(g.map.tiles[&FARM].pillaged);
-    ai.victory_target = Some(VictoryTarget::Science);
-    assert!(ai.idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
-}
-
-#[test]
-fn a_walk_using_all_movement_leaves_the_repair_until_next_turn() {
-    let (mut g, mut ai, uid, _) = fixture();
-    let mine = g.map.tiles.get_mut(&FARM).unwrap();
-    mine.hills = true;
-    mine.improvement = Some(crate::name!("mine"));
-    assert!(ai.idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
-    assert_eq!(g.units[&uid].pos, FARM);
-    assert!(g.map.tiles[&FARM].pillaged);
-    assert_eq!(ai.builder_targets[&uid], FARM);
-    g.turn += 1;
-    g.units.get_mut(&uid).unwrap().moves_left = g.unit_max_moves(uid);
-    assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
-    assert!(!g.map.tiles[&FARM].pillaged);
-    assert_eq!(g.units[&uid].charges, 1);
-}
-
-#[test]
-fn a_repair_requires_a_free_builder_and_an_active_safe_job() {
-    let (g, ai, uid, city) = fixture();
-    let stays = |mut g: Game| {
-        assert!(!ai
-            .clone()
-            .idle_builder_repair(&mut g, 0, uid, &HashSet::new()));
-        assert_eq!(g.units[&uid].pos, HOME);
-        assert!(g.map.tiles[&FARM].pillaged);
-    };
-    assert!(!ai
-        .clone()
-        .idle_builder_repair(&mut g.clone(), 0, uid, &HashSet::from([FARM])));
-    let mut busy = g.clone();
-    busy.units.get_mut(&uid).unwrap().moves_left = 1.0;
-    stays(busy);
-    let mut flooded = g.clone();
-    flooded.map.tiles.get_mut(&FARM).unwrap().flooded = true;
-    stays(flooded);
-    let mut unseen = g.clone();
-    unseen.host_observed = Arc::new([HOME].into_iter().collect());
-    stays(unseen);
-    let mut unworked = g.clone();
-    Arc::make_mut(&mut unworked.observed_city_worked_tiles).insert(city, vec![]);
-    stays(unworked);
-    let mut war = g.clone();
-    war.at_war.extend([(0, 1), (1, 0)]);
-    stays(war.clone());
-    war.players[1].is_barbarian = true;
-    war.barb_pid = Some(1);
-    let raider = war.spawn_test_unit("warrior", 1, (7, 5));
-    assert!(war.threat_reach(raider).contains(&FARM));
-    stays(war);
 }

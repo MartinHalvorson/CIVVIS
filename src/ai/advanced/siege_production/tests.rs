@@ -759,7 +759,6 @@ fn a_train_that_cannot_breach_heavy_walls_keeps_reserving_guns() {
     );
 
     let (mut g, mut ai, plan, home, _, _) = case();
-    ai.enable_siege_train_scales_with_walls();
     assert!(ai
         .reserve_delegated_domination_siege(&mut g, 0, &plan)
         .is_some());
@@ -769,7 +768,6 @@ fn a_train_that_cannot_breach_heavy_walls_keeps_reserving_guns() {
     ));
 
     let (mut g, mut ai, plan, _, target, _) = case();
-    ai.enable_siege_train_scales_with_walls();
     let pos = g.cities[&target].pos;
     for offset in 0..2 {
         g.spawn_unit("catapult", 0, (pos.0 - 3, pos.1 + offset));

@@ -215,7 +215,6 @@ mod power_probe {
             crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
         let mut me = AdvancedAi::new();
         me.enable_engine_repairs_universe();
-        me.enable_power_the_laboratory();
         let mut others = AdvancedAi::fleet(&g);
         while g.winner.is_none() && g.turn <= 250 {
             let pid = g.current;
@@ -291,7 +290,6 @@ mod science_gates_probe {
             crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
         let mut me = AdvancedAi::new();
         me.enable_engine_repairs_universe();
-        me.enable_research_tier_premium();
         me.enable_science_multiplier_payoff();
         // Toggle to read the gate with and without the gene that prices it.
         if std::env::var("CIVVIS_PROBE_THRESHOLD").is_ok() {
@@ -742,7 +740,6 @@ mod chain_tech_probe {
                 crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
             let mut me = AdvancedAi::new();
             me.enable_engine_repairs_universe();
-            me.enable_research_tier_premium();
             me.enable_science_multiplier_payoff();
             let mut others = AdvancedAi::fleet(&g);
             let mut arrived: std::collections::BTreeMap<&str, u32> = Default::default();
@@ -1011,7 +1008,6 @@ mod finished_city_probe {
                 crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
             let mut me = AdvancedAi::new();
             me.enable_engine_repairs_universe();
-            me.enable_research_tier_premium();
             me.enable_science_multiplier_payoff();
             let mut others = AdvancedAi::fleet(&g);
             while g.winner.is_none() && g.turn <= 250 {
@@ -1118,7 +1114,6 @@ mod finished_city_ranking_probe {
             crate::game::VictoryConditions::parse("science,culture,domination,score").unwrap();
         let mut me = AdvancedAi::new();
         me.enable_engine_repairs_universe();
-        me.enable_research_tier_premium();
         me.enable_science_multiplier_payoff();
         let mut others = AdvancedAi::fleet(&g);
         let mut reported = false;

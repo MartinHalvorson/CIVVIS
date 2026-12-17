@@ -397,13 +397,6 @@ impl AdvancedAi {
             }
             idx += 1;
         }
-        // `spreaders-spread-before-they-chart`: a city it was sent to is
-        // still on its road, so the march was held, not finished: it waits
-        // for that city. False off. See
-        // `advanced/spreaders_spread_before_they_chart.rs`.
-        if self.held_spreader_waits_for_its_city(g, uid, &religion, &sites) {
-            return false;
-        }
         // `religion-seat-charts-the-rivals`: nothing in sight to convert, so
         // walk into an under-charted rival's ground. False off.
         self.religion_seat_spreader_charts(g, pid, uid, &religion, offensive)
@@ -853,247 +846,6 @@ impl AdvancedAi {
         // and paid for a speculative clone that `Game::apply` immediately
         // refused.
         g.melee_order_is_legal(pid, uid, target)
-    }
-
-    /// Find a direct group kill that the normal per-unit evaluator cannot
-    /// see as one line.  The first unit still needs to choose a sound exact
-    /// attack; this only credits it when surviving teammates in the same
-    /// engaged force can legally remove that *same* defender immediately —
-    /// one finisher when one blow is enough, and behind [`Self::volley_chain`]
-    /// a pair of finishers when the defender needs three blows in all.  A
-    /// single finisher is always preferred: the chain is searched only when
-    /// no lone teammate can complete the kill, so the deeper case never
-    /// spends a third unit a second could have saved.
-    ///
-    /// The bounded extension deliberately excludes movement, cities, and
-    /// quiet follow-ups.  It fixes the harmful ordering assumption that the
-    /// enemy replies between friendly shots without reopening the removed
-    /// portfolio search or its performance cost.
-    pub(super) fn friendly_volley_extension(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        action: &Action,
-        group: &ForceGroup,
-        plan: &StrategicPlan,
-    ) -> Option<(f64, f64)> {
-        if !self.coordinated_finish
-            || group.posture != ForcePosture::Engage
-            || group.units.len() < 2
-        {
-            return None;
-        }
-        let target = match action {
-            Action::Attack { unit, target } | Action::Ranged { unit, target } if *unit == uid => {
-                *target
-            }
-            _ => return None,
-        };
-        let victim = g.unit_ids_at(target).iter().find(|other| {
-            let defender = &g.units[other];
-            defender.owner != pid
-                && g.is_at_war(pid, defender.owner)
-                && g.rules.units[defender.kind].class == "military"
-        })?;
-        let mut after_first = g.speculative_clone();
-        if after_first.apply(pid, action).is_err()
-            || !after_first.units.contains_key(&uid)
-            || !after_first.units.contains_key(victim)
-        {
-            return None;
-        }
-
-        let mut best: Option<(f64, u32, usize, Game)> = None;
-        for (order, followup) in Self::forcing_attacks_to(&after_first, pid, target, None)
-            .into_iter()
-            .filter_map(|followup| match &followup {
-                Action::Attack { unit, .. } | Action::Ranged { unit, .. }
-                    if *unit != uid && group.units.contains(unit) =>
-                {
-                    Some(followup)
-                }
-                _ => None,
-            })
-            .take(TACTICAL_VOLLEY_FINISHER_LIMIT)
-            .enumerate()
-        {
-            let finisher = match &followup {
-                Action::Attack { unit, .. } | Action::Ranged { unit, .. } => *unit,
-                _ => unreachable!("friendly volley only retains direct ground attacks"),
-            };
-            let mut after_second = after_first.speculative_clone();
-            if after_second.apply(pid, &followup).is_err()
-                || after_second.units.contains_key(victim)
-            {
-                continue;
-            }
-            let finish_score = Self::tactical_attack_value_owned(
-                after_first.speculative_clone(),
-                pid,
-                finisher,
-                &followup,
-                plan,
-            ) - self.base.attack_threshold(&after_first, finisher, target);
-            if !finish_score.is_finite() || finish_score <= 0.0 {
-                continue;
-            }
-            let better = best.as_ref().is_none_or(|(old, old_uid, old_order, _)| {
-                finish_score.total_cmp(old).is_gt()
-                    || (finish_score.total_cmp(old).is_eq()
-                        && (finisher, order) < (*old_uid, *old_order))
-            });
-            if better {
-                best = Some((finish_score, finisher, order, after_second));
-            }
-        }
-        if let Some((_, finisher, _, after_second)) = best {
-            let reply = Self::forcing_reply_penalty_from_position(
-                self.work_pool.as_ref(),
-                &after_second,
-                pid,
-                &[uid, finisher],
-            );
-            return Some((
-                self.base.w.kill_bonus * TACTICAL_VOLLEY_KILL_BONUS_SCALE,
-                reply,
-            ));
-        }
-        if !self.volley_chain {
-            return None;
-        }
-
-        // No lone teammate can finish the wounded defender — search a bounded
-        // pair of finishers instead, so an enemy two sound blows from death is
-        // still a group target.  The same enumeration as above supplies the
-        // middle blow; each candidate middle blow that leaves the defender
-        // standing is extended by the teammates who can then remove it.  Both
-        // blows must clear their own exact-exchange bar, so the chain changes
-        // which target the force converges on, not how cheaply it will trade.
-        let followups: Vec<Action> = Self::forcing_attacks_to(&after_first, pid, target, None)
-            .into_iter()
-            .filter(|followup| match followup {
-                Action::Attack { unit, .. } | Action::Ranged { unit, .. } => {
-                    *unit != uid && group.units.contains(unit)
-                }
-                _ => false,
-            })
-            .take(TACTICAL_VOLLEY_FINISHER_LIMIT)
-            .collect();
-        // A healthy defender pays this branch nothing: unless the two
-        // heaviest remaining blows can plausibly cover the survivor's health
-        // at the engine's mean damage — with headroom for the roll spread and
-        // for modifiers this arithmetic does not see — there is no three-blow
-        // kill to find and the clone enumeration below never starts.
-        {
-            let survivor = &after_first.units[victim];
-            let defence = crate::game::effective_strength(
-                after_first.unit_strength(survivor, true),
-                survivor.hp,
-            );
-            let mut mean_blows: Vec<f64> = followups
-                .iter()
-                .filter_map(|followup| {
-                    let (shooter, ranged) = match followup {
-                        Action::Attack { unit, .. } => (*unit, false),
-                        Action::Ranged { unit, .. } => (*unit, true),
-                        _ => return None,
-                    };
-                    let attacker = after_first.units.get(&shooter)?;
-                    let attack = if ranged {
-                        after_first.unit_ranged_attack_strength(attacker)
-                    } else {
-                        after_first.unit_strength(attacker, false)
-                    };
-                    let attack = crate::game::effective_strength(attack, attacker.hp);
-                    Some((30.0 * ((attack - defence) / 25.0).exp()).clamp(1.0, 100.0))
-                })
-                .collect();
-            mean_blows.sort_by_shared(|a, b| b.total_cmp(a));
-            let heaviest_pair: f64 = mean_blows.iter().take(2).sum();
-            if heaviest_pair * 1.5 < survivor.hp as f64 {
-                return None;
-            }
-        }
-        // Score, then (middle, middle order, finisher, finisher order) as the
-        // deterministic tie-break, then the finished position the reply is
-        // priced against.
-        type ChainCandidate = (f64, (u32, usize, u32, usize), Game);
-        let mut best_chain: Option<ChainCandidate> = None;
-        for (order, followup) in followups.into_iter().enumerate() {
-            let middle = match &followup {
-                Action::Attack { unit, .. } | Action::Ranged { unit, .. } => *unit,
-                _ => unreachable!("friendly volley only retains direct ground attacks"),
-            };
-            let mut after_second = after_first.speculative_clone();
-            if after_second.apply(pid, &followup).is_err()
-                || !after_second.units.contains_key(victim)
-            {
-                continue;
-            }
-            let middle_score = Self::tactical_attack_value_owned(
-                after_first.speculative_clone(),
-                pid,
-                middle,
-                &followup,
-                plan,
-            ) - self.base.attack_threshold(&after_first, middle, target);
-            if !middle_score.is_finite() || middle_score <= 0.0 {
-                continue;
-            }
-            for (last_order, last) in Self::forcing_attacks_to(&after_second, pid, target, None)
-                .into_iter()
-                .filter_map(|last| match &last {
-                    Action::Attack { unit, .. } | Action::Ranged { unit, .. }
-                        if *unit != uid && *unit != middle && group.units.contains(unit) =>
-                    {
-                        Some(last)
-                    }
-                    _ => None,
-                })
-                .take(TACTICAL_VOLLEY_SECOND_FINISHER_LIMIT)
-                .enumerate()
-            {
-                let finisher = match &last {
-                    Action::Attack { unit, .. } | Action::Ranged { unit, .. } => *unit,
-                    _ => unreachable!("friendly volley only retains direct ground attacks"),
-                };
-                let mut after_third = after_second.speculative_clone();
-                if after_third.apply(pid, &last).is_err() || after_third.units.contains_key(victim)
-                {
-                    continue;
-                }
-                let finish_score = Self::tactical_attack_value_owned(
-                    after_second.speculative_clone(),
-                    pid,
-                    finisher,
-                    &last,
-                    plan,
-                ) - self.base.attack_threshold(&after_second, finisher, target);
-                if !finish_score.is_finite() || finish_score <= 0.0 {
-                    continue;
-                }
-                let score = middle_score + finish_score;
-                let key = (middle, order, finisher, last_order);
-                let better = best_chain.as_ref().is_none_or(|(old, old_key, _)| {
-                    score.total_cmp(old).is_gt() || (score.total_cmp(old).is_eq() && key < *old_key)
-                });
-                if better {
-                    best_chain = Some((score, key, after_third));
-                }
-            }
-        }
-        let (_, (middle, _, finisher, _), after_third) = best_chain?;
-        let reply = Self::forcing_reply_penalty_from_position(
-            self.work_pool.as_ref(),
-            &after_third,
-            pid,
-            &[uid, middle, finisher],
-        );
-        Some((
-            self.base.w.kill_bonus * TACTICAL_VOLLEY_KILL_BONUS_SCALE,
-            reply,
-        ))
     }
 
     /// Evaluate an air strike by making it on a cloned position. This captures
@@ -1575,13 +1327,6 @@ impl AdvancedAi {
                 return true;
             }
         }
-        // `science-threat-denial`: the pad raid. It runs ahead of the
-        // opportunistic raid because it is the objective a war was declared
-        // for. See `advanced/science_threat_denial.rs`.
-        if let Some(acted) = self.science_denial_raid_step(g, pid, uid, plan) {
-            self.ordering(OrderStep::RaidPrize);
-            return acted;
-        }
         // See `opportunistic_war`: during a raid, pillage under our feet or
         // walk to the nearest prize. The adjacent capture above already took
         // anything one step away.
@@ -1627,14 +1372,6 @@ impl AdvancedAi {
                 }
                 return self.base.fortify_or_stop(g, pid, uid);
             }
-        }
-        // A named major-war city needs a body on its City Center, not merely
-        // a force group holding the surrounding ring. The live siege response
-        // assigns the nearest eligible unit before this step falls through to
-        // the ring's ordinary tactical posture.
-        if let Some(acted) = self.threatened_city_garrison_step(g, pid, uid, plan.threatened_city) {
-            self.ordering(OrderStep::Garrison);
-            return acted;
         }
         let mut enemies: Vec<usize> = if let Some(mut mask) = g.war_mask_cached(pid) {
             let mut out = Vec::new();
@@ -1767,13 +1504,6 @@ impl AdvancedAi {
             }
             if let Some(acted) = self.war_return_home_step(g, pid, uid) {
                 self.ordering(OrderStep::Staging);
-                return acted;
-            }
-            // These errands run before the Basic fallback. On the first
-            // native Macedon frame of turn 23 the camp was known but no
-            // barbarian soldier was visible, so the enemy list was empty.
-            if let Some(acted) = self.base.garrison_before_the_surprise_step(g, pid, uid) {
-                self.ordering(OrderStep::Garrison);
                 return acted;
             }
             if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
@@ -2188,64 +1918,6 @@ impl AdvancedAi {
                 order,
             });
         }
-
-        // The ordinary evaluator prices one action at a time, so it treats an
-        // enemy reply as if it arrives between a ranged setup shot and the
-        // teammate's finishing blow.  Revisit only a few strongest candidates
-        // with the bounded friendly-volley extension, then replace that reply
-        // price with the exact reply after both friendly actions.
-        if self.coordinated_finish
-            && group
-                .as_ref()
-                .is_some_and(|orders| orders.posture == ForcePosture::Engage)
-        {
-            let focus = group.as_ref().and_then(|orders| orders.focus_target);
-            let mut volley_indices: Vec<usize> = (0..scored.len())
-                .filter(|index| {
-                    g.unit_ids_at(scored[*index].target).iter().any(|other| {
-                        let defender = &g.units[other];
-                        defender.owner != pid
-                            && g.is_at_war(pid, defender.owner)
-                            && g.rules.units[defender.kind].class == "military"
-                    })
-                })
-                .collect();
-            volley_indices.sort_by_shared(|left, right| {
-                let left = &scored[*left];
-                let right = &scored[*right];
-                (focus == Some(right.target))
-                    .cmp(&(focus == Some(left.target)))
-                    .then_with(|| right.score.total_cmp(&left.score))
-                    .then_with(|| left.target.cmp(&right.target))
-                    .then_with(|| left.order.cmp(&right.order))
-            });
-            let mut examined_targets = BTreeSet::new();
-            for index in volley_indices {
-                if examined_targets.len() >= TACTICAL_VOLLEY_CANDIDATE_LIMIT
-                    || !examined_targets.insert(scored[index].target)
-                {
-                    continue;
-                }
-                let Some(orders) = group.as_ref() else {
-                    break;
-                };
-                let Some((bonus, followup_reply)) = self.friendly_volley_extension(
-                    g,
-                    pid,
-                    uid,
-                    &scored[index].action,
-                    orders,
-                    plan,
-                ) else {
-                    continue;
-                };
-                let reply = self.base.w.trade_caution * followup_reply;
-                let prior_reply = scored[index].parts[3];
-                scored[index].score += bonus + prior_reply - reply;
-                scored[index].parts[3] = reply;
-                scored[index].parts[4] = bonus;
-            }
-        }
         let best = scored.into_iter().max_by(|left, right| {
             left.lethal_kill.cmp(&right.lethal_kill).then_with(|| {
                 left.score
@@ -2439,17 +2111,6 @@ impl AdvancedAi {
         );
         if strategic_barbarian_response {
             if let Some(barb) = g.barb_pid.filter(|barb| enemies.contains(barb)) {
-                // A camp keeps the enemy list nonempty, bypassing Basic's
-                // peacetime garrison call. Keep it ahead of this march
-                // when no other war is on. On the T9 Deity Macedon board
-                // this gives the Warrior a road home on turns 19 and 24.
-                // Immediate combat, escorts and siege assignments went first.
-                if barbarian_only.is_some() {
-                    if let Some(acted) = self.base.garrison_before_the_surprise_step(g, pid, uid) {
-                        self.ordering(OrderStep::Garrison);
-                        return acted;
-                    }
-                }
                 self.ordering(OrderStep::BarbarianResponse);
                 let barb_only = [barb];
                 let garrisoned = self.base.barbarian_garrison_step(g, pid, uid, &barb_only);

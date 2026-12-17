@@ -18,10 +18,4 @@
 //! off the floor is the only test.
 use super::AdvancedAi;
 
-impl AdvancedAi {
-    /// Whether the live finishing volley may commit a ranged-only line on its
-    /// centre roll. See `advanced/ranged_finish.rs`.
-    pub fn ranged_finishes_on_the_mean(&self) -> bool {
-        self.ranged_finish_on_the_mean
-    }
-}
+impl AdvancedAi {}

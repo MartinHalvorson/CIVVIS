@@ -59,33 +59,6 @@ use crate::game::{expected_damage, Game};
 use crate::{ai::BasicAi, Pos};
 
 impl BasicAi {
-    /// The engine's own expected damage for one strike on `pos`, and the
-    /// blow that comes back — `None` when the gene is off or the engine
-    /// cannot price this pair (a unit gone, a target that is not a unit).
-    ///
-    /// `(dealt, returned)`. A shot returns nothing, which is the whole
-    /// asymmetry `ranged_strike_strengths` exists to state, so `returned`
-    /// is zero for a ranged strike.
-    pub(crate) fn engine_exchange(
-        &self,
-        g: &Game,
-        uid: u32,
-        did: u32,
-        pos: Pos,
-        ranged: bool,
-    ) -> Option<(f64, f64)> {
-        if !self.exchange_is_the_engines {
-            return None;
-        }
-        if ranged {
-            let (att, def) = g.ranged_strike_strengths(uid, did, pos)?;
-            Some((expected_damage(att, def), 0.0))
-        } else {
-            let (att, def) = g.melee_exchange_strengths(uid, did)?;
-            Some((expected_damage(att, def), expected_damage(def, att)))
-        }
-    }
-
     /// The defender's strength as the engine would read it **on the tile it
     /// is being asked about**, rather than on the tile it stands on: the
     /// unit moved there, plus that tile's own defence. Returned *before*
@@ -128,68 +101,6 @@ mod tests {
 
     fn at(col: i32, row: i32) -> Pos {
         hex::offset_to_axial(col, row)
-    }
-
-    #[test]
-    fn the_genes_ship_off_and_are_registered() {
-        let ai = AdvancedAi::new();
-        assert!(!ai.base.exchange_is_the_engines, "an opt-in ships off");
-        assert!(!ai.base.defend_where_you_stand, "an opt-in ships off");
-        for field in ["exchange_is_the_engines", "defend_where_you_stand"] {
-            assert!(
-                super::super::GENES
-                    .iter()
-                    .any(|gene| gene.opt_in() && gene.field == field),
-                "{field} is an opt-in gene"
-            );
-        }
-        let mut on = AdvancedAi::new();
-        on.enable_exchange_is_the_engines();
-        on.enable_defend_where_you_stand();
-        assert!(on.base.exchange_is_the_engines && on.base.defend_where_you_stand);
-        on.disable_exchange_is_the_engines();
-        on.disable_defend_where_you_stand();
-        assert!(!on.base.exchange_is_the_engines && !on.base.defend_where_you_stand);
-    }
-
-    /// The anti-cavalry matchup is the clearest case the strength-only
-    /// estimate cannot see: a spearman defending against a horseman is
-    /// stronger than its own combat strength says, and the engine knows it.
-    /// With the gene on, the exchange the controller prices is the exchange
-    /// the engine resolves.
-    #[test]
-    fn the_exchange_is_the_one_the_engine_will_resolve() {
-        let mut g = open_field();
-        let horse = g.spawn_unit("horseman", 0, at(9, 6));
-        let spear = g.spawn_unit("spearman", 1, at(10, 6));
-        let mut ai = BasicAi::new();
-        assert!(
-            ai.engine_exchange(&g, horse, spear, at(10, 6), false)
-                .is_none(),
-            "off, the helper is silent"
-        );
-        ai.exchange_is_the_engines = true;
-        let (dealt, returned) = ai
-            .engine_exchange(&g, horse, spear, at(10, 6), false)
-            .expect("the engine prices this pair");
-        // The engine's own numbers, from the same call `do_attack` makes.
-        let (att, def) = g.melee_exchange_strengths(horse, spear).expect("pair");
-        assert!((dealt - expected_damage(att, def)).abs() < 1e-9);
-        assert!((returned - expected_damage(def, att)).abs() < 1e-9);
-        // And the anti-cavalry bonus is in it: the strength-only estimate
-        // reads the spearman weaker than the engine does.
-        let naive_def = effective_strength(g.unit_strength(&g.units[&spear], true), 100);
-        assert!(
-            def > naive_def,
-            "the matchup the bare strength misses: {def} v {naive_def}"
-        );
-        // A shot returns nothing.
-        let archer = g.spawn_unit("archer", 0, at(8, 6));
-        let (shot, back) = ai
-            .engine_exchange(&g, archer, spear, at(10, 6), true)
-            .expect("the engine prices this shot");
-        assert!(shot > 0.0);
-        assert_eq!(back, 0.0, "a shot has no second blow");
     }
 
     /// The defender is priced on the tile it is being asked about. A hill

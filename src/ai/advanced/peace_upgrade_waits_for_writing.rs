@@ -42,41 +42,7 @@
 use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
 use super::*;
 
-impl AdvancedAi {
-    /// Writing, while the gene is on and the seat does not know it. The
-    /// caller asks only once the peace arm has named an upgrade. `None` with
-    /// the gene off or Writing known.
-    pub(super) fn outgunned_peace_writes_first(&self, g: &Game, pid: usize) -> Option<Name> {
-        let writing = crate::name!("writing");
-        (self.peace_upgrade_waits_for_writing
-            && g.rules.techs.contains_key(writing)
-            && !g.players[pid].techs.contains(&writing))
-        .then_some(writing)
-    }
-
-    /// The journal's reason when this gene put Writing in the arm's slot.
-    /// `None` when the gene is off, Writing is known or the arm reads no
-    /// neighbour.
-    pub(super) fn outgunned_peace_writes_first_reason(
-        &self,
-        g: &Game,
-        pid: usize,
-        step: &str,
-    ) -> Option<String> {
-        self.outgunned_peace_writes_first(g, pid)?;
-        let read = match self.outgunned_peace_rival(g, pid) {
-            Some((rival, ratio)) => {
-                format!("{} fields {ratio:.1}x our power", g.players[rival].civ)
-            }
-            None => {
-                return None;
-            }
-        };
-        Some(format!(
-            "peace-upgrade-waits-for-writing: the {step} step toward writing, before the standing army's upgrade: the Campus and the Library wait on it; {read} within {DETERRENCE_NEAR_TILES} tiles at peace"
-        ))
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -47,7 +47,6 @@ fn board(debt: Debt, gap: f64) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], It
             }
         }
         Debt::Research => {
-            ai.enable_research_building_catchup_3();
             g.players[0].techs.insert(crate::name!("writing"));
             for cid in cities {
                 add_district(&mut g, cid, "campus");
@@ -113,32 +112,6 @@ fn queue_due_next_turn(g: &mut Game, cid: u32, item: &Item) {
     let city = g.cities.get_mut(&cid).unwrap();
     city.queue = vec![item.clone()];
     city.production = cost - 1.0;
-}
-
-#[test]
-fn catchup_v3_adds_only_the_yield_missing_from_queued_investment() {
-    for debt in [Debt::Culture, Debt::Research] {
-        let (mut g, ai, plan, cities, item) = board(debt, 3.0);
-        queue_due_next_turn(&mut g, cities[0], &item);
-        let mut old = ai.clone();
-        if debt == Debt::Culture {
-            old.enable_culture_building_catchup_2();
-        } else {
-            old.enable_research_building_catchup_2();
-        }
-        assert!(old.higher_level_investment_target(&g, 0, &plan).is_none());
-        let (chosen, planned, kind) = ai.higher_level_investment_target(&g, 0, &plan).unwrap();
-        assert_eq!(kind, debt);
-        assert_eq!(planned, item);
-        assert!(cities[1..].contains(&chosen));
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert_eq!(g.cities[&chosen].queue, vec![item.clone()]);
-        assert_eq!(g.cities[&cities[0]].queue, vec![item]);
-        assert!(
-            ai.higher_level_investment_target(&g, 0, &plan).is_none(),
-            "the third city's queue stays free once incoming yield covers the gap"
-        );
-    }
 }
 
 #[test]
@@ -212,72 +185,5 @@ fn catchup_v3_preserves_recovery_threat_and_spaceport_reservations() {
         }
         g.turn = 249;
         assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    }
-}
-
-#[test]
-fn catchup_v3_versions_are_exclusive_and_default_off() {
-    use super::super::test_support::opt_in_off_in_both_controllers as check;
-    check("culture-building-catchup-3", |ai| {
-        ai.culture_building_catchup_3
-    });
-    check("research-building-catchup-3", |ai| {
-        ai.research_building_catchup_3
-    });
-    let mut ai = AdvancedAi::new();
-    for debt in [Debt::Culture, Debt::Research] {
-        let tags = if debt == Debt::Culture {
-            [
-                "culture-building-catchup",
-                "culture-building-catchup-2",
-                "culture-building-catchup-3",
-            ]
-        } else {
-            [
-                "research-building-catchup",
-                "research-building-catchup-2",
-                "research-building-catchup-3",
-            ]
-        };
-        for first in tags {
-            for second in tags {
-                for tag in [first, second] {
-                    let gene = super::super::genes::GENES
-                        .iter()
-                        .find(|g| g.tag == tag)
-                        .unwrap();
-                    (gene.enable)(&mut ai);
-                }
-                assert_eq!(debt.tag(&ai), second);
-                assert_eq!(debt.prices_queued_yield(&ai), second.ends_with("-3"));
-            }
-        }
-    }
-}
-
-#[test]
-fn catchup_v3_live_identity_matches_the_active_flags() {
-    for forced in ["culture-building-catchup-3", "research-building-catchup-3"] {
-        let mut ai = AdvancedAi::new();
-        ai.enable_live_bridge_universe();
-        ai.apply_gene_ledger_with_forced_live(&[forced]);
-        let tags = super::super::gene_ledger::deployment_treatments_with_forced_live(&[forced]);
-        assert!(tags.contains(&forced));
-        for (tag, enabled) in [
-            ("culture-building-catchup", ai.culture_building_catchup),
-            ("culture-building-catchup-2", ai.culture_building_catchup_2),
-            ("culture-building-catchup-3", ai.culture_building_catchup_3),
-            ("research-building-catchup", ai.research_building_catchup),
-            (
-                "research-building-catchup-2",
-                ai.research_building_catchup_2,
-            ),
-            (
-                "research-building-catchup-3",
-                ai.research_building_catchup_3,
-            ),
-        ] {
-            assert_eq!(tags.contains(&tag), enabled, "{forced}: {tag}");
-        }
     }
 }

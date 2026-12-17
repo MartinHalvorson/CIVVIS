@@ -99,7 +99,6 @@ fn campus_board_with(cities: usize) -> (Game, AdvancedAi, u32, StrategicPlan, It
         "fixture: the Granary is turns from done"
     );
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_campus_claims_the_free_slot_2();
     ai.disable_near_done_work_finishes();
     let plan = calm_plan(&g);
     assert!(ai

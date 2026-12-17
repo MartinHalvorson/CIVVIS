@@ -31,7 +31,6 @@ fn fixture(target: VictoryTarget) -> (Game, AdvancedAi, u32, Pos, Pos) {
     }];
     let builder = g.spawn_test_unit("builder", 0, start);
     let mut ai = AdvancedAi::targeting(target);
-    ai.enable_chop_for_expansion();
     (g, ai, builder, start, wood)
 }
 

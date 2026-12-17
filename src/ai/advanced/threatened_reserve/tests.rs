@@ -30,7 +30,6 @@ fn board() -> (Game, u32, u32, StrategicPlan) {
 
 fn ai() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_threatened_city_reserve_2();
     ai
 }
 
@@ -56,23 +55,6 @@ fn quotes(g: &mut Game, offers: &[(u32, &[(&str, f64)])]) {
         })
         .collect();
     g.replace_host_menus(BTreeMap::new(), menus, BTreeMap::new());
-}
-
-#[test]
-fn reserve_versions_are_exclusive_and_off_by_default() {
-    super::super::test_support::opt_in_off_in_both_controllers("threatened-city-reserve-2", |ai| {
-        ai.threatened_city_reserve_2
-    });
-    let (g, _, _, plan) = board();
-    let mut ai = ai();
-    assert!(!ai.threatened_city_reserve);
-    ai.enable_threatened_city_reserve();
-    assert!(!ai.threatened_city_reserve_2);
-    assert_eq!(ai.local_defender_gold_floor(&g, 0, &plan), 0.0);
-    ai.enable_threatened_city_reserve_2();
-    assert!(!ai.threatened_city_reserve);
-    ai.disable_threatened_city_reserve_2();
-    assert_eq!(ai.threatened_city_gold_floor(&g, 0, &plan), 0.0);
 }
 
 #[test]

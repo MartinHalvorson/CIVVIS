@@ -8,42 +8,6 @@ fn founder(target: VictoryTarget) -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(target))
 }
 
-#[test]
-fn the_gene_is_opt_in() {
-    opt_in_off_in_both_controllers("religion-seat-reaches-reformed-church", |ai| {
-        ai.religion_seat_reaches_reformed_church
-    });
-}
-
-/// A founder with Theology reaches for Reformed Church, and stops once it has it.
-#[test]
-fn a_founder_reaches_for_reformed_church() {
-    let (mut g, mut ai) = founder(VictoryTarget::Religion);
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None, "gene off");
-    ai.enable_religion_seat_reaches_reformed_church();
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("reformed_church"));
-    g.players[0].civics.insert(crate::name!("reformed_church"));
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None, "already adopted");
-}
-
-/// Before Theology or a founding, and on another lane, there is no such goal.
-#[test]
-fn the_goal_waits_for_the_founding_and_the_lane() {
-    let (mut g, mut ai) = founder(VictoryTarget::Religion);
-    ai.enable_religion_seat_reaches_reformed_church();
-    g.players[0].civics.remove(&crate::name!("theology"));
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None, "no Theology");
-
-    let (mut g, mut ai) = founder(VictoryTarget::Religion);
-    ai.enable_religion_seat_reaches_reformed_church();
-    g.players[0].religion = None;
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None, "not founded");
-
-    let (g, mut ai) = founder(VictoryTarget::Culture);
-    ai.enable_religion_seat_reaches_reformed_church();
-    assert_eq!(ai.religion_seat_civic_goal(&g, 0), None, "a Culture seat");
-}
-
 fn before_theology() -> (Game, AdvancedAi) {
     let (mut g, mut ai) = founder(VictoryTarget::Religion);
     g.turn = 49;
@@ -87,7 +51,6 @@ fn the_apostle_treatment_reaches_its_unlock_then_retires() {
         None,
         "the Apostle treatment does not enable the later-civic treatment"
     );
-    ai.enable_religion_seat_reaches_reformed_church();
     assert_eq!(ai.religion_seat_civic_goal(&g, 0), Some("reformed_church"));
 }
 

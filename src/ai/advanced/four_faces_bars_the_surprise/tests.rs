@@ -66,7 +66,6 @@ fn armed(gene: bool) -> AdvancedAi {
     ai.enable_near_rival_deterrence();
     ai.enable_capital_walls_before_the_surprise();
     ai.enable_frontier_walls_before_the_surprise();
-    ai.enable_garrison_before_the_surprise();
     if gene {
         ai.enable_four_faces_bars_the_surprise();
     }

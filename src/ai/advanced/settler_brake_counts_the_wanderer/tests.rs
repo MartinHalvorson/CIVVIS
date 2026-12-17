@@ -33,9 +33,7 @@ fn capital_and_settler() -> (Game, u32) {
 
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    if gene {
-        ai.enable_settler_brake_counts_the_wanderer();
-    }
+    if gene {}
     ai
 }
 

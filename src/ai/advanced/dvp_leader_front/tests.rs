@@ -37,7 +37,6 @@ fn fronts() -> (Game, AdvancedAi) {
     g.turn = 190;
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
-    ai.enable_one_war_at_a_time();
     ai.deny_leaders = true;
     ai.deny_while_targeted = true;
     ai.battlefront_observation = true;
@@ -90,38 +89,6 @@ fn fifteen_points_is_a_domination_clock() {
         culture_on,
         "the culture arm is unchanged"
     );
-}
-
-/// G402: Nubia on 15 points at peace while the army fought another rival.
-/// Under the gene the leader opens the second front at once; under 15
-/// points, or once it holds two thirds of our military, it does not.
-#[test]
-fn the_leader_on_fifteen_opens_the_second_front() {
-    let (mut g, mut ai) = fronts();
-    g.players[3].dvp = DVP_FRONT_POINTS;
-    assert_ne!(ai.one_war_second_front(&g, 0), Some(3), "off");
-    assert_eq!(ai.dvp_leader_front(&g, 0), None, "off");
-    ai.enable_dvp_leader_is_the_front();
-    assert_eq!(ai.dvp_leader_front(&g, 0), Some(3));
-    assert_eq!(ai.one_war_second_front(&g, 0), Some(3));
-    // One point short of a session from the win.
-    g.players[3].dvp = DVP_FRONT_POINTS - 1;
-    assert_eq!(ai.dvp_leader_front(&g, 0), None, "under fifteen");
-    assert_ne!(ai.one_war_second_front(&g, 0), Some(3));
-    // Inside the declaration edge.
-    g.players[3].dvp = DVP_FRONT_POINTS;
-    let mut row = 2;
-    while g.military_power(0) >= DECLARATION_EDGE_RATIO * g.military_power(3) {
-        g.spawn_test_unit("modern_armor", 3, (30, row));
-        row += 1;
-    }
-    assert_eq!(ai.dvp_leader_front(&g, 0), None, "inside the edge");
-    // A leader we already fight is the elimination gene's, not a new front.
-    let (mut g, mut ai) = fronts();
-    ai.enable_dvp_leader_is_the_front();
-    g.players[3].dvp = DVP_FRONT_POINTS;
-    g.at_war.insert((0, 3));
-    assert_ne!(ai.one_war_second_front(&g, 0), Some(3), "already at war");
 }
 
 /// The counter names the leader on fifteen: at turn 199 G402's journal read

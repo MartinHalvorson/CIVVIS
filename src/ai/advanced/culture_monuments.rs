@@ -127,16 +127,13 @@ impl AdvancedAi {
     /// `adaptive-and-diplomat-monuments`. `None` otherwise.
     fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
         if !(self.culture_seat_monuments
-            || self.culture_seat_monuments_2
             || self.science_seat_monuments
             || self.adaptive_and_diplomat_monuments)
         {
             return None;
         }
         match self.active_victory_target(g) {
-            Some(VictoryTarget::Culture)
-                if self.culture_seat_monuments || self.culture_seat_monuments_2 =>
-            {
+            Some(VictoryTarget::Culture) if self.culture_seat_monuments => {
                 Some(MonumentClaimLane::Culture)
             }
             Some(VictoryTarget::Science) if self.science_seat_monuments => {
@@ -174,8 +171,7 @@ impl AdvancedAi {
             || g.player_city_ids(pid).len() < min_cities
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || ((science_like || self.culture_seat_monuments_2)
-                && Self::monument_city_under_arms(g, pid, city.pos))
+            || (science_like && Self::monument_city_under_arms(g, pid, city.pos))
         {
             return None;
         }
@@ -234,26 +230,6 @@ impl AdvancedAi {
             || (invested > 0.0 && invested * 2.0 >= g.item_cost_for_city(pid, cid, monument))
     }
 
-    /// Version two: whether `item` at the head of `cid` is a near-done
-    /// Monument this gene claims, so a claim that runs before this one leaves
-    /// it there. Always false with version two off, and on a Science seat.
-    pub(super) fn culture_monument_finishes_first(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-    ) -> bool {
-        self.culture_seat_monuments_2
-            && self.culture_monument_lane(g) == Some(MonumentClaimLane::Culture)
-            && self
-                .culture_monument_item(g, pid, cid, plan)
-                .is_some_and(|(monument, turns)| {
-                    monument == *item && Self::culture_monument_near_done(g, pid, cid, item, turns)
-                })
-    }
-
     /// Version two: whether the head `item` keeps its place ahead of a
     /// near-done Monument `monument_turns` from done: a Settler under the
     /// early floor, Walls, a live Great Person commitment, or anything
@@ -294,8 +270,6 @@ impl AdvancedAi {
             lane,
             MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
         );
-        // Version two's near-done pass is the Culture seat's alone.
-        let version_two = self.culture_seat_monuments_2 && !science_like;
         let at_major_war = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
@@ -303,7 +277,7 @@ impl AdvancedAi {
                 && !other.is_minor
                 && g.is_at_war(pid, other.id)
         });
-        if at_major_war && !(self.culture_seat_monuments_2 || science_like) {
+        if at_major_war && !science_like {
             return;
         }
         for cid in g.player_city_ids(pid) {
@@ -314,14 +288,8 @@ impl AdvancedAi {
             if head.as_ref() == Some(&monument) {
                 continue;
             }
-            let near_done =
-                version_two && Self::culture_monument_near_done(g, pid, cid, &monument, turns);
             if let Some(item) = &head {
-                if near_done {
-                    if self.culture_monument_near_done_yields_to(g, pid, cid, plan, item, turns) {
-                        continue;
-                    }
-                } else if self.early_settler_floor_holds(g, pid, cid, plan)
+                if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.deterrent_holds_against_culture(g, pid, item)
@@ -352,11 +320,7 @@ impl AdvancedAi {
                     || "an idle queue".to_string(),
                     |item| format!("{} (it keeps its progress)", Self::plain_item(&item)),
                 );
-                if near_done {
-                    think!(self.journal(), Cities, Decision,
-                           "{name} finishes its Monument first";
-                           "culture-seat-monuments-2: {turns:.1} turns left, ahead of {ahead}");
-                } else if lane == MonumentClaimLane::AdaptiveOrDiplomat {
+                if lane == MonumentClaimLane::AdaptiveOrDiplomat {
                     think!(self.journal(), Cities, Decision,
                            "{name} claims its Monument for civic tempo";
                            "adaptive-and-diplomat-monuments: {turns:.1} turns, ahead of {ahead}");

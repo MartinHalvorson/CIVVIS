@@ -86,31 +86,6 @@ impl AdvancedAi {
         let civ = g.players.get(pid).map_or("", |player| player.civ.as_str());
         CITY_WIDTH_DRAW[city_width_index(g.seed, pid, civ, CITY_WIDTH_DRAW.len())]
     }
-
-    /// The plan's city target for `held` cities when it already wants
-    /// `wanted`: two ahead of what it holds, to at most the drawn width, once
-    /// that passes the shared ten. `wanted` unchanged with the gene off.
-    pub(super) fn city_width_target(
-        &self,
-        g: &Game,
-        pid: usize,
-        wanted: usize,
-        held: usize,
-    ) -> usize {
-        if !self.each_civ_draws_its_width {
-            return wanted;
-        }
-        stepped_city_target(wanted, held, Self::drawn_city_width(g, pid))
-    }
-
-    /// The Science contract's `cap`, raised to the drawn width with the gene
-    /// on.
-    pub(super) fn city_width_science_cap(&self, g: &Game, pid: usize, cap: usize) -> usize {
-        if !self.each_civ_draws_its_width {
-            return cap;
-        }
-        cap.max(Self::drawn_city_width(g, pid))
-    }
 }
 
 /// `wanted`, or `held` plus [`CITY_WIDTH_STEP`] capped at `width` when that

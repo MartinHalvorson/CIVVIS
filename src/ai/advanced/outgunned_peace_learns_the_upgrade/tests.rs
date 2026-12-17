@@ -43,7 +43,6 @@ fn power(game: &mut Game, pid: usize, value: f64) {
 
 fn armed() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_peace_upgrade_waits_for_writing();
     ai
 }
 
@@ -51,30 +50,4 @@ fn armed() -> AdvancedAi {
 fn the_bar_is_twice_our_power_from_standard_turn_45() {
     assert_eq!(OUTGUNNED_UPGRADE_RATIO, 2.0);
     assert_eq!(OUTGUNNED_UPGRADE_FROM, 45);
-}
-
-#[test]
-fn off_the_gene_names_nothing() {
-    let Some(game) = neighbours(6) else { return };
-    let ai = AdvancedAi::new();
-    assert_eq!(ai.outgunned_peace_rival(&game, 0), None);
-    assert_eq!(ai.outgunned_peace_upgrade_tech(&game, 0), None);
-    assert_eq!(
-        ai.outgunned_peace_upgrade_reason(&game, 0, "most valuable", "Machinery"),
-        None
-    );
-}
-
-#[test]
-fn a_war_leaves_the_pick_to_the_wartime_modernization() {
-    let Some(mut game) = neighbours(6) else {
-        return;
-    };
-    let ai = armed();
-    game.at_war.insert((0, 1));
-    assert_eq!(ai.outgunned_peace_rival(&game, 0), None);
-    assert_eq!(
-        ai.wartime_modernization_tech(&game, 0).as_deref(),
-        Some("machinery")
-    );
 }

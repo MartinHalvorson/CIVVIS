@@ -505,19 +505,7 @@ impl AdvancedAi {
         // `one-owner-per-unit`: a pass that would cross the claim is refused
         // and the owner's step keeps the unit. See `advanced/unit_owner.rs`.
         let mut already_credited = false;
-        let acted = match owner.filter(|_| self.one_owner_per_unit) {
-            Some(owner) => match self.owned_ladder_pass(g, pid, uid, owner, plan, decline_settlers)
-            {
-                Some((acted, credited)) => {
-                    already_credited = credited;
-                    acted
-                }
-                None => {
-                    self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers)
-                }
-            },
-            None => self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers),
-        };
+        let acted = self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
         if already_credited {
             self.unit_orders.naming = None;
         } else {

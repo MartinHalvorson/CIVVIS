@@ -209,43 +209,14 @@ impl SprintBuy {
 }
 
 impl AdvancedAi {
-    /// A version of the gene is on and the seat aims at Score.
-    pub(super) fn score_sprint_on(&self) -> bool {
-        self.score_seat_sprints_to_the_tally_2 && self.victory_target == Some(VictoryTarget::Score)
-    }
-
     /// The tag journal reasons start with: the version that plays.
     fn score_sprint_tag(&self) -> &'static str {
-        if self.score_seat_sprints_to_the_tally_2 {
-            "score-seat-sprints-to-the-tally-2"
-        } else {
-            "score-seat-sprints-to-the-tally"
-        }
+        "score-seat-sprints-to-the-tally"
     }
 
     /// Version 2 names the Era Score part of a price; version 1 says nothing.
     fn score_sprint_era_note(&self, era: f64) -> String {
-        if self.score_seat_sprints_to_the_tally_2 {
-            format!(" ({era:.1} of them Era Score)")
-        } else {
-            String::new()
-        }
-    }
-
-    /// Turns left before the tally (this turn's own end of turn included)
-    /// inside a window of `standard` standard turns; `None` off and outside.
-    fn score_sprint_window(&self, g: &Game, standard: u32) -> Option<u32> {
-        if !self.score_sprint_on() || g.max_turns == 0 || g.turn > g.max_turns {
-            return None;
-        }
-        let left = g.max_turns - g.turn + 1;
-        (left <= g.standard_duration(standard) + 1).then_some(left)
-    }
-
-    /// Turns left to act, including the last shopping turn. The mirrored
-    /// seat has one fewer turn of production than of purchases.
-    pub(super) fn score_sprint_left(&self, g: &Game) -> Option<u32> {
-        self.score_sprint_window(g, TALLY_SPRINT_STANDARD_TURNS)
+        String::new()
     }
 
     fn native_close_score_left(&self, g: &Game, pid: usize) -> Option<u32> {
@@ -265,17 +236,6 @@ impl AdvancedAi {
         let own = *g.observed_score.get(&pid)?;
         let other = *g.observed_score.get(&rival.id)?;
         (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
-    }
-
-    /// Turns left before the tally while the bank may patronize Great People:
-    /// version 2 opens [`TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS`] before the
-    /// limit, version 1 with the rest of the sprint.
-    pub(super) fn score_sprint_great_person_left(&self, g: &Game) -> Option<u32> {
-        if self.score_seat_sprints_to_the_tally_2 {
-            self.score_sprint_window(g, TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS)
-        } else {
-            self.score_sprint_left(g)
-        }
     }
 
     /// Era Score a Historic Moment pays in the world's era: its catalogue
@@ -561,7 +521,7 @@ impl AdvancedAi {
     /// outside the window.
     pub(super) fn claim_score_sprint_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(turns) = self.score_sprint_left(g).or(native) else {
+        let Some(turns) = native else {
             return;
         };
         // The host tallies this turn's acquisitions before the next
@@ -806,100 +766,18 @@ impl AdvancedAi {
         patrons: &BTreeMap<String, &'static str>,
     ) -> Vec<SprintBuy> {
         let mut buys = Self::score_sprint_buys(g, pid, currency);
-        if !self.score_seat_sprints_to_the_tally_2 {
-            return buys;
-        }
-        buys.retain_mut(|buy| match &buy.action {
-            Action::PatronizeGreatPerson { kind, .. } => {
-                if patrons.get(kind).is_some_and(|patron| *patron != currency) {
-                    return false;
-                }
-                buy.era = Self::score_sprint_patronage_era(g, pid, kind, currency);
-                buy.points += buy.era;
-                true
-            }
-            _ => full,
-        });
         buys
-    }
-
-    /// `score-seat-sprints-to-the-tally-2`: the currency that patronizes each
-    /// Great Person class on offer (see the module, version 2 point 2): of
-    /// the currencies whose bank reaches the price before the tally, the one
-    /// that gives up the fewest points of its other purchases (an idle bank
-    /// gives up none), then the one that pays it sooner, then the one the
-    /// price takes the smaller share of. Empty with version 1 and for a class
-    /// neither currency reaches.
-    pub(crate) fn score_sprint_patrons(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        left: u32,
-        full: bool,
-    ) -> BTreeMap<String, &'static str> {
-        if !self.score_seat_sprints_to_the_tally_2 {
-            return BTreeMap::new();
-        }
-        // Per class: (points given up, turns until paid, share of the bank)
-        // and the currency.
-        let mut best: BTreeMap<String, ([f64; 3], &'static str)> = BTreeMap::new();
-        for currency in ["faith", "gold"] {
-            let reserve = self.score_sprint_reserve(g, pid, plan, currency, left);
-            let bank = Self::score_sprint_bank(g, pid, currency);
-            let income = Self::score_sprint_income(g, pid, currency);
-            let reach = bank + income * left.saturating_sub(1) as f64 - reserve;
-            let buys = self.score_sprint_menu(g, pid, currency, full, &BTreeMap::new());
-            // Coins a point of the best other purchase the bank reaches.
-            let other = buys
-                .iter()
-                .filter(|buy| {
-                    !matches!(buy.action, Action::PatronizeGreatPerson { .. })
-                        && buy.price <= reach + f64::EPSILON
-                })
-                .map(SprintBuy::per_point)
-                .min_by(f64::total_cmp);
-            for buy in &buys {
-                let Action::PatronizeGreatPerson { kind, .. } = &buy.action else {
-                    continue;
-                };
-                if buy.price > reach + f64::EPSILON {
-                    continue;
-                }
-                let forgone = other.map_or(0.0, |rate| buy.price / rate.max(f64::EPSILON));
-                let short = (buy.price + reserve - bank).max(0.0);
-                let wait = if short > 1e-9 {
-                    short / income.max(1e-9)
-                } else {
-                    0.0
-                };
-                let key = [forgone, wait, buy.price / reach.max(1.0)];
-                let better = best.get(kind).is_none_or(|(was, _)| {
-                    key.iter()
-                        .zip(was)
-                        .find(|(now, then)| (*now - *then).abs() > 1e-9)
-                        .is_some_and(|(now, then)| now < then)
-                });
-                if better {
-                    best.insert(kind.clone(), (key, currency));
-                }
-            }
-        }
-        best.into_iter()
-            .map(|(kind, (_, currency))| (kind, currency))
-            .collect()
     }
 
     /// See the module, point 2: Gold and Faith above their reserves buy the
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let native = self.native_close_score_left(g, pid);
-        let Some(left) = self.score_sprint_great_person_left(g).or(native) else {
+        let Some(left) = native else {
             return;
         };
         // Version 2 opens for Great People only before version 1's window.
-        let full = native.is_some() || self.score_sprint_left(g).is_some();
-        let patrons = self.score_sprint_patrons(g, pid, plan, left, full);
+        let full = native.is_some();
         let tag = if native.is_some() {
             "native-close-score-tally"
         } else {
@@ -916,7 +794,7 @@ impl AdvancedAi {
             let coming = income * left.saturating_sub(1) as f64;
             for _ in 0..TALLY_SPRINT_MAX_BUYS {
                 let bank = Self::score_sprint_bank(g, pid, currency);
-                let mut buys = self.score_sprint_menu(g, pid, currency, full, &patrons);
+                let mut buys = self.score_sprint_menu(g, pid, currency, full, &BTreeMap::new());
                 buys.sort_by_shared(|a, b| a.per_point().total_cmp(&b.per_point()));
                 // The best offer the bank can still reach before the tally.
                 let saving = buys

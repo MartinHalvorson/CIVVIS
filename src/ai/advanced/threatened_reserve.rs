@@ -41,27 +41,6 @@ impl AdvancedAi {
         }
         best.map(|(_, price, _)| price)
     }
-
-    pub(super) fn local_defender_gold_floor(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> f64 {
-        if !self.threatened_city_reserve_2 {
-            return 0.0;
-        }
-        let _memo = g.query_memo();
-        g.player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                plan.threatened_city == Some(*cid) || self.native_city_emergency_on(g, pid, *cid)
-            })
-            .filter_map(|cid| Self::local_defender_quote(g, pid, cid))
-            // Preserve the one-defender scope. Other stock and war reserves
-            // remain binding through reserve_for_the_threatened_city.
-            .fold(0.0, f64::max)
-    }
 }
 
 #[cfg(test)]

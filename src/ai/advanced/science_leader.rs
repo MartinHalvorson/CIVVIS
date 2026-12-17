@@ -107,43 +107,6 @@ impl AdvancedAi {
         (leader != pid && best > 0.0 && best >= margin * runner_up.max(0.0))
             .then_some((leader, best, runner_up))
     }
-
-    /// `science-leader-is-the-target`: with no major war running, the
-    /// Science leader a Domination seat aims its campaign at. The leader is
-    /// [`SCIENCE_LEADER_MARGIN`] ahead of every other met major -- or, if it
-    /// is already the plan's rival, simply ahead, so a reading that dips
-    /// under the margin does not bounce the army. It must be legal to
-    /// target, pass the war-policy feasibility, hold a city within the
-    /// declaration range, be reachable by land, and stand under our
-    /// military [`DECLARATION_EDGE_RATIO`] times over its steady power.
-    /// `None` with the gene off. See the module notes.
-    pub(crate) fn science_leader_at_peace(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.science_leader_is_the_target
-            || self.forced_target_player.is_some()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !Self::victory_strategy_enabled(g, GrandStrategy::Science)
-            || g.turn < g.standard_duration(SCIENCE_LEADER_TURN)
-            || !self.one_war_enemies(g, pid).is_empty()
-        {
-            return None;
-        }
-        let incumbent = self.plan.as_ref().and_then(|plan| plan.target_player);
-        let (leader, _, _) =
-            Self::science_leader_by(g, pid, SCIENCE_LEADER_MARGIN).or_else(|| {
-                Self::science_leader_by(g, pid, 1.0)
-                    .filter(|(leader, _, _)| Some(*leader) == incumbent)
-            })?;
-        (!g.is_at_war(pid, leader)
-            && self.campaign_target_legal(g, pid, leader)
-            && self.war_policy_target_feasible(g, pid, leader)
-            && g.military_power(pid)
-                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, leader).max(1.0)
-            && g.player_city_ids(leader)
-                .iter()
-                .any(|city| Self::city_within_declaration_range(g, pid, g.cities[city].pos))
-            && self.rival_reachable_by_land(g, pid, leader))
-        .then_some(leader)
-    }
 }
 
 #[cfg(test)]

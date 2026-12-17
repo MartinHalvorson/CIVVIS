@@ -15,22 +15,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    pub(super) fn religion_denial_has_the_edge(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        if !self.religion_denial_needs_the_edge
-            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-        {
-            return true;
-        }
-        let ours = g.military_power(pid);
-        let theirs = self.steady_rival_power(g, rival).max(1.0);
-        let edge = super::launcher_war_every_lane::LANE_LAUNCHER_EDGE;
-        if ours >= edge * theirs {
-            return true;
-        }
-        think!(self.journal(), Military, Detail,
-               "Religion keeps the peace with {}", g.players[rival].civ;
-               "religion-denial-needs-the-edge: science denial needs {edge:.1} times their steady power; {ours:.0} against {theirs:.0}");
-        false
-    }
-}
+impl AdvancedAi {}

@@ -1226,11 +1226,7 @@ impl AdvancedAi {
             Self::campaign_strength_of(g, &army) / army.len() as f64
         };
         let bill = self.campaign_city_requirement(g, pid, cid, &appraisal, average_body);
-        let (ranged, bodies) = if self.siege_ranged_floor {
-            (SIEGE_RANGED_FLOOR, SIEGE_BODY_FLOOR)
-        } else {
-            (0, 0)
-        };
+        let (ranged, bodies) = (0, 0);
         ForceNeed {
             strength: bill.strength * SIEGE_MARGIN,
             melee: 1,
@@ -3993,23 +3989,6 @@ mod tests {
             .force_groups
             .iter()
             .any(|group| group.objective == g.cities[&target].pos));
-    }
-
-    /// `siege-ranged-floor`: the Siege row asks three shooters and five
-    /// bodies whatever its bill; off, the shipped requirement stands.
-    #[test]
-    fn the_ranged_floor_asks_three_shooters_of_a_siege() {
-        let mut g = flat_board(9, &[at(6, 8), at(20, 8)], false);
-        war(&mut g, 0, 1);
-        let target = city_of(&g, 1, at(20, 8));
-        let mut ai = on();
-        assert_eq!(ai.siege_requirement(&g, 0, target).ranged, 0);
-        assert_eq!(ai.siege_requirement(&g, 0, target).bodies, 0);
-        ai.enable_siege_ranged_floor();
-        let need = ai.siege_requirement(&g, 0, target);
-        assert_eq!(need.ranged, SIEGE_RANGED_FLOOR);
-        assert_eq!(need.bodies, SIEGE_BODY_FLOOR);
-        assert_eq!(need.melee, 1, "the taker stays");
     }
 
     /// A Defend whose deadline is inside the relief time outranks a Siege of

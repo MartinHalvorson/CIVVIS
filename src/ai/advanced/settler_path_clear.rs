@@ -53,45 +53,7 @@ impl AdvancedAi {
     /// for every tile within the radius of any shortest road and so never
     /// clears a road a hostile could reach.
     pub(super) fn settler_path_clear(&self, g: &Game, pid: usize, uid: u32) -> Option<(Pos, i32)> {
-        if !self.settler_marches_alone_when_clear || g.turn > SETTLER_ALONE_LAST_TURN {
-            return None;
-        }
-        let here = g.units.get(&uid)?.pos;
-        let site = *self.settler_targets.get(&uid)?;
-        let ahead = (g.unit_max_moves(uid).ceil() as i32).max(SETTLER_ALONE_SIGHT_AHEAD);
-        self.road_is_clear(
-            g,
-            pid,
-            here,
-            site,
-            ahead,
-            &self.battlefront_visibility(g, pid),
-        )
-        .then(|| (site, g.wdist(here, site)))
-    }
-
-    /// Under the gene, journal and release a guard hold on a clear road:
-    /// `true` when the Settler should march instead of holding. The guard
-    /// stays assigned and keeps following.
-    pub(super) fn settler_marches_alone(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        waited: u8,
-    ) -> bool {
-        let Some((site, span)) = self.settler_path_clear(g, pid, uid) else {
-            return false;
-        };
-        let here = g.units[&uid].pos;
-        think!(self.journal(), Expansion, Detail, "Settler marches alone: path clear";
-               "settler-marches-alone-when-clear: no hostile unit, barbarian camp or capture \
-                scar within {} tiles of the {span}-tile road to {site:?}, and this turn's \
-                steps are in sight; {waited} turn(s) waited for the guard, which keeps \
-                following",
-               SETTLER_ALONE_CLEAR_RADIUS; here);
-        self.guard_wait.remove(&uid);
-        true
+        None
     }
 
     /// The road test of [`Self::settler_path_clear`], on an explicit frame.

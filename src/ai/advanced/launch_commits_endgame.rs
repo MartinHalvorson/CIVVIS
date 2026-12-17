@@ -29,16 +29,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether our own launch commits this seat to the science endgame: the
-    /// gene is on and our Earth Satellite has landed.
-    pub(super) fn our_launch_commits_the_endgame(&self, g: &Game, pid: usize) -> bool {
-        self.launch_commits_the_endgame
-            && g.players[pid]
-                .science_projects
-                .contains("launch_earth_satellite")
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -290,7 +290,6 @@ impl AdvancedAi {
         // `advanced/city_state_quests.rs`.
         site_value
             + self.builder_boost_premium(g, pos, improvement, value)
-            + self.quest_boost_builder_premium(g, pos, improvement, strategy)
             // `culture-road-builds-its-triggers`: the improvement a near road
             // civic's Inspiration counts. Zero with the gene off. See
             // `advanced/culture_road_triggers.rs`.
@@ -762,74 +761,6 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// If a Builder is already in a visible Barbarian capture envelope, use
-    /// its turn to reach the safest legal neighbouring tile, unless it can
-    /// finish its last improvement here. A friendly city breaks ties;
-    /// otherwise return toward the nearest own city. `Some(false)` is
-    /// intentional: when every neighbour is still capturable, the Builder
-    /// must not spend a charge that leaves it on the doomed tile.
-    fn builder_retreat_from_barbarian_capture(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        strategy: GrandStrategy,
-    ) -> Option<bool> {
-        if !self.builder_barbarian_safety {
-            return None;
-        }
-        let current = g.units[&uid].pos;
-        let visible = self.battlefront_visibility(g, pid);
-        let threats = self.visible_barbarian_capture_threats(g, pid, &visible);
-        let current_risk = self
-            .builder_barbarian_capture_risk_with_threats(g, pid, uid, current, &visible, &threats);
-        if current_risk <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT {
-            return None;
-        }
-        if self.finish_exposed_builder(g, pid, uid, strategy) {
-            return Some(true);
-        }
-        self.builder_targets.remove(&uid);
-        let retreat = g
-            .nbrs(current)
-            .into_iter()
-            .filter(|position| g.can_move(uid, *position))
-            .filter_map(|position| {
-                let risk = self.builder_barbarian_capture_risk_with_threats(
-                    g, pid, uid, position, &visible, &threats,
-                );
-                (risk <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT).then(|| {
-                    let in_city = g
-                        .city_at(position)
-                        .is_some_and(|city| g.cities[&city].owner == pid);
-                    let city_distance = g.cities.with_ids_for_owner(pid, |cids| {
-                        cids.iter()
-                            .map(|cid| g.wdist(position, g.cities[cid].pos))
-                            .min()
-                            .unwrap_or(i32::MAX)
-                    });
-                    (risk, in_city, city_distance, position)
-                })
-            })
-            .min_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-                    .then(left.2.cmp(&right.2))
-                    .then(left.3.cmp(&right.3))
-            });
-        let Some((risk, _in_city, _city_distance, position)) = retreat else {
-            think!(self.journal(), Expansion, Detail, "Builder holds in Barbarian capture reach";
-                   "risk {current_risk:.0}; every legal neighbour remains above the \
-                    safety limit of {BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT:.0}"; current);
-            return Some(false);
-        };
-        think!(self.journal(), Expansion, Detail, "Builder retreats from Barbarian capture reach";
-               "risk {current_risk:.0} here, {risk:.0} at the safe step; a Builder \
-                cannot improve a tile after the Barbarian takes it"; position);
-        Some(self.base.path_move(g, pid, uid, position))
-    }
-
     /// Take a Builder's next route step only if it is outside a direct
     /// Barbarian capture envelope. If the preferred route enters danger, a
     /// safe sidestep that still improves the route is allowed; otherwise the
@@ -852,47 +783,7 @@ impl AdvancedAi {
         target: Pos,
         precomputed_routed: Option<Option<Pos>>,
     ) -> bool {
-        if !self.builder_barbarian_safety {
-            return self.base.step_toward(g, pid, uid, target);
-        }
-        let routed = precomputed_routed.unwrap_or_else(|| g.route_step(uid, target, 0));
-        let Some(next) = routed.filter(|position| g.can_move(uid, *position)) else {
-            return self.base.step_toward(g, pid, uid, target);
-        };
-        let visible = self.battlefront_visibility(g, pid);
-        let threats = self.visible_barbarian_capture_threats(g, pid, &visible);
-        if self.builder_barbarian_capture_risk_with_threats(g, pid, uid, next, &visible, &threats)
-            <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT
-        {
-            return self.base.step_toward(g, pid, uid, target);
-        }
-        let current = g.units[&uid].pos;
-        let current_distance = g.wdist(current, target);
-        let sidestep = g
-            .nbrs(current)
-            .into_iter()
-            .filter(|position| *position != next && g.can_move(uid, *position))
-            .filter_map(|position| {
-                let risk = self.builder_barbarian_capture_risk_with_threats(
-                    g, pid, uid, position, &visible, &threats,
-                );
-                (risk <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT).then(|| {
-                    let progress = current_distance - g.wdist(position, target);
-                    (risk, progress, position)
-                })
-            })
-            // A lateral detour that is no closer to the job just makes a
-            // Builder wander while the responder clears the raider. Keep the
-            // assignment and wait instead; next turn can take the ordinary
-            // route immediately if the threat has gone.
-            .filter(|(_, progress, _)| *progress > 0)
-            .min_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.cmp(&left.1))
-                    .then(left.2.cmp(&right.2))
-            });
-        sidestep.is_some_and(|(_, _, position)| self.base.path_move(g, pid, uid, position))
+        self.base.step_toward(g, pid, uid, target)
     }
 
     pub(super) fn advanced_builder_step_unfiltered(
@@ -906,10 +797,6 @@ impl AdvancedAi {
             return acted;
         }
         let current = g.units[&uid].pos;
-        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid, strategy)
-        {
-            return retreated;
-        }
         if self.builder_reach_safety_on() {
             if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
                 return acted;
@@ -959,9 +846,6 @@ impl AdvancedAi {
         // of repair and improvement, which have no deadline. `None` with the
         // gene off, before anything is read.
         if let Some(acted) = self.conversion_land_builder(g, pid, uid) {
-            return acted;
-        }
-        if let Some(acted) = self.chop_for_expansion_step(g, pid, uid, strategy) {
             return acted;
         }
         // `chop-feeds-the-long-build`: the same errand for a district, a
@@ -1265,8 +1149,7 @@ impl AdvancedAi {
         target.is_some_and(|pos| {
             self.builder_targets.insert(uid, pos);
             self.builder_step_toward_job(g, pid, uid, pos)
-                || self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved)
-        }) || self.idle_builder_repair(g, pid, uid, &reserved)
+        })
     }
 
     pub(super) fn builder_step_toward_job(

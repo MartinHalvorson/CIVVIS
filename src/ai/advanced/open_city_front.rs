@@ -85,18 +85,6 @@ pub(crate) struct OpenCityHold {
 }
 
 impl AdvancedAi {
-    /// `open-city-draws-the-front` (b): with the gene on, a Recovery or
-    /// Expansion plan may turn the front as a Conquest plan does. The caller
-    /// passes only a committed objective, which needs the siege commitment
-    /// already on an at-war major.
-    pub(super) fn open_city_strategy_turns(&self, strategy: super::GrandStrategy) -> bool {
-        self.open_city_draws_the_front
-            && matches!(
-                strategy,
-                super::GrandStrategy::Recovery | super::GrandStrategy::Expansion
-            )
-    }
-
     /// `open-city-draws-the-front` (c): a prior objective still yields while
     /// at full health with at least three quarters of its walls standing.
     pub(super) fn open_city_prior_yields(g: &Game, prior: &City) -> bool {
@@ -331,14 +319,6 @@ impl AdvancedAi {
         g.city_strength(city.id) <= self.open_city_best_melee(g, pid) + OPEN_CITY_TIER_MARGIN
     }
 
-    /// `open-city-draws-the-front`: whether the front turned away from this
-    /// city (or gave it up) recently enough that it may not turn back.
-    pub(super) fn open_city_recently_left(&self, g: &Game, city: u32) -> bool {
-        self.open_city_left
-            .get(&city)
-            .is_some_and(|until| g.turn < *until)
-    }
-
     /// `open-city-draws-the-front`: the journal line of a turn to an open
     /// city, in place of the open foothold's.
     pub(super) fn journal_open_city_turn(&self, g: &Game, pid: usize, prior: u32, open: u32) {
@@ -355,79 +335,6 @@ impl AdvancedAi {
                "open-city-draws-the-front: {} {walled} {}; {} has no walls, our taker is {taker} tiles out",
                g.players[open.owner].civ, prior.name, open.name;
                open.pos);
-    }
-
-    /// `open-city-draws-the-front`: once a turn, track the open city the
-    /// front turned to. It holds until walled or captured; after
-    /// [`OPEN_CITY_STALL_TURNS`] without a new low of health it is stood
-    /// down; a city the front leaves stays out of the turn for
-    /// [`OPEN_CITY_COOLDOWN_TURNS`]. Exact no-op with the gene off.
-    pub(crate) fn open_city_observe(&mut self, g: &Game, pid: usize) {
-        if !self.open_city_draws_the_front {
-            return;
-        }
-        let target = self.plan.as_ref().and_then(|plan| plan.target_city);
-        let last = self.open_city_last_target;
-        self.open_city_last_target = target;
-        let cooldown = g.turn + g.standard_duration(OPEN_CITY_COOLDOWN_TURNS);
-        if let Some(hold) = self.open_city_hold.clone() {
-            let city = g.cities.get(&hold.city);
-            let captured_or_gone = city.is_none_or(|city| city.owner == pid);
-            if target != Some(hold.city) {
-                // The front moved on: the open city stays out of the turn.
-                if !captured_or_gone {
-                    self.open_city_left.insert(hold.city, cooldown);
-                }
-                self.open_city_hold = None;
-            } else if captured_or_gone || city.is_some_and(|city| city.wall_hp > 0) {
-                // Captured, or walled: the hold ends; the ordinary commitment
-                // keeps or moves the objective from here.
-                self.open_city_hold = None;
-            } else if let Some(city) = city {
-                let mut hold = hold;
-                if city.hp < hold.best_hp {
-                    hold.best_hp = city.hp;
-                    hold.best_turn = g.turn;
-                }
-                if g.turn.saturating_sub(hold.best_turn)
-                    >= g.standard_duration(OPEN_CITY_STALL_TURNS)
-                {
-                    think!(self.journal(), Strategy, Strategy,
-                           "Campaign gives up open {}", city.name;
-                           "open-city-draws-the-front: {} turns without a new low of health (it stands at {}); the siege looks elsewhere than {} and {}",
-                           g.turn.saturating_sub(hold.best_turn), city.hp, city.name,
-                           g.cities.get(&hold.from).map_or("the walled city it left", |from| from.name.as_str());
-                           city.pos);
-                    self.capture_stood_down.insert(hold.city, cooldown);
-                    self.open_city_left.insert(hold.city, cooldown);
-                    self.open_city_hold = None;
-                } else {
-                    self.open_city_hold = Some(hold);
-                }
-            }
-        }
-        if self.open_city_hold.is_none() {
-            if let (Some(now), Some(before)) = (target, last) {
-                if now != before {
-                    if let (Some(open), Some(walled)) = (g.cities.get(&now), g.cities.get(&before))
-                    {
-                        if open.owner == walled.owner
-                            && open.owner != pid
-                            && open.wall_hp <= 0
-                            && walled.wall_hp > 0
-                        {
-                            self.open_city_hold = Some(OpenCityHold {
-                                city: now,
-                                from: before,
-                                best_hp: open.hp,
-                                best_turn: g.turn,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        self.open_city_left.retain(|_, until| g.turn < *until);
     }
 }
 

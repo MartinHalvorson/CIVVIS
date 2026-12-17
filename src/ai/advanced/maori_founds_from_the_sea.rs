@@ -140,7 +140,7 @@ pub(super) const VOYAGE_ESCORT_REACH: i32 = 2;
 impl AdvancedAi {
     /// See the module. Returns whether the Settler moved.
     pub(super) fn founding_voyage_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        if !(self.founding_voyage || self.founding_voyage_2 || self.founding_voyage_3) {
+        if !(self.founding_voyage_2 || self.founding_voyage_3) {
             return false;
         }
         if !g.player_city_ids(pid).is_empty() {

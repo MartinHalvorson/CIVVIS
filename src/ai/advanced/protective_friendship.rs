@@ -158,10 +158,6 @@ impl AdvancedAi {
     pub(super) fn friend_is_racing(&self, g: &Game, rival: usize) -> bool {
         self.rival_pressure(g, rival).1 >= FRIENDSHIP_RACE_CEILING
             || self.urgent_victory_threat(g, rival)
-            || (self.friendship_refuses_the_racer
-                && self
-                    .projected_culture_finish(g, rival)
-                    .is_some_and(|turns| turns <= FRIENDSHIP_CULTURE_HORIZON))
     }
 
     /// `friendship-keeps-the-peace`: on, and the seat aims at a victory other
@@ -279,14 +275,6 @@ impl AdvancedAi {
             } else {
                 "friendship-ends-at-the-race: they are racing to win, so they are left to the counter"
             });
-        }
-        // `friendship-spares-the-prey`: a rival this much weaker is a conquest
-        // to make, not a war to forestall.
-        if self.friendship_spares_the_prey
-            && !keeps_the_peace
-            && g.military_power(other) < FRIENDSHIP_PREY_RATIO * g.military_power(pid)
-        {
-            return Some("friendship-spares-the-prey: a conquest to make");
         }
         // `edge-unit-rushes-from-the-capital`: a declared friendship forbids
         // the war the rush is for. `false` off the rush.

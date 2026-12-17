@@ -70,7 +70,6 @@ impl AdvancedAi {
             return false;
         }
         let mut targets: BTreeSet<usize> = BTreeSet::new();
-        targets.extend(self.one_war_front());
         targets.extend(self.plan.as_ref().and_then(|plan| plan.target_player));
         targets.extend(
             self.actionable_victory_denial(g, pid)

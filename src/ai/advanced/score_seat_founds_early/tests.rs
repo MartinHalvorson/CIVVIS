@@ -171,7 +171,6 @@ fn early_walk_keeps_the_escort_while_a_fresh_sighting_covers_the_step() {
         }
         let mut ai = seat(VictoryTarget::Science, true);
         ai.enable_live_formationless_settler_shadow();
-        ai.enable_hostile_memory_3();
         if live {
             ai.enable_live_settler_capture_lessons();
         }

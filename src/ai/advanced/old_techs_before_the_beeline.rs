@@ -75,26 +75,6 @@ pub(crate) struct OldTechPick {
 }
 
 impl AdvancedAi {
-    /// The old technology to research ahead of the beeline, or `None`: off,
-    /// the Bomber's technology is the next step, a committed launch chain owns
-    /// the endgame, or nothing is overdue.
-    pub(super) fn old_techs_before_the_beeline_goal(
-        &self,
-        g: &Game,
-        pid: usize,
-        endgame_committed: bool,
-    ) -> Option<OldTechPick> {
-        if !self.old_techs_before_the_beeline || endgame_committed {
-            return None;
-        }
-        if self.air_surge_research_goal(g, pid).is_some()
-            && Self::air_surge_missing_techs(g, pid) <= OLD_TECHS_YIELD_WITHIN_BOMBER_TECHS
-        {
-            return None;
-        }
-        Self::overdue_army_upgrade_tech(g, pid).or_else(|| Self::overdue_backlog_tech(g, pid))
-    }
-
     /// Arm 1: the technology that unlocks the next upgrade of the most land
     /// combat units we own, among those from an era the world has left.
     pub(crate) fn overdue_army_upgrade_tech(g: &Game, pid: usize) -> Option<OldTechPick> {

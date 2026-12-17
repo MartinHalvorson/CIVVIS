@@ -436,15 +436,6 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // `early-cities-keep-their-distance` (a default since the 2026-11-18
-    // publication) charges an early city 8 per tile inside ten of a charted
-    // rival, so it prices this fixture's doomed site (four tiles from the
-    // rival) out of the choice before the loyalty forecast ever reads it.
-    // `napoleon-camps-protect-each-other` similarly rewards distance 4–5 from
-    // `home` (+12) and penalizes distant plots (-6 per tile past 6), pricing
-    // the doomed site out ahead of the loyalty gate. Withhold both so this
-    // probe keeps exercising the forecast it exists for.
-    live.early_cities_keep_their_distance = false;
     live.disable_napoleon_camps_protect_each_other();
     // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
     // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.

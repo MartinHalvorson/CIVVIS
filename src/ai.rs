@@ -1716,14 +1716,6 @@ pub struct BasicAi {
     /// Set from `AdvancedAi` by the opt-in gene
     /// `prophet-race-takes-a-district-slot`.
     pub(crate) prophet_race_takes_a_district_slot: bool,
-    /// Version 2 of the gene above: the race's Holy Site goes to the city
-    /// that builds it soonest (`race_site_city`), ahead of that city's
-    /// campus-first step, and no other city's Campus or Theater slot is
-    /// taken for it. Live King civvis-20261005T035848Z (game 97): version 1
-    /// opened the site in Barinas at turn 32, 54 production at 3.6 a turn
-    /// (about 15 turns), and all three religions were founded without us;
-    /// the Cree won on Religion at 135 with 560 of our Faith unspent.
-    pub(crate) prophet_race_takes_a_district_slot_2: bool,
     /// `bleeding-capital-loyalty` (AdvancedAi): the Loyalty emergency takes
     /// Victor, who establishes in three turns, ahead of an unassigned
     /// five-turn Governor when the city's runway is under
@@ -1800,21 +1792,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `builder-before-the-army-2`.
     pub(crate) builder_before_the_army_2: bool,
-    /// `builder_before_the_army_2`, and past that first Builder a quota of
-    /// one Builder per three worked tiles that stand unimproved but could
-    /// take an improvement, at most one per two cities. The extra Builders
-    /// come behind the Campus step and never while this city's Settler step
-    /// is due (`settler_due`), so they displace only the military floor.
-    ///
-    /// Live King games since version 2 was armed (2026-10-03T131343Z on, 10
-    /// games) worked 11.1 unimproved land tiles against 6.4 improved at t60
-    /// and 20.7 against 14.5 at t100 — ten of them hills a Mine pays two
-    /// Production on after Apprenticeship — with 1.6 build charges on the map
-    /// across t41-80 and none at all on 32% of those turns. ~95% of the
-    /// seat's production comes from worked tiles.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `builder-before-the-army-3`.
-    pub(crate) builder_before_the_army_3: bool,
     /// `best_military` credits the civilization's own unique unit with
     /// `UNIQUE_UNIT_POWER_CREDIT` strength for the abilities its strength
     /// column omits — the Llanero's adjacency bonus and Gran Colombia's
@@ -1827,21 +1804,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `unique-unit-preference`.
     pub(crate) unique_unit_preference: bool,
-    /// A city's first Campus, then its Library (`first_campus_item`,
-    /// `campus_library_item`: each buildable here within
-    /// `FIRST_CAMPUS_MAX_TURNS`), ahead of the Monument, the capital Settler
-    /// and the military floor, once the empire holds three cities and while
-    /// fewer than one city in two is already building either. Stock
-    /// reaches its Campus after the floor, and `campus-before-harbor` only
-    /// ahead of the Harbor: live King 2026-10-03T103619Z, with Builders
-    /// restored, still had 5 of its 6 cities without a Campus from t70 to
-    /// t120. Districts took 0% of production in t61-90 and 8% in t91-120,
-    /// against 31-35% for soldiers under a floor of 12-16, while our power
-    /// stood at 252-370 against the strongest rival's 161-182. Science at
-    /// t100 was 21.6 against the top rival's 69.7.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army`.
-    pub(crate) campus_before_the_army: bool,
     /// `campus_before_the_army`'s Campus and Library behind the Monument and
     /// the capital Settler, and never while this city's Settler step would
     /// train a Settler (`settler_due`), so they displace only the military
@@ -1856,17 +1818,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army-2`.
     pub(crate) campus_before_the_army_2: bool,
-    /// `campus_before_the_army_2`, on past the Library to the University and
-    /// the Research Lab (each, with its civilization's replacement, within
-    /// `FIRST_CAMPUS_MAX_TURNS`). Live King 2026-10-03T131343Z, the first game
-    /// with version 2, held a Campus and a Library in all 10 cities at t150
-    /// and a University in 4 of them; 5 Universities and 1 Research Lab at
-    /// t200, while those cities trained Artillery, Spies and Builders. It
-    /// lost a Technology victory at t238, the leader's Science going from
-    /// 207 to 416 between t175 and t200 against our 148 and 166.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army-3`.
-    pub(crate) campus_before_the_army_3: bool,
     /// The navy step (`naval < desired_navy`) waits while this city's
     /// Settler step would train a Settler (`settler_due`). It stands ahead of
     /// the Settler step, so at three cities against a target of ten live King
@@ -2078,17 +2029,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army`.
     pub(crate) industry_before_the_army: bool,
-    /// `industry_before_the_army`, keeping a slot for the Theater and the
-    /// treasury: a city opens its zone only while it holds a Theater Square
-    /// or has two free specialty slots, and the whole chain waits while the
-    /// empire nets under `INDUSTRY_MIN_GOLD_PER_TURN`. Version 1 over 22
-    /// domination pairs (seeds 37150000) bought +302 production by t150
-    /// (z +2.8) and +1.2 Workshops, and paid 2.2 Gold a turn at t120
-    /// (z -2.6), 3.9 more bankrupt turns and 2.3 Culture at t150, with
-    /// rivals' Culture victories 12 of 22 against 6.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army-2`.
-    pub(crate) industry_before_the_army_2: bool,
     /// `industry_before_the_army_2`, only while the standing army already
     /// meets its floor (`military >= military_floor`): the chain then takes
     /// the builds the floor would leave to Builders, Traders, Harbors and the
@@ -2606,20 +2546,6 @@ pub struct BasicAi {
     /// nearly kill it on and keeps shooting from the next one. Only the
     /// lethal-pool test — the withdrawal line stays `one_shot_recovery`'s.
     pub(crate) ranged_hp_reserve: bool,
-    /// A unit one enemy blow from death withdraws to safe healing ground, and
-    /// leaves that ground again the moment an enemy can strike it.
-    ///
-    /// `withdraw_hp` is a constant, and a constant cannot know how hard the
-    /// thing across the river hits. This reads the board instead: the largest
-    /// single blow anything visible could land on this unit where it stands,
-    /// at the top of the engine's damage roll, is the hit point total at which
-    /// it must be somewhere else. It rides on the same envelopes
-    /// `precise_evacuation` already computes, and pairs with it — with that
-    /// protection off, the fetch below is a fresh flow field per unit.
-    ///
-    /// Off by default and listed in `PRODUCTION_OPT_INS`, so it is measurable
-    /// natively before any promotion question is asked.
-    one_shot_recovery: bool,
     w: Weights,
     book_pos: usize, // opening-book progress (capital builds played so far)
     /// The opening book's Settler slot, held back because the capital was
@@ -2971,32 +2897,12 @@ pub struct BasicAi {
     /// priced by the advanced command phase instead. Set each turn by
     /// `AdvancedAi` only while its command phase runs; false everywhere else.
     pub(crate) city_strikes_left_to_the_planner: bool,
-    /// `siege-preempts-the-queue`: a raider on a city's doorstep is answered
-    /// with a body before anything else is built, bought when no defender
-    /// exists, and a recon unit is not a defender. Read by
-    /// `barbarian_local_defenders_for_controller` here and by
-    /// `AdvancedAi::siege_preemption_item` (`advanced/siege_response.rs`).
-    pub(crate) siege_preempts_the_queue: bool,
     pub(crate) adjacent_camp_clear: bool,
     /// The camp errand prefers the exact Barbarian Outpost a city-state's
     /// quest named — the only one whose clearing pays its Envoy — over a
     /// nearer unnamed camp, and reaches further out for it. Opt-in gene
     /// `quest-camp-errand`; see `advanced/city_state_quests.rs`.
     pub(crate) quest_camp_errand: bool,
-    /// Claim the ground between us and the nearest neighbours first while
-    /// the army can hold it, waive the border provocation there, and wall
-    /// and garrison the frontier cities. The flag lives here because the
-    /// peacetime garrison (`garrison_assignments`) is this
-    /// controller's. Opt-in gene `contested-land-first`; see
-    /// `advanced/contested_land.rs`.
-    pub(crate) contested_land_first: bool,
-    /// Price a strike with the two strengths the engine will resolve it
-    /// with (`melee_exchange_strengths` / `ranged_strike_strengths`) rather
-    /// than bare combat strength, so matchup, flanking, support, ground and
-    /// the river reach the exchange evaluation. The flag lives here because
-    /// `exchange_score` does. Opt-in gene `exchange-is-the-engines`; see
-    /// `advanced/engine_pricing.rs`.
-    pub(crate) exchange_is_the_engines: bool,
     /// Price the defender on the tile it is being asked about rather than
     /// the one it stands on, with that tile's own defence — the reading
     /// `incoming_damage` has always used and the movers never did. The flag
@@ -3047,11 +2953,6 @@ pub struct BasicAi {
     /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
     /// gene; off by default.
     pub(crate) retainers_prices_the_coming_garrisons: bool,
-    /// `garrison-before-the-surprise`: a stronger major's soldier near a city
-    /// with no soldier drafts the nearest idle one home. See
-    /// `garrison_before_the_surprise.rs`. Set by the Advanced gene; off by
-    /// default.
-    pub(crate) garrison_before_the_surprise: bool,
     /// Runtime state for `garrison_before_the_surprise`: the turn and the
     /// called cities read from that turn's frame.
     pub(crate) garrison_call_cache: Option<(u32, Vec<Pos>)>,
@@ -3227,11 +3128,6 @@ pub struct BasicAi {
     /// for a replacement when a Settler parks — and the replacement then
     /// refuses the same sites. See `parked_settlers`.
     pub(crate) settler_backlog_brake: bool,
-    /// Version two of the backlog brake: V1's same full stop, but only after
-    /// the empire has matured to `SETTLER_BACKLOG_V2_MIN_CITIES`. The first
-    /// three-to-five-city growth wave retains the ordinary pipeline. Set
-    /// through the Advanced gene toggle.
-    pub(crate) settler_backlog_brake_2: bool,
     /// The strategic controller's already-closed Settler pipeline, lent
     /// only while it delegates city production. Basic-only play leaves it off.
     pub(crate) delegated_wanderer_hold: bool,
@@ -3352,14 +3248,6 @@ pub struct BasicAi {
     /// emergency choices remain authoritative. Set through
     /// `AdvancedAi::enable_capital_settler_after_completion`.
     pub(crate) capital_settler_after_completion: bool,
-    /// `opening-builder-after-the-first-settler`: once the capital's first
-    /// Settler is out (walking or founded) and the empire has never held a
-    /// Builder, the capital trains one before its next Settler. Live Immortal
-    /// seats 10-30 (54 games): first Builder at a median turn 26, 5% of owned
-    /// land improved at turn 40 against the rivals' 26%, and the rivals'
-    /// population ran 1.6x ours from turn 20. Set through
-    /// `AdvancedAi::enable_opening_builder_after_the_first_settler`.
-    pub(crate) opening_builder_after_the_first_settler: bool,
     /// Receipt for `opening_builder_after_the_first_settler`: set the first
     /// time the empire holds or queues a Builder, so the step fires at most
     /// once a game and never after a Builder spends its last charge.
@@ -3382,11 +3270,6 @@ pub struct BasicAi {
     pub(crate) first_pad_in_the_forge: bool,
     /// Independent first-slot exploration experiment.
     pub(crate) scout_first_opening: bool,
-    /// `scout-scout-opening`: the idle capital follows the empire's first
-    /// Scout with a second one, before the second city and turn 25 at Online,
-    /// once a game. See `ai/scout_scout.rs`. Set through
-    /// `AdvancedAi::enable_scout_scout_opening`.
-    pub(crate) scout_scout_opening: bool,
     /// `scout-scout-opening`: the second Scout has been ordered.
     pub(crate) second_scout_ordered: bool,
     /// Opt-in first-slot ranged support; later recon behavior stays enabled.
@@ -4197,13 +4080,10 @@ impl BasicAi {
     }
 
     /// See `garrison_before_the_surprise`.
-    pub(crate) fn enable_garrison_before_the_surprise(&mut self) {
-        self.garrison_before_the_surprise = true;
-    }
+    pub(crate) fn enable_garrison_before_the_surprise(&mut self) {}
 
     /// The twin of `enable_garrison_before_the_surprise`.
     pub(crate) fn disable_garrison_before_the_surprise(&mut self) {
-        self.garrison_before_the_surprise = false;
         self.garrison_call_cache = None;
     }
 
@@ -4266,14 +4146,10 @@ impl BasicAi {
     }
 
     /// See `opening_builder_after_the_first_settler`.
-    pub(crate) fn enable_opening_builder_after_the_first_settler(&mut self) {
-        self.opening_builder_after_the_first_settler = true;
-    }
+    pub(crate) fn enable_opening_builder_after_the_first_settler(&mut self) {}
 
     /// The twin of `enable_opening_builder_after_the_first_settler`.
-    pub(crate) fn disable_opening_builder_after_the_first_settler(&mut self) {
-        self.opening_builder_after_the_first_settler = false;
-    }
+    pub(crate) fn disable_opening_builder_after_the_first_settler(&mut self) {}
 
     /// Lead the pantheon prefix with the two that found a city (see
     /// `expansion_pantheon`). The Civilization VI bridge sets this through
@@ -4347,13 +4223,9 @@ impl BasicAi {
     /// A raider on the doorstep is answered before anything else is built,
     /// bought when no defender exists, and a Scout is not a defender. See
     /// `siege_preempts_the_queue` and `advanced/siege_response.rs`.
-    pub fn enable_siege_preempts_the_queue(&mut self) {
-        self.siege_preempts_the_queue = true;
-    }
+    pub fn enable_siege_preempts_the_queue(&mut self) {}
 
-    pub fn disable_siege_preempts_the_queue(&mut self) {
-        self.siege_preempts_the_queue = false;
-    }
+    pub fn disable_siege_preempts_the_queue(&mut self) {}
 
     /// Price a raider's life below a major's. See `barbarian_bargain`.
     pub fn enable_barbarian_bargain(&mut self) {
@@ -4396,18 +4268,14 @@ impl BasicAi {
             skip_prophet_race: false,
             enter_prophet_race: false,
             prophet_race_takes_a_district_slot: false,
-            prophet_race_takes_a_district_slot_2: false,
             victor_first_for_a_short_runway: false,
             science_building_first: false,
             housing_reserve: false,
             monument_first: false,
             builder_before_the_army: false,
             builder_before_the_army_2: false,
-            builder_before_the_army_3: false,
             unique_unit_preference: false,
-            campus_before_the_army: false,
             campus_before_the_army_2: false,
-            campus_before_the_army_3: false,
             settler_before_the_navy: false,
             front_weighted_floor: false,
             front_objective: None,
@@ -4424,7 +4292,6 @@ impl BasicAi {
             commercial_hub_and_traders: false,
             plan_threatened_city: None,
             industry_before_the_army: false,
-            industry_before_the_army_2: false,
             industry_before_the_army_3: false,
             industry_in_the_district_list: false,
             kristina_builds_the_bibliotheque: false,
@@ -4469,7 +4336,6 @@ impl BasicAi {
             precise_evacuation: true,
             veteran_retreat_margin: false,
             ranged_hp_reserve: false,
-            one_shot_recovery: false,
             w,
             book_pos: 0,
             book_settler_pending: false,
@@ -4506,8 +4372,6 @@ impl BasicAi {
             camp_bounty: false,
             adjacent_camp_clear: true,
             quest_camp_errand: false,
-            contested_land_first: false,
-            exchange_is_the_engines: false,
             defend_where_you_stand: false,
             legacy_movement: false,
             barbarian_heretic_hunt: true,
@@ -4516,14 +4380,12 @@ impl BasicAi {
             barbarian_bargain: false,
             barbarian_ranged_answer: false,
             city_strikes_left_to_the_planner: false,
-            siege_preempts_the_queue: false,
             camp_bounty_claims: BTreeMap::new(),
             maintenance_aware_deck: false,
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
             retainers_prices_the_coming_garrisons: false,
-            garrison_before_the_surprise: false,
             garrison_call_cache: None,
             four_faces_bars_the_surprise: false,
             spy_training_paused: false,
@@ -4560,7 +4422,6 @@ impl BasicAi {
             rush_military_floor: 0,
             settler_strand_discount: false,
             settler_backlog_brake: false,
-            settler_backlog_brake_2: false,
             delegated_wanderer_hold: false,
             settler_seat_caps: None,
             parallel_settlers: false,
@@ -4568,13 +4429,11 @@ impl BasicAi {
             land_grab: false,
             rapid_city_expansion_2: false,
             capital_settler_after_completion: false,
-            opening_builder_after_the_first_settler: false,
             opening_builder_paid: false,
             builder_finishes_before_the_settler: false,
             banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
-            scout_scout_opening: false,
             second_scout_ordered: false,
             opening_ranged_support: false,
             expansion_pantheon: false,
@@ -6077,21 +5936,10 @@ impl BasicAi {
             if self.play_scout_first_opening(g, pid, *cid) {
                 continue;
             }
-            // `scout-scout-opening`: the second Scout follows the first, ahead
-            // of the book's next slot. See `ai/scout_scout.rs`.
-            if self.play_scout_scout_opening(g, pid, *cid) {
-                continue;
-            }
             // `monument-first`: the capital's Monument follows the opening's
             // first build, ahead of the population-two Settler genes and the
             // book's next slot. See `ai/monument_opens_the_city.rs`.
             if self.play_monument_after_the_first_build(g, pid, *cid) {
-                continue;
-            }
-            // `opening-builder-after-the-first-settler`: the capital's first
-            // Builder follows its first Settler. See `opening_builder.rs`.
-            if self.play_opening_builder(g, pid, *cid, n_cities, active_settlers, builders) {
-                builders += 1;
                 continue;
             }
             // A Builder banked within a turn of done finishes before the
@@ -8681,27 +8529,15 @@ impl BasicAi {
             Some(o) => o,
         };
         let def = effective_strength(g.unit_strength(o, true), o.hp);
-        // `exchange-is-the-engines`: the two blows `do_attack`/`do_ranged`
-        // will actually resolve, matchup and ground and support included.
-        // `None` with the gene off, and then every line below is the
-        // arithmetic this function has always used. See
-        // `advanced/engine_pricing.rs`.
-        let engine = self.engine_exchange(g, uid, o.id, pos, ranged);
-        let deal = match &engine {
-            Some((dealt, _)) => *dealt,
-            None => 30.0 * ((att - def) / 25.0).exp(),
-        };
+        let deal = 30.0 * ((att - def) / 25.0).exp();
         let mut s = deal.min(o.hp as f64);
         if deal >= o.hp as f64 {
             s += self.w.kill_bonus;
         } else if !ranged {
-            let recv = match &engine {
-                Some((_, returned)) => *returned,
-                None => {
-                    let their_att = effective_strength(g.unit_strength(o, false), o.hp);
-                    let my_def = effective_strength(g.unit_strength(u, true), u.hp);
-                    30.0 * ((their_att - my_def) / 25.0).exp()
-                }
+            let recv = {
+                let their_att = effective_strength(g.unit_strength(o, false), o.hp);
+                let my_def = effective_strength(g.unit_strength(u, true), u.hp);
+                30.0 * ((their_att - my_def) / 25.0).exp()
             };
             s -= self.w.trade_caution * recv.min(u.hp as f64);
             if recv >= u.hp as f64 {

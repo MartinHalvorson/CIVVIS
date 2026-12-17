@@ -62,7 +62,6 @@ impl AdvancedAi {
             && g.player_city_ids(pid).len() >= 2
             && self.culture_air_clock(g, pid, target).is_some()
             && self.campaign_target_legal(g, pid, target)
-            && self.war_is_affordable(g, pid)
             && self.treasury_can_carry_a_war(g, pid)
     }
 

@@ -318,80 +318,6 @@ fn front(target: usize, turn: u32) -> crate::ai::advanced::one_war::OneWarFront 
     }
 }
 
-/// `blocker-becomes-the-target`: the screen whose closed borders shut the
-/// stood-down siege's road -- weak, met, at peace and holding its own
-/// original capital -- is named as the war that opens the road, and the
-/// one-war gate admits it as the second front beside the cut-off war.
-/// With the gene off nothing is named, and a war on the screen (the road
-/// open) or a screen at strength names nothing either.
-#[test]
-fn a_weak_blocker_holding_a_capital_becomes_the_second_front() {
-    let (mut game, target, soldier) = strip();
-    game.record_contact(0, 1);
-    game.record_contact(0, 2);
-    let screen_capital = game.player_city_ids(1)[0];
-    assert!(
-        game.cities[&screen_capital].is_capital,
-        "fixture: the screen's capital"
-    );
-    for pos in [(6, 5), (6, 7)] {
-        game.spawn_test_unit("warrior", 0, pos);
-    }
-    let hold = StageMarch::Hold { wet: 30 };
-    for gene in [false, true] {
-        let mut ai = ai(true, &game, target);
-        if gene {
-            ai.enable_blocker_becomes_the_target();
-        }
-        ai.disable_capital_prey_opens_a_front();
-        ai.disable_capital_prey_opens_a_front_2();
-        ai.enable_one_war_at_a_time();
-        ai.one_war = Some(front(2, game.turn));
-        let mut g = game.clone();
-        run(&mut ai, &mut g, target, soldier, hold, ROAD_HOLD_TURNS);
-        assert!(
-            ai.capture_stood_down_holds(&g, target),
-            "the road stand-down holds"
-        );
-        assert!(
-            ai.declaration_edge_2(&g, 0, 1).passes(),
-            "fixture: the screen is weak"
-        );
-        if gene {
-            assert_eq!(
-                ai.road_blocker_front(&g, 0),
-                Some(1),
-                "gene on: the screen is named"
-            );
-            assert_eq!(
-                ai.one_war_second_front(&g, 0),
-                Some(1),
-                "and opens the second front"
-            );
-            // A war on the screen opens the road: nothing is named any more.
-            let mut opened = g.clone();
-            opened.at_war.insert((0, 1));
-            opened.at_war.insert((1, 0));
-            assert_eq!(
-                ai.road_blocker_front(&opened, 0),
-                None,
-                "at war: the road is open"
-            );
-        } else {
-            assert_eq!(
-                ai.road_blocker_front(&g, 0),
-                None,
-                "gene off: nothing is named"
-            );
-            assert_ne!(
-                ai.one_war_second_front(&g, 0),
-                Some(1),
-                "gene off: no second front on the screen"
-            );
-        }
-    }
-}
-
 /// `blocker-becomes-the-target`: a screen at strength -- out-producing
 /// nothing and short of the version-2 edge -- is not named, nor is a
 /// screen without an original capital.
@@ -482,10 +408,8 @@ fn a_blocker_the_elimination_front_displaces_is_still_declared_on() {
             ai.enable_blocker_becomes_the_target();
         }
         ai.enable_diplomatic_contender_eliminated();
-        ai.enable_one_war_at_a_time();
         ai.disable_capital_prey_opens_a_front();
         ai.disable_capital_prey_opens_a_front_2();
-        ai.coalition_before_war = false;
         ai.coalition_before_war_2 = false;
         ai.one_war = Some(front(2, game.turn));
         let mut g = game.clone();
@@ -576,7 +500,6 @@ fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
     ai.enable_blocker_becomes_the_target();
     ai.disable_capital_prey_opens_a_front();
     ai.disable_capital_prey_opens_a_front_2();
-    ai.enable_one_war_at_a_time();
     ai.one_war = Some(front(2, g.turn));
     ai
 }

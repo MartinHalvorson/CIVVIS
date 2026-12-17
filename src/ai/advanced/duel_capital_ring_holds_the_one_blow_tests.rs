@@ -60,7 +60,6 @@ fn duel_ring() -> (Game, u32, u32) {
 fn planner(g: &Game, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_defenders_hold_the_walls();
-    ai.enable_walls_release_the_one_blow();
     if gene {
         ai.enable_duel_capital_ring_holds_the_one_blow();
     }
@@ -92,17 +91,6 @@ fn duel_capital_ring_holds_the_one_blow_is_opt_in() {
         "duel-capital-ring-holds-the-one-blow",
         |ai| ai.duel_capital_ring_holds_the_one_blow,
     );
-}
-
-#[test]
-fn the_fixture_is_a_native_duel_whose_ring_reads_lethal() {
-    let (g, ring, other) = duel_ring();
-    assert!(DangerField::native_duel_city_trade(&g, 0));
-    let ai = planner(&g, false);
-    assert!(ai.walls_one_blow.contains(&ring));
-    assert!(ai.walls_one_blow.contains(&other));
-    let mut field = DangerField::new(&g, 0);
-    assert!(field.rotation_danger(g.units[&ring].pos, ring) >= 100.0);
 }
 
 #[test]

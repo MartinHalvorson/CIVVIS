@@ -23,41 +23,10 @@ fn faith_war_on_one() -> (Game, AdvancedAi) {
     game.turn = 90;
     game.at_war.insert((0, 1));
     let mut ai = AdvancedAi::new();
-    ai.enable_one_war_at_a_time();
     ai.faith_war_before_the_flip_war = Some(FaithWar {
         rival: 1,
         opened: 88,
         spreader_seen: 88,
     });
     (game, ai)
-}
-
-#[test]
-fn a_faith_war_holds_no_declaration_only_under_the_gene() {
-    let (game, mut ai) = faith_war_on_one();
-    assert_eq!(ai.one_war_enemies(&game, 0), vec![1]);
-    assert_eq!(ai.without_faith_war(&game, 0, vec![1]), vec![1], "off");
-    assert!(
-        ai.one_war_holds_declaration(&game, 0, 2),
-        "off, the faith war is the war being fought"
-    );
-
-    ai.enable_faith_war_is_no_front();
-    assert_eq!(ai.no_front_rivals(&game, 0), vec![1]);
-    assert!(ai.without_faith_war(&game, 0, vec![1]).is_empty());
-    assert!(!ai.one_war_holds_declaration(&game, 0, 2));
-}
-
-#[test]
-fn another_war_still_holds_and_a_closed_faith_war_exempts_nobody() {
-    let (mut game, mut ai) = faith_war_on_one();
-    ai.enable_faith_war_is_no_front();
-    // A real war with major 2 beside the faith war.
-    game.at_war.insert((0, 2));
-    assert_eq!(ai.without_faith_war(&game, 0, vec![1, 2]), vec![2]);
-
-    // Peace with major 1: nothing is exempt any more.
-    game.at_war.remove(&(0, 1));
-    assert!(ai.no_front_rivals(&game, 0).is_empty());
-    assert_eq!(ai.without_faith_war(&game, 0, vec![2]), vec![2]);
 }

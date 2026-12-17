@@ -205,12 +205,6 @@ impl AdvancedAi {
         self.elective_war_yields_to_a_lane && self.victory_focus(g, pid).progress >= LIVE_LANE_FLOOR
     }
 
-    pub(super) fn unchosen_war_holds_the_lane(&self, g: &Game, pid: usize) -> bool {
-        self.unchosen_war_keeps_the_lane
-            && self.every_major_war_was_declared_on_us(g, pid)
-            && self.victory_focus(g, pid).progress >= LIVE_LANE_FLOOR
-    }
-
     /// Whether `rival` has a city within the campaign planner's own reach of
     /// one of ours.
     ///
@@ -397,15 +391,14 @@ impl AdvancedAi {
         // score-share points in its 24-game directional block. Off, preserve
         // the historical board-wide maximum. V2 differs in Recovery's economic
         // weights, not in whom the war reading sees or when the posture starts.
-        let recovery_opponent_power =
-            if self.recovery_reads_the_war || self.recovery_reads_the_war_2 {
-                wartime_majors
-                    .iter()
-                    .map(|o| g.military_power(*o))
-                    .fold(0.0_f64, f64::max)
-            } else {
-                strongest_rival
-            };
+        let recovery_opponent_power = if self.recovery_reads_the_war {
+            wartime_majors
+                .iter()
+                .map(|o| g.military_power(*o))
+                .fold(0.0_f64, f64::max)
+        } else {
+            strongest_rival
+        };
         // ⚠ `elective_war_in_reach`: the weakest rival WE CAN REACH, by the
         // reach the campaign planner already requires. Off, this is the
         // weakest empire anywhere on the board, which is what the branch
@@ -634,7 +627,7 @@ impl AdvancedAi {
         // holds, to the width it drew for this game, once that passes the
         // shared ten. Every cut below still applies. See
         // `advanced/each_civ_draws_its_width.rs`.
-        let desired_cities = self.city_width_target(g, pid, desired_cities, cities.len());
+        let desired_cities = desired_cities;
         let mut expansion_origins: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
         if expansion_origins.is_empty() {
             expansion_origins.extend(
@@ -645,9 +638,7 @@ impl AdvancedAi {
             );
         }
         let has_shipbuilding = g.players[pid].techs.contains(&crate::name!("shipbuilding"));
-        let want_room =
-            self.city_target_meets_the_map && desired_cities.saturating_sub(cities.len()) > 1;
-        let share_exclusions = want_room || has_shipbuilding || expansion_origins.len() > 1;
+        let share_exclusions = has_shipbuilding || expansion_origins.len() > 1;
         let mut room_score_cache = SettlementScores::default();
         let mut room_shared = SettlementScanShared::default();
         let has_site = if share_exclusions {
@@ -659,7 +650,7 @@ impl AdvancedAi {
                         *pos,
                         10,
                         None,
-                        want_room.then_some(&mut room_score_cache),
+                        None,
                         true,
                         false,
                         Some(&mut room_shared),
@@ -673,7 +664,7 @@ impl AdvancedAi {
                                 *pos,
                                 g.map.width + g.map.height,
                                 None,
-                                want_room.then_some(&mut room_score_cache),
+                                None,
                                 true,
                                 false,
                                 Some(&mut room_shared),
@@ -687,37 +678,7 @@ impl AdvancedAi {
         };
         // See `city_target_meets_the_map`: the target above is a land census,
         // and land is not the same thing as somewhere to put a city.
-        let desired_cities = if self.city_target_meets_the_map {
-            let needed = desired_cities.saturating_sub(cities.len());
-            if !has_site {
-                // `settle_site_exists` checks both normal and emergency sites
-                // without a prefilter, so `!has_site` implies `room == 0`.
-                desired_cities.min(cities.len())
-            } else if needed <= 1 {
-                // `room.max(usize::from(has_site)) >= 1 >= needed`, so
-                // `desired_cities.min(cities.len() + room)` equals `desired_cities`.
-                desired_cities
-            } else {
-                let room = self.map_settlement_room_with_shared(
-                    g,
-                    pid,
-                    &expansion_origins,
-                    needed,
-                    &mut room_score_cache,
-                    &mut room_shared,
-                );
-                // ⚠ THE CAP MUST NEVER CLOSE THE OPENING. `room` and `has_site`
-                // read the same scanner at the same radius, so a site the shipped
-                // expansion arms can see is always at least one seat here. Saying
-                // so out loud makes the failure mode that would matter -- a young
-                // empire capped to the cities it already holds while good land
-                // sits beside it -- unrepresentable rather than merely unlikely.
-                let room = room.max(usize::from(has_site));
-                desired_cities.min(cities.len() + room)
-            }
-        } else {
-            desired_cities
-        };
+        let desired_cities = desired_cities;
         // `land_grab` is a useful generic deployment policy, but its sixteen
         // city horizon is incompatible with an explicit Science contract. A
         // Science seat still settles enough productive cities to scale its
@@ -745,7 +706,7 @@ impl AdvancedAi {
             let cap = wide_city_target.map_or(cap, |wide| cap.max(wide));
             // `each-civ-draws-its-width`: the drawn width is the floor of the
             // cap, or a Science seat would be cut back to its twelve.
-            let cap = self.city_width_science_cap(g, pid, cap);
+            let cap = cap;
             desired_cities.min(cap).max(cities.len())
         } else {
             desired_cities
@@ -1038,14 +999,7 @@ impl AdvancedAi {
             // instead of to the war. It NAMES that lane here rather than
             // falling through, because the ladder below lands on Expansion —
             // an empire walking Settlers into somebody else's war.
-            if self.unchosen_war_holds_the_lane(g, pid) {
-                (
-                    self.victory_focus(g, pid).strategy,
-                    "a war we did not declare, and a lane that is live",
-                )
-            } else {
-                (GrandStrategy::Conquest, "already at war")
-            }
+            (GrandStrategy::Conquest, "already at war")
         } else if !self.no_elective_war
             // ⚠ `elective_war_yields_to_a_lane`: a war we CHOOSE does not take
             // the plan from a lane we are already racing. See that flag.
@@ -1187,16 +1141,7 @@ impl AdvancedAi {
         let wartime_rivals = self.without_faith_war(g, pid, wartime_rivals);
         let wartime_majors = self.without_faith_war(g, pid, wartime_majors);
         let finishing_front = domination_finish.filter(|(rival, _)| {
-            strategy == GrandStrategy::Conquest
-                && rush_victim.is_none()
-                && forced_target.is_none()
-                && (!self.one_war_at_a_time
-                    || wartime_rivals.is_empty()
-                    || wartime_rivals.contains(rival)
-                    // `flipped-capital-finishes`: the barbarian-flagged Free
-                    // Cities seat is never in `wartime_rivals`, yet always at
-                    // war with us.
-                    || (self.flipped_capital_finishes && g.players[*rival].is_free_city))
+            strategy == GrandStrategy::Conquest && rush_victim.is_none() && forced_target.is_none()
         });
         let domination_capital = self.domination_capital_target(g, pid);
         // A Domination plan that names a distant, weak empire cannot start
@@ -1236,8 +1181,6 @@ impl AdvancedAi {
         } else {
             None
         };
-        // `science-leader-is-the-target`: `None` with the gene off or at war.
-        let science_leader = self.science_leader_at_peace(g, pid);
         let target_player = if let Some(emergency) = &emergency_objective {
             Some(emergency.target)
         } else if let Some((rival, _)) = finishing_front {
@@ -1264,17 +1207,10 @@ impl AdvancedAi {
                         .or_else(|| {
                             actionable_denial
                                 .filter(|(rival, _)| self.campaign_target_legal(g, pid, *rival))
-                                // `counter-out-of-reach-takes-the-weak`: see
-                                // `counter_out_of_reach`.
-                                .filter(|(rival, _)| !self.counter_out_of_reach(g, pid, *rival))
                                 .map(|(rival, _)| rival)
                         })
                         // See `road_blocker_front` (`blocker-becomes-the-target`).
                         .or_else(|| self.road_blocker_front(g, pid))
-                        // See `science_leader_at_peace`
-                        // (`science-leader-is-the-target`): behind the
-                        // counter, ahead of every elective pick below.
-                        .or(science_leader)
                         // `war-target-prices-the-walls`: behind every counter,
                         // contender and the Science leader, the elective
                         // capital pick below yields to a capital our fielded
@@ -1283,17 +1219,10 @@ impl AdvancedAi {
                             if !self.war_target_prices_the_walls {
                                 return None;
                             }
-                            let default = self
-                                .domination_followup_target(g, pid, None)
-                                .or(domination_frontier_target)
+                            let default = domination_frontier_target
                                 .or_else(|| domination_capital.map(|(owner, _)| owner));
                             self.wall_priced_war_target(g, pid, default)
                         })
-                        // A secured capital advances the Domination campaign
-                        // to another capital owner, even when its frontier
-                        // must be taken first. Otherwise prefer an eligible
-                        // capital before optional economic conquests.
-                        .or_else(|| self.domination_followup_target(g, pid, None))
                         .or(domination_frontier_target)
                         .or_else(|| domination_capital.map(|(owner, _)| owner))
                         // `city_campaign`: the plan's rival before the generic
@@ -1371,19 +1300,6 @@ impl AdvancedAi {
                 .or_else(|| {
                     self.diplomatic_contender_to_eliminate(g, pid)
                         .filter(|rival| active_fronts.contains(rival))
-                })
-                .or_else(|| {
-                    self.one_war_second_front(g, pid)
-                        // See `second_front_waits_for_the_front` and
-                        // `second_front_waits_for_its_war`.
-                        .filter(|rival| {
-                            !self.second_front_waits_for_the_front(g, pid, *rival)
-                                && !self.second_front_waits_for_its_war(g, pid, *rival)
-                        })
-                })
-                .or_else(|| {
-                    self.one_war_front()
-                        .filter(|front| active_fronts.contains(front))
                 })
                 // `city_campaign`: the war the plan opened stays the front
                 // while it is being fought. See `advanced/city_campaign.rs`.
@@ -1505,15 +1421,6 @@ impl AdvancedAi {
                    "Eliminating {}", g.players[rival].civ;
                    "{} Diplomatic Victory points that only its elimination takes off the board; {:.0} power against their {:.0}",
                    g.players[rival].dvp, g.military_power(pid), g.military_power(rival));
-        }
-        // See `science_leader_at_peace`.
-        if let Some(rival) = science_leader.filter(|rival| target_player == Some(*rival)) {
-            let (_, science, runner_up) =
-                Self::science_leader_by(g, pid, 1.0).unwrap_or((rival, 0.0, 0.0));
-            think!(self.journal(), Strategy, Strategy,
-                   "Science leader is the target: {}", g.players[rival].civ;
-                   "{science:.0} Science a turn against the next major's {runner_up:.0}; {:.0} power against their steady {:.0}",
-                   g.military_power(pid), self.steady_rival_power(g, rival));
         }
         let suppression_target = actionable_denial
             .filter(|(rival, counter)| {
@@ -1850,7 +1757,7 @@ impl AdvancedAi {
                    city.pos);
         }
         if let Some(opportunity) = capture_opportunity_city.filter(|_| open_city_take.is_none()) {
-            if let (true, Some(prior)) = (self.open_city_draws_the_front, committed_target_city) {
+            if let (true, Some(prior)) = (false, committed_target_city) {
                 // See `advanced/open_city_front.rs`.
                 self.journal_open_city_turn(g, pid, prior, opportunity);
             } else {

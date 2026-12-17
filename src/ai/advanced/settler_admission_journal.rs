@@ -151,7 +151,7 @@ impl AdvancedAi {
                 return "the new city would be at loyalty risk".to_string();
             }
         }
-        if self.settler_site_gate || self.rapid_city_expansion_2 {
+        if self.rapid_city_expansion_2 {
             if let Err(hold) = self.settler_site_gate(g, pid, city.pos, counts.settlers) {
                 return format!("the site gate holds it: {}", hold.describe());
             }

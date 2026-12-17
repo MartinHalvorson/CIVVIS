@@ -369,41 +369,6 @@ impl BasicAi {
         }
         None
     }
-
-    /// See the module. `Some(acted)` when the step took this unit, `None` to
-    /// leave it to the rest of `peacetime_step`.
-    pub(super) fn garrison_before_the_surprise_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        if !self.garrison_before_the_surprise || self.minor || self.barb {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if !Self::garrison_call_soldier(g, unit) || unit.linked_to.is_some() {
-            return None;
-        }
-        let upos = unit.pos;
-        let called = self.garrison_called_cities(g, pid);
-        if called.is_empty() {
-            return None;
-        }
-        // Holding: the only soldier in a called city stays in it.
-        if called.contains(&upos) && Self::garrison_call_soldiers_at(g, pid, upos) == [uid] {
-            return Some(self.fortify_or_stop(g, pid, uid));
-        }
-        let city = Self::garrison_call_draft(g, pid, &called, uid)?;
-        if self.step_toward(g, pid, uid, city) {
-            think!(self.journal, Military, Detail,
-                   "A soldier walks home to garrison the city at ({}, {})", city.0, city.1;
-                   "garrison-before-the-surprise: the city holds none and has a visible \
-                    hostile frontage or a stronger rival nearby");
-            return Some(true);
-        }
-        None
-    }
 }
 
 #[cfg(test)]

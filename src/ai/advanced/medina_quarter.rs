@@ -144,38 +144,6 @@ impl AdvancedAi {
             .count()
     }
 
-    pub(super) fn medina_quarter_wanted(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.medina_quarter_houses_the_districts {
-            return None;
-        }
-        // `medina-yields-to-the-amenities`: Housing grows cities the empire
-        // cannot keep content, and the card's slot is the one Liberalism or
-        // Rationalism would take. While two or more cities are short of
-        // Amenities, the housing card is not wanted (held, it makes way).
-        if self.medina_yields_to_the_amenities {
-            let short = Self::medina_amenity_short_cities(g, pid);
-            if short >= MEDINA_YIELDS_SHORT_CITIES {
-                think!(self.journal(), Policies, Detail,
-                       "Medina Quarter yields to the Amenities";
-                       "medina-yields-to-the-amenities: {short} cities are short of Amenities; \
-                        the slot goes back to the plan's own cards");
-                return None;
-            }
-        }
-        let card = crate::name!("medina_quarter");
-        let held = g.players[pid].policies.contains(&card);
-        if !held && !g.available_policies(pid).contains(&card) {
-            return None;
-        }
-        let qualifying = Self::medina_quarter_qualifying_cities(g, pid);
-        let bar = if held {
-            MEDINA_QUARTER_STAY_CITIES
-        } else {
-            MEDINA_QUARTER_ENTER_CITIES
-        };
-        (qualifying >= bar).then_some(qualifying)
-    }
-
     /// Whether the housing card may take `current`'s slot: an Economic card
     /// outside the spares. The deck's own protections (culture defence, the
     /// timed and window cards, wartime Economic Union) are applied by the

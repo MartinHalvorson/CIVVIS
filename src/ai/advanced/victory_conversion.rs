@@ -49,93 +49,6 @@ impl AdvancedAi {
     /// Called once at turn start, before research, diplomacy or spending.
     pub(super) fn observe_victory_conversion(&mut self, g: &Game, pid: usize) {
         self.conversion.horizon = None;
-        if self.victory_deadline_budget
-            && (self.conversion_culture(g) || self.conversion_domination(g))
-        {
-            for player in &g.players {
-                if !player.alive
-                    || player.is_minor
-                    || player.is_barbarian
-                    || (player.id != pid
-                        && (!g.has_met(pid, player.id) || g.same_team(pid, player.id)))
-                {
-                    continue;
-                }
-                let focus = self.rival_victory_pressure(g, player.id);
-                let (lane, progress) = if player.id == pid && self.conversion_culture(g) {
-                    let bar = g
-                        .players
-                        .iter()
-                        .filter(|p| {
-                            p.id != pid
-                                && p.alive
-                                && !p.is_minor
-                                && !p.is_barbarian
-                                && !g.same_team(pid, p.id)
-                        })
-                        .map(|p| g.domestic_tourists(p.id))
-                        .max()
-                        .unwrap_or(1)
-                        .max(1);
-                    (
-                        GrandStrategy::Culture,
-                        100.0 * g.foreign_tourists(pid) as f64 / bar as f64,
-                    )
-                } else if player.id == pid && self.conversion_domination(g) {
-                    let capitals: Vec<_> = g
-                        .cities
-                        .values()
-                        .filter(|c| {
-                            c.is_capital
-                                && !g.players[c.original_owner].is_minor
-                                && !g.players[c.original_owner].is_barbarian
-                        })
-                        .collect();
-                    (
-                        GrandStrategy::Conquest,
-                        100.0 * capitals.iter().filter(|c| c.owner == pid).count() as f64
-                            / capitals.len().max(1) as f64,
-                    )
-                } else {
-                    (focus.strategy, focus.progress as f64)
-                };
-                let samples = self.conversion.samples.entry(player.id).or_default();
-                if samples
-                    .back()
-                    .is_some_and(|(t, l, _)| *t > g.turn || *l != lane)
-                {
-                    samples.clear();
-                }
-                if samples.back().is_some_and(|(t, _, _)| *t == g.turn) {
-                    samples.pop_back();
-                }
-                samples.push_back((g.turn, lane, progress));
-                while samples.front().is_some_and(|(t, _, _)| {
-                    g.turn.saturating_sub(*t) > g.standard_duration(30).max(10)
-                }) {
-                    samples.pop_front();
-                }
-            }
-            let ours = self
-                .conversion
-                .samples
-                .get(&pid)
-                .and_then(closing_eta)
-                .unwrap_or(f64::INFINITY);
-            let rival = self
-                .conversion
-                .samples
-                .iter()
-                .filter(|(other, samples)| {
-                    **other != pid
-                        && g.players[**other].alive
-                        && !g.same_team(pid, **other)
-                        && samples.back().is_some_and(|(turn, _, _)| *turn == g.turn)
-                })
-                .filter_map(|(_, samples)| closing_eta(samples))
-                .min_by(f64::total_cmp);
-            self.conversion.horizon = rival.filter(|eta| *eta < ours);
-        }
         self.plan_tourism_land(g, pid);
     }
 
@@ -144,15 +57,7 @@ impl AdvancedAi {
             .max_turns
             .min(g.game_speed.turn_limit())
             .saturating_sub(g.turn) as f64;
-        if self.victory_deadline_budget {
-            self.conversion
-                .horizon
-                .unwrap_or(remaining)
-                .min(remaining)
-                .max(1.0)
-        } else {
-            remaining.max(1.0)
-        }
+        remaining.max(1.0)
     }
 
     pub(super) fn conversion_production_adjustment(
@@ -172,29 +77,7 @@ impl AdvancedAi {
         let domination = self.conversion_domination(g);
         let mut bonus = 0.0;
         let horizon = self.conversion_horizon(g);
-        if self.victory_deadline_budget
-            && (culture || domination)
-            && self.conversion.horizon.is_some()
-        {
-            let military = matches!(item, Item::Unit { unit } | Item::Formation { unit, .. } if g.rules.units[*unit].class == "military");
-            let survival = plan.threatened_city == Some(cid)
-                && (military || matches!(item, Item::Repair { .. } | Item::Building { .. }));
-            if !survival {
-                let long_investment = matches!(item, Item::Unit { unit } if *unit == "settler")
-                    || matches!(item, Item::Wonder { .. });
-                if turns >= horizon
-                    || (long_investment && turns + g.standard_duration(25) as f64 >= horizon)
-                {
-                    bonus -= raw * 0.8;
-                } else if (domination && military)
-                    || (culture
-                        && matches!(item, Item::Building { building } if !g.rules.buildings[*building].great_work_slots.is_empty()))
-                {
-                    bonus += raw * 0.25 * (1.0 - turns / horizon);
-                }
-            }
-        }
-        if domination && (self.reinforce_before_stall || self.siege_positive_damage_budget) {
+        if domination && self.siege_positive_damage_budget {
             bonus += self.conversion_reinforcement_bonus(g, pid, cid, item, plan, quote);
         }
         if self.capture_hold_chain && g.cities[&cid].occupied_from.is_some() {
@@ -405,34 +288,6 @@ impl AdvancedAi {
             .into_iter()
             .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
             .map(|(_, kind, cost, cid)| (kind, cost, cid))
-    }
-
-    pub(super) fn conversion_faith_reserve(&self, g: &Game, pid: usize, ordinary: f64) -> f64 {
-        if !self.culture_faith_reservation || !self.conversion_culture(g) {
-            return ordinary;
-        }
-        self.tourism_opportunity(g, pid)
-            .map(|(_, cost, _)| cost)
-            .unwrap_or(0.0)
-    }
-
-    pub(super) fn conversion_culture_purchase(&self, g: &mut Game, pid: usize) -> bool {
-        if !self.culture_faith_reservation || !self.conversion_culture(g) {
-            return false;
-        }
-        if let Some((kind, _, cid)) = self.tourism_opportunity(g, pid) {
-            let action = Action::Buy {
-                city: cid,
-                unit: kind,
-                formation: 0,
-                currency: "faith".into(),
-            };
-            if g.apply(pid, &action).is_ok() {
-                return true;
-            }
-        }
-        // The gene owns this purchase pass even when banking for an unlock.
-        true
     }
 
     fn plan_tourism_land(&mut self, g: &Game, pid: usize) {
@@ -1113,13 +968,7 @@ impl AdvancedAi {
         if self.siege_positive_damage_budget && (fills_role || breach_shortfall) {
             return raw * 1.25 / (1.0 + arrival / 10.0);
         }
-        if self.reinforce_before_stall
-            && (fills_role || finish >= endurance * 0.8 || arrival >= endurance * 0.5)
-        {
-            raw * 0.8 / (1.0 + arrival / 15.0)
-        } else {
-            0.0
-        }
+        0.0
     }
 
     pub(super) fn conversion_hold_governor_bonus(

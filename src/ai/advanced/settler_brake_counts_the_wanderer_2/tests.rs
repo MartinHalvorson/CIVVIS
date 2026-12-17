@@ -34,9 +34,7 @@ fn capital_and_settler() -> (Game, u32) {
 
 fn seat(v1: bool, v2: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    if v1 {
-        ai.enable_settler_brake_counts_the_wanderer();
-    }
+    if v1 {}
     if v2 {
         ai.enable_settler_brake_counts_the_wanderer_2();
     }

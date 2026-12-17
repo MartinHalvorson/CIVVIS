@@ -62,59 +62,6 @@ pub(crate) struct DeclaredCapture {
 }
 
 impl AdvancedAi {
-    /// `declared-capture-is-the-objective`: latch this turn's declaration,
-    /// release a hold that no longer stands, and point the plan's first
-    /// objective at the held city. Returns whether `self.plan` changed.
-    /// `false` and untouched with the gene off.
-    pub(in crate::ai::advanced) fn declared_capture_holds_the_plan(
-        &mut self,
-        g: &Game,
-        pid: usize,
-    ) -> bool {
-        if !self.declared_capture_is_the_objective {
-            return false;
-        }
-        self.latch_declared_capture(g, pid);
-        let Some(mut hold) = self.declared_capture.take() else {
-            return false;
-        };
-        if let Some(why) = self.declared_capture_release(g, pid, &mut hold) {
-            let name = g
-                .cities
-                .get(&hold.city)
-                .map_or_else(|| format!("city {}", hold.city), |c| c.name.clone());
-            think!(self.journal(), Strategy, Strategy,
-                   "Declared capture released: {}", name;
-                   "declared-capture-is-the-objective: {why}; the campaign plans its objective again");
-            return false;
-        }
-        let Some(plan) = self.plan.as_mut() else {
-            self.declared_capture = Some(hold);
-            return false;
-        };
-        let changed = plan.target_city != Some(hold.city);
-        plan.target_city = Some(hold.city);
-        if hold.journaled != Some(g.turn) {
-            hold.journaled = Some(g.turn);
-            let city = &g.cities[&hold.city];
-            let displaced = hold
-                .displaced
-                .and_then(|cid| g.cities.get(&cid))
-                .map_or_else(|| "no city".to_string(), |c| c.name.clone());
-            let chance = match &hold.read {
-                Some((_, Ok(chance))) => format!("{:.0}%", chance * 100.0),
-                _ => "unread".to_string(),
-            };
-            think!(self.journal(), Strategy, Strategy,
-                   "Campaign holds the declared capture {}", city.name;
-                   "declared-capture-is-the-objective: the declaration of t{} passed on {} (now {chance}, walls {}), so it stays the first objective over {displaced} through t{}",
-                   hold.declared, city.name, city.wall_hp.max(0), hold.until;
-                   city.pos);
-        }
-        self.declared_capture = Some(hold);
-        changed
-    }
-
     /// A gate Go this turn on a major we are now at war with: our own
     /// declaration. Latched only while the plan aims at that major and its
     /// first objective is another city.

@@ -80,14 +80,6 @@ fn all_seen(game: &Game) -> TileBits {
 }
 
 #[test]
-fn a_road_with_nothing_near_it_is_clear() {
-    let (game, _settler, _home, here, site) = opening();
-    let mut ai = AdvancedAi::new();
-    ai.enable_settler_marches_alone_when_clear();
-    assert!(ai.road_is_clear(&game, 0, here, site, 2, &all_seen(&game)));
-}
-
-#[test]
 fn a_hostile_within_four_tiles_of_the_road_keeps_the_holds() {
     let (mut game, _settler, home, here, site) = opening();
     let ai = AdvancedAi::new();
@@ -166,20 +158,6 @@ fn fog_beyond_this_turns_steps_does_not_keep_the_holds() {
     assert!(ai.road_is_clear(&game, 0, here, site, 2, &seen));
 }
 
-#[test]
-fn past_the_opening_or_with_the_gene_off_nothing_changes() {
-    let (mut game, settler, _home, _here, site) = opening();
-    let mut off = AdvancedAi::new();
-    off.settler_targets.insert(settler, site);
-    assert_eq!(off.settler_path_clear(&game, 0, settler), None);
-
-    let mut on = AdvancedAi::new();
-    on.enable_settler_marches_alone_when_clear();
-    on.settler_targets.insert(settler, site);
-    game.turn = SETTLER_ALONE_LAST_TURN + 1;
-    assert_eq!(on.settler_path_clear(&game, 0, settler), None);
-}
-
 /// The guard hold itself: a visible raider six tiles off engages the escort
 /// pacing and the guard is two tiles behind, so the stock seat waits; with
 /// the gene the raider is outside four tiles of the road, which is all in
@@ -232,9 +210,7 @@ fn the_guard_wait_gives_way_on_a_clear_road() {
         let (mut game, settler, guard, raider, site) = build();
         let mut ai = AdvancedAi::new();
         ai.enable_live_formationless_settler_shadow();
-        if gene {
-            ai.enable_settler_marches_alone_when_clear();
-        }
+        if gene {}
         ai.settler_targets.insert(settler, site);
         ai.bind_settler_guard(&game, settler, guard);
         assert!(

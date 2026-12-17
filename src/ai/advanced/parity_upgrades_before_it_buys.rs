@@ -53,7 +53,7 @@ impl AdvancedAi {
     /// declaration-window defender purchases (`BasicAi::buy_gold_military`)
     /// take the same `obsolete` bar. Set each turn before the base turn runs.
     pub(super) fn obsolete_military_buys_barred(&self) -> bool {
-        self.parity_upgrades_before_it_buys_2
+        false
     }
 
     /// `parity-upgrades-before-it-buys-3`: the same two purchase paths, with

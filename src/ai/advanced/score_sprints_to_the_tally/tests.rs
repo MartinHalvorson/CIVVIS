@@ -5,9 +5,7 @@ const LIMIT: u32 = 180;
 
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
-    if gene {
-        ai.enable_score_seat_sprints_to_the_tally_2();
-    }
+    if gene {}
     ai
 }
 
@@ -62,26 +60,6 @@ fn project() -> Item {
 
 fn left(game: &Game) -> u32 {
     LIMIT - game.turn + 1
-}
-
-/// The window opens `TALLY_SPRINT_STANDARD_TURNS` standard turns before the
-/// limit and closes after it; a game without a limit never opens it.
-#[test]
-fn the_window_runs_from_its_opening_turn_to_the_limit() {
-    let (mut game, _) = late_city();
-    let ai = seat(true);
-    let window = game.standard_duration(TALLY_SPRINT_STANDARD_TURNS);
-    game.turn = LIMIT - window;
-    assert_eq!(ai.score_sprint_left(&game), Some(window + 1));
-    game.turn = LIMIT - window - 1;
-    assert_eq!(ai.score_sprint_left(&game), None);
-    game.turn = LIMIT;
-    assert_eq!(ai.score_sprint_left(&game), Some(1));
-    game.turn = LIMIT + 1;
-    assert_eq!(ai.score_sprint_left(&game), None);
-    game.max_turns = 0;
-    game.turn = 170;
-    assert_eq!(ai.score_sprint_left(&game), None);
 }
 
 /// A project scores nothing: the claim replaces it with the menu's best
@@ -276,41 +254,6 @@ fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
 }
 
 #[test]
-fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
-    let (mut g, city, monument, plan) = close_host_duel();
-    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!ai.score_sprint_on(), "no opt-in or retarget");
-    assert_eq!(ai.native_close_score_left(&g, 0), Some(2));
-    // The mirror's own cost estimate cannot replace an absent host quote.
-    ai.claim_score_sprint_queues(&mut g, 0, &plan);
-    assert!(g.cities[&city].queue.is_empty());
-    native_quote(&mut g, city, &monument, 2.0);
-    ai.claim_score_sprint_queues(&mut g, 0, &plan);
-    assert!(g.cities[&city].queue.is_empty());
-    native_quote(&mut g, city, &monument, 1.0);
-    assert!(g.can_produce(0, city, &monument));
-    assert!(g.producible_items(0, city).contains(&monument));
-    ai.claim_score_sprint_queues(&mut g, 0, &plan);
-    assert_eq!(g.cities[&city].queue, vec![monument]);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
-}
-
-#[test]
-fn the_native_last_turn_is_for_purchases_only() {
-    let (mut g, city, monument, plan) = close_host_duel();
-    g.turn = g.max_turns;
-    let domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    let score = seat(true);
-    assert_eq!(domination.native_close_score_left(&g, 0), Some(1));
-    assert_eq!(score.score_sprint_great_person_left(&g), Some(1));
-    native_quote(&mut g, city, &monument, 1.0);
-    for ai in [domination, score] {
-        ai.claim_score_sprint_queues(&mut g, 0, &plan);
-        assert!(g.cities[&city].queue.is_empty());
-    }
-}
-
-#[test]
 fn native_tally_does_not_start_the_same_world_wonder_in_a_second_city() {
     let (mut g, city, monument, plan) = close_host_duel();
     let other = g.found_city_for(0, (11, 13), None);
@@ -455,7 +398,6 @@ fn the_reserve_stays_in_the_bank() {
 
 fn seat_two() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
-    ai.enable_score_seat_sprints_to_the_tally_2();
     ai
 }
 
@@ -515,32 +457,6 @@ fn great_person_buy<'a>(buys: &'a [SprintBuy], kind: &str) -> &'a SprintBuy {
         .expect("the class is on the menu")
 }
 
-/// Off, on another target and before its window, version 2 moves no coin.
-#[test]
-fn version_two_off_its_window_is_an_exact_no_op() {
-    let (mut game, city) = late_city();
-    one_great_person(&mut game);
-    game.players[0].gold = 5_000.0;
-    game.players[0].faith = 5_000.0;
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_score_seat_sprints_to_the_tally_2();
-    let early = {
-        let mut early = game.clone();
-        // One turn before the Great Person window, at the fixture's speed.
-        early.turn = LIMIT - early.standard_duration(TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS) - 1;
-        early
-    };
-    for (ai, board) in [(science, &game), (seat_two(), &early)] {
-        let mut g = board.clone();
-        let plan = ai.assess(&g, 0);
-        ai.score_sprint_purchases(&mut g, 0, &plan);
-        assert_eq!(g.cities[&city].buildings, board.cities[&city].buildings);
-        assert_eq!(g.players[0].gp_claimed, board.players[0].gp_claimed);
-        assert_eq!(g.players[0].gold, 5_000.0);
-        assert_eq!(g.players[0].faith, 5_000.0);
-    }
-}
-
 /// A Great Person whose points the Gold pays more than half of is five
 /// points and the patronage moment's three; one already over half earned
 /// pays the recruitment moment's one.
@@ -562,45 +478,6 @@ fn a_great_person_is_priced_with_its_moment() {
         great_person_buy(&ai.score_sprint_menu(&game, 0, "gold", true, &none), &kind).clone();
     assert_eq!((earned.points, earned.era), (5.0 + 1.0, 1.0));
     assert_eq!(ai.score_sprint_era_note(3.0), " (3.0 of them Era Score)");
-}
-
-/// Gold that cannot reach the price leaves the class to Faith, which buys
-/// it; with both banks deep the idle Faith still takes it, and Gold alone
-/// takes it when Faith cannot reach it.
-#[test]
-fn faith_patronizes_when_gold_is_short() {
-    let (mut game, _) = late_city();
-    let kind = one_great_person(&mut game);
-    let price = game
-        .great_person_patronage_price(0, &kind, "faith")
-        .expect("a Faith price");
-    game.players[0].faith = price + TALLY_SPRINT_FAITH_RESERVE + 1.0;
-    game.players[0].gold = 100.0;
-    let ai = seat_two();
-    let plan = ai.assess(&game, 0);
-    let rest = left(&game);
-    let patrons = ai.score_sprint_patrons(&game, 0, &plan, rest, true);
-    assert_eq!(patrons.get(&kind), Some(&"faith"));
-    let mut bought = game.clone();
-    ai.score_sprint_purchases(&mut bought, 0, &plan);
-    assert_eq!(claimed(&bought, &kind), claimed(&game, &kind) + 1);
-    assert!((bought.players[0].faith - (TALLY_SPRINT_FAITH_RESERVE + 1.0)).abs() < 1e-6);
-    assert_eq!(bought.players[0].gold, 100.0);
-    let mut deep = game.clone();
-    deep.players[0].gold = 100_000.0;
-    let patrons = ai.score_sprint_patrons(&deep, 0, &plan, rest, true);
-    assert_eq!(
-        patrons.get(&kind),
-        Some(&"faith"),
-        "Gold has buildings to buy"
-    );
-    let gold_menu = ai.score_sprint_menu(&deep, 0, "gold", true, &patrons);
-    assert!(gold_menu
-        .iter()
-        .all(|buy| !matches!(buy.action, Action::PatronizeGreatPerson { .. })));
-    deep.players[0].faith = 0.0;
-    let patrons = ai.score_sprint_patrons(&deep, 0, &plan, rest, true);
-    assert_eq!(patrons.get(&kind), Some(&"gold"));
 }
 
 /// A wonder of the world's era is fifteen points and its moment's four,
@@ -654,46 +531,5 @@ fn a_wonder_is_priced_fifteen_plus_four() {
         seat(true).score_sprint_offer(&game, 0, city, &wonder, rest),
         Some(offer),
         "version 1 prices it the same"
-    );
-}
-
-/// The Great People open thirty Online turns before the limit, while the
-/// queues and the other purchases keep version 1's twenty: in between the
-/// bank patronizes and buys no building.
-#[test]
-fn the_great_person_window_opens_at_thirty() {
-    let (mut game, city) = late_city();
-    // The live Score seat's speed; the fixture opens at Standard, where the
-    // window is 45 turns.
-    game.game_speed = crate::setup::GameSpeed::Online;
-    assert_eq!(
-        game.standard_duration(TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS),
-        30
-    );
-    let ai = seat_two();
-    game.turn = LIMIT - 30;
-    assert_eq!(ai.score_sprint_great_person_left(&game), Some(31));
-    assert_eq!(
-        ai.score_sprint_left(&game),
-        None,
-        "the queues keep version 1's window"
-    );
-    game.turn = LIMIT - 31;
-    assert_eq!(ai.score_sprint_great_person_left(&game), None);
-    game.turn = LIMIT - 25;
-    let kind = one_great_person(&mut game);
-    let (_, building_price) = cheapest_gold_building(&mut game);
-    let price = game
-        .great_person_patronage_price(0, &kind, "gold")
-        .expect("a Gold price");
-    game.players[0].gold = price + building_price + TALLY_SPRINT_GOLD_RESERVE + 1.0;
-    let before = game.cities[&city].buildings.clone();
-    let people = claimed(&game, &kind);
-    let plan = ai.assess(&game, 0);
-    ai.score_sprint_purchases(&mut game, 0, &plan);
-    assert_eq!(claimed(&game, &kind), people + 1);
-    assert_eq!(
-        game.cities[&city].buildings, before,
-        "no building before turn 160"
     );
 }

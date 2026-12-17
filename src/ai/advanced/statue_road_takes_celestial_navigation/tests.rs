@@ -47,7 +47,6 @@ fn coast() -> Game {
 /// and this gene when `gene`.
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
-    ai.enable_diplo_seat_statue_harbor();
     ai.enable_science_seat_builds_the_statue();
     ai.enable_culture_and_religion_build_the_statue();
     if gene {
@@ -88,7 +87,6 @@ fn the_statue_seat_takes_the_road_to_the_harbor() {
 
     // A seat whose own Statue gene is off does not reach for it.
     let mut bare = AdvancedAi::targeting(VictoryTarget::Religion);
-    bare.enable_diplo_seat_statue_harbor();
     bare.enable_statue_road_takes_celestial_navigation();
     assert_eq!(
         bare.statue_road_research_value(&game, 0, "celestial_navigation"),

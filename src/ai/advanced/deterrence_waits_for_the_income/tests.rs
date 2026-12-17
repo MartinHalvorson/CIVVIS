@@ -72,9 +72,7 @@ fn deterrence(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.victory_target = Some(VictoryTarget::Science);
     ai.enable_near_rival_deterrence();
-    if gene {
-        ai.enable_deterrence_waits_for_the_income();
-    }
+    if gene {}
     ai
 }
 
@@ -243,83 +241,4 @@ fn a_discounted_unit_is_priced_at_what_the_host_charges() {
     game.board_written();
     assert_eq!(game.policy_effect(0, "unit_maintenance_discount"), 1.0);
     assert_eq!(waits(&ai, &game, ours, &archer), None);
-}
-
-/// War, a threatened city, a Recovery plan and a fresh attack on the city
-/// each lift the wait: the gate is a peacetime rule.
-#[test]
-fn war_a_threat_and_a_fresh_attack_lift_the_wait() {
-    let Some((mut game, ours)) = neighbours() else {
-        panic!("fixture: two capitals within the neighbour radius");
-    };
-    let ai = deterrence(true);
-    let archer = unit("archer");
-    treasury(&mut game, 66.0, -3.0);
-    let plan = ai.assess(&game, 0);
-    assert_eq!(plan.threatened_city, None, "fixture: nobody threatens us");
-    assert_ne!(plan.strategy, GrandStrategy::Recovery);
-    assert!(ai
-        .deterrent_income_shortfall(&game, 0, ours, &archer, &plan)
-        .is_some());
-
-    // At war with a third major, the neighbour still at peace: the claim
-    // trains its deterrent as it does with the gene off.
-    let mut war = game.clone();
-    war.players[0].met.insert(2);
-    war.players[2].met.insert(0);
-    war.at_war.insert((0, 2));
-    assert!(war.is_at_war(0, 2), "fixture: the war reads");
-    assert_eq!(
-        ai.deterrent_income_shortfall(&war, 0, ours, &archer, &plan),
-        None,
-        "at war nothing waits"
-    );
-    assert_eq!(
-        claim(&ai, &war),
-        claim(&deterrence(false), &war),
-        "at war the claim is the ungated one"
-    );
-    assert!(claim(&ai, &war).is_some());
-
-    let mut city_state = game.clone();
-    city_state.players[2].is_minor = true;
-    city_state.at_war.insert((0, 2));
-    assert_eq!(
-        ai.deterrent_income_shortfall(&city_state, 0, ours, &archer, &plan),
-        None,
-        "a city-state war is a war"
-    );
-
-    let threatened = StrategicPlan {
-        threatened_city: Some(ours),
-        ..plan.clone()
-    };
-    assert_eq!(
-        ai.deterrent_income_shortfall(&game, 0, ours, &archer, &threatened),
-        None,
-        "a threatened city lifts it"
-    );
-    let recovery = StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        ..plan.clone()
-    };
-    assert_eq!(
-        ai.deterrent_income_shortfall(&game, 0, ours, &archer, &recovery),
-        None,
-        "a Recovery plan lifts it"
-    );
-
-    let mut struck = game.clone();
-    struck.cities.get_mut(&ours).unwrap().last_attacked = struck.turn - 2;
-    assert_eq!(
-        ai.deterrent_income_shortfall(&struck, 0, ours, &archer, &plan),
-        None,
-        "a city attacked two turns ago trains what it wants"
-    );
-    struck.cities.get_mut(&ours).unwrap().last_attacked = struck.turn - 9;
-    assert!(
-        ai.deterrent_income_shortfall(&struck, 0, ours, &archer, &plan)
-            .is_some(),
-        "nine turns on, the wait is back"
-    );
 }

@@ -14,25 +14,7 @@
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
 
-impl AdvancedAi {
-    pub(super) fn science_writing_before_the_luxury_goal(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> Option<&'static str> {
-        if !self.science_writing_before_the_luxury
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
-            || g.players[pid].techs.contains(&crate::name!("writing"))
-        {
-            return None;
-        }
-        let cities = g.player_city_ids(pid).len();
-        let korea_after_pottery = cities == 1
-            && g.players[pid].civ == "Korea"
-            && g.players[pid].techs.contains(&crate::name!("pottery"));
-        (cities >= 2 || korea_after_pottery).then_some("writing")
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

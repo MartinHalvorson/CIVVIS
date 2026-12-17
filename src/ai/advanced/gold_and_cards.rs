@@ -311,7 +311,7 @@ impl AdvancedAi {
     /// given the plan's stock reserve. Returns `stock` untouched while the
     /// gene is off.
     pub(super) fn working_treasury_reserve(&self, g: &Game, pid: usize, stock: f64) -> f64 {
-        if !(self.treasury_at_work_2 || self.treasury_at_work_2_2) {
+        if !self.treasury_at_work_2 {
             return stock;
         }
         let defender = self
@@ -333,7 +333,7 @@ impl AdvancedAi {
         pid: usize,
         item: &Item,
     ) -> bool {
-        if !(self.treasury_at_work_2 || self.treasury_at_work_2_2) {
+        if !self.treasury_at_work_2 {
             return true;
         }
         let unit = match item {
@@ -356,9 +356,6 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> f64 {
-        if self.threatened_city_reserve_2 {
-            return self.local_defender_gold_floor(g, pid, plan);
-        }
         if !self.threatened_city_reserve {
             return 0.0;
         }
@@ -447,15 +444,11 @@ impl AdvancedAi {
                 .map(|city| city.name.clone())
                 .unwrap_or_else(|| "the empire".to_string())
         };
-        if counts.builders == 0 && (self.treasury_at_work_2_2 || BasicAi::has_builder_work(g, pid))
-        {
+        if counts.builders == 0 && BasicAi::has_builder_work(g, pid) {
             let builder = Item::Unit {
                 unit: crate::name!("builder"),
             };
             for cid in &cities {
-                if self.treasury_at_work_2_2 && !self.treasury_builder_city_has_work(g, pid, *cid) {
-                    continue;
-                }
                 let Some(price) = g.unit_purchase_cost(pid, *cid, "builder", "gold") else {
                     continue;
                 };
@@ -474,11 +467,7 @@ impl AdvancedAi {
                 if self.journal().wants(crate::reasoning::Level::Decision) {
                     let name = city_name(g, *cid);
                     let left = g.players[pid].gold - reserve;
-                    let placement = if self.treasury_at_work_2_2 {
-                        "in the lowest-production eligible city with local Builder work"
-                    } else {
-                        "in the city producing the least"
-                    };
+                    let placement = "in the city producing the least";
                     think!(self.journal(), Economy, Decision,
                         "Buying a builder for {name}, the empire having none";
                         "{price:.0} Gold {placement}; {left:.0} left \

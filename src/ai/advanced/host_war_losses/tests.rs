@@ -25,7 +25,6 @@ fn fixture() -> (Game, AdvancedAi, StateSnapshot) {
     state.seat.local_player = 0;
     state.turn = g.turn;
     let mut ai = AdvancedAi::new();
-    ai.enable_one_war_at_a_time();
     ai.enable_war_policy_via_board();
     ai.observe_confirmed_host_deaths(&g, &state);
     ai.one_war_observe(&g, 0);
@@ -57,66 +56,6 @@ fn observe(g: &mut Game, ai: &mut AdvancedAi, state: &mut StateSnapshot) {
 }
 
 #[test]
-fn confirmed_host_losses_drive_rout_and_board_peace_without_a_simulator_war() {
-    let (mut g, mut ai, mut state) = fixture();
-    losses(&mut state, 0, Some(1), 5);
-    losses(&mut state, 1, Some(0), 1);
-    observe(&mut g, &mut ai, &mut state);
-    assert_eq!(ai.one_war_peace(&g, 0, 1), Some(one_war::OneWarPeace::Rout));
-    assert!(
-        ai.war_policy_peace(&g, 0, 1).is_none(),
-        "one-war owns the active front's tide decision"
-    );
-    ai.disable_one_war_at_a_time();
-    assert!(ai
-        .war_policy_peace(&g, 0, 1)
-        .is_some_and(|why| why.contains("tide has run against us")));
-    assert!(g.wars.is_empty());
-}
-
-#[test]
-fn favorable_confirmed_exchanges_do_not_trigger_retreat() {
-    let (mut g, mut ai, mut state) = fixture();
-    losses(&mut state, 0, Some(1), 1);
-    losses(&mut state, 1, Some(0), 5);
-    observe(&mut g, &mut ai, &mut state);
-    assert!(ai.one_war_peace(&g, 0, 1).is_none());
-    assert!(ai.war_policy_peace(&g, 0, 1).is_none());
-}
-
-#[test]
-fn barbarian_unknown_and_other_rival_losses_do_not_blame_this_front() {
-    for opponent in [None, Some(63), Some(2)] {
-        let (mut g, mut ai, mut state) = fixture();
-        losses(&mut state, 0, opponent, 5);
-        observe(&mut g, &mut ai, &mut state);
-        assert!(ai.one_war_peace(&g, 0, 1).is_none(), "{opponent:?}");
-        assert!(ai.war_policy_peace(&g, 0, 1).is_none(), "{opponent:?}");
-    }
-}
-
-#[test]
-fn repeated_evidence_and_frames_do_not_count_a_death_twice() {
-    let (mut g, mut ai, mut state) = fixture();
-    losses(&mut state, 0, Some(1), 1);
-    state.confirmed_unit_deaths = vec![state.confirmed_unit_deaths[0].clone(); 5];
-    observe(&mut g, &mut ai, &mut state);
-    for _ in 0..5 {
-        observe(&mut g, &mut ai, &mut state);
-    }
-    assert!(ai.one_war_peace(&g, 0, 1).is_none());
-}
-
-#[test]
-fn host_player_mapping_handles_a_nonzero_local_seat() {
-    let (mut g, mut ai, mut state) = fixture();
-    state.seat.local_player = 2;
-    losses(&mut state, 2, Some(0), 4);
-    observe(&mut g, &mut ai, &mut state);
-    assert_eq!(ai.one_war_peace(&g, 0, 1), Some(one_war::OneWarPeace::Rout));
-}
-
-#[test]
 fn future_deaths_do_not_reach_the_current_tide() {
     let (g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 5);
@@ -128,24 +67,6 @@ fn future_deaths_do_not_reach_the_current_tide() {
     state.turn = 100;
     ai.observe_confirmed_host_deaths(&later, &state);
     assert_eq!(ai.one_war_ledger(&later, 0, 1), (0, 0, 0, 0));
-}
-
-#[test]
-fn a_new_war_seeds_its_clock_without_recounting_old_casualties() {
-    let (mut g, mut ai, mut state) = fixture();
-    losses(&mut state, 0, Some(1), 5);
-    observe(&mut g, &mut ai, &mut state);
-    assert_eq!(ai.one_war_peace(&g, 0, 1), Some(one_war::OneWarPeace::Rout));
-    g.at_war.clear();
-    g.turn += 1;
-    ai.one_war_observe(&g, 0);
-    ai.war_policy_observe(&g, 0);
-    g.at_war.insert((0, 1));
-    g.turn += 1;
-    ai.one_war_observe(&g, 0);
-    ai.war_policy_observe(&g, 0);
-    assert!(ai.one_war_peace(&g, 0, 1).is_none());
-    assert!(ai.war_policy_peace(&g, 0, 1).is_none());
 }
 
 #[test]

@@ -3,18 +3,6 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
-#[test]
-fn culture_seat_fills_its_district_slots_is_opt_in() {
-    assert!(!AdvancedAi::new().culture_seat_fills_its_district_slots);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    assert!(!ai.culture_fills_its_slots());
-    ai.enable_culture_seat_fills_its_district_slots();
-    assert!(ai.culture_fills_its_slots());
-    let mut other = AdvancedAi::targeting(VictoryTarget::Score);
-    other.enable_culture_seat_fills_its_district_slots();
-    assert!(!other.culture_fills_its_slots(), "only a Culture seat");
-}
-
 /// Two Theater cities of seven citizens with empty queues at Online turn 100,
 /// every unit removed, the technologies and civics of the claim's districts
 /// and of the Holy Site known, an Amphitheater in the first city (which opens
@@ -118,9 +106,7 @@ fn open_city() -> (Game, StrategicPlan, u32) {
 
 fn seat(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    if gene {
-        ai.enable_culture_seat_fills_its_district_slots();
-    }
+    if gene {}
     ai
 }
 
@@ -144,78 +130,6 @@ fn head_family(game: &Game, cid: u32) -> Option<String> {
         }
         _ => None,
     }
-}
-
-/// An idle Theater city with a free slot takes a Campus first, a Commercial
-/// Hub without Writing; off, on another target, before the opening turn, in
-/// a small city and in a city without its Theater Square nothing moves.
-#[test]
-fn an_idle_theater_city_fills_its_free_slot() {
-    let (game, plan, city) = open_city();
-    let ai = seat(true);
-    let (offer, cost) = ai
-        .culture_slot_item(&game, 0, city, &plan)
-        .expect("fixture: the city can place a district");
-    assert!(cost > 0.0);
-    let mut first = game.clone();
-    head(&mut first, city, offer.clone());
-    assert_eq!(head_family(&first, city).as_deref(), Some("campus"));
-
-    let mut off = game.clone();
-    seat(false).claim_culture_slots(&mut off, 0, &plan);
-    assert!(off.cities[&city].queue.is_empty(), "off, nothing moves");
-
-    let mut score = AdvancedAi::targeting(VictoryTarget::Score);
-    score.enable_culture_seat_fills_its_district_slots();
-    let mut elsewhere = game.clone();
-    score.claim_culture_slots(&mut elsewhere, 0, &plan);
-    assert!(
-        elsewhere.cities[&city].queue.is_empty(),
-        "only a Culture seat"
-    );
-
-    let mut early = game.clone();
-    early.turn = early.standard_duration(CULTURE_SLOT_START_STANDARD) - 1;
-    ai.claim_culture_slots(&mut early, 0, &plan);
-    assert!(early.cities[&city].queue.is_empty(), "not before its turn");
-
-    let mut small = game.clone();
-    small.cities.get_mut(&city).unwrap().pop = CULTURE_SLOT_MIN_POP - 1;
-    ai.claim_culture_slots(&mut small, 0, &plan);
-    assert!(small.cities[&city].queue.is_empty(), "not a small city");
-
-    let mut bare = game.clone();
-    let theater = bare
-        .cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .remove(crate::name!("theater_square"))
-        .expect("fixture: the Theater Square");
-    for pos in theater {
-        bare.map.tiles.get_mut(&pos).unwrap().district = None;
-    }
-    assert!(
-        ai.culture_slot_item(&bare, 0, city, &plan).is_none(),
-        "only a city that holds its Theater Square"
-    );
-
-    let mut on = game.clone();
-    ai.claim_culture_slots(&mut on, 0, &plan);
-    assert_eq!(on.cities[&city].queue.first(), Some(&offer));
-    // A second pass queues no second district while one is in the queue.
-    let before = on.cities[&city].queue.clone();
-    ai.claim_culture_slots(&mut on, 0, &plan);
-    assert_eq!(on.cities[&city].queue, before);
-
-    let mut no_writing = game.clone();
-    no_writing.players[0].techs.remove(&crate::name!("writing"));
-    ai.claim_culture_slots(&mut no_writing, 0, &plan);
-    assert_eq!(
-        head_family(&no_writing, city).as_deref(),
-        Some("commercial_hub"),
-        "the Commercial Hub when no Campus can go"
-    );
 }
 
 /// A Neighborhood, a Spy or a plain building gives way when at most a quarter
@@ -299,83 +213,4 @@ fn what_waits_for_the_district() {
             "{item:?}"
         );
     }
-}
-
-/// The claim takes a University's queue, leaves an Amphitheater's, and
-/// passes over a struck city and a city that already queues a specialty
-/// district.
-#[test]
-fn the_claim_reads_the_head_and_the_city() {
-    let (game, plan, city) = open_city();
-    let ai = seat(true);
-    let (_, cost) = ai.culture_slot_item(&game, 0, city, &plan).unwrap();
-
-    let university = building("university");
-    let mut taken = game.clone();
-    head(&mut taken, city, university.clone());
-    let displaced = game.item_cost_for_city(0, city, &university) >= cost;
-    ai.claim_culture_slots(&mut taken, 0, &plan);
-    assert_eq!(
-        head_family(&taken, city).is_some(),
-        displaced,
-        "a University gives way exactly when it costs at least the district"
-    );
-
-    let amphitheater = building("amphitheater");
-    let mut kept = game.clone();
-    head(&mut kept, city, amphitheater.clone());
-    ai.claim_culture_slots(&mut kept, 0, &plan);
-    assert_eq!(kept.cities[&city].queue.first(), Some(&amphitheater));
-
-    let mut struck = game.clone();
-    struck.cities.get_mut(&city).unwrap().last_attacked = struck.turn - 1;
-    assert!(ai.culture_slot_item(&struck, 0, city, &plan).is_none());
-
-    let mut threatened = plan.clone();
-    threatened.threatened_city = Some(city);
-    assert!(ai.culture_slot_item(&game, 0, city, &threatened).is_none());
-
-    let site = BasicAi::first_district_item(&game, 0, city, "holy_site").unwrap();
-    let mut queued = game.clone();
-    let behind = queued.cities.get_mut(&city).unwrap();
-    behind.queue.push(building("granary"));
-    behind.queue.push(site);
-    assert!(
-        ai.culture_slot_item(&queued, 0, city, &plan).is_none(),
-        "one specialty district in the queue at a time"
-    );
-}
-
-/// With `culture-faith-site-per-theater-3` on, a Theater city's last free
-/// slot stays the Holy Site's; once the Holy Site stands, or with that gene
-/// off, the claim takes it.
-#[test]
-fn the_holy_site_keeps_its_slot() {
-    let (mut game, plan, city) = open_city();
-    // Four citizens: two slots, the Theater Square in one.
-    game.cities.get_mut(&city).unwrap().pop = 4;
-    let mut ai = seat(true);
-    assert!(
-        ai.culture_slot_item(&game, 0, city, &plan).is_some(),
-        "with the faith gene off the free slot is the claim's"
-    );
-    ai.enable_culture_seat_theater_first_2();
-    ai.base.pursue_religion = false;
-    ai.base.skip_prophet_race = true;
-    ai.enable_culture_faith_site_per_theater_3();
-    assert!(
-        ai.culture_faith_slot_is_kept(&game, 0, city),
-        "fixture: the faith gene keeps the slot"
-    );
-    assert!(ai.culture_slot_item(&game, 0, city, &plan).is_none());
-    let mut idle = game.clone();
-    ai.claim_culture_slots(&mut idle, 0, &plan);
-    assert!(idle.cities[&city].queue.is_empty());
-
-    // The Holy Site stands; seven citizens give a third slot.
-    crate::game::install_test_district(&mut game, city, "holy_site");
-    game.cities.get_mut(&city).unwrap().pop = 7;
-    assert!(!ai.culture_faith_slot_is_kept(&game, 0, city));
-    ai.claim_culture_slots(&mut game, 0, &plan);
-    assert_eq!(head_family(&game, city).as_deref(), Some("campus"));
 }

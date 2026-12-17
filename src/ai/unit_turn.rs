@@ -1824,7 +1824,7 @@ impl BasicAi {
         let barbarian_response = g
             .barb_pid
             .is_some_and(|barb| enemy_ids.len() == 1 && enemy_ids[0] == barb);
-        if (!barbarian_response && !self.contested_land_first) || self.minor || self.barb {
+        if !barbarian_response || self.minor || self.barb {
             return Vec::new();
         }
         // A city wants a garrison when something hostile is close enough to
@@ -1880,13 +1880,6 @@ impl BasicAi {
                 })
                 .sum();
             if pressure <= 0.0 {
-                // `contested_land_first`: a frontier city holds a garrison in
-                // peacetime too — below any live pressure, the city nearest
-                // the neighbour first. See `advanced/contested_land.rs`.
-                if let Some(distance) = self.contested_frontier_distance(g, pid, city.pos) {
-                    let radius = advanced::contested_land::CONTESTED_LAND_FRONTIER_RADIUS;
-                    wanting.push((i64::from(radius - distance), city.pos));
-                }
                 continue;
             }
             wanting.push((pressure as i64 * 1_000 + city.hp.max(0) as i64, city.pos));
@@ -3943,48 +3936,6 @@ impl BasicAi {
         false
     }
 
-    /// The largest single blow the observed enemy could land on this unit
-    /// where it stands, at the top of the engine's damage roll. Zero when the
-    /// gene is off, so a caller can compare against it unconditionally.
-    ///
-    /// ⚠ COSTS NOTHING EXTRA WHERE IT IS CALLED, AND THE FILTER IS WHY. The
-    /// envelope table is the most expensive thing this controller computes —
-    /// one movement flow field per visible enemy, and #2059 turned a per-unit
-    /// recompute of it into a six-fold slowdown of every simulation on the
-    /// fleet. The set of units answered below is exactly `retreat_step`'s,
-    /// which `healing_step` has already run on this board, so the fetch is a
-    /// hit on that cache under the same key rather than a fresh table. The
-    /// price of that discipline is that a support unit — a Battering Ram, a
-    /// Siege Tower — keeps the constant withdrawal floor it has always had.
-    ///
-    /// A garrison is answered before the fetch: an attack on a City Center or
-    /// an Encampment damages the district, not the formation standing in it.
-    /// See `one_shot_recovery`.
-    fn one_shot_killing_blow(&self, g: &Game, pid: usize, uid: u32) -> f64 {
-        if !self.one_shot_recovery {
-            return 0.0;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return 0.0;
-        };
-        let spec = &g.rules.units[unit.kind];
-        // Air units are not on the board between missions; they rebase.
-        if unit.owner != pid
-            || unit.moves_left <= 0.0
-            || spec.class != "military"
-            || spec.domain.as_deref() == Some("air")
-            || (!spec.is_melee_capable() && !spec.has_ranged_attack())
-        {
-            return 0.0;
-        }
-        let here = unit.pos;
-        if g.city_at(here).is_some() || g.defending_district_at(here).is_some() {
-            return 0.0;
-        }
-        let envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
-        Self::killing_blow(g, pid, uid, here, &envelopes)
-    }
-
     /// Recovery ground an enemy can strike next turn is not recovery ground.
     /// Score every tile this unit can reach the way an evacuation does and
     /// take the best of them, so a unit healing under a shooter that has just
@@ -4086,13 +4037,7 @@ impl BasicAi {
         // whatever its hit points say, and keeps it there while the offer
         // stands — rejoining at the static line walks it back under the same
         // gun on the same hit points.
-        let killing_blow = if !self.one_shot_recovery {
-            0.0
-        } else if let Some(kb) = cached_killing_blow {
-            kb
-        } else {
-            self.one_shot_killing_blow(g, pid, uid)
-        };
+        let killing_blow = 0.0;
         let one_blow_from_death =
             killing_blow > 0.0 && f64::from(hp - veteran_margin) <= killing_blow;
         if hp >= return_at_hp && !one_blow_from_death {
@@ -4139,21 +4084,9 @@ impl BasicAi {
                 // `here_inc <= 1e-9`, `step_out_of_reach_to_heal` is a no-op, so
                 // only `safe_healing_step`'s single candidate tile needs an
                 // envelope check.
-                let reachable = if self.one_shot_recovery && here_inc > 1e-9 {
-                    g.reachable(uid)
-                } else {
-                    Vec::new()
-                };
+                let reachable = Vec::new();
                 let (envelopes, next_opt) =
                     self.safe_healing_step_with_local_envelopes(g, pid, uid, here, &reachable);
-                if self.one_shot_recovery
-                    && here_inc > 1e-9
-                    && self.step_out_of_reach_to_heal(
-                        g, pid, uid, holding, &reachable, next_opt, &envelopes,
-                    )
-                {
-                    return Some(true);
-                }
                 if let Some(next) = next_opt {
                     if let Some(candidate) =
                         Self::evacuation_tile(g, pid, uid, next, None, &envelopes)
@@ -4943,12 +4876,6 @@ impl BasicAi {
                 return self.step_toward(g, pid, uid, home);
             }
             return self.fortify_or_stop(g, pid, uid);
-        }
-        // `garrison-before-the-surprise`: a stronger major's soldier near a
-        // city with no soldier drafts the nearest idle one home, ahead of
-        // every errand below.
-        if let Some(acted) = self.garrison_before_the_surprise_step(g, pid, uid) {
-            return acted;
         }
         // An adjacent empty camp is a completed objective, not a route to
         // price: enter it before this otherwise peaceful unit starts a longer

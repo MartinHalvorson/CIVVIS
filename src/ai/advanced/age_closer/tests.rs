@@ -63,22 +63,6 @@ fn bought(g: &Game, kind: &str) -> i64 {
 }
 
 #[test]
-fn the_second_version_is_separate_and_older_enabling_releases_it() {
-    let gene = genes::gene("age-closer-2").unwrap();
-    assert!(gene.screenable() && gene.opt_in());
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.age_closer && !ai.age_closer_2 && !AdvancedAi::legacy().age_closer_2);
-    ai.enable_age_closer();
-    (gene.enable)(&mut ai);
-    assert!(!ai.age_closer && ai.age_closer_2);
-    ai.enable_age_closer();
-    assert!(ai.age_closer && !ai.age_closer_2);
-    (gene.enable)(&mut ai);
-    (gene.disable)(&mut ai);
-    assert!(!ai.age_closer && !ai.age_closer_2);
-}
-
-#[test]
 fn a_legal_purchase_closes_three_points_through_the_actual_buyer() {
     for currency in ["gold", "faith"] {
         let (mut g, _) = board();
@@ -102,21 +86,6 @@ fn the_observed_player_board_keeps_the_deadline_and_reaches_the_purchase() {
     ai.advanced_great_people(&mut view, 0, GrandStrategy::Science);
     assert_eq!(bought(&view, "scientist"), 1);
     assert_eq!(view.players[0].era_score, 13);
-    assert_eq!(bought(&g, "scientist"), 0);
-    assert_eq!(g.players[0].gold, 5_000.0);
-}
-
-#[test]
-fn a_purchase_that_still_leaves_a_dark_age_does_not_get_the_exception() {
-    let (mut g, _) = board();
-    g.players[0].normal_age_threshold = 14;
-    let mut old = g.clone();
-    let mut v1 = AdvancedAi::new();
-    v1.enable_age_closer();
-    v1.advanced_great_people(&mut old, 0, GrandStrategy::Science);
-    assert_eq!(bought(&old, "scientist"), 1);
-    assert_eq!(old.players[0].era_score, 13);
-    candidate().advanced_great_people(&mut g, 0, GrandStrategy::Science);
     assert_eq!(bought(&g, "scientist"), 0);
     assert_eq!(g.players[0].gold, 5_000.0);
 }
@@ -354,7 +323,6 @@ fn g111_scientist(g: &mut Game) -> f64 {
 
 fn spender() -> AdvancedAi {
     let mut ai = candidate();
-    ai.enable_age_closer_spends_the_reserve();
     ai
 }
 

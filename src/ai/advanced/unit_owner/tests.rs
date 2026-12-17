@@ -71,9 +71,7 @@ fn taker_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
     g.units.get_mut(&victim).unwrap().hp = 1;
     let mut ai = agent();
     ai.reserved_units.insert(taker);
-    if gene {
-        ai.enable_one_owner_per_unit();
-    }
+    if gene {}
     ai.open_unit_orders(&g, 0);
     let plan = plan();
     ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
@@ -124,9 +122,7 @@ fn recovering_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
     g.units.get_mut(&victim).unwrap().hp = 1;
     let mut ai = agent();
     ai.battle_planner_recovering.insert(uid);
-    if gene {
-        ai.enable_one_owner_per_unit();
-    }
+    if gene {}
     ai.open_unit_orders(&g, 0);
     ai.credited_military_step(&mut g, 0, uid, &plan(), false);
     (g, ai, uid, victim)
@@ -213,60 +209,6 @@ fn a_shot_from_its_post_is_deliberate() {
         None,
         "a healthy besieger keeps its post"
     );
-}
-
-/// With the gene off a pre-pass runs once; with it on and no crossing-eligible
-/// claim present it still runs once without cloning; when a crossing-eligible
-/// claim exists and no crossing occurs (without journal recording) it runs
-/// once in place and discards the backup; when an actual crossing occurs it
-/// rolls back and re-runs with the crossed unit held.
-#[test]
-fn off_the_pass_runs_once_and_unchanged() {
-    for gene in [false, true] {
-        let mut g = board();
-        g.spawn_test_unit("warrior", 0, (14, 12));
-        let mut ai = agent();
-        if gene {
-            ai.enable_one_owner_per_unit();
-        }
-        ai.open_unit_orders(&g, 0);
-        let mut calls = 0;
-        ai.owned_pass(&mut g, 0, OrderStep::Hunts, |_, _| calls += 1);
-        assert_eq!(calls, 1, "gene {gene} no claims");
-    }
-
-    // Active crossing-eligible claim without crossing (no journal recording):
-    // runs once in place and keeps the live result without a redundant second pass.
-    let mut g = board();
-    let uid = g.spawn_test_unit("warrior", 0, (14, 12));
-    let mut ai = agent();
-    ai.reserved_units.insert(uid);
-    ai.enable_one_owner_per_unit();
-    ai.open_unit_orders(&g, 0);
-    let mut calls = 0;
-    ai.owned_pass(&mut g, 0, OrderStep::Hunts, |_, _| calls += 1);
-    assert_eq!(
-        calls, 1,
-        "active claim without crossing keeps the single pass"
-    );
-
-    // Active claim with an actual crossing: rehearses and re-runs with unit held.
-    let mut g = board();
-    let taker = g.spawn_test_unit("warrior", 0, (14, 12));
-    let victim = g.spawn_test_unit("warrior", 1, (15, 12));
-    g.units.get_mut(&victim).unwrap().hp = 1;
-    let mut ai = agent();
-    ai.reserved_units.insert(taker);
-    ai.enable_one_owner_per_unit();
-    ai.open_unit_orders(&g, 0);
-    let p = plan();
-    let mut calls = 0;
-    ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
-        calls += 1;
-        ai.prioritize_immediate_kills(g, 0, &p)
-    });
-    assert_eq!(calls, 2, "actual crossing rehearses then re-runs held");
-    assert!(g.units.contains_key(&victim), "crossing was refused");
 }
 
 /// Every turn counts our military units and the ones no step ordered.

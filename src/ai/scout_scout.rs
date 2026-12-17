@@ -56,43 +56,6 @@ impl BasicAi {
         });
         (fielded, queued)
     }
-
-    /// `scout-scout-opening`: the capital `cid`, idle, starts the empire's
-    /// second Scout. True when it did. No-op with the gene off.
-    pub(super) fn play_scout_scout_opening(&mut self, g: &mut Game, pid: usize, cid: u32) -> bool {
-        if !self.scout_scout_opening || self.minor || self.barb || self.second_scout_ordered {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        if !city.is_capital
-            || city.owner != pid
-            || !city.queue.is_empty()
-            || g.turn >= g.standard_duration(SECOND_SCOUT_BY_TURNS)
-            || g.player_city_ids(pid).len() != 1
-        {
-            return false;
-        }
-        let (fielded, queued) = Self::scout_scout_recon(g, pid);
-        let item = Item::Unit {
-            unit: crate::name!("scout"),
-        };
-        if fielded != 1
-            || queued
-            || !g.can_produce(pid, cid, &item)
-            || g.apply(pid, &Action::Produce { city: cid, item }).is_err()
-        {
-            return false;
-        }
-        self.second_scout_ordered = true;
-        think!(self.journal, Cities, Decision,
-               "{} follows its Scout with a second Scout", g.cities[&cid].name;
-               "scout-scout-opening: the first Scout is out, the empire has one city and no \
-                other recon, and it is before turn {}; the opening book plays on after it",
-               g.standard_duration(SECOND_SCOUT_BY_TURNS));
-        true
-    }
 }
 
 #[cfg(test)]

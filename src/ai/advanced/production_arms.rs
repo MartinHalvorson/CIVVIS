@@ -158,13 +158,7 @@ impl AdvancedAi {
         let spec = &g.rules.districts[district];
         let family = g.district_family(*district);
         let science_harbor_reserved = Self::science_harbor_reserved(g, pid);
-        let pricing_lane = self.campus_pricing_lane(family.as_str(), plan.strategy);
-        // See `campus_first_veto`: the first specialty district of a
-        // Science seat's city is the Campus, never the Entertainment
-        // Complex the Amenity paths credit its unbuilt Arena.
-        if self.campus_first_veto(g, city, family.as_str()) {
-            return -10_000.0;
-        }
+        let pricing_lane = plan.strategy;
         // See `trade_route_network`: a Commercial Hub (or, on a coast
         // with no Hub, a Harbor) beside a standing Campus is the
         // Science lane's trade capacity, not a generic Gold district.
@@ -369,7 +363,7 @@ impl AdvancedAi {
         // `expansion_hall_district`.
         // `no-city-limit` prices the Plaza the same way while seats that
         // pay are still free.
-        let expansion_path = if self.expansion_hall_district || self.no_city_limit {
+        let expansion_path = if self.no_city_limit {
             let seats_short = self
                 .settlement_target(plan)
                 .saturating_sub(city_count + counts.settlers) as f64;

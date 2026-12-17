@@ -171,7 +171,6 @@ fn a_rival_weak_enough_to_be_prey_is_not_befriended() {
         "without the gene the prey is asked next"
     );
 
-    ai.enable_friendship_spares_the_prey();
     ai.propose_protective_friendship(&mut game, 0);
     game.turn += 3;
     ai.propose_protective_friendship(&mut game, 0);
@@ -395,79 +394,6 @@ fn a_lapsed_friend_held_back_is_journalled_with_its_gate() {
         "{}",
         held[0]
     );
-}
-
-/// `friendship-refuses-the-racer`: a racer's offer of friendship is
-/// refused with the gene and priced as before without it. Native King
-/// Domination seat 30700000 accepted France's offer at t128 and t149
-/// while France's culture read 45% and 64% and lost to it at t161.
-#[test]
-fn a_racer_s_offer_of_friendship_is_refused() {
-    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
-    use crate::game::{DiplomaticDeal, ObservedPublicEmpireStats};
-    use std::sync::Arc;
-    let mut game = three_majors();
-    // Seat 1 one visitor short of the largest other staycation.
-    let stats = Arc::make_mut(&mut game.observed_public_empire_stats);
-    for (pid, foreign) in [(0, 0), (1, 19), (2, 0)] {
-        stats.insert(
-            pid,
-            ObservedPublicEmpireStats {
-                domestic_tourists: Some(20),
-                foreign_tourists: Some(foreign),
-                ..Default::default()
-            },
-        );
-    }
-    let offer = |from: usize| DiplomaticDeal {
-        id: 1,
-        from,
-        to: 0,
-        give_gold: 0.0,
-        request_gold: 0.0,
-        open_borders: false,
-        friendship: true,
-        peace: false,
-        alliance: None,
-        defensive_pact: false,
-        joint_war_target: None,
-        promise: None,
-        demand: false,
-        expires: game.turn + 1,
-    };
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut on = AdvancedAi::new();
-    on.enable_friendship_refuses_the_racer();
-    let off = AdvancedAi::new();
-    assert!(on.friend_is_racing(&game, 1), "fixture: seat 1 is racing");
-    assert_eq!(
-        on.incoming_deal_value(&game, 0, &offer(1), &plan),
-        -1_000.0,
-        "on: the racer's offer is refused"
-    );
-    assert!(
-        off.incoming_deal_value(&game, 0, &offer(1), &plan) > 0.0,
-        "off: priced as before"
-    );
-    assert!(
-        on.incoming_deal_value(&game, 0, &offer(2), &plan) > 0.0,
-        "on: a rival that is not racing is priced as before"
-    );
-}
-
-#[test]
-fn friendship_refuses_the_racer_is_opt_in() {
-    opt_in_off_in_both_controllers("friendship-refuses-the-racer", |ai| {
-        ai.friendship_refuses_the_racer
-    });
 }
 
 #[test]

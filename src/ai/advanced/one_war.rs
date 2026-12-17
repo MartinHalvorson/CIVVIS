@@ -419,108 +419,6 @@ impl AdvancedAi {
         pressure.strategy == GrandStrategy::Diplomacy && pressure.progress < super::STOCK_DENIAL_BAR
     }
 
-    /// A stable captured capital, or one captured by a third party, completes
-    /// this front's Domination purpose. Prefer another known capital owner
-    /// over the former owner's ordinary towns. The ordinary city chooser
-    /// still enforces occupation safety and can prepare through that next
-    /// rival's frontier before taking its capital.
-    pub(super) fn domination_followup_target(
-        &self,
-        g: &Game,
-        pid: usize,
-        completed_rival: Option<usize>,
-    ) -> Option<usize> {
-        if !self.one_war_at_a_time
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || self.forced_target_player.is_some()
-        {
-            return None;
-        }
-        let displaced_owner = completed_rival.and_then(|other| {
-            g.cities
-                .values()
-                .find(|city| {
-                    city.is_capital
-                        && city.original_owner == other
-                        && city.owner != other
-                        && city.owner != pid
-                        && !g.same_team(pid, city.owner)
-                        && g.players
-                            .get(city.owner)
-                            .is_some_and(|player| !player.is_minor && !player.is_barbarian)
-                        && self.campaign_target_legal(g, pid, city.owner)
-                })
-                .map(|city| city.owner)
-        });
-        let secured = g.cities.values().any(|city| {
-            city.owner == pid
-                && city.is_capital
-                && city.original_owner != pid
-                && completed_rival.is_none_or(|other| city.original_owner == other)
-                && !g.players[city.original_owner].is_minor
-                && !g.players[city.original_owner].is_barbarian
-                && city.loyalty >= 75.0
-                && g.city_loyalty_per_turn(city) >= 0.0
-        });
-        if completed_rival.is_some_and(|other| {
-            g.emergency_war_pair(pid, other)
-                || (self.urgent_victory_threat(g, other)
-                    && !((displaced_owner.is_some() || secured)
-                        && self.one_war_projected_diplomacy_below_bar(g, other)))
-                || g.cities.values().any(|city| {
-                    city.owner == other
-                        && city.is_capital
-                        && !g.players[city.original_owner].is_minor
-                        && !g.players[city.original_owner].is_barbarian
-                })
-        }) {
-            return None;
-        }
-        // We do not need to finish this rival's ordinary towns if a third
-        // party took its original capital. That third party now owns the
-        // Domination objective even when we captured no capital ourselves.
-        if let Some(owner) = displaced_owner {
-            return Some(owner);
-        }
-        // A rival can consolidate another major's original capital before
-        // we take one. In that case a former owner with only ordinary towns
-        // is not a useful peacetime target either.
-        let foreign_consolidation = completed_rival.is_none()
-            && g.cities.values().any(|city| {
-                city.is_capital
-                    && city.owner != pid
-                    && city.owner != city.original_owner
-                    && !g.same_team(pid, city.owner)
-                    && g.players
-                        .get(city.owner)
-                        .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
-                    && g.players
-                        .get(city.original_owner)
-                        .is_some_and(|founder| !founder.is_minor && !founder.is_barbarian)
-            });
-        if !secured && !foreign_consolidation {
-            return None;
-        }
-        g.cities
-            .values()
-            .filter(|city| {
-                city.is_capital
-                    && city.owner != pid
-                    && Some(city.owner) != completed_rival
-                    && !g.same_team(pid, city.owner)
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-                    && (!g.same_team(pid, city.original_owner) || city.owner != city.original_owner)
-                    && self.campaign_target_legal(g, pid, city.owner)
-            })
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, GrandStrategy::Conquest)
-                    .total_cmp(&self.campaign_city_value(g, pid, right, GrandStrategy::Conquest))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.owner)
-    }
-
     /// The living majors whose cities still form a war front. A defeated
     /// rival can remain alive and at war in a live host after losing its last
     /// city; that stale war must not hold the next capital's declaration.
@@ -539,15 +437,6 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// The campaign front's target while the gene is on and a major war is
-    /// being fought; `None` otherwise.
-    pub(crate) fn one_war_front(&self) -> Option<usize> {
-        if !self.one_war_at_a_time {
-            return None;
-        }
-        self.one_war.as_ref().map(|front| front.target)
-    }
-
     /// Choose the front among the enemies: the appointed war's target, then
     /// the plan's, then the one whose nearest city is nearest to our army,
     /// then the lowest id. The choice sticks while its target stays at war
@@ -560,9 +449,6 @@ impl AdvancedAi {
             .one_war
             .as_ref()
             .map(|front| front.target)
-            .filter(|target| enemies.contains(target));
-        let capital_handoff = current
-            .and_then(|front| self.domination_followup_target(g, pid, Some(front)))
             .filter(|target| enemies.contains(target));
         // See `domination_finish_front`: the war that ends the game first.
         if let Some((owner, _)) = self
@@ -584,39 +470,10 @@ impl AdvancedAi {
         // and sustained losing-tide safeguards on whichever front is chosen.
         if self.forced_target_player.is_none() {
             if let Some((rival, GrandStrategy::Conquest)) = self.actionable_victory_denial(g, pid) {
-                if enemies.contains(&rival)
-                    && self.urgent_victory_threat(g, rival)
-                    // See `religious_threat_spares_the_front`.
-                    && !self.religious_threat_spares_the_front(g, pid, rival)
-                {
-                    // A congress jump can make a subthreshold Diplomatic
-                    // score look urgent even after this rival lost its
-                    // original capital. Follow the active war for that
-                    // capital while retaining the projected warning.
-                    // See `front_siege_to_finish`.
-                    let finishing = current.is_some_and(|front| front != rival)
-                        && self.front_capital_to_finish(g, rival);
-                    if !(current == Some(rival)
-                        && capital_handoff.is_some()
-                        && self.one_war_projected_diplomacy_below_bar(g, rival))
-                        && !finishing
-                    {
-                        return Some(rival);
-                    }
+                if enemies.contains(&rival) && self.urgent_victory_threat(g, rival) {
+                    return Some(rival);
                 }
             }
-        }
-        // When the front's original capital moves to another rival, the old
-        // war no longer advances Domination. If its new owner is already at
-        // war with us, move the army there and offer the old front peace.
-        if let Some(next) = capital_handoff {
-            return Some(next);
-        }
-        // See `stalled_front_swap`.
-        if let Some(next) =
-            current.and_then(|front| self.stalled_front_swap(g, pid, front, enemies))
-        {
-            return Some(next);
         }
         // `open-city-is-the-objective`: the enemy whose open city our takers
         // can take, while the current front offers none. `None` with the gene
@@ -714,205 +571,8 @@ impl AdvancedAi {
     /// Called once per acting turn from `observe_campaign`; exact no-op with
     /// the gene off.
     pub(crate) fn one_war_observe(&mut self, g: &Game, pid: usize) {
-        if !self.one_war_at_a_time {
-            self.one_war = None;
-            self.one_war_second = None;
-            return;
-        }
-        // `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
-        let enemies = self.without_faith_war(g, pid, self.one_war_enemies(g, pid));
-        let Some(target) = self.one_war_choose_front(g, pid, &enemies) else {
-            self.one_war = None;
-            self.one_war_second = None;
-            return;
-        };
-        let mut front = match self.one_war.take() {
-            Some(front) if front.target == target => front,
-            _ => {
-                self.front_city_low.clear();
-                let mut fresh = OneWarFront::new(target, g.turn);
-                fresh.ledger = self.one_war_ledger(g, pid, target);
-                fresh
-            }
-        };
-        let ledger = self.one_war_ledger(g, pid, target);
-        let (our_units, their_units, our_cities, their_cities) = (
-            ledger.0.saturating_sub(front.ledger.0) as i32,
-            ledger.1.saturating_sub(front.ledger.1) as i32,
-            ledger.2.saturating_sub(front.ledger.2) as i32,
-            ledger.3.saturating_sub(front.ledger.3) as i32,
-        );
-        front.ledger = ledger;
-        let net = their_units - our_units + ONE_WAR_CITY_WEIGHT * (their_cities - our_cities);
-        front.window.push_back((g.turn, net));
-        let window = g.standard_duration(ONE_WAR_TIDE_WINDOW).max(1);
-        while front
-            .window
-            .front()
-            .is_some_and(|(turn, _)| g.turn.saturating_sub(*turn) >= window)
-        {
-            front.window.pop_front();
-        }
-        // The sieges: a front city whose health fell since the last
-        // observation is a city being taken.
-        let mut health_now = BTreeMap::new();
-        let mut advancing = 0;
-        for cid in g.player_city_ids(target) {
-            let city = &g.cities[&cid];
-            let health = (city.hp, city.wall_hp);
-            if front
-                .city_health
-                .get(&city.pos)
-                .is_some_and(|before| health.0 < before.0 || health.1 < before.1)
-            {
-                advancing += 1;
-            }
-            health_now.insert(city.pos, health);
-            // See `FRONT_SIEGE_LIVE_TURNS`: the lowest health each front city
-            // has shown, and when.
-            let total = city.hp.max(0) + city.wall_hp.max(0);
-            let low = self
-                .front_city_low
-                .entry(city.pos)
-                .or_insert((total, g.turn));
-            if total < low.0 {
-                *low = (total, g.turn);
-            }
-        }
-        front.city_health = health_now;
-        front.sieges_advancing = advancing;
-        // The tide clock: starts when the window runs against us, and only
-        // a favourable window or a capture turns it back.
-        let window_net = front.window_net();
-        if their_cities > 0 || window_net > 0 {
-            front.tide_against_since = None;
-        } else if window_net < 0 {
-            front.tide_against_since.get_or_insert(g.turn);
-        }
-        self.one_war = Some(front);
-        // The closure clock: how long the gene has wanted this front closed
-        // for a purpose elsewhere. Read once the front is stored, since
-        // `one_war_peace` reads it.
-        let wants_closure = matches!(
-            self.one_war_peace(g, pid, target),
-            Some(
-                OneWarPeace::CapitalSecured
-                    | OneWarPeace::CapitalElsewhere
-                    | OneWarPeace::VictoryThreat
-            )
-        );
-        if let Some(front) = self.one_war.as_mut() {
-            if wants_closure {
-                front.closure_wanted_since.get_or_insert(g.turn);
-            } else {
-                front.closure_wanted_since = None;
-            }
-        }
-        self.one_war_second = self.one_war_second_front(g, pid);
-        // See `second_front_recently_named`.
-        if let Some(rival) = self.one_war_second {
-            self.second_front_named.insert(rival, g.turn);
-        }
-        let memory = g.standard_duration(SECOND_FRONT_MEMORY_TURNS);
-        self.second_front_named
-            .retain(|_, turn| g.turn.saturating_sub(*turn) <= memory);
-    }
-
-    /// `second-front-keeps-its-war`: whether the plan named `rival` its second
-    /// front within the last [`SECOND_FRONT_MEMORY_TURNS`] standard turns. A
-    /// rival stops being named the moment the war on it opens (the second
-    /// front is chosen among rivals at peace), so after the declaration only
-    /// the counter's own readings keep the war, and they flicker: live King
-    /// civvis-20261005T111622Z (game 124) declared on Norway at turn 105 when
-    /// 6 of our 11 cities followed its Orthodoxy, and offered it "one war at a
-    /// time" peace from 105 at 5 of 11. Seven of the 142 declarations of
-    /// October 4-5 drew that peace within three turns.
-    pub(crate) fn second_front_recently_named(&self, g: &Game, rival: usize) -> bool {
-        self.second_front_keeps_its_war
-            && self.second_front_named.get(&rival).is_some_and(|turn| {
-                g.turn.saturating_sub(*turn) <= g.standard_duration(SECOND_FRONT_MEMORY_TURNS)
-            })
-    }
-
-    /// The power ratio over `rival` a second front needs: the hold ratio for
-    /// the one named at the last observation, the opening ratio otherwise.
-    pub(crate) fn second_front_ratio(&self, rival: usize) -> f64 {
-        if self.one_war_second == Some(rival) {
-            ONE_WAR_SECOND_FRONT_HOLD_RATIO
-        } else {
-            ONE_WAR_SECOND_FRONT_RATIO
-        }
-    }
-
-    /// Whether the front still offers something worth the next turn: a city
-    /// our soldiers are at whose health is falling or already broken, or
-    /// unpillaged tiles a soldier reaches within `ONE_WAR_PILLAGE_REACH_TURNS`.
-    pub(crate) fn one_war_prizes_in_reach(&self, g: &Game, pid: usize) -> bool {
-        let Some(front) = self.one_war.as_ref().filter(|_| self.one_war_at_a_time) else {
-            return false;
-        };
-        let target = front.target;
-        let strikers: Vec<(Pos, i32)> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| {
-                let unit = &g.units[&uid];
-                let spec = &g.rules.units[unit.kind];
-                if spec.class != "military"
-                    || spec.domain.as_deref() == Some("air")
-                    || spec.domain.as_deref() == Some("sea")
-                    || g.is_embarked(unit)
-                    || unit.hp < 50
-                {
-                    return None;
-                }
-                let reach =
-                    (g.unit_max_moves(uid).floor() as i32).max(1) * ONE_WAR_PILLAGE_REACH_TURNS;
-                Some((unit.pos, reach))
-            })
-            .collect();
-        if strikers.is_empty() {
-            return false;
-        }
-        for cid in g.player_city_ids(target) {
-            let city = &g.cities[&cid];
-            let at_it = strikers
-                .iter()
-                .any(|(pos, _)| g.wdist(*pos, city.pos) <= ONE_WAR_SIEGE_REACH);
-            if !at_it {
-                continue;
-            }
-            let falling = front
-                .city_health
-                .get(&city.pos)
-                .is_some_and(|(hp, wall)| (city.hp, city.wall_hp) < (*hp, *wall))
-                || front.sieges_advancing > 0;
-            let full = ONE_WAR_CITY_FULL_HP + g.city_max_wall_hp(city).max(0);
-            let broken = ((city.hp.max(0) + city.wall_hp.max(0)) as f64)
-                < full as f64 * ONE_WAR_CITY_BROKEN_FRACTION;
-            if falling || broken {
-                return true;
-            }
-        }
-        let explored = &g.players[pid].explored;
-        for cid in g.player_city_ids(target) {
-            let city = &g.cities[&cid];
-            for pos in city.owned_tiles.iter().copied() {
-                if !explored.contains(&pos) || !g.pillageable_after_declaring(pid, pos) {
-                    continue;
-                }
-                if g.map
-                    .get(pos)
-                    .is_some_and(|tile| tile.owner_city == Some(cid))
-                    && strikers
-                        .iter()
-                        .any(|(spos, reach)| g.wdist(*spos, pos) <= *reach)
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        self.one_war = None;
+        return;
     }
 
     /// Do not end a Domination front with a breached city and a healthy
@@ -971,19 +631,6 @@ impl AdvancedAi {
         holders.next() == Some(other) && holders.all(|owner| owner == other)
     }
 
-    /// `diplomatic-contender-kept`: a living major at
-    /// [`DIPLOMATIC_CONTENDER_DVP`] Diplomatic Victory points or more that a
-    /// Domination seat outguns [`ONE_WAR_CRUSHED_RATIO`] times over. Only its
-    /// elimination takes those points off the board: a captured capital or
-    /// town removes none. Such a war is kept as a second front
-    /// (`second_front_war_kept`). Live King civvis-20261005T003728Z (game 89)
-    /// stood at peace with Sumeria from its third capture to the end, at 17
-    /// points against Sumeria's 3 military and four cities, while Persia, the
-    /// front, won the Diplomatic Victory at turn 242.
-    pub(crate) fn diplomatic_contender(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.diplomatic_contender_kept && self.diplomatic_contender_reading(g, pid, other)
-    }
-
     /// A living major at [`DIPLOMATIC_CONTENDER_DVP`] Diplomatic Victory
     /// points or more that a Domination seat outguns
     /// [`ONE_WAR_CRUSHED_RATIO`] times over.
@@ -1002,15 +649,7 @@ impl AdvancedAi {
     /// [`DIPLOMATIC_CONTENDER_LEADER_DVP`] or more: one Congress from the
     /// win. `one_war_second_front` opens its war at once.
     fn diplomatic_contender_leader(&self, g: &Game, pid: usize) -> Option<usize> {
-        g.players
-            .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
-            .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
-            .filter(|leader| leader.dvp >= DIPLOMATIC_CONTENDER_LEADER_DVP)
-            .map(|leader| leader.id)
-            .filter(|leader| self.diplomatic_contender(g, pid, *leader))
+        std::iter::empty()
     }
 
     /// `recovery-peace-waits`: whether the Recovery plan has stood for
@@ -1144,47 +783,11 @@ impl AdvancedAi {
     pub(crate) fn faith_counter_due(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.faith_counter(g, pid, rival)
             && g.military_power(pid)
-                >= self.second_front_ratio(rival) * g.military_power(rival).max(1.0)
+                >= ONE_WAR_SECOND_FRONT_RATIO * g.military_power(rival).max(1.0)
             // See `faith_counter_has_the_edge`.
             && self.faith_counter_has_the_edge(g, pid, rival)
             // See `faith_at_match_point`.
             && (!self.faith_counter_waits_for_match_point || self.faith_at_match_point(g, rival))
-    }
-
-    /// `counter-out-of-reach-takes-the-weak`: whether the denial counter on
-    /// `rival` should not name the campaign target. It does not when we hold
-    /// less power than its steady power and another legal major stands at
-    /// most [`WEAK_PREY_SHARE`] of ours: the counter war against a stronger
-    /// army takes nothing (staged wars short of 1.5 times a rival's power
-    /// took a city in 2 of 25), while the weak neighbour's cities are what a
-    /// city-starved seat needs for the production gate and the next war. The
-    /// target pick then falls through to the elective choices below it.
-    ///
-    /// Live Emperor civvis-20261008T134147Z (game 403): three cities and 727
-    /// power at turn 125, the campaign aimed at Ethiopia (560) and then Kongo
-    /// (880: "asks 767, 220 staged; 711 power against their 880") while the
-    /// Netherlands stood at 130 with five cities. Over the 10-06/07/08 runs
-    /// with events, 27 of 52 games ran a counter campaign on a rival stronger
-    /// than us, and a rival at a third of our power or less stood by in 14 of
-    /// 66 such sampled turns.
-    pub(crate) fn counter_out_of_reach(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        if !self.counter_out_of_reach_takes_the_weak {
-            return false;
-        }
-        let ours = g.military_power(pid);
-        if ours >= self.steady_rival_power(g, rival) {
-            return false;
-        }
-        g.players.iter().any(|other| {
-            other.id != pid
-                && other.id != rival
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !g.player_city_ids(other.id).is_empty()
-                && self.campaign_target_legal(g, pid, other.id)
-                && self.steady_rival_power(g, other.id) <= WEAK_PREY_SHARE * ours
-        })
     }
 
     /// `faith-counter-waits-for-match-point`: whether `rival`'s faith holds
@@ -1269,7 +872,7 @@ impl AdvancedAi {
         let Some(rival) = self.culture_embargo_target(g, pid) else {
             return false;
         };
-        if g.turn < self.peace_until || !self.war_is_affordable(g, pid) {
+        if g.turn < self.peace_until {
             return false;
         }
         let Some(action) = self.preferred_war_opening(g, pid, rival) else {
@@ -1282,62 +885,6 @@ impl AdvancedAi {
              the war ends the open borders and trade route that carry their tourism to us");
         self.base.war_eve_liquidation(g, pid, &action);
         g.apply(pid, &action).is_ok()
-    }
-
-    /// `one-war-swaps-a-stalled-front`: another enemy to move the front to,
-    /// when the current `front` has stalled. Stalled means: chosen at least
-    /// [`FRONT_STALL_TURNS`] standard turns ago, with no front city at a new
-    /// low of health in that time. The enemy must hold an original capital
-    /// Domination needs, within declaration range, and we must hold
-    /// [`STALLED_FRONT_SWAP_RATIO`] times its power. The front choice
-    /// otherwise sticks while its war lasts. Live King
-    /// civvis-20261004T160213Z (game 65) fought Germany from turn 37 to 129
-    /// without taking Hamburg. The Maori were at war with us all that time
-    /// at 122 to 199 power against our 384 to 695, their capital reachable by
-    /// land (a Cuirassier stood beside it at turn 121). The seat offered them
-    /// peace as "not the one". That capital was the last one taken, at
-    /// turn 255.
-    pub(crate) fn stalled_front_swap(
-        &self,
-        g: &Game,
-        pid: usize,
-        front: usize,
-        enemies: &[usize],
-    ) -> Option<usize> {
-        if !self.one_war_swaps_a_stalled_front
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let state = self
-            .one_war
-            .as_ref()
-            .filter(|state| state.target == front)?;
-        let window = g.standard_duration(FRONT_STALL_TURNS);
-        if g.turn.saturating_sub(state.since) < window {
-            return None;
-        }
-        let progressing = g.player_city_ids(front).iter().any(|cid| {
-            self.front_city_low
-                .get(&g.cities[cid].pos)
-                .is_some_and(|(_, set)| g.turn.saturating_sub(*set) < window)
-        });
-        if progressing {
-            return None;
-        }
-        let power = g.military_power(pid);
-        enemies
-            .iter()
-            .copied()
-            .filter(|rival| *rival != front)
-            .filter(|rival| power >= STALLED_FRONT_SWAP_RATIO * g.military_power(*rival).max(1.0))
-            .filter_map(|rival| {
-                let (_, capital) = self.domination_capital_target_for(g, pid, Some(rival))?;
-                Self::city_within_declaration_range(g, pid, g.cities[&capital].pos)
-                    .then(|| (g.military_power(rival), rival))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-            .map(|(_, rival)| rival)
     }
 
     /// `rival`'s culture lane alone, as a percent of the bar: its foreign
@@ -1411,170 +958,6 @@ impl AdvancedAi {
             .is_some_and(|floor| g.military_power(pid) < floor * g.military_power(rival))
     }
 
-    /// Whether a siege on one of the front's cities is live: not Hold, read
-    /// this turn or the last, past Stage or entered within
-    /// [`FRONT_SIEGE_LIVE_TURNS`] standard turns, and its city at a new low
-    /// of health within that window. A siege that only stands is not one the
-    /// army must finish first: live King civvis-20261004T111442Z (game 53)
-    /// besieged Madrid from turn 44 to 152, sixty-four turns of them in Invest
-    /// or Reduce, and never took it; Madrid's lowest health came at turn 62.
-    pub(crate) fn front_siege_live(&self, g: &Game) -> bool {
-        let Some(front) = self.one_war_front() else {
-            return false;
-        };
-        let window = g.standard_duration(FRONT_SIEGE_LIVE_TURNS);
-        self.sieges.iter().any(|(cid, siege)| {
-            g.cities.get(cid).is_some_and(|city| {
-                city.owner == front
-                    && self
-                        .front_city_low
-                        .get(&city.pos)
-                        .is_some_and(|(_, set)| g.turn.saturating_sub(*set) <= window)
-            }) && siege.stage != super::siege_train::SiegeStage::Hold
-                && g.turn.saturating_sub(siege.assessed) <= 1
-                && (siege.stage != super::siege_train::SiegeStage::Stage
-                    || g.turn.saturating_sub(siege.entered) <= window)
-        })
-    }
-
-    /// `front-finishes-its-capital`: an urgent counter on `threat` — a war
-    /// already running (`one_war_choose_front`) or a second front opened at
-    /// peace (`one_war_second_front`) — waits for the front's siege of a
-    /// city behind at most [`CAPITAL_PREY_WALLS`] of wall: the front rival's
-    /// original capital or last city in any stage, any other city past Stage.
-    /// The siege is not Hold, read this turn or the last, its stage entered
-    /// within [`FRONT_CAPITAL_FINISH_TURNS`] standard turns — unless
-    /// `threat`'s culture finish is projected inside that window.
-    /// `front_siege_to_finish` holds only an unwalled city past Stage. Live
-    /// King civvis-20261005T061801Z (game 105) had Pharsalos in Invest at
-    /// turn 187, walls 28/400, damage ready in 4.1 turns at 1,275 strength
-    /// against a bill of 122; at 188 Canada, at peace and the eventual
-    /// culture winner, took the plan as an urgent second front, the
-    /// declaration held for staging and then range, and Pharsalos stood at
-    /// 400/400 again by 209. Live
-    /// King civvis-20261005T060002Z (game 104) staged Canberra, Australia's
-    /// original capital and last visible city, from turn 85 to 90 with 14
-    /// units, walls 100, 318 strength against a bill of 48 and damage ready
-    /// in 4.2 turns; an urgent counter took the army to Norway at 91, and
-    /// Canberra had no siege row again for sixty turns while Australia held
-    /// 18 to 40 military (diagnosed by -60).
-    pub(crate) fn front_capital_to_finish(&self, g: &Game, threat: usize) -> bool {
-        let Some(front) = self
-            .one_war_front()
-            .filter(|_| self.front_finishes_its_capital)
-        else {
-            return false;
-        };
-        let window = g.standard_duration(FRONT_CAPITAL_FINISH_TURNS);
-        if self
-            .observed_culture_finish(g, threat)
-            .is_some_and(|turns| turns < f64::from(window))
-        {
-            return false;
-        }
-        let last_city = g.player_city_ids(front).len() == 1;
-        self.sieges.iter().any(|(cid, siege)| {
-            let past_stage = matches!(
-                siege.stage,
-                super::siege_train::SiegeStage::Invest
-                    | super::siege_train::SiegeStage::Reduce
-                    | super::siege_train::SiegeStage::Take
-            );
-            g.cities.get(cid).is_some_and(|city| {
-                city.owner == front
-                    && city.wall_hp <= CAPITAL_PREY_WALLS
-                    && ((city.is_capital && city.original_owner == front)
-                        || last_city
-                        || past_stage)
-            }) && siege.stage != super::siege_train::SiegeStage::Hold
-                && g.turn.saturating_sub(siege.assessed) <= 1
-                && g.turn.saturating_sub(siege.entered) <= window
-        })
-    }
-
-    /// `religious-threat-spares-the-front`: a rival whose clock is religious
-    /// does not take the army off its front while our cities keep the faith
-    /// we founded. A Religious Victory needs our majority too, and a war on
-    /// the rival's cities does not defend it; the counter is our own faith
-    /// (`conversion_majority_alarm` and the inquisitors), and the rival stays
-    /// a counter target for the declaration and the peace desk. Live King
-    /// civvis-20261005T060002Z (game 104) read Norway's Orthodoxy, holding
-    /// Greece, Australia and Norway, as urgent at turn 91 while all our
-    /// cities kept Buddhism, and moved the army off Canberra (diagnosed by
-    /// -60).
-    pub(crate) fn religious_threat_spares_the_front(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        self.religious_threat_spares_the_front
-            && self.rival_victory_pressure(g, rival).strategy == GrandStrategy::Religion
-            && g.players[pid]
-                .religion
-                .as_deref()
-                .is_some_and(|ours| g.civ_follows_religion(pid, ours))
-    }
-
-    /// Whether the second front `rival` is declared on while the army stays
-    /// on the front: a faith counter that is not urgent, beside a live front
-    /// siege. The war on the faith condemns its spreaders in our own land,
-    /// and that needs no army at its cities; the plan hands over once the
-    /// front's siege ends. Live King civvis-20261004T040138Z (game 47) had
-    /// Quebec City in Invest at turn 90, at 536 power against Canada's 80;
-    /// at 92 the Ethiopian faith took the second front, the plan's target
-    /// moved twelve tiles to Popayán, and the Quebec army turned around.
-    /// Popayán stayed "0 of 10 staged", Quebec was never taken, and by 126
-    /// the empire held nothing new at 822 against 139 (diagnosed by -60).
-    pub(crate) fn second_front_waits_for_the_front(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        !self.urgent_victory_threat(g, rival)
-            && self.faith_counter(g, pid, rival)
-            && self.front_siege_live(g)
-    }
-
-    /// `second-front-waits-for-its-war`: whether the second front `rival`,
-    /// still at peace with us, leaves the plan's target on the war already
-    /// running. It waits while the front is at war with us and still holds a
-    /// city within the declaration range of ours; the diplomacy desk declares
-    /// on it meanwhile (`waiting_second`), and once at war it takes the plan as
-    /// before. An urgent clock and the Diplomatic Victory leader keep their
-    /// claim on the plan: those are the fronts a running war must not delay.
-    /// The Board writes Siege rows only for the plan's target and the
-    /// campaign's cities while their owner is at war with us, so a plan aimed
-    /// at a rival still at peace left the running war without a Siege row and
-    /// the second front without a staged army. Live King
-    /// civvis-20261005T162932Z (game 143): war on America from turn 88; from
-    /// 99 the campaign read "a second front" on Egypt (a faith counter), the
-    /// Washington row vanished, and the war on America produced nothing for 51
-    /// turns until Egypt was declared on at 150. October 5: 308 such war-turns
-    /// in 20 of 58 runs (census by -60's fork).
-    pub(crate) fn second_front_waits_for_its_war(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> bool {
-        if !self.second_front_waits_for_its_war
-            || g.is_at_war(pid, rival)
-            || self.urgent_victory_threat(g, rival)
-            || self.diplomatic_contender_leader(g, pid) == Some(rival)
-        {
-            return false;
-        }
-        let Some(front) = self.one_war_front().filter(|front| *front != rival) else {
-            return false;
-        };
-        g.is_at_war(pid, front)
-            && g.player_city_ids(front)
-                .into_iter()
-                .any(|cid| Self::city_within_declaration_range(g, pid, g.cities[&cid].pos))
-    }
-
     /// A faithless Domination seat whose cities `rival`'s faith is taking:
     /// `domination_faithless_conversion_counter`. See `faith_counter_due`.
     pub(crate) fn faith_counter(&self, g: &Game, pid: usize, rival: usize) -> bool {
@@ -1601,19 +984,8 @@ impl AdvancedAi {
                 || (self.domination_counter_target(g, pid, other)
                     && g.military_power(pid)
                         >= ONE_WAR_SECOND_FRONT_RATIO * g.military_power(other).max(1.0))
-                // See `second_front_kept_when_winning`.
-                || (self.second_front_kept_when_winning
-                    && (self.one_war_front_crushed(g, pid, other)
-                        || (self.one_war_still_winning(g, pid, other)
-                            && g.cities
-                                .values()
-                                .any(|city| city.owner == pid && city.original_owner == other))))
-                // See `diplomatic_contender`.
-                || self.diplomatic_contender(g, pid, other)
                 // See `capital_prey_kept`.
-                || self.capital_prey_kept(g, pid, other)
-                // See `second_front_recently_named`.
-                || self.second_front_recently_named(g, other))
+                || self.capital_prey_kept(g, pid, other))
     }
 
     /// `stalled-peace-spares-the-counter`: whether the fatigue clause's "the
@@ -1672,7 +1044,6 @@ impl AdvancedAi {
         if !armed
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || (front.is_none() && !self.capital_prey_opens_a_front_2)
-            || (front.is_some() && self.front_siege_live(g))
         {
             return (None, Vec::new());
         }
@@ -2254,28 +1625,6 @@ impl AdvancedAi {
             .fold(now, f64::max)
     }
 
-    /// `rout-spares-the-counter`: whether a bad window offers `other` no
-    /// peace because it is the rival we are countering -- its clock urgent,
-    /// the actionable denial's rival, or a culture lane at the threat bar --
-    /// and we still hold at least its power. The war is the counter: the
-    /// peace is undone at the next counter turn, with the siege's progress
-    /// and the grievances already paid. 51 rout offers of October 4-5 were
-    /// made from the stronger army and 15 were followed by our own
-    /// declaration on the same rival within twenty turns, 7 of them while
-    /// countering; `rout-spares-a-stronger-army` spares only 1.5 times over.
-    /// Live King civvis-20261005T083500Z (game 113) offered Spain "the last
-    /// window was a rout" at turn 216 at 560 power against 483, then named it
-    /// the counter's second front at 218.
-    pub(crate) fn rout_spares_the_counter(&self, g: &Game, pid: usize, other: usize) -> bool {
-        self.rout_spares_the_counter
-            && g.military_power(pid) >= g.military_power(other).max(1.0)
-            && (self.urgent_victory_threat(g, other)
-                || self
-                    .actionable_victory_denial(g, pid)
-                    .is_some_and(|(rival, _)| rival == other)
-                || self.culture_lane_threat(g, other))
-    }
-
     /// `peace-asks-a-city`: whether a white peace offer to `other` also asks
     /// it to cede a town — not routed, from [`super::PEACE_CITY_ASK_RATIO`]
     /// times its power.
@@ -2407,146 +1756,6 @@ impl AdvancedAi {
                 .any(|city| city.is_capital && city.original_owner == other && city.owner != other)
     }
 
-    /// Whether the gene wants peace with `other` this turn, and why.
-    pub(crate) fn one_war_peace(&self, g: &Game, pid: usize, other: usize) -> Option<OneWarPeace> {
-        let front = self.one_war.as_ref().filter(|_| self.one_war_at_a_time)?;
-        if !g.is_at_war(pid, other) || g.players[other].is_minor || g.players[other].is_barbarian {
-            return None;
-        }
-        if front.target != other {
-            // A war the Domination counter wants is not a second front to
-            // close: `one_war_second_front` opened it on purpose. Live King
-            // civvis-20261003T135713Z (game 38) declared on Scythia at turn
-            // 208 for its culture surge, beside the war on Korea, and offered
-            // it "one war at a time" peace the same turn.
-            if self.second_front_war_kept(g, pid, other) {
-                return None;
-            }
-            return Some(OneWarPeace::SecondFront);
-        }
-        if let Some(next) = self.domination_followup_target(g, pid, Some(other)) {
-            let displaced = g
-                .cities
-                .values()
-                .any(|city| city.is_capital && city.original_owner == other && city.owner == next);
-            return Some(if displaced {
-                OneWarPeace::CapitalElsewhere
-            } else {
-                OneWarPeace::CapitalSecured
-            });
-        }
-        // Keep the current front until peace is actually accepted. A public
-        // victory clock is a reason to offer peace, never proof that the old
-        // enemy has stopped attacking or permission to erase its threat field.
-        // A front that is itself a threat, or a capital Domination needs at
-        // our mercy, is not traded for another rival's clock: game 29 offered
-        // Canada this peace every turn from 146 at 866-1,125 power against
-        // 218-362, to answer Georgia's faith; Canada accepted at 157 and won
-        // on Culture at 169. An urgent rival opens the second front beside
-        // it instead (`one_war_second_front`).
-        if self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && self.forced_target_player.is_none()
-            && !g.emergency_war_pair(pid, other)
-            && !self.urgent_victory_threat(g, other)
-            && !self.domination_capital_prey(g, pid, other)
-            && !self.holds_bleeding_capital_of(g, pid, other)
-            && !self.domination_counter_target(g, pid, other)
-            && self.nearest_finish_culture_clock(g, other).is_none()
-            && self
-                .actionable_victory_denial(g, pid)
-                .is_some_and(|(rival, counter)| {
-                    // A war just opened is not traded for a clock that only
-                    // now outranks it: game 36 (civvis-20261003T123922Z)
-                    // declared on the Ottomans at turn 103 and offered them
-                    // this peace at 105 and 106.
-                    let fresh_front = g.turn.saturating_sub(front.since)
-                        < g.standard_duration(ONE_WAR_FRESH_FRONT_TURNS);
-                    rival != other
-                        && counter == GrandStrategy::Conquest
-                        && self.domination_counter_target(g, pid, rival)
-                        // See `COUNTER_WAR_POWER_FLOOR`.
-                        && !self.counter_war_hopeless(g, pid, rival)
-                        && (self.urgent_victory_threat(g, rival)
-                            || (!fresh_front && !self.one_war_front_crushed(g, pid, other)))
-                })
-            && !self.one_war_capture_at_hand(g, pid, other)
-        {
-            return Some(OneWarPeace::VictoryThreat);
-        }
-        if self.one_war_still_winning(g, pid, other) {
-            return None;
-        }
-        // `rout-spares-a-stronger-army`: a bad window at this margin is a
-        // tactical loss, not a lost war. Live King civvis-20261005T003728Z
-        // (game 89) offered Persia "the last window was a rout" peace at turn
-        // 90 at 362 power against 229 and was denouncing Persia for the next
-        // war at 92; T131543Z offered Russia the same at 615 against 410 and
-        // declared on it again at 126, T232618Z India at 605 against 329 and
-        // again at 159. If the losses go on, the margin falls and peace opens.
-        if self.rout_spares_a_stronger_army
-            && g.military_power(pid)
-                >= ONE_WAR_SECOND_FRONT_RATIO * g.military_power(other).max(1.0)
-        {
-            return None;
-        }
-        // See `rout_spares_the_counter`.
-        if self.rout_spares_the_counter(g, pid, other) {
-            return None;
-        }
-        if front.window_net() <= ONE_WAR_ROUT_NET {
-            return Some(OneWarPeace::Rout);
-        }
-        let against_for = front
-            .tide_against_since
-            .map(|since| g.turn.saturating_sub(since))?;
-        if against_for >= g.standard_duration(ONE_WAR_TIDE_PATIENCE).max(1)
-            && !self.one_war_prizes_in_reach(g, pid)
-        {
-            return Some(OneWarPeace::TideTurned);
-        }
-        None
-    }
-
-    /// Whether the gene keeps pressing the war on `other` against the
-    /// fatigue clause. A breached city with a nearby capture body remains a
-    /// finishable prize even if the recent exchange has turned against us.
-    pub(crate) fn one_war_presses(&self, g: &Game, pid: usize, other: usize) -> bool {
-        let Some(front) = self.one_war.as_ref().filter(|_| self.one_war_at_a_time) else {
-            return false;
-        };
-        front.target == other
-            && g.is_at_war(pid, other)
-            && self
-                .domination_followup_target(g, pid, Some(other))
-                .is_none()
-            && (self.one_war_capture_at_hand(g, pid, other)
-                || (front.tide_against_since.is_none() && self.one_war_prizes_in_reach(g, pid)))
-    }
-
-    /// The rival a Domination seat must go to war with beside the war it is
-    /// already fighting: the owner of the next original capital once the
-    /// current front's capital is secured (`domination_followup_target`),
-    /// or a rival whose victory clock is urgent, when we outgun it
-    /// [`ONE_WAR_SECOND_FRONT_RATIO`] times over. The one-war gate kept the
-    /// plan, the declaration and the front on the burning war. Live King
-    /// civvis-20261003T040354Z held Rome's original capital from turn 199
-    /// and spent turns 199-216 on Rome's towns at 2,114 power against
-    /// Kongo's 1,347. Kongo, holding Kabasa (the last capital Domination
-    /// needed) and past its Exoplanet launch at 198, won on Science at 216.
-    pub(crate) fn one_war_second_front(&self, g: &Game, pid: usize) -> Option<usize> {
-        // See `domination_finish_front`: no new war while the war that ends
-        // the game stands.
-        if self.domination_finish_front(g, pid).is_some() {
-            return None;
-        }
-        // See `declarable_in_reach`.
-        self.one_war_second_front_named(g, pid).filter(|rival| {
-            !self.front_needs_a_declarable_rival
-                || g.is_at_war(pid, *rival)
-                || self.declarable_in_reach(g, pid, *rival)
-        })
-    }
-
     /// `front-needs-a-declarable-rival`: whether the declaration could reach
     /// `rival` — a city of theirs within the declaration range, or the far
     /// reach a denial earns (`denial_reaches_far`). A second front the
@@ -2602,8 +1811,7 @@ impl AdvancedAi {
         if !(self.capital_prey_opens_a_front || self.capital_prey_opens_a_front_2) {
             return;
         }
-        let front = self.one_war_front();
-        let (prey, near) = self.capital_prey_beside_the_front(g, pid, front);
+        let (prey, near) = self.capital_prey_beside_the_front(g, pid, None);
         if let Some(prey) = prey {
             think!(self.journal(), Military, Detail,
                    "Capital prey beside the front: {}", g.players[prey].civ;
@@ -2627,247 +1835,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Journal only: when the denial layer names a Conquest counter against
-    /// a major we are not at war with, while the front's war is running and
-    /// `one_war_second_front` does not name that rival, say which of the
-    /// second front's gates held it -- the front's peace not refused (and no
-    /// prey front), the clock not urgent, an illegal target, the outgun ratio,
-    /// no city in declaration reach, or an earlier rule's second front. Once
-    /// per rival per [`SECOND_FRONT_HELD_NOTE_TURNS`] standard turns, or when
-    /// the gates change. It decides nothing: 73 turns in 15 Immortal games
-    /// from 10-13 named such a counter with no line about it at all.
-    pub(crate) fn journal_held_second_front(&mut self, g: &Game, pid: usize) {
-        if !self.journal().wants(crate::reasoning::Level::Detail)
-            || !self.one_war_at_a_time
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || self.forced_target_player.is_some()
-        {
-            return;
-        }
-        let Some((front, closure_wanted_since)) = self
-            .one_war
-            .as_ref()
-            .map(|state| (state.target, state.closure_wanted_since))
-        else {
-            return;
-        };
-        if !g.is_at_war(pid, front) {
-            return;
-        }
-        let Some((rival, counter)) = self.actionable_victory_denial(g, pid) else {
-            return;
-        };
-        let named = self.one_war_second_front(g, pid);
-        if counter != GrandStrategy::Conquest
-            || rival == front
-            || g.is_at_war(pid, rival)
-            || named == Some(rival)
-        {
-            return;
-        }
-        let refused = closure_wanted_since.is_some_and(|since| {
-            g.turn.saturating_sub(since)
-                >= g.standard_duration(ONE_WAR_SECOND_FRONT_PATIENCE).max(1)
-        });
-        let prey_front = self.domination_capital_prey(g, pid, front);
-        // Each gate is its kind (the repeat key) and its reading.
-        let mut gates: Vec<(&'static str, String)> = Vec::new();
-        if !refused && !prey_front {
-            gates.push(("refusal", "the front's peace is not refused".to_string()));
-        }
-        let urgent =
-            self.urgent_victory_threat(g, rival) && !self.front_capital_to_finish(g, rival);
-        if !urgent && !self.faith_counter(g, pid, rival) {
-            gates.push(("urgency", "its clock is not urgent".to_string()));
-        }
-        if !self.campaign_target_legal(g, pid, rival) {
-            gates.push(("legal", "it is not a legal target".to_string()));
-        }
-        let ratio = g.military_power(pid) / g.military_power(rival).max(1.0);
-        let need = self.second_front_ratio(rival);
-        if ratio < need {
-            gates.push(("outgun", format!("outgun {ratio:.1}x of {need:.1}x")));
-        }
-        if self.front_needs_a_declarable_rival && !self.declarable_in_reach(g, pid, rival) {
-            gates.push((
-                "reach",
-                "no city of theirs within declaration reach".to_string(),
-            ));
-        }
-        if let Some(other) = named {
-            gates.push((
-                "named",
-                format!("the second front is {}", g.players[other].civ),
-            ));
-        }
-        if gates.is_empty() {
-            gates.push(("other", "no gate read; another rule holds it".to_string()));
-        }
-        // The repeat key is the set of gates, not their numbers: an outgun
-        // ratio moving 1.3x -> 1.4x is the same held front.
-        let key = gates
-            .iter()
-            .map(|(kind, _)| *kind)
-            .collect::<Vec<_>>()
-            .join(",");
-        let every = g.standard_duration(SECOND_FRONT_HELD_NOTE_TURNS);
-        let due = self
-            .second_front_held_noted
-            .get(&rival)
-            .is_none_or(|(noted, turn)| *noted != key || g.turn.saturating_sub(*turn) >= every);
-        if !due {
-            return;
-        }
-        self.second_front_held_noted.insert(rival, (key, g.turn));
-        let reading = gates
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect::<Vec<_>>()
-            .join(", ");
-        think!(self.journal(), Military, Detail,
-               "Second front held for {}", g.players[rival].civ;
-               "{reading}; the counter is named beside the war on {}", g.players[front].civ);
-    }
-
-    fn one_war_second_front_named(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.one_war_at_a_time
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || self.forced_target_player.is_some()
-        {
-            return None;
-        }
-        let front_state = self.one_war.as_ref()?;
-        let front = front_state.target;
-        // See `launched_racer_finish` (`launched-racer-yields-the-capital`):
-        // the launched racer holding the capital that completes Domination
-        // opens beside the front at once -- the front's refusal, its prey and
-        // `front_capital_to_finish` wait on a clock this rival no longer
-        // keeps. `None` with the gene off.
-        if let Some(racer) = self
-            .launched_racer_finish(g, pid)
-            .map(|(rival, _)| rival)
-            .filter(|rival| {
-                *rival != front
-                    && !g.is_at_war(pid, *rival)
-                    && self.campaign_target_legal(g, pid, *rival)
-            })
-        {
-            return Some(racer);
-        }
-        // See `capital_prey_beside_the_front`.
-        if let Some(prey) = self.capital_prey_beside_the_front(g, pid, Some(front)).0 {
-            return Some(prey);
-        }
-        // See `road_blocker_front` (`blocker-becomes-the-target`): the weak
-        // major whose closed borders shut the front's road opens it.
-        if let Some(blocker) = self
-            .road_blocker_front(g, pid)
-            .filter(|blocker| *blocker != front)
-        {
-            return Some(blocker);
-        }
-        // See `diplomatic_contender`: the Diplomatic Victory leader we crush
-        // opens the second front at once, the front's refusal or not.
-        if let Some(leader) = self.diplomatic_contender_leader(g, pid).filter(|leader| {
-            *leader != front
-                && !g.is_at_war(pid, *leader)
-                && self.campaign_target_legal(g, pid, *leader)
-        }) {
-            return Some(leader);
-        }
-        // See `dvp_leader_front` (`dvp-leader-is-the-front`): the leader one
-        // session from a Diplomatic Victory opens the second front at the
-        // declaration edge, not only once we crush it.
-        if let Some(leader) = self.dvp_leader_front(g, pid).filter(|leader| {
-            *leader != front
-                && !g.is_at_war(pid, *leader)
-                && self.campaign_target_legal(g, pid, *leader)
-        }) {
-            return Some(leader);
-        }
-        // An offered peace is not a refused one: the front gets a few turns
-        // to accept before a second war opens beside it.
-        let refused = front_state.closure_wanted_since.is_some_and(|since| {
-            g.turn.saturating_sub(since)
-                >= g.standard_duration(ONE_WAR_SECOND_FRONT_PATIENCE).max(1)
-        });
-        // A capital-prey front, or the conquest opening's own war, is never
-        // offered the peace that would free the army (`one_war_peace`), so
-        // there is no refusal to wait for: an urgent rival opens beside it at
-        // once.
-        let prey_front = self.domination_capital_prey(g, pid, front);
-        if !refused && !prey_front {
-            return None;
-        }
-        let outguns = |rival: usize| {
-            g.military_power(pid)
-                >= self.second_front_ratio(rival) * g.military_power(rival).max(1.0)
-        };
-        let usable = |rival: usize| {
-            rival != front
-                && !g.is_at_war(pid, rival)
-                && self.campaign_target_legal(g, pid, rival)
-                && outguns(rival)
-        };
-        // A faith taking our cities need not be urgent. Its front is never
-        // traded while it is capital prey, so waiting for urgency waits for
-        // the loss: live King civvis-20261003T155014Z (game 41) held the Cree
-        // as the faithless-conversion counter from turn 91, at 2.2 times their
-        // power by 110, while the army besieged a prey America. The Cree read
-        // urgent only at 116, at 1.07 times, and won on Religion at 126. The
-        // war itself counters a faith (`faith_counter_due`); any other counter
-        // still needs its siege staged, so it waits for urgency rather than
-        // pull the army off a live siege for a war that cannot open.
-        self.actionable_victory_denial(g, pid)
-            .filter(|(rival, counter)| {
-                *counter == GrandStrategy::Conquest
-                    && ((self.urgent_victory_threat(g, *rival)
-                        // See `front_capital_to_finish`.
-                        && !self.front_capital_to_finish(g, *rival))
-                        || self.faith_counter(g, pid, *rival))
-            })
-            .map(|(rival, _)| rival)
-            .filter(|rival| usable(*rival))
-            .or_else(|| {
-                self.domination_followup_target(g, pid, Some(front))
-                    .filter(|rival| refused && usable(*rival))
-            })
-    }
-
-    /// Whether a declaration on `target` is held: a major war is already
-    /// being fought against someone else and `target` is not about to win.
-    pub(crate) fn one_war_holds_declaration(&self, g: &Game, pid: usize, target: usize) -> bool {
-        if !self.one_war_at_a_time
-            || g.is_at_war(pid, target)
-            || self.one_war_second_front(g, pid) == Some(target)
-        {
-            return false;
-        }
-        // `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
-        let other_war = self
-            .without_faith_war(g, pid, self.one_war_enemies(g, pid))
-            .into_iter()
-            .any(|enemy| enemy != target);
-        // `launcher-war-serves-every-lane`: the leading space racer's war opens
-        // beside the burning one. See `advanced/launcher_war_every_lane.rs`.
-        other_war
-            && !self.urgent_victory_threat(g, target)
-            && !self.launcher_lane_war(g, pid, target)
-    }
-
-    /// A Joint War offer while any major war burns is a second front by
-    /// treaty: refused outright, whatever the target is worth to the plan.
-    pub(crate) fn one_war_refuses_joint_war(
-        &self,
-        g: &Game,
-        pid: usize,
-        deal: &DiplomaticDeal,
-    ) -> bool {
-        self.one_war_at_a_time
-            && deal.joint_war_target.is_some()
-            && !self.one_war_enemies(g, pid).is_empty()
-    }
-
     /// The enemies the force planner aims a group at: the front alone, plus
     /// any enemy with a unit within relief range of a threatened city of
     /// ours, so the column still turns for a city about to fall. The full
@@ -2878,29 +1845,7 @@ impl AdvancedAi {
         threatened_city: Option<u32>,
         enemies: &[usize],
     ) -> Vec<usize> {
-        let Some(front) = self.one_war_front() else {
-            return enemies.to_vec();
-        };
-        if !enemies.contains(&front) {
-            return enemies.to_vec();
-        }
-        let threatened = threatened_city
-            .and_then(|cid| g.cities.get(&cid))
-            .map(|city| city.pos);
-        enemies
-            .iter()
-            .copied()
-            .filter(|enemy| {
-                *enemy == front
-                    || threatened.is_some_and(|city| {
-                        g.units.values().any(|unit| {
-                            unit.owner == *enemy
-                                && g.rules.units[unit.kind].class == "military"
-                                && g.wdist(unit.pos, city) <= ONE_WAR_RELIEF_REACH
-                        })
-                    })
-            })
-            .collect()
+        enemies.to_vec()
     }
 }
 

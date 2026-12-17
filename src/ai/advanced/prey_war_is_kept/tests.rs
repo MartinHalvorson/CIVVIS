@@ -65,7 +65,6 @@ fn a_rival_near_our_power_or_at_peace_is_not_kept() {
 fn a_faith_war_on_prey_stays_a_front() {
     let mut game = prey_at_war();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_faith_war_is_no_front();
     ai.faith_war_before_the_flip_war = Some(FaithWar {
         rival: 1,
         opened: 88,

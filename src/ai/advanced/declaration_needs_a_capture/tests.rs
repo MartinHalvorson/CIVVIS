@@ -361,9 +361,7 @@ fn declared_front(gene: bool) -> (Game, AdvancedAi, u32, u32) {
     Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(walled, 100);
     army(&mut g, &["swordsman"; 6], 2);
     let mut ai = seat(true);
-    if gene {
-        ai.enable_declared_capture_is_the_objective();
-    }
+    if gene {}
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Conquest,
         target_player: Some(1),
@@ -386,100 +384,4 @@ fn declare(g: &mut Game, ai: &AdvancedAi, open: u32) {
     g.apply(0, &Action::DeclareWar { player: 1 })
         .expect("a Formal War is legal");
     assert!(g.is_at_war(0, 1));
-}
-
-#[test]
-fn declared_capture_ships_off() {
-    opt_in_off_in_both_controllers("declared-capture-is-the-objective", |ai| {
-        ai.declared_capture_is_the_objective
-    });
-}
-
-#[test]
-fn off_the_walled_objective_stays_after_the_declaration() {
-    let (mut g, mut ai, open, walled) = declared_front(false);
-    declare(&mut g, &ai, open);
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(walled));
-    assert!(ai.declared_capture.is_none());
-}
-
-#[test]
-fn the_gates_city_is_the_first_objective_through_its_window() {
-    let (mut g, mut ai, open, walled) = declared_front(true);
-    let journal = Journal::recording();
-    ai.attach_journal(journal.handle());
-    // Before the declaration: nothing latches.
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(walled));
-    declare(&mut g, &ai, open);
-    assert!(ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(open));
-    let hold = ai.declared_capture.clone().expect("latched");
-    assert_eq!(hold.displaced, Some(walled));
-    assert_eq!(hold.until, g.turn + OPEN_WINDOW as u32);
-    // Called again the same turn: no change, one line.
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    // The next assessment re-aims at the walled city; the hold puts it back.
-    g.turn += 1;
-    ai.plan.as_mut().unwrap().target_city = Some(walled);
-    assert!(ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(open));
-    let lines = journal
-        .since(0)
-        .thoughts
-        .iter()
-        .filter(|t| {
-            t.headline
-                .starts_with("Campaign holds the declared capture")
-        })
-        .count();
-    assert_eq!(lines, 2, "one line a turn");
-    // Past the window: released, the planner's objective stands.
-    g.turn = hold.until + 1;
-    ai.plan.as_mut().unwrap().target_city = Some(walled);
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(walled));
-    assert!(ai.declared_capture.is_none());
-}
-
-#[test]
-fn walls_the_corps_cannot_open_release_the_hold() {
-    let (mut g, mut ai, open, walled) = declared_front(true);
-    declare(&mut g, &ai, open);
-    assert!(ai.declared_capture_holds_the_plan(&g, 0));
-    g.turn += 1;
-    {
-        let city = g.cities.get_mut(&open).unwrap();
-        city.buildings.push(crate::name!("walls"));
-        city.wall_hp = 100;
-    }
-    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(open, 100);
-    ai.plan.as_mut().unwrap().target_city = Some(walled);
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(walled));
-    assert!(ai.declared_capture.is_none());
-}
-
-#[test]
-fn a_taken_city_or_a_home_emergency_releases_the_hold() {
-    let (mut g, mut ai, open, _) = declared_front(true);
-    declare(&mut g, &ai, open);
-    assert!(ai.declared_capture_holds_the_plan(&g, 0));
-    // A home emergency: the plan holds a city of ours.
-    g.turn += 1;
-    let home = g.player_city_ids(0)[0];
-    ai.plan.as_mut().unwrap().target_city = Some(home);
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(home));
-    assert!(ai.declared_capture.is_none());
-
-    let (mut g, mut ai, open, walled) = declared_front(true);
-    declare(&mut g, &ai, open);
-    assert!(ai.declared_capture_holds_the_plan(&g, 0));
-    g.turn += 1;
-    g.cities.get_mut(&open).unwrap().owner = 0;
-    ai.plan.as_mut().unwrap().target_city = Some(walled);
-    assert!(!ai.declared_capture_holds_the_plan(&g, 0));
-    assert_eq!(ai.plan.as_ref().unwrap().target_city, Some(walled));
 }

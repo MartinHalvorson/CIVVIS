@@ -84,14 +84,6 @@ pub(super) enum CuratorPost {
 const CURATED_KINDS: [&str; 3] = ["writing", "art", "music"];
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat now: on, an active Culture target,
-    /// and the lane still open.
-    pub(super) fn curator_seat_active(&self, g: &Game) -> bool {
-        self.curator_sits_with_the_works
-            && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-    }
-
     /// Writing, Art and Music works housed in each of `pid`'s cities, where
     /// the host placed them on a mirrored seat.
     pub(super) fn curated_works_by_city(g: &Game, pid: usize) -> BTreeMap<u32, usize> {
@@ -109,122 +101,6 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// Whether the empire holds the works that make Curator Pingala's next
-    /// promotion. False with the gene off or for another target.
-    pub(super) fn curator_comes_next(&self, g: &Game, pid: usize) -> bool {
-        self.curator_seat_active(g)
-            && Self::curated_works_by_city(g, pid).values().sum::<usize>() >= CURATOR_MIN_WORKS
-    }
-
-    /// See the module: with a title in hand, Pingala takes Curator first once
-    /// the works stand. True when the promotion was applied.
-    pub(super) fn promote_the_curator(&self, g: &mut Game, pid: usize) -> bool {
-        if g.governor_titles_available(pid) == 0
-            || !self.curator_comes_next(g, pid)
-            || !g
-                .available_governor_promotions(pid, "pingala")
-                .iter()
-                .any(|promotion| *promotion == "curator")
-        {
-            return false;
-        }
-        let applied = g
-            .apply(
-                pid,
-                &Action::PromoteGovernor {
-                    governor: crate::name!("pingala"),
-                    promotion: crate::name!("curator"),
-                },
-            )
-            .is_ok();
-        if applied {
-            think!(self.journal(), Government, Decision,
-                   "Pingala takes Curator";
-                   "curator-sits-with-the-works: {} Writing, Art and Music works stand",
-                   Self::curated_works_by_city(g, pid).values().sum::<usize>());
-        }
-        applied
-    }
-
-    /// What a Pingala holding Curator does with his post this turn: move to
-    /// the city with the most works, or hold his seat while the stay or his
-    /// city's Loyalty says so. `None` with the gene off, without Curator,
-    /// inside the host's delays, or when no city clears the margin.
-    pub(super) fn curator_post(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<CuratorPost> {
-        if !self.curator_seat_active(g) {
-            return None;
-        }
-        let state = g.players[pid].governor_roster.get("pingala")?;
-        let current = state.city?;
-        if !state.promotions.contains("curator")
-            || state.disabled_until > g.turn
-            || self.governor_requested_this_turn(g, "pingala")
-        {
-            return None;
-        }
-        let works = Self::curated_works_by_city(g, pid);
-        let seat = g.cities.get(&current).filter(|city| city.owner == pid);
-        let here = seat.map_or(0, |_| works.get(&current).copied().unwrap_or(0));
-        let occupied: BTreeSet<u32> = g.players[pid]
-            .governor_roster
-            .values()
-            .filter_map(|other| other.city)
-            .collect();
-        let (city, count) = works
-            .iter()
-            .filter(|(city, count)| {
-                **city != current
-                    && !occupied.contains(*city)
-                    && **count >= here + CURATOR_MARGIN_WORKS
-                    && **count * 2 >= here * 3
-                    && self.governor_dividend_safe_city(g, pid, **city, plan)
-            })
-            .max_by_key(|(city, count)| (**count, std::cmp::Reverse(g.cities[*city].pos)))
-            .map(|(city, count)| (*city, *count))?;
-        if let Some(seat) = seat {
-            if seat.loyalty < CURATOR_LEAVES_LOYALTY
-                || self.base.loyalty_emergency(g, current).is_some()
-            {
-                return Some(CuratorPost::Hold {
-                    city,
-                    works: count,
-                    reason: format!(
-                        "{} needs a Governor for its Loyalty ({:.0})",
-                        seat.name, seat.loyalty
-                    ),
-                });
-            }
-        }
-        let settle = g
-            .standard_duration(g.rules.governors["pingala"].establish_turns)
-            .max(1);
-        // Until he is established wherever anyone posted him; and where he
-        // sits with works, the longer stay that keeps him off a near tie.
-        let stay = if here > 0 {
-            g.standard_duration(CURATOR_MIN_STAY_STANDARD).max(settle)
-        } else {
-            settle
-        };
-        let age = self.governor_residence_age(g, pid, "pingala");
-        if age < stay {
-            return Some(CuratorPost::Hold {
-                city,
-                works: count,
-                reason: format!("he was posted {age} turn(s) ago and stays {stay}"),
-            });
-        }
-        Some(CuratorPost::Move {
-            city,
-            works: count,
-            here,
-        })
-    }
-
     /// The city a Pingala holding Curator moves to now, with its works and
     /// his own city's: [`Self::curator_post`]'s move, if any.
     #[cfg(test)]
@@ -234,7 +110,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, usize, usize)> {
-        match self.curator_post(g, pid, plan)? {
+        match {
+            return None;
+        } {
             CuratorPost::Move { city, works, here } => Some((city, works, here)),
             CuratorPost::Hold { .. } => None,
         }
@@ -249,21 +127,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        let (city, works, here) = match self.curator_post(g, pid, plan) {
-            None => return false,
-            Some(CuratorPost::Hold {
-                city,
-                works,
-                reason,
-            }) => {
-                think!(self.journal(), Government, Detail,
-                       "Pingala keeps his seat";
-                       "curator-sits-with-the-works: {} holds {works} Writing, Art and Music \
-                        work(s), but {reason}", g.cities[&city].name);
-                return false;
-            }
-            Some(CuratorPost::Move { city, works, here }) => (city, works, here),
-        };
+        let (city, works, here) = return false;
         if g.apply(
             pid,
             &Action::ReassignGovernor {

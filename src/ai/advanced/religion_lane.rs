@@ -229,75 +229,6 @@ impl AdvancedAi {
         claimed < g.max_religions() && g.turn * 2 <= g.max_turns.max(1)
     }
 
-    /// Whether v2 has reached the last call for a Prophet race this empire
-    /// has not yet begun. An observed rival only fills a slot when it earns
-    /// Prophet points now and can reach the currently offered Prophet inside
-    /// the bounded horizon; pending Prophets already consume their slots.
-    pub(super) fn skip_prophet_race_2_for(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: Option<VictoryTarget>,
-    ) -> bool {
-        let player = &g.players[pid];
-        if !self.skip_the_prophet_race_2
-            || self.rival_races_for_the_prophet
-            || target == Some(VictoryTarget::Religion)
-            || self.taxis_kit(g, pid)
-            || player.religion.is_some()
-            || player.prophet_pending
-            || !self.prophet_race_open_for(g, pid)
-        {
-            return false;
-        }
-
-        // Do not cancel a race this empire has already paid to enter.
-        if g.great_person_points_per_turn(pid)
-            .get("prophet")
-            .copied()
-            .unwrap_or(0.0)
-            > f64::EPSILON
-        {
-            return false;
-        }
-
-        let claimed = g.religions_founded()
-            + g.players
-                .iter()
-                .filter(|candidate| candidate.prophet_pending)
-                .count();
-        let open_slots = g.max_religions().saturating_sub(claimed);
-        if open_slots == 0 {
-            return false;
-        }
-
-        let rivals_at_last_call = g
-            .players
-            .iter()
-            .filter(|candidate| {
-                candidate.id != pid
-                    && candidate.alive
-                    && !candidate.is_minor
-                    && !candidate.is_barbarian
-                    && candidate.religion.is_none()
-                    && !candidate.prophet_pending
-            })
-            .filter(|candidate| {
-                let rate = g
-                    .great_person_points_per_turn(candidate.id)
-                    .get("prophet")
-                    .copied()
-                    .unwrap_or(0.0);
-                rate > f64::EPSILON
-                    && (g.gp_cost(candidate.id, "prophet")
-                        - candidate.gpp.get("prophet").copied().unwrap_or(0.0))
-                    .max(0.0)
-                        <= rate * PROPHET_RACE_LAST_CALL_TURNS
-            })
-            .count();
-        rivals_at_last_call >= open_slots
-    }
-
     /// Whether the optional secondary Prophet race is compatible with the
     /// seat's explicit lane. Science has a long, dead-end-free
     /// beeline and the 2026-09-01 deployment screen showed the race cutting
@@ -334,7 +265,6 @@ impl AdvancedAi {
             && (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
             && self.religious_opening_viable(g, pid)
-            && !self.skip_prophet_race_2_for(g, pid, target)
     }
 
     pub(super) fn religious_production(&self, g: &mut Game, pid: usize) {
@@ -864,7 +794,7 @@ impl AdvancedAi {
             }
             _ => 80.0,
         };
-        let reserve = self.conversion_faith_reserve(g, pid, reserve)
+        let reserve = reserve
             // See `advanced/culture_band_bank.rs`.
             + self.culture_band_bank(g, pid)
             // See `advanced/religion_seat_fields_apostles.rs`.

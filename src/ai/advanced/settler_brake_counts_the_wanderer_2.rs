@@ -62,7 +62,7 @@ impl AdvancedAi {
     /// Whether either version of the wanderer brake is on: version two keeps
     /// everything version one does.
     pub(super) fn wanderer_brake_on(&self) -> bool {
-        self.settler_brake_counts_the_wanderer || self.settler_brake_counts_the_wanderer_2
+        self.settler_brake_counts_the_wanderer_2
     }
 
     /// Our live Settlers whose last stranded stamp is younger than

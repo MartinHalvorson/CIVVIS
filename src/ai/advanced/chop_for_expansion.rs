@@ -283,62 +283,6 @@ impl AdvancedAi {
                     .then(left.pos.cmp(&right.pos))
             })
     }
-
-    /// The errand. `None` means it did not apply and the ordinary Builder
-    /// decision runs untouched; `Some(acted)` is this Builder's whole turn.
-    pub(super) fn chop_for_expansion_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        strategy: GrandStrategy,
-    ) -> Option<bool> {
-        if !self.chop_for_expansion {
-            return None;
-        }
-        let from = g.units.get(&uid)?.pos;
-        let best = self.best_chop_candidate(g, pid, from, strategy)?;
-        if best.pos == from {
-            let operation = g
-                .builder_operations(pid, from)
-                .into_iter()
-                .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
-                .max_by(|left, right| {
-                    self.chop_production_payout(g, pid, from, left)
-                        .total_cmp(&self.chop_production_payout(g, pid, from, right))
-                        .then(right.cmp(left))
-                })?;
-            think!(self.journal(), Expansion, Detail,
-                   "Clearing {} at {from:?} for the Settler", plain(&operation);
-                   "it pays {:.0} production, and the Settler still owes more than {:.0}",
-                   best.payout, best.payout / CHOP_MIN_SHARE; from);
-            // ⚠ The Builder is retired by the engine when this spends its last
-            // charge, so nothing may touch `uid` after the operation lands.
-            let acted = g
-                .apply(
-                    pid,
-                    &Action::Improve {
-                        unit: uid,
-                        improvement: Name::new(&operation),
-                    },
-                )
-                .is_ok();
-            if acted {
-                self.builder_targets.remove(&uid);
-            }
-            return Some(acted);
-        }
-        self.builder_targets.insert(uid, best.pos);
-        let stepped = if self.builder_reach_safety_on() {
-            self.builder_step_out_of_reach(g, pid, uid, best.pos)
-        } else {
-            self.builder_step_toward_barbarian_safe(g, pid, uid, best.pos)
-        };
-        // A destination we cannot step toward must not eat the turn: falling
-        // through lets the ordinary Builder decision run, exactly as the
-        // shipped sweep does when its own target is unreachable.
-        stepped.then_some(true)
-    }
 }
 
 #[cfg(test)]
@@ -373,7 +317,6 @@ mod tests {
         g.map.tiles.get_mut(&wood).unwrap().feature = Some(crate::name!("forest"));
         let builder = g.spawn_test_unit("builder", 0, wood);
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-        ai.enable_chop_for_expansion();
         (g, ai, city, builder, wood)
     }
 
@@ -385,11 +328,6 @@ mod tests {
         let city = g.cities.get_mut(&city).unwrap();
         city.queue = vec![settler];
         city.production = 0.0;
-    }
-
-    #[test]
-    fn chop_for_expansion_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chop-for-expansion", |ai| ai.chop_for_expansion);
     }
 
     /// The premise the gene exists to correct: the engine has always offered
@@ -428,68 +366,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_builder_on_a_forest_chops_it_for_the_settler() {
-        let (mut g, mut ai, city, builder, wood) = fixture();
-        build_a_settler(&mut g, city);
-        let payout = ai.chop_production_payout(&g, 0, wood, "chop_woods");
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            Some(true)
-        );
-        assert_eq!(g.map.tiles[&wood].feature, None, "the Forest is cleared");
-        assert_eq!(
-            g.cities[&city].production, payout,
-            "and the Settler is paid what the engine priced the Forest at"
-        );
-    }
-
-    #[test]
-    fn a_builder_walks_to_the_chop_it_is_not_standing_on() {
-        let (mut g, mut ai, city, _, _) = fixture();
-        build_a_settler(&mut g, city);
-        let away = (4, 4);
-        let builder = g.spawn_test_unit("builder", 0, away);
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            Some(true)
-        );
-        assert_ne!(g.units[&builder].pos, away, "it set off for the Forest");
-        assert_eq!(ai.builder_targets[&builder], (6, 5));
-    }
-
-    #[test]
-    fn no_settler_in_production_is_no_errand() {
-        let (mut g, mut ai, city, builder, _) = fixture();
-        g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
-            unit: crate::name!("warrior"),
-        }];
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            None,
-            "the errand has no deadline, so the ordinary decision runs"
-        );
-    }
-
-    /// The whole payout is wasted on a Settler that completes anyway.
-    #[test]
-    fn a_settler_finishing_this_turn_is_not_chopped_for() {
-        let (mut g, mut ai, city, builder, _) = fixture();
-        build_a_settler(&mut g, city);
-        let cost = g.item_cost_for_city(
-            0,
-            city,
-            &Item::Unit {
-                unit: crate::name!("settler"),
-            },
-        );
-        g.cities.get_mut(&city).unwrap().production = cost - 1.0;
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            None
-        );
-    }
-
     /// A payout too small to matter is not worth a Builder charge.
     #[test]
     fn a_chop_below_the_share_floor_is_refused() {
@@ -519,91 +395,9 @@ mod tests {
     }
 
     #[test]
-    fn a_food_only_clearance_does_not_serve_a_settler() {
-        let (mut g, mut ai, city, builder, wood) = fixture();
-        build_a_settler(&mut g, city);
-        g.players[0].techs.insert(crate::name!("irrigation"));
-        g.map.tiles.get_mut(&wood).unwrap().feature = Some(crate::name!("marsh"));
-        assert!(
-            g.builder_operations(0, wood)
-                .iter()
-                .any(|operation| operation == "clear_marsh"),
-            "the engine still offers the operation"
-        );
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            None,
-            "but Marsh pays Food and a Settler is bought with hammers"
-        );
-    }
-
-    #[test]
     fn chop_spares_the_worked_tile_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chop-spares-the-worked-tile", |ai| {
             ai.chop_spares_the_worked_tile
         });
-    }
-
-    /// A Forest the citizen plan works is left standing, and one it does not
-    /// work is cleared, whichever the fixture's two citizens chose.
-    #[test]
-    fn a_worked_forest_is_spared_and_an_idle_one_is_cleared() {
-        let (mut g, mut ai, city, builder, wood) = fixture();
-        build_a_settler(&mut g, city);
-        ai.enable_chop_spares_the_worked_tile();
-        let worked = g.city_citizen_plan(city).worked_tiles.contains(&wood);
-        assert_eq!(ai.chop_spares(&g, wood), worked);
-        let step = ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion);
-        if worked {
-            assert_eq!(step, None, "the only Forest is worked: no errand");
-            assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
-        } else {
-            assert_eq!(step, Some(true));
-            assert_eq!(
-                g.map.tiles[&wood].feature, None,
-                "the idle Forest is cleared"
-            );
-        }
-    }
-
-    /// A city with a citizen for every tile it owns works the Forest, so the
-    /// gene prices it at nothing; with the gene off the price is unchanged.
-    #[test]
-    fn a_fully_worked_city_keeps_its_forest() {
-        let (mut g, mut ai, city, builder, wood) = fixture();
-        build_a_settler(&mut g, city);
-        let owned = g.cities[&city].owned_tiles.len();
-        g.cities.get_mut(&city).unwrap().pop = owned as _;
-        assert!(
-            g.city_citizen_plan(city).worked_tiles.contains(&wood),
-            "fixture: every owned tile has a citizen"
-        );
-        let plain = ai.chop_production_payout(&g, 0, wood, "chop_woods");
-        assert!(plain > 0.0, "gene off: the worked Forest keeps its price");
-
-        ai.enable_chop_spares_the_worked_tile();
-        assert!(ai.chop_spares(&g, wood));
-        assert_eq!(ai.chop_production_payout(&g, 0, wood, "chop_woods"), 0.0);
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            None
-        );
-        assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
-    }
-
-    #[test]
-    fn the_gene_off_is_byte_identical() {
-        let (mut g, mut ai, city, builder, wood) = fixture();
-        build_a_settler(&mut g, city);
-        ai.disable_chop_for_expansion();
-        assert_eq!(
-            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
-            None
-        );
-        assert_eq!(
-            g.map.tiles[&wood].feature,
-            Some(crate::name!("forest")),
-            "nothing was cleared"
-        );
     }
 }

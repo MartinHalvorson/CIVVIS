@@ -14,7 +14,6 @@ pub(crate) fn emperor_governor(gene: bool) -> BasicAi {
     let mut ai = BasicAi::new();
     ai.monument_first = true;
     ai.campus_before_the_army_2 = true;
-    ai.builder_before_the_army_3 = true;
     ai.granary_before_the_army_2 = true;
     ai.housing_reserve = true;
     ai.industrial_hub = true;

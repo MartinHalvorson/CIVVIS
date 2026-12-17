@@ -33,7 +33,7 @@ impl AdvancedAi {
         // A Seowon's lost output is Campus output, irrespective of the
         // district taking its neighbor. Honor the same expansion-phase
         // Science pricing as a new Campus, not the intruding district's lane.
-        let lane = self.campus_pricing_lane("campus", lane);
+        let lane = lane;
         let Some(tile) = g.map.get(pos) else {
             return 0.0;
         };

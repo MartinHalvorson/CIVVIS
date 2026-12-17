@@ -38,44 +38,6 @@ pub(crate) const OUTGUNNED_UPGRADE_RATIO: f64 = 2.0;
 pub(crate) const OUTGUNNED_UPGRADE_FROM: u32 = 45;
 
 impl AdvancedAi {
-    /// The neighbour at peace fielding the largest multiple of our power,
-    /// when that multiple is at least [`OUTGUNNED_UPGRADE_RATIO`]. `None`
-    /// with the gene off, before the window and at war with any major.
-    pub(super) fn outgunned_peace_rival(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
-        // `peace-upgrade-waits-for-writing` opens the same arm. See
-        // `advanced/peace_upgrade_waits_for_writing.rs`.
-        if !self.peace_upgrade_waits_for_writing
-            || g.turn < g.standard_duration(OUTGUNNED_UPGRADE_FROM)
-            || Self::at_war_with_a_major(g, pid)
-        {
-            return None;
-        }
-        let ours: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
-            .collect();
-        if ours.is_empty() {
-            return None;
-        }
-        let power = g.military_power(pid).max(1.0);
-        g.players
-            .iter()
-            .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.has_met(pid, other.id)
-                    && !g.are_friends(pid, other.id)
-                    && Self::outgunned_city_near(g, &ours, other.id)
-            })
-            .map(|other| (other.id, g.military_power(other.id) / power))
-            .filter(|(_, ratio)| *ratio >= OUTGUNNED_UPGRADE_RATIO)
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-    }
-
     /// Whether one of `rival`'s cities stands within
     /// [`DETERRENCE_NEAR_TILES`] of one of `ours`.
     fn outgunned_city_near(g: &Game, ours: &[Pos], rival: usize) -> bool {
@@ -85,38 +47,6 @@ impl AdvancedAi {
                     .iter()
                     .any(|home| g.wdist(*home, city.pos) <= DETERRENCE_NEAR_TILES)
         })
-    }
-
-    /// The standing army's upgrade while [`Self::outgunned_peace_rival`]
-    /// reads a neighbour. `None` with the gene off.
-    ///
-    /// `outgunned-peace-learns-the-upgrade-3` also reads a neighbour's
-    /// technology lead. See `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
-    /// `peace-upgrade-waits-for-writing` names Writing in the upgrade's
-    /// place until it is known. See
-    /// `advanced/peace_upgrade_waits_for_writing.rs`.
-    pub(super) fn outgunned_peace_upgrade_tech(&self, g: &Game, pid: usize) -> Option<Name> {
-        self.outgunned_peace_rival(g, pid)?;
-        let upgrade = self.standing_army_upgrade_tech(g, pid)?;
-        Some(self.outgunned_peace_writes_first(g, pid).unwrap_or(upgrade))
-    }
-
-    /// The journal's reason when this gene, not a war, named the upgrade.
-    pub(super) fn outgunned_peace_upgrade_reason(
-        &self,
-        g: &Game,
-        pid: usize,
-        step: &str,
-        goal: &str,
-    ) -> Option<String> {
-        if let Some(reason) = self.outgunned_peace_writes_first_reason(g, pid, step) {
-            return Some(reason);
-        }
-        let (rival, ratio) = self.outgunned_peace_rival(g, pid)?;
-        Some(format!(
-            "outgunned-peace-learns-the-upgrade: the {step} step toward {goal}, the standing army's upgrade; {} fields {ratio:.1}x our power within {DETERRENCE_NEAR_TILES} tiles at peace",
-            g.players[rival].civ
-        ))
     }
 }
 

@@ -150,31 +150,6 @@ fn domination_denial_keeps_peace_deadline_and_does_not_invent_a_declaration() {
 }
 
 #[test]
-fn domination_denial_still_requires_a_solvent_staged_army() {
-    for blocker in ["treasury", "staging"] {
-        let (mut g, mut ai, plan) = staged_domination_denial();
-        match blocker {
-            "treasury" => {
-                ai.war_needs_a_treasury = true;
-                g.players[0].gold = 0.0;
-                g.players[0].gold_per_turn = -50.0;
-                assert!(!ai.war_is_affordable(&g, 0));
-            }
-            "staging" => {
-                for uid in g.player_unit_ids(0) {
-                    g.remove_unit(uid);
-                }
-                assert!(!ai.campaign_staged_for_war(&g, 0, 1, (20, 12), true));
-            }
-            _ => unreachable!(),
-        }
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-        assert!(!g.is_at_war(0, 1), "{blocker}");
-        assert_eq!(ai.air_surge_plan.as_ref().unwrap().declared_turn, None);
-    }
-}
-
-#[test]
 fn denial_still_cancels_air_preparations_for_other_lanes_and_home_danger() {
     for lane in [VictoryTarget::Science, VictoryTarget::Culture] {
         let (mut g, mut ai) = urgent_surging_opponent(false, false);

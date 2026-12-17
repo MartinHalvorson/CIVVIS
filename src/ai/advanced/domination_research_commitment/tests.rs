@@ -39,7 +39,6 @@ fn fixture() -> (Game, u32, AdvancedAi, StrategicPlan, Item) {
     );
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
-    ai.enable_research_building_catchup();
     ai.preempt_margin = 1.25;
     // Keep this a research reservation, without another enabled debt choosing first.
     ai.expansion_best_idle_city_2 = false;
@@ -126,59 +125,6 @@ fn local_defense_can_still_replace_a_library() {
 }
 
 #[test]
-fn parity_unmet_or_dead_rivals_do_not_create_a_research_commitment() {
-    for control in ["parity", "unmet", "dead"] {
-        let (mut g, cid, mut ai, plan, item) = fixture();
-        match control {
-            "parity" => {
-                Arc::make_mut(&mut g.observed_yield_adjustments).clear();
-            }
-            "unmet" => {
-                g.players[0].met.clear();
-            }
-            "dead" => {
-                g.players[1].alive = false;
-            }
-            _ => unreachable!(),
-        }
-        assert!(
-            !ai.domination_research_catchup_needed(&g, 0, &plan),
-            "{control}"
-        );
-        g.apply(
-            0,
-            &Action::Produce {
-                city: cid,
-                item: item.clone(),
-            },
-        )
-        .unwrap();
-        ai.advanced_production(&mut g, 0, &plan, false);
-        assert_ne!(g.cities[&cid].queue.first(), Some(&item), "{control}");
-    }
-}
-
-#[test]
-fn disabled_catchup_and_other_lanes_keep_the_existing_review() {
-    let (g, _, ai, plan, _) = fixture();
-    let mut disabled = ai.clone();
-    disabled.research_building_catchup = false;
-    assert!(!disabled.domination_research_catchup_needed(&g, 0, &plan));
-    for target in [
-        VictoryTarget::Science,
-        VictoryTarget::Culture,
-        VictoryTarget::Score,
-    ] {
-        let mut other = ai.clone();
-        other.retarget(target);
-        assert!(!other.domination_research_catchup_needed(&g, 0, &plan));
-    }
-    let mut recovery = plan.clone();
-    recovery.strategy = GrandStrategy::Recovery;
-    assert!(!ai.domination_research_catchup_needed(&g, 0, &recovery));
-}
-
-#[test]
 fn an_illegal_library_is_not_protected() {
     let (mut g, cid, mut ai, plan, item) = fixture();
     g.apply(
@@ -195,28 +141,6 @@ fn an_illegal_library_is_not_protected() {
     ));
     ai.advanced_production(&mut g, 0, &plan, false);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
-}
-
-#[test]
-fn economic_recovery_does_not_gain_a_new_research_override() {
-    let (mut g, cid, mut ai, plan, item) = fixture();
-    g.apply(
-        0,
-        &Action::Produce {
-            city: cid,
-            item: item.clone(),
-        },
-    )
-    .unwrap();
-    g.players[0].gold = 0.0;
-    g.players[0].gold_per_turn = -20.0;
-    let mut control_g = g.clone();
-    let mut control_ai = ai.clone();
-    control_ai.research_building_catchup = false;
-    assert!(ai.live_war_economy_requires_recovery(&g, 0, &ai.counts(&g, 0)));
-    ai.advanced_production(&mut g, 0, &plan, false);
-    control_ai.advanced_production(&mut control_g, 0, &plan, false);
-    assert_eq!(g.cities[&cid].queue, control_g.cities[&cid].queue);
 }
 
 #[test]
@@ -247,17 +171,6 @@ fn placed_campus_fixture() -> (Game, u32, AdvancedAi, StrategicPlan, Item) {
         cost: 70.0,
     });
     (g, cid, ai, plan, Item::District { district, pos })
-}
-
-#[test]
-fn placed_campus_catchup_is_reserved_and_survives_production_review() {
-    let (mut g, cid, mut ai, plan, item) = placed_campus_fixture();
-    assert!(g.can_produce(0, cid, &item));
-    assert!(ai.domination_research_catchup_needed(&g, 0, &plan));
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-    ai.advanced_production(&mut g, 0, &plan, false);
-    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }
 
 #[test]

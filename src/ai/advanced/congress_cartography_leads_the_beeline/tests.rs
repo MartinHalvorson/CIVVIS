@@ -147,7 +147,6 @@ fn the_rocketry_beeline_takes_the_cartography_branch_first() {
 
     // A pick the Statue's road credits stands.
     let mut statue = seat(true, true);
-    statue.enable_diplo_seat_statue_harbor();
     statue.enable_science_seat_builds_the_statue();
     statue.enable_statue_road_takes_celestial_navigation();
     assert!(statue.statue_road_research_value(&game, 0, "astrology") > 0.0);

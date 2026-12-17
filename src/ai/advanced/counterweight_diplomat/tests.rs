@@ -49,7 +49,6 @@ fn g200_turn_103(lane: VictoryTarget) -> (Game, AdvancedAi, u32) {
     g.current = 0;
     g.turn = 103;
     let mut ai = AdvancedAi::targeting(lane);
-    ai.enable_counterweight_spends_the_bank();
     assert!(g.civ_follows_religion(0, "Buddhism"));
     assert!(g
         .unit_purchase_cost(0, quito, "missionary", "faith")
@@ -73,81 +72,6 @@ fn two_in_the_field(g: &mut Game) {
         let uid = g.spawn_test_unit("missionary", 0, (5, 10));
         g.units.get_mut(&uid).unwrap().religion = Some("Confucianism".into());
     }
-}
-
-#[test]
-fn counterweight_defends_the_diplomat_is_opt_in() {
-    opt_in_off_in_both_controllers("counterweight-defends-the-diplomat", |ai| {
-        ai.counterweight_defends_the_diplomat
-    });
-}
-
-/// The Domination lane is answered either way; the Diplomacy lane only under
-/// the gene; the Culture lane never.
-#[test]
-fn the_gene_opens_the_diplomacy_lane_only() {
-    let (g, mut ai, _) = g200_turn_103(VictoryTarget::Diplomacy);
-    assert!(!ai.counterweight_lane(&g));
-    assert_eq!(
-        ai.counterweight_cap(&g, 0, "Buddhism", 2),
-        2,
-        "off: shipped"
-    );
-    ai.enable_counterweight_defends_the_diplomat();
-    assert!(ai.counterweight_lane(&g));
-    assert_eq!(ai.counterweight_cap(&g, 0, "Buddhism", 2), 3);
-
-    let (g, mut ai, _) = g200_turn_103(VictoryTarget::Culture);
-    ai.enable_counterweight_defends_the_diplomat();
-    assert!(!ai.counterweight_lane(&g));
-    assert_eq!(ai.counterweight_cap(&g, 0, "Buddhism", 2), 2);
-
-    let (g, ai, _) = g200_turn_103(VictoryTarget::Domination);
-    assert!(ai.counterweight_lane(&g));
-}
-
-/// 171157Z: our own faith holds none of our cities. Stock, the founder path
-/// has nothing it can buy and the bank stays whole; under the gene the seat
-/// defends as a faithless one and buys the Confucian counterweight.
-#[test]
-fn a_founder_with_no_city_of_its_faith_buys_the_counterweight() {
-    for gene in [false, true] {
-        let (mut g, mut ai, _) = g200_turn_103(VictoryTarget::Diplomacy);
-        g.players[0].religion = Some("Catholicism".into());
-        if gene {
-            ai.enable_counterweight_defends_the_diplomat();
-        }
-        assert_eq!(ai.counterweight_faithless(&g, 0), gene);
-        two_in_the_field(&mut g);
-        ai.religious_defense(&mut g, 0, "Buddhism");
-        if gene {
-            assert_eq!(counterweight_missionaries(&g), 3);
-            assert!(g.players[0].faith < 565.0);
-        } else {
-            assert_eq!(counterweight_missionaries(&g), 2);
-            assert_eq!(g.players[0].faith, 565.0, "stock: the bank stays whole");
-        }
-    }
-}
-
-/// A founder whose faith still holds a city of ours keeps its own defence.
-#[test]
-fn a_founder_with_a_city_of_its_faith_is_untouched() {
-    let (mut g, mut ai, quito) = g200_turn_103(VictoryTarget::Diplomacy);
-    ai.enable_counterweight_defends_the_diplomat();
-    g.players[0].religion = Some("Confucianism".into());
-    assert_eq!(g.city_religion(&g.cities[&quito]), Some("Confucianism"));
-    assert!(!ai.counterweight_faithless(&g, 0));
-    assert_eq!(ai.counterweight_cap(&g, 0, "Buddhism", 2), 2);
-}
-
-/// Off the Diplomacy lane a founder with no city of its faith stays a founder.
-#[test]
-fn a_culture_founder_stays_a_founder() {
-    let (mut g, mut ai, _) = g200_turn_103(VictoryTarget::Culture);
-    ai.enable_counterweight_defends_the_diplomat();
-    g.players[0].religion = Some("Catholicism".into());
-    assert!(!ai.counterweight_faithless(&g, 0));
 }
 
 /// A seat that never founded is faithless whatever the gene and lane.

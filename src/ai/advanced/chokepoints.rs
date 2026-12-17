@@ -930,92 +930,6 @@ impl AdvancedAi {
     // chokepoint-siting
     // ------------------------------------------------------------------
 
-    /// Sync `narrows_atlas` once for an immutable settlement scan so per-site
-    /// chokepoint and canal lookups avoid repeated TLS rule-table lookups and
-    /// `sync_turn` / `sync_ground` checks.
-    pub(super) fn prepare_narrows_for_scan(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> Option<std::sync::Arc<RulesPassableTable>> {
-        if !self.chokepoint_siting {
-            return None;
-        }
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        if self.chokepoint_siting {
-            atlas.sync_ground(g, pid, &pass_tbl);
-        }
-        Some(pass_tbl)
-    }
-
-    /// Read both `chokepoint_site_bonus` and `canal_city_bonus` against an
-    /// already-synced `narrows_atlas` (prepared by `prepare_narrows_for_scan`).
-    /// [`Self::chokepoint_site_bonus`] for a site scan whose atlas is already
-    /// in step with the board.
-    #[inline]
-    pub(super) fn chokepoint_site_bonus_synced(
-        &self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pos_idx: Option<usize>,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        if !self.chokepoint_siting {
-            return 0.0;
-        }
-        if let Some(bonus) = pos_idx.and_then(|idx| self.narrows_atlas.borrow().sites[idx]) {
-            return bonus;
-        }
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        if pos_idx.is_none() {
-            if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-                return bonus;
-            }
-        }
-        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-        match pos_idx {
-            Some(idx) => atlas.sites[idx] = Some(bonus),
-            None => {
-                atlas.overflow_sites.insert(pos, bonus);
-            }
-        }
-        bonus
-    }
-
-    /// What the gates inside a candidate city's own ground are worth to its
-    /// site value. Zero with the gene off, and zero for a gate somebody
-    /// already owns — a tile inside a border is already held or already lost.
-    pub(super) fn chokepoint_site_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.chokepoint_siting {
-            return 0.0;
-        }
-        // A settle scan prices every candidate, and every settler and every
-        // frame scans again: thirty-seven readings a site each time, 1.4 to
-        // 2.4% of a gene-screen game with the gene drawn (2026-11-22).
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        atlas.sync_ground(g, pid, &pass_tbl);
-        let pos_idx = g.map.tiles.index_of(pos);
-        if let Some(idx) = pos_idx {
-            if let Some(bonus) = atlas.sites[idx] {
-                return bonus;
-            }
-        } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-            return bonus;
-        }
-        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, &pass_tbl);
-        if let Some(idx) = pos_idx {
-            atlas.sites[idx] = Some(bonus);
-        } else {
-            atlas.overflow_sites.insert(pos, bonus);
-        }
-        bonus
-    }
-
     fn chokepoint_site_bonus_in_atlas(
         atlas: &mut NarrowsAtlas,
         g: &Game,
@@ -1103,11 +1017,6 @@ mod tests {
     use crate::name;
 
     #[test]
-    fn chokepoint_siting_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-siting", |ai| ai.chokepoint_siting);
-    }
-
-    #[test]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass
@@ -1185,47 +1094,4 @@ mod tests {
     // ------------------------------------------------------------------
     // the genes
     // ------------------------------------------------------------------
-
-    #[test]
-    fn a_site_beside_the_pass_outscores_one_in_open_ground() {
-        let (game, gap) = mountain_wall(717_005, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let beside = at(&game, 13, 9);
-        let open = at(&game, 5, 3);
-        let commanding = ai.chokepoint_site_bonus(&game, 0, beside);
-        assert!(
-            commanding > 0.0 && commanding <= SITE_MAX,
-            "a site whose first ring covers the pass is worth {commanding}"
-        );
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, open), 0.0);
-        // Ring 3 still counts, at its own weight.
-        let far = at(&game, 11, 9);
-        let distant = ai.chokepoint_site_bonus(&game, 0, far);
-        assert!(
-            distant > 0.0 && distant < commanding,
-            "ring 3 is worth {distant} against {commanding} at ring 1"
-        );
-        // A gate already inside somebody's border is not a prize.
-        let mut owned = game.clone();
-        owned.found_city_for(1, gap, None);
-        assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-    }
-
-    #[test]
-    fn the_site_bonuses_reach_the_settle_value_the_scan_ranks() {
-        let (game, _) = mountain_wall(717_007, 14, 9);
-        let beside = at(&game, 13, 9);
-        let plain = AdvancedAi::new();
-        let visible = plain.battlefront_visibility(&game, 0);
-        let before = plain.settle_value_visible(&game, 0, beside, &visible);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let after = ai.settle_value_visible(&game, 0, beside, &visible);
-        assert!(
-            after > before,
-            "the gene has to reach the value the site scan ranks: {before} -> {after}"
-        );
-        assert!((after - before - ai.chokepoint_site_bonus(&game, 0, beside)).abs() < 1e-9);
-    }
 }

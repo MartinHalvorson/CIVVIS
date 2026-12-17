@@ -27,13 +27,8 @@ impl Debt {
             Self::Expansion if ai.expansion_best_idle_city_2 => "expansion-best-idle-city-2",
             Self::Expansion => "expansion-scales-with-difficulty",
             Self::Culture if ai.culture_building_catchup_3 => "culture-building-catchup-3",
-            Self::Culture if ai.culture_building_catchup_2 => "culture-building-catchup-2",
             Self::Culture => "culture-building-catchup",
-            Self::Research if ai.research_building_catchup_3 => "research-building-catchup-3",
-            Self::Research if ai.research_building_catchup_2 => "research-building-catchup-2",
             Self::Research => "research-building-catchup",
-            Self::Builder if ai.builder_workforce_recovery_3 => "builder-workforce-recovery-3",
-            Self::Builder if ai.builder_workforce_recovery_2 => "builder-workforce-recovery-2",
             Self::Builder => "builder-workforce-recovery",
         }
     }
@@ -81,7 +76,7 @@ impl Debt {
     fn prices_queued_yield(self, ai: &AdvancedAi) -> bool {
         match self {
             Self::Culture => ai.culture_building_catchup_3,
-            Self::Research => ai.research_building_catchup_3,
+            Self::Research => false,
             _ => false,
         }
     }
@@ -235,9 +230,6 @@ impl AdvancedAi {
             if turns > window {
                 continue;
             }
-            if tech == "construction" && self.writing_before_mills(g, pid, science, cost) {
-                continue;
-            }
             let mut branch = g.speculative_clone();
             branch.players[pid].techs.insert(tech);
             let gain: f64 = worked
@@ -270,33 +262,10 @@ impl AdvancedAi {
     /// Enable the independently screenable disciplined variant.
     pub fn enable_trade_building_before_bankruptcy_2(&mut self) {
         self.trade_building_before_bankruptcy_2 = true;
-        self.trade_building_before_bankruptcy = false;
     }
     /// Withhold the disciplined variant.
     pub fn disable_trade_building_before_bankruptcy_2(&mut self) {
         self.trade_building_before_bankruptcy_2 = false;
-    }
-    /// Enable the independently screenable disciplined variant.
-    pub fn enable_research_building_catchup_2(&mut self) {
-        self.research_building_catchup_2 = true;
-        self.research_building_catchup = false;
-        self.research_building_catchup_3 = false;
-    }
-    /// Withhold the disciplined variant.
-    pub fn disable_research_building_catchup_2(&mut self) {
-        self.research_building_catchup_2 = false;
-    }
-
-    /// Credit only the science queued to arrive within the next investment's
-    /// useful window, and reserve enough additional yield to close the gap.
-    pub fn enable_research_building_catchup_3(&mut self) {
-        self.research_building_catchup = false;
-        self.research_building_catchup_2 = false;
-        self.research_building_catchup_3 = true;
-    }
-
-    pub fn disable_research_building_catchup_3(&mut self) {
-        self.research_building_catchup_3 = false;
     }
     /// Enable the independently screenable disciplined variant.
     pub fn enable_expansion_best_idle_city_2(&mut self) {
@@ -308,20 +277,11 @@ impl AdvancedAi {
     }
     /// Enable the independently screenable disciplined variant.
     pub fn enable_culture_building_catchup_2(&mut self) {
-        self.culture_building_catchup_2 = true;
-        self.culture_building_catchup = false;
         self.culture_building_catchup_3 = false;
     }
-    /// Withhold the disciplined variant.
-    pub fn disable_culture_building_catchup_2(&mut self) {
-        self.culture_building_catchup_2 = false;
-    }
-
     /// Fill the culture gap left by buildings already due to finish soon,
     /// retaining v2's median-rival target instead of chasing one specialist.
     pub fn enable_culture_building_catchup_3(&mut self) {
-        self.culture_building_catchup = false;
-        self.culture_building_catchup_2 = false;
         self.culture_building_catchup_3 = true;
     }
 
@@ -330,30 +290,16 @@ impl AdvancedAi {
     }
     /// Enable the independently screenable disciplined variant.
     pub fn enable_builder_workforce_recovery_2(&mut self) {
-        self.builder_workforce_recovery_2 = true;
         self.builder_workforce_recovery = false;
-        self.builder_workforce_recovery_3 = false;
     }
-    /// Withhold the disciplined variant.
-    pub fn disable_builder_workforce_recovery_2(&mut self) {
-        self.builder_workforce_recovery_2 = false;
-    }
-
     /// Replace a lost Builder for three local new-improvement or repair jobs.
     pub fn enable_builder_workforce_recovery_3(&mut self) {
         self.builder_workforce_recovery = false;
-        self.builder_workforce_recovery_2 = false;
-        self.builder_workforce_recovery_3 = true;
     }
 
-    pub fn disable_builder_workforce_recovery_3(&mut self) {
-        self.builder_workforce_recovery_3 = false;
-    }
     /// Enable `builder-workforce-recovery` for screening.
     pub fn enable_builder_workforce_recovery(&mut self) {
         self.builder_workforce_recovery = true;
-        self.builder_workforce_recovery_2 = false;
-        self.builder_workforce_recovery_3 = false;
     }
     /// Withhold `builder-workforce-recovery`.
     pub fn disable_builder_workforce_recovery(&mut self) {
@@ -361,34 +307,12 @@ impl AdvancedAi {
     }
     /// Enable `culture-building-catchup` for screening.
     pub fn enable_culture_building_catchup(&mut self) {
-        self.culture_building_catchup = true;
-        self.culture_building_catchup_2 = false;
         self.culture_building_catchup_3 = false;
-    }
-    /// Withhold `culture-building-catchup`.
-    pub fn disable_culture_building_catchup(&mut self) {
-        self.culture_building_catchup = false;
-    }
-    /// Enable `research-building-catchup` for screening.
-    pub fn enable_research_building_catchup(&mut self) {
-        self.research_building_catchup = true;
-        self.research_building_catchup_2 = false;
-        self.research_building_catchup_3 = false;
-    }
-    /// Withhold `research-building-catchup`.
-    pub fn disable_research_building_catchup(&mut self) {
-        self.research_building_catchup = false;
     }
     /// Enable `trade-building-before-bankruptcy` for screening.
     pub fn enable_trade_building_before_bankruptcy(&mut self) {
-        self.trade_building_before_bankruptcy = true;
         self.trade_building_before_bankruptcy_2 = false;
     }
-    /// Withhold `trade-building-before-bankruptcy`.
-    pub fn disable_trade_building_before_bankruptcy(&mut self) {
-        self.trade_building_before_bankruptcy = false;
-    }
-
     fn higher_level_investment_target(
         &self,
         g: &Game,
@@ -400,17 +324,10 @@ impl AdvancedAi {
         // walker rule; all three are exactly the shipped ones while it is
         // off. See `advanced/expansion_scales_with_difficulty.rs`.
         let wide_cadence = self.expansion_wide_level(g).is_some();
-        if !((self.builder_workforce_recovery
-            || self.builder_workforce_recovery_2
-            || self.builder_workforce_recovery_3)
-            || (self.culture_building_catchup
-                || self.culture_building_catchup_2
-                || self.culture_building_catchup_3)
+        if !(self.builder_workforce_recovery
+            || self.culture_building_catchup_3
             || (self.expansion_best_idle_city_2 || wide_cadence)
-            || (self.research_building_catchup
-                || self.research_building_catchup_2
-                || self.research_building_catchup_3)
-            || (self.trade_building_before_bankruptcy || self.trade_building_before_bankruptcy_2))
+            || self.trade_building_before_bankruptcy_2)
             || self.base.minor
             || self.base.barb
             || plan.strategy == GrandStrategy::Recovery
@@ -445,13 +362,7 @@ impl AdvancedAi {
         let mut best_culture = 0.0_f64;
         let mut rival_cultures = Vec::new();
         let mut best_science = 0.0_f64;
-        if (self.culture_building_catchup
-            || self.culture_building_catchup_2
-            || self.culture_building_catchup_3)
-            || (self.research_building_catchup
-                || self.research_building_catchup_2
-                || self.research_building_catchup_3)
-        {
+        if self.culture_building_catchup_3 {
             for p in &g.players {
                 if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.has_met(pid, p.id)
                 {
@@ -462,9 +373,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if (self.culture_building_catchup_2 || self.culture_building_catchup_3)
-            && !rival_cultures.is_empty()
-        {
+        if self.culture_building_catchup_3 && !rival_cultures.is_empty() {
             rival_cultures.sort_by_shared(f64::total_cmp);
             let n = rival_cultures.len();
             best_culture = (rival_cultures[(n - 1) / 2] + rival_cultures[n / 2]) / 2.0;
@@ -473,7 +382,7 @@ impl AdvancedAi {
         let debts = [
             (
                 Debt::Trade,
-                (self.trade_building_before_bankruptcy || self.trade_building_before_bankruptcy_2)
+                self.trade_building_before_bankruptcy_2
                     && g.players[pid].gold_per_turn < 2.0 * cities.len() as f64
                     && capacity > 0
                     && counts.traders >= capacity,
@@ -488,28 +397,16 @@ impl AdvancedAi {
             ),
             (
                 Debt::Culture,
-                (self.culture_building_catchup
-                    || self.culture_building_catchup_2
-                    || self.culture_building_catchup_3)
-                    && ours.culture < 0.7 * best_culture,
+                self.culture_building_catchup_3 && ours.culture < 0.7 * best_culture,
             ),
-            (
-                Debt::Research,
-                (self.research_building_catchup
-                    || self.research_building_catchup_2
-                    || self.research_building_catchup_3)
-                    && ours.science < 0.7 * best_science,
-            ),
+            (Debt::Research, false),
             (
                 Debt::Builder,
-                (self.builder_workforce_recovery
-                    || self.builder_workforce_recovery_2
-                    || self.builder_workforce_recovery_3)
+                self.builder_workforce_recovery
                     && cities.len() >= 2
                     && counts.builders == 0
                     && (counts.settlers > 0 || cities.len() >= self.expansion_pace_now(g))
-                    && (self.builder_workforce_recovery_3
-                        || super::BasicAi::has_builder_work(g, pid)),
+                    && super::BasicAi::has_builder_work(g, pid),
             ),
         ];
         // Earlier versions let any queued answer service the whole debt. V3
@@ -637,7 +534,7 @@ impl AdvancedAi {
                 // this Settler and returned `-10_000.0 <= 0.0` on any hold.
                 if debt == Debt::Expansion
                     && (self.production_value(g, pid, cid, &item, plan, &counts) <= 0.0
-                        || (!(self.settler_site_gate || self.rapid_city_expansion_2)
+                        || (!self.rapid_city_expansion_2
                             && self
                                 .settler_site_gate(g, pid, city.pos, counts.settlers)
                                 .is_err()))
@@ -647,7 +544,6 @@ impl AdvancedAi {
                 // Builders need usable work near their own launch city, not
                 // merely an improvement opportunity on a distant island.
                 if debt == Debt::Builder
-                    && !self.builder_workforce_recovery_3
                     && !city.owned_tiles.iter().any(|pos| {
                         g.map.get(*pos).is_some_and(|tile| {
                             tile.improvement.is_none()
@@ -752,55 +648,6 @@ impl AdvancedAi {
                             <= limit.saturating_sub(g.turn) as f64
                     })
             }
-            Debt::Research
-                if self.research_building_catchup_2 || self.research_building_catchup_3 =>
-            {
-                // Even between unlocked projects, a pad city should retain
-                // its production for the race and its production upgrades.
-                !city
-                    .districts
-                    .keys()
-                    .any(|d| g.district_family(*d) == "spaceport")
-            }
-            Debt::Builder if self.builder_workforce_recovery_3 => {
-                // Count distinct local jobs, including repairs which do not
-                // consume a charge. A stale tile claim earns no credit.
-                let _memo = g.query_memo();
-                city.owned_tiles
-                    .iter()
-                    .filter(|pos| {
-                        g.map.get(**pos).is_some_and(|tile| {
-                            tile.owner_city == Some(cid)
-                                && ((tile.pillaged && tile.improvement.is_some())
-                                    || (tile.improvement.is_none()
-                                        && !tile.pillaged
-                                        && tile.district.is_none()
-                                        && g.valid_improvements(pid, **pos).iter().any(|imp| {
-                                            g.rules.improvements[imp].builder_buildable
-                                        })))
-                        })
-                    })
-                    .take(3)
-                    .count()
-                    >= 3
-            }
-            Debt::Builder if self.builder_workforce_recovery_2 => {
-                city.owned_tiles
-                    .iter()
-                    .filter(|pos| {
-                        g.map.get(**pos).is_some_and(|tile| {
-                            tile.improvement.is_none()
-                                && !tile.pillaged
-                                && tile.district.is_none()
-                                && g.valid_improvements(pid, **pos)
-                                    .iter()
-                                    .any(|imp| g.rules.improvements[imp].builder_buildable)
-                        })
-                    })
-                    .take(3)
-                    .count()
-                    >= 3
-            }
             _ => true,
         }
     }
@@ -841,9 +688,7 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
     ) -> bool {
-        (self.builder_workforce_recovery
-            || self.builder_workforce_recovery_2
-            || self.builder_workforce_recovery_3)
+        self.builder_workforce_recovery
             && *self.builder_workforce_reservation.borrow() == Some((g.turn, cid))
             && g.cities[&cid].queue.first().is_some_and(|item| {
                 matches!(item, Item::Unit { unit } if unit == "builder")

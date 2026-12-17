@@ -126,31 +126,3 @@ fn early_machinery() -> (Game, AdvancedAi, StrategicPlan) {
     ai.enable_watched_capital_keeps_its_defender_gold();
     (g, ai, plan)
 }
-
-#[test]
-fn only_a_close_quoted_upgrade_with_a_funding_gap_needs_a_reserve() {
-    let (g, ai, _) = early_machinery();
-    let mut board = g.clone();
-    board.players[0].gold_per_turn = 200.0;
-    assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
-    board = g.clone();
-    Arc::make_mut(&mut board.observed_military_power).insert(1, 320.0);
-    assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
-    board = g.clone();
-    board.victory_conditions.religious = true;
-    assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
-    board = g.clone();
-    board.spawn_test_unit("crossbowman", 0, (14, 11));
-    assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
-    board = g.clone();
-    Arc::make_mut(&mut board.host_research_quotes)
-        .get_mut(&0)
-        .unwrap()
-        .get_mut(&crate::name!("machinery"))
-        .unwrap()
-        .cost = Some(800.0);
-    assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
-    board = g;
-    Arc::make_mut(&mut board.host_research_quotes).clear();
-    assert_eq!(ai.outgunned_archer_tile_reserve(&board, 0), 0.0);
-}

@@ -247,12 +247,6 @@ impl ContestedLandFrame {
 }
 
 impl AdvancedAi {
-    /// The gene's flag, read from the base controller that owns the
-    /// garrison. See `BasicAi::contested_land_first`.
-    pub fn contested_land_first(&self) -> bool {
-        self.base.contested_land_first
-    }
-
     /// This turn's fronts and posture, built on first use. See
     /// [`ContestedLandFrame`].
     pub(crate) fn contested_land_frame(
@@ -265,76 +259,6 @@ impl AdvancedAi {
             *self.contested_land_frame.borrow_mut() = rebuilt;
         }
         self.contested_land_frame.borrow()
-    }
-
-    /// The front that makes `pos` contested, and what the site earns for it:
-    /// the module doc's item 3. `None` with the gene off, without the
-    /// posture, or for a site that is not between us and a neighbour.
-    pub(crate) fn contested_land_front(
-        &self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-    ) -> Option<(ContestedFront, f64)> {
-        if !self.base.contested_land_first || self.base.minor || self.base.barb {
-            return None;
-        }
-        let frame = self.contested_land_frame(g, pid);
-        if !frame.posture {
-            return None;
-        }
-        if let Some(idx) = g.map.tiles.index_of(pos) {
-            if let Some(slot) = frame.by_tile.get(idx) {
-                return slot.map(|(fi, credit)| (frame.fronts[fi as usize], credit));
-            }
-        }
-        frame
-            .fronts
-            .iter()
-            .filter_map(|front| {
-                let to_rival = g.wdist(pos, front.their_city);
-                let to_us = g.wdist(pos, front.our_city);
-                if to_rival > CONTESTED_LAND_RADIUS || to_rival >= front.gap || to_us >= front.gap {
-                    return None;
-                }
-                let closed = f64::from(front.gap - to_rival);
-                let credit = (CONTESTED_LAND_BASE + closed * CONTESTED_LAND_PER_TILE)
-                    .min(CONTESTED_LAND_CAP);
-                Some((*front, credit))
-            })
-            .max_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then(b.0.their_city.cmp(&a.0.their_city))
-            })
-    }
-
-    /// The credit alone. Zero wherever `contested_land_front` is `None`.
-    pub(crate) fn contested_land_credit(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        self.contested_land_front(g, pid, pos)
-            .map_or(0.0, |(_, credit)| credit)
-    }
-
-    /// Whether `foreign_border_pressure` is waived at `pos`: the module
-    /// doc's item 4 — only where the ground is contested.
-    pub(crate) fn contested_land_waives_provocation(&self, g: &Game, pid: usize, pos: Pos) -> bool {
-        self.contested_land_front(g, pid, pos).is_some()
-    }
-
-    /// What Walls are worth to a frontier city on top of their ordinary
-    /// value: the module doc's item 5. Zero with the gene off, for any
-    /// building but the first Walls, or for a city that is not on a
-    /// frontier.
-    pub(crate) fn contested_land_walls_value(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: Pos,
-        building: &str,
-    ) -> f64 {
-        if building != "walls" || !self.base.contested_frontier_city(g, pid, city) {
-            return 0.0;
-        }
-        CONTESTED_LAND_FRONTIER_WALLS
     }
 }
 
@@ -362,25 +286,5 @@ impl BasicAi {
             .map(|other| g.wdist(other.pos, city))
             .min()
             .filter(|distance| *distance <= CONTESTED_LAND_FRONTIER_RADIUS)
-    }
-
-    /// `contested_land_first`: how far `city` stands from the nearest
-    /// neighbour's city when it is a frontier city, `None` otherwise or with
-    /// the gene off. Never for a minor or the barbarian seat.
-    pub(crate) fn contested_frontier_distance(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: Pos,
-    ) -> Option<i32> {
-        if !self.contested_land_first || self.minor || self.barb {
-            return None;
-        }
-        Self::contested_frontier_distance_inner(g, pid, city)
-    }
-
-    /// Whether `city` is a frontier city under `contested_land_first`.
-    pub(crate) fn contested_frontier_city(&self, g: &Game, pid: usize, city: Pos) -> bool {
-        self.contested_frontier_distance(g, pid, city).is_some()
     }
 }

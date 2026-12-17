@@ -128,47 +128,6 @@ impl AdvancedAi {
         })
     }
 
-    /// `deterrence-waits-for-the-income`: why the deterrent `item` waits in
-    /// `cid`, or `None` when it may be trained. See the module: at peace,
-    /// with no city threatened, income after every queue head's upkeep and
-    /// this unit's is below [`DETERRENT_INCOME_FLOOR`] and the treasury is
-    /// under Recovery's reserve. `None` with the gene off.
-    pub(super) fn deterrent_income_shortfall(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: &Item,
-        plan: &StrategicPlan,
-    ) -> Option<DeterrentShortfall> {
-        if !self.deterrence_waits_for_the_income
-            || plan.threatened_city.is_some()
-            || plan.strategy == GrandStrategy::Recovery
-            || Self::upkeep_city_threatened(g, cid, plan)
-            || Self::deterrent_seat_at_war(g, pid)
-        {
-            return None;
-        }
-        let city_ids = g.player_city_ids(pid);
-        let committed: f64 = city_ids
-            .iter()
-            .filter_map(|city| g.cities.get(city)?.queue.first())
-            .map(|head| Self::deterrent_item_upkeep(g, pid, head))
-            .sum();
-        let upkeep = Self::deterrent_item_upkeep(g, pid, item);
-        let player = &g.players[pid];
-        let reserve = DETERRENT_RESERVE_BASE + DETERRENT_RESERVE_PER_CITY * city_ids.len() as f64;
-        (player.gold_per_turn - committed - upkeep < DETERRENT_INCOME_FLOOR
-            && player.gold < reserve)
-            .then_some(DeterrentShortfall {
-                upkeep,
-                committed,
-                income: player.gold_per_turn,
-                gold: player.gold,
-                reserve,
-            })
-    }
-
     /// Journal that the deterrent against `rival` was not trained this turn
     /// because every candidate waits; `cid` and `unit` are the first one.
     pub(super) fn note_deterrent_waits(

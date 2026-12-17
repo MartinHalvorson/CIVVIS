@@ -71,15 +71,6 @@ impl AdvancedAi {
             }
         }
         let threat = best.map(|(_, _, faith)| faith);
-        // See `stronger_faith_than`.
-        if self.counterweight_faith_is_no_threat {
-            if let Some(stronger) = threat
-                .as_deref()
-                .and_then(|faith| Self::stronger_faith_than(g, pid, faith))
-            {
-                return Some(stronger);
-            }
-        }
         threat
     }
 

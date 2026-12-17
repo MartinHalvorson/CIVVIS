@@ -121,7 +121,6 @@ fn science_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     quote(&mut g, cid, &granary(), 6.0, 65.0);
     assert!(g.victory_conditions.science, "fixture: Science victory on");
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_campus_claims_the_free_slot_2();
     ai.disable_near_done_work_finishes();
     ai.enable_science_campus_and_library_pass_the_claims();
     assert_eq!(ai.active_victory_target(&g), Some(VictoryTarget::Science));

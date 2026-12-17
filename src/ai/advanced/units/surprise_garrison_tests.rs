@@ -47,9 +47,7 @@ fn board() -> (Game, StrategicPlan, u32, u32, usize, Pos, Pos) {
 fn controller(armed: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.battlefront_observation = false;
-    if armed {
-        ai.enable_garrison_before_the_surprise();
-    }
+    if armed {}
     ai
 }
 

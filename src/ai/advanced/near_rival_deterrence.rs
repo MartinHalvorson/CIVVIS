@@ -189,7 +189,6 @@ impl AdvancedAi {
         // `culture-seat-builds-past-the-deterrent`: see
         // `advanced/culture_past_the_deterrent.rs`.
         self.deterrent_spares_the_culture_build(g, pid, cid, plan)
-            || self.first_seowon_holds_parity(g, pid, cid, plan)
             || g.cities[&cid]
                 .queue
                 .first()
@@ -413,13 +412,6 @@ impl AdvancedAi {
                 g.item_cost_for_city(pid, cid, &item) / g.city_yields(cid).production.max(0.5)
             });
             if turns > max_turns {
-                continue;
-            }
-            // `deterrence-waits-for-the-income`: at peace, a unit whose upkeep
-            // the income cannot pay is not trained. See
-            // `advanced/deterrence_waits_for_the_income.rs`.
-            if let Some(shortfall) = self.deterrent_income_shortfall(g, pid, cid, &item, plan) {
-                unpaid.get_or_insert((cid, unit, shortfall));
                 continue;
             }
             let home = g.cities[&cid].pos;

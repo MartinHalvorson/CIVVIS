@@ -229,88 +229,6 @@ impl AdvancedAi {
         self.quest_envoy_production_value(g, pid, owner, strategy) * QUEST_TRADE_ROUTE_SCALE
     }
 
-    /// `quest_boost`: the Envoy on an item that completes the boost a
-    /// `trigger_tech_boost` or `trigger_civic_boost` quest names.
-    ///
-    /// ⚠ This is the ENVOY, not the research the boost grants.
-    /// Off, or with no quest naming a node this item triggers, `0.0`.
-    pub(super) fn quest_boost_premium(
-        &self,
-        g: &Game,
-        pid: usize,
-        item: &Item,
-        strategy: GrandStrategy,
-    ) -> f64 {
-        if !self.quest_boost {
-            return 0.0;
-        }
-        let key = match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => format!("units_of:{unit}"),
-            Item::Building { building } => format!("building:{building}"),
-            Item::District { district, .. } => {
-                format!("district:{}", g.district_family(*district))
-            }
-            _ => return 0.0,
-        };
-        self.quest_boost_premium_for_trigger(g, pid, &key, strategy)
-    }
-
-    /// `quest_boost`, on the Builder's scale: the Envoy on an improvement
-    /// that completes a quest-named boost. The owning city supplies the
-    /// civilization, exactly as `eureka_builder_premium` does, and the
-    /// trigger vocabulary is that function's — `improvement:`,
-    /// `improvement_on_resource:` and `improve_resource:`.
-    pub(super) fn quest_boost_builder_premium(
-        &self,
-        g: &Game,
-        pos: Pos,
-        improvement: &str,
-        strategy: GrandStrategy,
-    ) -> f64 {
-        if !self.quest_boost {
-            return 0.0;
-        }
-        let tile = &g.map.tiles[&pos];
-        let Some(pid) = tile
-            .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .map(|city| city.owner)
-        else {
-            return 0.0;
-        };
-        let asked = Self::quest_boost_nodes(g, pid);
-        if asked.is_empty() {
-            return 0.0;
-        }
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| {
-                if let Some(named) = chase.trigger.strip_prefix("improvement:") {
-                    named == improvement
-                } else if let Some(named) = chase.trigger.strip_prefix("improvement_on_resource:") {
-                    named == improvement && tile.resource.is_some()
-                } else if let Some(resource) = chase.trigger.strip_prefix("improve_resource:") {
-                    tile.resource.as_deref() == Some(resource)
-                        && Self::improvement_connects(g, improvement, resource)
-                } else {
-                    false
-                }
-            })
-            .filter_map(|chase| {
-                let minor = asked
-                    .iter()
-                    .find(|(_, node)| *node == chase.node)
-                    .map(|(minor, _)| *minor)?;
-                Some(
-                    self.quest_envoy_production_value(g, pid, minor, strategy)
-                        / chase.remaining.max(1) as f64,
-                )
-            })
-            .sum();
-        premium.min(QUEST_PRODUCTION_CAP)
-    }
-
     /// The city-states asking for a Eureka or an Inspiration, and the node
     /// each one named.
     fn quest_boost_nodes(g: &Game, pid: usize) -> Vec<(usize, Name)> {
@@ -398,11 +316,6 @@ mod tests {
     #[test]
     fn quest_camp_errand_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("quest-camp-errand", |ai| ai.base.quest_camp_errand);
-    }
-
-    #[test]
-    fn quest_boost_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("quest-boost", |ai| ai.quest_boost);
     }
 
     /// A board with one met city-state, and the quest it is asking for
@@ -595,26 +508,6 @@ mod tests {
         );
     }
 
-    /// A quest naming a node no trigger of ours completes pays nothing, and
-    /// the gene never invents a chase the boost table does not have.
-    #[test]
-    fn quest_boost_pays_nothing_for_a_node_no_item_triggers() {
-        let (g, _) = asked(18, quest("trigger_tech_boost", "no_such_tech"));
-        let mut ai = AdvancedAi::new();
-        ai.enable_quest_boost();
-        assert_eq!(
-            ai.quest_boost_premium(
-                &g,
-                0,
-                &Item::Unit {
-                    unit: name!("archer")
-                },
-                GrandStrategy::Science
-            ),
-            0.0
-        );
-    }
-
     /// A board with two Barbarian Outposts, the nearer one unnamed and the
     /// farther one named by a city-state's quest.
     fn two_camps(seed: u64) -> (Game, usize, usize, Pos, Pos, u32) {
@@ -737,7 +630,6 @@ mod tests {
         ai.enable_quest_production();
         ai.enable_quest_trade_route();
         ai.enable_quest_camp_errand();
-        ai.enable_quest_boost();
         assert_eq!(
             ai.quest_production_premium(
                 &g,
@@ -754,41 +646,5 @@ mod tests {
             0.0
         );
         assert!(!ai.base.quest_camp_is_named(&g, 0, (3, 3)));
-    }
-
-    /// The quest Envoy is paid on the unit that completes the boost.
-    #[test]
-    fn quest_boost_pays_the_envoy_on_the_trigger() {
-        let mut g = Game::new(2, 24, 16, 19, 80, 4);
-        let minor = g
-            .players
-            .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
-            .map(|player| player.id)
-            .expect("a city-state");
-        g.record_contact(0, minor);
-        let mut ai = AdvancedAi::new();
-        ai.enable_quest_boost();
-        // Whatever the archer trigger completes on this board, ask for it.
-        let chase = ai
-            .eureka_chases(&g, 0)
-            .iter()
-            .find(|chase| chase.trigger == "units_of:archer")
-            .cloned();
-        let Some(chase) = chase else {
-            return; // no archer boost on this ruleset; the other tests cover the path
-        };
-        g.players[0]
-            .quests
-            .insert(minor, quest("trigger_tech_boost", chase.node.as_ref()));
-        let paid = ai.quest_boost_premium(
-            &g,
-            0,
-            &Item::Unit {
-                unit: name!("archer"),
-            },
-            GrandStrategy::Science,
-        );
-        assert!(paid > 0.0);
     }
 }

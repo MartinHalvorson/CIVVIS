@@ -93,13 +93,6 @@ pub(super) const DIPLO_ALLY_PARTNER_TURNS: u32 = 15;
 pub(super) const DIPLO_ALLY_GRIEVANCE_CEILING: f64 = 75.0;
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat.
-    fn diplo_allies_every_friend_on(&self, g: &Game) -> bool {
-        self.diplo_seat_allies_every_friend
-            && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
-    }
-
     /// Whether `other` is a declared friend of `pid`: the host's own reading
     /// of the leader's standing where the board carries one, the friendship
     /// itself on a native board.
@@ -113,10 +106,7 @@ impl AdvancedAi {
     /// The last turn any desk asked `partner` for an alliance: this desk's
     /// own asks and the shared memory the stock desk and the coalition write.
     fn diplo_ally_last_ask(&self, partner: usize) -> Option<u32> {
-        self.diplo_ally_asks
-            .iter()
-            .filter(|((who, _), _)| *who == partner)
-            .map(|(_, asked)| *asked)
+        std::iter::empty()
             .chain(
                 self.alliance_ask_turns
                     .get(&partner)
@@ -129,164 +119,14 @@ impl AdvancedAi {
     /// desk, or, for Research, by `research-alliance-first`.
     fn diplo_ally_kind_barred(&self, g: &Game, partner: usize, kind: &str) -> bool {
         let bar = super::alliance_remembers_the_refusal::ALLIANCE_REFUSAL_TURNS;
-        let own = self
-            .diplo_ally_asks
-            .iter()
-            .find(|((who, asked_kind), _)| *who == partner && *asked_kind == kind)
-            .map(|(_, asked)| *asked);
         let research = if kind == "research" {
             self.research_alliance_asked.get(&partner).copied()
         } else {
             None
         };
-        own.into_iter()
+        std::iter::empty()
             .chain(research)
             .any(|asked| g.turn < asked.saturating_add(bar))
-    }
-
-    /// The declared friend this desk would ask this turn, and the kind: the
-    /// partner whose first open kind comes earliest in [`DIPLO_ALLY_KINDS`],
-    /// the lower seat on a tie. `None` with the gene off, off the Diplomatic
-    /// lane, before Civil Service, or with nobody to ask.
-    pub(super) fn diplo_ally_candidate(
-        &self,
-        g: &Game,
-        pid: usize,
-        denied_partner: Option<usize>,
-    ) -> Option<(usize, &'static str)> {
-        if !self.diplo_allies_every_friend_on(g)
-            || !g.players[pid]
-                .civics
-                .contains(&crate::name!("civil_service"))
-        {
-            return None;
-        }
-        let turn = g.turn;
-        let kind_taken = |who: usize, kind: &str| {
-            g.players[who]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > turn && alliance.kind == kind)
-        };
-        let research_legal = |who: usize| g.tree_effect(who, "research_agreements") > 0.0;
-        let science_threats = self.science_threat_seats(g, pid);
-        let culture_threats = self.culture_trade_threats(g, pid);
-        let denounced = |holder: usize, against: usize| {
-            g.players[holder]
-                .denounced_until
-                .get(&against)
-                .is_some_and(|until| *until > turn)
-        };
-        let mut best: Option<(usize, usize, &'static str)> = None;
-        for other in g.players.iter() {
-            let id = other.id;
-            if id == pid
-                || !other.alive
-                || other.is_minor
-                || other.is_barbarian
-                || !g.has_met(pid, id)
-                || g.is_at_war(pid, id)
-                || Some(id) == denied_partner
-                || !other.civics.contains(&crate::name!("civil_service"))
-                || g.alliance_with(pid, id).is_some()
-                || !Self::diplo_ally_declared_friend(g, pid, id)
-                || denounced(pid, id)
-                || denounced(id, pid)
-                || g.players[pid].grievances.get(&id).copied().unwrap_or(0.0)
-                    >= DIPLO_ALLY_GRIEVANCE_CEILING
-                || culture_threats.contains(&id)
-                || g.pending_deals.iter().any(|deal| {
-                    deal.expires >= turn
-                        && ((deal.from == pid && deal.to == id)
-                            || (deal.from == id && deal.to == pid))
-                })
-                || self
-                    .diplo_ally_last_ask(id)
-                    .is_some_and(|asked| turn < asked.saturating_add(DIPLO_ALLY_PARTNER_TURNS))
-            {
-                continue;
-            }
-            let open = DIPLO_ALLY_KINDS.iter().copied().position(|kind| {
-                !kind_taken(pid, kind)
-                    && !kind_taken(id, kind)
-                    && !self.diplo_ally_kind_barred(g, id, kind)
-                    && (kind != "research"
-                        || (research_legal(pid)
-                            && research_legal(id)
-                            && !self.science_denial_refuses_alliance(&science_threats, id)))
-            });
-            let Some(rank) = open else {
-                continue;
-            };
-            if best.is_none_or(|(top, _, _)| rank < top) {
-                best = Some((rank, id, DIPLO_ALLY_KINDS[rank]));
-            }
-        }
-        best.map(|(_, partner, kind)| (partner, kind))
-    }
-
-    /// `diplo-seat-allies-every-friend`: ask one declared friend for an
-    /// alliance. Runs after the other alliance desks and stands down on a
-    /// turn any of them asked. Returns whether it asked.
-    pub(super) fn diplo_allies_every_friend_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        denied_partner: Option<usize>,
-    ) -> bool {
-        if !self.diplo_allies_every_friend_on(g) {
-            return false;
-        }
-        let turn = g.turn;
-        // An alliance that stands needs no memory: its renewal is asked the
-        // turn it lapses.
-        self.diplo_ally_asks
-            .retain(|(partner, _), _| g.alliance_with(pid, *partner).is_none());
-        // One alliance ask a turn across every desk and every decision of the
-        // turn: the live host keeps a batch's first alliance order only, yet
-        // a dropped ask would be remembered as made.
-        if g.pending_deals
-            .iter()
-            .any(|deal| deal.from == pid && deal.alliance.is_some() && deal.expires >= turn)
-            || self.diplo_ally_asks.values().any(|asked| *asked == turn)
-            || self
-                .alliance_ask_turns
-                .values()
-                .any(|(asked, _)| *asked == turn)
-            || self
-                .military_alliance_shield_asks
-                .values()
-                .any(|(asked, _)| *asked == turn)
-        {
-            return false;
-        }
-        let Some((partner, kind)) = self.diplo_ally_candidate(g, pid, denied_partner) else {
-            return false;
-        };
-        let proposal = Action::ProposeDeal {
-            player: partner,
-            give_gold: 0.0,
-            request_gold: 0.0,
-            // Passage is not bundled: it is +25 percent tourism against us,
-            // and the host's alliance order carries the kind alone.
-            open_borders: false,
-            friendship: true,
-            peace: false,
-            alliance: Some(kind.to_string()),
-        };
-        if g.apply(pid, &proposal).is_err() {
-            return false;
-        }
-        self.diplo_ally_asks.insert((partner, kind), turn);
-        *g.players[pid]
-            .counters
-            .entry("diplo_allies_every_friend:asked".to_string())
-            .or_insert(0) += 1;
-        think!(self.journal(), Diplomacy, Decision,
-               "Asking {} for a {kind} alliance", g.players[partner].civ;
-               "they are a declared friend we hold no alliance with: each alliance is one \
-                more Favor a turn for the vote, and an ally cannot declare on us");
-        true
     }
 }
 

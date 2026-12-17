@@ -925,25 +925,7 @@ impl AdvancedAi {
             desired.retain(|card| !matches!(*card, "aesthetics" | "natural_philosophy"));
             desired.insert(0, "aesthetics");
         }
-        // `culture-deck-seats-the-great-person-cards`: Literary Tradition and
-        // Frescoes right behind Aesthetics; the ordinary deck prices Great
-        // Person points at zero. A held production card that boosts a queue
-        // head this turn keeps its seat against them. See
-        // `advanced/culture_great_person_cards.rs`.
-        let great_person_cards = self.culture_great_person_cards(g, pid, &city_ids);
         let mut great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
-        if !great_person_cards.is_empty() {
-            desired.retain(|card| !great_person_cards.contains(card));
-            let at = desired
-                .iter()
-                .position(|card| *card == "aesthetics")
-                .map_or(0, |index| index + 1);
-            desired.splice(at..at, great_person_cards.iter().copied());
-            great_person_cards_spare = crate::ai::deck_queue::queue_card_signature(g, pid)
-                .into_iter()
-                .filter(|card| g.players[pid].policies.contains(card))
-                .collect();
-        }
         // `heritage-tourism-takes-the-held-art`: Heritage Tourism first while
         // our housed Art and Artifacts make it pay; it may take the seat of a
         // wanted card ranked after it (see below). `None` with the gene off.
@@ -1208,16 +1190,6 @@ impl AdvancedAi {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);
         }
-        // `medina-quarter-houses-the-districts`: while housing-limited cities
-        // with three specialty districts qualify, the housing card joins the
-        // portfolio here, ahead of the plan's ordinary cards but behind every
-        // card inserted at the front below (a wartime gold card, a treasury
-        // card); see `advanced/medina_quarter.rs`. `None` with the gene off.
-        let medina_quarter = self.medina_quarter_wanted(g, pid);
-        if medina_quarter.is_some() {
-            desired.retain(|wanted| *wanted != "medina_quarter");
-            desired.insert(0, "medina_quarter");
-        }
         let protect_wartime_income = self.domination_wartime_gold_card_pays(
             g,
             pid,
@@ -1420,7 +1392,7 @@ impl AdvancedAi {
                 continue;
             }
             if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
-                if let (true, Some(qualifying)) = (card == "medina_quarter", medina_quarter) {
+                if let (true, Some(qualifying)) = (card == "medina_quarter", None) {
                     think!(self.journal(), Policies, Decision, "Slotted medina quarter";
                            "{qualifying} housing-limited cities with 3 or more specialty \
                             districts gain +2 Housing; into a free slot");
@@ -1473,26 +1445,6 @@ impl AdvancedAi {
                     }
                     if protect_wartime_income.is_some() && current.as_str() == "economic_union" {
                         return false;
-                    }
-                    if great_person_cards.contains(&card)
-                        && great_person_cards_spare.contains(*current)
-                    {
-                        return false;
-                    }
-                    // `medina-quarter-houses-the-districts`: the housing card may
-                    // take an ordinary Economic card's slot (wanted or not),
-                    // never a spared production card or a protected one.
-                    // `medina-spares-the-lane-multipliers`: also spares core
-                    // victory-lane multipliers and Amenity cards.
-                    if medina_quarter.is_some() && card == "medina_quarter" {
-                        let current = current.as_str();
-                        return self.medina_quarter_may_displace_for(g, current)
-                            && !culture_defense_cards.contains(&current)
-                            && !nobel_peace_direct_favor_cards.contains(&current)
-                            && builder_window_card != Some(current)
-                            && upgrade_card != Some(current)
-                            && race_card != Some(current)
-                            && wonder_card != Some(current);
                     }
                     // `medina-spares-the-lane-multipliers`: a desired core
                     // victory-lane multiplier or Amenity card may reclaim a
@@ -1711,9 +1663,6 @@ impl AdvancedAi {
                     key(first).cmp(&key(second)).then(first.cmp(second))
                 });
             });
-            if medina_quarter.is_some() && card == "medina_quarter" {
-                Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
-            }
             // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
             // reading misses least, not the oldest card's.
             if wonder_card == Some(card) {
@@ -1729,9 +1678,7 @@ impl AdvancedAi {
                         think!(self.journal(), Policies, Decision,
                                "Slotted {} over {}", plain(card), plain(&current);
                                "a Builder is almost finished; Serfdom adds two build charges");
-                    } else if let (true, Some(qualifying)) =
-                        (card == "medina_quarter", medina_quarter)
-                    {
+                    } else if let (true, Some(qualifying)) = (card == "medina_quarter", None) {
                         think!(self.journal(), Policies, Decision,
                                "Slotted medina quarter over {}", plain(&current);
                                "{qualifying} housing-limited cities with 3 or more specialty \
@@ -2021,14 +1968,6 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
-        // `curator-sits-with-the-works`: once a Culture seat holds the works,
-        // Curator is Pingala's next promotion. The stock order otherwise.
-        if governor == "pingala"
-            && self.curator_comes_next(g, pid)
-            && available.iter().any(|candidate| *candidate == "curator")
-        {
-            return Some("curator".to_string());
-        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         Self::governor_promotion_priority(strategy, governor)
             .iter()
@@ -2039,11 +1978,6 @@ impl AdvancedAi {
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
-            // `curator-sits-with-the-works`: Curator first once the works
-            // stand. Exact no-op with the gene off.
-            if self.promote_the_curator(g, pid) {
-                continue;
-            }
             let priority = Self::governor_priority(strategy);
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's

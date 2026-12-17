@@ -65,10 +65,7 @@ fn raiders_beside(g: &mut Game, site: Pos, keep_clear: Pos) -> usize {
 fn stalled_with_a_pick(keep: bool) -> (Game, AdvancedAi, u32, Pos) {
     let (mut g, uid) = board();
     let mut ai = AdvancedAi::new();
-    ai.enable_stalled_settler_takes_a_safe_site();
-    if keep {
-        ai.enable_stalled_settler_keeps_its_safe_site();
-    }
+    if keep {}
     g.turn += 1;
     ai.settler_walk_clock
         .insert(uid, (1, g.turn, allowance(&g) + 1));
@@ -87,95 +84,4 @@ fn stalled_with_a_pick(keep: bool) -> (Game, AdvancedAi, u32, Pos) {
     // stood so the next turn still has a walk to make.
     g.relocate(uid, here);
     (g, ai, uid, site)
-}
-
-#[test]
-fn stalled_settler_keeps_its_safe_site_is_opt_in() {
-    opt_in_off_in_both_controllers("stalled-settler-keeps-its-safe-site", |ai| {
-        ai.stalled_settler_keeps_its_safe_site
-    });
-}
-
-/// The finding: raiders move up beside the stalled pick. Stock, the rule
-/// drops the site (its ground is over the step-risk limit) and the Settler
-/// is handed another; under the gene it keeps the site it named.
-#[test]
-fn raiders_beside_the_pick_do_not_send_the_settler_elsewhere() {
-    for keep in [false, true] {
-        let (mut g, mut ai, uid, site) = stalled_with_a_pick(keep);
-        assert_eq!(
-            ai.stalled_settler_locks.get(&uid).map(|(pos, _)| *pos),
-            keep.then_some(site),
-            "only the gene locks the pick"
-        );
-        next_turn(&mut g, &mut ai, uid);
-        let here = g.units[&uid].pos;
-        assert!(raiders_beside(&mut g, site, here) > 0);
-        let visible = ai.battlefront_visibility(&g, 0);
-        assert!(
-            ai.settlement_tile_risk(&g, 0, Some(uid), site, &visible) > SETTLER_STEP_RISK_LIMIT,
-            "fixture: the raiders put the site over the step-risk limit"
-        );
-        let acted = ai.stalled_settler_step(&mut g, 0, uid);
-        // Kept: still walking to the site, or founded on it.
-        let kept = acted.is_some()
-            && (ai.settler_targets.get(&uid) == Some(&site) || g.city_at(site).is_some());
-        assert_eq!(kept, keep, "keep={keep}: acted {acted:?}");
-        if keep && g.city_at(site).is_none() {
-            assert_eq!(
-                ai.stalled_settler_locks.get(&uid).map(|(pos, _)| *pos),
-                Some(site)
-            );
-        }
-    }
-}
-
-/// A lock that never clears is released after its limit and the site set
-/// aside for this Settler, so the stalled rule picks again.
-#[test]
-fn a_lock_is_released_after_its_limit() {
-    let (mut g, mut ai, uid, site) = stalled_with_a_pick(true);
-    let limit = g.standard_duration(STALLED_SETTLER_LOCK_STANDARD).max(1);
-    let here = g.units[&uid].pos;
-    raiders_beside(&mut g, site, here);
-    for _ in 0..limit {
-        next_turn(&mut g, &mut ai, uid);
-    }
-    let _ = ai.stalled_settler_step(&mut g, 0, uid);
-    assert_ne!(
-        ai.stalled_settler_locks.get(&uid).map(|(pos, _)| *pos),
-        Some(site),
-        "the old lock is gone"
-    );
-    assert!(ai.settler_site_is_dead(uid, site), "the site is set aside");
-}
-
-/// A city founded beside the locked site breaks its legality: the lock is
-/// released and the Settler is not walked onto an illegal plot.
-#[test]
-fn a_site_that_fails_a_founding_guard_releases_the_lock() {
-    let (mut g, mut ai, uid, site) = stalled_with_a_pick(true);
-    next_turn(&mut g, &mut ai, uid);
-    let here = g.units[&uid].pos;
-    let near = g
-        .wring(site, 2)
-        .into_iter()
-        .find(|pos| {
-            *pos != here
-                && g.city_at(*pos).is_none()
-                && g.unit_ids_at(*pos).is_empty()
-                && g.wdist(*pos, (3, 8)) >= 4
-        })
-        .expect("room for a second city");
-    let founder = g.spawn_test_unit("settler", 1, near);
-    g.current = 1;
-    g.apply(1, &Action::FoundCity { unit: founder }).unwrap();
-    g.current = 0;
-    assert!(!ai.stalled_settler_lock_holds(&g, 0, uid, site));
-    let _ = ai.stalled_settler_step(&mut g, 0, uid);
-    assert_ne!(ai.settler_targets.get(&uid), Some(&site));
-    assert_ne!(
-        ai.stalled_settler_locks.get(&uid).map(|(pos, _)| *pos),
-        Some(site)
-    );
 }

@@ -230,13 +230,6 @@ impl AdvancedAi {
         self.science_threat_denial && self.victory_planning && g.victory_conditions.science
     }
 
-    /// Whether the raid and the war run: `science-denial-war` requires
-    /// `science-threat-denial`, so this is both flags together. The threat
-    /// model's own guards are read where the rungs read the threats.
-    pub(crate) fn science_denial_war_active(&self) -> bool {
-        self.science_threat_denial && self.science_denial_war
-    }
-
     /// The Spaceport city of `rival` we would aim at: prefer a standing pad
     /// we have explored, then the most productive city, ties to the older
     /// city. A pillaged pad still establishes that this rival can race, but
@@ -674,89 +667,6 @@ impl AdvancedAi {
         })
     }
 
-    /// Rung 3: this unit's step in the pad raid — pillage the pad it stands
-    /// on, else one step toward it. `None` when the unit has no part in the
-    /// raid this turn, which leaves the rest of the ladder untouched.
-    pub(crate) fn science_denial_raid_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        plan: &StrategicPlan,
-    ) -> Option<bool> {
-        if !self.science_denial_war_active() {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if unit.moves_left <= 0.0 {
-            return None;
-        }
-        // A soldier holding a city under pressure holds it; a pad on the far
-        // side of the world is not a reason to open our own gate. This is the
-        // guard `raid_prize_step` keeps, with its radius.
-        if plan.threatened_city.is_some_and(|cid| {
-            g.cities
-                .get(&cid)
-                .is_some_and(|city| g.wdist(unit.pos, city.pos) <= 3)
-        }) {
-            return None;
-        }
-        // ★★ ASK THE SOLDIER BEFORE THE CENSUS. The party is our mobile land
-        // soldiers within `DENIAL_RAID_REACH` of the chosen pad, and the
-        // chosen pad is always the explored Spaceport of a rival we are at
-        // war with. Choosing it runs `science_threats`, which weighs every
-        // rival Spaceport city by its yields, and this step is asked for
-        // every soldier on every move: in a late site game with a space race
-        // that census was 2.4% of the whole thread, almost all of it for
-        // soldiers nowhere near any pad. One that could not stand in the
-        // party for any such pad is not in it for the chosen one.
-        if !Self::could_join_a_denial_raid(g, pid, uid) {
-            return None;
-        }
-        let (target, pad) = self.science_denial_raid_pad(g, pid)?;
-        if !self.science_denial_raid_party(g, pid, pad).contains(&uid) {
-            return None;
-        }
-        let here = g.units[&uid].pos;
-        if here == pad {
-            if !g.can_unit_pillage(pid, &g.units[&uid]) {
-                return None;
-            }
-            think!(self.journal(), Military, Decision,
-                   "Pillaging the Spaceport of {}", g.players[target].civ;
-                   "a pillaged pad runs no space project until it is repaired";
-                   pad);
-            let pillaged = g.apply(pid, &Action::Pillage { unit: uid }).is_ok();
-            if pillaged {
-                // The seat's own record of the rung, beside `denial_wars`, so
-                // a screen row can say whether the raid ever reached a pad
-                // rather than only whether the gene was on.
-                *g.players[pid]
-                    .counters
-                    .entry("denial_pillages".to_string())
-                    .or_insert(0) += 1;
-            }
-            return Some(pillaged);
-        }
-        let next = g
-            .route_step(uid, pad, 0)
-            .filter(|next| g.can_move(uid, *next))?;
-        think!(self.journal(), Military, Decision,
-               "{} marches on the Spaceport of {}", crate::reasoning::plain(&g.units[&uid].kind), g.players[target].civ;
-               "{} tiles from the pad", g.wdist(here, pad);
-               pad);
-        Some(
-            g.apply(
-                pid,
-                &Action::Move {
-                    unit: uid,
-                    to: next,
-                },
-            )
-            .is_ok(),
-        )
-    }
-
     // ---- Rung 4: the war --------------------------------------------------
 
     /// Turns we project `pid` needs to finish the science victory from
@@ -807,9 +717,7 @@ impl AdvancedAi {
     /// theirs nor inside that same horizon, and the two existing war gates
     /// admit it.
     fn science_denial_war_admissible(&self, g: &Game, pid: usize, threat: &ScienceThreat) -> bool {
-        if g.is_at_war(pid, threat.rival)
-            || !self.religion_denial_has_the_edge(g, pid, threat.rival)
-        {
+        if g.is_at_war(pid, threat.rival) {
             return false;
         }
         let Some((pad_city, _)) = threat.pad else {
@@ -832,75 +740,6 @@ impl AdvancedAi {
         }
         // `denial-war-needs-the-lane-edge` reads last, so its journal line
         // marks only a war every other gate admits.
-        self.war_is_affordable(g, pid)
-            && !self.one_war_holds_declaration(g, pid, threat.rival)
-            && self.denial_war_has_the_lane_edge(g, pid, threat.rival)
-    }
-
-    /// Rung 4: open a denial war, or close the one that is running. Returns
-    /// `true` when a declaration was made this turn, so the caller's other
-    /// roads to war stand down — the turn has one declaration.
-    pub(crate) fn science_denial_war_diplomacy(&mut self, g: &mut Game, pid: usize) -> bool {
-        if !self.science_denial_war_active() {
-            self.denial_war = None;
-            return false;
-        }
-        if let Some(war) = self.denial_war {
-            if !g.is_at_war(pid, war.target) || !g.players[war.target].alive {
-                self.denial_war = None;
-                return false;
-            }
-            self.close_denial_war_when_paid(g, pid, war);
-            return false;
-        }
-        let Some(threat) = self
-            .science_threats(g, pid)
-            .into_iter()
-            .find(|threat| self.science_denial_war_admissible(g, pid, threat))
-        else {
-            return false;
-        };
-        let Some(action) = self.preferred_war_opening(g, pid, threat.rival) else {
-            return false;
-        };
-        // The denouncement half of `preferred_war_opening` is rung 1's; it is
-        // not a declaration and does not consume the turn's one war.
-        if !matches!(
-            action,
-            Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
-        ) {
-            let _ = g.apply(pid, &action);
-            return false;
-        }
-        let Some((_, pad)) = threat.pad else {
-            return false;
-        };
-        // The war exists for rung 3. If nothing of ours can walk to the pad
-        // inside it, the declaration buys grievances and no denial.
-        if !self.science_denial_raid_can_reach(g, pid, pad, &action) {
-            return false;
-        }
-        think!(self.journal(), Military, Strategy,
-               "Declaring war on {} to deny the space race", g.players[threat.rival].civ;
-               "they have landed {} of {} space projects and lead us by {} tech{}; \
-                the pad is the objective, not the city",
-               threat.stages, SPACE_PROJECTS.len(), threat.tech_lead,
-               if threat.tech_lead == 1 { "" } else { "s" });
-        self.base.war_eve_liquidation(g, pid, &action);
-        if g.apply(pid, &action).is_err() {
-            return false;
-        }
-        *g.players[pid]
-            .counters
-            .entry("denial_wars".to_string())
-            .or_insert(0) += 1;
-        self.denial_war = Some(DenialWar {
-            target: threat.rival,
-            declared: g.turn,
-            pad,
-        });
-        self.major_war_since = Some(g.turn);
-        self.war_census.declarations += 1;
         true
     }
 

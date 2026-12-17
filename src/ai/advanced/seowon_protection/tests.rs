@@ -82,7 +82,6 @@ fn seowon_protection_uses_the_engine_loss_and_policy_multiplier() {
 fn seowon_protection_keeps_campus_science_pricing_through_expansion() {
     let (g, _, _, site) = fixture();
     let mut ai = on();
-    ai.enable_campus_through_expansion();
     let science = loss(&ai, &g, site, "theater_square");
     let expansion = ai.seowon_site_loss_value(
         &g,
@@ -97,7 +96,6 @@ fn seowon_protection_keeps_campus_science_pricing_through_expansion() {
     );
     let mut other_lane = AdvancedAi::new();
     other_lane.enable_districts_protect_seowon_science();
-    other_lane.enable_campus_through_expansion();
     let unchanged = other_lane.seowon_site_loss_value(
         &g,
         0,

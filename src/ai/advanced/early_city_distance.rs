@@ -40,41 +40,7 @@ pub(crate) const EARLY_CITY_RIVAL_BUFFER: i32 = 10;
 /// 100-150, so a site five tiles from a rival city gives up 40.
 pub(crate) const EARLY_CITY_TILE_PENALTY: f64 = 8.0;
 
-impl AdvancedAi {
-    /// The settle-value penalty for founding one of the protected early
-    /// cities at `pos`. Zero with the gene off, from the third city on, or
-    /// with no charted rival city inside the buffer.
-    pub(super) fn early_city_rival_penalty(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.early_cities_keep_their_distance
-            || g.cities
-                .values()
-                .filter(|city| city.owner == pid)
-                .take(EARLY_CITY_COUNT)
-                .count()
-                >= EARLY_CITY_COUNT
-        {
-            return 0.0;
-        }
-        let Some(seat) = g.players.get(pid) else {
-            return 0.0;
-        };
-        let nearest = g
-            .cities
-            .values()
-            .filter(|city| {
-                city.owner != pid
-                    && seat.explored.contains(&city.pos)
-                    && g.players
-                        .get(city.owner)
-                        .is_some_and(|owner| owner.alive && !owner.is_minor && !owner.is_barbarian)
-            })
-            .map(|city| g.wdist(city.pos, pos))
-            .min();
-        nearest.map_or(0.0, |distance| {
-            f64::from((EARLY_CITY_RIVAL_BUFFER - distance).max(0)) * EARLY_CITY_TILE_PENALTY
-        })
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

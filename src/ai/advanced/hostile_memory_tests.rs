@@ -13,7 +13,6 @@ fn field() -> (Game, AdvancedAi, Pos) {
         tile.hills = false;
     }
     let mut ai = AdvancedAi::new();
-    ai.enable_hostile_memory_3();
     ai.hostile_last_seen.insert(
         999_999,
         RememberedHostile {

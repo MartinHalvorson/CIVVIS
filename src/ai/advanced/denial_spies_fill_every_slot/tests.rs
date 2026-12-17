@@ -83,9 +83,7 @@ fn board(racing: bool) -> (Game, Vec<u32>) {
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
     ai.enable_science_denial_trains_spies();
-    if gene {
-        ai.enable_denial_spies_fill_every_slot();
-    }
+    if gene {}
     ai
 }
 
@@ -143,13 +141,6 @@ fn host_menus(g: &mut Game, offers: &[(u32, f64)]) {
         menus.insert(cid, menu);
     }
     g.host_buildable = std::sync::Arc::new(menus);
-}
-
-#[test]
-fn fill_every_slot_is_opt_in() {
-    opt_in_off_in_both_controllers("denial-spies-fill-every-slot", |ai| {
-        ai.denial_spies_fill_every_slot
-    });
 }
 
 #[test]
@@ -328,62 +319,6 @@ fn the_culture_aim_keeps_its_culture_heads() {
     );
 }
 
-#[test]
-fn fill_every_slot_2_is_opt_in() {
-    opt_in_off_in_both_controllers("denial-spies-fill-every-slot-2", |ai| {
-        ai.denial_spies_fill_every_slot_2
-    });
-}
-
-#[test]
-fn version_two_turns_version_one_off() {
-    let mut ai = seat(VictoryTarget::Culture, true);
-    ai.enable_denial_spies_fill_every_slot_2();
-    assert!(ai.denial_spies_fill_every_slot_2);
-    assert!(!ai.denial_spies_fill_every_slot, "a seat plays one version");
-}
-
-#[test]
-fn version_two_fills_the_slots_on_a_score_aim() {
-    let (g, ours) = board(false);
-    let ranked = by_production(&g, &ours);
-    let run = |version: u8| {
-        let mut ai = seat(VictoryTarget::Score, version == 1);
-        if version == 2 {
-            ai.enable_denial_spies_fill_every_slot_2();
-        }
-        let mut board = g.clone();
-        let on = ai.denial_spies_fill_every_slot_on(&board);
-        let racers = ai.denial_training_racers(&board, 0);
-        ai.claim_queues_for_denial_spies(&mut board, 0, &plan(GrandStrategy::Expansion));
-        (on, racers, training(&board))
-    };
-    let (on, racers, trained) = run(1);
-    assert!(!on, "version one: no Score aim");
-    assert!(
-        racers.is_empty() && trained.is_empty(),
-        "version one: no stand-in, no Spy"
-    );
-    let (on, racers, trained) = run(2);
-    assert!(on, "version two reads the Score aim");
-    assert_eq!(racers, BTreeSet::from([1]), "the met rival stands in");
-    assert_eq!(
-        trained,
-        ranked.iter().take(2).copied().collect::<BTreeSet<u32>>(),
-        "both slots, the two best cities"
-    );
-    // Version two keeps version one's aims.
-    let mut culture = seat(VictoryTarget::Culture, false);
-    culture.enable_denial_spies_fill_every_slot_2();
-    assert!(culture.denial_spies_fill_every_slot_on(&g));
-    let mut science = seat(VictoryTarget::Science, false);
-    science.enable_denial_spies_fill_every_slot_2();
-    assert!(
-        !science.denial_spies_fill_every_slot_on(&g),
-        "never a Science aim"
-    );
-}
-
 fn version_three(target: VictoryTarget) -> AdvancedAi {
     let mut ai = seat(target, false);
     ai.enable_denial_spies_fill_every_slot_3();
@@ -395,50 +330,6 @@ fn fill_every_slot_3_is_opt_in() {
     opt_in_off_in_both_controllers("denial-spies-fill-every-slot-3", |ai| {
         ai.denial_spies_fill_every_slot_3
     });
-}
-
-#[test]
-fn version_three_turns_the_older_versions_off() {
-    let mut ai = seat(VictoryTarget::Culture, true);
-    ai.enable_denial_spies_fill_every_slot_2();
-    ai.enable_denial_spies_fill_every_slot_3();
-    assert!(ai.denial_spies_fill_every_slot_3);
-    assert!(
-        !ai.denial_spies_fill_every_slot && !ai.denial_spies_fill_every_slot_2,
-        "a seat plays one version"
-    );
-}
-
-#[test]
-fn version_three_fills_the_slots_on_every_aim() {
-    let (g, ours) = board(false);
-    let ranked = by_production(&g, &ours);
-    let two_best = ranked.iter().take(2).copied().collect::<BTreeSet<u32>>();
-    for (target, strategy) in [
-        (VictoryTarget::Science, GrandStrategy::Science),
-        (VictoryTarget::Religion, GrandStrategy::Religion),
-        (VictoryTarget::Diplomacy, GrandStrategy::Diplomacy),
-        (VictoryTarget::Culture, GrandStrategy::Culture),
-        (VictoryTarget::Domination, GrandStrategy::Conquest),
-        (VictoryTarget::Score, GrandStrategy::Expansion),
-    ] {
-        let ai = version_three(target);
-        assert!(ai.denial_spies_fill_every_slot_on(&g), "{target:?}: on");
-        assert_eq!(
-            ai.denial_training_racers(&g, 0),
-            BTreeSet::from([1]),
-            "{target:?}: the met rival stands in"
-        );
-        let mut board = g.clone();
-        ai.claim_queues_for_denial_spies(&mut board, 0, &plan(strategy));
-        assert_eq!(training(&board), two_best, "{target:?}: both slots");
-    }
-    // Version two on the same Science seat: the old claim, no stand-in.
-    let mut v2 = seat(VictoryTarget::Science, false);
-    v2.enable_denial_spies_fill_every_slot_2();
-    let mut board = g.clone();
-    v2.claim_queues_for_denial_spies(&mut board, 0, &plan(GrandStrategy::Science));
-    assert!(training(&board).is_empty(), "version two: still inert here");
 }
 
 #[test]

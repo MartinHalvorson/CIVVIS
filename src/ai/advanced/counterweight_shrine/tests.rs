@@ -89,7 +89,6 @@ fn the_one_sanctuary_and_the_held_bank() {
 fn completed_source_releases_surplus_and_keeps_missionary_reserve() {
     let (mut g, mut ai, caracas) = g425_turn_88();
     ai.enable_counterweight_finishes_one_shrine();
-    ai.enable_counterweight_spends_the_bank();
     let third = g.player_city_ids(0)[2];
     g.cities
         .get_mut(&third)
@@ -130,7 +129,6 @@ fn unavailable_counterweight_source_releases_the_bank() {
 fn finished_counterweight_source_allows_a_solvent_faith_army_purchase() {
     let (mut g, mut ai, caracas) = g425_turn_88();
     ai.enable_counterweight_finishes_one_shrine();
-    ai.enable_counterweight_spends_the_bank();
     ai.enable_solvent_faith_army();
     let third = g.player_city_ids(0)[2];
     g.cities

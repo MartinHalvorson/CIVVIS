@@ -65,9 +65,7 @@ fn monarchy(art_museum: bool) -> Game {
 
 fn seat(target: VictoryTarget, on: bool, g: &Game) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
-    if on {
-        ai.enable_culture_deck_seats_the_great_person_cards();
-    }
+    if on {}
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Culture,
         target_player: None,
@@ -94,13 +92,6 @@ fn gene_lines(ai: &AdvancedAi) -> Vec<String> {
         .map(|thought| format!("{} | {}", thought.headline, thought.detail))
         .filter(|line| line.contains(TAG))
         .collect()
-}
-
-#[test]
-fn it_is_an_opt_in_off_by_default() {
-    assert!(
-        !AdvancedAi::targeting(VictoryTarget::Culture).culture_deck_seats_the_great_person_cards
-    );
 }
 
 #[test]

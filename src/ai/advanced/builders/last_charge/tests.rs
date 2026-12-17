@@ -38,9 +38,7 @@ fn exposed(charges: i32) -> (Game, u32, Pos) {
 
 fn cautious(barbarian: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    if barbarian {
-        ai.enable_builder_barbarian_safety();
-    }
+    if barbarian {}
     ai
 }
 

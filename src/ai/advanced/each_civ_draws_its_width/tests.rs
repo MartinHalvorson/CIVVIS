@@ -61,20 +61,3 @@ fn every_drawn_width_reaches_past_the_shared_ten() {
         .iter()
         .all(|&width| width > SHARED_CITY_TARGET_FLOOR));
 }
-
-#[test]
-fn off_the_gene_leaves_the_target_and_the_cap_alone() {
-    let g = Game::new_full(4, 32, 20, 7, 200, 0, false);
-    let ai = AdvancedAi::new();
-    assert_eq!(ai.city_width_target(&g, 0, 10, 11), 10);
-    assert_eq!(ai.city_width_science_cap(&g, 0, 12), 12);
-    let mut on = AdvancedAi::new();
-    on.enable_each_civ_draws_its_width();
-    let width = AdvancedAi::drawn_city_width(&g, 0);
-    assert!(CITY_WIDTH_DRAW.contains(&width));
-    assert_eq!(
-        on.city_width_target(&g, 0, 10, 11),
-        10.max((11 + 2).min(width))
-    );
-    assert_eq!(on.city_width_science_cap(&g, 0, 12), 12.max(width));
-}
