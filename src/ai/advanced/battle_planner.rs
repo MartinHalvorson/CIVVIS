@@ -429,8 +429,8 @@ fn empty_pos_arc() -> Arc<[Pos]> {
 }
 
 /// Shared-slice variant of [`strike_reach_of`] backed by an exact 2-slot MRU
-/// per-board TLS cache so `MovementReachCache`, `DangerField::with_reach`,
-/// `AdvancedAi::danger_field`, and `TrialReach` share identical board queries
+/// per-board TLS cache so `MovementReachCache`, `DangerField::with_reach`
+/// and `AdvancedAi::danger_field` share identical board queries
 /// without re-flooding or evicting the main board on speculative probes.
 pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos]> {
     let Some(stamp) = strike_board_stamp(g, pid) else {

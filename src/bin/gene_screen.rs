@@ -13422,12 +13422,11 @@ mod tests {
         header.turns += 1;
         genes[limited[0]].default_on = true;
         header.prior[limited[0]] = P_DEFAULT_ON;
-        assert!(limit_costly_tournament_draws(
-            &mut header,
-            &genes,
-            &families,
-            false
-        ));
+        // Only a limited gene that still ships off is played less.
+        assert_eq!(
+            limit_costly_tournament_draws(&mut header, &genes, &families, false),
+            limited.len() > 1
+        );
         assert_eq!(header.prior[limited[0]], P_DEFAULT_ON);
     }
 

@@ -4462,8 +4462,7 @@ impl Game {
 
     /// All fresh-turn arrivals, including exhausted ones, and every tile
     /// the flood relaxed, even those it only crossed. For a
-    /// caller that must know how far out the answer read the board (see
-    /// `unit_preservation`'s `TrialReach`).
+    /// caller that must know how far out the answer read the board.
     pub(crate) fn approach_arrivals_on_a_fresh_turn_with_flood(
         &self,
         uid: u32,
