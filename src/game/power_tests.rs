@@ -201,13 +201,15 @@ fn the_empire_burns_each_fuel_once_rounded_up_to_whole_units() {
         .min()
         .unwrap();
     let second = game.found_city_for(0, second_pos, Some("Second Grid".to_string()));
+    // Five Power each: two units a city, three for the pair.
     for city in [plant_city, second] {
         install_test_district(&mut game, city, "campus");
+        install_test_district(&mut game, city, "entertainment_complex");
         game.cities
             .get_mut(&city)
             .unwrap()
             .buildings
-            .push(crate::name!("research_lab"));
+            .extend([crate::name!("research_lab"), crate::name!("stadium")]);
     }
     let demands: Vec<f64> = [plant_city, second]
         .iter()
