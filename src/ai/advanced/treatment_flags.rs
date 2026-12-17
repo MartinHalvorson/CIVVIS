@@ -1176,6 +1176,9 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-skips-the-tier-two-wait`; see
         /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
         statue_civic_skips_the_tier_two_wait => enable_statue_civic_skips_the_tier_two_wait, disable_statue_civic_skips_the_tier_two_wait;
+        /// Opt-in gene `spies-mass-on-the-leading-racer`; see
+        /// `advanced/spies_mass_on_the_leading_racer.rs`.
+        spies_mass_on_the_leading_racer => enable_spies_mass_on_the_leading_racer, disable_spies_mass_on_the_leading_racer;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -1263,9 +1266,6 @@ impl AdvancedAi {
         /// Opt-in gene `world-leader-outvotes-the-self-votes`; see
         /// `advanced/world_leader_outvotes_the_self_votes.rs`.
         world_leader_outvotes_the_self_votes => enable_world_leader_outvotes_the_self_votes, disable_world_leader_outvotes_the_self_votes;
-        /// Opt-in gene `spies-mass-on-the-leading-racer`; see
-        /// `advanced/spies_mass_on_the_leading_racer.rs`.
-        spies_mass_on_the_leading_racer => enable_spies_mass_on_the_leading_racer, disable_spies_mass_on_the_leading_racer;
     }
 
     toggles! {

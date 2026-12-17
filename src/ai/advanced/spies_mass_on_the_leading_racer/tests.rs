@@ -6,7 +6,7 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 /// Three majors at peace, seat 0 ours. Seat 1 leads the space race from a
 /// second city with a Spaceport we have seen; seat 2 races too, and our Spy
 /// stands in its capital.
-fn board() -> (Game, u32, u32, u32) {
+fn board() -> (Game, u32, u32, u32, Pos) {
     let mut g = Game::new_full(3, 30, 20, 79_208, 250, 0, false);
     for pid in 0..3 {
         let settler = g
@@ -83,7 +83,7 @@ fn board() -> (Game, u32, u32, u32) {
             captured_by: None,
         },
     );
-    (g, spy, pad_city, racer_city)
+    (g, spy, pad_city, racer_city, pad)
 }
 
 fn post(ai: &AdvancedAi, g: &Game, spy: u32, here: u32, legal: &[Action]) -> Option<u32> {
@@ -105,7 +105,7 @@ fn the_gene_is_opt_in() {
 
 #[test]
 fn a_spy_at_another_racer_leaves_for_the_leaders_free_pad() {
-    let (g, spy, pad_city, here) = board();
+    let (g, spy, pad_city, here, _) = board();
     let legal = [Action::AssignSpy {
         spy,
         city: pad_city,
@@ -117,7 +117,7 @@ fn a_spy_at_another_racer_leaves_for_the_leaders_free_pad() {
 
 #[test]
 fn it_waits_for_the_leaders_first_project() {
-    let (mut g, spy, pad_city, here) = board();
+    let (mut g, spy, pad_city, here, _) = board();
     g.players[1].science_projects.clear();
     let legal = [Action::AssignSpy {
         spy,
@@ -128,12 +128,11 @@ fn it_waits_for_the_leaders_first_project() {
 
 #[test]
 fn no_free_seen_standing_pad_keeps_it_where_it_is() {
-    let (mut g, spy, pad_city, here) = board();
+    let (mut g, spy, pad_city, here, pad) = board();
     let legal = [Action::AssignSpy {
         spy,
         city: pad_city,
     }];
-    let pad = g.cities[&pad_city].districts[&crate::name!("spaceport")];
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     assert_eq!(post(&on(), &g, spy, here, &legal), None, "a pillaged pad");
     g.map.tiles.get_mut(&pad).unwrap().pillaged = false;
@@ -149,7 +148,7 @@ fn no_free_seen_standing_pad_keeps_it_where_it_is() {
 
 #[test]
 fn a_spy_in_the_leaders_city_or_a_bystanders_stays() {
-    let (g, spy, pad_city, here) = board();
+    let (g, spy, pad_city, here, _) = board();
     let legal = [Action::AssignSpy {
         spy,
         city: pad_city,

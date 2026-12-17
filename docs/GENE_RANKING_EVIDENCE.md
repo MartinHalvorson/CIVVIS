@@ -180,6 +180,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `settler-shelters-from-the-war-3` | off (unmeasured) | Opt-in gene `settler-shelters-from-the-war-3`, version three of `settler-shelters-from-the-war`; see `advanced/settler_shelters_from_the_war.rs`. | 1 \| 1 |
+| `spies-mass-on-the-leading-racer` | off (unmeasured) | Opt-in gene `spies-mass-on-the-leading-racer`; see `advanced/spies_mass_on_the_leading_racer.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
