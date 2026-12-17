@@ -1,11 +1,11 @@
 {
  "what": "The deployed genome's per-gene compute cost, from the screens docs/gene_ledger.json draws on. compute_cost_pct is the percent change in seconds per completed turn per enabled major seat. cost_clock is the source report's clock (cpu or wall) when recorded (docs/GENE_SCREEN.md). Regenerate with `python3 tools/genome_cost.py write`; `check` fails when this file and the ledger disagree, so the bill cannot move without the diff showing which gene moved it.",
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
- "deployed_genes": 471,
- "priced": 471,
- "resolved_beyond_one_se": 177,
- "summed_cost_pct": 4.648,
- "summed_positive_cost_pct": 23.808,
+ "deployed_genes": 473,
+ "priced": 473,
+ "resolved_beyond_one_se": 178,
+ "summed_cost_pct": 4.963,
+ "summed_positive_cost_pct": 24.123,
  "genes": [
   {
    "tag": "naval-recon",
@@ -142,6 +142,16 @@
    "compute_cost_pct": 0.317,
    "compute_cost_se_pct": 0.136,
    "win_diff_pp": -0.170957,
+   "resolved": true,
+   "cost_clock": "cpu",
+   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "expansion-hall-district",
+   "compute_cost_pct": 0.315,
+   "compute_cost_se_pct": 0.137,
+   "win_diff_pp": 0.41856,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json",
@@ -3642,6 +3652,16 @@
    "compute_cost_pct": -0.106,
    "compute_cost_se_pct": 0.137,
    "win_diff_pp": 0.316267,
+   "resolved": false,
+   "cost_clock": "cpu",
+   "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-brake-counts-the-wanderer",
+   "compute_cost_pct": -0.106,
+   "compute_cost_se_pct": 0.164,
+   "win_diff_pp": 0.450815,
    "resolved": false,
    "cost_clock": "cpu",
    "source": "2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json",

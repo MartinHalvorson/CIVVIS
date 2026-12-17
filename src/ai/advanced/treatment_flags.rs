@@ -936,6 +936,10 @@ impl AdvancedAi {
         /// seat's first Campus goes ahead of the floor's Settler; see
         /// `advanced/science_seat_campus_before_the_settler.rs`.
         science_seat_campus_before_the_settler => enable_science_seat_campus_before_the_settler, disable_science_seat_campus_before_the_settler;
+        /// Opt-in gene `settler-brake-counts-the-wanderer`: a wandering
+        /// Settler closes the pipeline; see
+        /// `advanced/settler_brake_counts_the_wanderer.rs`.
+        settler_brake_counts_the_wanderer => enable_settler_brake_counts_the_wanderer, disable_settler_brake_counts_the_wanderer;
         /// Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and
         /// a stranded Settler closes the pipeline at once; see
         /// `advanced/settler_brake_counts_the_wanderer_2.rs`.
@@ -1786,6 +1790,8 @@ impl AdvancedAi {
         research_alliance_first => enable_research_alliance_first, disable_research_alliance_first;
         /// Rank required capitals within the selected domination campaign front.
         domination_capital_focus => enable_domination_capital_focus, disable_domination_capital_focus;
+        /// See `AdvancedAi::expansion_hall_district`.
+        expansion_hall_district => enable_expansion_hall_district, disable_expansion_hall_district;
         builder_charge_window => enable_builder_charge_window, disable_builder_charge_window;
         trade_growth_to_district => enable_trade_growth_to_district, disable_trade_growth_to_district;
         /// `builders-work-through-raiders`: the live capture lessons' reach holds

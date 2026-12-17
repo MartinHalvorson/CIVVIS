@@ -1,4 +1,4 @@
-//! `settler-brake-counts-the-wanderer-2`: a Settler that has been out of a city
+//! `settler-brake-counts-the-wanderer`: a Settler that has been out of a city
 //! for [`WANDERER_TURNS`] without founding closes the Settler pipeline, as a
 //! parked one does under `settler-backlog-brake`, once the empire holds
 //! [`BasicAi::SETTLER_BACKLOG_MIN_CITIES`] cities.

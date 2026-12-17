@@ -6487,6 +6487,118 @@ pub struct AdvancedAi {
     /// combine is not combined again while the refusal stands. See
     /// `advanced/formation_refusals.rs`. Off by default.
     formations_heed_refusals: bool,
+    /// A district is worth the land-grab building it will host.
+    ///
+    /// ★★★★ THE PLAZA IS BUILT AT TURN 112 AND THE OPENING NEEDED IT AT 40.
+    /// Over the 38 recorded live runs of 2026-09-10/11 a `DISTRICT_GOVERNMENT`
+    /// stands in 25, at a **median turn 112**; the Ancestral Hall
+    /// (`BUILDING_GOV_WIDE`) in **8**, at a median turn **119**. The fourth
+    /// city, which the opening band needs by turn 60, arrives at a median turn
+    /// 77 — so the Hall's +50% Settlers and its free Builder in every new city
+    /// land 59 turns after the window they serve, and 17 of the 25 plazas
+    /// never host it at all.
+    ///
+    /// `expansion_hall` prices the Hall correctly and cannot reach this: it
+    /// prices a BUILDING, and says so in its own note — "nothing else moves:
+    /// the plaza's own placement ... keep their prices". The district arm reads
+    /// `spec.yields`, chain debt and `district_amenity`; a Government Plaza
+    /// carries no yield and is not a `specialty` district, so it scores like an
+    /// empty plot and the building that would redeem it cannot be chosen until
+    /// the plot is already paid for.
+    ///
+    /// This is `amenity_district_path`'s repair on the expansion axis, in the
+    /// same shape and with the same scale: `hosted_expansion_path` values the
+    /// best hosted building the player can build now at the building arm's own
+    /// `EXPANSION_HALL_*` constants, and the caller multiplies by the identical
+    /// shortfall, so the district's credit fades to nothing on exactly the turn
+    /// the Hall's does. Opt-in gene `expansion-hall-district`.
+    ///
+    /// ## 🔬 FIRST PROBE (2026-09-11): every column points the right way, none resolves
+    ///
+    /// 60 games, 360 seats, `--turns 80 --p-on 0.5` — a PROBE shape, not a
+    /// ledger source: eighty turns completes no game, so the win and share
+    /// columns of that run mean nothing and are not quoted. What eighty turns
+    /// does cover is the only window this gene acts in.
+    ///
+    /// ```text
+    ///     column                     on       off      diff      z
+    ///     cities_at_game_turn_60   4.224    4.096    +0.128   +0.84
+    ///     cities_60                3.098    2.972    +0.127   +1.30
+    ///     cities                   5.350    5.096    +0.254   +1.43
+    ///     districts                5.667    5.407    +0.260   +0.89
+    ///     specialty_districts      5.142    4.994    +0.148   +0.56
+    ///     buildings               11.251   11.023    +0.229   +0.41
+    /// ```
+    ///
+    /// ⭐ Six columns, six positive signs, nothing past z = 1.43. The signs are
+    /// encouraging and are NOT six independent confirmations — those columns
+    /// move together — so this is one weak positive reading, not six.
+    ///
+    /// ⚠ It is underpowered by roughly 5.6x. Resolving the +0.128 on cities at
+    /// turn 60 at z = 2 needs the standard error down from 0.152 to 0.064,
+    /// which is about **2,000 seats** — some 340 games at this shape. That is
+    /// the number to bring, and the reason this row still reads `unmeasured`
+    /// rather than anything better.
+    ///
+    /// ## 🔴 SECOND PROBE, AT THE DEPLOYMENT SHAPE: flat
+    ///
+    /// The probe above is the STANDARD shape, where the seat already opens
+    /// inside the 4-6 band. The shape the live seat actually plays is Tiny at
+    /// Emperor with the rung on the rival chairs, and there it opens on 2.3
+    /// cities. Screened there — 60 games, 180 seats, `--turns 80 --p-on 0.5`,
+    /// 44×26 4p, `--rivals firaxis-mix --handicap rivals`:
+    ///
+    /// ```text
+    ///     gene                              on     off    diff       z
+    ///     expansion-hall-district         2.31    2.33   -0.03   -0.22
+    ///     expansion-scales-with-difficulty 2.34    2.27   +0.07   +0.44
+    /// ```
+    ///
+    /// ⚠ **This gene does nothing where it is needed**, and the reason is
+    /// legible: it prices a Government Plaza for the land grab, and a seat
+    /// holding 2.3 cities at turn 60 is not choosing plazas yet. The lever acts
+    /// after the opening it was meant to help has already been lost.
+    ///
+    /// ⭐ And the null beside it is the more useful one.
+    /// `expansion-scales-with-difficulty` exists precisely because the 4-6 band
+    /// was read off a King-level field and the rung's rivals take +16..+32% of
+    /// every yield plus free Settlers. It **ships on**, and at the shape it was
+    /// written for it moves the opening by +0.07 cities. Whatever is costing
+    /// 1.50 cities at this shape, neither of these reaches it.
+    ///
+    /// ## 🔴 THIRD READING, AT FULL LENGTH: THIS GENE TRENDS NEGATIVE
+    ///
+    /// ⚠ Both readings above are `--turns 80`, and #3534 establishes that
+    /// shortening a game rescales the agent rather than truncating it — 46 call
+    /// sites of `turn_limit()` and 54 of `standard_duration` put deadlines and
+    /// bands at a share of length. So both are superseded by this one. Same
+    /// deployment shape, `--turns 250`, 75 games, 225 seats:
+    ///
+    /// ```text
+    ///     gene                              c@60      z    share      z     win      z
+    ///     expansion-hall-district         -0.032  -0.32  -0.0179  -1.84  -0.075  -2.16
+    ///     expansion-scales-with-difficulty -0.152 -1.51  +0.0051  +0.51  +0.011  +0.32
+    ///     expansion-schedule              +0.123  +1.22  -0.0110  -1.12  -0.009  -0.26
+    ///     settler-walk-deadline           -0.028  -0.27  -0.0030  -0.30  -0.004  -0.12
+    /// ```
+    ///
+    /// **This gene reads negative on both outcome columns** — win −0.075 at
+    /// z −2.16 and share −0.018 at z −1.84 — where the 80-turn probes had it at
+    /// −0.03 and the standard-shape probe at +0.128 on the opening.
+    ///
+    /// ⚠ It does not resolve. Four genes across three columns is twelve
+    /// comparisons, which puts the family-wise bar near z 2.87, and neither
+    /// column clears it. What can be said is that **three readings now exist and
+    /// the only full-length one points down**, which is the reverse of the
+    /// hopeful standard-shape probe this row started from.
+    ///
+    /// 🛑 The gene ships OFF and must stay off. It was written to price a
+    /// Government Plaza for the land grab; at the shape it ships to, the seat is
+    /// not choosing plazas by turn 60, and buying the Hall's discount appears to
+    /// cost something elsewhere. **If a future screen confirms the sign, this is
+    /// a cull candidate rather than a promotion one** — and it is my own gene,
+    /// which is exactly why the reading is recorded here rather than left out.
+    expansion_hall_district: bool,
     /// Scale the opening city target, its deadline, the Settler cadence and
     /// the expansion cards with the difficulty rung. Opt-in gene
     /// `expansion-scales-with-difficulty`; see
@@ -9079,11 +9191,15 @@ pub struct AdvancedAi {
     /// `first-campus-before-the-settler`'s terms. See
     /// `advanced/science_seat_campus_before_the_settler.rs`. Off by default.
     science_seat_campus_before_the_settler: bool,
+    /// `settler-brake-counts-the-wanderer`: a Settler out of a city long
+    /// without founding closes the pipeline. See
+    /// `advanced/settler_brake_counts_the_wanderer.rs`. Off by default.
+    settler_brake_counts_the_wanderer: bool,
     /// `settler-brake-counts-the-wanderer-2`: version one, and a Settler just
     /// found stranded closes the pipeline at once. See
     /// `advanced/settler_brake_counts_the_wanderer_2.rs`. Off by default.
     settler_brake_counts_the_wanderer_2: bool,
-    /// The empire clock of `settler-brake-counts-the-wanderer-2`: the turn since
+    /// The empire clock of `settler-brake-counts-the-wanderer`: the turn since
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
     settlers_out_since: Option<(u32, usize)>,
@@ -10946,7 +11062,7 @@ mod science_victory_drive;
 /// empire is short of its settlement target. Reads only. See
 /// `advanced/settler_admission_journal.rs`.
 mod settler_admission_journal;
-/// `settler-brake-counts-the-wanderer-2`: see
+/// `settler-brake-counts-the-wanderer`: see
 /// `advanced/settler_brake_counts_the_wanderer.rs`.
 mod settler_brake_counts_the_wanderer;
 /// `settler-brake-counts-the-wanderer-2`: see
@@ -19000,7 +19116,7 @@ impl AdvancedAi {
         // `fuel-units-wait-for-the-income`: see
         // `advanced/fuel_units_wait_for_the_income.rs`.
         self.note_fuel_units_wait(g, pid);
-        // `settler-brake-counts-the-wanderer-2`: the empire's Settler clock. See
+        // `settler-brake-counts-the-wanderer`: the empire's Settler clock. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
         self.note_settlers_out(g, pid);
         let sanctuary = self.adopted_faith_sanctuary_choice(g, pid, plan.threatened_city);
@@ -20888,7 +21004,7 @@ impl AdvancedAi {
         {
             return 0;
         }
-        // `settler-brake-counts-the-wanderer-2`: a Settler walking long without
+        // `settler-brake-counts-the-wanderer`: a Settler walking long without
         // founding closes the pipeline too. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
         if self.wanderer_closes_the_pipeline(g, pid, city_count) {

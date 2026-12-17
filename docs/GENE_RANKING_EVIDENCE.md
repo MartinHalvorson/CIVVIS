@@ -170,7 +170,6 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `capital-keeps-its-defender-3` | +115 | 17.81% | 16.56% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
 | `science-denial-war` | +82 | 17.49% | 16.39% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
 | `spreaders-spread-before-they-chart-2` | +82 | 17.48% | 16.55% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
-| `expansion-hall-district` | +80 | 17.47% | 16.40% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
 | `air-surge` | +75 | 17.42% | 16.54% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
 | `pass-picket` | +74 | 17.40% | 16.56% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
 | `science-leader-is-the-target` | +73 | 17.40% | 16.43% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
@@ -208,7 +207,6 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `unique-unit-closes-the-dark-age` | +37 | 17.04% | 16.54% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
 | `culture-pass-keeps-half-the-army` | +36 | 17.02% | 16.55% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |
 | `science-foundation-before-backlog` | +36 | 17.03% | 16.55% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
-| `settler-brake-counts-the-wanderer` | +36 | 17.03% | 16.51% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
 | `early-cities-keep-their-distance` | +35 | 17.01% | 16.55% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
 | `first-granary-reserve-3` | +35 | 17.01% | 16.62% | `2026-12-17-standard-continuous-60000-total-seats-20261217T203842Z-2ad3.json` |
 | `near-rival-deterrence-holds-late-2` | +35 | 17.02% | 16.62% | `2026-12-17-standard-continuous-60000-total-seats-20261217T181337Z-59bb.json` |

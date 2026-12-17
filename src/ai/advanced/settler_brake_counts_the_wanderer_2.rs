@@ -1,5 +1,5 @@
 //! `settler-brake-counts-the-wanderer-2`: version two of
-//! `settler-brake-counts-the-wanderer-2`. Everything version one closes it
+//! `settler-brake-counts-the-wanderer`. Everything version one closes it
 //! closes, and a Settler of ours that the exhaustion search found **stranded**
 //! (no legal site reachable and none underfoot, `settler_stranded`) within the
 //! last [`STRANDED_BRAKE_TURNS`] turns closes the Settler pipeline at once,
@@ -62,7 +62,7 @@ impl AdvancedAi {
     /// Whether either version of the wanderer brake is on: version two keeps
     /// everything version one does.
     pub(super) fn wanderer_brake_on(&self) -> bool {
-        self.settler_brake_counts_the_wanderer_2
+        self.settler_brake_counts_the_wanderer || self.settler_brake_counts_the_wanderer_2
     }
 
     /// Our live Settlers whose last stranded stamp is younger than

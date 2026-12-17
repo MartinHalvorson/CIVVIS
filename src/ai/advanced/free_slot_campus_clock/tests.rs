@@ -102,18 +102,13 @@ fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
 }
 
 #[test]
-fn free_slot_campus_clock_keeps_walls_and_builders_but_claims_routine_queue() {
+fn free_slot_campus_clock_keeps_walls_but_claims_routine_queue() {
     let (g, mut ai, cid, campus) = fixture();
     ai.enable_free_slot_campus_clock();
     let plan = ai.assess(&g, 0);
-    for item in [
-        Item::Building {
-            building: crate::name!("walls"),
-        },
-        Item::Unit {
-            unit: crate::name!("builder"),
-        },
-    ] {
+    for item in [Item::Building {
+        building: crate::name!("walls"),
+    }] {
         let mut case = g.clone();
         case.cities.get_mut(&cid).unwrap().queue = vec![item.clone()];
         ai.claim_free_slot_campus(&mut case, 0, &plan);

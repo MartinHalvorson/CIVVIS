@@ -32,22 +32,25 @@ fn capital_and_settler() -> (Game, u32) {
     (game, uid)
 }
 
-fn seat(v2: bool) -> AdvancedAi {
+fn seat(v1: bool, v2: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
+    if v1 {
+        ai.enable_settler_brake_counts_the_wanderer();
+    }
     if v2 {
         ai.enable_settler_brake_counts_the_wanderer_2();
     }
     ai
 }
 
-/// The live case: a Settler out ten turns, stamped stranded this turn. With
-/// the gene off nothing closes; version two closes the pipeline now, from
+/// The live case: a Settler out ten turns, stamped stranded this turn. Version
+/// one waits for its fifteen turns; version two closes the pipeline now, from
 /// three cities, and only while the stamp is young.
 #[test]
 fn a_freshly_stranded_settler_closes_the_pipeline_at_once() {
     let (mut game, uid) = capital_and_settler();
     let pos = game.units[&uid].pos;
-    for ai in [seat(false), seat(true)] {
+    for ai in [seat(true, false), seat(false, true)] {
         let mut ai = ai;
         ai.settler_walk_started.insert(uid, game.turn - 10);
         ai.settler_stranded_at.insert(uid, (pos, game.turn));
@@ -58,7 +61,7 @@ fn a_freshly_stranded_settler_closes_the_pipeline_at_once() {
         assert!(!ai.wanderer_closes_the_pipeline(&game, 0, 2));
     }
 
-    let mut ai = seat(true);
+    let mut ai = seat(false, true);
     ai.settler_walk_started.insert(uid, game.turn - 10);
     ai.settler_stranded_at.insert(uid, (pos, game.turn));
     // The stamp holds through the Settler's own recheck interval...
@@ -84,7 +87,7 @@ fn a_freshly_stranded_settler_closes_the_pipeline_at_once() {
 fn a_stamp_without_a_live_settler_of_ours_closes_nothing() {
     let (mut game, uid) = capital_and_settler();
     let pos = game.units[&uid].pos;
-    let mut ai = seat(true);
+    let mut ai = seat(false, true);
     ai.settler_stranded_at.insert(uid, (pos, game.turn));
     assert_eq!(
         ai.stranded_settlers_out(&game, 1),
@@ -105,13 +108,13 @@ fn a_stamp_without_a_live_settler_of_ours_closes_nothing() {
 #[test]
 fn version_two_keeps_version_one() {
     let (mut game, uid) = capital_and_settler();
-    let mut ai = seat(true);
+    let mut ai = seat(false, true);
     ai.settler_walk_started
         .insert(uid, game.turn - WANDERER_TURNS);
     assert_eq!(ai.wandering_settlers(&game, 0), 1);
     assert!(ai.wanderer_closes_the_pipeline(&game, 0, 3));
 
-    let mut clock = seat(true);
+    let mut clock = seat(false, true);
     clock.note_settlers_out(&game, 0);
     assert!(!clock.wanderer_closes_the_pipeline(&game, 0, 3), "just out");
     game.turn += WANDERER_TURNS;
@@ -121,8 +124,8 @@ fn version_two_keeps_version_one() {
         "fifteen turns out"
     );
 
-    // The gene off: nothing is counted, kept or closed.
-    let mut off = seat(false);
+    // Both versions off: nothing is counted, kept or closed.
+    let mut off = seat(false, false);
     off.settler_stranded_at
         .insert(uid, (game.units[&uid].pos, game.turn));
     off.note_settlers_out(&game, 0);
@@ -184,7 +187,7 @@ fn science_plan() -> StrategicPlan {
 }
 
 fn delegated_stock(g: &Game, v2: bool) -> AdvancedAi {
-    let mut ai = seat(v2);
+    let mut ai = seat(false, v2);
     ai.base.w.city_target = 8.0;
     ai.base.w.settler_min_pop = 2.0;
     ai.base.w.settler_stop_turn = 180.0;

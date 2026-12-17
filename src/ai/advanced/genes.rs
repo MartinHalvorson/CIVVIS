@@ -1555,6 +1555,18 @@ pub const GENES: &[Gene] = &[
     // floor) in hand follows its lane. Off; screen it; forced on the live seat.
     Gene { tag: "domination-lane-hands-over", field: "domination_lane_hands_over", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_lane_hands_over, disable: AdvancedAi::disable_domination_lane_hands_over },
     Gene { tag: "domination-capital-focus", field: "domination_capital_focus", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_capital_focus, disable: AdvancedAi::disable_domination_capital_focus },
+    // Appended above the markers, so a running screen keeps its positional
+    // gene index and the append points stay free at the tail.
+    // `expansion_hall` prices the Ancestral Hall for the land grab and cannot
+    // reach the plot it stands on: it prices a BUILDING and says so. Over the
+    // 38 recorded live runs of 2026-09-10/11 a Government Plaza stands in 25 at
+    // a median turn 112 and the Hall in 8 at a median turn 119, while the
+    // fourth city the opening band needs by turn 60 arrives at a median 77 —
+    // so the +50% Settlers land 59 turns late and 17 of 25 plazas never host
+    // them. This is `amenity_district_path`'s empty-plot repair on the
+    // expansion axis, at the building arm's own constants and its own
+    // shortfall scale.
+    Gene { tag: "expansion-hall-district", field: "expansion_hall_district", kind: Kind::OptIn, enable: AdvancedAi::enable_expansion_hall_district, disable: AdvancedAi::disable_expansion_hall_district },
     // Preserve the published order of these new rows; tail markers stay free
     // so the next registration is also an append.
     Gene { tag: "capture-hold-chain", field: "capture_hold_chain", kind: Kind::OptIn, enable: AdvancedAi::enable_capture_hold_chain, disable: AdvancedAi::disable_capture_hold_chain },
@@ -5235,6 +5247,15 @@ pub const GENES: &[Gene] = &[
     // held the first Campus in 39 of 44 Science games, a median 9 turns).
     // Opt-in; see `advanced/science_seat_campus_before_the_settler.rs`.
     Gene { tag: "science-seat-campus-before-the-settler", field: "science_seat_campus_before_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_campus_before_the_settler, disable: AdvancedAi::disable_science_seat_campus_before_the_settler },
+    // Live Tournament 7 2026-11-22/23: `settler-backlog-brake` counts a
+    // Settler parked only after six turns on one tile, and a Settler boxed in
+    // by rival Loyalty marches, refuses and retargets without standing still.
+    // Ludwig `civvis-t7-20261123T045817Z` (Lv 8) trained Settlers at t85, 89,
+    // 92 and 101 with 2-5 already out on three cities; 3-5 Settlers stood out
+    // 40-60 turns with the city count flat in five of 60 games. A Settler out
+    // 15 turns without founding closes the pipeline from three cities. Opt-in;
+    // see `advanced/settler_brake_counts_the_wanderer.rs`.
+    Gene { tag: "settler-brake-counts-the-wanderer", field: "settler_brake_counts_the_wanderer", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_brake_counts_the_wanderer, disable: AdvancedAi::disable_settler_brake_counts_the_wanderer },
     // Live Immortal Sejong `civvis-t12-20261211T183425Z` (2026-12-11): a
     // Settler stranded from t113 ("no legal site is reachable") and two more
     // started at t123 while version one's empire clock read 10 of its 15
@@ -5806,6 +5827,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "every-pad-holds-its-queue",
     "exalted-goddess-buys-the-coastal-guard",
     "expansion-best-idle-city-2",
+    "expansion-hall-district",
     "expansion-scales-with-difficulty",
     "faith-bank-raises-the-chapel",
     "faith-counter-needs-the-edge",
@@ -6009,6 +6031,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "second-city-closes-the-book",
     "settlement-gap-target",
     "settler-backlog-brake",
+    "settler-brake-counts-the-wanderer",
     "settler-card-needs-a-settler",
     "settler-claims-ask-the-site-gate",
     "settler-detour-stays-near",
@@ -6477,6 +6500,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("every-shooter-at-the-walls", [Some(1), Some(-2), Some(1)]),
     ("exalted-goddess-buys-the-coastal-guard", [Some(0), Some(-1), Some(12)]),
     ("expansion-best-idle-city-2", [Some(-7), Some(1), Some(6)]),
+    ("expansion-hall-district", [Some(20), Some(7), Some(-3)]),
     ("expansion-scales-with-difficulty", [Some(3), Some(6), Some(-6)]),
     ("expansion-schedule", [Some(3), Some(0), Some(-6)]),
     ("faith-bank-raises-the-chapel", [Some(-1), Some(4), Some(6)]),
@@ -6852,6 +6876,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("settlement-gap-target", [Some(-5), Some(-4), Some(-1)]),
     ("settler-backlog-brake", [Some(10), Some(-13), Some(-7)]),
     ("settler-before-the-navy", [Some(-16), Some(-10), Some(-5)]),
+    ("settler-brake-counts-the-wanderer", [Some(11), Some(11), Some(7)]),
     ("settler-brake-counts-the-wanderer-2", [Some(-6), Some(-3), Some(-1)]),
     ("settler-card-needs-a-settler", [Some(4), Some(0), Some(12)]),
     ("settler-claims-ask-the-site-gate", [Some(15), Some(-11), Some(-8)]),
