@@ -905,7 +905,7 @@ thread_local! {
     static TLS_ASTAR_SCRATCH: RefCell<TlsAStarScratch> =
         RefCell::new(TlsAStarScratch::default());
     static ROUTE_CITY_MASK_CACHE: RefCell<Box<[RouteCityMaskSet]>> = RefCell::new(
-        (0..32)
+        (0..128)
             .map(|_| RouteCityMaskSet::empty())
             .collect::<Vec<_>>()
             .into_boxed_slice(),
@@ -2494,7 +2494,7 @@ impl Game {
                 ^ (key.cities_loc_stamp as usize)
                 ^ (key.access_bits as usize)
                 ^ (key.owner_city_gen as usize))
-                & 31;
+                & 127;
             let hit = ROUTE_CITY_MASK_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
@@ -2513,6 +2513,9 @@ impl Game {
                             let stamp = set.tick();
                             if let Some(entry) = set.ways[w].as_mut() {
                                 entry.last_use = stamp;
+                            }
+                            if w != 0 {
+                                set.ways.swap(0, w);
                             }
                             return Some(res);
                         }
@@ -2579,7 +2582,7 @@ impl Game {
                 ^ (key.cities_loc_stamp as usize)
                 ^ (key.access_bits as usize)
                 ^ (key.owner_city_gen as usize))
-                & 31;
+                & 127;
             ROUTE_CITY_MASK_CACHE.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
@@ -2616,6 +2619,9 @@ impl Game {
                     blocked_tile_bits: blocked_tile_bits.as_ref().map(Arc::clone),
                     last_use: stamp,
                 });
+                if victim != 0 {
+                    set.ways.swap(0, victim);
+                }
             });
         }
         (fit, denied_city_bits, foreign_city_bits, blocked_tile_bits)
@@ -3274,11 +3280,15 @@ impl Game {
                             let cur_dest_only =
                                 dest_only_without_cliff && cur_tile.cliff_edges == [false; 6];
                             let mut cur_embark_fac: Option<bool> = None;
+                            let neighbors_fallback;
                             let neighbors = match adj {
-                                Some(table) => table[cur_index],
-                                None => self.map.neighbor_indices(cur_index),
+                                Some(table) => table[cur_index].as_slice(),
+                                None => {
+                                    neighbors_fallback = self.map.neighbor_indices(cur_index);
+                                    neighbors_fallback.as_slice()
+                                }
                             };
-                            for &neighbor_index in neighbors.as_slice() {
+                            for &neighbor_index in neighbors {
                                 let index = neighbor_index as usize;
                                 let node = max_nodes[index];
                                 let seen = node.gen == cur_gen;
@@ -3286,22 +3296,28 @@ impl Game {
                                 if previous >= rem {
                                     continue;
                                 }
-                                if seen && cur_min_exit > 0.0 && previous >= cur_min_rem {
-                                    continue;
-                                }
-                                let dest_tile = &map_tiles[index];
-                                let min_cost = if cur_road > 0 && dest_tile.road > 0 {
-                                    min_road
-                                } else {
-                                    min_non_road
-                                };
-                                if min_cost > 0.0 {
-                                    if (!fresh && rem < min_cost)
-                                        || (O::NEEDS_MOVEMENT_LEFT && rem <= min_cost)
+                                if seen {
+                                    if cur_min_exit > 0.0 && previous >= cur_min_rem {
+                                        continue;
+                                    }
+                                    if V::ZOC_EXHAUSTS_MOVEMENT
+                                        && (node.flags & MAX_FIRST_ZOC_MASK) == 2
+                                        && previous >= 0.0
                                     {
                                         continue;
                                     }
-                                    if seen && previous >= (rem - min_cost).max(0.0) {
+                                }
+                                let dest_tile = &map_tiles[index];
+                                if cur_road > 0
+                                    && dest_tile.road == 0
+                                    && min_non_road > cur_min_exit
+                                {
+                                    if (!fresh && rem < min_non_road)
+                                        || (O::NEEDS_MOVEMENT_LEFT && rem <= min_non_road)
+                                    {
+                                        continue;
+                                    }
+                                    if seen && previous >= (rem - min_non_road).max(0.0) {
                                         continue;
                                     }
                                 }
@@ -3329,7 +3345,13 @@ impl Game {
                                     index,
                                     city_slots,
                                 );
-                                debug_assert!(cost >= min_cost);
+                                debug_assert!(
+                                    cost >= if cur_road > 0 && dest_tile.road > 0 {
+                                        min_road
+                                    } else {
+                                        min_non_road
+                                    }
+                                );
                                 if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost)
                                 {
                                     continue;
@@ -3386,7 +3408,12 @@ impl Game {
                                 );
                                 if score > previous {
                                     if !seen {
-                                        s.movement_touched.push(index);
+                                        if !(O::NEEDS_MOVEMENT_LEFT
+                                            && ring1_out.is_none()
+                                            && score <= 0.0)
+                                        {
+                                            s.movement_touched.push(index);
+                                        }
                                         max_nodes[index] = MaxFirstNode {
                                             score,
                                             gen: cur_gen,
@@ -5457,12 +5484,12 @@ impl Game {
                         let mut same_board_flags: Option<Arc<Vec<u16>>> = None;
                         for pos in 0..cache.len() {
                             let b = &cache[pos];
-                            if !b.matches_rules(&self.rules)
-                                || !b.grid.matches(&self.map.tiles)
-                                || b.width != self.map.width
+                            if b.width != self.map.width
                                 || b.height != self.map.height
                                 || b.topology != self.map.topology
                                 || b.has_sphere != has_sphere
+                                || !b.grid.matches(&self.map.tiles)
+                                || !b.matches_rules(&self.rules)
                             {
                                 continue;
                             }
@@ -5496,13 +5523,13 @@ impl Game {
                         // tiles and relabeling every connected component.
                         let mut best_delta_flags: Option<(Arc<Vec<u16>>, u64)> = None;
                         for b in cache.iter() {
-                            if !b.matches_rules(&self.rules)
-                                || !b.grid.same_shape(&self.map.tiles)
+                            if b.tile_trav_bits.len() != tile_len
                                 || b.width != self.map.width
                                 || b.height != self.map.height
                                 || b.topology != self.map.topology
                                 || b.has_sphere != has_sphere
-                                || b.tile_trav_bits.len() != tile_len
+                                || !b.grid.same_shape(&self.map.tiles)
+                                || !b.matches_rules(&self.rules)
                             {
                                 continue;
                             }

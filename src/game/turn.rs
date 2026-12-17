@@ -17,6 +17,7 @@ use super::*;
 
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
+    improvement_fortification: Vec<i32>,
 }
 
 impl TurnUnitLandMilitary {
@@ -30,7 +31,22 @@ impl TurnUnitLandMilitary {
             flags[name.id() as usize] =
                 spec.class == "military" && spec.domain.as_deref() != Some("sea");
         }
-        Self { flags }
+        let mut max_imp = 0usize;
+        for (&name, spec) in &rules.improvements {
+            if spec.effects.contains_key("grant_fortification") {
+                max_imp = max_imp.max(name.id() as usize + 1);
+            }
+        }
+        let mut improvement_fortification = vec![0i32; max_imp];
+        for (&name, spec) in &rules.improvements {
+            if let Some(&val) = spec.effects.get("grant_fortification") {
+                improvement_fortification[name.id() as usize] = val.round().clamp(0.0, 2.0) as i32;
+            }
+        }
+        Self {
+            flags,
+            improvement_fortification,
+        }
     }
 
     #[inline]
@@ -42,6 +58,14 @@ impl TurnUnitLandMilitary {
                 let spec = &rules.units[kind];
                 spec.class == "military" && spec.domain.as_deref() != Some("sea")
             })
+    }
+
+    #[inline]
+    fn improvement_fortification(&self, improvement: Name) -> i32 {
+        self.improvement_fortification
+            .get(improvement.id() as usize)
+            .copied()
+            .unwrap_or(0)
     }
 }
 
@@ -341,8 +365,9 @@ impl Game {
                                 0
                             };
                             let improvement_fortification = pos_tile
-                                .filter(|tile| !tile.pillaged && tile.improvement.is_some())
-                                .map_or(0, |_| self.improvement_fortification_at(u.pos));
+                                .filter(|tile| !tile.pillaged)
+                                .and_then(|tile| tile.improvement)
+                                .map_or(0, |imp| land_mil_table.improvement_fortification(imp));
                             let land_military = if u.fortified || !acted {
                                 land_mil_table.is_land_military(&self.rules, u.kind)
                                     && !((u.host_embarked.is_some()
@@ -438,13 +463,15 @@ impl Game {
         // can add a free building to a city that has already been processed;
         // the returned correction below keeps that observable order exact.
         let turn_city_ids = self.player_city_ids(pid);
+        let city_count = turn_city_ids.len();
         let mut single_upkeep = 0.0;
-        let mut multi_upkeeps = if turn_city_ids.len() >= 2 {
-            vec![0.0; turn_city_ids.len()]
+        let mut stack_upkeeps = [0.0f64; 32];
+        let mut heap_upkeeps = if city_count > stack_upkeeps.len() {
+            vec![0.0; city_count]
         } else {
             Vec::new()
         };
-        let mut city_memo = if turn_city_ids.len() >= 2 {
+        let mut city_memo = if city_count >= 2 {
             let mut m = CITY_TURN_MEMO_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
             m.invalidate();
             Some(m)
@@ -459,7 +486,7 @@ impl Game {
             gold += ys.gold;
             faith += ys.faith;
             production += ys.production;
-            if multi_upkeeps.is_empty() {
+            if city_count < 2 {
                 single_upkeep = city_upkeep;
                 for (changed_city, upkeep) in upkeep_updates {
                     if changed_city == cid {
@@ -467,7 +494,12 @@ impl Game {
                     }
                 }
             } else {
-                multi_upkeeps[slot] = city_upkeep;
+                let upkeeps: &mut [f64] = if heap_upkeeps.is_empty() {
+                    &mut stack_upkeeps[..city_count]
+                } else {
+                    heap_upkeeps.as_mut_slice()
+                };
+                upkeeps[slot] = city_upkeep;
                 if !upkeep_updates.is_empty() {
                     let processed = &turn_city_ids[..=slot];
                     for (changed_city, upkeep) in upkeep_updates {
@@ -475,16 +507,18 @@ impl Game {
                         // answer when its own turn runs. Only an earlier city
                         // needs a correction in the reduction ledger.
                         if let Ok(idx) = processed.binary_search(&changed_city) {
-                            multi_upkeeps[idx] = upkeep;
+                            upkeeps[idx] = upkeep;
                         }
                     }
                 }
             }
         }
-        let infrastructure_upkeep_total = if multi_upkeeps.is_empty() {
+        let infrastructure_upkeep_total = if city_count < 2 {
             single_upkeep
+        } else if heap_upkeeps.is_empty() {
+            stack_upkeeps[..city_count].iter().copied().sum::<f64>()
         } else {
-            multi_upkeeps.iter().copied().sum::<f64>()
+            heap_upkeeps.iter().copied().sum::<f64>()
         };
         if let Some(mut m) = city_memo {
             m.invalidate();
@@ -587,16 +621,18 @@ impl Game {
         }
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
-        let research = self.players[pid].research.clone();
         let mut completed_tech = None;
-        if let Some(tech) = research {
-            let cost = self.tech_cost(tech.as_str());
+        if let Some(cost) = self.players[pid]
+            .research
+            .as_deref()
+            .map(|tech| self.tech_cost(tech))
+        {
             let p = &mut self.players[pid];
             p.research_progress += sci;
             if p.research_progress >= cost {
+                let tech = p.research.take().expect("checked research is Some");
                 let first = p.techs.insert(Name::new(&tech));
                 p.research_overflow = p.research_progress - cost;
-                p.research = None;
                 p.research_progress = 0.0;
                 completed_tech = Some((tech, first));
             }
@@ -619,16 +655,18 @@ impl Game {
             }
             self.drop_obsolete_production(pid);
         }
-        let civic = self.players[pid].civic.clone();
         let mut completed_civic = None;
-        if let Some(cv) = civic {
-            let cost = self.civic_cost(cv.as_str());
+        if let Some(cost) = self.players[pid]
+            .civic
+            .as_deref()
+            .map(|cv| self.civic_cost(cv))
+        {
             let p = &mut self.players[pid];
             p.civic_progress += cul;
             if p.civic_progress >= cost {
+                let cv = p.civic.take().expect("checked civic is Some");
                 let first = p.civics.insert(Name::new(&cv));
                 p.civic_overflow = p.civic_progress - cost;
-                p.civic = None;
                 p.civic_progress = 0.0;
                 completed_civic = Some((cv, first));
             }
@@ -791,7 +829,10 @@ impl Game {
         self.modernize_unit_queue(pid, cid);
         // Upgrade old saves lazily: legacy queued districts predate explicit
         // foundations, so establish and lock them before producing this turn.
-        if let Some(Item::District { district, pos }) = self.cities[&cid].queue.first().cloned() {
+        if let Some((district, pos)) = match self.cities[&cid].queue.first() {
+            Some(Item::District { district, pos }) => Some((*district, *pos)),
+            _ => None,
+        } {
             self.place_district_foundation(pid, cid, &district, pos);
         }
         if let Some(memo) = city_memo.as_deref_mut() {
@@ -879,27 +920,34 @@ impl Game {
         let players_epoch_mid = self.players.epoch_beyond_sight();
         let units_epoch_mid = self.units.sight_epoch();
         let mut mutated_yield_inputs = false;
-        let repair_project = matches!(
-            self.cities[&cid].queue.first(),
-            Some(Item::Project { project }) if project == "repair_outer_defenses"
-        );
-        let production_before = self.cities[&cid].production;
-        let base_produced = ys.production;
-        let production_multiplier = {
+        let (
+            repair_project,
+            production_before,
+            production_multiplier,
+            district_project_stalled,
+            queue_non_empty,
+        ) = {
             let city = &self.cities[&cid];
-            self.item_prod_mult(pid, cid, city.queue.first())
+            let head = city.queue.first();
+            let repair_project = matches!(
+                head,
+                Some(Item::Project { project }) if project == "repair_outer_defenses"
+            );
+            let production_multiplier = self.item_prod_mult(pid, cid, head);
+            let district_project_stalled = matches!(
+                head,
+                Some(Item::Project { project })
+                    if !self.project_has_active_district(city, &self.rules.projects[project])
+            );
+            (
+                repair_project,
+                city.production,
+                production_multiplier,
+                district_project_stalled,
+                head.is_some(),
+            )
         };
-        // A running district project's per-turn conversion is part of
-        // `city_yields` now (it is a city yield the host lists in the city's
-        // own ledger), so nothing is added here.
-        let district_project_stalled = matches!(
-            self.cities[&cid].queue.first(),
-            Some(Item::Project { project })
-                if !self.project_has_active_district(
-                    &self.cities[&cid],
-                    &self.rules.projects[project]
-                )
-        );
+        let base_produced = ys.production;
         if !pay_settler_first {
             self.bank_city_food(cid, surplus);
         }
@@ -925,47 +973,54 @@ impl Game {
                         mutated_yield_inputs = true;
                     }
                 }
-            } else if !district_project_stalled && !self.cities[&cid].queue.is_empty() {
+            } else if !district_project_stalled && queue_non_empty {
                 self.cities.get_mut(&cid).unwrap().production += produced;
             }
         }
-        let queue_head = self.cities[&cid].queue.first().cloned();
-        if let Some(item) = queue_head {
-            if matches!(&item, Item::Project { project } if project == "repair_outer_defenses") {
-                // Repair applies Production directly to wall HP above.
-            } else {
-                let cost = self.item_cost_for_city(pid, cid, &item);
-                let stalled = matches!(&item, Item::Unit { unit } if unit == "settler")
-                    && self.cities[&cid].pop < 2;
-                if !stalled && self.cities[&cid].production >= cost {
-                    let (completed, changed_upkeep) =
-                        self.complete_item_and_collect_upkeep(pid, cid, &item);
-                    upkeep_updates.extend(changed_upkeep);
-                    if completed {
-                        mutated_yield_inputs = true;
-                        // Gathering Storm strips item-specific Production
-                        // bonuses from overflow. Only unspent base Production
-                        // and previously banked base progress carry forward.
-                        let overflow = if production_before >= cost {
-                            production_before - cost + base_produced
-                        } else {
-                            let remaining = cost - production_before;
-                            base_produced - remaining / production_multiplier.max(f64::EPSILON)
-                        }
-                        .max(0.0);
-                        let city = self.cities.get_mut(&cid).unwrap();
-                        city.queue.remove(0);
-                        city.production = overflow;
-                        if let Some(next) = city.queue.first() {
-                            let key = Self::item_progress_key(next);
-                            city.production += city.production_progress.remove(&key).unwrap_or(0.0);
-                        }
-                    } else if self.cities[&cid].queue.first() == Some(&item) {
-                        // A completed unit waiting for an open placement tile
-                        // does not bank more Production every turn.
-                        self.cities.get_mut(&cid).unwrap().production = cost;
+        let completion_ready = {
+            let city = &self.cities[&cid];
+            match city.queue.first() {
+                Some(Item::Project { project }) if project == "repair_outer_defenses" => None,
+                Some(item) => {
+                    let stalled =
+                        matches!(item, Item::Unit { unit } if unit == "settler") && city.pop < 2;
+                    if stalled {
+                        None
+                    } else {
+                        let cost = self.item_cost_for_city(pid, cid, item);
+                        (city.production >= cost).then(|| (item.clone(), cost))
                     }
                 }
+                None => None,
+            }
+        };
+        if let Some((item, cost)) = completion_ready {
+            let (completed, changed_upkeep) =
+                self.complete_item_and_collect_upkeep(pid, cid, &item);
+            upkeep_updates.extend(changed_upkeep);
+            if completed {
+                mutated_yield_inputs = true;
+                // Gathering Storm strips item-specific Production
+                // bonuses from overflow. Only unspent base Production
+                // and previously banked base progress carry forward.
+                let overflow = if production_before >= cost {
+                    production_before - cost + base_produced
+                } else {
+                    let remaining = cost - production_before;
+                    base_produced - remaining / production_multiplier.max(f64::EPSILON)
+                }
+                .max(0.0);
+                let city = self.cities.get_mut(&cid).unwrap();
+                city.queue.remove(0);
+                city.production = overflow;
+                if let Some(next) = city.queue.first() {
+                    let key = Self::item_progress_key(next);
+                    city.production += city.production_progress.remove(&key).unwrap_or(0.0);
+                }
+            } else if self.cities[&cid].queue.first() == Some(&item) {
+                // A completed unit waiting for an open placement tile
+                // does not bank more Production every turn.
+                self.cities.get_mut(&cid).unwrap().production = cost;
             }
         }
         if pay_settler_first {
