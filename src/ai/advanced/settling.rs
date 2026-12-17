@@ -3815,7 +3815,7 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&guard) else {
             return;
         };
-        // `amphibious-siege-train-2`: a member of the crossing guards no one.
+        // `amphibious-siege-train-3`: a member of the crossing guards no one.
         if self.amphibious_locked(guard) {
             return;
         }
@@ -4560,7 +4560,7 @@ impl AdvancedAi {
     /// `SETTLER_IDLE_PATIENCE` turns. See `advanced/settler_never_idles.rs`.
     fn advanced_settler_step_watched(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let acted = self.advanced_settler_step_inner(g, pid, uid);
-        // `founding-voyage`: a cityless seat's embarked Settler with nowhere to
+        // `founding-voyage-3`: a cityless seat's embarked Settler with nowhere to
         // go sails toward land. See `advanced/maori_founds_from_the_sea.rs`.
         if !acted && self.founding_voyage_step(g, pid, uid) {
             return true;

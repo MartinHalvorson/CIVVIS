@@ -1,5 +1,5 @@
 //! `settler-brake-counts-the-wanderer-2`: version two of
-//! `settler-brake-counts-the-wanderer`. Everything version one closes it
+//! `settler-brake-counts-the-wanderer-2`. Everything version one closes it
 //! closes, and a Settler of ours that the exhaustion search found **stranded**
 //! (no legal site reachable and none underfoot, `settler_stranded`) within the
 //! last [`STRANDED_BRAKE_TURNS`] turns closes the Settler pipeline at once,

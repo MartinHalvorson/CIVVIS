@@ -4186,8 +4186,8 @@ impl AdvancedAi {
 
     /// Ocean-scale amphibious siege crossings for inland overseas capitals and
     /// owned coastal shores. Opt-in gene `amphibious-siege-train-3`, a strict
-    /// superset of `amphibious-siege-train-2`, turning off versions one and two
-    /// so a seat plays one version; see `advanced/amphibious_siege_train_3.rs`.
+    /// superset of the retired `amphibious-siege-train-2`, turning off version
+    /// one so a seat plays one version; see `advanced/amphibious_siege_train_3.rs`.
     pub fn enable_amphibious_siege_train_3(&mut self) {
         self.amphibious_siege_train = false;
         self.amphibious_siege_train_3 = true;
@@ -4471,7 +4471,7 @@ impl AdvancedAi {
     }
 
     /// Opt-in gene `military-alliance-shield-2`, version two of
-    /// `military-alliance-shield`: only Friendly rivals are asked, and a
+    /// `military-alliance-shield-2`: only Friendly rivals are asked, and a
     /// Military kind taken or refused falls through to another kind; see
     /// `advanced/military_alliance_shield.rs`. A seat plays one version, so
     /// this turns version one off.
@@ -4551,11 +4551,10 @@ impl AdvancedAi {
         self.score_seat_raises_wonders_3 = false;
     }
 
-    /// Opt-in gene `denial-spies-fill-every-slot-3`, version three of
-    /// `denial-spies-fill-every-slot`: version two, and on a Science,
-    /// Religion or Diplomacy aim too; see
-    /// `advanced/denial_spies_fill_every_slot.rs`. A seat plays one version,
-    /// so this turns versions one and two off.
+    /// Opt-in gene `denial-spies-fill-every-slot-3`: denial spies fill every
+    /// open slot on any aim, Science, Religion and Diplomacy included; see
+    /// `advanced/denial_spies_fill_every_slot.rs`. Versions one and two are
+    /// retired.
     pub fn enable_denial_spies_fill_every_slot_3(&mut self) {
         self.denial_spies_fill_every_slot_3 = true;
     }

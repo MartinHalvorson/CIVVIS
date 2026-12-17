@@ -2,7 +2,7 @@
 //! inland overseas capitals and non-coastal embarkation shores.
 //!
 //! **Why.** Versions 1 and 2 (`amphibious-siege-train`,
-//! `amphibious-siege-train-2`) only cross when the target city has a free
+//! `amphibious-siege-train-3`) only cross when the target city has a free
 //! landing tile within three tiles (`AMPHIB_LANDING_MAX = 3`), our departure
 //! city center itself sits on water, the ocean lane is at most 12 water tiles
 //! (`AMPHIB_SEA_LANE_MAX = 12`), the army stands within 10 tiles of the port

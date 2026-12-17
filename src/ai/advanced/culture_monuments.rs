@@ -27,7 +27,7 @@
 //!
 //! Off, or for a seat not aiming at Culture, nothing changes.
 //!
-//! **Version two, `culture-seat-monuments-2` (live Deity Pericles and
+//! **Version two, `culture-seat-monuments` (live Deity Pericles and
 //! Kristina, 28 Culture games since 2026-11-10T19:00Z).** A non-capital city
 //! founded by t60 waited a median 48 turns for its Monument, and only 42% of
 //! our cities held one at t60. Of 4,810 city-turns with no Monument, the two

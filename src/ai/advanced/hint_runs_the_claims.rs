@@ -217,7 +217,7 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/great_works_never_wait.rs`.
         self.claim_great_work_slot_building(g, pid, plan);
-        // `diplo-seat-statue-harbor`: the Statue of Liberty's Harbor on a
+        // `diplo-seat-statue-harbor-2`: the Statue of Liberty's Harbor on a
         // Diplomacy seat. Exact no-op while the gene is off. See
         // `advanced/diplo_statue_harbor.rs`.
         self.claim_statue_harbor(g, pid, plan);

@@ -2017,7 +2017,7 @@ struct Row {
     denial_wars: i64,
     #[serde(default)]
     denial_pillages: i64,
-    /// The `city-campaign` gene's plans drawn, wars found open under a plan,
+    /// The `city-campaign-3` gene's plans drawn, wars found open under a plan,
     /// and planned cities taken, and the `campaign-pillage` gene's pillages
     /// (`campaign:*`, 2026-08-24).
     #[serde(default)]

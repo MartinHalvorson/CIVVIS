@@ -321,7 +321,7 @@ fn the_whole_train_crosses_and_lands_together() {
     }
 }
 
-// ---- amphibious-siege-train-2 ---------------------------------------------
+// ---- amphibious-siege-train-3 ---------------------------------------------
 
 /// `armed` with version two alone, so every test below also shows version
 /// two runs without version one.

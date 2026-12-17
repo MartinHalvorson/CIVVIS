@@ -1453,7 +1453,7 @@ impl AdvancedAi {
             // The launch gate is repeated immediately before the declaration.
             return true;
         }
-        // `coalition_before_war`: the package is complete; invite the
+        // `coalition_before_war_2`: the package is complete; invite the
         // target's neighbours to a joint war and hold for the answer. See
         // `advanced/coalition.rs`.
         if self.coalition_invites_before_declaring(g, pid, target) {
@@ -1771,13 +1771,13 @@ impl AdvancedAi {
         // (civvis-t7-20261127T075243Z t132-t150). See
         // `advanced/foreign_site_open_border.rs`.
         let site_passage_bought = self.foreign_site_passage_bought(g, pid, log_before_trade);
-        // `coalition_before_war`: an alliance with a neighbour of the war
+        // `coalition_before_war_2`: an alliance with a neighbour of the war
         // desk's target, ahead of the stock cadence. See
         // `advanced/coalition.rs`.
         if !site_passage_bought {
             self.coalition_alliance_step(g, pid);
         }
-        // `military-alliance-shield`: a Military Alliance with the empire
+        // `military-alliance-shield-2`: a Military Alliance with the empire
         // fighting our enemy or the neighbour at our border. On a turn it
         // asks, the stock ask waits: the live host opens one alliance
         // session a batch (`hold_deals_beside_an_alliance`), and a held ask
@@ -2525,7 +2525,7 @@ impl AdvancedAi {
             return;
         }
         if opens {
-            // `coalition_before_war`: invite the target's neighbours to a
+            // `coalition_before_war_2`: invite the target's neighbours to a
             // joint war first, and hold while an answer is due. See
             // `advanced/coalition.rs`. A launcher war does not wait on it.
             if !launcher_ready && self.coalition_invites_before_declaring(g, pid, target) {
@@ -2853,7 +2853,7 @@ impl AdvancedAi {
                     } else {
                         0
                     };
-                    // `coalition_before_war`: the city-state's place next to
+                    // `coalition_before_war_2`: the city-state's place next to
                     // the war desk's target. See `advanced/coalition.rs`.
                     let coalition = self.coalition_city_state_bonus(g, pid, minor.id, needed);
                     let score = (alignment + unique_alignment) * 10

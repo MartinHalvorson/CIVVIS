@@ -47,6 +47,7 @@ fn coast() -> Game {
 /// and this gene when `gene`.
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
+    ai.enable_diplo_seat_statue_harbor_2();
     ai.enable_science_seat_builds_the_statue();
     ai.enable_culture_and_religion_build_the_statue();
     if gene {

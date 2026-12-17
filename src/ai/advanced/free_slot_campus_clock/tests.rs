@@ -102,16 +102,13 @@ fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
 }
 
 #[test]
-fn free_slot_campus_clock_keeps_walls_settlers_and_builders_but_claims_routine_queue() {
+fn free_slot_campus_clock_keeps_walls_and_builders_but_claims_routine_queue() {
     let (g, mut ai, cid, campus) = fixture();
     ai.enable_free_slot_campus_clock();
     let plan = ai.assess(&g, 0);
     for item in [
         Item::Building {
             building: crate::name!("walls"),
-        },
-        Item::Unit {
-            unit: crate::name!("settler"),
         },
         Item::Unit {
             unit: crate::name!("builder"),

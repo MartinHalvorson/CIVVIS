@@ -276,11 +276,11 @@ impl AdvancedAi {
     pub fn disable_builder_workforce_recovery(&mut self) {
         self.builder_workforce_recovery = false;
     }
-    /// Enable `culture-building-catchup` for screening.
+    /// Enable `culture-building-catchup-3` for screening.
     pub fn enable_culture_building_catchup(&mut self) {
         self.culture_building_catchup_3 = false;
     }
-    /// Enable `trade-building-before-bankruptcy` for screening.
+    /// Enable `trade-building-before-bankruptcy-2` for screening.
     pub fn enable_trade_building_before_bankruptcy(&mut self) {
         self.trade_building_before_bankruptcy_2 = false;
     }

@@ -1,4 +1,4 @@
-//! `military-alliance-shield`: hold a Military Alliance beside the lane's own
+//! `military-alliance-shield-2`: hold a Military Alliance beside the lane's own
 //! alliance — with the empire already fighting our enemy, or with the
 //! neighbour whose war on us we most need to prevent.
 //!

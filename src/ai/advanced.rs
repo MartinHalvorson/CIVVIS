@@ -7201,7 +7201,7 @@ pub struct AdvancedAi {
     /// luxury slot asks a partner for a type we lack and pays in strategics
     /// the army does not need. See `advanced/luxury_asks_pay_in_strategics.rs`.
     luxury_asks_pay_in_strategics: bool,
-    /// `military-alliance-shield`: the partner and kind asked on the last
+    /// `military-alliance-shield-2`: the partner and kind asked on the last
     /// decided turn, for the live orders layer. `None` with the gene off.
     military_alliance_shield_ask: Option<(usize, &'static str)>,
     /// `military-alliance-shield-2`: version two asks only Friendly rivals and
@@ -8289,7 +8289,7 @@ pub struct AdvancedAi {
     /// exact dice), and a move over the allowance its
     /// mission buys is refused unless it lowers the unit's current death
     /// chance; the one-ply movers subtract `death chance x price`. Supersedes
-    /// `guns-stay-out-of-reach` for the units it reads. See
+    /// `guns-stay-out-of-reach-3` for the units it reads. See
     /// `advanced/priced_risk.rs`. Opt-in.
     risk_is_priced: bool,
     /// `passage-waits-past-the-opening`: no Open Borders purchase before
@@ -9083,7 +9083,7 @@ pub struct AdvancedAi {
     /// found stranded closes the pipeline at once. See
     /// `advanced/settler_brake_counts_the_wanderer_2.rs`. Off by default.
     settler_brake_counts_the_wanderer_2: bool,
-    /// The empire clock of `settler-brake-counts-the-wanderer`: the turn since
+    /// The empire clock of `settler-brake-counts-the-wanderer-2`: the turn since
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
     settlers_out_since: Option<(u32, usize)>,
@@ -10241,7 +10241,7 @@ mod culture_work_purchase;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor-2`: see `advanced/diplo_seat_statue_harbor_2.rs`.
 mod diplo_seat_statue_harbor_2;
-/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
+/// `diplo-seat-statue-harbor-2`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
 /// `duel-capital-calls-the-garrisons`: see the module.
 mod duel_capital_calls_the_garrisons;
@@ -10402,7 +10402,7 @@ mod seowon_protection;
 use district_planning::DistrictPlanCache;
 /// Coalition before war: alliances with the target's neighbours, envoys to
 /// its city-states and joint-war invitations before the declaration. Opt-in
-/// gene `coalition-before-war`; see `advanced/coalition.rs`.
+/// gene `coalition-before-war-2`; see `advanced/coalition.rs`.
 mod coalition;
 /// Opt-in gene `befriend-the-strongest`: a friendship-only offer to the
 /// strongest neighbour at peace, which forbids its war while it lasts. See
@@ -10424,7 +10424,7 @@ mod lane_delegates_production;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
 mod losing_war_skips_expansion;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
-/// at our border. Opt-in gene `military-alliance-shield`; see
+/// at our border. Opt-in gene `military-alliance-shield-2`; see
 /// `advanced/military_alliance_shield.rs`.
 mod military_alliance_shield;
 mod missionary_field;
@@ -10938,7 +10938,7 @@ mod science_victory_drive;
 /// empire is short of its settlement target. Reads only. See
 /// `advanced/settler_admission_journal.rs`.
 mod settler_admission_journal;
-/// `settler-brake-counts-the-wanderer`: see
+/// `settler-brake-counts-the-wanderer-2`: see
 /// `advanced/settler_brake_counts_the_wanderer.rs`.
 mod settler_brake_counts_the_wanderer;
 /// `settler-brake-counts-the-wanderer-2`: see
@@ -11029,7 +11029,7 @@ mod congress_seat_charts_the_rivals;
 mod decisive_window;
 /// `denial-charts-the-racer`: see `advanced/denial_charts_the_racer.rs`.
 mod denial_charts_the_racer;
-/// `denial-spies-fill-every-slot`: see
+/// `denial-spies-fill-every-slot-3`: see
 /// `advanced/denial_spies_fill_every_slot.rs`.
 mod denial_spies_fill_every_slot;
 /// `denial-spies-skip-the-upkeep-wait`: see
@@ -18992,7 +18992,7 @@ impl AdvancedAi {
         // `fuel-units-wait-for-the-income`: see
         // `advanced/fuel_units_wait_for_the_income.rs`.
         self.note_fuel_units_wait(g, pid);
-        // `settler-brake-counts-the-wanderer`: the empire's Settler clock. See
+        // `settler-brake-counts-the-wanderer-2`: the empire's Settler clock. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
         self.note_settlers_out(g, pid);
         let sanctuary = self.adopted_faith_sanctuary_choice(g, pid, plan.threatened_city);
@@ -19223,7 +19223,7 @@ impl AdvancedAi {
                     || self.dig_archaeologist_holds(g, pid, cid, plan, item)
                     || self.great_work_slot_building_holds(g, pid, cid, plan, item)
             });
-            // `diplo-seat-statue-harbor`: the Statue's Harbor finishes.
+            // `diplo-seat-statue-harbor-2`: the Statue's Harbor finishes.
             let statue_harbor_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.statue_harbor_holds(g, pid, cid, plan, item));
@@ -20880,7 +20880,7 @@ impl AdvancedAi {
         {
             return 0;
         }
-        // `settler-brake-counts-the-wanderer`: a Settler walking long without
+        // `settler-brake-counts-the-wanderer-2`: a Settler walking long without
         // founding closes the pipeline too. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
         if self.wanderer_closes_the_pipeline(g, pid, city_count) {
@@ -25202,7 +25202,7 @@ impl AdvancedAi {
         // stays open only for a Culture seat.
         self.base.activation_serves_the_culture_lane =
             active_victory_target == Some(VictoryTarget::Culture);
-        // `coalition_before_war`: open, keep or close the coalition window
+        // `coalition_before_war_2`: open, keep or close the coalition window
         // for this turn's target, before envoys and diplomacy read it. Exact
         // no-op with the gene off. See `advanced/coalition.rs`.
         self.coalition_observe(g, pid, &plan);

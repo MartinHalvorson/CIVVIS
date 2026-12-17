@@ -50,7 +50,7 @@
 //! two, then one): a train that lands at two or one comes ashore under the
 //! city's ranged attack. Off, nothing runs and no order changes.
 //!
-//! **Version two (`amphibious-siege-train-2`, a superset).** The first live
+//! **Version two (`amphibious-siege-train-3`, a superset).** The first live
 //! crossing (civvis-20261013T083300Z, Susa) took 22 turns from forming to
 //! landing over a 12-water-tile lane, though the fewest-water road from the
 //! port crossed ONE water tile: members on the mixed router hopped between

@@ -37,7 +37,7 @@
 //!    loyalty pressure but never refuses a city that flips back in eight
 //!    turns; `should_defer_city_capture` refuses only the capital-first case.
 //!
-//! ## The gene `city-campaign`
+//! ## The gene `city-campaign-3`
 //!
 //! [`AdvancedAi::plan_city_campaign`] appraises every met major with a city
 //! within [`CAMPAIGN_REACH`] of ours on public facts alone — military power

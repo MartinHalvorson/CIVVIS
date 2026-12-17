@@ -1598,7 +1598,7 @@ impl AdvancedAi {
                     }
                 }
             }
-            // `pass-picket`: a unit nothing above wanted takes its recon
+            // `pass-picket-2`: a unit nothing above wanted takes its recon
             // order — the post toward a neighbour once nothing is left to
             // explore. See `advanced/recon_disruption.rs`.
             if let Some(acted) = self.recon_disruption_step(g, pid, uid) {
@@ -2863,7 +2863,7 @@ impl AdvancedAi {
             BTreeSet::new()
         };
         air_assault_units.extend(pad_raiders);
-        // `pass-picket`: this turn's recon orders, drawn once from the
+        // `pass-picket-2`: this turn's recon orders, drawn once from the
         // start-of-turn board so units planned in parallel agree on them.
         // Nothing is read with the gene off. See
         // `advanced/recon_disruption.rs`.

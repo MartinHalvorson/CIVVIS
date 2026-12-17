@@ -1077,7 +1077,7 @@ fn alliance_orders_cross_on_the_diplomatic_lane_or_an_armed_culture_or_science_s
     }
 }
 
-/// `military-alliance-shield`: the shield's own `ALLIANCE_MILITARY` ask
+/// `military-alliance-shield-2`: the shield's own `ALLIANCE_MILITARY` ask
 /// crosses on every lane; a stock ask beside it, another kind to the same
 /// rival, or a military ask to another rival does not.
 #[test]

@@ -1,4 +1,4 @@
-//! `guns-stay-out-of-reach`: a siege gun does not end a step where one
+//! `guns-stay-out-of-reach-3`: a siege gun does not end a step where one
 //! visible hostile could destroy it with a single blow.
 //!
 //! Live King civvis-20261005T093932Z (game 117) declared on Babylon at turn

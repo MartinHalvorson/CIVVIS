@@ -934,7 +934,7 @@ impl AdvancedAi {
     /// Our field units: military and support, land and sea, not air, not a
     /// scout with somewhere to explore except one admitted for a capital
     /// hunt, not a guard bound to a settler, not a member of the crossing in
-    /// hand under `amphibious-siege-train-2`, not a Religion founder's
+    /// hand under `amphibious-siege-train-3`, not a Religion founder's
     /// charting ship.
     pub(super) fn board_pool(&self, g: &Game, pid: usize) -> Vec<u32> {
         // A free explorer can do the capital hunt itself. Excluding every

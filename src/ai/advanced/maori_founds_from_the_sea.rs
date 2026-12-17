@@ -1,4 +1,4 @@
-//! `founding-voyage`: an embarked Settler of a seat that holds no city sails
+//! `founding-voyage-3`: an embarked Settler of a seat that holds no city sails
 //! to the edge of what it can see when no site is reachable, so the Māori
 //! start finds land and founds its capital.
 //!

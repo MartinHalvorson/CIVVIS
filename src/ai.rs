@@ -3025,7 +3025,7 @@ pub struct BasicAi {
     move_refusal_congested: RefCell<HashMap<u32, u32>>,
     /// Where each of our units stood when this frame's movement began.
     frame_own_tiles: HashMap<Pos, Vec<u32>>,
-    /// `guns-stay-out-of-reach`: per siege gun, the tiles it can reach this
+    /// `guns-stay-out-of-reach-3`: per siege gun, the tiles it can reach this
     /// turn where one visible hostile's blow would destroy it, with that
     /// blow. Written by the advanced controller each frame; empty with the
     /// gene off. See `advanced/guns_stay_out_of_reach.rs`.
@@ -7196,7 +7196,7 @@ impl BasicAi {
                 return false;
             }
         }
-        // `guns-stay-out-of-reach`: a gun does not step onto a tile where one
+        // `guns-stay-out-of-reach-3`: a gun does not step onto a tile where one
         // visible hostile's blow destroys it, unless the step lowers the
         // blow it stands under. Empty with the gene off.
         if let Some(lethal) = self.gun_lethal_tiles.get(&uid) {
