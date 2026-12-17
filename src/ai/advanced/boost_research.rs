@@ -75,7 +75,7 @@
 //! - **`boost-unlock-research`.** Being *intentional* about earning the rest:
 //!   a node is credited the boosts it makes chaseable at all. Masonry's quarry
 //!   wants Mining, Machinery's three Archers want Archery, Guilds' two Markets
-//!   want Currency — `eureka-chasing-builder` and `eureka-chasing-production`
+//!   want Currency — `eureka-chasing-builder`
 //!   can only chase a trigger whose thing the empire is already allowed to
 //!   build, and nothing ever went and bought them the permission.
 //!

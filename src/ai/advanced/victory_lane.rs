@@ -77,11 +77,6 @@
 //! Person is a finite global race: the class the lane needs is gone by the
 //! time the plan says so.
 //!
-//! **`lane-policy-deck`.** `strategic_policies` picks the cards by the same
-//! argument. The Culture lane's completed games seat `heritage_tourism`,
-//! `satellite_broadcasts` and `sports_media`; an expansion deck seats none
-//! of them.
-//!
 //! **`lane-culture-spending`.** `culture_spending` — the Naturalist that
 //! founds a National Park, the Rock Bands that tour — runs on a named Culture
 //! plan or when an adaptive seat's public focus selects Culture, and the Faith
@@ -137,51 +132,6 @@ pub(super) fn victory_point_value() -> f64 {
 }
 
 impl AdvancedAi {
-    /// The victory this empire is racing, when its plan carries no victory
-    /// content of its own.
-    ///
-    /// `None` unless the plan is `Expansion` — see the module header for why
-    /// a war posture is deliberately out of scope — and `None` when the
-    /// raced lane is not one of the four economic victories, so a seat whose
-    /// best lane is Conquest or the score tally keeps the plan it already
-    /// has.
-    pub(super) fn raced_lane(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<GrandStrategy> {
-        if plan.strategy != GrandStrategy::Expansion {
-            return None;
-        }
-        let lane = self.victory_focus(g, pid).strategy;
-        matches!(
-            lane,
-            GrandStrategy::Science
-                | GrandStrategy::Culture
-                | GrandStrategy::Religion
-                | GrandStrategy::Diplomacy
-        )
-        .then_some(lane)
-    }
-
-    /// The raced lane when `armed` and the plan has no victory content of its
-    /// own, the plan's own strategy otherwise. Every lane gene below is one
-    /// call to this at one decider.
-    fn lane_or_plan(
-        &self,
-        armed: bool,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> GrandStrategy {
-        if armed {
-            self.raced_lane(g, pid, plan).unwrap_or(plan.strategy)
-        } else {
-            plan.strategy
-        }
-    }
-
     /// `lane-great-people`: the lane Great Person patronage and the Great
     /// Person points a project earns are ranked by.
     ///
@@ -229,12 +179,12 @@ impl AdvancedAi {
         }
     }
 
-    /// `lane-policy-deck`: the lane the policy cards are chosen for.
-    pub(super) fn policy_lane(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> GrandStrategy {
+    /// The lane the policy cards are chosen for.
+    pub(super) fn policy_lane(&self, plan: &StrategicPlan) -> GrandStrategy {
         if self.victory_portfolio {
             return self.portfolio_objective(plan.strategy);
         }
-        self.lane_or_plan(self.lane_policy_deck, g, pid, plan)
+        plan.strategy
     }
 
     /// `lane-culture-spending`: the lane the Culture Faith pass and its
@@ -453,61 +403,20 @@ mod tests {
         }
     }
 
-    /// Every one of the five is off in production and comes back off.
-    #[test]
-    fn the_five_victory_lane_genes_are_native_opt_ins() {
-        let mut ai = AdvancedAi::new();
-        assert!(!ai.lane_great_people);
-        assert!(!ai.lane_policy_deck);
-        assert!(!ai.lane_culture_spending);
-        assert!(!ai.lane_space_race);
-        assert!(!ai.competition_victory_points);
-
-        ai.enable_lane_great_people();
-        ai.enable_lane_policy_deck();
-        ai.enable_lane_culture_spending();
-        ai.enable_lane_space_race();
-        ai.enable_competition_victory_points();
-        assert!(ai.lane_great_people);
-        assert!(ai.lane_policy_deck);
-        assert!(ai.lane_culture_spending);
-        assert!(ai.lane_space_race);
-        assert!(ai.competition_victory_points);
-
-        ai.disable_lane_great_people();
-        ai.disable_lane_policy_deck();
-        ai.disable_lane_culture_spending();
-        ai.disable_lane_space_race();
-        ai.disable_competition_victory_points();
-        assert!(!ai.lane_great_people);
-        assert!(!ai.lane_policy_deck);
-        assert!(!ai.lane_culture_spending);
-        assert!(!ai.lane_space_race);
-        assert!(!ai.competition_victory_points);
-    }
-
     /// The premise, stated as a test: a seat told to play for Culture and
     /// still settling hands every remaining lane decider `Expansion`, and the raced
     /// lane is `Culture` the whole time.
     #[test]
     fn an_assigned_lane_is_invisible_to_the_deciders_while_the_empire_settles() {
         let g = game();
-        let ai = AdvancedAi::targeting(VictoryTarget::Culture);
         let plan = expansion_plan();
-        assert_eq!(
-            ai.raced_lane(&g, 0, &plan),
-            Some(GrandStrategy::Culture),
-            "the assigned lane is what the empire is racing whatever the plan says"
-        );
         let mut armed = AdvancedAi::targeting(VictoryTarget::Culture);
         armed.enable_lane_great_people();
-        armed.enable_lane_policy_deck();
         armed.enable_lane_culture_spending();
         assert_eq!(
             armed.great_person_lane(&g, 0, &plan),
             GrandStrategy::Culture
         );
-        assert_eq!(armed.policy_lane(&g, 0, &plan), GrandStrategy::Culture);
         assert_eq!(
             armed.culture_faith_lane(&g, 0, &plan),
             GrandStrategy::Culture
@@ -584,7 +493,7 @@ mod tests {
             GrandStrategy::Science,
             "the current posture is deliberately not Culture"
         );
-        let projected = adaptive.culture_lane_forecast_score_with(&g, 0, true);
+        let projected = adaptive.culture_lane_forecast_score(&g, 0);
         assert!(
             projected >= ADAPTIVE_CULTURE_SPENDING_SCORE,
             "fixture must clear the adaptive floor ({projected})"
@@ -602,7 +511,7 @@ mod tests {
         // exactly what the full score says, on either side of every floor.
         for game in [&g, &weak] {
             for seat in 0..game.players.len() {
-                let score = adaptive.culture_lane_forecast_score_with(game, seat, true);
+                let score = adaptive.culture_lane_forecast_score(game, seat);
                 for floor in [
                     -1,
                     0,
@@ -635,23 +544,6 @@ mod tests {
             ..plan
         };
         assert!(!adaptive.culture_lane_spends(&g, 0, &recovery));
-    }
-
-    /// A war posture is a decision, not a gap: the policy-deck gene leaves it
-    /// alone.
-    #[test]
-    fn a_war_plan_keeps_its_own_strategy_under_the_policy_gene() {
-        let g = game();
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-        ai.enable_lane_policy_deck();
-        for strategy in [GrandStrategy::Conquest, GrandStrategy::Recovery] {
-            let plan = StrategicPlan {
-                strategy,
-                ..expansion_plan()
-            };
-            assert_eq!(ai.raced_lane(&g, 0, &plan), None, "{strategy:?}");
-            assert_eq!(ai.policy_lane(&g, 0, &plan), strategy);
-        }
     }
 
     /// `lane-great-people` is the exception, and says so: it overrides a
@@ -930,5 +822,33 @@ mod tests {
             !ai.culture_lane_spends(&g, 0, &plan),
             "one missing city menu retains the hold"
         );
+    }
+
+    /// Every one of them is off in production and comes back off.
+    #[test]
+    fn the_victory_lane_genes_are_native_opt_ins() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.lane_great_people);
+        assert!(!ai.lane_culture_spending);
+        assert!(!ai.lane_space_race);
+        assert!(!ai.competition_victory_points);
+
+        ai.enable_lane_great_people();
+        ai.enable_lane_culture_spending();
+        ai.enable_lane_space_race();
+        ai.enable_competition_victory_points();
+        assert!(ai.lane_great_people);
+        assert!(ai.lane_culture_spending);
+        assert!(ai.lane_space_race);
+        assert!(ai.competition_victory_points);
+
+        ai.disable_lane_great_people();
+        ai.disable_lane_culture_spending();
+        ai.disable_lane_space_race();
+        ai.disable_competition_victory_points();
+        assert!(!ai.lane_great_people);
+        assert!(!ai.lane_culture_spending);
+        assert!(!ai.lane_space_race);
+        assert!(!ai.competition_victory_points);
     }
 }

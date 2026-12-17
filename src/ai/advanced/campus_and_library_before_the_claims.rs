@@ -31,8 +31,7 @@
 //! **The gene.** It applies while the active victory target is Domination or
 //! Score, in a city that is ours, is not the plan's threatened city, was not attacked
 //! within four turns and, while a major is at war with us, stands away from
-//! the front (no hostile presses it: `rear-cities-grow-through-the-war-hold`'s
-//! rear-city test). There:
+//! the front (no hostile presses it). There:
 //!
 //! 1. The first Campus `campus-claims-the-free-slot` (or `-2`) would claim
 //!    but for a hold goes ahead of a Builder (the backlog claims' included), a
@@ -82,10 +81,10 @@
 //! t64. Under `no-city-limit`
 //! the sixth Settler costs about 115 Production, more than a Campus and its
 //! Library together (about 85). The Holy Sites came from
-//! `counterweight-builds-its-source` and the adopted faith's sanctuary, which
-//! run before the claims and re-place their item at the head every frame;
+//! the faith defence (the adopted faith's sanctuary), which
+//! runs before the claims and re-places its item at the head every frame;
 //! the free-slot claim's deferral rule never defers a Holy Site or Shrine.
-//! Both now leave a city alone while its first Campus or Library holds the
+//! It now leaves a city alone while its first Campus or Library holds the
 //! head ([`AdvancedAi::campus_and_library_holds`]), as do both Settler
 //! claims from the city count that lets the head pass a Settler.
 //!
@@ -363,11 +362,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        // `science-universities-pass-the-claims`: a Science seat's University
-        // it put first holds too. Always false with that gene off.
-        if self.science_university_holds(g, pid, cid, plan, item) {
-            return true;
-        }
         if !self.campus_and_library_armed() {
             return false;
         }
@@ -423,8 +417,8 @@ impl AdvancedAi {
                 })
     }
 
-    /// Whether the faith writers (`counterweight-builds-its-source`, the
-    /// adopted faith's sanctuary) leave `cid` alone this frame: its head is
+    /// Whether the faith writer (the adopted faith's sanctuary) leaves `cid`
+    /// alone this frame: its head is
     /// the first Campus, Library or University the gene holds. Always false
     /// with the gene off.
     pub(super) fn campus_and_library_holds_the_faith_writers(

@@ -443,8 +443,6 @@ struct Outcome {
     /// and after that turn, and its distance from the city.
     raised: Vec<(u32, String, f64, f64, i32)>,
     wall_max: (i32, i32),
-    /// The first turn the stage-musters-out-of-reach muster closed.
-    muster_closed: Option<u32>,
     /// The posed city.
     cid: u32,
     /// Our military units an enemy removed (`CombatLedger::units_lost`).
@@ -736,9 +734,6 @@ fn play_world(w: &World, mut ours: AdvancedAi, turns: u32, trace: bool, solvent:
                     {
                         guards.push(guard);
                     }
-                }
-                if head.contains("the mustered train closes") && out.muster_closed.is_none() {
-                    out.muster_closed = Some(g.turn - start + 1);
                 }
                 if head.contains("the forecast goes") {
                     out.goes += 1;
@@ -1186,7 +1181,6 @@ struct Walk {
     guards: Vec<&'static str>,
     spread: u32,
     blow: Option<u32>,
-    muster_to_blow: Option<u32>,
 }
 
 fn walk_of(row: &CalibrationRow) -> Walk {
@@ -1205,10 +1199,6 @@ fn walk_of(row: &CalibrationRow) -> Walk {
         guards: walk.iter().flat_map(|r| r.guards.iter().copied()).collect(),
         spread: arrived.iter().max().unwrap_or(&0) - arrived.iter().min().unwrap_or(&0),
         blow,
-        muster_to_blow: o
-            .muster_closed
-            .zip(blow)
-            .map(|(closed, blow)| blow.saturating_sub(closed)),
     }
 }
 
@@ -1222,13 +1212,13 @@ fn walk_table(
 ) {
     let _ = writeln!(
         out,
-        "The walk to the walls, up to the first blow (all 12 turns when none came): campaign target switches, turns it targeted another city or none, members more than two tiles out that ended our turn no nearer (unit-turns), the train's hold lines by guard, arrival spread, the first blow, and muster close to the first blow\n"
+        "The walk to the walls, up to the first blow (all 12 turns when none came): campaign target switches, turns it targeted another city or none, members more than two tiles out that ended our turn no nearer (unit-turns), the train's hold lines by guard, arrival spread, and the first blow\n"
     );
     let _ = writeln!(
         out,
-        "| sieges | n | target switches (sieges with any) | turns off target | held unit-turns | hold lines by guard | arrival spread | first blow turn (never) | muster close to first blow (n) |"
+        "| sieges | n | target switches (sieges with any) | turns off target | held unit-turns | hold lines by guard | arrival spread | first blow turn (never) |"
     );
-    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(out, "|---|---|---|---|---|---|---|---|");
     let line = |out: &mut String, name: &str, rows: &[&CalibrationRow]| {
         let walks: Vec<Walk> = rows.iter().map(|row| walk_of(row)).collect();
         let n = walks.len();
@@ -1254,10 +1244,9 @@ fn walk_table(
         let (spread, _) = mean(walks.iter().map(|w| f64::from(w.spread)));
         let (blow, _) = mean(walks.iter().filter_map(|w| w.blow).map(f64::from));
         let never = walks.iter().filter(|w| w.blow.is_none()).count();
-        let (muster, m) = mean(walks.iter().filter_map(|w| w.muster_to_blow).map(f64::from));
         let _ = writeln!(
             out,
-            "| {name} | {n} | {switches:.2} ({any}) | {off:.1} | {held:.1} | {guards} | {spread:.1} | {blow:.1} ({never}) | {muster:.1} ({m}) |"
+            "| {name} | {n} | {switches:.2} ({any}) | {off:.1} | {held:.1} | {guards} | {spread:.1} | {blow:.1} ({never}) |"
         );
     };
     let taken: Vec<&CalibrationRow> = high
@@ -1332,10 +1321,9 @@ fn classify(row: &CalibrationRow) -> (Cause, String) {
             return (
                 Cause::Tempo,
                 format!(
-                    "first blow {}, the press's on turn {dent}; invested on turn {}, muster closed {}; arrival spread {spread}; walls rose before the first blow: {}",
+                    "first blow {}, the press's on turn {dent}; invested on turn {}; arrival spread {spread}; walls rose before the first blow: {}",
                     blow.map_or("never".to_string(), |b| format!("on turn {b}")),
                     first_invest.map_or("-".to_string(), |t| t.to_string()),
-                    o.muster_closed.map_or("-".to_string(), |t| t.to_string()),
                     walls_rose_before(row, blow)
                 ),
             );

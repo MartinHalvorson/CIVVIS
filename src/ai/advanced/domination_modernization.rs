@@ -525,7 +525,7 @@ impl AdvancedAi {
             .domination_upgrade_policy(g, pid)
             .is_some_and(|card| !g.players[pid].policies.contains(&Name::new(card)))
         {
-            self.strategic_policies(g, pid, self.policy_lane(g, pid, plan));
+            self.strategic_policies(g, pid, self.policy_lane(plan));
         }
         let mut floor = WARTIME_UPGRADE_FLOOR + (-g.players[pid].gold_per_turn).max(0.0);
         // `solvent-or-hold`: the upkeep-reserve floor, and no upgrade whose

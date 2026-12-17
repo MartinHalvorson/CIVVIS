@@ -352,13 +352,6 @@ impl AdvancedAi {
         }
         let recovery_due = g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
-        // `hopeless-army-yields-the-queue`: a gun for walls nothing we can
-        // field will breach does not take its queue back.
-        let hopeless = if claimed.is_empty() {
-            None
-        } else {
-            self.hopeless_offensive(g, pid, plan)
-        };
         for (cid, item) in claimed {
             let Some(city) = g.cities.get(cid) else {
                 continue;
@@ -391,13 +384,6 @@ impl AdvancedAi {
                         "income {:.1} with {:.0} Gold; an extra wall breaker would add upkeep",
                         g.players[pid].gold_per_turn, g.players[pid].gold);
                 }
-                continue;
-            }
-            if let Some(walls) = &hopeless {
-                think!(self.journal(), Economy, Decision,
-                    "{} leaves its {} to the economy", city.name, Self::plain_item(item);
-                    "hopeless-army-yields-the-queue: {}", walls.describe();
-                    city.pos);
                 continue;
             }
             let city_name = city.name.clone();
@@ -481,16 +467,6 @@ impl AdvancedAi {
                                 .techs
                                 .contains(&crate::name!("masonry"))))
             })?;
-        // `hopeless-army-yields-the-queue`: no gun for walls nothing we can
-        // field will breach. See `advanced/hopeless_army_yields_the_queue.rs`.
-        if let Some(walls) = self.hopeless_offensive(g, pid, plan) {
-            think!(self.journal(), Military, Decision,
-                "Siege of {}: the army yields the queue", target.name;
-                "hopeless-army-yields-the-queue: {}; no gun is reserved, and the land army \
-                 is priced at one garrison a city", walls.describe();
-                target.pos);
-            return None;
-        }
         let defend_before_distant_siege =
             Self::native_duel_needs_home_defense_before_distant_siege(g, pid, plan, target.owner);
         let objective = target.pos;
@@ -594,19 +570,6 @@ impl AdvancedAi {
                 // `housing-bound-city-builds-its-granary`: that gene's Granary
                 // is neither routine nor displaceable.
                 if self.housing_bound_granary_queued(g, cid) {
-                    continue;
-                }
-                // `breaker-spares-the-backlog-builder`: the Builder
-                // `backlog-builder-takes-the-queue` set at the head while the
-                // worked backlog still wants it is neither routine nor
-                // displaceable either; otherwise the two writers trade the
-                // queue every turn and the gun always wins it.
-                if self.breaker_spares_the_backlog_builder
-                    && g.cities[&cid]
-                        .queue
-                        .first()
-                        .is_some_and(|item| self.backlog_builder_holds(g, pid, cid, plan, item))
-                {
                     continue;
                 }
                 // `counterweight-finishes-one-shrine`: the one sanctuary's
@@ -926,11 +889,6 @@ impl AdvancedAi {
             || !spec.siege
             || matches!(spec.domain.as_deref(), Some("sea" | "air"))
         {
-            return false;
-        }
-        // `hopeless-army-yields-the-queue`: no slot opens for a gun against
-        // walls nothing we can field will breach.
-        if self.hopeless_offensive(g, pid, plan).is_some() {
             return false;
         }
         // A full roster of obsolete Catapults is not a modern siege train.

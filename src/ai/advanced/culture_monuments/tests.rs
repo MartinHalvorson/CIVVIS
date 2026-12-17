@@ -434,7 +434,6 @@ fn a_science_seat_claims_every_citys_monument_from_its_third_city() {
             vec![Some(unit("scout")); 3],
             "{why}: no claim"
         );
-        assert!(!ai.culture_monuments_hold_locally(&kept), "{why}");
     }
 
     let ai = science_seat(true);
@@ -449,7 +448,6 @@ fn a_science_seat_claims_every_citys_monument_from_its_third_city() {
         );
         assert!(ai.culture_monument_holds(&on, 0, *cid, &plan, &monument));
     }
-    assert!(ai.culture_monuments_hold_locally(&on));
 
     let (mut two, pair, _) = two_cities();
     for cid in &pair {
@@ -565,11 +563,6 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
         }
         let mut both = culture.clone();
         both.enable_science_seat_monuments();
-        assert_eq!(
-            culture.culture_monuments_hold_locally(&busy),
-            both.culture_monuments_hold_locally(&busy)
-        );
-
         let (mut before, mut after) = (busy.clone(), busy.clone());
         claim(&culture, &mut before);
         claim(&both, &mut after);

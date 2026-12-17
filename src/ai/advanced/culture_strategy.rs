@@ -163,7 +163,7 @@ impl AdvancedAi {
                 return None;
             }
         }
-        super::band_buys_near_the_stage::band_stages(g, pid)
+        super::band_stages::band_stages(g, pid)
             .into_iter()
             .any(|stage| {
                 g.map

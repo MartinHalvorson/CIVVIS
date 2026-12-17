@@ -42,16 +42,6 @@ guns-keep-the-oil
 # reads the rival's power alone at peace and raises Ancient Walls too.
 duel-war-learns-the-castle-3
 
-# A city away from the front keeps building its Industrial Zone and Factory
-# through a war with a major: in 15 lost live Domination games of 12-11/12,
-# 51% of the city-turns with an Industrial Zone, a Workshop and
-# Industrialization had no Factory, against 22% in the 6 won
-# (`advanced/rear_cities_industrialize_through_the_war.rs`). Domination duel
-# probe on 96 seats (48 games, Emperor): win +14.7 pp (z +1.42), score share
-# +4.0 pp (z +1.05), techs at t150 +1.6 (z +1.60), cities lost -0.26, units
-# lost -6.0; no harmful reading.
-rear-cities-industrialize-through-the-war
-
 # A warring Domination seat's stranded Faith bank raises the Grand Master's
 # Chapel, the only building that puts soldiers on the host's Faith menu
 # (`advanced/faith_bank_raises_the_chapel.rs`). In the 25 Emperor-to-Deity

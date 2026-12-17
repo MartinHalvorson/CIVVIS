@@ -40,8 +40,8 @@
 //! it leaves at least [`AdvancedAi::science_library_gold_floor`] in the bank:
 //! `DEFICIT_COVER_TURNS` turns of a deficit, plus one emergency defender at
 //! today's price while a major is at war with us (the `treasury-at-work-2`
-//! reserve), never below the war floor, one and a half turns of the army's
-//! bill (`purchases-keep-the-upkeep-reserve`) or the threatened-city reserve,
+//! reserve), never below the war floor, the held upgrade bills
+//! (`purchase_upkeep_floor`) or the threatened-city reserve,
 //! plus the watched capital's missing defenders. The city-saving lanes run
 //! before it and can spend all of it. A building its city
 //! finishes within [`SCIENCE_LIBRARY_MIN_TURNS`] turns is left to the city.

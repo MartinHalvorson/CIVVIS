@@ -2643,58 +2643,6 @@ mod tests {
         assert!(civvis::ai::AdvancedAi::new().naval_recon());
     }
 
-    /// The re-pin above claims the engine-repair bundle cannot reach the
-    /// frozen anchor. A comment claiming that is worth exactly as much as the
-    /// comment that claimed native games leave `bounded_recovery` disabled —
-    /// which was wrong, and is one of the re-pins listed above.
-    ///
-    /// So assert it on the constructors instead. `advanced_v1` is
-    /// `AdvancedAi::legacy()` and the production incumbent is
-    /// `AdvancedAi::new()`; neither may carry a repair. Only the three
-    /// `advanced_synergy*` evaluator arms turn these on, and if that ever
-    /// stops being true this fails before a rating anchor moves under a
-    /// ledger that cannot see it.
-    #[test]
-    fn the_repair_bundle_cannot_reach_the_frozen_anchor() {
-        for (name, ai) in [
-            ("advanced_v1", civvis::ai::AdvancedAi::legacy()),
-            ("advanced", civvis::ai::AdvancedAi::new()),
-        ] {
-            for (flag, on) in [
-                ("war_economy", ai.war_economy),
-                ("war_reinforcement", ai.war_reinforcement),
-                ("deny_while_targeted", ai.deny_while_targeted),
-                ("stock_denial_lead_time", ai.stock_denial_lead_time),
-                ("siege_commitment", ai.siege_commitment),
-                ("relief_targets_the_siege", ai.relief_targets_the_siege),
-                ("blind_objective_units", ai.blind_objective_units),
-                ("blind_objective_strength", ai.blind_objective_strength),
-                (
-                    "army_target_weighs_the_enemy",
-                    ai.army_target_weighs_the_enemy,
-                ),
-                ("peacetime_deterrence", ai.peacetime_deterrence),
-                ("strike_opening", ai.strike_opening),
-                // Evaluator-only like the rest of this list: the stalled-settler
-                // fallback must reach neither the anchor nor production until it
-                // has a number.
-                (
-                    "settler_founds_when_stalled",
-                    ai.settler_founds_when_stalled,
-                ),
-                ("amenity_project_preemption", ai.amenity_project_preemption),
-            ] {
-                assert!(
-                    !on,
-                    "{name} carries the engine repair {flag}: the bundle measured \
-                     a confirmed -108 Elo at deployment, and the re-pin that \
-                     let it into the hashed sources was justified by this arm \
-                     being unreachable from the anchor"
-                );
-            }
-        }
-    }
-
     /// The soak's WAR block folds over the wars it can see, and
     /// `close_war_record` moves a finished war out of `Game::wars` into
     /// `Game::concluded_wars`. Reading the live map alone therefore hides
@@ -2729,5 +2677,56 @@ mod tests {
              invisible to every count in the soak line"
         );
         assert!(game.chronicle.concluded_wars[0].ended.is_some());
+    }
+
+    /// The re-pin above claims the engine-repair bundle cannot reach the
+    /// frozen anchor. A comment claiming that is worth exactly as much as the
+    /// comment that claimed native games leave `bounded_recovery` disabled —
+    /// which was wrong, and is one of the re-pins listed above.
+    ///
+    /// So assert it on the constructors instead. `advanced_v1` is
+    /// `AdvancedAi::legacy()` and the production incumbent is
+    /// `AdvancedAi::new()`; neither may carry a repair. Only the three
+    /// `advanced_synergy*` evaluator arms turn these on, and if that ever
+    /// stops being true this fails before a rating anchor moves under a
+    /// ledger that cannot see it.
+    #[test]
+    fn the_repair_bundle_cannot_reach_the_frozen_anchor() {
+        for (name, ai) in [
+            ("advanced_v1", civvis::ai::AdvancedAi::legacy()),
+            ("advanced", civvis::ai::AdvancedAi::new()),
+        ] {
+            for (flag, on) in [
+                ("war_economy", ai.war_economy),
+                ("war_reinforcement", ai.war_reinforcement),
+                ("deny_while_targeted", ai.deny_while_targeted),
+                ("stock_denial_lead_time", ai.stock_denial_lead_time),
+                ("siege_commitment", ai.siege_commitment),
+                ("relief_targets_the_siege", ai.relief_targets_the_siege),
+                ("blind_objective_units", ai.blind_objective_units),
+                ("blind_objective_strength", ai.blind_objective_strength),
+                (
+                    "army_target_weighs_the_enemy",
+                    ai.army_target_weighs_the_enemy,
+                ),
+                ("peacetime_deterrence", ai.peacetime_deterrence),
+                // Evaluator-only like the rest of this list: the stalled-settler
+                // fallback must reach neither the anchor nor production until it
+                // has a number.
+                (
+                    "settler_founds_when_stalled",
+                    ai.settler_founds_when_stalled,
+                ),
+                ("amenity_project_preemption", ai.amenity_project_preemption),
+            ] {
+                assert!(
+                    !on,
+                    "{name} carries the engine repair {flag}: the bundle measured \
+                     a confirmed -108 Elo at deployment, and the re-pin that \
+                     let it into the hashed sources was justified by this arm \
+                     being unreachable from the anchor"
+                );
+            }
+        }
     }
 }

@@ -2971,83 +2971,6 @@ fn the_empire_reserves_one_launch_pad_in_the_city_that_would_run_the_race() {
     assert!(!AdvancedAi::legacy().one_launch_pad);
 }
 
-/// See `spaceport_surplus_veto`. With one pad standing and no launch yet,
-/// the race stage can use exactly one Spaceport — the treated seat stops
-/// paying the flat per-pad bonus for a second, and pays it again the
-/// moment the Earth Satellite raises the stage's pad count to two.
-#[test]
-fn a_pad_beyond_the_race_stage_earns_no_science_bonus() {
-    let seed = crate::rng::fixture_seed("SURPLUSPAD", 5_418);
-    let mut game = Game::new(2, 32, 24, seed, 250, 0);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("starting settler");
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("found city");
-    let first = game.player_city_ids(0)[0];
-    let second = found_test_city(&mut game, 0);
-    // This fixture isolates the late pad-count rule, not the independent
-    // research-payback horizon. With the halfway clock below, make the race's
-    // project technologies already known so that guard remains out of scope.
-    game.players[0].techs = game.rules.techs.keys().cloned().collect();
-    game.max_turns = 100_000;
-    game.turn = game.max_turns / 2;
-    install_ai_test_district(&mut game, first, "spaceport");
-
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let pad = Item::District {
-        district: crate::name!("spaceport"),
-        pos: game.cities[&second].pos,
-    };
-
-    // An unassigned Science plan leaves the explicit-race reservation alone;
-    // this opt-in still prices its own adaptive-plan experiment there.
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge_universe();
-    live.enable_spaceport_surplus_veto();
-    live.refresh_research_weight(&game);
-    let mut withheld = AdvancedAi::new();
-    withheld.enable_live_bridge_universe();
-    withheld.disable_spaceport_surplus_veto();
-    withheld.refresh_research_weight(&game);
-    let counts = live.counts(&game, 0);
-
-    let vetoed = live.production_value(&game, 0, second, &pad, &plan, &counts);
-    let unrestrained = withheld.production_value(&game, 0, second, &pad, &plan, &counts);
-    assert!(
-        unrestrained > vetoed,
-        "one pad serves the whole pre-launch chain, so the second earns \
-         no strategic bonus: {unrestrained} withheld vs {vetoed} treated"
-    );
-
-    // The Satellite is up: the stage can now use a second pad to prepare
-    // the Mars Base while the first launches the Moon Landing, and the
-    // veto stands aside.
-    game.players[0]
-        .science_projects
-        .insert("launch_earth_satellite".to_string());
-    let staged = live.production_value(&game, 0, second, &pad, &plan, &counts);
-    assert_eq!(
-        staged,
-        withheld.production_value(&game, 0, second, &pad, &plan, &counts),
-        "a pad the race stage can use is priced exactly as before"
-    );
-
-    // Defaults: off for the stock and frozen controllers.
-    assert!(!AdvancedAi::new().spaceport_surplus_veto);
-    assert!(!AdvancedAi::legacy().spaceport_surplus_veto);
-}
-
 #[test]
 fn production_search_uses_incremental_remaining_cost_for_paused_builds() {
     let mut game = Game::new_full(1, 20, 14, 71_002, 200, 0, false);
@@ -4872,38 +4795,6 @@ fn religious_spending_stops_at_a_target_scaled_unit_ceiling() {
     AdvancedAi::new().religious_spending(&mut game, 0, true);
     assert_eq!(game.player_unit_ids(0).len(), before_units);
     assert_eq!(game.players[0].faith, before_faith);
-}
-
-/// The religion genes are opt-ins: off in every bundle, flippable by name,
-/// and discovered by the screen through `PRODUCTION_OPT_INS`.
-#[test]
-fn the_religion_genes_are_native_opt_ins() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge_universe();
-    assert!(!ai.holy_lane_parity);
-    assert!(!ai.founder_temple);
-    for tag in ["founder-temple", "holy-lane-parity"] {
-        let enable = GENES
-            .iter()
-            .find(|gene| gene.tag == tag)
-            .unwrap_or_else(|| panic!("{tag} is an opt-in row"))
-            .enable;
-        let mut seat = AdvancedAi::new();
-        enable(&mut seat);
-        let on = match tag {
-            "founder-temple" => seat.founder_temple,
-            "holy-lane-parity" => seat.holy_lane_parity,
-            _ => unreachable!(),
-        };
-        assert!(on, "{tag} enables its flag");
-    }
-    let mut on = AdvancedAi::new();
-    on.enable_holy_lane_parity();
-    on.disable_holy_lane_parity();
-    assert!(!on.holy_lane_parity);
-    on.enable_founder_temple();
-    on.disable_founder_temple();
-    assert!(!on.founder_temple);
 }
 
 #[test]
@@ -7644,34 +7535,6 @@ fn the_conversion_count_never_lowers_the_staircase() {
     assert!((0..=100).contains(&with), "{with} out of range");
 }
 
-#[test]
-fn culture_lane_forecast_is_a_registered_reversible_opt_in() {
-    assert!(
-        GENES.iter().any(|gene| gene.opt_in()
-            && gene.field == "culture_lane_forecast"
-            && gene.tag == "culture-lane-forecast"),
-        "culture-lane-forecast must be a registered native opt-in"
-    );
-    assert!(
-        crate::ai::advanced::gene_ledger::screenable("culture-lane-forecast"),
-        "the ledger must be able to price it"
-    );
-    assert!(
-        crate::ai::advanced::gene_ledger::ledger_default_on("culture-lane-forecast").is_some(),
-        "the batch rule decides its default from its batch columns"
-    );
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.culture_lane_forecast, "off in the stock agent");
-    assert!(
-        !AdvancedAi::legacy().culture_lane_forecast,
-        "off in the legacy agent"
-    );
-    ai.enable_culture_lane_forecast();
-    assert!(ai.culture_lane_forecast);
-    ai.disable_culture_lane_forecast();
-    assert!(!ai.culture_lane_forecast, "reversible");
-}
-
 /// The lock: an empire generating real Tourism reads the Culture lane at zero
 /// on the shipped ratio, because its visitors have not arrived yet.
 #[test]
@@ -7699,89 +7562,6 @@ fn the_shipped_culture_lane_reads_a_race_that_has_not_finished_as_nothing() {
         0,
         "and so the shipped lane reads nothing at all"
     );
-}
-
-/// The forecast projects BOTH curves: the same board reads lower when the
-/// rival's culture is climbing faster, and reads nothing once the clock is
-/// gone.
-#[test]
-fn the_culture_forecast_prices_the_bar_that_is_still_moving() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_culture_lane_forecast();
-
-    let seed = crate::rng::fixture_seed("CULTUREFORECAST", 8_603);
-    let mut game = Game::new(4, 40, 26, seed, 250, 0);
-    game.turn = 60;
-    game.found_city_for(0, (12, 10), None);
-    for rival in 1..4 {
-        game.found_city_for(rival, (12 + 4 * rival as i32, 16), None);
-    }
-    // Only met rivals count ordinary pressure. Give the forecast both
-    // a known bank of visitors and an ongoing source in the Palace.
-    game.grant_great_work(0, "writing", 1, "Homer");
-    assert!(game.tourism_per_turn(0) > 0.0);
-    let per_visitor = 4.0 * crate::game::TOURISM_PER_VISITOR;
-    for rival in 1..4 {
-        game.record_contact(0, rival);
-        game.players[0]
-            .tourism_pressure
-            .insert(rival, per_visitor * 20.0);
-    }
-    assert_eq!(game.foreign_tourists(0), 60);
-    game.players[1].culture_lifetime = 4_000.0;
-
-    let ahead = ai.culture_lane_forecast_score(&game, 0);
-    assert!(ahead > 0, "a real tourist stream has a reading ({ahead})");
-    assert_eq!(
-        AdvancedAi::new().culture_lane_forecast_score(&game, 0),
-        0,
-        "the gene is off, so it contributes nothing"
-    );
-
-    // The same board with a much larger bar must read lower.
-    let mut steeper = game.clone();
-    steeper.players[1].culture_lifetime = 400_000.0;
-    let behind = ai.culture_lane_forecast_score(&steeper, 0);
-    assert!(
-        behind < ahead,
-        "a bigger bar must read lower ({behind} vs {ahead})"
-    );
-
-    // Past the clock there is nothing left to project into.
-    let mut over = game.clone();
-    over.turn = 250;
-    let at_the_wire = ai.culture_lane_forecast_score(&over, 0);
-    assert!(
-        at_the_wire <= ahead,
-        "no turns left cannot read higher ({at_the_wire} vs {ahead})"
-    );
-}
-
-/// It can only raise the shipped ratio, never lower it.
-#[test]
-fn the_culture_forecast_never_lowers_the_shipped_ratio() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_culture_lane_forecast();
-    let shipped = AdvancedAi::new();
-    for (seed, turn) in [(8_701_u64, 40_u32), (8_702, 150), (8_703, 240)] {
-        let mut game = Game::new(4, 40, 26, seed, 250, 0);
-        game.turn = turn;
-        game.found_city_for(0, (12, 10), None);
-        for rival in 1..4 {
-            game.found_city_for(rival, (12 + 4 * rival as i32, 16), None);
-            game.players[rival].culture_lifetime = 500.0 * rival as f64;
-        }
-        let with = ai.lane_progress_table(&game, 0)[1];
-        let without = shipped.lane_progress_table(&game, 0)[1];
-        assert!(
-            with >= without,
-            "seed {seed}: the forecast lowered the reading ({with} < {without})"
-        );
-        assert!(
-            (0..=100).contains(&with),
-            "seed {seed}: {with} out of range"
-        );
-    }
 }
 
 #[test]
@@ -7847,69 +7627,6 @@ fn the_chain_ramp_starts_at_zero_and_yields_to_the_launch_ladder() {
     assert!(with >= 45, "two launches still read the ladder ({with})");
 }
 
-#[test]
-fn rival_suzerainty_alarm_is_a_registered_reversible_opt_in() {
-    assert!(
-        GENES.iter().any(|gene| gene.opt_in()
-            && gene.field == "rival_suzerainty_alarm"
-            && gene.tag == "rival-suzerainty-alarm"),
-        "rival-suzerainty-alarm must be a registered native opt-in"
-    );
-    assert!(
-        crate::ai::advanced::gene_ledger::screenable("rival-suzerainty-alarm"),
-        "the ledger must be able to price it"
-    );
-    assert!(
-        crate::ai::advanced::gene_ledger::ledger_default_on("rival-suzerainty-alarm").is_some(),
-        "the batch rule decides its default from its batch columns"
-    );
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.rival_suzerainty_alarm, "off in the stock agent");
-    assert!(
-        !AdvancedAi::legacy().rival_suzerainty_alarm,
-        "off in the legacy agent"
-    );
-    ai.enable_rival_suzerainty_alarm();
-    assert!(ai.rival_suzerainty_alarm);
-    ai.disable_rival_suzerainty_alarm();
-    assert!(!ai.rival_suzerainty_alarm, "reversible");
-}
-
-/// Zero suzerainties reads exactly what it read before, and the gene can only
-/// raise.
-#[test]
-fn the_suzerainty_term_starts_at_zero_and_never_lowers() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_rival_suzerainty_alarm();
-    let shipped = AdvancedAi::new();
-
-    let mut game = Game::new(3, 46, 30, 9_302, 250, 6);
-    assert_eq!(
-        ai.rival_pressure(&game, 1).1,
-        shipped.rival_pressure(&game, 1).1,
-        "a rival with no city-states reads what it always read"
-    );
-
-    // Points already banked: the term adds to them and stays in range.
-    game.players[1].dvp = 12;
-    let minors: Vec<usize> = game
-        .players
-        .iter()
-        .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
-        .map(|player| player.id)
-        .collect();
-    for minor in &minors {
-        game.players[1].envoys.push((*minor, 4));
-    }
-    let with = ai.rival_pressure(&game, 1).1;
-    let without = shipped.rival_pressure(&game, 1).1;
-    assert!(
-        with >= without,
-        "the term lowered the reading ({with} < {without})"
-    );
-    assert!((0..=100).contains(&with), "{with} out of range");
-}
-
 /// The margin is a margin: level scores read nothing, and the alarm is silent
 /// before the game has enough history to mean anything.
 #[test]
@@ -7958,114 +7675,6 @@ fn the_score_margin_reads_the_lead_and_not_the_turn() {
         shipped.rival_pressure(&closed, 1).1,
         "the clock reads the same number for both"
     );
-}
-
-#[test]
-fn domination_city_count_is_a_registered_reversible_opt_in() {
-    assert!(
-        GENES.iter().any(|gene| gene.opt_in()
-            && gene.field == "domination_city_count"
-            && gene.tag == "domination-city-count"),
-        "domination-city-count must be a registered native opt-in"
-    );
-    assert!(
-        crate::ai::advanced::gene_ledger::screenable("domination-city-count"),
-        "the ledger must be able to price it"
-    );
-    assert!(
-        crate::ai::advanced::gene_ledger::ledger_default_on("domination-city-count").is_some(),
-        "the batch rule decides its default from its batch columns"
-    );
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.domination_city_count, "off in the stock agent");
-    assert!(
-        !AdvancedAi::legacy().domination_city_count,
-        "off in the legacy agent"
-    );
-    ai.enable_domination_city_count();
-    assert!(ai.domination_city_count);
-    ai.disable_domination_city_count();
-    assert!(!ai.domination_city_count, "reversible");
-}
-
-/// The blind spot: an empire that has eaten most of a neighbour, but not the
-/// palace, reads exactly what a pacifist reads.
-#[test]
-fn an_empire_eating_the_board_reads_as_a_pacifist_until_the_palace() {
-    let mut game = Game::new(3, 46, 30, 9_701, 250, 0);
-    // Player 1 founds a capital and four more cities; player 2 founds one.
-    game.found_city_for(1, (12, 10), None);
-    // Player 2's FIRST city is its palace and stays with it; the four after it
-    // are the ones player 1 eats.
-    game.found_city_for(2, (16, 10), None);
-    let mut spot = (20, 10);
-    let mut taken = Vec::new();
-    for _ in 0..4 {
-        taken.push(game.found_city_for(2, spot, None));
-        spot = (spot.0 + 4, spot.1);
-    }
-    game.found_city_for(0, (12, 22), None);
-    // Player 1 has captured every one of them except the palace.
-    for city in &taken {
-        game.cities.get_mut(city).unwrap().owner = 1;
-    }
-    assert!(
-        !game
-            .cities
-            .values()
-            .any(|city| city.is_capital && city.original_owner != 1 && city.owner == 1),
-        "fixture: no foreign capital has fallen"
-    );
-
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_domination_city_count();
-
-    // The shipped reading counts capitals only, so the conqueror scores zero
-    // on this lane and the lane is not what names it.
-    assert_ne!(
-        shipped.rival_pressure(&game, 1).0,
-        GrandStrategy::Conquest,
-        "the shipped model does not see the conquest at all"
-    );
-    let (lane, progress) = ai.rival_pressure(&game, 1);
-    assert_eq!(lane, GrandStrategy::Conquest, "the gene does");
-    assert!(
-        progress >= 50,
-        "four of the board's six foreign cities is most of it ({progress})"
-    );
-}
-
-/// Zero conquests reads zero, a fallen capital still reads through the shipped
-/// term, and the fold can only raise.
-#[test]
-fn the_city_count_starts_at_zero_and_never_lowers_the_capital_count() {
-    let mut ai = AdvancedAi::new();
-    ai.enable_domination_city_count();
-    let shipped = AdvancedAi::new();
-
-    // Nobody has taken anything.
-    let mut game = Game::new(3, 46, 30, 9_702, 250, 0);
-    for pid in 0..3 {
-        game.found_city_for(pid, (12 + 8 * pid as i32, 12), None);
-    }
-    assert_eq!(
-        ai.rival_pressure(&game, 1).1,
-        shipped.rival_pressure(&game, 1).1,
-        "an empire that has conquered nothing reads what it always read"
-    );
-
-    // One foreign capital taken: the shipped term reads 50 of two rivals, and
-    // the city term cannot drag that down.
-    let capital = game.player_city_ids(2)[0];
-    game.cities.get_mut(&capital).unwrap().owner = 1;
-    let with = ai.rival_pressure(&game, 1).1;
-    let without = shipped.rival_pressure(&game, 1).1;
-    assert!(
-        with >= without,
-        "the city count lowered the capital count ({with} < {without})"
-    );
-    assert!((0..=100).contains(&with), "{with} out of range");
 }
 
 #[test]
@@ -9276,53 +8885,6 @@ fn an_industrial_zone_owes_its_workshop_and_a_factory_reaches_its_neighbours() {
     // Defaults: off for the stock and frozen controllers.
     assert!(!AdvancedAi::new().industrial_chain_debt);
     assert!(!AdvancedAi::legacy().industrial_chain_debt);
-}
-
-#[test]
-fn settler_target_floor_charges_the_walk_and_holds_a_floor() {
-    use super::super::settler_target_floor::{
-        SETTLER_TARGET_FREE_TILES, SETTLER_TARGET_WORTH_FLOOR,
-    };
-    let g = Game::new_full(2, 40, 20, 11, 50, 1, false);
-    let from = (5, 10);
-    let near = (7, 10);
-    let far = from.0 + SETTLER_TARGET_FREE_TILES + 12;
-    let far = (far, 10);
-    assert!(
-        g.wdist(from, far) > SETTLER_TARGET_FREE_TILES,
-        "the fixture's far site is far"
-    );
-    // Inside the free ring a site is judged on its worth alone.
-    assert_eq!(
-        AdvancedAi::settler_target_worth_after_travel(&g, from, near, 13.8),
-        13.8
-    );
-    // Beyond it every tile costs the extra-travel price.
-    let extra = (g.wdist(from, far) - SETTLER_TARGET_FREE_TILES) as f64;
-    assert_eq!(
-        AdvancedAi::settler_target_worth_after_travel(&g, from, far, 17.7),
-        17.7 - extra * SETTLER_EXTRA_TRAVEL_PRICE
-    );
-
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.settler_target_floor, "an OptIn gene ships off");
-    // Off: every site clears, the run 182050Z marches included.
-    assert!(ai.settler_target_clears_floor(&g, from, far, -35.0));
-    ai.enable_settler_target_floor();
-    assert!(ai.settler_target_floor);
-    // On: nothing is worth marching to a site worth nothing …
-    assert!(!ai.settler_target_clears_floor(&g, from, near, -4.1));
-    assert!(!ai.settler_target_clears_floor(&g, from, far, -35.0));
-    // … a far marginal site is not worth the walk …
-    assert!(!ai.settler_target_clears_floor(&g, from, far, 17.7));
-    // … a near marginal one still is (a city beats no city) …
-    assert!(ai.settler_target_clears_floor(&g, from, near, 13.8));
-    // … and a rich far site clears with the walk charged.
-    assert!(ai.settler_target_clears_floor(&g, from, far, 96.4));
-    // A site worth exactly the floor, inside the ring, is the least a target may be.
-    assert!(ai.settler_target_clears_floor(&g, from, near, SETTLER_TARGET_WORTH_FLOOR));
-    ai.disable_settler_target_floor();
-    assert!(ai.settler_target_clears_floor(&g, from, far, -35.0));
 }
 
 #[test]

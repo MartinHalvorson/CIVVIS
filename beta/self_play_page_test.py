@@ -333,10 +333,15 @@ class Repository(unittest.TestCase):
         # The draw is read rightly if the genome the newest reporting batch
         # was played on is one the ledger itself once selected: every gene
         # of it that the ledger does not ship today was on before today's.
+        # A gene the code no longer has was cut, not turned off: #8236 cut 85
+        # of those in use at once, so only the registered ones are counted.
         newest = next(report for name, report in reversed(sorted(self.found)) if name == [row for row in self.rows if row["genome"]][-1]["file"])
         played = self_play_page.default_genome(newest["profile"])
         shipped = set(LEDGER["rules"]["deployment_genome"])
-        self.assertGreater(len(played & shipped), 0.9 * len(played))
+        registry = (ROOT / "src" / "ai" / "advanced" / "genes.rs").read_text(encoding="utf-8")
+        registered = played & set(re.findall(r'Gene \{ tag: "([^"]+)"', registry))
+        self.assertGreater(len(registered), 100)
+        self.assertGreater(len(registered & shipped), 0.9 * len(registered))
         self.assertEqual(self.record["totals"]["genes"], len(newest["profile"]["genes"]))
 
     def test_a_family_is_a_base_and_its_numbered_versions(self):

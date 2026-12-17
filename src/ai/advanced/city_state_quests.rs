@@ -38,11 +38,9 @@
 //!   camps are eligible; a named camp outside them is not chased.
 //! - **`quest-boost`** — a `trigger_tech_boost` or `trigger_civic_boost`
 //!   quest is paid by whatever completes that boost, so the Envoy rides on
-//!   the same trigger table `eureka-chasing-production` reads
-//!   (`advanced/deity_habits.rs`). ⚠ The two genes price *different things*
-//!   on the same items and compose: the eureka gene pays the RESEARCH the
-//!   boost grants, this one pays the ENVOY the city-state grants, and either
-//!   works with the other off.
+//!   the same trigger table `eureka-chasing-builder` reads
+//!   (`advanced/deity_habits.rs`). It pays the ENVOY the city-state grants,
+//!   not the research the boost grants.
 //!
 //! Two quests are deliberately left alone. `convert_capital_to_religion` and
 //! `recruit_great_person_class` are reachable only by redirecting a
@@ -234,9 +232,7 @@ impl AdvancedAi {
     /// `quest_boost`: the Envoy on an item that completes the boost a
     /// `trigger_tech_boost` or `trigger_civic_boost` quest names.
     ///
-    /// ⚠ This is the ENVOY, not the research. `eureka_chasing_production`
-    /// prices the same items by the research their boost grants; the two are
-    /// independent genes on one trigger table and compose additively.
+    /// ⚠ This is the ENVOY, not the research the boost grants.
     /// Off, or with no quest naming a node this item triggers, `0.0`.
     pub(super) fn quest_boost_premium(
         &self,
@@ -619,47 +615,6 @@ mod tests {
         );
     }
 
-    /// ★ The two boost genes are independent prices on one table: the quest
-    /// Envoy is paid with `eureka-chasing-production` off.
-    #[test]
-    fn quest_boost_pays_the_envoy_with_the_eureka_gene_off() {
-        let mut g = Game::new(2, 24, 16, 19, 80, 4);
-        let minor = g
-            .players
-            .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
-            .map(|player| player.id)
-            .expect("a city-state");
-        g.record_contact(0, minor);
-        let mut ai = AdvancedAi::new();
-        ai.enable_quest_boost();
-        // Whatever the archer trigger completes on this board, ask for it.
-        let chase = ai
-            .eureka_chases(&g, 0)
-            .iter()
-            .find(|chase| chase.trigger == "units_of:archer")
-            .cloned();
-        let Some(chase) = chase else {
-            return; // no archer boost on this ruleset; the other tests cover the path
-        };
-        g.players[0]
-            .quests
-            .insert(minor, quest("trigger_tech_boost", chase.node.as_ref()));
-        assert!(!ai.eureka_chasing_production, "the eureka gene stays off");
-        let paid = ai.quest_boost_premium(
-            &g,
-            0,
-            &Item::Unit {
-                unit: name!("archer"),
-            },
-            GrandStrategy::Science,
-        );
-        assert!(
-            paid > 0.0,
-            "the Envoy rides on the trigger whether or not the research gene is on"
-        );
-    }
-
     /// A board with two Barbarian Outposts, the nearer one unnamed and the
     /// farther one named by a city-state's quest.
     fn two_camps(seed: u64) -> (Game, usize, usize, Pos, Pos, u32) {
@@ -799,5 +754,41 @@ mod tests {
             0.0
         );
         assert!(!ai.base.quest_camp_is_named(&g, 0, (3, 3)));
+    }
+
+    /// The quest Envoy is paid on the unit that completes the boost.
+    #[test]
+    fn quest_boost_pays_the_envoy_on_the_trigger() {
+        let mut g = Game::new(2, 24, 16, 19, 80, 4);
+        let minor = g
+            .players
+            .iter()
+            .find(|player| player.is_minor && !player.is_barbarian)
+            .map(|player| player.id)
+            .expect("a city-state");
+        g.record_contact(0, minor);
+        let mut ai = AdvancedAi::new();
+        ai.enable_quest_boost();
+        // Whatever the archer trigger completes on this board, ask for it.
+        let chase = ai
+            .eureka_chases(&g, 0)
+            .iter()
+            .find(|chase| chase.trigger == "units_of:archer")
+            .cloned();
+        let Some(chase) = chase else {
+            return; // no archer boost on this ruleset; the other tests cover the path
+        };
+        g.players[0]
+            .quests
+            .insert(minor, quest("trigger_tech_boost", chase.node.as_ref()));
+        let paid = ai.quest_boost_premium(
+            &g,
+            0,
+            &Item::Unit {
+                unit: name!("archer"),
+            },
+            GrandStrategy::Science,
+        );
+        assert!(paid > 0.0);
     }
 }

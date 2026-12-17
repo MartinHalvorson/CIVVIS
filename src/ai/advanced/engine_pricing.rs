@@ -225,37 +225,4 @@ mod tests {
         // The unit itself has not moved.
         assert_eq!(g.units[&warrior].pos, flat);
     }
-
-    /// The whole point of the second gene, at the level the mover sees it:
-    /// the projected counter-damage of standing on a hill is lower than of
-    /// standing beside it, and with the gene off the two are equal.
-    #[test]
-    fn the_threat_term_prefers_the_hill_only_with_the_gene() {
-        let mut g = open_field();
-        let flat = at(9, 6);
-        let hill = at(9, 7);
-        g.map.tiles.get_mut(&hill).expect("tile").hills = true;
-        let warrior = g.spawn_unit("warrior", 0, at(8, 6));
-        let enemy = g.spawn_unit("warrior", 1, at(11, 6));
-        let hostiles = vec![enemy];
-        let mut ai = BasicAi::new();
-        let (off_flat, off_hill) = (
-            ai.projected_counter_damage(&g, warrior, flat, &hostiles),
-            ai.projected_counter_damage(&g, warrior, hill, &hostiles),
-        );
-        assert!(
-            (off_flat - off_hill).abs() < 1e-9,
-            "off, the ground is invisible: {off_flat} v {off_hill}"
-        );
-        ai.defend_where_you_stand = true;
-        let (on_flat, on_hill) = (
-            ai.projected_counter_damage(&g, warrior, flat, &hostiles),
-            ai.projected_counter_damage(&g, warrior, hill, &hostiles),
-        );
-        assert!(on_flat > 0.0 && on_hill > 0.0, "both tiles are reachable");
-        assert!(
-            on_hill < on_flat,
-            "on, the hill costs the enemy: {on_hill} v {on_flat}"
-        );
-    }
 }

@@ -42,7 +42,6 @@ fn fixture() -> (Game, u32, AdvancedAi, StrategicPlan, Item) {
     ai.enable_research_building_catchup();
     ai.preempt_margin = 1.25;
     // Keep this a research reservation, without another enabled debt choosing first.
-    ai.expansion_best_idle_city = false;
     ai.expansion_best_idle_city_2 = false;
     ai.expansion_scales_with_difficulty = false;
     let plan = StrategicPlan {

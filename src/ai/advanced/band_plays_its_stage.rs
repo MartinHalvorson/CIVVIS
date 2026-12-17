@@ -7,29 +7,9 @@
 //! or 2, 80 of 168 bands played once, and only 3 concerts used a two-level
 //! stage. The shipped chooser priced Goes To 11 above the two-level stages.
 //!
-//! ## `band-stage-needs-three-venues`
+//! ## What an ordinary stage needs
 //!
-//! **Why (live Deity Kristina and Pericles, 2026-11-10, 116 first promotions
-//! read from the host's offers).** `band-plays-at-level-three` takes any
-//! offered promotion that lifts one open stage to level 3, the most levels
-//! first, so a +2 promotion wins with a single stage. Entertainment Complexes
-//! and Water Parks are rare venues: our bands' own host highlights listed 1.5
-//! Entertainment Complexes and 1.1 Water Parks per band (0.61 and 0.44 of the
-//! district tiles of those types this chooser counts, since a district without
-//! its Arena or Ferris Wheel is no venue), against 10.6 wonders, 7.4 Campuses
-//! and 7.0 Theater Squares. Arena Rock or Reggae Rock was taken over Album
-//! Cover Art, Space Rock, Surf Rock or Glam Rock ten times (Reggae Rock over
-//! Glam Rock in 20261110T192354Z). An exact expected-career count of the
-//! Firaxis tables (`Unit_RockbandResults_XP2`, performance odds by level, a
-//! band never replaying a tile) over five concerts: one +2 stage then wonders
-//! 6.2k Tourism, two 8.0k, Album Cover Art over ten wonders 7.7k, seven Theater
-//! Squares 11.2k, no stage 5.2k.
-//!
-//! **What the gene does.** Under `band-plays-at-level-three`, a two-level
-//! promotion counts as reaching level 3 only where at least three of its
-//! stages are counted; a thinner one competes on levels times stages with
-//! the rest, so Album Cover Art over ten wonders (10) beats Arena Rock over
-//! one Entertainment Complex (2). On native boards the same treatment
+//! On native boards the gene
 //! corroborates Arena Rock and Reggae Rock venues with the host's concert
 //! highlights before either promotion scorer counts them. A district alone
 //! does not stand for its concert building. In native Arabia 165108Z t150,
@@ -49,10 +29,6 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
-
-/// `band-stage-needs-three-venues`: the counted stages a two-level promotion
-/// needs before it counts as reaching level 3.
-const THREE_VENUES: usize = 3;
 
 /// Seen stages by family, foreign and unpillaged, that a band might play.
 #[derive(Default)]
@@ -203,14 +179,10 @@ fn stage_counts(
 /// level at the most of them (levels times stages); `None` when no
 /// offered promotion raises the level anywhere the band can play, which
 /// leaves the career chooser to decide. See `advanced/band_plays_at_level_three.rs`.
-///
-/// `two_level_floor`: the fewest stages at which a two-level promotion counts
-/// as reaching level 3 (1 as shipped; 3 under `band-stage-needs-three-venues`).
 fn level_three_promotion(
     g: &Game,
     uid: u32,
     offered: &[Name],
-    two_level_floor: usize,
     counts: &StageCounts,
 ) -> Option<Name> {
     let unit = g.units.get(&uid)?;
@@ -239,8 +211,7 @@ fn level_three_promotion(
         let Some((bonus, stages)) = lift.filter(|(bonus, stages)| *bonus > 0 && *stages > 0) else {
             continue;
         };
-        let reaches = base + bonus as i32 >= super::band_plays_at_level_three::LEVEL_THREE
-            && (bonus < 2 || stages >= two_level_floor);
+        let reaches = base + bonus as i32 >= super::band_plays_at_level_three::LEVEL_THREE;
         let key = (
             reaches,
             if reaches { bonus } else { bonus * stages },
@@ -274,21 +245,15 @@ impl AdvancedAi {
         if offered.is_empty() {
             return None;
         }
-        let ordinary = (self.band_stage_needs_three_venues
-            && (self.base.band_plays_at_level_three || self.base.band_plays_what_it_can_reach))
+        let ordinary = (self.base.band_plays_at_level_three
+            || self.base.band_plays_what_it_can_reach)
             .then(|| OrdinaryStageEvidence::for_promotion(g, pid, uid))
             .flatten();
         let mut reachable_counts = None;
         if self.base.band_plays_at_level_three {
-            // `band-stage-needs-three-venues`: see the module notes.
-            let floor = if self.band_stage_needs_three_venues {
-                THREE_VENUES
-            } else {
-                1
-            };
             let counts = reachable_counts
                 .get_or_insert_with(|| stage_counts(g, pid, Some(uid), ordinary.as_ref()));
-            if let Some(promotion) = level_three_promotion(g, uid, offered, floor, counts) {
+            if let Some(promotion) = level_three_promotion(g, uid, offered, counts) {
                 return Some(promotion);
             }
         }
@@ -462,78 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn native_promotion_does_not_price_empty_entertainment_districts() {
-        let (mut game, band) = world_with_theaters();
-        let host = game.map.get((8, 6)).unwrap().owner_city.unwrap();
-        let arenas = [(10, 7), (11, 7), (12, 7)];
-        let park = (10, 8);
-        for (pos, district) in arenas
-            .into_iter()
-            .map(|pos| (pos, name!("entertainment_complex")))
-            .chain([(park, name!("water_park"))])
-        {
-            let tile = game.map.tiles.get_mut(&pos).unwrap();
-            tile.owner_city = Some(host);
-            tile.district = Some(district);
-        }
-        Arc::make_mut(&mut game.host_observed).insert((7, 6));
-        let set_offers = |game: &mut Game, uid, plots| {
-            Arc::make_mut(&mut game.host_unit_facts).insert(
-                uid,
-                HostUnitFacts {
-                    concert_plots: Some(plots),
-                    ..HostUnitFacts::default()
-                },
-            );
-        };
-        set_offers(&mut game, band, BTreeSet::new());
-        assert!(OrdinaryStageEvidence::for_promotion(&game, 0, band).is_none());
-        let peer = game.spawn_test_unit("rock_band", 0, (6, 6));
-        set_offers(&mut game, peer, BTreeSet::from([(8, 6)]));
-        let native = OrdinaryStageEvidence::for_promotion(&game, 0, band).unwrap();
-        let stock = stage_counts(&game, 0, Some(band), None);
-        let confirmed = stage_counts(&game, 0, Some(band), Some(&native));
-        assert_eq!((stock.entertainment, stock.water_park), (3, 1));
-        assert_eq!((confirmed.entertainment, confirmed.water_park), (0, 0));
-        assert_eq!(confirmed.theater, stock.theater);
-
-        let mut ai = AdvancedAi::new();
-        ai.base.band_plays_at_level_three = false;
-        ai.base.band_plays_what_it_can_reach = true;
-        ai.band_stage_needs_three_venues = true;
-        let offered = [name!("arena_rock"), name!("reggae_rock"), name!("roadies")];
-        assert_eq!(
-            ai.band_stage_promotion(&game, 0, band, &offered),
-            Some(name!("roadies"))
-        );
-
-        set_offers(&mut game, peer, BTreeSet::from([arenas[0], park]));
-        let counts = |game: &Game| {
-            let evidence = OrdinaryStageEvidence::for_promotion(game, 0, band).unwrap();
-            let counts = stage_counts(game, 0, Some(band), Some(&evidence));
-            (counts.entertainment, counts.water_park)
-        };
-        assert_eq!(counts(&game), (1, 1));
-        let city = game.cities.get_mut(&host).unwrap();
-        city.districts
-            .insert(name!("entertainment_complex"), arenas[1]);
-        city.buildings.push(name!("arena"));
-        assert_eq!(counts(&game), (2, 1));
-        game.cities
-            .get_mut(&host)
-            .unwrap()
-            .pillaged_buildings
-            .insert(name!("arena"));
-        assert_eq!(counts(&game), (1, 1));
-        set_offers(&mut game, band, BTreeSet::from([arenas[2]]));
-        assert_eq!(
-            counts(&game),
-            (1, 0),
-            "the band's own offers outrank its peers'"
-        );
-    }
-
-    #[test]
     fn career_value_grows_with_the_stage_and_with_album_sales() {
         let (game, band) = world_with_theaters();
         let mut stage = game.units[&band].clone();
@@ -581,7 +474,78 @@ mod tests {
     }
 
     #[test]
-    fn a_two_level_stage_needs_three_venues_to_win_the_first_promotion() {
+    fn native_promotion_does_not_price_empty_entertainment_districts() {
+        let (mut game, band) = world_with_theaters();
+        let host = game.map.get((8, 6)).unwrap().owner_city.unwrap();
+        let arenas = [(10, 7), (11, 7), (12, 7)];
+        let park = (10, 8);
+        for (pos, district) in arenas
+            .into_iter()
+            .map(|pos| (pos, name!("entertainment_complex")))
+            .chain([(park, name!("water_park"))])
+        {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.owner_city = Some(host);
+            tile.district = Some(district);
+        }
+        Arc::make_mut(&mut game.host_observed).insert((7, 6));
+        let set_offers = |game: &mut Game, uid, plots| {
+            Arc::make_mut(&mut game.host_unit_facts).insert(
+                uid,
+                HostUnitFacts {
+                    concert_plots: Some(plots),
+                    ..HostUnitFacts::default()
+                },
+            );
+        };
+        set_offers(&mut game, band, BTreeSet::new());
+        assert!(OrdinaryStageEvidence::for_promotion(&game, 0, band).is_none());
+        let peer = game.spawn_test_unit("rock_band", 0, (6, 6));
+        set_offers(&mut game, peer, BTreeSet::from([(8, 6)]));
+        let native = OrdinaryStageEvidence::for_promotion(&game, 0, band).unwrap();
+        let stock = stage_counts(&game, 0, Some(band), None);
+        let confirmed = stage_counts(&game, 0, Some(band), Some(&native));
+        assert_eq!((stock.entertainment, stock.water_park), (3, 1));
+        assert_eq!((confirmed.entertainment, confirmed.water_park), (0, 0));
+        assert_eq!(confirmed.theater, stock.theater);
+
+        let mut ai = AdvancedAi::new();
+        ai.base.band_plays_at_level_three = false;
+        ai.base.band_plays_what_it_can_reach = true;
+        let offered = [name!("arena_rock"), name!("reggae_rock"), name!("roadies")];
+        assert_eq!(
+            ai.band_stage_promotion(&game, 0, band, &offered),
+            Some(name!("roadies"))
+        );
+
+        set_offers(&mut game, peer, BTreeSet::from([arenas[0], park]));
+        let counts = |game: &Game| {
+            let evidence = OrdinaryStageEvidence::for_promotion(game, 0, band).unwrap();
+            let counts = stage_counts(game, 0, Some(band), Some(&evidence));
+            (counts.entertainment, counts.water_park)
+        };
+        assert_eq!(counts(&game), (1, 1));
+        let city = game.cities.get_mut(&host).unwrap();
+        city.districts
+            .insert(name!("entertainment_complex"), arenas[1]);
+        city.buildings.push(name!("arena"));
+        assert_eq!(counts(&game), (2, 1));
+        game.cities
+            .get_mut(&host)
+            .unwrap()
+            .pillaged_buildings
+            .insert(name!("arena"));
+        assert_eq!(counts(&game), (1, 1));
+        set_offers(&mut game, band, BTreeSet::from([arenas[2]]));
+        assert_eq!(
+            counts(&game),
+            (1, 0),
+            "the band's own offers outrank its peers'"
+        );
+    }
+
+    #[test]
+    fn a_two_level_stage_wins_the_first_promotion() {
         let (mut game, band) = world_with_theaters();
         let host = game.map.get((8, 6)).unwrap().owner_city.unwrap();
         // One Theater Square left of the six, and ten wonders.
@@ -596,20 +560,6 @@ mod tests {
         let offered = [name!("glam_rock"), name!("album_cover_art")];
         let mut ai = AdvancedAi::new();
         ai.base.band_plays_at_level_three = true;
-        assert_eq!(
-            ai.band_stage_promotion(&game, 0, band, &offered),
-            Some(name!("glam_rock")),
-            "level three alone takes the +2 for one stage"
-        );
-        ai.band_stage_needs_three_venues = true;
-        assert_eq!(
-            ai.band_stage_promotion(&game, 0, band, &offered),
-            Some(name!("album_cover_art"))
-        );
-        // Three Theater Squares are enough.
-        for pos in [(9, 6), (10, 6)] {
-            game.map.tiles.get_mut(&pos).unwrap().district = Some(name!("theater_square"));
-        }
         assert_eq!(
             ai.band_stage_promotion(&game, 0, band, &offered),
             Some(name!("glam_rock"))

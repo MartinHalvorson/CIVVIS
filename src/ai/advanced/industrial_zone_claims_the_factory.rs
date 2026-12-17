@@ -289,20 +289,12 @@ impl AdvancedAi {
                 && !other.is_minor
                 && g.is_at_war(pid, other.id)
         });
-        // `rear-cities-industrialize-through-the-war`: at war, a rear city's
-        // soldier may yield to a quick build; under the war hold only the
-        // rear cities are read. Empty and open with the gene off. See
-        // `advanced/rear_cities_industrialize_through_the_war.rs`.
-        let rear = self.rear_industry_cities(g, pid, plan, at_major_war);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let counts = self.counts(g, pid);
         let settlers = counts.settlers;
         let mut best: Option<(usize, f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            if !self.rear_industry_open(cid) {
-                continue;
-            }
             let Some((item, reach, turns)) = self.factory_claim_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -328,13 +320,7 @@ impl AdvancedAi {
                     || self.producer_zone_claim_holds(g, pid, cid, plan, head)
                     || self.trade_district_claim_holds(g, pid, cid, plan, head)
                     || Self::queued_wall_breaker(g, head)
-                    || !Self::capped_aqueduct_may_defer(
-                        g,
-                        pid,
-                        cid,
-                        head,
-                        Self::rear_industry_war_flag(&rear, cid, turns, at_major_war),
-                    )
+                    || !Self::capped_aqueduct_may_defer(g, pid, cid, head, at_major_war)
                 {
                     continue;
                 }
@@ -362,7 +348,6 @@ impl AdvancedAi {
         };
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
-        let rear_note = self.rear_industry_note(g, head.as_ref(), at_major_war);
         if g.apply(
             pid,
             &Action::Produce {
@@ -375,7 +360,7 @@ impl AdvancedAi {
             think!(self.journal(), Cities, Decision,
                    "{name} claims its {} for the region's industry", Self::plain_item(&item);
                    "industrial-zone-claims-the-factory: reaches {reach} more of our cities, \
-                    {production:.0} Production, {turns:.1} turns, ahead of {}{rear_note}",
+                    {production:.0} Production, {turns:.1} turns, ahead of {}",
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));
         }

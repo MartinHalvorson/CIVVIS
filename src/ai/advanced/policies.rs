@@ -290,17 +290,6 @@ impl AdvancedAi {
     /// host's last city may use an already free window rather than spending
     /// it on ordinary cards while the observed revolt would end the game.
     pub(super) fn loyalty_policy_needed(&self, g: &Game, pid: usize) -> bool {
-        // `bleeding-city-garrisons-for-limitanei`: a governed city flipping
-        // within its runway calls Praetorium too, rate alarm or not.
-        if self.bleeding_city_garrisons_for_limitanei
-            && self
-                .base
-                .bleeding_city_ids(g, pid)
-                .into_iter()
-                .any(|city| g.governor_effect(pid, city, "loyalty") > 0.0)
-        {
-            return true;
-        }
         if self.base.loyalty_rate_alarm {
             return g.player_city_ids(pid).into_iter().any(|city| {
                 self.base
@@ -662,14 +651,6 @@ impl AdvancedAi {
         // `bleeding-capital-loyalty`: Limitanei's +2 with the garrison while a
         // captured original capital bleeds. See `one_war::bleeding_capital`.
         if self.bleeding_capital_loyalty && self.bleeding_capital(g, pid).is_some() {
-            desired.insert(0, "limitanei");
-        }
-        // `bleeding-city-garrisons-for-limitanei`: Limitanei's +2 in any
-        // garrisoned city while one of ours bleeds toward a flip; the idle
-        // soldier walks in from `retainers_garrison_step`.
-        if self.bleeding_city_garrisons_for_limitanei
-            && !self.base.bleeding_city_ids(g, pid).is_empty()
-        {
             desired.insert(0, "limitanei");
         }
 
@@ -1311,19 +1292,6 @@ impl AdvancedAi {
                    drain_cards.iter().map(|(card, gold)| format!("{} about {gold:.0}", plain(card)))
                        .collect::<Vec<_>>().join(", "));
         }
-        // Use a real policy window before bankruptcy costs the Religion
-        // founder its defenders. The held card stays wanted while its removal
-        // would restore the deficit; see `religion_seat_cuts_the_upkeep`.
-        let religion_upkeep = self.religion_upkeep_card(g, pid);
-        if let Some((card, saving)) = religion_upkeep {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
-            think!(self.journal(), Policies, Detail,
-                "Upkeep relief funds the Religion army";
-                "religion-seat-cuts-the-upkeep: {} saves about {saving:.1} Gold a turn, \
-                 {:.0} Gold at {:+.1} a turn", plain(card),
-                g.players[pid].gold, g.players[pid].gold_per_turn);
-        }
         let capital_limes = Self::native_duel_limes_window(g, pid);
         if let Some((capital, turns)) = capital_limes {
             desired.retain(|card| *card != "limes");
@@ -1461,9 +1429,7 @@ impl AdvancedAi {
                 think!(self.journal(), Policies, Decision, "Slotted {}", plain(card);
                        "priority {} of {wanted} for the {} plan, into a free slot",
                        rank + 1, objective.as_str());
-                if drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
-                    || religion_upkeep.is_some_and(|(relief, _)| relief == card)
-                {
+                if drain_cards.iter().any(|(gold_card, _)| *gold_card == card) {
                     self.drain_card_turn.set(Some(g.turn));
                 }
                 continue;
@@ -1512,23 +1478,6 @@ impl AdvancedAi {
                         && great_person_cards_spare.contains(*current)
                     {
                         return false;
-                    }
-                    // An upkeep insertion must not make a later drain card
-                    // evict the Faith card it spared. Native t71 inserted
-                    // Conscription, then traded Scripture for Caravansaries.
-                    if religion_upkeep.is_some()
-                        && Self::religion_upkeep_keeps_card(g, pid, current.as_str())
-                    {
-                        return false;
-                    }
-                    if let Some((_, saving)) = religion_upkeep.filter(|(relief, _)| *relief == card) {
-                        return !culture_defense_cards.contains(&current.as_str())
-                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
-                            && upgrade_card != Some(current.as_str())
-                            && builder_window_card != Some(current.as_str())
-                            && race_card != Some(current.as_str())
-                            && wonder_card != Some(current.as_str())
-                            && Self::religion_upkeep_may_displace(g, pid, current.as_str(), saving);
                     }
                     // `medina-quarter-houses-the-districts`: the housing card may
                     // take an ordinary Economic card's slot (wanted or not),
@@ -1720,10 +1669,7 @@ impl AdvancedAi {
             // upkeep card gives its slot only to a card of the same kind. See
             // `advanced/solvency.rs`.
             if self.solvency_guard(g, pid) {
-                let priced = religion_upkeep
-                    .filter(|(relief, _)| *relief == card)
-                    .map(|(_, saving)| saving)
-                    .or_else(|| protect_wartime_income.filter(|_| card == "economic_union"));
+                let priced = protect_wartime_income.filter(|_| card == "economic_union");
                 let kept: Vec<Name> = replaceable
                     .iter()
                     .filter(|current| {
@@ -1776,9 +1722,7 @@ impl AdvancedAi {
             for current in replaceable {
                 let _ = g.apply(pid, &Action::UnslotPolicy { policy: current });
                 if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
-                    if drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
-                        || religion_upkeep.is_some_and(|(relief, _)| relief == card)
-                    {
+                    if drain_cards.iter().any(|(gold_card, _)| *gold_card == card) {
                         self.drain_card_turn.set(Some(g.turn));
                     }
                     if builder_window_card == Some(card) {

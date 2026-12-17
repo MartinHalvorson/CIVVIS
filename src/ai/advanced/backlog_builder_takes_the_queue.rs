@@ -483,11 +483,6 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             if exclude == Some(cid) {
                 continue;
             }

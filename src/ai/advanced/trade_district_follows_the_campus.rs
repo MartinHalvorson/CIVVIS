@@ -205,6 +205,32 @@ pub(super) enum TradeClaim {
 }
 
 impl AdvancedAi {
+    /// The cities of `pid` away from the front: not the plan's threatened
+    /// city, not attacked within
+    /// [`super::hint_runs_the_claims::HINT_ATTACK_MEMORY`] turns, and under no
+    /// visible or remembered hostile pressure.
+    fn cities_away_from_the_front(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> BTreeSet<u32> {
+        let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
+        let visible = g.player_vision_frame(pid);
+        let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                let hit =
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory;
+                plan.threatened_city != Some(*cid)
+                    && !hit
+                    && self.city_pressure_with_belief_from_hostiles(g, pid, *cid, &hostiles) <= 0.0
+            })
+            .collect()
+    }
+
     /// The district and building whose pair opens a city's district claim on
     /// this seat: [`SCIENCE_TRADE_ANCHOR`] on a Science or Diplomatic seat
     /// with `trade-district-follows-the-campus`, [`CULTURE_TRADE_ANCHOR`] on
@@ -492,13 +518,6 @@ impl AdvancedAi {
             || self.backlog_builder_holds(g, pid, cid, plan, head)
             || self.capped_aqueduct_holds(g, pid, cid, plan, head)
             || Self::queued_wall_breaker(g, head)
-            // `science-universities-pass-the-claims`' University. Always
-            // false with that gene off.
-            || self.science_university_holds(g, pid, cid, plan, head)
-            // `trade-district-spares-the-claimed-zone`: an Industrial Zone or
-            // Workshop the producer claim holds. Always false with that gene
-            // off. See `advanced/trade_district_spares_the_claimed_zone.rs`.
-            || self.trade_claim_spares_the_zone(g, pid, cid, plan, head)
         {
             return false;
         }
@@ -614,9 +633,7 @@ impl AdvancedAi {
         let turns = g.host_production_turns(cid, &campus)?;
         (turns > 0.0
             && turns <= limit
-            && self
-                .rear_cities_under_the_war_hold(g, pid, plan)
-                .contains(&cid))
+            && self.cities_away_from_the_front(g, pid, plan).contains(&cid))
         .then_some((campus, turns))
     }
 
