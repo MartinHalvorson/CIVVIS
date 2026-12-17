@@ -175,10 +175,12 @@ impl BasicAi {
         let Some(seat) = g.players.get(pid) else {
             return 0;
         };
-        g.cities
-            .values()
-            .filter(|city| city.owner == rival && seat.explored.contains(&city.pos))
-            .count()
+        let live_known = g.cities.with_ids_for_owner(rival, |cids| {
+            cids.iter()
+                .filter(|cid| seat.explored.contains(&g.cities[cid].pos))
+                .count()
+        });
+        live_known
             + seat
                 .remembered_cities
                 .values()
@@ -543,17 +545,21 @@ impl AdvancedAi {
         if under_charted == 0 {
             return false;
         }
-        let mut corps: Vec<(i32, u32)> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && matches!(unit.kind.as_str(), "missionary" | "apostle")
-                    && unit.charges > 0
-                    && unit.religion.as_deref() == Some(religion)
+        let by_owner = g.units.by_owner_arc();
+        let mut corps: Vec<(i32, u32)> = by_owner
+            .get(pid)
+            .map(|uids| {
+                uids.iter()
+                    .filter_map(|&id| {
+                        let unit = &g.units[&id];
+                        (matches!(unit.kind.as_str(), "missionary" | "apostle")
+                            && unit.charges > 0
+                            && unit.religion.as_deref() == Some(religion))
+                        .then_some((unit.charges, unit.id))
+                    })
+                    .collect()
             })
-            .map(|unit| (unit.charges, unit.id))
-            .collect();
+            .unwrap_or_default();
         corps.sort();
         let seekers = self.charting_seekers(g, pid, religion, offensive);
         let surplus = Self::campaign_charges_known(g, pid, religion)
@@ -616,20 +622,20 @@ impl AdvancedAi {
                     && g.has_met(pid, rival.id)
                     && BasicAi::rival_is_under_charted(g, pid, rival.id)
             }) {
-                let anchors: Vec<Pos> = g
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == rival.id && seat.explored.contains(&city.pos))
-                    .map(|city| city.pos)
-                    .chain(
-                        seat.remembered_cities
-                            .values()
-                            .filter(|city| {
-                                city.owner == rival.id && !g.cities.contains_key(&city.id)
-                            })
-                            .map(|city| city.pos),
-                    )
-                    .collect();
+                let mut anchors: Vec<Pos> = g.cities.with_ids_for_owner(rival.id, |cids| {
+                    cids.iter()
+                        .filter_map(|cid| {
+                            let pos = g.cities[cid].pos;
+                            seat.explored.contains(&pos).then_some(pos)
+                        })
+                        .collect()
+                });
+                anchors.extend(
+                    seat.remembered_cities
+                        .values()
+                        .filter(|city| city.owner == rival.id && !g.cities.contains_key(&city.id))
+                        .map(|city| city.pos),
+                );
                 unlocated |= anchors.is_empty();
                 for anchor in anchors {
                     let reach = g.wdist(origin, anchor);

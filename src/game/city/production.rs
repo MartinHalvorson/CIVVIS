@@ -76,7 +76,7 @@ fn civic_bit_of(rules: &crate::rules::Rules, civic: Option<Name>) -> u8 {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn bit_unlocked(bits: Option<(u128, u128)>, t_bit: u8, c_bit: u8) -> Option<bool> {
     if t_bit == NO_BIT && c_bit == NO_BIT {
         return Some(true);
@@ -99,7 +99,7 @@ fn bit_unlocked(bits: Option<(u128, u128)>, t_bit: u8, c_bit: u8) -> Option<bool
     Some(true)
 }
 
-#[inline]
+#[inline(always)]
 fn bit_has_tech(bits: Option<(u128, u128)>, t_bit: u8) -> Option<bool> {
     if t_bit == NO_BIT {
         return Some(false);
@@ -216,6 +216,21 @@ pub(crate) struct ProductionRuleTables {
     district_by_id: Vec<Option<BuildableDistrictMeta>>,
     /// Strategic resource slot (`0..16`) indexed by resource `Name::id()`, or `u8::MAX`.
     resource_slot: Vec<u8>,
+    /// Distinct positive `spec.resource_cost` values per strategic resource slot (`0..16`).
+    resource_base_costs: [[f64; 4]; 16],
+    /// Number of entries populated in `resource_base_costs[slot]`, or `u8::MAX` if `> 4`.
+    resource_base_costs_len: [u8; 16],
+    /// Indexed by policy `Name::id()`: true iff this policy can affect `producible_items`
+    /// (settler block, strategic/formation resource discounts, or district adjacency scaling).
+    policy_affects_producible: Vec<bool>,
+    /// True iff any policy in `rules.policies` grants `strategic_unit_cost_discount_pct`.
+    any_policy_strategic_discount: bool,
+    /// True iff any policy in `rules.policies` grants `player_corps_army_discount_pct`.
+    any_policy_corps_discount: bool,
+    /// Indexed by district `Name::id()`: true iff this district's family has `max_per_empire`.
+    district_is_empire_limited: Vec<bool>,
+    /// Precomputed `(building_name, item_progress_key)` for outer-defense wall buildings.
+    outer_defense_buildings: Box<[(Name, String)]>,
     /// Precomputed wonder metadata in exact `rules.wonders` order.
     wonder_meta: Box<[WonderMeta]>,
     /// Per-wonder fast metadata indexed by wonder `Name::id()`.
@@ -335,12 +350,20 @@ struct TileWondersSlot {
 const TILE_WONDERS_CAP: usize = 16;
 
 #[inline]
-fn hash_prod_policies(policies: &std::collections::BTreeSet<Name>) -> u64 {
+fn hash_prod_policies(
+    policies: &std::collections::BTreeSet<Name>,
+    tables: &ProductionRuleTables,
+) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut h = policies.len() as u64;
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    let mut count = 0u64;
     for &p in policies {
-        h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
+        if tables.policy_affects_producible_of(p) {
+            h = (h ^ u64::from(p.id())).wrapping_mul(MUL);
+            count += 1;
+        }
     }
+    h = (h ^ count).wrapping_mul(MUL);
     h ^ (h >> 29)
 }
 
@@ -828,6 +851,108 @@ impl ProductionRuleTables {
                 next_res_slot += 1;
             }
         }
+        let mut resource_base_costs = [[0.0f64; 4]; 16];
+        let mut resource_base_costs_len = [0u8; 16];
+        for spec in rules.units.values() {
+            if spec.resource_cost <= 0.0 {
+                continue;
+            }
+            let Some(res) = spec.requires_resource else {
+                continue;
+            };
+            let Some(&slot) = resource_slot
+                .get(res.id() as usize)
+                .filter(|&&s| s != u8::MAX)
+            else {
+                continue;
+            };
+            let s = usize::from(slot);
+            let len = resource_base_costs_len[s];
+            if len == u8::MAX {
+                continue;
+            }
+            let cost = spec.resource_cost;
+            if resource_base_costs[s][..usize::from(len)]
+                .iter()
+                .any(|&c| c.to_bits() == cost.to_bits())
+            {
+                continue;
+            }
+            if len < 4 {
+                resource_base_costs[s][usize::from(len)] = cost;
+                resource_base_costs_len[s] = len + 1;
+            } else {
+                resource_base_costs_len[s] = u8::MAX;
+            }
+        }
+        let adj_names = crate::game::adjacency::AdjacencyNames::get();
+        let prod_policy_keys = [
+            names.no_settling,
+            crate::name!("strategic_unit_cost_discount_pct"),
+            crate::name!("player_corps_army_discount_pct"),
+            adj_names.campus_adj_pct,
+            adj_names.holy_site_adj_pct,
+            adj_names.commercial_hub_adj_pct,
+            adj_names.harbor_adj_pct,
+            adj_names.theater_square_adj_pct,
+            adj_names.industrial_zone_adj_pct,
+        ];
+        let mut policy_affects_producible: Vec<bool> = Vec::new();
+        let mut any_policy_strategic_discount = false;
+        let mut any_policy_corps_discount = false;
+        for (&pname, spec) in &rules.policies {
+            let id = pname.id() as usize;
+            if id >= policy_affects_producible.len() {
+                policy_affects_producible.resize(id + 1, false);
+            }
+            if spec.effects.is_empty() {
+                continue;
+            }
+            let mut affects = false;
+            for (ki, &key) in prod_policy_keys.iter().enumerate() {
+                if spec.effects.get_name(key).is_some_and(|v| v != 0.0) {
+                    affects = true;
+                    if ki == 1 {
+                        any_policy_strategic_discount = true;
+                    } else if ki == 2 {
+                        any_policy_corps_discount = true;
+                    }
+                }
+            }
+            policy_affects_producible[id] = affects;
+        }
+        let mut empire_limited_fams: Vec<Name> = Vec::new();
+        for (&dname, spec) in &rules.districts {
+            if spec.max_per_empire.is_some() {
+                let fam = district_family_of(dname);
+                if !empire_limited_fams.contains(&fam) {
+                    empire_limited_fams.push(fam);
+                }
+            }
+        }
+        let mut district_is_empire_limited: Vec<bool> = vec![false; district_family.len()];
+        for (&dname, _) in &rules.districts {
+            let fam = district_family_of(dname);
+            if empire_limited_fams.contains(&fam) {
+                let id = dname.id() as usize;
+                if id >= district_is_empire_limited.len() {
+                    district_is_empire_limited.resize(id + 1, false);
+                }
+                district_is_empire_limited[id] = true;
+            }
+        }
+        let outer_defense_buildings: Box<[(Name, String)]> = rules
+            .buildings
+            .iter()
+            .filter(|(_, spec)| spec.outer_defense > 0)
+            .map(|(&bname, _)| {
+                (
+                    bname,
+                    Game::item_progress_key(&Item::Building { building: bname }),
+                )
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
 
         Self {
             all_fit_bits,
@@ -846,6 +971,13 @@ impl ProductionRuleTables {
             civ_district_indices,
             district_by_id,
             resource_slot,
+            resource_base_costs,
+            resource_base_costs_len,
+            policy_affects_producible,
+            any_policy_strategic_discount,
+            any_policy_corps_discount,
+            district_is_empire_limited,
+            outer_defense_buildings,
             wonder_meta: wonder_meta.into_boxed_slice(),
             wonder_by_id,
             project_meta: project_meta.into_boxed_slice(),
@@ -905,6 +1037,22 @@ impl ProductionRuleTables {
             .copied()
             .filter(|&s| s != u8::MAX)
             .map(usize::from)
+    }
+
+    #[inline]
+    fn policy_affects_producible_of(&self, policy: Name) -> bool {
+        self.policy_affects_producible
+            .get(policy.id() as usize)
+            .copied()
+            .unwrap_or(true)
+    }
+
+    #[inline]
+    fn is_empire_limited_district(&self, district: Name) -> bool {
+        self.district_is_empire_limited
+            .get(district.id() as usize)
+            .copied()
+            .unwrap_or(true)
     }
 }
 
@@ -1536,21 +1684,36 @@ impl Game {
             }
         }
         let tech_civic_bits = bits_hint.unwrap_or_else(|| self.player_tech_civic_bits(pid));
-        let unlocked =
+        let (fast_bits, tbits_ok, cbits_ok, tbits_raw) = match tech_civic_bits {
+            Some((tb, cb)) if t.all_fit_bits => (
+                true,
+                tb | (1u128 << 127),
+                cb | (1u128 << 127),
+                tb & !(1u128 << 127),
+            ),
+            _ => (false, 0, 0, 0),
+        };
+        let unlocked = if fast_bits {
+            (((tbits_ok >> m.tech_bit) & (cbits_ok >> m.civic_bit)) & 1) != 0
+        } else {
             bit_unlocked(tech_civic_bits, m.tech_bit, m.civic_bit).unwrap_or_else(|| {
                 let spec = &self.rules.units[unit];
                 self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-            });
+            })
+        };
         if !unlocked {
             return false;
         }
         if check_obsolete {
-            let obsolete =
+            let obsolete = if fast_bits {
+                ((tbits_raw >> m.obsolete_tech_bit) & 1) != 0
+            } else {
                 bit_has_tech(tech_civic_bits, m.obsolete_tech_bit).unwrap_or_else(|| {
                     self.rules.units[unit]
                         .obsolete_tech
                         .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
-                });
+                })
+            };
             if obsolete {
                 return false;
             }
@@ -2435,33 +2598,6 @@ impl Game {
                 if !unlocked {
                     return false;
                 }
-                let names = ProductionNames::get();
-                let congress_district = meta.district_family;
-                if congress_district != names.city_center
-                    && !city.districts.iter().any(|(built, position)| {
-                        let same_fam = tables.district_family_of(*built).map_or_else(
-                            || self.district_is_family(built, congress_district),
-                            |f| f == congress_district,
-                        );
-                        same_fam
-                            && self.district_is_active(city, built, *position)
-                            && !self.unit_ids_at(*position).iter().any(|unit| {
-                                self.units[unit].owner != pid
-                                    && self.is_at_war(pid, self.units[unit].owner)
-                            })
-                    })
-                {
-                    return false;
-                }
-                if !self.active_congress_effects.is_empty()
-                    && (self.congress_effect_active(
-                        "urban_development_treaty",
-                        "B",
-                        congress_district.as_str(),
-                    ) || self.congress_effect_active("global_energy_treaty", "B", building))
-                {
-                    return false;
-                }
                 let flags = meta.flags;
                 if !is_buildable {
                     let req_soc = if (flags & B_REQ_HERMETIC) != 0 {
@@ -2512,6 +2648,33 @@ impl Game {
                     {
                         return false;
                     }
+                }
+                let names = ProductionNames::get();
+                let congress_district = meta.district_family;
+                if congress_district != names.city_center
+                    && !city.districts.iter().any(|(built, position)| {
+                        let same_fam = tables.district_family_of(*built).map_or_else(
+                            || self.district_is_family(built, congress_district),
+                            |f| f == congress_district,
+                        );
+                        same_fam
+                            && self.district_is_active(city, built, *position)
+                            && !self.unit_ids_at(*position).iter().any(|unit| {
+                                self.units[unit].owner != pid
+                                    && self.is_at_war(pid, self.units[unit].owner)
+                            })
+                    })
+                {
+                    return false;
+                }
+                if !self.active_congress_effects.is_empty()
+                    && (self.congress_effect_active(
+                        "urban_development_treaty",
+                        "B",
+                        congress_district.as_str(),
+                    ) || self.congress_effect_active("global_energy_treaty", "B", building))
+                {
+                    return false;
                 }
                 if (meta.extra_flags & BX_OUTER_DEFENSE) != 0 {
                     if city.wall_hp < self.city_max_wall_hp(city) {
@@ -2953,9 +3116,16 @@ impl Game {
             return None;
         }
         let player = self.players.get(pid)?;
-        if !player.attached_modifiers.is_empty() {
+        if !player.attached_modifiers.is_empty()
+            || (city.owner != pid
+                && self
+                    .players
+                    .get(city.owner)
+                    .is_some_and(|co| !co.attached_modifiers.is_empty()))
+        {
             return None;
         }
+        let tables = ProductionRuleTables::get(&self.rules);
         let war_mask = self.war_mask_cached(pid)?;
         let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
 
@@ -3018,9 +3188,10 @@ impl Game {
                     spy_queued += 1;
                 }
                 if !c.districts.is_empty() {
-                    mix(&mut sig, u64::from(other_cid));
                     for &d in c.districts.keys() {
-                        mix(&mut sig, u64::from(d.id()));
+                        if tables.is_empire_limited_district(d) {
+                            mix(&mut sig, (u64::from(other_cid) << 32) | u64::from(d.id()));
+                        }
                     }
                 }
             }
@@ -3072,7 +3243,8 @@ impl Game {
             &mut sig,
             ((city.pos.0 as i64 as u64) << 32) | (city.pos.1 as u32 as u64),
         );
-        mix(&mut sig, city.pop as i64 as u64);
+        let pop_bucket = u64::from(city.pop >= 2) | ((1 + (city.pop.max(1) - 1) as u64 / 3) << 1);
+        mix(&mut sig, pop_bucket);
         mix(&mut sig, city.wall_hp as i64 as u64);
         mix(&mut sig, city.encampment_hp as i64 as u64);
         mix(&mut sig, city.encampment_wall_hp as i64 as u64);
@@ -3107,22 +3279,25 @@ impl Game {
         let has_urban = self.tree_effect(pid, names.urban_defenses) > 0.0;
         mix(&mut sig, u64::from(has_urban));
         if has_urban {
-            for (k, &v) in &city.production_progress {
-                if v > 0.0 {
-                    mix_str(&mut sig, k);
-                }
-            }
-            if city.production > 0.0 {
-                if let Some(first) = city.queue.first() {
-                    match first {
-                        Item::Building { building } => {
-                            mix(&mut sig, 0x6275_696c);
-                            mix(&mut sig, u64::from(building.id()));
-                        }
-                        _ => mix(&mut sig, 0x6f74_6865),
+            let mut wall_invested_mask = 0u64;
+            for (i, (bname, pkey)) in tables.outer_defense_buildings.iter().enumerate() {
+                let saved = city.production_progress.get(pkey).copied().unwrap_or(0.0);
+                let active = if city.production > 0.0
+                    && matches!(city.queue.first(), Some(Item::Building { building }) if building == bname)
+                {
+                    city.production
+                } else {
+                    0.0
+                };
+                if saved + active > 0.0 {
+                    if i < 64 {
+                        wall_invested_mask |= 1u64 << i;
+                    } else {
+                        mix(&mut sig, u64::from(bname.id()));
                     }
                 }
             }
+            mix(&mut sig, wall_invested_mask);
         }
 
         // Fold every built wonder on the board (and any wonder built in fog
@@ -3159,7 +3334,7 @@ impl Game {
         } else {
             0
         };
-        let (gov_adj_pct, gov_res_disc) = if !player.governor_roster.is_empty()
+        let (gov_adj_pct, gov_res_disc_val) = if !player.governor_roster.is_empty()
             && player.governor_roster.values().any(|s| s.city == Some(cid))
         {
             let v1 =
@@ -3169,10 +3344,7 @@ impl Game {
                 cid,
                 crate::name!("strategic_resource_discount_pct"),
             );
-            (
-                if v1 == 0.0 { 0 } else { v1.to_bits() },
-                if v2 == 0.0 { 0 } else { v2.to_bits() },
-            )
+            (if v1 == 0.0 { 0 } else { v1.to_bits() }, v2)
         } else if city.owner != pid
             && self.players.get(city.owner).is_some_and(|co| {
                 !co.governor_roster.is_empty()
@@ -3184,9 +3356,14 @@ impl Game {
                 cid,
                 crate::name!("strategic_resource_discount_pct"),
             );
-            (0, if v2 == 0.0 { 0 } else { v2.to_bits() })
+            (0, v2)
         } else {
-            (0, 0)
+            (0, 0.0)
+        };
+        let gov_res_disc = if gov_res_disc_val == 0.0 {
+            0
+        } else {
+            gov_res_disc_val.to_bits()
         };
         let city_has_religion = player.religion.is_none() && self.city_religion(city).is_some();
         if let Some((civ_idx, pantheon_idx)) = self.player_civ_and_pantheon_idx(pid) {
@@ -3228,18 +3405,121 @@ impl Game {
         for proj in &player.science_projects {
             mix_str(&mut sig, proj);
         }
-        mix(&mut sig, player.policies.len() as u64);
+        let mut relevant_policies = 0u64;
         for &card in &player.policies {
-            mix(&mut sig, u64::from(card.id()));
+            if tables.policy_affects_producible_of(card) {
+                mix(&mut sig, u64::from(card.id()));
+                relevant_policies += 1;
+            }
         }
-        mix(&mut sig, player.strategic_resources.len() as u64);
-        for (&res, &amt) in &player.strategic_resources {
-            mix(&mut sig, u64::from(res.id()));
-            // No unit or formation requires >= 80 of any strategic resource,
-            // so routine stockpile growth above 80 cannot change producibility.
-            let capped = if amt >= 80.0 { u64::MAX } else { amt.to_bits() };
-            mix(&mut sig, capped);
+        mix(&mut sig, relevant_policies);
+        let mut pos_res_count = 0u64;
+        if !player.strategic_resources.is_empty() {
+            let disc = (gov_res_disc_val
+                + if tables.any_policy_strategic_discount
+                    && self
+                        .players
+                        .get(city.owner)
+                        .is_some_and(|co| !co.policies.is_empty())
+                {
+                    self.policy_effect(city.owner, crate::name!("strategic_unit_cost_discount_pct"))
+                } else {
+                    0.0
+                })
+            .clamp(0.0, 100.0);
+            let land_fdisc = if !city.buildings.is_empty()
+                || !city.districts.is_empty()
+                || (tables.any_policy_corps_discount
+                    && self
+                        .players
+                        .get(city.owner)
+                        .is_some_and(|co| !co.policies.is_empty()))
+            {
+                self.formation_discount_pct(city, false)
+            } else {
+                0.0
+            };
+            let sea_fdisc = if !city.buildings.is_empty() {
+                self.formation_discount_pct(city, true)
+            } else {
+                0.0
+            };
+            if city.owner != pid {
+                mix(&mut sig, if disc == 0.0 { 0 } else { disc.to_bits() });
+                mix(
+                    &mut sig,
+                    if land_fdisc == 0.0 {
+                        0
+                    } else {
+                        land_fdisc.to_bits()
+                    },
+                );
+                mix(
+                    &mut sig,
+                    if sea_fdisc == 0.0 {
+                        0
+                    } else {
+                        sea_fdisc.to_bits()
+                    },
+                );
+            }
+            for (&res, &amt) in &player.strategic_resources {
+                if amt <= 0.0 || amt.is_nan() {
+                    continue;
+                }
+                pos_res_count += 1;
+                mix(&mut sig, u64::from(res.id()));
+                let bucket = if let Some(slot) = tables.resource_slot_of(res) {
+                    let len = tables.resource_base_costs_len[slot];
+                    if len <= 4 {
+                        let mut mask = 1u64;
+                        let mut shift = 1u32;
+                        let eps_amt = amt + f64::EPSILON;
+                        for &raw_cost in &tables.resource_base_costs[slot][..usize::from(len)] {
+                            let base = self.game_speed.scale(raw_cost).floor().max(1.0);
+                            let c1 = (base * 1.0 * 100.0 * (100.0 - disc) / 10_000.0).ceil();
+                            let cl2 = (base * 2.0 * (100.0 - land_fdisc) * (100.0 - disc)
+                                / 10_000.0)
+                                .ceil();
+                            let cl3 = (base * 3.0 * (100.0 - land_fdisc) * (100.0 - disc)
+                                / 10_000.0)
+                                .ceil();
+                            let cs2 = (base * 2.0 * (100.0 - sea_fdisc) * (100.0 - disc)
+                                / 10_000.0)
+                                .ceil();
+                            let cs3 = (base * 3.0 * (100.0 - sea_fdisc) * (100.0 - disc)
+                                / 10_000.0)
+                                .ceil();
+                            if c1 <= 0.0 || eps_amt >= c1 {
+                                mask |= 1u64 << shift;
+                            }
+                            if cl2 <= 0.0 || eps_amt >= cl2 {
+                                mask |= 1u64 << (shift + 1);
+                            }
+                            if cl3 <= 0.0 || eps_amt >= cl3 {
+                                mask |= 1u64 << (shift + 2);
+                            }
+                            if cs2 <= 0.0 || eps_amt >= cs2 {
+                                mask |= 1u64 << (shift + 3);
+                            }
+                            if cs3 <= 0.0 || eps_amt >= cs3 {
+                                mask |= 1u64 << (shift + 4);
+                            }
+                            shift += 5;
+                        }
+                        mask
+                    } else if amt >= 80.0 {
+                        u64::MAX
+                    } else {
+                        amt.to_bits()
+                    }
+                } else {
+                    amt.to_bits()
+                };
+                mix(&mut sig, bucket);
+            }
         }
+        mix(&mut sig, pos_res_count);
         if city.owner != pid {
             if let Some((ctb, ccb)) = self.player_tech_civic_bits(city.owner) {
                 mix(&mut sig, ctb as u64);
@@ -3520,9 +3800,16 @@ impl Game {
             return None;
         }
         let player = self.players.get(pid)?;
-        if !player.attached_modifiers.is_empty() {
+        if !player.attached_modifiers.is_empty()
+            || (city.owner != pid
+                && self
+                    .players
+                    .get(city.owner)
+                    .is_some_and(|co| !co.attached_modifiers.is_empty()))
+        {
             return None;
         }
+        let tables = ProductionRuleTables::get(&self.rules);
         let war_mask = self.war_mask_cached(pid)?;
         let cities_owners_arc = self.cities.dense_owners()?;
         let mut enemy_district_mask = 0u64;
@@ -3569,7 +3856,7 @@ impl Game {
             turn: self.turn,
             tiles_state_id,
             cities_owners_ptr: Arc::as_ptr(&cities_owners_arc) as usize,
-            owner_policies_sig: hash_prod_policies(&player.policies),
+            owner_policies_sig: hash_prod_policies(&player.policies, tables),
             war_mask,
             enemy_district_mask,
             spy_existing,
@@ -3858,13 +4145,18 @@ impl Game {
                             let tiles = self.map.tiles.values().as_slice();
                             let r = i32::from(entry.inv_radius);
                             let cpos = entry.city_pos;
+                            let tables = ProductionRuleTables::get(&self.rules);
                             let safe = written.iter().all(|&(_, _, pos_opt)| {
                                 let Some(wp) = pos_opt else {
                                     return false;
                                 };
                                 if let Some(wi) = self.map.tiles.index_of(wp) {
                                     let t = &tiles[wi];
-                                    if t.wonder.is_some() || t.district_foundation.is_some() {
+                                    if t.wonder.is_some()
+                                        || t.district_foundation.as_ref().is_some_and(|f| {
+                                            tables.is_empire_limited_district(f.district)
+                                        })
+                                    {
                                         return false;
                                     }
                                 }

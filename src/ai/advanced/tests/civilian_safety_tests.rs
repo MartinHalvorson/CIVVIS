@@ -532,12 +532,3 @@ fn hostile_memory_v2_does_not_apply_the_land_guard_rule_to_a_ship() {
         None
     );
 }
-
-#[test]
-fn selected_wounded_galley_is_reserved_before_live_finishing() {
-    let (g, mut ai, ours, _, _) = wounded_galley_prepass_fixture();
-    assert!(ai.live_wounded_unit_reservations(&g, 0).is_empty());
-    ai.enable_wounded_out_of_reach();
-    assert!(ai.live_wounded_unit_reservations(&g, 0).contains(&ours));
-    assert_eq!(g.units[&ours].hp, 40);
-}
