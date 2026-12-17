@@ -1597,38 +1597,36 @@ impl DangerField {
             let mut hitting_stack = [0u32; 16];
             let mut hitting_len = 0usize;
             let mut hitting_overflow: Vec<u32> = Vec::new();
-            if !self.reaches.is_empty() {
-                if self.union_contains(tile) {
-                    let mut push_enemy = |enemy: u32| {
-                        if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
-                            hitting_stack[hitting_len] = enemy;
-                            hitting_len += 1;
-                        } else {
-                            if hitting_overflow.is_empty() {
-                                hitting_overflow.reserve(self.reaches.len());
-                                hitting_overflow.extend_from_slice(&hitting_stack[..hitting_len]);
-                            }
-                            hitting_overflow.push(enemy);
-                        }
-                    };
-                    if !self.row_masks.is_empty() {
-                        let mut cand_mask = 0u64;
-                        if tile.1 >= 0 && (tile.1 as usize) < self.row_masks.len() {
-                            cand_mask |= self.row_masks[tile.1 as usize];
-                        }
-                        while cand_mask != 0 {
-                            let slot = cand_mask.trailing_zeros() as usize;
-                            cand_mask &= cand_mask - 1;
-                            let (enemy, ref entry) = self.reaches[slot];
-                            if entry.contains(&tile) && self.probe.units.contains_key(&enemy) {
-                                push_enemy(enemy);
-                            }
-                        }
+            if !self.reaches.is_empty() && self.union_contains(tile) {
+                let mut push_enemy = |enemy: u32| {
+                    if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
+                        hitting_stack[hitting_len] = enemy;
+                        hitting_len += 1;
                     } else {
-                        for (enemy, entry) in &self.reaches {
-                            if entry.contains(&tile) && self.probe.units.contains_key(enemy) {
-                                push_enemy(*enemy);
-                            }
+                        if hitting_overflow.is_empty() {
+                            hitting_overflow.reserve(self.reaches.len());
+                            hitting_overflow.extend_from_slice(&hitting_stack[..hitting_len]);
+                        }
+                        hitting_overflow.push(enemy);
+                    }
+                };
+                if !self.row_masks.is_empty() {
+                    let mut cand_mask = 0u64;
+                    if tile.1 >= 0 && (tile.1 as usize) < self.row_masks.len() {
+                        cand_mask |= self.row_masks[tile.1 as usize];
+                    }
+                    while cand_mask != 0 {
+                        let slot = cand_mask.trailing_zeros() as usize;
+                        cand_mask &= cand_mask - 1;
+                        let (enemy, ref entry) = self.reaches[slot];
+                        if entry.contains(&tile) && self.probe.units.contains_key(&enemy) {
+                            push_enemy(enemy);
+                        }
+                    }
+                } else {
+                    for (enemy, entry) in &self.reaches {
+                        if entry.contains(&tile) && self.probe.units.contains_key(enemy) {
+                            push_enemy(*enemy);
                         }
                     }
                 }
