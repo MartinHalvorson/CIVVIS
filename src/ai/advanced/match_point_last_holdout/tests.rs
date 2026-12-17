@@ -29,7 +29,9 @@ fn last_holdout() -> (Game, AdvancedAi, StrategicPlan, u32) {
     g.at_war.clear();
     g.current = 0;
     g.turn = 93;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // the fixture holds the war reserve and not a power-sized hoard.
+    g.players[0].gold = 300.0;
     g.spawn_test_unit("spearman", 0, (4, 8));
     let missionary = g.spawn_test_unit("missionary", 1, (4, 8));
     g.units.get_mut(&missionary).unwrap().religion = Some("Orthodoxy".into());

@@ -18,7 +18,10 @@ fn board() -> Game {
         for uid in g.player_unit_ids(pid) {
             g.remove_unit(uid);
         }
-        g.players[pid].gold = 1_000.0;
+        // A treasury counts toward military power
+        // (`MILITARY_TREASURY_SHARE`): enough for the deal, under the
+        // powers each test pins.
+        g.players[pid].gold = 300.0;
         g.players[pid].gold_per_turn = 10.0;
     }
     g.current = 0;

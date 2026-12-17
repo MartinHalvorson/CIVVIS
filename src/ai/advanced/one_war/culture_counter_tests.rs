@@ -23,7 +23,10 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
     g.at_war.clear();
     g.current = 0;
     g.turn = 170;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // both seats hold the war reserve, so the armies decide the ratio.
+    g.players[0].gold = 300.0;
+    g.players[1].gold = 300.0;
     for y in 0..armies {
         g.spawn_test_unit("musketman", 0, (1, 2 + y as i32));
     }
