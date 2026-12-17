@@ -2958,6 +2958,11 @@ impl SharedSight {
         &self.bits
     }
 
+    #[inline]
+    pub(crate) fn word_span(&self) -> (usize, usize) {
+        (self.start as usize, self.end as usize)
+    }
+
     /// Reclaim and zero the underlying `TileBits` buffer when this sight is
     /// uniquely owned, avoiding `Vec<u64>` reallocation and `Arc` drop churn
     /// when rotating TLS vision caches.
@@ -3053,6 +3058,23 @@ impl TileBits {
         }
     }
 
+    #[inline]
+    pub(crate) fn union_with_span(&mut self, other: &TileBits, start: usize, end: usize) {
+        let end = end.min(other.words.len());
+        if start >= end {
+            return;
+        }
+        if self.words.len() < end {
+            self.words.resize(end, 0);
+        }
+        for (into, &from) in self.words[start..end]
+            .iter_mut()
+            .zip(&other.words[start..end])
+        {
+            *into |= from;
+        }
+    }
+
     pub fn clear(&mut self) {
         self.words.iter_mut().for_each(|word| *word = 0);
     }
@@ -3063,6 +3085,21 @@ impl TileBits {
             .iter()
             .enumerate()
             .all(|(slot, word)| word & !other.words.get(slot).copied().unwrap_or(0) == 0)
+    }
+
+    #[inline]
+    pub(crate) fn is_subset_of_span(&self, other: &TileBits, start: usize, end: usize) -> bool {
+        let end = end.min(self.words.len());
+        if start >= end {
+            return true;
+        }
+        let dst = &other.words;
+        for (offset, &word) in self.words[start..end].iter().enumerate() {
+            if word != 0 && (word & !dst.get(start + offset).copied().unwrap_or(0)) != 0 {
+                return false;
+            }
+        }
+        true
     }
 
     /// The set members in ascending index order.

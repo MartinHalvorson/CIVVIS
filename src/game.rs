@@ -1625,16 +1625,22 @@ struct VisionFrameCache {
     /// Per seat: branch-local memo of tiles already checked for unmet contacts
     /// while no foreign unit or city moved (`Game::record_contacts_in_sight_bounded`).
     contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
+    /// Memoized content hash of the diplomatic/suzerainty/alliance fields
+    /// visibility actually reads, keyed on `(players.epoch_beyond_sight, turn,
+    /// cities.location_stamp)` so unrelated gold/faith/tech/counter writes do
+    /// not flush `input_stamps`, `viewers`, or `suzerain_map`.
+    diplomacy_content: std::cell::RefCell<Option<(u64, u32, u64, u64)>>,
 }
 
 /// One seat's contact-scan coverage while all unmet units and cities stay put.
 #[derive(Default)]
 struct ContactsMemo {
     unmet_mask: u64,
-    foreign_epoch: u64,
+    unmet_units_epoch: u64,
     city_gen: u64,
     map_len: usize,
     slot_ptr: usize,
+    full_frame_stamp: Option<u64>,
     checked_sight: TileBits,
     unmet_cities: Vec<(u8, u32)>,
 }
@@ -1737,6 +1743,7 @@ impl Clone for VisionFrameCache {
             // its parent's until something it reads moves.
             standing: std::cell::RefCell::new(self.standing.borrow().clone()),
             contacts: std::cell::RefCell::new(Vec::new()),
+            diplomacy_content: std::cell::RefCell::new(*self.diplomacy_content.borrow()),
         }
     }
 }
@@ -4793,6 +4800,16 @@ struct MemoryUnder {
     turn_vis_extra_stamp: u64,
     turn_vis_map_len: u32,
     turn_vis_flags: u8,
+    /// True when populated by the explored-only (`!keeps_memory`) fast path,
+    /// where `covered` persists across turns while `explored_state_id` matches.
+    explored_only: bool,
+    explored_state_id: u64,
+    /// Bitmask of owners of cities or defending districts visible in `sight`,
+    /// or `u64::MAX` when falling back to the global `memory_world_stamp`.
+    city_owners_mask: u64,
+    /// Per-seat city memory stamp keyed only on `city_owners_mask`, location
+    /// stamp, vision geometry, and seat memory lengths.
+    city_world_stamp: u64,
 }
 
 impl<T> Clone for SharedVec<T> {

@@ -2261,3 +2261,74 @@ fn a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach() {
         );
     }
 }
+
+#[test]
+fn explored_only_minor_snapshot_tracks_moves_and_direct_explored_edits() {
+    let (mut game, center) = controlled_game(63_811);
+    game.players[1].is_minor = true;
+    let scout = game.spawn_unit("scout", 1, center);
+    game.refresh_all_visibility();
+    let seen_after_spawn: BTreeSet<Pos> = game.player_visibility(1);
+    assert!(seen_after_spawn
+        .iter()
+        .all(|pos| game.players[1].explored.contains(pos)));
+
+    // Advancing a turn leaves the minor's explored-only fast path valid.
+    game.turn += 1;
+    game.refresh_all_visibility();
+    assert!(seen_after_spawn
+        .iter()
+        .all(|pos| game.players[1].explored.contains(pos)));
+
+    // Moving reveals fresh ground into `explored`.
+    let dest = along(&game, center, 2);
+    game.relocate(scout, dest);
+    game.refresh_all_visibility();
+    let seen_after_move: BTreeSet<Pos> = game.player_visibility(1);
+    assert!(seen_after_move
+        .iter()
+        .all(|pos| game.players[1].explored.contains(pos)));
+
+    // Directly clearing `explored` changes `ExploredSet::state_id` so the next
+    // refresh repopulates `explored` instead of returning early.
+    game.players[1].explored.clear();
+    game.refresh_all_visibility();
+    assert!(seen_after_move
+        .iter()
+        .all(|pos| game.players[1].explored.contains(pos)));
+}
+
+#[test]
+fn diplomacy_epoch_and_seat_city_stamp_ignore_unrelated_gold_and_distant_city_ticks() {
+    let (mut game, center) = controlled_game(63_812);
+    let p0_city = game.found_city_for(0, center, Some("Home".to_string()));
+    let far = along(&game, center, 8);
+    let p1_city = game.found_city_for(1, far, Some("Far".to_string()));
+    game.refresh_all_visibility();
+
+    let diplo_before = game.diplomacy_epoch();
+    let p0_mask = game.remembered_under[0].city_owners_mask;
+    assert!(
+        p0_mask != u64::MAX && (p0_mask & (1u64 << 0)) != 0 && (p0_mask & (1u64 << 1)) == 0,
+        "seat 0 sees only its own city, not distant seat 1's city"
+    );
+    let p0_city_stamp_before = game.seat_city_world_stamp(p0_mask);
+
+    // Unrelated gold/counter writes and distant city production/pop ticks must
+    // leave both `diplomacy_epoch` and seat 0's per-seat city stamp invariant.
+    game.players[1].gold += 250.0;
+    game.players[1].counters.insert("test:noise".into(), 7);
+    game.cities.get_mut(&p1_city).unwrap().pop += 2;
+    assert_eq!(game.diplomacy_epoch(), diplo_before);
+    assert_eq!(game.seat_city_world_stamp(p0_mask), p0_city_stamp_before);
+
+    // Mutating a city owned by an owner in seat 0's sight moves seat 0's stamp
+    // and updates seat 0's remembered city on the next refresh.
+    game.cities.get_mut(&p0_city).unwrap().pop += 1;
+    assert_ne!(game.seat_city_world_stamp(p0_mask), p0_city_stamp_before);
+    game.refresh_all_visibility();
+    assert_eq!(
+        game.players[0].remembered_cities[&p0_city].pop,
+        game.cities[&p0_city].pop
+    );
+}

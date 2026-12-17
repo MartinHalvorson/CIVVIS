@@ -399,9 +399,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `data/modifiers.json` gains the `rhai5*` bundles `gene_screen
     // --rival-mod rhai-5` attaches to rival chairs. Nothing attaches them
     // otherwise, so no shipped rule changed.
+    // 2026-12-17: Seastead and Vampire Castle cannot touch their own kind.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:daa2e973f492aaf3"
+        "fnv1a64:d88da53d35f5c32b"
     );
 }
 
@@ -2200,4 +2201,40 @@ fn historic_moment_catalogue_is_complete_positive_and_windowed() {
             "New Frontier Moment {id} is missing"
         );
     }
+}
+
+/// `Improvements.SameAdjacentValid = 0` in the shipped gameplay database, every
+/// row. A Seastead without it had 251 live Builder orders refused in 60 games.
+#[test]
+fn improvements_that_cannot_touch_their_own_kind_match_the_shipped_database() {
+    let rules = Rules::shipped();
+    let mut apart: Vec<&str> = rules
+        .improvements
+        .iter()
+        .filter(|(_, spec)| !spec.same_adjacent_valid)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    apart.sort_unstable();
+    assert_eq!(
+        apart,
+        [
+            "alcazar",
+            "batey",
+            "chateau",
+            "city_park",
+            "feitoria",
+            "mahavihara",
+            "mekewap",
+            "monastery",
+            "mound",
+            "pairidaeza",
+            "rock_hewn_church",
+            "seastead",
+            "ski_resort",
+            "sphinx",
+            "stepwell",
+            "trading_dome",
+            "vampire_castle",
+        ]
+    );
 }

@@ -353,12 +353,32 @@ def state_path(root: Path, relative: str) -> Path:
     return candidate
 
 
-def atomic_json(path: Path, value: dict[str, Any]) -> None:
+def atomic_json(path: Path, value: dict[str, Any], *, text: str | None = None) -> None:
     """Durably replace a state snapshot; never leave a half-written JSON file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if text is None:
+        text = json.dumps(value, indent=2, sort_keys=True) + "\n"
+    temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
+
+
+def report_text(report: dict[str, Any]) -> str:
+    """The report as JSON with one line a top-level key and one a list row.
+
+    Indentation was a third of every committed batch report (8.9 MB, 1,292
+    genes), and the repository keeps each one. A row a line still diffs.
+    """
+    def line(value: Any) -> str:
+        return json.dumps(value, separators=(",", ":"), sort_keys=True)
+
+    def entry(value: Any) -> str:
+        if isinstance(value, list) and value:
+            return "[\n" + ",\n".join(line(row) for row in value) + "\n]"
+        return line(value)
+
+    return "{\n" + ",\n".join(
+        f"{json.dumps(key)}:{entry(report[key])}" for key in sorted(report)) + "\n}\n"
 
 
 def logical_cores() -> int:
@@ -2928,7 +2948,7 @@ def write_reporting_artifact(source: Path, target: Path, batch: dict[str, Any]) 
     deadline = deadline_reporting_metadata(batch)
     if deadline is not None:
         analysis["continuous_batch_deadline"] = deadline
-    atomic_json(target, analysis)
+    atomic_json(target, analysis, text=report_text(analysis))
 
 
 def freeze_analysis(state_root: Path, state: dict[str, Any], *,

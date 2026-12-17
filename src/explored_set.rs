@@ -218,6 +218,11 @@ impl ExploredSet {
         self.sets.contains_index(pos)
     }
 
+    #[inline]
+    pub(crate) fn state_id(&self) -> u64 {
+        self.sets.state_id
+    }
+
     /// Raw inline 2D explored bitset (`2` `u64` words per row `0 <= row < 256`,
     /// bit `col & 63` of word `(row << 1) | (col >> 6)` for `0 <= col < 128`).
     /// Every canonical coordinate with `0 <= q + (r >> 1) < 128` and
