@@ -75,7 +75,6 @@
 //! bodies the plan wants, and does not move a unit.
 
 use super::{AdvancedAi, EmpireCounts};
-use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::name::Name;
 use crate::rules::UnitSpec;

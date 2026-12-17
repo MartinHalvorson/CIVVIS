@@ -2025,10 +2025,7 @@ impl AdvancedAi {
                 // makes it for the victory counter, a settled capital or a
                 // rout. `false` with the gene off. See
                 // `advanced/open_city_objective.rs`.
-                if !science_defensive_peace
-                    && !Self::open_city_yields_to(None)
-                    && self.open_city_keeps_the_war(g, pid, *other)
-                {
+                if !science_defensive_peace && self.open_city_keeps_the_war(g, pid, *other) {
                     self.journal_open_city_keeps_the_war(g, pid, *other, false);
                     continue;
                 }

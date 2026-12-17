@@ -6259,9 +6259,6 @@ pub struct AdvancedAi {
     /// Castles up to eight turns out with no siege gun in sight. See
     /// `advanced/duel_war_learns_the_castle.rs`.
     duel_war_learns_the_castle: bool,
-    /// `declared-capture-is-the-objective`: the held city. `None` with the
-    /// gene off.
-    declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
     /// `doomed-capture-reads-the-host`: a capture the host reads losing
     /// `doomed_capture_reads_the_host::DOOMED_RATE` Loyalty a turn or worse is
     /// razed under any plan and at any size. See
@@ -10951,9 +10948,6 @@ mod nusantara_reads_the_coast;
 /// `nusantara-settles-the-shore`: Indonesia's site score prices the Coast.
 /// See `advanced/nusantara_settles_the_shore.rs`.
 mod nusantara_settles_the_shore;
-/// `old-techs-before-the-beeline`: the army's upgrade techs and the old-era
-/// backlog ahead of the beeline. See `advanced/old_techs_before_the_beeline.rs`.
-mod old_techs_before_the_beeline;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
@@ -11170,11 +11164,6 @@ mod camps_close_the_age;
 /// production path and the live production hint. One opt-in gene; see
 /// `advanced/hint_runs_the_claims.rs`.
 mod hint_runs_the_claims;
-
-/// `early-cities-keep-their-distance`: the second and third cities are sited
-/// away from charted rival cities. One opt-in gene; see
-/// `advanced/early_city_distance.rs`.
-mod early_city_distance;
 
 /// `delegated-settler-asks-the-walker`: the delegated governor's Settlers
 /// pass the same gate. See `advanced/delegated_settler_asks_the_walker.rs`.

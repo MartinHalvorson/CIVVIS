@@ -281,28 +281,6 @@ pub(crate) struct OneWarFront {
     pub(crate) closure_wanted_since: Option<u32>,
 }
 
-impl OneWarFront {}
-
-/// Why the gene wants peace with a rival this turn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OneWarPeace {
-    /// Not the campaign front: one war at a time.
-    SecondFront,
-    /// The required capital is secure and another capital remains to pursue.
-    CapitalSecured,
-    /// Another rival now holds this front's original capital.
-    CapitalElsewhere,
-    /// Another rival's religious or culture finish outranks optional conquest.
-    VictoryThreat,
-    /// The campaign front, and the tide has run against us for long enough
-    /// with nothing left in reach worth the next turn.
-    TideTurned,
-    /// The campaign front, and the last window was a rout.
-    Rout,
-}
-
-impl OneWarPeace {}
-
 impl AdvancedAi {
     /// The living majors whose cities still form a war front. A defeated
     /// rival can remain alive and at war in a live host after losing its last

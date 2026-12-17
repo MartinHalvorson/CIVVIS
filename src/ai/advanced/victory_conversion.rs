@@ -6,7 +6,6 @@
 use super::*;
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
-use std::collections::VecDeque;
 
 /// The production picker has already priced construction and its raw value.
 #[derive(Clone, Copy)]

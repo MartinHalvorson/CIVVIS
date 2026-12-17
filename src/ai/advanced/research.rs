@@ -500,9 +500,6 @@ impl AdvancedAi {
             // `engineering-for-capped-fresh-water`: read once, only if every arm
             // above it passes. See the arm below.
             let capped_engineering = std::cell::OnceCell::new();
-            // `old-techs-before-the-beeline`: read once, only if every arm
-            // above it passes. See the arm below.
-            let old_techs = std::cell::OnceCell::new();
             let air_research = std::cell::OnceCell::new();
             let air_research_init = || {
                 let air = self.air_surge_research_goal(g, pid);
@@ -608,16 +605,6 @@ impl AdvancedAi {
                         .flatten()
                         .map(|pick| self.capped_engineering_pick(&pick))
                 }
-                // `old-techs-before-the-beeline`: behind the siege tier and
-                // ahead of the air surge and every lane beeline, the
-                // technology our land army waits on to upgrade once the world
-                // has left its era, then any technology two eras behind the
-                // world. See `advanced/old_techs_before_the_beeline.rs`.
-                _ if old_techs.get_or_init(|| None).is_some() => old_techs
-                    .get()
-                    .copied()
-                    .flatten()
-                    .map(|pick| self.old_tech_pick(g, &pick)),
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
                 }
@@ -1137,15 +1124,6 @@ impl AdvancedAi {
                                         ))
                                         .unwrap_or_default(),
                                     window.turns,
-                                )
-                            } else if old_techs.get().copied().flatten().is_some_and(
-                                |pick: old_techs_before_the_beeline::OldTechPick| {
-                                    pick.tech.as_str() == goal
-                                },
-                            ) {
-                                format!(
-                                    "old-techs-before-the-beeline: the {step} step toward {}, owed from an era the world has left",
-                                    plain(goal)
                                 )
                             } else if war_castle_goal.as_deref() == Some(goal) {
                                 "war-learns-the-castle: the next wall tier for the capital or a front city, at war with a major fielding at least our power".to_string()

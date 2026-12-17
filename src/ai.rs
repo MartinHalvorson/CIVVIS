@@ -2949,9 +2949,6 @@ pub struct BasicAi {
     /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
     /// gene; off by default.
     pub(crate) retainers_prices_the_coming_garrisons: bool,
-    /// Runtime state for `garrison_before_the_surprise`: the turn and the
-    /// called cities read from that turn's frame.
-    pub(crate) garrison_call_cache: Option<(u32, Vec<Pos>)>,
     /// `four-faces-bars-the-surprise`: the peacetime surprise readers pass
     /// over a rival that cannot declare a Surprise War on us (Canada, on
     /// either side) until a denouncement stands between us. See
@@ -3266,8 +3263,6 @@ pub struct BasicAi {
     pub(crate) first_pad_in_the_forge: bool,
     /// Independent first-slot exploration experiment.
     pub(crate) scout_first_opening: bool,
-    /// `scout-scout-opening`: the second Scout has been ordered.
-    pub(crate) second_scout_ordered: bool,
     /// Opt-in first-slot ranged support; later recon behavior stays enabled.
     pub(crate) opening_ranged_support: bool,
     /// Take the pantheon that founds a city. Civilization VI's Religious
@@ -4368,7 +4363,6 @@ impl BasicAi {
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
             retainers_prices_the_coming_garrisons: false,
-            garrison_call_cache: None,
             four_faces_bars_the_surprise: false,
             spy_training_paused: false,
             obsolete_military_buys_barred: false,
@@ -4416,7 +4410,6 @@ impl BasicAi {
             banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
-            second_scout_ordered: false,
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,

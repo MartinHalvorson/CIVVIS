@@ -382,20 +382,6 @@ impl AdvancedAi {
             && self.open_city_take_of(g, pid, rival).is_some()
     }
 
-    /// Whether a one-war peace reason still closes a war the gene keeps: a
-    /// victory threat, a settled capital and a rout do.
-    pub(crate) fn open_city_yields_to(peace: Option<one_war::OneWarPeace>) -> bool {
-        matches!(
-            peace,
-            Some(
-                one_war::OneWarPeace::VictoryThreat
-                    | one_war::OneWarPeace::CapitalSecured
-                    | one_war::OneWarPeace::CapitalElsewhere
-                    | one_war::OneWarPeace::Rout
-            )
-        )
-    }
-
     /// The journal line of a peace the gene withholds or refuses.
     pub(crate) fn journal_open_city_keeps_the_war(
         &self,
