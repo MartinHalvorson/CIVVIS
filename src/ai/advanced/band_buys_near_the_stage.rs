@@ -23,7 +23,6 @@
 //! unchanged. Price and every other purchase rule are unchanged.
 
 use super::*;
-use crate::shared_sort::SharedSort;
 
 /// The tiles a new band could play: the host's highlights for our bands,
 /// else the wonders and Theater Squares of open rivals we have seen.
@@ -67,33 +66,7 @@ pub(super) fn band_stages(g: &Game, pid: usize) -> BTreeSet<Pos> {
         .collect()
 }
 
-impl AdvancedAi {
-    /// Our cities in the order the band purchase tries them: nearest a stage
-    /// first, the shipped order on a tie or with no stage known.
-    pub(super) fn band_purchase_cities(&self, g: &Game, pid: usize) -> Vec<u32> {
-        let mut cities = g.player_city_ids(pid);
-        let stages = band_stages(g, pid);
-        if stages.is_empty() {
-            return cities;
-        }
-        let reach = |cid: &u32| {
-            let pos = g.cities[cid].pos;
-            stages
-                .iter()
-                .map(|stage| g.wdist(pos, *stage))
-                .min()
-                .unwrap_or(i32::MAX)
-        };
-        cities.sort_by_key_shared(reach);
-        if let Some(first) = cities.first() {
-            think!(self.journal(), Faith, Detail,
-                   "Rock Bands are bought in {}", g.cities[first].name;
-                   "band-buys-near-the-stage: {} hexes from the nearest of {} stages",
-                   reach(first), stages.len());
-        }
-        cities
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests {

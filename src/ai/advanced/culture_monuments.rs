@@ -146,17 +146,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether the claim holds at war only in a threatened city (version
-    /// two's gate): version two, Science, or adaptive/Diplomatic. Under it the
-    /// claim also runs through `threatened-war-holds-the-claims`.
-    pub(super) fn culture_monuments_hold_locally(&self, g: &Game) -> bool {
-        self.culture_seat_monuments_2
-            || matches!(
-                self.culture_monument_lane(g),
-                Some(MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat)
-            )
-    }
-
     /// The Monument `cid` would claim and its build turns: a Culture seat's
     /// unthreatened city of ours with none built, once the second city
     /// stands, or a Science / adaptive / Diplomatic seat's from its third.

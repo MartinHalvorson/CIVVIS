@@ -1501,10 +1501,6 @@ impl AdvancedAi {
         } else {
             friend_positions_overflow.as_slice()
         };
-        // The production memory path needs the same fog-safe hostile frame
-        // and records only the danger this controller was allowed to see at
-        // turn start.
-        let danger_hostiles: Vec<u32> = Vec::new();
         // How an arena prices the two halves of an advance differently, and
         // why it has to.
         //

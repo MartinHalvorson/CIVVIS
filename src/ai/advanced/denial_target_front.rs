@@ -19,18 +19,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The rival the wartime chain leads with under the gene: the counter's
-    /// rival when it is answered by Conquest and is one of `active_fronts`.
-    /// `None` with the gene off.
-    pub(super) fn denial_target_front(
-        &self,
-        actionable_denial: Option<(usize, GrandStrategy)>,
-        active_fronts: &[usize],
-    ) -> Option<usize> {
-        None
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

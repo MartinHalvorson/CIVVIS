@@ -58,14 +58,6 @@ const FALLING_CITY_TURNS: u32 = 2;
 const FALLING_CITY_HP: i32 = 100;
 
 impl AdvancedAi {
-    /// A rival past its Mars base and short of the Exoplanet launch.
-    fn is_launcher(g: &Game, rival: usize) -> bool {
-        g.players.get(rival).is_some_and(|player| {
-            player.science_projects.contains("launch_mars_colony")
-                && !player.science_projects.contains("exoplanet_expedition")
-        })
-    }
-
     /// `rival`'s standing Spaceports we have seen, in position order.
     pub(super) fn standing_pads(g: &Game, pid: usize, rival: usize) -> Vec<Pos> {
         let explored = &g.players[pid].explored;

@@ -38,13 +38,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::{AdvancedAi, AIR_SURGE_LAUNCH_BOMBERS};
-use crate::game::{Action, Game, Item};
+use super::AdvancedAi;
+use crate::game::Game;
 use crate::name::Name;
-use crate::think;
-
-/// Gold an airfield city's Bomber purchase must leave in the treasury.
-pub(crate) const SURGE_BOMBER_BUY_RESERVE: f64 = 150.0;
 
 /// The board's own refusals before the pass, restored after it: the
 /// production keys (`Game::blocked_production`) and the district names

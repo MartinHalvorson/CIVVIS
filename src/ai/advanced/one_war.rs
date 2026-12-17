@@ -95,10 +95,6 @@ pub(crate) const ONE_WAR_FINISH_REACH: i32 = 4;
 pub(crate) const DIPLOMATIC_CONTENDER_DVP: i64 = 15;
 /// The points at which the leader among them opens a second front.
 pub(crate) const DIPLOMATIC_CONTENDER_LEADER_DVP: i64 = 16;
-/// How close a land taker stands to the unwalled objective for
-/// `one_war_foothold_at_hand`: the reach `capture_opportunity_city` seizes
-/// a foothold from.
-pub(crate) const ONE_WAR_FOOTHOLD_REACH: i32 = 3;
 /// A front we outgun this many times over is not traded away for a
 /// counter-campaign against a rival whose clock is not yet urgent.
 pub(crate) const ONE_WAR_CRUSHED_RATIO: f64 = 4.0;

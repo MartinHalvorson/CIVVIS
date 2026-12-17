@@ -21,7 +21,6 @@
 //! Barbarian raiders alone never call the camp off: clearing their camp is
 //! the answer to them. Off by default.
 
-use super::objective_board::{Objective, ObjectiveKind};
 use super::*;
 
 impl AdvancedAi {}

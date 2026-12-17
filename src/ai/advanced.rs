@@ -143,11 +143,6 @@ const SIEGE_COMMITMENT_REACH: i32 = 6;
 /// Healing preference retained for the `promote-when-wounded` treatment.
 /// Pending promotions bypass it because they block further XP awards.
 const PROMOTE_HEAL_HP_CEILING: i32 = 75;
-/// Scale of [`AdvancedAi::strike_opening_value`] against `mv_threat`'s own
-/// `30.0`. At even odds this returns +5.2 where the parity threat penalty is
-/// -15.0, so contact becomes worth considering without becoming automatic —
-/// the shipped caution is reduced, not removed.
-const STRIKE_OPENING_SCALE: f64 = 0.6;
 /// A normal tactical candidate already spends two cloned worlds on its exact
 /// exchange and its forcing reply. The friendly-volley extension below is a
 /// deliberately smaller coordinated check: inspect only the three best
@@ -1854,17 +1849,6 @@ struct SettlementScanShared {
     foreign_border_counts: std::cell::OnceCell<Arc<Vec<u8>>>,
 }
 
-/// `detour-keeps-the-site-worth`: the least of the deferred site's value a
-/// detour may settle for. The detour picks the best site whose approach is
-/// SAFE, which is not the same as a site worth going to. Measured over 53
-/// live Civ VI runs, on the 41 detours whose journal prices both ends: the
-/// median detour is **+21%** better than the site it leaves, so the mechanism
-/// earns its place — but **24%** of them cost more than 40% of that value,
-/// the worst -83%, and the losses cluster below this floor rather than
-/// spreading (only ~4 of 41 land between -10% and -40%). Below the floor the
-/// original site is kept: the approach is merely threatened, and the
-/// blocker's own clock is shorter than a walk to half a city.
-const SETTLER_DETOUR_VALUE_FLOOR: f64 = 0.6;
 /// `settler-detour-stays-near`: how many hexes past the deferred site's own
 /// distance a detour's fallback may lie from the Settler, and the floor that
 /// distance never drops under. Measured on the Immortal ladder proxy
@@ -10692,12 +10676,6 @@ pub(crate) const RELIGIOUS_OPENING_CITIES: usize = 2;
 /// slot. The regression test pins both this boundary and the open-slot case.
 pub(crate) const PROPHET_RACE_LAST_CALL_TURNS: f64 = 12.0;
 
-/// What `holy_lane_parity` pays a Religion empire for its own Holy Site.
-///
-/// Not tuned: it is `(Culture, theater_square)`'s own figure, the largest
-/// own-lane value in `strategic_family`. See `AdvancedAi::holy_lane_parity`.
-const HOLY_LANE_PARITY: f64 = 850.0;
-
 /// What an open Diplomacy lane is worth before it has produced anything.
 ///
 /// Religion's own opening figure, copied rather than chosen: see
@@ -18319,11 +18297,6 @@ impl AdvancedAi {
         } else {
             1
         };
-        // `aluminum-buys-the-tile`: the Aluminum the air wing waits on, bought
-        // as a tile out of the same reserve. See `gun_resource.rs`.
-        // `aluminum-tile-spends-the-war-chest`: out of the upkeep floor
-        // instead. `reserve` with the gene off.
-        let aluminum_reserve = reserve;
         let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
         let mut purchased = bought_out_an_outpost || bought_a_first_asset || bought_horse_pasture;
         let mut purchased_units = 0;
@@ -23638,7 +23611,7 @@ impl AdvancedAi {
                         land_military >= desired_military
                     };
                     let ceiling_buffer =
-                        if (plan.strategy == GrandStrategy::Conquest && !offensive_conquest) {
+                        if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
                             0
                         } else {
                             2
@@ -27348,7 +27321,7 @@ impl AdvancedAi {
         // See `lane_policy_deck`: the cards a completed Culture game seats
         // (`heritage_tourism`, `satellite_broadcasts`, `sports_media`) are
         // not on an expansion deck.
-        self.strategic_policies(g, pid, self.policy_lane(g, pid, &plan));
+        self.strategic_policies(g, pid, self.policy_lane(&plan));
         // Defense must read the active war before diplomacy can accept the
         // plan's peace offer. The planning clone clears `at_war` immediately
         // when that offer is applied; running this handoff afterward made the

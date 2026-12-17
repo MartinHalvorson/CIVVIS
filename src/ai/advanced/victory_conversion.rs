@@ -825,7 +825,7 @@ impl AdvancedAi {
         force: &[u32],
         radius: i32,
     ) -> Option<(f64, f64)> {
-        self.siege_budget_reading(g, pid, cid, force, radius, false)
+        self.siege_budget_reading(g, pid, cid, force, radius)
     }
 
     /// The budget the siege's entry reads — Stage -> Invest
@@ -842,7 +842,7 @@ impl AdvancedAi {
         force: &[u32],
         radius: i32,
     ) -> Option<(f64, f64)> {
-        self.siege_budget_reading(g, pid, cid, force, radius, true)
+        self.siege_budget_reading(g, pid, cid, force, radius)
     }
 
     fn siege_budget_reading(
@@ -852,7 +852,6 @@ impl AdvancedAi {
         cid: u32,
         force: &[u32],
         radius: i32,
-        entry: bool,
     ) -> Option<(f64, f64)> {
         let city = g.cities.get(&cid)?;
         // A siege staged outside the city's strike radius can lose current
@@ -1020,7 +1019,7 @@ impl AdvancedAi {
             city_dps += air;
         }
         let (sealed, ring) = super::siege_train::ring_state(g, cid);
-        let heal = if (ring > 0 && sealed == ring) {
+        let heal = if ring > 0 && sealed == ring {
             0.0
         } else {
             20.0

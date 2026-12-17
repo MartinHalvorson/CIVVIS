@@ -24,26 +24,7 @@
 //! not over a head item the host finishes this turn: the defence handoffs
 //! after this claim keep the last word. Off, nothing runs.
 
-use super::satellite_holds_the_pad::SATELLITE_HOLD_ATTACK_MEMORY;
 use super::*;
-
-/// The four launches of the space race, in the order the host unlocks them.
-fn launch_items() -> [Item; 4] {
-    [
-        Item::Project {
-            project: crate::name!("launch_earth_satellite"),
-        },
-        Item::Project {
-            project: crate::name!("launch_moon_landing"),
-        },
-        Item::Project {
-            project: crate::name!("launch_mars_colony"),
-        },
-        Item::Project {
-            project: crate::name!("exoplanet_expedition"),
-        },
-    ]
-}
 
 impl AdvancedAi {}
 

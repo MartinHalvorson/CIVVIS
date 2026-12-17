@@ -355,25 +355,6 @@ impl AdvancedAi {
         })
     }
 
-    /// `aluminum-buys-the-tile`: whether the empire wants Aluminum it draws
-    /// none of: revealed to us, no income, and either a unit we have the
-    /// technology for needs it (`strategic_deposits_wanted`) or the air wing
-    /// wants Bombers at most [`AIR_WING_RESOURCE_TECHS`] technologies away.
-    fn aluminum_tile_wanted(&self, g: &Game, pid: usize) -> bool {
-        let aluminum = crate::name!("aluminum");
-        let player = &g.players[pid];
-        let revealed = g.rules.resources.get(&aluminum).is_some_and(|spec| {
-            spec.tech
-                .as_ref()
-                .is_none_or(|tech| player.techs.contains(tech))
-        });
-        revealed
-            && g.strategic_resource_rate(pid, aluminum.as_str()) <= 0.0
-            && (self.strategic_deposits_wanted(g, pid).contains(&aluminum)
-                || (Self::air_surge_missing_techs(g, pid) <= AIR_WING_RESOURCE_TECHS
-                    && self.air_wing_wants_bombers(g, pid)))
-    }
-
     /// The siege guns' wants for the walled campaign target.
     fn siege_gun_wants_for_target(&self, g: &Game, pid: usize) -> Vec<GunResourceWant> {
         // `war-in-hand-buys-the-gun-resource`: a war in hand opens the want

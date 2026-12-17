@@ -1999,20 +1999,6 @@ impl BasicAi {
             .min(2.0)
     }
 
-    /// See `front_weighted_floor_2`: whether `cid` stands within
-    /// `FRONT_NEAR_TILES` of `objective` and puts `unit` there within
-    /// `FRONT_ARRIVAL_MARGIN` of the best city of ours that can build it.
-    pub(crate) fn is_front_city_for(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        unit: &str,
-        objective: Pos,
-    ) -> bool {
-        g.wdist(g.cities[&cid].pos, objective) <= FRONT_NEAR_TILES
-            && !Self::another_city_arrives_sooner(g, pid, cid, unit, objective)
-    }
-
     /// See `front_weighted_floor`: whether another city of ours that can build
     /// `unit` would put it at `objective` at least `FRONT_ARRIVAL_MARGIN`
     /// standard turns before `cid` would.

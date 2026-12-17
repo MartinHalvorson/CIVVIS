@@ -113,7 +113,7 @@ impl AdvancedAi {
         });
         // The gene's Library or quick University goes ahead of the Granary
         // too; anything else keeps this claim's own rules.
-        let science_first = (opens && Self::campus_and_library_building(g, rank, turns));
+        let science_first = opens && Self::campus_and_library_building(g, rank, turns);
         if !science_first && (granary_first || !self.campus_building_claims_the_queue) {
             return None;
         }

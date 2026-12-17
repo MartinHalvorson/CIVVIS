@@ -79,16 +79,6 @@ impl AdvancedAi {
                 })
     }
 
-    /// Whether the host or the board offers `spy` a Disrupt Rocketry this
-    /// gene withholds: the Spy stands in a racer's city before the match
-    /// point. `spies-steal-the-lead` stands aside there too.
-    pub(super) fn disrupt_withheld_here(&self, g: &Game, spy: u32) -> bool {
-        self.disrupt_held_for_the_match_point(g, spy)
-            && g.spies.get(&spy).is_some_and(|agent| {
-                Self::racer_spy_disrupt_offered(g, spy, &g.legal_spy_actions(agent.owner, spy))
-            })
-    }
-
     /// `legal` without Disrupt Rocketry while it is withheld from `spy`.
     pub(super) fn withhold_early_disrupts(
         &self,

@@ -56,8 +56,6 @@ const CONVERTING_SHARE: f64 = 0.6;
 /// majors following its faith, as a percentage) at which its last holdout
 /// keeps the war whatever its own cities' conversion.
 pub(crate) const MATCH_POINT_RACE: usize = 75;
-/// A city at this health or less (of 200) that is under fire is falling.
-const FALLING_CITY_HP: i32 = 100;
 /// A city hit within this many turns is under attack.
 const RECENTLY_HIT_TURNS: u32 = 2;
 
@@ -143,14 +141,12 @@ impl AdvancedAi {
         if Self::our_cities_falling(g, pid) {
             return true;
         }
-        let visible = g.player_vision_frame(pid);
         false
     }
 
     /// Our capital hit within [`RECENTLY_HIT_TURNS`] turns, or under fire on
     /// the board: the war that threatens elimination.
     fn our_capital_besieged(&self, g: &Game, pid: usize) -> bool {
-        let visible = g.player_vision_frame(pid);
         g.player_city_ids(pid).into_iter().any(|cid| {
             g.cities.get(&cid).is_some_and(|city| {
                 city.is_capital

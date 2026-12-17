@@ -58,13 +58,6 @@
 use super::AdvancedAi;
 use crate::game::Game;
 
-/// Below this share of full health a spreader is spending a whole charge for
-/// a fraction of a charge's pressure, because `do_spread` scales the pressure
-/// it adds by `hp/100`. An adjacent Holy Site heals `3 × faith` a turn — 12
-/// to 18 with a Shrine and a Temple standing — so the wait is two or three
-/// turns against a third of every remaining charge.
-const SPREADER_HEALTH_FLOOR: i32 = 70;
-
 /// The defensive Missionary corps may not exceed this, however many cities
 /// are slipping. The cap exists so a founder under pressure everywhere cannot
 /// convert its whole bank into spreaders and starve the Apostle that launches

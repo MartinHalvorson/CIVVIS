@@ -30,7 +30,7 @@
 use std::cell::RefCell;
 
 use super::AdvancedAi;
-use crate::game::{Game, Item};
+use crate::game::Game;
 use crate::name::Name;
 use crate::Pos;
 
@@ -49,13 +49,6 @@ pub(super) const EUREKA_BUILDER_VALUE_CAP: f64 = 40.0;
 /// break a close Builder tie. The improvement's own yields remain the reason
 /// to spend a charge there; the boost is the tiebreaker that lands now.
 pub(super) const EUREKA_BUILDER_V2_OWN_VALUE_FRACTION: f64 = 0.75;
-/// `eureka_chasing_production`: what one point of granted research is worth
-/// on `production_value`'s raw scale (a Settler or a district sits in the
-/// hundreds to low thousands before the turns divisor). Machinery's 120
-/// points over three Archers add +160 raw each.
-pub(super) const EUREKA_PRODUCTION_VALUE_PER_POINT: f64 = 4.0;
-/// `eureka_chasing_production`: the ceiling on one item's premium.
-pub(super) const EUREKA_PRODUCTION_VALUE_CAP: f64 = 400.0;
 
 /// One boost the empire can still earn by building something: the trigger as
 /// the rules spell it, how many more of the thing it takes, and the research

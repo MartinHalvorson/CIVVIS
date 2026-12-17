@@ -28,12 +28,6 @@ use crate::think;
 /// (turn 25 at Online) is replaced at once.
 pub(crate) const OPENING_SCOUT_LOSS_TURNS: u32 = 37;
 
-fn scout_item() -> Item {
-    Item::Unit {
-        unit: crate::name!("scout"),
-    }
-}
-
 impl BasicAi {
     pub(super) fn play_scout_first_opening(&mut self, g: &mut Game, pid: usize, cid: u32) -> bool {
         if !self.scout_first_opening || self.minor || self.barb || self.book_pos != 0 {
@@ -102,50 +96,6 @@ impl BasicAi {
                "{} opens with a Scout", g.cities[&cid].name;
                "scout-first-opening: a nearby defender covers the capital, no hostile is visible within five tiles, and land frontier remains; this replaces the first opening slot");
         true
-    }
-
-    /// Whether `item` trains a recon unit.
-    fn is_recon_item(g: &Game, item: &Item) -> bool {
-        match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => g
-                .rules
-                .units
-                .get(unit)
-                .is_some_and(|spec| spec.promotion_class == "recon"),
-            _ => false,
-        }
-    }
-
-    /// Recon of ours on the board, and recon in any of our queues.
-    fn opening_recon(g: &Game, pid: usize) -> (bool, bool) {
-        let fielded = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .any(|uid| Self::unit_doctrine(g, uid) == UnitDoctrine::Recon);
-        let queued = g.player_city_ids(pid).into_iter().any(|cid| {
-            g.cities[&cid]
-                .queue
-                .iter()
-                .any(|item| Self::is_recon_item(g, item))
-        });
-        (fielded, queued)
-    }
-
-    /// Whether a living major rival's original capital stands on ground we
-    /// have charted.
-    fn rival_capital_charted(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|rival| {
-            rival.id != pid
-                && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && g.player_city_ids(rival.id).into_iter().any(|cid| {
-                    let city = &g.cities[&cid];
-                    city.is_capital
-                        && city.original_owner == rival.id
-                        && g.players[pid].explored.contains(&city.pos)
-                })
-        })
     }
 }
 

@@ -1359,10 +1359,6 @@ impl BasicAi {
             UnitDoctrine::Support | UnitDoctrine::Carrier => (2, 0.65, 1.40),
             UnitDoctrine::AirDefense | UnitDoctrine::AirStrike => (attack_range.max(1), 1.0, 1.0),
         };
-        // A memory entry is an observation, not privileged map knowledge.
-        // Only the durable warning uses enemies this civilization can actually
-        // see now.
-        let danger_hostiles: Vec<u32> = Vec::new();
         let movement_risk =
             (!self.legacy_movement).then(|| self.movement_risk_frame(g, pid, uid, target));
         let score = |g: &Game, tile: Pos| -> f64 {

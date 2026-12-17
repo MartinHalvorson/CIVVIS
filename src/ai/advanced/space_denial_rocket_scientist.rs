@@ -24,19 +24,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// `priority` with Rocket Scientist moved to the front.
-    pub(super) fn rocket_scientist_first<'a>(priority: &[&'a str]) -> Vec<&'a str> {
-        std::iter::once("rocket_scientist")
-            .chain(
-                priority
-                    .iter()
-                    .copied()
-                    .filter(|promotion| *promotion != "rocket_scientist"),
-            )
-            .collect()
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

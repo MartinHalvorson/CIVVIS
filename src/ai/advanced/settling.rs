@@ -1634,7 +1634,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn settler_target_hysteresis_on(&self) -> bool {
-        (self.settler_never_idles && self.settler_routing_recovery_on())
+        self.settler_never_idles && self.settler_routing_recovery_on()
     }
 
     /// The first six legal founding rings beside a revealed city-state are not
@@ -5170,7 +5170,6 @@ impl AdvancedAi {
                 }
                 target
             });
-            let planned = target;
             let target = target.map(|target| {
                 self.detour_settler_around_visible_threat(g, pid, uid, target)
                     .unwrap_or(target)

@@ -26,10 +26,8 @@
 //!   buys Missionaries of the faith a city of ours does follow.
 //!
 //! Off, and on every other lane: unchanged.
-use super::{AdvancedAi, StrategicPlan, VictoryTarget};
-use crate::game::{Action, Game, Item};
-use crate::shared_sort::SharedSort;
-use crate::think;
+use super::{AdvancedAi, VictoryTarget};
+use crate::game::Game;
 
 impl AdvancedAi {
     /// Whether the counterweight family answers this seat's lane: the

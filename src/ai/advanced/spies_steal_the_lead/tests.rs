@@ -608,7 +608,7 @@ fn a_post_requires_a_fresh_affordable_offer_and_a_public_gap() {
     let ai = steals(VictoryTarget::Culture);
     let legal = g.legal_spy_actions(0, spy);
     let post = AdvancedAi::racer_spy_operation(&legal).unwrap();
-    let can_steal = |g: &Game| ai.native_listening_post_steal(g, 0, post, &legal).is_some();
+    let can_steal = |g: &Game| ai.native_listening_post_steal(post).is_some();
     assert!(can_steal(&g));
     for price in [None, Some(0.50), Some(f64::NAN), Some(2.0)] {
         let mut changed = g.clone();
@@ -644,7 +644,7 @@ fn a_native_post_keeps_war_visibility_shared_agents_and_rocket_coverage() {
     let ai = steals(VictoryTarget::Culture);
     let legal = g.legal_spy_actions(0, spy);
     let post = AdvancedAi::racer_spy_operation(&legal).unwrap();
-    let keeps_post = |g: &Game| ai.native_listening_post_steal(g, 0, post, &legal).is_none();
+    let keeps_post = |g: &Game| ai.native_listening_post_steal(post).is_none();
     assert!(!keeps_post(&g));
     let mut war = g.clone();
     war.at_war.insert((0, 1));

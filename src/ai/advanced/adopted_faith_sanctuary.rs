@@ -256,25 +256,6 @@ impl AdvancedAi {
             && self.adopted_faith_threat(g, pid).as_deref() != Some(faith)
     }
 
-    /// A city that owns a Holy Site, queues one, or holds paid progress on one.
-    fn sanctuary_district_investment(g: &Game, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        let holy_site_name = crate::name!("holy_site");
-        let holy_site_str =
-            |district: &str| g.district_family(Name::new(district)) == holy_site_name;
-        g.city_has_district_family(city, holy_site_name)
-            || city.queue.iter().any(|item| {
-                matches!(item, Item::District { district, .. } if g.district_family(*district) == holy_site_name)
-            })
-            || city.production_progress.iter().any(|(key, paid)| {
-                *paid > 0.0
-                    && key
-                        .strip_prefix("district:")
-                        .and_then(|rest| rest.split(':').next())
-                        .is_some_and(holy_site_str)
-            })
-    }
-
     /// `sanctuary-yields-a-held-queue`: a city whose queue another rule
     /// holds is not taken for the sanctuary. Walls or a defensive repair at
     /// the head, a land defender while the city shows siege evidence, or a
@@ -424,15 +405,6 @@ impl AdvancedAi {
         let shrine = Item::Building {
             building: shrine_name,
         };
-        // `one-sanctuary`: ★★ THE SANCTUARY CHASED EVERY CONVERSION. The
-        // shrine check above only counts cities that still hold the
-        // counterfaith, so each time the sanctuary's city converted, another
-        // city started a Holy Site. Live King 20261004T094143Z: Maracaibo,
-        // Guayaquil, Bogotá and Cuenca all started one by turn 98, and every
-        // city followed the rival faith anyway; G49 made thirty starts across
-        // six cities. One district is the empire's investment: only the city
-        // that already owns, queues or has paid into a Holy Site may build it.
-        let invested = |cid: u32| Self::sanctuary_district_investment(g, cid);
         let shrine_buildings: Vec<Name> = g
             .rules
             .buildings

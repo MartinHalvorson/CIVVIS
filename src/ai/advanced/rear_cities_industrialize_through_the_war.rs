@@ -93,34 +93,6 @@ impl AdvancedAi {
             .is_none_or(|rear| rear.contains(&cid))
     }
 
-    /// Opens the industry claims to the rear cities for this idle-queue pass,
-    /// when the war holds the claims and the gene is on. Returns whether any
-    /// rear city is open; otherwise it leaves the set empty and returns
-    /// false, and the hold keeps both claims shut as it does today.
-    pub(super) fn open_rear_industry_under_the_war_hold(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.rear_industry_open_under_the_hold = None;
-        if !self.rear_cities_industrialize_through_the_war {
-            return false;
-        }
-        let rear = self.rear_cities_under_the_war_hold(g, pid, plan);
-        if rear.is_empty() {
-            return false;
-        }
-        think!(self.journal(), Cities, Detail,
-               "Rear cities keep their industry through the war hold";
-               "rear-cities-industrialize-through-the-war: {} of {} cities are away from \
-                the front; the Industrial Zone, Workshop, Factory and power plant claims \
-                stay open there",
-               rear.len(), g.player_city_ids(pid).len());
-        self.rear_industry_open_under_the_hold = Some(rear);
-        true
-    }
-
     /// Ends the pass [`Self::open_rear_industry_under_the_war_hold`] opened.
     pub(super) fn close_rear_industry_under_the_war_hold(&mut self) {
         self.rear_industry_open_under_the_hold = None;

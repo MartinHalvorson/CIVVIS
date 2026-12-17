@@ -38,88 +38,8 @@
 //! one).
 
 use super::*;
-use crate::name::Name;
-
-/// The farthest ring a city buys a plot in: the host quotes plots up to
-/// three tiles from the centre, beside the city's own territory.
-const GUN_TILE_RING: i32 = 3;
-
-/// A land siege gun, read as `siege-buys-the-gun-resource` reads one.
-fn land_gun(spec: &crate::rules::UnitSpec) -> bool {
-    spec.class == "military"
-        && spec.siege
-        && spec.has_ranged_attack()
-        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-}
 
 impl AdvancedAi {
-    /// `gun-resource-buys-the-tile`: the strategic resources a land siege
-    /// gun we can build now needs (tech and civic in hand, our own version,
-    /// not obsolete), revealed to us, of which the empire draws no income,
-    /// holds less than one gun's block (its cost plus
-    /// [`super::gun_resource::GUN_RESOURCE_FUEL_TURNS`] of its upkeep) and
-    /// owns no deposit yet. Empty off a Domination seat.
-    pub(super) fn gun_tile_resources_wanted(&self, g: &Game, pid: usize) -> BTreeSet<Name> {
-        // `war-in-hand-buys-the-gun-resource`: a war in hand opens the want
-        // under any victory target. Domination only with the gene off.
-        if !self.gun_resource_campaign_open(g, pid) {
-            return BTreeSet::new();
-        }
-        let player = &g.players[pid];
-        let cities: BTreeSet<u32> = g.player_city_ids(pid).into_iter().collect();
-        // A workable land deposit inside our borders already: its Builder
-        // brings the income, and another tile would only wait beside it. A
-        // sea deposit is not one (its Offshore Oil Rig waits on Plastics).
-        let owned = |resource: Name| {
-            g.map.tiles.values().any(|tile| {
-                tile.resource == Some(resource)
-                    && !g.rules.is_water(tile)
-                    && tile.district.is_none()
-                    && tile.wonder.is_none()
-                    && tile.owner_city.is_some_and(|cid| cities.contains(&cid))
-            })
-        };
-        let mut wanted = BTreeSet::new();
-        for (kind, spec) in g.rules.units.iter() {
-            let Some(resource) = spec.requires_resource else {
-                continue;
-            };
-            if !land_gun(spec)
-                || !spec.buildable
-                || spec.tech.is_some_and(|tech| !player.techs.contains(&tech))
-                || spec
-                    .civic
-                    .is_some_and(|civic| !player.civics.contains(&civic))
-                || spec
-                    .unique_to
-                    .as_deref()
-                    .is_some_and(|civ| !g.owns_civ_unique(pid, civ))
-                || g.player_unit_replacement(pid, *kind) != *kind
-                || g.unit_is_obsolete(pid, *kind)
-            {
-                continue;
-            }
-            let revealed = g.rules.resources.get(&resource).is_some_and(|res| {
-                res.class == "strategic"
-                    && res
-                        .tech
-                        .as_ref()
-                        .is_none_or(|tech| player.techs.contains(tech))
-            });
-            let block = spec.resource_cost.max(0.0)
-                + spec.resource_maintenance.max(0.0) * super::gun_resource::GUN_RESOURCE_FUEL_TURNS;
-            if revealed
-                && g.strategic_resource_rate(pid, resource.as_str()) <= 0.0
-                && g.strategic_stockpile(pid, resource) < block
-                && !wanted.contains(&resource)
-                && !owned(resource)
-            {
-                wanted.insert(resource);
-            }
-        }
-        wanted
-    }
-
     /// `gun-resource-buys-the-tile`: the reserve the tile buy keeps, given
     /// the purchase pass's `reserve`: the army's upkeep floor (and the
     /// threatened city's defender, `threatened-city-reserve`), never more

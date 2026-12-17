@@ -64,9 +64,6 @@ const FRONT_ARRIVAL_MARGIN: u32 = 2;
 /// See `BasicAi::front_weighted_floor`: below this share of its floor the
 /// army is built wherever a queue is free.
 const FRONT_FLOOR_SHARE: f64 = 0.75;
-/// See `BasicAi::front_weighted_floor_2`: how close to the campaign's target
-/// a city must stand to build the floor's unit ahead of its economy.
-const FRONT_NEAR_TILES: i32 = 8;
 
 /// The gates of `BasicAi::pick_item`'s Settler step; see
 /// `BasicAi::settler_gates`.
@@ -3547,60 +3544,6 @@ impl BasicAi {
         }
     }
 
-    /// Expected damage enemies could deliver after one approach step. Ranged
-    /// and siege units use this to prefer standoff tiles outside return reach.
-    pub(crate) fn projected_counter_damage(
-        &self,
-        g: &Game,
-        uid: u32,
-        tile: Pos,
-        hostile_units: &[u32],
-    ) -> f64 {
-        let defender = &g.units[&uid];
-        hostile_units
-            .iter()
-            .filter_map(|enemy| g.units.get(enemy).map(|unit| (*enemy, unit)))
-            .filter(|(_, enemy)| {
-                let spec = &g.rules.units[enemy.kind];
-                spec.class == "military" && (spec.is_melee_capable() || spec.has_ranged_attack())
-            })
-            .filter_map(|(enemy_id, enemy)| {
-                let enemy_spec = &g.rules.units[enemy.kind];
-                let ranged = enemy_spec.has_ranged_attack();
-                let attack_range = if ranged {
-                    g.unit_attack_range(enemy_id).max(1)
-                } else {
-                    1
-                };
-                // Price the enemy's next turn, when movement refreshes; its
-                // leftover points from the previous turn are irrelevant.
-                // Ordinary land units can take at least one approach step,
-                // while siege cannot move and fire without a promotion.
-                let approach = (!enemy_spec.siege) as i32;
-                (g.wdist(tile, enemy.pos) <= attack_range + approach).then(|| {
-                    let attack = if ranged {
-                        g.unit_ranged_attack_strength(enemy)
-                    } else {
-                        g.unit_strength(enemy, false)
-                    } + Self::class_matchup_strength(g, enemy_id, uid);
-                    // `defend-where-you-stand`: the question is what the
-                    // enemy does to us *on `tile`*, so the defender is
-                    // priced there — the unit moved, plus that tile's own
-                    // defence. `None` with the gene off, and then this is
-                    // the strength it has always used. See
-                    // `advanced/engine_pricing.rs`.
-                    let defense = self
-                        .defence_base_where_it_would_stand(g, uid, tile)
-                        .unwrap_or_else(|| g.unit_strength(defender, true))
-                        + Self::class_matchup_strength(g, uid, enemy_id);
-                    let attack = effective_strength(attack, enemy.hp);
-                    let defense = effective_strength(defense, defender.hp);
-                    30.0 * ((attack - defense) / 25.0).exp()
-                })
-            })
-            .sum()
-    }
-
     fn tech_leads_to(g: &Game, candidate: &str, target: &str) -> bool {
         candidate == target
             || g.rules.techs.get(target).is_some_and(|spec| {
@@ -4239,12 +4182,6 @@ impl BasicAi {
     pub(crate) fn disable_capital_settler_after_completion(&mut self) {
         self.capital_settler_after_completion = false;
     }
-
-    /// See `bleeding_city_garrisons_for_limitanei`.
-    pub(crate) fn enable_bleeding_city_garrisons_for_limitanei(&mut self) {}
-
-    /// The twin of `enable_bleeding_city_garrisons_for_limitanei`.
-    pub(crate) fn disable_bleeding_city_garrisons_for_limitanei(&mut self) {}
 
     /// See `retainers_garrison_the_short_cities`.
     pub(crate) fn enable_retainers_garrison_the_short_cities(&mut self) {

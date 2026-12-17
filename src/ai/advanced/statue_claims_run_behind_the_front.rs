@@ -63,46 +63,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// The rear cities the Statue's Harbor claim may use under the
-    /// threatened war's hold. `None` with the gene off, without that hold
-    /// (`threatened`), with Diplomatic Victory off, when the seat does not
-    /// reach for the Statue or it is gone, and when every city is at the
-    /// front.
-    pub(super) fn statue_harbor_rear(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        threatened: bool,
-    ) -> Option<BTreeSet<u32>> {
-        if !self.statue_claims_run_behind_the_front
-            || !threatened
-            || !g.victory_conditions.diplomatic
-            || !self.statue_harbor_on()
-            || !self.statue_harbor_seat(g)
-            || !Self::statue_still_open(g)
-        {
-            return None;
-        }
-        let rear = self.rear_cities_under_the_war_hold(g, pid, plan);
-        (!rear.is_empty()).then_some(rear)
-    }
-
-    /// The Statue's Harbor claim among the rear cities under the threatened
-    /// war's hold. Exact no-op with the gene off; see the module.
-    pub(super) fn claim_statue_harbor_behind_the_front(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        threatened: bool,
-    ) {
-        let Some(rear) = self.statue_harbor_rear(g, pid, plan, threatened) else {
-            return;
-        };
-        self.claim_statue_harbor_in(g, pid, plan, Some(&rear));
-    }
-
     /// Whether `diplo-seat-wonder-claim` admits the Statue in a rear city
     /// under the hold whatever the points in hand. Always false with the
     /// gene off or Diplomatic Victory off.

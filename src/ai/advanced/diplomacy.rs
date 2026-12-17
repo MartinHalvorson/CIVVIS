@@ -3421,7 +3421,6 @@ impl AdvancedAi {
                     "linguist",
                 ],
             };
-            let denial_priority: Vec<&str>;
             let promotion_priority: &[&str] = promotion_priority;
             if let Some(action) = promotion_priority
                 .iter()
@@ -3817,7 +3816,7 @@ impl AdvancedAi {
                 // Spy keeps its slot. Never taken with the gene off.
                 if Self::racer_spy_city_is_a_racers(g, &racer_spy_racers, current_city) {
                     if let Some(action) = Self::racer_spy_operation(&legal) {
-                        self.run_post_or_steal(g, pid, action, &legal);
+                        self.run_post_or_steal(g, pid, action);
                         self.spy_orders_until.insert(
                             spy_id,
                             g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
@@ -3858,7 +3857,7 @@ impl AdvancedAi {
                         // a Science aim. Unchanged with that gene off.
                         if !racer_spy_racers.is_empty()
                             && !racer_spy_racers.contains(&defender)
-                            && self.racer_spy_withholds(plan, mission)
+                            && self.racer_spy_withholds(mission)
                         {
                             return None;
                         }
@@ -3922,7 +3921,7 @@ impl AdvancedAi {
                     })
                     .map(|(_, _, action)| action);
                 if let Some(action) = operation {
-                    self.run_post_or_steal(g, pid, action, &legal);
+                    self.run_post_or_steal(g, pid, action);
                     self.spy_orders_until.insert(
                         spy_id,
                         g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),

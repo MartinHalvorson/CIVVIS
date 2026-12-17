@@ -20,15 +20,6 @@
 //! Off, nothing changes.
 
 use super::*;
-use crate::game::City;
-
-/// A Bomber's range: the farthest a city of ours may stand from a rival
-/// capital and still base the strikes on its walls.
-pub(super) const FOOTHOLD_REACH: i32 = 10;
-
-/// The campaign value of a town that would be our first base within
-/// [`FOOTHOLD_REACH`] of a rival capital. See the module.
-pub(super) const FOOTHOLD_VALUE: f64 = 90.0;
 
 impl AdvancedAi {}
 

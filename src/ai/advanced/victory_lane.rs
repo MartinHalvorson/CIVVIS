@@ -137,51 +137,6 @@ pub(super) fn victory_point_value() -> f64 {
 }
 
 impl AdvancedAi {
-    /// The victory this empire is racing, when its plan carries no victory
-    /// content of its own.
-    ///
-    /// `None` unless the plan is `Expansion` — see the module header for why
-    /// a war posture is deliberately out of scope — and `None` when the
-    /// raced lane is not one of the four economic victories, so a seat whose
-    /// best lane is Conquest or the score tally keeps the plan it already
-    /// has.
-    pub(super) fn raced_lane(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<GrandStrategy> {
-        if plan.strategy != GrandStrategy::Expansion {
-            return None;
-        }
-        let lane = self.victory_focus(g, pid).strategy;
-        matches!(
-            lane,
-            GrandStrategy::Science
-                | GrandStrategy::Culture
-                | GrandStrategy::Religion
-                | GrandStrategy::Diplomacy
-        )
-        .then_some(lane)
-    }
-
-    /// The raced lane when `armed` and the plan has no victory content of its
-    /// own, the plan's own strategy otherwise. Every lane gene below is one
-    /// call to this at one decider.
-    fn lane_or_plan(
-        &self,
-        armed: bool,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> GrandStrategy {
-        if armed {
-            self.raced_lane(g, pid, plan).unwrap_or(plan.strategy)
-        } else {
-            plan.strategy
-        }
-    }
-
     /// `lane-great-people`: the lane Great Person patronage and the Great
     /// Person points a project earns are ranked by.
     ///
@@ -230,7 +185,7 @@ impl AdvancedAi {
     }
 
     /// `lane-policy-deck`: the lane the policy cards are chosen for.
-    pub(super) fn policy_lane(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> GrandStrategy {
+    pub(super) fn policy_lane(&self, plan: &StrategicPlan) -> GrandStrategy {
         if self.victory_portfolio {
             return self.portfolio_objective(plan.strategy);
         }

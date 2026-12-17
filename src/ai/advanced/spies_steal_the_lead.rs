@@ -77,74 +77,21 @@ use super::*;
 /// The operation this gene runs.
 pub(crate) const STEAL_OPERATION: &str = "steal_tech_boost";
 
-/// The host's success odds under which a steal is not started (when the host
-/// gave odds). Live 080206Z lost both of its late steals in the leader's
-/// cities (t159, t164) while the early ones (t113-126) landed 6 of 8. At ~300
-/// Science a Eureka against a 150-260 Production Spy, a steal below this is a
-/// losing trade.
-pub(crate) const STEAL_MIN_SUCCESS: f64 = 0.4;
-
-/// Outside a Science plan make a riskier choice than Listening Post only
-/// on the host's 62% or better rung. In the retained 14–15 Dec 2026 games
-/// 43 of 62 steals at these prices landed. We lost 18 Spies.
-const POST_STEAL_MIN_SUCCESS: f64 = 0.60;
-
-/// Technologies a rival must know that we lack before a Spy is trained to
-/// steal from it.
-pub(crate) const STEAL_MIN_LACKED: usize = 3;
-
-/// Turns since a city was last attacked under which it keeps its queue (the
-/// denial claim's rule).
-const STEAL_CLAIM_ATTACK_MEMORY: u32 = 4;
-
 impl AdvancedAi {
-    /// The Steal Tech Boost offered to `spy` where it stands: on the board's
-    /// menu, and on the host's when the host sent one (a host menu without it
-    /// means the host would refuse the order).
-    pub(super) fn steal_the_lead_offered<'a>(
-        g: &Game,
-        spy: u32,
-        legal: &'a [Action],
-    ) -> Option<&'a Action> {
-        let host_refuses = g
-            .host_unit_facts
-            .get(&spy)
-            .and_then(|facts| facts.spy_missions.as_ref())
-            .is_some_and(|menu| !menu.contains(STEAL_OPERATION));
-        if host_refuses {
-            return None;
-        }
-        legal.iter().find(
-            |action| matches!(action, Action::SpyMission { mission, .. } if mission == STEAL_OPERATION),
-        )
-    }
-
     /// Replace just the fallback Listening Post. At the first sight of a
     /// Spaceport here, or once a rival has landed its second project, keep
     /// the safe operation that denial can interrupt. The public technology
     /// count and this turn's offer suffice, even without the rival's tree.
-    fn native_listening_post_steal<'a>(
-        &self,
-        g: &Game,
-        pid: usize,
-        fallback: &Action,
-        legal: &'a [Action],
-    ) -> Option<&'a Action> {
+    fn native_listening_post_steal<'a>(&self, fallback: &Action) -> Option<&'a Action> {
         let Action::SpyMission { spy, mission, .. } = fallback else {
             return None;
         };
         return None;
     }
 
-    pub(super) fn run_post_or_steal(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        fallback: &Action,
-        legal: &[Action],
-    ) {
+    pub(super) fn run_post_or_steal(&self, g: &mut Game, pid: usize, fallback: &Action) {
         if let Some(action @ Action::SpyMission { spy, .. }) =
-            self.native_listening_post_steal(g, pid, fallback, legal)
+            self.native_listening_post_steal(fallback)
         {
             if g.apply(pid, action).is_ok() {
                 self.steal_the_lead_note(g, pid, *spy, "a peacetime Listening Post");
@@ -164,57 +111,11 @@ impl AdvancedAi {
             .and_then(|target| target.success)
     }
 
-    /// Whether the steal stands aside for Disrupt Rocketry where `spy`
-    /// stands: whenever the disruption is offered (by the board or the
-    /// host), so the denial genes keep their pre-gene path there. A later
-    /// gene that disrupts only at the racer's match point narrows this
-    /// predicate, and the steal then fills the turns it withholds.
-    pub(super) fn steal_yields_to_the_disrupt(&self, g: &Game, spy: u32, legal: &[Action]) -> bool {
-        // `disrupt-waits-for-the-match-point`: where the gene withholds the
-        // Disrupt (a racer's city before its last projects) the steal stands
-        // aside too, so the Spy runs the pass's safe operation (Listening
-        // Post or Gain Sources, 6-7% deaths against 50-64% for Disrupt and
-        // steal there) and lives to the match point.
-        Self::racer_spy_disrupt_offered(g, spy, legal) || self.disrupt_withheld_here(g, spy)
-    }
-
     /// Whether `mission` stays withheld outside the racers' cities by
     /// `racer-keeps-the-spies`: its capture-risk list, less Steal Tech Boost
     /// under this gene.
-    pub(super) fn racer_spy_withholds(&self, plan: &StrategicPlan, mission: &str) -> bool {
+    pub(super) fn racer_spy_withholds(&self, mission: &str) -> bool {
         Self::racer_spy_risky(mission)
-    }
-
-    /// Record whether the host's menu for `spy`, standing in a foreign
-    /// `city`, offers Steal Tech Boost at good odds: a menu without it (or
-    /// pricing it under [`STEAL_MIN_SUCCESS`]) marks the city dry
-    /// for `STEAL_DRY_MEMORY_TURNS` standard turns; a menu with it clears the mark. No
-    /// host menu (a native board, or a busy Spy) leaves the memory alone.
-    pub(super) fn steal_note_dry_city(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        spy: u32,
-        city: Option<u32>,
-    ) {
-        let Some(city) = city.filter(|city| g.cities.get(city).is_some_and(|c| c.owner != pid))
-        else {
-            return;
-        };
-        let Some(menu) = g
-            .host_unit_facts
-            .get(&spy)
-            .and_then(|facts| facts.spy_missions.as_ref())
-        else {
-            return;
-        };
-        // A steal the host prices under the floor is as good as none.
-        let poor = Self::steal_odds(g, spy).is_some_and(|odds| odds < STEAL_MIN_SUCCESS);
-        if menu.contains(STEAL_OPERATION) && !poor {
-            self.steal_dry_cities.remove(&city);
-        } else {
-            self.steal_dry_cities.insert(city, g.turn);
-        }
     }
 
     /// Count and journal a steal the pass just started. `instead` names what
@@ -246,36 +147,6 @@ impl AdvancedAi {
                "A Spy steals a Eureka in {rival}'s {city_name}";
                "spies-steal-the-lead: {rival} knows {lacked} technologies we lack; \
                 Steal Tech Boost{odds} instead of {instead}");
-    }
-
-    /// The rivals worth a steal: met, living majors we are not allied with,
-    /// a Campus of theirs on a tile we have seen, and at least
-    /// [`STEAL_MIN_LACKED`] technologies we lack.
-    pub(super) fn steal_targets(g: &Game, pid: usize) -> Vec<usize> {
-        let ours = &g.players[pid].techs;
-        let explored = &g.players[pid].explored;
-        (0..g.players.len())
-            .filter(|other| *other != pid)
-            .filter(|other| {
-                let player = &g.players[*other];
-                player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.has_met(pid, *other)
-                    && !g.are_allied(pid, *other)
-                    && player
-                        .techs
-                        .iter()
-                        .filter(|tech| !ours.contains(*tech))
-                        .count()
-                        >= STEAL_MIN_LACKED
-                    && g.player_city_ids(*other).iter().any(|cid| {
-                        g.cities[cid].districts.iter().any(|(district, tile)| {
-                            g.district_family(*district) == "campus" && explored.contains(tile)
-                        })
-                    })
-            })
-            .collect()
     }
 
     /// Whether `item`, at the head of a queue, is routine work a Spy may

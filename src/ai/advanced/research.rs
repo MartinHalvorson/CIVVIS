@@ -21,12 +21,6 @@ mod host_offer;
 mod native_three_seat_defender;
 mod walls_interrupt;
 
-/// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
-/// gains on a Science aim under the gene, Guilds (its prerequisite) half: the
-/// scale of the lanes' own civic bonuses below (Diplomacy +60 for Political
-/// Philosophy, Civil Service and Guilds).
-pub(crate) const STEAL_CIVIC_VALUE: f64 = 60.0;
-
 impl AdvancedAi {
     /// The technology behind the best Campus building this empire is already
     /// equipped to use and cannot research its way to on merit.

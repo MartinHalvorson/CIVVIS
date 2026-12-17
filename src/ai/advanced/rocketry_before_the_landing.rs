@@ -117,44 +117,6 @@ impl AdvancedAi {
             .max()
             .map(|(lead, std::cmp::Reverse(rival))| RocketryRaceSignal::TechLead(rival, lead))
     }
-
-    /// Whether the open Rocketry goal takes the air arm's slot: the gene is
-    /// on, its goal is open, and the air arm's own pick is Advanced Flight
-    /// (not a ground recovery hand-off).
-    pub(super) fn rocketry_outranks_the_air_goal(
-        rocketry_goal: Option<&str>,
-        air_decision: (Option<Name>, Option<&str>),
-    ) -> bool {
-        rocketry_goal.is_some()
-            && air_decision.0.is_none()
-            && air_decision.1 == Some(super::air_surge::AIR_SURGE_GOAL_TECH)
-    }
-
-    /// The journal reason for a research step this gene chose.
-    pub(super) fn rocketry_before_the_landing_reason(
-        &self,
-        g: &Game,
-        pid: usize,
-        step: &str,
-    ) -> String {
-        let civ = |rival: usize| g.players[rival].civ.clone();
-        let why = match Self::rocketry_race_signal(g, pid) {
-            Some(RocketryRaceSignal::Landed(rival, landed)) => {
-                format!("{} has landed {landed} space project(s)", civ(rival))
-            }
-            Some(RocketryRaceSignal::SeenPad(rival)) => {
-                format!("{} stands a Spaceport we have seen", civ(rival))
-            }
-            Some(RocketryRaceSignal::TechLead(rival, lead)) => {
-                format!("{} leads us by {lead} technologies", civ(rival))
-            }
-            None => "the race is open".to_string(),
-        };
-        format!(
-            "rocketry-before-the-landing: the {step} step toward rocketry; {why}, and our first \
-             Spaceport waits on Rocketry, not on a further army tier or the bombers"
-        )
-    }
 }
 
 #[cfg(test)]

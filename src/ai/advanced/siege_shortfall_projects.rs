@@ -38,20 +38,6 @@ pub(crate) const SIEGE_SHORTFALL_LAND_PER_CITY: usize = 3;
 const SIEGE_SHORTFALL_FRESH_TURNS: u32 = 1;
 
 impl AdvancedAi {
-    /// `siege-shortfall-claims-the-projects`: note that the siege train on
-    /// `cid` held this turn with its force's `strength` under `bill`, or
-    /// clear the note when it did not. No-op with the gene off.
-    pub(super) fn note_siege_shortfall(&mut self, cid: u32, turn: u32, short: bool) {
-        if !self.siege_shortfall_claims_the_projects {
-            return;
-        }
-        if short {
-            self.siege_force_short.insert(cid, turn);
-        } else {
-            self.siege_force_short.remove(&cid);
-        }
-    }
-
     /// Whether, on a Domination seat, a siege train held short of its bill
     /// within the last [`SIEGE_SHORTFALL_FRESH_TURNS`] on a city whose owner
     /// we are still at war with. Always `false` with the gene off.

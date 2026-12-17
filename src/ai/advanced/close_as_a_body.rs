@@ -67,15 +67,6 @@ const BODY_PACE_PENALTY: f64 = 2.0;
 /// applies to it — the same two tiles the contact zone and the arrival
 /// profile use.
 pub(super) const CONTACT_RANGE: i32 = 2;
-/// A shooter is worth screening when an enemy stands within this many tiles
-/// of the force; beyond it there is nothing to screen against yet and the
-/// march terms decide.
-const SCREEN_BAND: i32 = 6;
-/// The screened tile, in screen weights. Two: the screened tile is usually
-/// the one a step behind the exposed one, and the shipped depth and spacing
-/// terms price that step at about five, so one screen weight would never
-/// win it and the term would be decoration.
-const SHOOTER_SCREEN_WEIGHT: f64 = 2.0;
 
 /// The pace of a force on the march, read once per unit turn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,16 +76,6 @@ pub(super) struct BodyPace {
     pub anchor_distance: i32,
     /// The slowest member's movement — what the body can cover this turn.
     pub pace: i32,
-}
-
-/// What a shooter's tile is read against: the force's melee with their
-/// distance to the nearest enemy, and the enemies.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct ScreenFrame {
-    /// Each melee member other than the mover: its tile and its distance to
-    /// the nearest enemy.
-    pub melee: Vec<(Pos, i32)>,
-    pub enemies: Vec<Pos>,
 }
 
 fn nearest(g: &Game, from: Pos, to: &[Pos]) -> i32 {
@@ -157,22 +138,6 @@ impl AdvancedAi {
             return 0.0;
         }
         BODY_PACE_PENALTY * self.base.w.objective_progress * progress * f64::from(excess)
-    }
-
-    /// The screen a shooter's tile receives: `SHOOTER_SCREEN_WEIGHT` screen
-    /// weights when a melee friend stands beside the tile and nearer the
-    /// enemy than it, else nothing.
-    pub(super) fn screen_bonus(&self, g: &Game, tile: Pos, frame: &ScreenFrame) -> f64 {
-        let reach = nearest(g, tile, &frame.enemies);
-        let covered = frame
-            .melee
-            .iter()
-            .any(|(pos, their_reach)| g.wdist(tile, *pos) == 1 && *their_reach < reach);
-        if covered {
-            SHOOTER_SCREEN_WEIGHT * self.base.w.screen
-        } else {
-            0.0
-        }
     }
 }
 

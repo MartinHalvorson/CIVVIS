@@ -31,8 +31,7 @@
 //! claim holds keeps its queue, like the Granary, Builder, Aqueduct and
 //! University heads the rule already keeps. Off, nothing changes.
 
-use super::{AdvancedAi, StrategicPlan};
-use crate::game::{Game, Item};
+use super::AdvancedAi;
 
 impl AdvancedAi {}
 

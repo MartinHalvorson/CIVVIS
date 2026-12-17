@@ -74,43 +74,12 @@
 //! `score-seat-trims-the-idle-army:` for the army.
 use super::*;
 
-/// Turns before the turn limit inside which an item that cannot finish by the
-/// tally is worth nothing. Fifteen Online turns is a District or a cheap
-/// wonder at the live seat's 20-30 Production.
-pub(super) const SCORE_SPRINT_TURNS: u32 = 15;
-
 /// Turns a finished Settler is allowed to walk to its site before the tally.
 pub(super) const SCORE_SPRINT_SETTLER_WALK: f64 = 4.0;
-
-/// How often the army line is repeated while nothing it reports changes.
-const SCORE_ARMY_LINE_EVERY: u32 = 10;
-
-/// Rough points per 100 Production of what the freed queues buy instead of a
-/// unit: a Library (45 Online) is 1 point, a wonder (400) 15 plus its moment,
-/// a District 2 and a Settler 5 plus its citizens. Journal arithmetic only.
-const SCORE_POINTS_PER_HUNDRED_PRODUCTION: f64 = 2.0;
-
-/// `score-seat-trims-the-idle-army`: the first turn, in Standard turns, on
-/// which the trim may act: 80 at Online (`GameSpeed::scale_turns`, 66%). Eleven Rome games of 2026-11-12: five
-/// rival declarations came at t24-t51 and four cities fell at t30-t58
-/// (Ostia, the capital, Antium, Ostia); the waste the trim was built for came
-/// after t100 (game one: Artillery 1,179, Cuirassiers 620, Bombards 457).
-pub(super) const SCORE_TRIM_FROM_STANDARD: u32 = 120;
-
-/// `score-seat-trims-the-idle-army`: cities held before the trim acts.
-pub(super) const SCORE_TRIM_MIN_CITIES: usize = 4;
 
 /// `score-seat-trims-the-idle-army`: the trimmed land target never falls
 /// below this many bodies, nor below one a city.
 pub(super) const SCORE_TRIM_MIN_ARMY: usize = 4;
-
-/// `score-seat-trims-the-idle-army`: our military must be at least this share
-/// of the strongest neighbour's. In the eleven Rome games every city lost to
-/// a major followed a declaration made at 0.12-0.54 of the declarer's
-/// military (8 of 9 such declarations cost a city), and no declaration made
-/// at 0.85 or more cost one by itself (0 of 9); games nobody declared in sat
-/// at 0.17-0.72. 0.8 keeps the margin above every losing ratio.
-pub(super) const SCORE_TRIM_NEIGHBOUR_RATIO: f64 = 0.8;
 
 /// `score-seat-trims-the-idle-army`: a major with a known city this close to
 /// one of ours is a neighbour (`near-rival-deterrence`'s radius).
@@ -181,96 +150,6 @@ impl AdvancedAi {
             })
             .map(|other| (other.id, g.military_power(other.id)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-    }
-
-    /// Whether `cid` stands within [`SCORE_TRIM_NEIGHBOUR_TILES`] of a known
-    /// city of another major and has no land soldier of ours on its tile.
-    pub(super) fn score_seat_frontier_without_garrison(g: &Game, pid: usize, cid: u32) -> bool {
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let frontier = g.cities.values().any(|other| {
-            other.owner != pid
-                && g.players.get(other.owner).is_some_and(|owner| {
-                    owner.alive && !owner.is_minor && !owner.is_barbarian && !owner.is_free_city
-                })
-                && g.wdist(city.pos, other.pos) <= SCORE_TRIM_NEIGHBOUR_TILES
-        });
-        frontier
-            && !g.units.values().any(|unit| {
-                unit.owner == pid
-                    && unit.pos == city.pos
-                    && g.rules
-                        .units
-                        .get(&unit.kind)
-                        .is_some_and(|spec| spec.class == "military" && spec.domain.is_none())
-            })
-    }
-
-    /// Turns left in which a finished item still counts at the tally: the
-    /// turn limit's own end-of-turn completions are scored (the live tally
-    /// row is written the turn after the limit).
-    fn score_seat_turns_to_tally(g: &Game) -> Option<u32> {
-        (g.max_turns > 0 && g.turn <= g.max_turns).then(|| g.max_turns - g.turn + 1)
-    }
-
-    /// The land target the stock scorer would ask at peace, for the journal:
-    /// one body a city, two in the foundation window, weighed by the
-    /// strongest met major (`peacetime-deterrence`).
-    fn score_seat_stock_army_target(&self, g: &Game, pid: usize, city_count: usize) -> usize {
-        let base = if self.victory_planning && !self.phase_specialization_active(g) {
-            city_count.saturating_mul(2)
-        } else {
-            city_count
-        };
-        self.enemy_weighted_army_target(g, pid, base)
-    }
-
-    /// The Production cost of the strongest land unit `cid` can train, for
-    /// the journal's arithmetic.
-    fn score_seat_unit_cost(g: &Game, pid: usize, cid: u32) -> Option<f64> {
-        g.rules
-            .units
-            .iter()
-            .filter(|(_, spec)| spec.class == "military" && spec.domain.is_none())
-            .filter_map(|(name, spec)| {
-                let item = Item::Unit { unit: *name };
-                g.can_produce(pid, cid, &item).then(|| {
-                    (
-                        spec.strength.max(spec.ranged_attack_strength()),
-                        g.item_remaining_cost_for_city(pid, cid, &item),
-                    )
-                })
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, cost)| cost)
-    }
-
-    fn journal_score_seat_army(&mut self, g: &Game, pid: usize) {
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
-        return;
-    }
-
-    fn journal_score_seat_sprint(&mut self, g: &Game) {
-        let Some(left) = Self::score_seat_turns_to_tally(g) else {
-            return;
-        };
-        if left > SCORE_SPRINT_TURNS || self.score_seat_journal.sprint == Some(g.max_turns) {
-            return;
-        }
-        self.score_seat_journal.sprint = Some(g.max_turns);
-        think!(self.journal(), Cities, Decision,
-               "{left} turns to the tally at turn {}: nothing is started that cannot finish",
-               g.max_turns;
-               "score-seat-plays-for-points: an item finished after the tally is 0 points (a \
-                Settler also needs {SCORE_SPRINT_SETTLER_WALK:.0} turns to found); the first \
-                Rome game left 601 Production unfinished at turn 171");
     }
 }
 

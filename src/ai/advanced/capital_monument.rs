@@ -44,33 +44,7 @@ pub(crate) const CAPITAL_MONUMENT_MAX_STANDARD: u32 = 20;
 /// its Monument.
 pub(crate) const CAPITAL_MONUMENT_MIN_CITIES: usize = 2;
 
-impl AdvancedAi {
-    /// Whether the capital's queue head `item` may wait for the Monument:
-    /// not a Settler, Walls, a wonder, a project or a repair, and not
-    /// finishing this turn.
-    fn capital_monument_may_defer(g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
-        if Self::live_gp_cultural_building_commitment(g, pid, cid, item) {
-            return false;
-        }
-        let remaining =
-            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
-        if remaining <= g.city_yields(cid).production {
-            return false;
-        }
-        match item {
-            Item::Unit { unit } => *unit != "settler" && g.rules.units.contains_key(unit),
-            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-            }),
-            Item::District { .. } => true,
-            _ => false,
-        }
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

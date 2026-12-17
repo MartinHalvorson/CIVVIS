@@ -8,14 +8,6 @@
 
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 
-/// `domination-siege-research-2`: the target's wall pool, current or full,
-/// from which a stronger buildable land siege design is worth researching
-/// although one is already fielded. 300 is the Medieval tier. Live King
-/// 2026-10-03T072557Z: the Cree held 400-HP walls from t123, our siege train
-/// stayed on Trebuchets (Bombard 45) until a single Bombard at t142, and the
-/// siege of Mistahi-Sipihk sat in Stage from t108 to t154 at "7.9 turns to
-/// breach vs 5.2 endurance"; Metal Casting came at t142.
-const SIEGE_UPGRADE_WALL_HP: i32 = 300;
 use crate::game::{Game, Item};
 use crate::name::Name;
 

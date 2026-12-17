@@ -65,34 +65,6 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// Opens the growth claims to the rear cities for this idle-queue pass,
-    /// when the war holds the claims and the gene is on. Returns whether any
-    /// rear city is open. Otherwise it clears the set and returns false, and
-    /// every claim reads every city as it does today.
-    pub(super) fn open_rear_cities_under_the_war_hold(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        war_holds: bool,
-    ) -> bool {
-        self.rear_cities_open_under_the_hold = None;
-        if !war_holds || !self.rear_cities_grow_through_the_war_hold {
-            return false;
-        }
-        let rear = self.rear_cities_under_the_war_hold(g, pid, plan);
-        if rear.is_empty() {
-            return false;
-        }
-        think!(self.journal(), Cities, Detail,
-               "Rear cities grow through the war hold";
-               "{} of {} cities are away from the front; \
-                Granary/Aqueduct/Neighbourhood/Builder/Campus/Trader claims stay open there, first Campus included",
-               rear.len(), g.player_city_ids(pid).len());
-        self.rear_cities_open_under_the_hold = Some(rear);
-        true
-    }
-
     /// Ends the pass [`Self::open_rear_cities_under_the_war_hold`] opened.
     pub(super) fn close_rear_cities_under_the_war_hold(&mut self) {
         self.rear_cities_open_under_the_hold = None;

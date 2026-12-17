@@ -106,17 +106,6 @@ pub(super) const DECLARATION_BREAKER_PATIENCE: u32 = 10;
 /// its turns within this share of the force's endurance before the war opens
 /// — the margin the siege's own Stage -> Invest entry asks.
 pub(super) const DECLARATION_BREACH_SHARE: f64 = 0.8;
-/// `weak-target-skips-the-muster`: the share of our military the target's
-/// may not exceed for the train to skip the muster. The muster keeps a
-/// waiting body out of the reach of the target's field army and cities; it
-/// costs most where the target's other cities cluster round the objective,
-/// barring every nearer stand. Live Emperor civvis-20261007T084638Z (game
-/// 330): Cartagena stood among Valencia (4 tiles), Toledo (6), Madrid and
-/// Barcelona (7), all behind 400 walls, so the train held 12-16 tiles out
-/// ("425 strength within 10 tiles against a bill of 445") while Spain's
-/// military stood at 105 against our 1,419. Over 10-06/07, 448 city-turns
-/// of muster holds in 46 runs came at a target under this share.
-pub(super) const MUSTER_WEAK_TARGET_SHARE: f64 = 0.3;
 /// `unwalled-target-declares-into-the-strike`: the share of an unwalled
 /// objective's health the declaration turn's own blows must take.
 pub(super) const FIRST_STRIKE_SHARE: f64 = 0.5;
@@ -242,13 +231,6 @@ pub(super) const KILL_MARGIN: f64 = 1.15;
 pub(super) const INVEST_PATIENCE: u32 = 3;
 /// A siege record nobody has assessed for this many turns is dropped.
 const SIEGE_MEMORY: u32 = 3;
-/// `guns-post-for-a-near-breach`: the guns of a walled siege whose shots
-/// open the standing walls within this many turns enter their firing posts
-/// on a survivable reply rather than on [`ENTRY_HP_MARGIN`] over it.
-pub(super) const NEAR_BREACH_TURNS: f64 = 4.0;
-/// `guns-post-for-a-near-breach`: posted guns this far from the city count
-/// toward the near breach; a two-move gun closes from here in one turn.
-pub(super) const NEAR_BREACH_REACH: i32 = STAGING_FAR + 2;
 /// `guns-post-for-a-near-breach`: a near-breach gun enters while its health
 /// covers the upper roll of the expected reply (the engine's roll is uniform
 /// on 0.8-1.2 of the centre).
@@ -256,10 +238,6 @@ pub(super) const NEAR_BREACH_REPLY_ROLL: f64 = 1.2;
 /// The approach's margin over the expected reply on a post inside the
 /// city's strike ring.
 pub(super) const ENTRY_HP_MARGIN: f64 = 20.0;
-/// `stage-musters-out-of-reach`: while the train cannot yet close, a melee
-/// or shooter member stands only where the shared danger reading is under
-/// this share of its health.
-pub(super) const MUSTER_DANGER_SHARE: f64 = 0.5;
 /// `stage-musters-out-of-reach`: members within this many tiles of the city
 /// count as gathered for the advance.
 pub(super) const MUSTER_FAR: i32 = STAGING_FAR + 3;
@@ -267,35 +245,7 @@ pub(super) const MUSTER_FAR: i32 = STAGING_FAR + 3;
 /// the damage budget over members this far out, since a staging gun holds
 /// on its own danger line, often behind the muster.
 pub(super) const MUSTER_BREACH_FAR: i32 = STAGING_FAR + 5;
-/// `stage-musters-out-of-reach`: standard turns a train that closed from the
-/// muster line keeps closing while it still meets the bill with a breaker,
-/// whatever its damage budget reads. Live King civvis-20261006T021637Z
-/// (game 183) read Kish's mustered budget at 8.8 turns against 8.4
-/// endurance, closed on turns 115, 120, 125 and 131 and fell back between:
-/// its Bombards drifted across the ten-tile reading line, eight to ten tiles
-/// out, and every fall-back pulled them out again, so no close lasted the
-/// march of a six-step road.
-pub(super) const MUSTER_COMMIT_TURNS: u32 = 5;
 
-/// `muster-walks-the-road`: the longest dry road, in steps from the staging
-/// band, a mustering member reads: the Stage march's own [`STAGE_DRY_LIMIT`],
-/// so a member walks in by the road its march would take once the train
-/// closes.
-pub(super) const MUSTER_ROAD_STEPS: usize = STAGE_DRY_LIMIT;
-
-/// `stage-musters-out-of-reach`: a train that closed at `closed`, within
-/// `window` turns of `turn`, keeps closing while the whole train still meets
-/// the bill (its members walk in from the muster line) and no breaker hold
-/// reads.
-pub(super) fn muster_commitment_holds(
-    closed: Option<u32>,
-    turn: u32,
-    window: u32,
-    billed: bool,
-    breaker_hold: bool,
-) -> bool {
-    billed && !breaker_hold && closed.is_some_and(|at| turn.saturating_sub(at) < window)
-}
 /// `wall-sortie-skips-the-encampment`: whether a hostile military land or sea
 /// unit stands on `pos`, the only target the wall sortie's guard and reliever
 /// slots exist for. Live Emperor civvis-20261008T192219Z (game 433): four
@@ -1126,73 +1076,6 @@ pub(super) fn ring_state(g: &Game, cid: u32) -> (usize, usize) {
     (sealed, total)
 }
 
-/// `siege-budget-projects-the-seal`: the fewest more bodies of `pid` that
-/// seal the city's ring as [`ring_state`] reads a seal (the engine's
-/// `city_under_siege`, under which the city does not heal): every passable
-/// side held by a hostile military unit or in its zone of control. A body
-/// stands on a dry ring tile with no city, Encampment or unit at war with
-/// `pid` on it, and covers its dry ring neighbours across no river; a water
-/// side is covered from land by nothing. `None` when no placement seals it.
-pub(super) fn seal_bodies_needed(g: &Game, pid: usize, cid: u32) -> Option<usize> {
-    let city = g.cities.get(&cid)?;
-    let ring: Vec<Pos> = g
-        .wdisk(city.pos, 1)
-        .into_iter()
-        .filter(|pos| *pos != city.pos)
-        .collect();
-    let dry = |pos: Pos| {
-        g.map
-            .get(pos)
-            .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-    };
-    let open: Vec<Pos> = ring
-        .iter()
-        .copied()
-        .filter(|pos| {
-            let Some(tile) = g.map.get(*pos) else {
-                return false;
-            };
-            let held = g.unit_ids_at(*pos).iter().any(|id| {
-                let unit = &g.units[id];
-                unit.owner != city.owner
-                    && g.is_at_war(city.owner, unit.owner)
-                    && g.rules.units[unit.kind].class == "military"
-            });
-            g.rules.is_passable(tile) && !held && !g.in_enemy_zoc(city.owner, *pos)
-        })
-        .collect();
-    if open.is_empty() {
-        return Some(0);
-    }
-    let stands: Vec<Pos> = ring
-        .iter()
-        .copied()
-        .filter(|pos| {
-            dry(*pos)
-                && g.city_at(*pos).is_none()
-                && g.defending_district_at(*pos).is_none()
-                && !g.unit_ids_at(*pos).iter().any(|id| {
-                    let unit = &g.units[id];
-                    unit.owner != pid && g.is_at_war(pid, unit.owner)
-                })
-        })
-        .collect();
-    let covers = |stand: Pos, pos: Pos| {
-        stand == pos || (g.wdist(stand, pos) == 1 && dry(pos) && !g.map.has_river_edge(stand, pos))
-    };
-    (1u32..1 << stands.len())
-        .filter(|mask| {
-            open.iter().all(|pos| {
-                stands
-                    .iter()
-                    .enumerate()
-                    .any(|(i, stand)| mask & (1 << i) != 0 && covers(*stand, *pos))
-            })
-        })
-        .map(|mask| mask.count_ones() as usize)
-        .min()
-}
-
 /// The taker's expected blow on the city as `do_attack` would land it: the
 /// attacker's strength at its hit points against `city_strength`, at the
 /// centre of the roll, routed through the wall pool.
@@ -1694,55 +1577,6 @@ fn keeps_to_land(g: &Game, uid: u32) -> bool {
 /// or not on land, dry ground for one on land.
 fn dry_stand(g: &Game, uid: u32, pos: Pos) -> bool {
     !keeps_to_land(g, uid) || g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
-}
-
-/// A stalled muster can need to head away from the shortest terrain road to
-/// avoid enemy fire. Flood back from safe stands in the readiness band, keeping
-/// the existing access and dry-land rules. Occupancy still belongs to this
-/// turn's reachable endpoints. Stop at the member: only shorter distances can
-/// guide its next move, so a complete map of the world is unnecessary.
-fn muster_detour_steps(
-    g: &Game,
-    uid: u32,
-    target: Pos,
-    mut safe: impl FnMut(Pos) -> bool,
-) -> BTreeMap<Pos, usize> {
-    let Some(unit) = g.units.get(&uid) else {
-        return BTreeMap::new();
-    };
-    let here = unit.pos;
-    let passable = g.road_plan_passable(uid);
-    let _memo = g.query_memo();
-    let mut walkable = |pos| {
-        g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
-            && g.wdist(pos, target) > CITY_STRIKE_RANGE
-            && passable(pos)
-            && safe(pos)
-    };
-    let mut steps = BTreeMap::new();
-    let mut queue = std::collections::VecDeque::new();
-    for pos in g.wdisk(target, MUSTER_BREACH_FAR) {
-        if walkable(pos) {
-            steps.insert(pos, 0);
-            queue.push_back(pos);
-        }
-    }
-    while let Some(current) = queue.pop_front() {
-        if current == here {
-            break;
-        }
-        let at = steps[&current];
-        if at >= MUSTER_ROAD_STEPS {
-            continue;
-        }
-        for next in g.nbrs(current) {
-            if !steps.contains_key(&next) && walkable(next) {
-                steps.insert(next, at + 1);
-                queue.push_back(next);
-            }
-        }
-    }
-    steps
 }
 
 /// The train's posts for the turn. Melee already on the ring keep their
@@ -2728,37 +2562,6 @@ impl AdvancedAi {
         !heals
             || (unit.hp >= super::battle_planner::ROTATE_HP
                 && !self.battle_planner_recovering.contains(&uid))
-    }
-
-    /// `siege-budget-projects-the-seal`: whether the fit melee of `force`
-    /// within `radius` of the city, off its ring, are enough bodies to seal
-    /// it (`seal_bodies_needed`). The melee hold the ring in Invest and Reduce
-    /// (`siege_blow`), and behind standing walls take it once the walls fall,
-    /// which is when the budget's city phase begins.
-    pub(super) fn train_seals_the_ring(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        force: &[u32],
-        radius: i32,
-    ) -> bool {
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let bodies = force
-            .iter()
-            .filter(|uid| {
-                g.units.get(uid).is_some_and(|unit| {
-                    unit.owner == pid
-                        && (2..=radius).contains(&g.wdist(unit.pos, city.pos))
-                        && arm_of(g, **uid) == Arm::Melee
-                        && g.exerts_zoc(unit)
-                        && self.siege_member_fit(g, **uid)
-                })
-            })
-            .count();
-        seal_bodies_needed(g, pid, cid).is_some_and(|needed| needed <= bodies)
     }
 
     /// Whether a gun counts as a breaker in a breach reading: fit to stand
@@ -3907,7 +3710,7 @@ impl AdvancedAi {
             Vec::new()
         };
         // `guns-enter-together`: see `staging_fog_terms`.
-        let (fog_share, fresh_only) = self.staging_fog_terms(g, pid, city, uid);
+        let (fog_share, fresh_only) = self.staging_fog_terms();
         if fresh_only {
             remembered.retain(|striker| striker.elapsed == 0);
         }
@@ -4292,139 +4095,6 @@ impl AdvancedAi {
                 wall_target);
         }
         Some(wall_action)
-    }
-
-    /// `stage-musters-out-of-reach`: a melee or shooter member of a train
-    /// that cannot yet close stands at the reachable tile nearest the city
-    /// whose shared danger reading is under [`MUSTER_DANGER_SHARE`] of its
-    /// health, and holds there; one standing over that line steps back to
-    /// the safest such tile. `None` leaves the ordinary Stage step to it.
-    ///
-    /// Stage marched every member to the staging ring alone the moment it
-    /// joined, and held it there under the defenders' reach while the bill or
-    /// a breaker was still missing. Over the 10-04/05 control runs 59% of the
-    /// 3,926 land soldiers we lost in combat died while their siege read
-    /// Stage — 772 on the three-to-five-tile ring itself — and the trains
-    /// that stood in Stage spent 7,751 siege-turns there against 2,956 in
-    /// Invest and Reduce together. Live King civvis-20261005T014503Z: the
-    /// Siege of Sydney read Stage with "0 of 10-15 units staged" from turn 133
-    /// to 159 behind 400 walls with no breaker, its Warriors, Crossbowmen and
-    /// Pike walking in one by one from eleven tiles and dying at five to
-    /// seven.
-    fn muster_step(&mut self, g: &mut Game, pid: usize, uid: u32, city: &CityView) -> Option<bool> {
-        let here = g.units.get(&uid)?.pos;
-        let limit = f64::from(g.units[&uid].hp) * MUSTER_DANGER_SHARE;
-        let mut field = self.danger_field(g, pid, true);
-        if self.shared_danger {
-            field.share(g);
-        }
-        // A hostile ranged or siege unit, or a neighbouring City Center or
-        // Encampment, strikes a waiting body every turn and takes no blow
-        // back: no muster stand lies in such a reach, whatever the danger
-        // reading. Live King game 176 lost 24% of its land soldiers on the
-        // six-to-eight-tile line while trains waited there; game 179 lost 30%
-        // there, most to the strikes of the cities beside Qusqu.
-        let ranged_reach = |g: &Game, field: &mut super::battle_planner::DangerField, pos: Pos| {
-            field.contributions(pos, uid).iter().any(|(source, blow)| {
-                *blow > 0.0
-                    && source.is_some_and(|id| {
-                        id & super::battle_planner::STRUCTURE_SOURCE != 0
-                            || g.units.get(&id).is_some_and(|unit| {
-                                unit.owner != pid && g.rules.units[unit.kind].has_ranged_attack()
-                            })
-                    })
-            })
-        };
-        let risk_here = field.rotation_danger(here, uid);
-        let shot_here = ranged_reach(g, &mut field, here);
-        let distance = g.wdist(here, city.pos);
-        let dry = |g: &Game, pos: Pos| dry_stand(g, uid, pos);
-        let nearness = |g: &Game, pos: Pos| -> i32 { g.wdist(pos, city.pos) };
-        let mut here_nearness = nearness(g, here);
-        let candidates: Vec<Pos> = g
-            .reachable(uid)
-            .into_iter()
-            .filter(|pos| {
-                *pos != here
-                    && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE
-                    && dry(g, *pos)
-                    && g.unit_ids_at(*pos).is_empty()
-            })
-            .collect();
-        // Emergency retreat must still go to the safest useful stand. Only
-        // cap voluntary staging when the unit is already safe where it stands.
-        let home_screen = (risk_here <= limit && !shot_here)
-            .then(|| muster_home_screen::for_shooter(g, pid, uid))
-            .flatten();
-        let mut stands: Vec<(i32, f64, Pos)> = Vec::new();
-        for pos in candidates {
-            if home_screen.is_some_and(|screen| !screen.keeps_cover(g, pos)) {
-                continue;
-            }
-            let risk = field.rotation_danger(pos, uid);
-            if risk <= limit && !ranged_reach(g, &mut field, pos) {
-                stands.push((nearness(g, pos), risk, pos));
-            }
-        }
-        stands.sort_by_shared(|a, b| {
-            a.0.cmp(&b.0)
-                .then_with(|| a.1.total_cmp(&b.1))
-                .then_with(|| a.2.cmp(&b.2))
-        });
-        let name = g
-            .cities
-            .get(&city.id)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        if risk_here > limit || shot_here {
-            // Over the line: the nearest safe stand, else the ordinary step.
-            let (_, risk, dest) = *stands.first()?;
-            let kind = g.units[&uid].kind;
-            if self.base.path_walk_to(g, pid, uid, dest) {
-                think!(self.journal(), Military, Detail,
-                    "Siege of {name}: the {kind} falls back to the muster line";
-                    "{here:?} reads {risk_here:.0} danger against a limit of {limit:.0} while the \
-                     train cannot close; {dest:?}, {} tiles out, reads {risk:.0}",
-                    g.wdist(dest, city.pos);
-                    city.pos);
-                return Some(true);
-            }
-            return None;
-        }
-        // Safe here: walk in only as far as the line, never past it.
-        if let Some((d, _, dest)) = stands
-            .first()
-            .copied()
-            .filter(|(d, _, _)| *d < here_nearness)
-        {
-            let kind = g.units[&uid].kind;
-            if self.base.path_walk_to(g, pid, uid, dest) {
-                think!(self.journal(), Military, Detail,
-                        "Siege of {name}: the {kind} musters at {dest:?}";
-                        "{d} tiles from the city, the nearest stand under {limit:.0} danger while the \
-                         train cannot close";
-                        city.pos);
-                return Some(true);
-            }
-        }
-        if let Some(screen) = home_screen {
-            think!(self.journal(), Military, Detail,
-                "The lone shooter keeps the home screen";
-                "a visible wartime firing lane threatens an exposed city at {:?}; no safe muster step keeps its cover",
-                screen.center;
-                screen.center);
-            return Some(self.base.fortify_or_stop(g, pid, uid));
-        }
-        if distance <= STAGING_FAR {
-            return None;
-        }
-        let kind = g.units[&uid].kind;
-        think!(self.journal(), Military, Detail,
-            "Siege of {name}: the {kind} holds at the muster line";
-            "{distance} tiles out; no safe approach move was completed under the \
-             {limit:.0} danger limit while the train cannot close";
-            city.pos);
-        Some(self.base.fortify_or_stop(g, pid, uid))
     }
 
     /// Invest and Reduce, melee: hold the ring and fortify; swing at the
@@ -5378,26 +5048,6 @@ impl AdvancedAi {
         (refused, danger)
     }
 
-    /// `guns-post-for-a-near-breach`: the fit siege guns of a walled siege in
-    /// Invest or Reduce that hold a firing post inside the city's strike ring
-    /// and stand within [`NEAR_BREACH_REACH`] of it, and the turns their
-    /// shots take to open the standing walls — when that is at most
-    /// [`NEAR_BREACH_TURNS`]. `None` with the gene off or the breach far.
-    ///
-    /// The approach charged every gun the city's whole reply plus
-    /// [`ENTRY_HP_MARGIN`], so a lone gun or a pair against a city whose
-    /// reply reads 60-80 held one tile outside its own range for as long as
-    /// the siege lasted. Over the 10-04/05 control runs, 537 walled
-    /// Invest/Reduce siege-turns had fit guns within seven tiles that would
-    /// open the walls in four turns or fewer, and only 42% saw a shot on the
-    /// city; the guns were posted two tiles out and walked to three. The
-    /// city strikes once a turn, so the group's guns share its blow
-    /// (`group_entry_danger`), and each enters while its health covers the
-    /// reply's upper roll.
-    fn near_breach(&self, g: &Game, pid: usize, city: &CityView) -> Option<(Vec<u32>, f64)> {
-        None
-    }
-
     /// `guns-post-for-a-near-breach`: one line for a gun that steps inside the
     /// strike ring the approach's [`ENTRY_HP_MARGIN`] would have kept it out
     /// of.
@@ -5457,7 +5107,7 @@ impl AdvancedAi {
     /// four and five tiles from Krakow for about 95 turns, "holds short of a
     /// hostile seen in the fog ... its blow there reads 48-55 against a limit
     /// of 27", twelve times between turns 150 and 174.
-    fn staging_fog_terms(&self, g: &Game, pid: usize, city: &CityView, uid: u32) -> (f64, bool) {
+    fn staging_fog_terms(&self) -> (f64, bool) {
         (1.0, false)
     }
 
@@ -5687,7 +5337,7 @@ impl AdvancedAi {
         if self.anvil_orders_turn != Some((g.turn, cid)) {
             let heals = !g.is_arena() || g.tactics.heal;
             self.anvil_orders = anvil_orders_for(g, pid, &city, &group.units, &hostiles, heals);
-            self.anvil_garrisons_melee(g, pid, cid, &group.units, &hostiles);
+            self.anvil_garrisons_melee(g, cid);
             self.anvil_spares_the_one_blow_step(g, pid, cid, &group.units);
             self.anvil_orders_turn = Some((g.turn, cid));
             self.anvil_rotate(g, pid, &city);

@@ -42,17 +42,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The journal line for a front city a gated claim passed over.
-    pub(super) fn journal_war_hold_front_city(&self, g: &Game, cid: u32, claim: &str) {
-        if let Some(city) = g.cities.get(&cid) {
-            think!(self.journal(), Cities, Detail,
-                   "{} keeps its queue for the war", city.name;
-                   "war-hold-keeps-the-front-queues: the war holds the claims and the city is \
-                    at the front, so it takes no {claim}");
-        }
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

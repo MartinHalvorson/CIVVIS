@@ -31,12 +31,6 @@
 
 use super::*;
 
-/// The cities a founded Religion lane holds before its lane outranks
-/// Expansion: the Holy City and the two sites the opening settles before the
-/// Prophet (`EXPANSION_BEFORE_PROPHET_CITIES`), the count the reviewed games
-/// reached at t31-t60.
-pub(super) const RELIGION_CORE_CITIES: usize = 3;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

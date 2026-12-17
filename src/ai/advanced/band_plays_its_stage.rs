@@ -50,10 +50,6 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
-/// `band-stage-needs-three-venues`: the counted stages a two-level promotion
-/// needs before it counts as reaching level 3.
-const THREE_VENUES: usize = 3;
-
 /// Seen stages by family, foreign and unpillaged, that a band might play.
 #[derive(Default)]
 struct StageCounts {
@@ -72,34 +68,6 @@ enum OrdinaryStageEvidence<'a> {
 }
 
 impl OrdinaryStageEvidence<'_> {
-    /// A named band has its own exact highlights. A newborn band can export
-    /// an empty list while the host names it, so read positive offers from
-    /// other bands instead. A known building can corroborate a peer miss,
-    /// since peers may already have used that stage.
-    fn for_promotion(g: &Game, pid: usize, uid: u32) -> Option<OrdinaryStageEvidence<'_>> {
-        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
-            return None;
-        }
-        let offered = |unit| {
-            g.host_unit_facts
-                .get(&unit)
-                .and_then(|facts| facts.concert_plots.as_ref())
-                .filter(|plots| !plots.is_empty())
-        };
-        if let Some(plots) = offered(uid) {
-            return Some(OrdinaryStageEvidence::ThisBand(plots));
-        }
-        let others: BTreeSet<_> = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && unit.id != uid && unit.kind == "rock_band")
-            .filter_map(|unit| offered(unit.id))
-            .flatten()
-            .copied()
-            .collect();
-        (!others.is_empty()).then_some(OrdinaryStageEvidence::OtherBands(others))
-    }
-
     fn supports(&self, g: &Game, city: &crate::game::City, pos: Pos, family: Name) -> bool {
         match self {
             Self::ThisBand(plots) => plots.contains(&pos),

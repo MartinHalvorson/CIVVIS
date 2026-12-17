@@ -36,108 +36,15 @@
 //!    207 to 231 at 14-15 points and took seven more Egyptian towns; Ethiopia
 //!    won on Science at 248.
 
-use super::one_war::OneWarPeace;
-use super::{AdvancedAi, VictoryTarget};
-use crate::game::{Game, DIPLOMATIC_VICTORY_POINTS};
-
-/// Standard turns of a refused CapitalSecured peace before the army moves
-/// on: `one_war::ONE_WAR_SECOND_FRONT_PATIENCE`, the same patience the second
-/// front already gives an offered peace.
-pub(crate) const CAPITAL_MOVES_ON_TURNS: u32 = 3;
-
-/// Diplomatic Victory points a contender is credited per Congress session:
-/// the leader's +2 for the winning resolution and +1 for voting with it
-/// (memory: "leader gets +3/session").
-const DVP_PER_SESSION: i64 = 3;
-
-/// A Congress session's standard length (`mirror::apply_host_congress`).
-const CONGRESS_SESSION_TURNS: u32 = 30;
-
-/// How many standard turns sooner another clock must run out than the
-/// contender's before the elimination front yields to it: a reading that is
-/// only just shorter is not worth abandoning a crushed contender for.
-const CLOCK_MARGIN_TURNS: u32 = 5;
+use super::AdvancedAi;
+use crate::game::Game;
 
 /// `elimination-yields-to-a-launch`: the engine culture clock, in standard
 /// turns (20 live turns at the seat's Online speed), at which an at-war
 /// rival's Culture Victory outranks a Diplomatic Victory elimination.
 const LAUNCH_CULTURE_CLOCK_TURNS: u32 = 40;
 
-/// The horizon inside which a rival's clock makes it "the shortest-clock
-/// threat" that keeps the front: two Congress sessions.
-const THREAT_HORIZON_TURNS: u32 = 60;
-
 impl AdvancedAi {
-    /// The turns before `rival` can reach the Diplomatic Victory if it takes
-    /// [`DVP_PER_SESSION`] points at every Congress, the next session read
-    /// from the active resolutions' expiry (now, when none is in force): the
-    /// short end of the estimate, so the elimination front yields only to a
-    /// clearly shorter clock.
-    pub(crate) fn moves_on_dvp_clock(&self, g: &Game, rival: usize) -> f64 {
-        let gap = DIPLOMATIC_VICTORY_POINTS - g.players[rival].dvp;
-        if gap <= 0 {
-            return 0.0;
-        }
-        let sessions = (gap + DVP_PER_SESSION - 1) / DVP_PER_SESSION;
-        let session = g.standard_duration(CONGRESS_SESSION_TURNS);
-        let next = g
-            .active_congress_effects
-            .iter()
-            .map(|effect| effect.expires.saturating_sub(1).saturating_sub(g.turn))
-            .min()
-            .unwrap_or(0);
-        f64::from(next) + (sessions - 1).max(0) as f64 * f64::from(session)
-    }
-
-    /// `rival`'s shortest concrete Science or Culture clock in turns: the
-    /// host's Science Victory points against their target at the current
-    /// rate, and the engine's own culture clock once
-    /// `denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS` visitors back it.
-    /// `None` when neither reading exists.
-    pub(crate) fn moves_on_race_clock(&self, g: &Game, rival: usize) -> Option<f64> {
-        let science = g
-            .observed_public_empire_stats
-            .get(&rival)
-            .and_then(|stats| {
-                let (points, needed, rate) = (
-                    stats.science_victory_points?,
-                    stats.science_victory_points_needed?,
-                    stats.science_victory_points_per_turn?,
-                );
-                (rate > 0.0 && needed > 0.0).then(|| (needed - points).max(0.0) / rate)
-            });
-        let culture = g.culture_turns_to_victory(rival).filter(|turns| {
-            *turns >= 0.0
-                && g.foreign_tourists(rival)
-                    >= super::denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS
-        });
-        match (science, culture) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
-
-    /// The living major with the shortest victory clock inside
-    /// [`THREAT_HORIZON_TURNS`] standard turns, Science, Culture or
-    /// Diplomacy; the lowest id on a tie.
-    fn moves_on_shortest_clock(&self, g: &Game, pid: usize) -> Option<usize> {
-        let horizon = f64::from(g.standard_duration(THREAT_HORIZON_TURNS));
-        g.players
-            .iter()
-            .filter(|rival| {
-                rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
-            })
-            .filter_map(|rival| {
-                let dvp = self.moves_on_dvp_clock(g, rival.id);
-                let clock = self
-                    .moves_on_race_clock(g, rival.id)
-                    .map_or(dvp, |race| race.min(dvp));
-                (clock <= horizon).then_some((rival.id, clock))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
-            .map(|(rival, _)| rival)
-    }
-
     /// `elimination-yields-to-a-launch`: whether the elimination front on
     /// `contender` yields to another living major already at war with us
     /// whose race is past the point an army can wait out: its Mars stage or
@@ -178,65 +85,6 @@ impl AdvancedAi {
                                 >= super::denial_nearest_finish::ENGINE_CLOCK_MIN_TOURISTS
                     }))
         })
-    }
-
-    /// Whether `pid` holds `rival`'s original capital.
-    fn holds_original_capital_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        g.cities
-            .values()
-            .any(|city| city.owner == pid && city.is_capital && city.original_owner == rival)
-    }
-
-    /// The next capital's owner after `beaten`: the shortest-clock rival when
-    /// it holds an original capital we need, else the owner of the cheapest
-    /// such capital (`campaign_city_value`, as `domination_followup_target`
-    /// ranks them).
-    fn moves_on_capital_holder(&self, g: &Game, pid: usize, beaten: usize) -> Option<usize> {
-        let holds_needed_capital = |owner: usize| {
-            g.cities.values().any(|city| {
-                city.owner == owner
-                    && city.is_capital
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-                    && city.original_owner != pid
-                    && !g.same_team(pid, city.original_owner)
-            })
-        };
-        let usable = |owner: usize| {
-            owner != pid
-                && owner != beaten
-                && !g.same_team(pid, owner)
-                && g.players
-                    .get(owner)
-                    .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
-                && holds_needed_capital(owner)
-                && self.campaign_target_legal(g, pid, owner)
-        };
-        if let Some(shortest) = self
-            .moves_on_shortest_clock(g, pid)
-            .filter(|rival| usable(*rival))
-        {
-            return Some(shortest);
-        }
-        g.cities
-            .values()
-            .filter(|city| {
-                city.is_capital
-                    && usable(city.owner)
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-            })
-            .min_by(|left, right| {
-                self.campaign_city_value(g, pid, left, super::GrandStrategy::Conquest)
-                    .total_cmp(&self.campaign_city_value(
-                        g,
-                        pid,
-                        right,
-                        super::GrandStrategy::Conquest,
-                    ))
-                    .then(left.id.cmp(&right.id))
-            })
-            .map(|city| city.owner)
     }
 }
 

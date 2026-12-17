@@ -42,18 +42,6 @@ impl AdvancedAi {
             .filter(|(_, landed)| *landed > 0)
             .max_by(|left, right| left.1.cmp(&right.1).then_with(|| right.0.cmp(&left.0)))
     }
-
-    /// The journal reason for a research step this gene chose.
-    pub(super) fn rival_launch_research_reason(&self, g: &Game, pid: usize, step: &str) -> String {
-        let (civ, landed) = Self::rival_launch_leader(g, pid)
-            .map(|(rival, landed)| (g.players[rival].civ.clone(), landed))
-            .unwrap_or_default();
-        format!(
-            "rival-launch-outranks-the-army-upgrade: the {step} step toward rocketry; {civ} has \
-             landed {landed} space project(s), and our first Spaceport waits on Rocketry, not \
-             on the army upgrade"
-        )
-    }
 }
 
 #[cfg(test)]

@@ -164,33 +164,6 @@ impl AdvancedAi {
                 site this Settler has been sent to that can still take a city; {held}";
                site);
     }
-
-    /// Whether a threat detour's safe alternate clears the walk standard.
-    /// Journals the refusal. `true` with no standard yet.
-    pub(super) fn detour_alternate_clears_walk_standard(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        target: Pos,
-        alternate: Pos,
-    ) -> bool {
-        let Some((site, standard)) = self.settler_walk_standard(g, pid, uid) else {
-            return true;
-        };
-        let floor = standard * SETTLER_WALK_DEADLINE_VALUE_SHARE;
-        let worth = self.settle_value(g, pid, alternate);
-        if worth >= floor {
-            return true;
-        }
-        think!(self.journal(), Expansion, Detail,
-               "Settler keeps {target:?}: the safe alternate is under its walk standard";
-               "{alternate:?} is worth {worth:.1}, under the floor of {floor:.1}: half of the \
-                {standard:.1} at {site:?}, the best site this Settler has been sent to that can \
-                still take a city; a threat defers a site, it does not lower the bar";
-               target);
-        false
-    }
 }
 
 #[cfg(test)]

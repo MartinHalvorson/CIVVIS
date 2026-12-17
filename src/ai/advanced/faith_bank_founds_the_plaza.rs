@@ -35,7 +35,6 @@
 //!
 //! Journal: "faith-bank-founds-the-plaza:".
 
-use super::faith_bank_raises_the_chapel::{CHAPEL_FAITH_BANK, CHAPEL_MAX_STANDARD_TURNS};
 use super::*;
 
 impl AdvancedAi {}

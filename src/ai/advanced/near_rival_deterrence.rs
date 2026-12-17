@@ -339,16 +339,6 @@ impl AdvancedAi {
         ready >= 2 && (paid_and_fortified || stopper)
     }
 
-    /// A Holy Site, Shrine or Temple: the queue items the religious defence
-    /// (counterweight, sanctuary, founder) relies on.
-    pub(super) fn faith_defence_item(item: &Item) -> bool {
-        match item {
-            Item::District { district, .. } => district.as_str() == "holy_site",
-            Item::Building { building } => matches!(building.as_str(), "shrine" | "temple"),
-            _ => false,
-        }
-    }
-
     /// See the module: one land unit in the city that trains it soonest while
     /// a neighbour out-guns us. Exact no-op with the gene off.
     pub(super) fn claim_deterrence_unit(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {

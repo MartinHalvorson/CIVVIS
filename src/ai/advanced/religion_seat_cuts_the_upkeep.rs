@@ -16,31 +16,9 @@
 //! No policy lock is bypassed and no purchase, disband or engine rule changes.
 //! Giving up another policy has an opportunity cost; victory benefit is unmeasured.
 
-use super::solvency::{DRAIN_CARD_MIN_GOLD, DRAIN_RUNWAY_TURNS};
 use super::*;
 
-impl AdvancedAi {
-    pub(super) fn religion_upkeep_keeps_card(g: &Game, pid: usize, current: &str) -> bool {
-        matches!(
-            current,
-            "religious_orders" | "revelation" | "limitanei" | "praetorium"
-        ) || (current == "scripture"
-            && g.players[pid]
-                .religion_beliefs
-                .iter()
-                .any(|b| b == "work_ethic"))
-    }
-
-    pub(super) fn religion_upkeep_may_displace(
-        g: &Game,
-        pid: usize,
-        current: &str,
-        saving: f64,
-    ) -> bool {
-        !Self::religion_upkeep_keeps_card(g, pid, current)
-            && saving - Self::card_gold_estimate(g, pid, current) >= DRAIN_CARD_MIN_GOLD
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

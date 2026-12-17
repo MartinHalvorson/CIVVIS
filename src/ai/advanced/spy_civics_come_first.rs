@@ -20,11 +20,6 @@
 
 use super::*;
 
-/// The weight a Science aim adds to a civic that opens a Spy slot (half to
-/// its direct prerequisites): `spies-steal-the-lead`'s for Diplomatic
-/// Service.
-pub(crate) const SPY_CIVIC_VALUE: f64 = super::research::STEAL_CIVIC_VALUE;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

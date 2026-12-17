@@ -65,14 +65,6 @@ pub const CAPTURE_STAND_DOWN_TURNS: u32 = 20;
 /// city did it inside ten of the declaration (`TIMED_WAR_CAPTURE_WINDOW`).
 pub const CAPTURE_STALL_TURNS: u32 = 6;
 
-/// `commitment-patience`: consecutive forgotten turns a settle or improve
-/// commitment survives before the ledger retires it — the target dropped and
-/// parked in the owner's avoid map for the hysteresis window, so the next
-/// pick is a different one. Three is [`STALL_TURNS`] and
-/// `SETTLER_STALL_LIMIT`: the controller's own definition of "not getting
-/// there". A passing raider moves on inside it; a camp guard does not.
-pub const COMMITMENT_PATIENCE: u32 = 3;
-
 /// The terrain walk price looks this far; a target beyond it is priced at a
 /// hex a turn, the pessimistic reading.
 const WALK_PRICE_RADIUS: i32 = 16;
@@ -1394,7 +1386,7 @@ impl AdvancedAi {
                 .filter(|c| c.target == Target::Tile(site))
                 .map_or(0, |c| c.forgotten_streak);
             let unit_kind = g.units[&uid].kind;
-            let act = self.commitment_owner_act(g, pid, kind, uid, site, streak);
+            let act = self.commitment_owner_act(g, pid, kind, uid, site);
             let field = match act {
                 OwnerAct::Completed => "owner_completed",
                 OwnerAct::Stepped(_) => "owner_stepped",
@@ -1438,7 +1430,6 @@ impl AdvancedAi {
         kind: Kind,
         uid: u32,
         site: Pos,
-        streak: u32,
     ) -> OwnerAct {
         let current = g.units[&uid].pos;
         // A linked civilian has no move of its own; the formation carrying

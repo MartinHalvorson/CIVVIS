@@ -8,8 +8,6 @@
 //! City-saving purchases retain priority. The wall policy stays independent.
 use super::*;
 
-const HEALTHY_SLINGER_HP: i32 = 75;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

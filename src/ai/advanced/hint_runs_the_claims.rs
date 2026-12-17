@@ -63,13 +63,6 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> (bool, Vec<(u32, Item)>) {
-        // `rear-cities-grow-through-the-war-hold`: under that hold, the growth
-        // claims below (Granary, Trader, parallel Library, backlog Builder,
-        // Aqueduct, Neighbourhood, Campus building, free-slot Campus) still run, but only for
-        // the cities away from the front. Each claim's city loop skips the
-        // rest (`claim_open_behind_the_front`). Exact no-op while the gene is
-        // off. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
-        let rear_grows = self.open_rear_cities_under_the_war_hold(g, pid, plan, false);
         // `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
         // or the original capital at war with a major, starts one ground
         // anti-air unit, ahead of every economy claim and under the war hold

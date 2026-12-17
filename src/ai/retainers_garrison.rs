@@ -30,47 +30,14 @@
 //! at full Loyalty and no longer falling. `AdvancedAi` slots the card (see
 //! `policies.rs`).
 use super::BasicAi;
-use crate::game::{City, Game, Unit};
+use crate::game::{Game, Unit};
 use crate::think;
 use crate::Pos;
 
 /// The farthest an idle soldier walks to garrison a short city.
 pub(crate) const RETAINERS_GARRISON_RANGE: i32 = 6;
 
-/// The farthest an idle soldier walks to garrison a city bleeding Loyalty:
-/// the stake is the whole city, not one Amenity.
-pub(crate) const BLEEDING_CITY_GARRISON_RANGE: i32 = 10;
-
-/// A city flips within this many turns at its measured Loyalty rate counts
-/// as bleeding. The six games' losses bled for 6-20 turns before the flip.
-pub(crate) const BLEEDING_CITY_RUNWAY_TURNS: f64 = 25.0;
-
 impl BasicAi {
-    /// `bleeding-city-garrisons-for-limitanei`: `city` is losing Loyalty and
-    /// flips within [`BLEEDING_CITY_RUNWAY_TURNS`] at its measured rate.
-    pub(crate) fn city_bleeds_loyalty(g: &Game, city: &City) -> bool {
-        let rate = g.city_loyalty_per_turn(city);
-        rate.is_finite()
-            && rate < -f64::EPSILON
-            && city.loyalty.is_finite()
-            && city.loyalty / -rate <= BLEEDING_CITY_RUNWAY_TURNS
-    }
-
-    /// A garrison pays this player Loyalty now (a card or a civ ability), or
-    /// a card that would is unlocked for the deck to slot.
-    fn garrison_loyalty_reachable(g: &Game, pid: usize) -> bool {
-        g.policy_effect(pid, "garrison_loyalty") > 0.0
-            || g.civ_effect(pid, crate::name!("garrison_loyalty")) > 0.0
-            || g.policy_available(pid, crate::name!("limitanei"))
-            || g.policy_available(pid, crate::name!("martial_law"))
-    }
-
-    /// A loyalty garrison stays while its city is below full Loyalty or
-    /// still falling, so the soldier that turned the rate is not walked off.
-    fn loyalty_garrison_holds(g: &Game, city: &City) -> bool {
-        city.loyalty < 100.0 - f64::EPSILON || g.city_loyalty_per_turn(city) < -f64::EPSILON
-    }
-
     pub(super) fn retainers_garrison_soldier(g: &Game, unit: &Unit) -> bool {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"

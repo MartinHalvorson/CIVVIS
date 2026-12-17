@@ -669,7 +669,7 @@ impl AdvancedAi {
         if let Some((_, city, pos)) = best {
             // Wait at the chosen site. Passing over this city would put the
             // next Spaceport in a slower city for the rest of the race.
-            if self.finish_lab_before_second_pad(g, pid, city) {
+            if self.finish_lab_before_second_pad(g, city) {
                 return;
             }
             let _ = g.apply(
@@ -690,7 +690,7 @@ impl AdvancedAi {
     /// paying out. In the live Mapuche race (071536Z, t172) a 28-turn pad
     /// displaced 135/220 Production with three turns left on the Lab. The
     /// first pad then sat waiting for the next technology after the Moon.
-    fn finish_lab_before_second_pad(&self, g: &Game, pid: usize, cid: u32) -> bool {
+    fn finish_lab_before_second_pad(&self, g: &Game, cid: u32) -> bool {
         let Some(lab @ Item::Building { building }) = g.cities[&cid].queue.first() else {
             return false;
         };

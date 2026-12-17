@@ -31,16 +31,6 @@
 
 use super::*;
 
-/// Standard turns a threatened city keeps holding Recovery after it was last
-/// seen threatened. The reviewed flips came 1-3 Online turns apart; this is 5.
-pub(super) const WAR_THREAT_HOLD_TURNS: u32 = 10;
-
-/// Whether a threat last seen on `seen` still holds on `turn`, for a window
-/// of `window` game turns.
-pub(super) fn threat_still_held(seen: Option<u32>, turn: u32, window: u32) -> bool {
-    seen.is_some_and(|seen| turn.saturating_sub(seen) < window.max(1))
-}
-
 impl AdvancedAi {}
 
 #[cfg(test)]
