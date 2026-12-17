@@ -18637,6 +18637,15 @@ impl AdvancedAi {
         if g.are_friends(pid, other) || g.alliance_with(pid, other).is_some() {
             return false;
         }
+        // A fellow CIVVIS seat of a hotseat table (`Game::shares_the_win`)
+        // is never a campaign to open: its win is ours. Hotseat
+        // rhai5-match-20261217T100113Z: HolyRoller aimed its campaign at
+        // MoonshotMaven's Germany from turn 55, staged a corps of 9 to 11
+        // on Heidelberg from turn 98 and declared on turn 106. A war already
+        // running stays actionable above, so a seat still fights back.
+        if g.shares_the_win(pid, other) {
+            return false;
+        }
         if player.is_minor {
             let Some(suzerain) = g.suzerain_of(other) else {
                 return true;

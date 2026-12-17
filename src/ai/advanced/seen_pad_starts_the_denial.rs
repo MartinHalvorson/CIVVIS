@@ -150,7 +150,7 @@ impl AdvancedAi {
             || g.players[rival].is_minor
             || g.players[rival].is_barbarian
             || g.players[rival].is_free_city
-            || g.same_team(pid, rival)
+            || g.shares_the_win(pid, rival)
             || !g.has_met(pid, rival)
             || !g.host_visible_spaceport_foundations.contains(&city.id)
             || Self::science_denial_stages(g, rival) != 0
@@ -213,7 +213,7 @@ impl AdvancedAi {
                     && rival.alive
                     && !rival.is_minor
                     && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !rival.science_projects.contains("exoplanet_expedition")
             })
