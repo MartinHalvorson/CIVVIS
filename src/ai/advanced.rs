@@ -5682,10 +5682,6 @@ pub struct AdvancedAi {
     /// than the plot's quote. Opt-in gene `camp-tile-buyout`; see
     /// `advanced/camp_buyout.rs`.
     camp_tile_buyout: bool,
-    /// This turn's contested-land fronts and posture, built on first use:
-    /// state for `contested_land_first`, whose flag is on `BasicAi`. See
-    /// `advanced/contested_land.rs`.
-    contested_land_frame: RefCell<contested_land::ContestedLandFrame>,
     /// Version 2 of `coastal-city-sites`: keep the coast baseline and add the
     /// best local Harbor water-resource adjacency. Its toggle selects this
     /// version instead of version 1. Opt-in gene `coastal-city-sites-2`.
@@ -10441,13 +10437,6 @@ mod coalition;
 /// `advanced/protective_friendship.rs`.
 mod protective_friendship;
 use coalition::Coalition;
-
-/// Opt-in gene `contested-land-first`: while the army can hold it, the
-/// ground between us and the nearest neighbours is settled before the ground
-/// behind us, the border provocation is waived there, and the frontier
-/// cities are walled and garrisoned. The flag lives on `BasicAi`, which owns
-/// the peacetime garrison.
-pub(crate) mod contested_land;
 
 /// `corps-comes-home-alive` and `last-charge-joins-the-army`: see
 /// `advanced/apostle_army.rs`.
@@ -22243,12 +22232,6 @@ impl AdvancedAi {
                     // Kongo run reached Composites holding two Campus buildings
                     // in the whole empire, and its second city had neither.
                     let building_family = spec.district.map(|district| g.district_family(district));
-                    // See `campus_pricing_lane`: a Campus building keeps the
-                    // Science lane's beaker weight through the Expansion plan.
-                    let pricing_lane = match building_family.as_ref() {
-                        Some(family) => plan.strategy,
-                        None => plan.strategy,
-                    };
                     // See `trade_route_network`: the Market's or Lighthouse's
                     // Trade Route, priced on the production side for the first
                     // time; Market and Lighthouse are an either/or per city.
@@ -22420,12 +22403,12 @@ impl AdvancedAi {
                     let adjacency_yields = if !spec.wonder {
                         self.yield_value(
                             Self::building_adjacency_yields(g, city, spec),
-                            pricing_lane,
+                            plan.strategy,
                         ) * 42.0
                     } else {
                         0.0
                     };
-                    self.yield_value(spec.yields, pricing_lane) * 42.0
+                    self.yield_value(spec.yields, plan.strategy) * 42.0
                         + adjacency_yields
                         + power_unlock
                         + powered_now

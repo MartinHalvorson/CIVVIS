@@ -58,54 +58,6 @@
 //! Journal reasons start `score-seat-sprints-to-the-tally:` and state the
 //! points, the cost and the turns.
 //!
-//! ## Version 2: `score-seat-sprints-to-the-tally-2` (opt-in; turns version 1 off)
-//!
-//! Live Immortal Rome `civvis-20261116T102757Z` (v1 armed, turn limit 180)
-//! lost the tally 1,196 to 1,242: 53 of the gap was Era Score and 120 the
-//! districts, buildings, Great People and religion. Era Score counts one
-//! point a point at the tally (`Game::score_parts`), and v1 priced only the
-//! wonders' moment. Its Gold saved turns 160-162 for a 2,510-Gold Merchant
-//! priced at five points, which Faith bought at turn 172 for 790; three of
-//! the seven classes on offer were exhausted by turn 174 and all of them by
-//! the tally. Version 2 is version 1 plus three things:
-//!
-//! 1. **A Great Person's Historic Moment in its price**
-//!    ([`AdvancedAi::score_sprint_patronage_era`]): every recruitment pays
-//!    one (`MOMENT_GREAT_PERSON_CREATED_GAME_ERA` / `_PAST_ERA`, Era Score 1
-//!    each), and a patronage whose coins cover more than half the person's
-//!    points pays `MOMENT_GREAT_PERSON_CREATED_PATRONAGE_GOLD_OVER_HALF` /
-//!    `_FAITH_OVER_HALF` (3) in its place (`Expansion1_Moments.xml`; neither
-//!    row has an era window or a cooldown, and the host fired the Faith row
-//!    instead of the era row at turn 89 of `civvis-20261116T034312Z`). A
-//!    wonder keeps version 1's 15 plus 4 (its own era) or 3. The
-//!    high-adjacency district rows are not priced: each is "your
-//!    civilization's first" of its type (the 102757Z board held each once),
-//!    so none repeats at the end of a game; a National Park is no purchase.
-//! 2. **One currency a Great Person** ([`AdvancedAi::score_sprint_patrons`]):
-//!    each class goes to the currency that reaches its price before the
-//!    tally and gives up the fewest points of its other purchases — none
-//!    for an idle bank, which Faith is wherever it buys no building — then
-//!    the one that pays it sooner, then the smaller share of that bank. The
-//!    other currency neither buys nor saves for it.
-//! 3. **The Great People open first**: the purchase pass opens
-//!    [`TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS`] standard turns before the
-//!    limit (30 at Online: turn 150 of 180) and buys only patronage until
-//!    version 1's window opens: a class whose last person a rival claims is
-//!    gone. The queues keep version 1's window.
-//!
-//! Its journal reasons start `score-seat-sprints-to-the-tally-2:` and give
-//! the Era Score part of each price.
-//!
-//! **What the replay reads.** Both versions' bank passes over turns 150-180
-//! of 102757Z and `civvis-20261116T005841Z`, on each turn's own menus,
-//! patron prices, points and income: 32 against 32 and 46 against 45 points
-//! when every coin above the reserve is the sprint's, 25 against 25 and 15
-//! against 15 on the live banks (the version 1 arm reproduces 102757Z's
-//! thirteen buildings and Merchant). The over-half moment never paid: a
-//! class more than half short cost 1,820-7,790 Faith or 2,705-11,660 Gold
-//! there (230-970 Faith a point with the moment), and neither arm ever chose
-//! one.
-//!
 //! A close mirrored Conquest/Score duel also gets the ordinary closing
 //! window without changing its assigned Domination plan. The fallback trusts
 //! public scores and native production quotes. In `civvis-t9-20261203T104925Z`,
@@ -159,14 +111,12 @@ const SCORE_SPRINT_SETTLER_WALK: f64 = 4.0;
 /// At most this many purchases per currency a turn.
 const TALLY_SPRINT_MAX_BUYS: usize = 16;
 
-/// What an item pays at the tally: its points (`era` of them Era Score), the
-/// Production it still owes (with the follow-up building for a district) and
-/// the turns to finish.
+/// What an item pays at the tally: its points, the Production it still owes
+/// (with the follow-up building for a district) and the turns to finish.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SprintOffer {
     pub(crate) item: Item,
     pub(crate) points: f64,
-    pub(crate) era: f64,
     pub(crate) cost: f64,
     pub(crate) turns: f64,
 }
@@ -178,14 +128,12 @@ impl SprintOffer {
     }
 }
 
-/// A purchase the bank may make: the action, its points (`era` of them Era
-/// Score) and its price.
+/// A purchase the bank may make: the action, its points and its price.
 #[derive(Clone, Debug)]
 pub(crate) struct SprintBuy {
     pub(crate) action: Action,
     pub(crate) label: String,
     pub(crate) points: f64,
-    pub(crate) era: f64,
     pub(crate) price: f64,
 }
 
@@ -200,11 +148,6 @@ impl AdvancedAi {
     /// The tag journal reasons start with: the version that plays.
     fn score_sprint_tag(&self) -> &'static str {
         "score-seat-sprints-to-the-tally"
-    }
-
-    /// Version 2 names the Era Score part of a price; version 1 says nothing.
-    fn score_sprint_era_note(&self) -> String {
-        String::new()
     }
 
     fn native_close_score_left(&self, g: &Game, pid: usize) -> Option<u32> {
@@ -326,27 +269,15 @@ impl AdvancedAi {
             let era = Self::score_wonder_era(g, name);
             let moment = Self::score_wonder_moment(era, g.world_era) as f64;
             let chance = Self::score_wonder_chance(era, g.world_era, turns);
-            (
-                (TALLY_SPRINT_WONDER_POINTS + moment) * chance,
-                moment * chance,
-            )
+            (TALLY_SPRINT_WONDER_POINTS + moment) * chance
         };
-        let mut era = 0.0;
         let (points, cost) = match item {
             Item::Building { building } => match g.rules.buildings.get(building) {
-                Some(spec) if spec.wonder => {
-                    let (points, moment) = wonder(building);
-                    era = moment;
-                    (points, cost)
-                }
+                Some(spec) if spec.wonder => (wonder(building), cost),
                 Some(_) => (1.0, cost),
                 None => return None,
             },
-            Item::Wonder { wonder: name, .. } => {
-                let (points, moment) = wonder(name);
-                era = moment;
-                (points, cost)
-            }
+            Item::Wonder { wonder: name, .. } => (wonder(name), cost),
             Item::District { district, .. } => {
                 let own = Self::score_sprint_district_points(g, pid, *district);
                 // The first Neighborhood can open a point from a Food
@@ -385,7 +316,6 @@ impl AdvancedAi {
         (points > 0.0).then(|| SprintOffer {
             item: item.clone(),
             points,
-            era,
             cost,
             turns,
         })
@@ -559,10 +489,9 @@ impl AdvancedAi {
                 } else {
                     self.score_sprint_tag()
                 };
-                let era = self.score_sprint_era_note();
                 think!(self.journal(), Economy, Decision,
                     "{name} sprints to the tally with {label}";
-                    "{tag}: {:.1} points{era} for {:.0} Production in {:.0} turns ({:.1} a \
+                    "{tag}: {:.1} points for {:.0} Production in {:.0} turns ({:.1} a \
                      hundred), {left} turns before the tally; it replaces {replaced}",
                     best.points, best.cost, best.turns.ceil(), 100.0 * best.rate());
             }
@@ -624,7 +553,6 @@ impl AdvancedAi {
                     action,
                     label,
                     points,
-                    era: 0.0,
                     price,
                 })
             })
@@ -650,7 +578,6 @@ impl AdvancedAi {
                         currency: currency.to_string(),
                     },
                     points: TALLY_SPRINT_GREAT_PERSON_POINTS,
-                    era: 0.0,
                     price,
                 });
             }
@@ -746,10 +673,9 @@ impl AdvancedAi {
                             || after + coming + f64::EPSILON >= saving.price + reserve)
                 });
                 let Some(pick) = pick else {
-                    let era = self.score_sprint_era_note();
                     think!(self.journal(), Economy, Detail,
                         "The bank saves for {}", saving.label;
-                        "{tag}: {:.0} points{era} for {:.0} {currency} ({:.0} a point); \
+                        "{tag}: {:.0} points for {:.0} {currency} ({:.0} a point); \
                          {bank:.0} in the bank, +{income:.0} a turn, {left} turns before the \
                          tally",
                         saving.points, saving.price, saving.per_point());
@@ -758,10 +684,9 @@ impl AdvancedAi {
                 if g.apply(pid, &pick.action).is_err() {
                     break;
                 }
-                let era = self.score_sprint_era_note();
                 think!(self.journal(), Economy, Decision,
                     "Buying {} for the tally", pick.label;
-                    "{tag}: {:.0} points{era} for {:.0} {currency} ({:.0} a point), {left} turns \
+                    "{tag}: {:.0} points for {:.0} {currency} ({:.0} a point), {left} turns \
                      before the tally; {:.0} left over a {reserve:.0} reserve",
                     pick.points, pick.price, pick.per_point(), bank - pick.price);
             }

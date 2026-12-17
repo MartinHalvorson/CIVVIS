@@ -1107,7 +1107,7 @@ impl AdvancedAi {
         // `advanced/faith_war_is_no_front.rs`.
         let wartime_rivals = self.without_faith_war(g, pid, wartime_rivals);
         let wartime_majors = self.without_faith_war(g, pid, wartime_majors);
-        let finishing_front = domination_finish.filter(|(rival, _)| {
+        let finishing_front = domination_finish.filter(|_| {
             strategy == GrandStrategy::Conquest && rush_victim.is_none() && forced_target.is_none()
         });
         let domination_capital = self.domination_capital_target(g, pid);

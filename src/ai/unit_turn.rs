@@ -1092,30 +1092,36 @@ impl BasicAi {
         moved
     }
 
-    fn retreat_step_with_killing_blow(
+    /// Honor a remembered retreat, or create one immediately when the enemy's
+    /// exact next-turn attacks are likely to kill this unit. A retreat selects
+    /// reachable recovery ground outside those envelopes whenever possible;
+    /// ordinary recovery then holds there until the unit is healthy enough to
+    /// resume its campaign objective. Returns whether it acted, and the damage
+    /// expected on the unit's own tile when that was read.
+    pub(crate) fn retreat_step(
         &self,
         g: &mut Game,
         pid: usize,
         uid: u32,
-    ) -> (Option<bool>, Option<f64>, Option<f64>) {
+    ) -> (Option<bool>, Option<f64>) {
         if !self.precise_evacuation {
-            return (None, None, None);
+            return (None, None);
         }
         if g.is_arena() {
-            return (None, None, None);
+            return (None, None);
         }
         let Some(unit) = g.units.get(&uid) else {
-            return (None, Some(0.0), None);
+            return (None, None);
         };
         if unit.owner != pid || unit.moves_left <= 0.0 {
-            return (None, Some(0.0), None);
+            return (None, None);
         }
         let spec = &g.rules.units[unit.kind];
         if spec.class != "military"
             || spec.domain.as_deref() == Some("air")
             || (!spec.is_melee_capable() && !spec.has_ranged_attack())
         {
-            return (None, Some(0.0), None);
+            return (None, None);
         }
         let here = unit.pos;
         let hp = unit.hp;
@@ -1131,14 +1137,14 @@ impl BasicAi {
                 && Self::movement_hazard_damage(g, pid, here) <= 0.0
                 && g.map.get(here).is_some()
             {
-                return (None, Some(0.0), Some(0.0));
+                return (None, Some(0.0));
             }
             if hp > 0
                 && g.war_mask_cached(pid) == Some(0)
                 && Self::movement_hazard_damage(g, pid, here) <= 0.0
             {
                 let here_inc = g.map.get(here).map(|_| 0.0);
-                return (None, Some(0.0), here_inc);
+                return (None, here_inc);
             }
             let here_envelopes = self.enemy_attack_envelopes_for_tile(g, pid, here);
             if hp > 0 && !Self::anything_can_reach(g, pid, here, &here_envelopes) {
@@ -1146,17 +1152,12 @@ impl BasicAi {
                     .map
                     .get(here)
                     .map(|_| Self::movement_hazard_damage(g, pid, here));
-                return (None, Some(0.0), here_inc);
+                return (None, here_inc);
             }
             if g.map.get(here).is_none() {
-                return (None, None, None);
+                return (None, None);
             }
             let incoming = Self::incoming_damage(g, pid, uid, here, &here_envelopes);
-            let killing_blow = if garrisoned {
-                0.0
-            } else {
-                (incoming.worst * COMBAT_ROLL_MAX).min(MAX_SINGLE_BLOW)
-            };
             // `veterans-withdraw-early`: the pool is lethal to a veteran once it
             // would leave less than the margin the unit keeps in hand.
             // `ranged-hp-reserve` adds to the same margin: an archer reads the pool
@@ -1166,10 +1167,10 @@ impl BasicAi {
             let lethal =
                 incoming.total > 0.0 && incoming.total + f64::from(margin) >= f64::from(hp);
             if !lethal {
-                return (None, Some(killing_blow), Some(incoming.total));
+                return (None, Some(incoming.total));
             }
             if self.can_survive_by_attacking(g, pid, uid, ranged_reserve) {
-                return (None, Some(killing_blow), Some(incoming.total));
+                return (None, Some(incoming.total));
             }
             (true, incoming.total)
         } else {
@@ -1182,14 +1183,14 @@ impl BasicAi {
                 remembered.map(|d| d.position),
                 &here_envelopes,
             ) else {
-                return (None, None, None);
+                return (None, None);
             };
             let ranged_reserve = self.ranged_hp_reserve(g, uid);
             let margin = self.veteran_hp_margin(g, uid) + ranged_reserve;
             let lethal =
                 holding.incoming > 0.0 && holding.incoming + f64::from(margin) >= f64::from(hp);
             if lethal && self.can_survive_by_attacking(g, pid, uid, ranged_reserve) {
-                return (None, None, Some(holding.incoming));
+                return (None, Some(holding.incoming));
             }
             (lethal, holding.incoming)
         };
@@ -1215,13 +1216,13 @@ impl BasicAi {
             .and_then(|memory| memory.danger)
             .map(|danger| danger.position);
         if g.map.get(here).is_none() {
-            return (None, None, None);
+            return (None, None);
         }
         let reachable = g.reachable(uid);
         let (envelopes, healing_step) =
             self.safe_healing_step_with_local_envelopes(g, pid, uid, here, &reachable);
         let Some(holding) = Self::evacuation_tile(g, pid, uid, here, danger, &envelopes) else {
-            return (None, None, None);
+            return (None, None);
         };
         let mut candidates: Vec<EvacuationTile> = reachable
             .into_iter()
@@ -1245,7 +1246,7 @@ impl BasicAi {
             }
             _ => Some(self.fortify_or_stop(g, pid, uid)),
         };
-        (acted, None, None)
+        (acted, None)
     }
 
     /// What a candidate tile is worth against the fact that this unit has been
@@ -3928,7 +3929,7 @@ impl BasicAi {
         }
         let mut cached_here_incoming = None;
         if self.precise_evacuation {
-            let (acted, kb, here_inc) = self.retreat_step_with_killing_blow(g, pid, uid);
+            let (acted, here_inc) = self.retreat_step(g, pid, uid);
             if let Some(acted) = acted {
                 // A threat-created retreat is recovery, not merely a two-turn
                 // positional dodge. Keep this unit at the safe destination until
@@ -3936,7 +3937,6 @@ impl BasicAi {
                 self.recovering_units.insert(uid);
                 return Some(acted);
             }
-            cached_killing_blow = kb;
             cached_here_incoming = here_inc;
         }
         let withdraw_at_hp = self.w.withdraw_hp.round() as i32;
@@ -3948,22 +3948,11 @@ impl BasicAi {
         let return_at_hp = return_at_hp.max(withdraw_at_hp + 5);
 
         let hp = g.units[&uid].hp;
-        // ★★★ `one_shot_recovery`: THE WITHDRAWAL LINE IS THE ENEMY'S TO SET.
-        // A constant cannot know that the thing across the river hits for 70,
-        // so a unit on 60 reads healthy right up to the turn it is removed
-        // from the board. This asks what one blow would do to this unit here,
-        // treats a unit that would not survive one as already in recovery
-        // whatever its hit points say, and keeps it there while the offer
-        // stands — rejoining at the static line walks it back under the same
-        // gun on the same hit points.
-        let killing_blow = 0.0;
-        let one_blow_from_death =
-            killing_blow > 0.0 && f64::from(hp - veteran_margin) <= killing_blow;
-        if hp >= return_at_hp && !one_blow_from_death {
+        if hp >= return_at_hp {
             self.recovering_units.remove(&uid);
             return None;
         }
-        if hp <= withdraw_at_hp || one_blow_from_death {
+        if hp <= withdraw_at_hp {
             self.recovering_units.insert(uid);
         }
         if !self.recovering_units.contains(&uid) {
@@ -3998,14 +3987,8 @@ impl BasicAi {
                     city: holding_city,
                     distance_from_danger: 0,
                 };
-                // ★★★ `one_shot_recovery`, the other half: GROUND UNDER AN ENEMY'S
-                // NEXT TURN IS NOT RECOVERY GROUND, whatever it heals at. When
-                // `here_inc <= 1e-9`, `step_out_of_reach_to_heal` is a no-op, so
-                // only `safe_healing_step`'s single candidate tile needs an
-                // envelope check.
-                let reachable = Vec::new();
                 let (envelopes, next_opt) =
-                    self.safe_healing_step_with_local_envelopes(g, pid, uid, here, &reachable);
+                    self.safe_healing_step_with_local_envelopes(g, pid, uid, here, &[]);
                 if let Some(next) = next_opt {
                     if let Some(candidate) =
                         Self::evacuation_tile(g, pid, uid, next, None, &envelopes)
@@ -4121,7 +4104,7 @@ impl BasicAi {
         if let Some(acted) = self.healing_step(g, pid, uid) {
             return acted;
         }
-        // `healing_step` already runs `retreat_step_with_killing_blow` whenever
+        // `healing_step` already runs `retreat_step` whenever
         // `self.precise_evacuation && !g.is_arena()` and leaves `g` and
         // `unit_memories` untouched on `None`; in every other case
         // `retreat_step` returns `None` unconditionally. Calling it again here

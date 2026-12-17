@@ -17,7 +17,6 @@ pub(super) struct ProductionQuote {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ConversionState {
-    samples: BTreeMap<usize, VecDeque<(u32, GrandStrategy, f64)>>,
     pub(super) horizon: Option<f64>,
     pub(super) parks: BTreeSet<Pos>,
     pub(super) resorts: BTreeSet<Pos>,
@@ -57,7 +56,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         quote: ProductionQuote,
     ) -> f64 {
-        let ProductionQuote { turns, raw } = quote;
+        let raw = quote.raw;
         if raw <= 0.0 || plan.strategy == GrandStrategy::Recovery {
             return 0.0;
         }

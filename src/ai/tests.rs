@@ -1668,7 +1668,10 @@ fn a_ranged_unit_keeps_a_reserve_against_the_lethal_pool() {
     let leaves = |reserve: bool, hp: i32| {
         let mut g = game.clone();
         g.units.get_mut(&ours).unwrap().hp = hp;
-        controller(reserve).retreat_step(&mut g, 0, ours).is_some()
+        controller(reserve)
+            .retreat_step(&mut g, 0, ours)
+            .0
+            .is_some()
     };
     // The pool is fixed by the fixture (~45 at full health, ~55 when hurt);
     // find where each controller stops leaving as hit points rise, rather

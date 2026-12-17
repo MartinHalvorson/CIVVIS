@@ -222,10 +222,6 @@ pub(crate) const RANGED_HP_RESERVE: i32 = 20;
 /// rolls. `one_shot_recovery` reads the top of the roll instead.
 pub(crate) const COMBAT_ROLL_MAX: f64 = 1.2;
 
-/// The engine's own ceiling on one blow (`game::damage` clamps to it), so a
-/// roll scaled to its top cannot claim more damage than the game can deal.
-const MAX_SINGLE_BLOW: f64 = 100.0;
-
 /// Unlevied city-state forces defend the state and its immediate approaches;
 /// ownership transfers to the Suzerain while levied, so those units naturally
 /// use the major civilization's unrestricted tactical doctrine instead.

@@ -2044,9 +2044,6 @@ impl AdvancedAi {
             {
                 return cached;
             }
-            // `contested_land_first`: a contested site is never
-            // cut before it is priced. Its credit reads this
-            // turn's fronts and is asked live; the rest is kept.
             let base = match kept_prefilter.as_deref_mut() {
                 Some(memo) => {
                     self.kept_settlement_prefilter_score_indexed(g, pid, index, pos, memo)
