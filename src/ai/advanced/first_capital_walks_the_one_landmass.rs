@@ -47,56 +47,8 @@
 //! keep their sweep. Off, or without the parent gene, nothing changes.
 
 use super::AdvancedAi;
-use crate::game::Game;
-use crate::setup::MapScript;
 
-use super::first_capital_before_the_walls::FIRST_CAPITAL_NAMING_DEADLINE;
-
-/// Whether `script` promises one landmass that every major starts on.
-///
-/// - **Pangaea**: "One connected supercontinent surrounded by ocean"
-///   (`setup::CIV6_MAP_SCRIPTS`); Civilization VI's own: "One massive
-///   landmass with surrounding islands" (`LOC_MAP_PANGAEA_DESCRIPTION`).
-///   The offshore islands hold no major's start.
-/// - **Land Only**: "one unbroken world with a scatter of inland seas"; 95%
-///   of the world is ground.
-/// - **Lakes**: "A world of land, broken up by lakes and inland seas instead
-///   of oceans"; Civilization VI's: "A world without oceans, only lakes and
-///   inland seas". 81% ground.
-///
-/// Not **Inland Sea**, though its ring of land is connected: its one sea
-/// fills the middle of the map, so the straight walk across fog between two
-/// capitals on opposite shores is exactly the crossing the charted walk is
-/// there to refuse, and the land walk around it is far past the bound. Not
-/// Tennis Ball (two lobes split by a sea seam), the Grand Canals (canals cut
-/// the ground), any multi-continent, island or Earth map, or a Tactics map.
-pub(crate) const fn map_script_is_one_landmass(script: MapScript) -> bool {
-    matches!(
-        script,
-        MapScript::Pangaea | MapScript::LandOnly | MapScript::Lakes
-    )
-}
-
-/// The name a journal line gives a one-landmass map.
-fn one_landmass_name(script: MapScript) -> &'static str {
-    match script {
-        MapScript::LandOnly => "Land Only",
-        MapScript::Lakes => "Lakes",
-        _ => "Pangaea",
-    }
-}
-
-impl AdvancedAi {
-    /// The capital whose corridor the scouts chart: the target of an
-    /// opening that stands undeclared and has taken nothing, or, before one
-    /// is named, the capital the scan would name while the window is open.
-    fn first_capital_corridor_target(&self, g: &Game, pid: usize) -> Option<(usize, u32)> {
-        if self.conquest_closed || g.turn >= g.standard_duration(FIRST_CAPITAL_NAMING_DEADLINE) {
-            return None;
-        }
-        self.first_capital_target(g, pid)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -160,52 +160,6 @@ impl AdvancedAi {
         }
     }
 
-    /// A legal building preview uses the engine's real housing, theming,
-    /// power and tourism modifiers. The delta is native-model minus native-
-    /// model, so live yield corrections cannot masquerade as an improvement.
-    fn building_tourism_gain(g: &Game, pid: usize, cid: u32, building: Name) -> (f64, bool) {
-        if g.cities[&cid].buildings.contains(&building) {
-            return (0.0, false);
-        }
-        let mut after = g.speculative_clone();
-        // A live housing snapshot pins existing placements. Compare both
-        // counterfactuals using automatic housing, so adding a legal slot can
-        // activate a work without claiming credit for unrelated rearranging.
-        let (before, housing) = if g.observed_great_work_housing.is_none() {
-            let _memo = g.query_memo();
-            (g.tourism_per_turn_model(pid), g.housed_great_works(pid))
-        } else {
-            after.observed_great_work_housing = None;
-            let _memo = after.query_memo();
-            (
-                after.tourism_per_turn_model(pid),
-                after.housed_great_works(pid),
-            )
-        };
-        after.cities.get_mut(&cid).unwrap().buildings.push(building);
-        // A host-reported blocked creator is concrete supply. Count one
-        // usable work conservatively; do not fabricate creator/era metadata
-        // and thus do not invent a theme from an unidentified work.
-        for need in &g.players[pid].live_great_person_activation_needs {
-            if let Some(kind) = &need.required_great_work {
-                let slots = &g.rules.buildings[building].great_work_slots;
-                if (slots.contains_key(kind) || slots.contains_key("any"))
-                    && after.can_house_additional_great_work(pid, kind)
-                {
-                    *after.players[pid]
-                        .counters
-                        .entry(format!("great_work:{kind}"))
-                        .or_default() += 1;
-                }
-            }
-        }
-        let _memo = after.query_memo();
-        (
-            (after.tourism_per_turn_model(pid) - before).max(0.0),
-            after.housed_great_works(pid) != housing,
-        )
-    }
-
     pub(super) fn conversion_production_adjustment(
         &self,
         g: &Game,

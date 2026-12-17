@@ -22,9 +22,6 @@ const CULTURE_TARGETED_THEATER_POSTURE_BONUS: f64 = 850.0;
 /// Theater chain, the policy cards and the trade denial all arrive late.
 pub(super) const CULTURE_THREAT_PRESSURE: i32 = 50;
 
-/// `culture-threat-early`: the same defence, armed at 30 percent.
-pub(super) const CULTURE_THREAT_PRESSURE_EARLY: i32 = 30;
-
 impl AdvancedAi {
     /// After the core tourism technologies, Culture stops compulsory Campus
     /// investment. Ordinary production scoring can still choose science.

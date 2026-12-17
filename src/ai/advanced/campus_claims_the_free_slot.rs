@@ -436,18 +436,6 @@ impl AdvancedAi {
         self.claim_one_free_slot_campus_inner(g, pid, plan, false)
     }
 
-    /// One first-Campus claim opened specifically by
-    /// `outgrown-hold-lets-the-first-campus-through` while the outgrown-army
-    /// hold stands aside the broader claims.
-    pub(super) fn claim_one_free_slot_campus_through_hold(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.claim_one_free_slot_campus_inner(g, pid, plan, true)
-    }
-
     fn claim_one_free_slot_campus_inner(
         &self,
         g: &mut Game,

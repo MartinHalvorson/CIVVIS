@@ -97,7 +97,7 @@ fn fixture(need: f64) -> Fixture {
 
 fn march(ai: &AdvancedAi, f: &mut Fixture) -> Vec<(String, usize)> {
     let mut next_id = 10;
-    ai.reserve_marches_to_the_short_defence(&mut f.assignment, &mut next_id)
+    ai.reserve_marches_to_the_short_defence()
 }
 
 #[test]

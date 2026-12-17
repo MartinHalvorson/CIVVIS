@@ -41,32 +41,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Specialty district slots `cid` has left: its capacity less the
-    /// specialty districts standing and the foundations laid.
-    fn plaza_city_free_specialty_slots(g: &Game, cid: u32) -> usize {
-        let city = &g.cities[&cid];
-        let foundations = city
-            .owned_tiles
-            .iter()
-            .filter_map(|position| g.map.tiles[position].district_foundation.as_ref())
-            .filter(|foundation| g.rules.districts[foundation.district].specialty)
-            .count();
-        g.city_specialty_district_capacity(city)
-            .saturating_sub(g.city_specialty_district_count(city) + foundations)
-    }
-
-    /// Whether `cid` holds a Campus, standing or laid as a foundation.
-    fn plaza_city_holds_a_campus(g: &Game, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        g.city_has_district_family(city, crate::name!("campus"))
-            || city
-                .owned_tiles
-                .iter()
-                .filter_map(|position| g.map.tiles[position].district_foundation.as_ref())
-                .any(|foundation| g.district_family(foundation.district) == "campus")
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -39,9 +39,6 @@
 
 use super::*;
 
-/// The Moment the first unique unit scores.
-const UNIQUE_UNIT_MOMENT: &str = "MOMENT_UNIT_CREATED_FIRST_UNIQUE";
-
 /// Standard turns of the first era. Online's first era closes at t30.
 const FIRST_ERA_STANDARD: u32 = 45;
 

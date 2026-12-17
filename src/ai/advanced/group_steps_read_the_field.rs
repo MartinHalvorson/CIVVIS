@@ -24,42 +24,7 @@
 //! only when the visible hostile units at war change (identity, tile or
 //! health). Off, the group step reads the one-step forecast alone.
 
-use super::battle_planner::DangerField;
 use super::*;
-use std::cell::RefCell;
-use std::hash::{Hash, Hasher};
-
-/// The danger field the group step reads this frame, keyed by the turn,
-/// the seat and the visible hostile units at war. Cloning an `AdvancedAi`
-/// starts it empty.
-#[derive(Default)]
-pub(super) struct GroupStepField(RefCell<Option<(u64, DangerField)>>);
-
-impl Clone for GroupStepField {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-/// The key a cached field is good for: the turn, the seat, and every
-/// visible hostile military unit at war with its tile and health.
-fn field_key(g: &Game, pid: usize) -> u64 {
-    let mut hostiles: Vec<(u32, Pos, i32)> = g
-        .units
-        .values()
-        .filter(|unit| {
-            unit.owner != pid
-                && g.is_at_war(pid, unit.owner)
-                && g.rules.units[unit.kind].class == "military"
-                && g.unit_visible_to(unit.id, pid)
-        })
-        .map(|unit| (unit.id, unit.pos, unit.hp))
-        .collect();
-    hostiles.sort_unstable();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (g.turn, pid, hostiles).hash(&mut hasher);
-    hasher.finish()
-}
 
 impl AdvancedAi {}
 

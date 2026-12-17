@@ -219,8 +219,6 @@ pub(crate) const CAMPAIGN_V3_CLOCK: u32 = 20;
 pub(crate) const CAMPAIGN_REPEAT_COOLDOWN: u32 = 15;
 /// Defenders this close to a city are the city's.
 pub(crate) const CAMPAIGN_DEFENDER_RADIUS: i32 = 6;
-/// A unit this close to the objective city is in its siege ring.
-pub(crate) const CAMPAIGN_RING: i32 = 2;
 /// A body with no army to average has this strength: a Warrior's.
 const DEFAULT_BODY_STRENGTH: f64 = 20.0;
 /// `war-bill-prices-the-tier-gap`: a unit tier ahead on the field multiplies
@@ -1327,12 +1325,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // campaign-pillage
     // ------------------------------------------------------------------
-
-    /// Whether the unit can still leave its tile this turn.
-    fn can_still_march(g: &Game, uid: u32) -> bool {
-        let here = g.units[&uid].pos;
-        g.approach_reach(uid).keys().any(|pos| *pos != here)
-    }
 }
 
 #[cfg(test)]

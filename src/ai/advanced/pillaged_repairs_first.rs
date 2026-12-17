@@ -61,12 +61,6 @@
 
 use super::*;
 
-/// Consecutive turns a repair may be asked, never started, before it yields.
-pub(super) const STUCK_REPAIR_TURNS: u32 = 4;
-
-/// How long a stuck repair stands aside before it is asked again.
-pub(super) const STUCK_REPAIR_YIELD_TURNS: u32 = 10;
-
 /// `stuck-repair-yields-the-queue`: one repair site's asking run.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct StuckRepair {
@@ -214,24 +208,6 @@ impl AdvancedAi {
                     })
                     .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
             })
-    }
-
-    /// Whether the city's head is `repair` already under way on the host.
-    /// Civilization VI repairs a pillaged district by producing the district
-    /// at its plot and a pillaged building by producing the building, and the
-    /// mirror reads that head back as [`Item::District`] at the repair's plot
-    /// or [`Item::Building`] of the repaired building, not as a repair (live
-    /// `civvis-t7-20261122T120728Z`: Kangaba's head read `DISTRICT_CAMPUS`
-    /// t132-134 over its pillaged Campus, repaired at t135).
-    fn host_is_repairing(g: &Game, cid: u32, repair: &Item) -> bool {
-        let Item::Repair { repair: what, pos } = repair else {
-            return false;
-        };
-        match g.cities.get(&cid).and_then(|city| city.queue.first()) {
-            Some(Item::District { pos: at, .. }) => *what == "district" && at == pos,
-            Some(Item::Building { building }) => building == what,
-            _ => false,
-        }
     }
 
     /// See the module. Exact no-op with the gene off.

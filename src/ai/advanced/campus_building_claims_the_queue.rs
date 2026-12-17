@@ -144,19 +144,6 @@ impl AdvancedAi {
                 .is_some_and(|(building, _, _)| building == *item)
     }
 
-    /// Select the original claim without changing queues. `exclude` supports
-    /// the parallel-job forecast; `None` preserves the original ranking.
-    pub(super) fn campus_building_claim_candidate(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        exclude: Option<u32>,
-    ) -> Option<(u8, f64, u32, Item)> {
-        self.campus_building_claim_pick(g, pid, plan, exclude, false)
-            .map(|(rank, turns, cid, item, _)| (rank, turns, cid, item))
-    }
-
     /// The claim's pick, and the head it passes when
     /// `campus-and-library-before-the-claims` let it pass one the claim's own
     /// rules hold. `science_first_only` keeps to the gene's Library and quick

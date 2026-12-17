@@ -141,23 +141,10 @@ pub(crate) const DECLARATION_EDGE_RATIO: f64 = 1.5;
 /// reading of the last [`DECLARATION_PEAK_TURNS`] turns at which a staged
 /// declaration passes whichever empire out-produces the other.
 pub(crate) const DECLARATION_PEAK_EDGE_RATIO: f64 = 2.0;
-/// `declaration-needs-the-edge-2`: the turns of rival military readings the
-/// peak reading takes the largest of.
-pub(crate) const DECLARATION_PEAK_TURNS: u32 = 30;
-/// `crushing-steady-passes-the-edge`: our military over the target's steady
-/// reading at which a staged declaration passes version 2's edge although the
-/// target out-produces us and its 30-turn peak stands under
-/// [`DECLARATION_PEAK_EDGE_RATIO`]. Version 2's own census measured the rout
-/// trajectory as the rival's power x1.43 against our x0.87 over twenty turns:
-/// three times its steady power still reads twice it after that.
-pub(crate) const CRUSHING_STEADY_RATIO: f64 = 3.0;
 /// `crushing-steady-passes-the-edge`: our military over the target's 30-turn
 /// peak under which the crushing steady reading does not pass. Live Emperor
 /// turns 100-130 held 27 such targets at a median 1.64 times the peak.
 pub(crate) const CRUSHING_PEAK_FLOOR: f64 = 1.5;
-/// `gutted-rival-passes-the-edge`: the share of its own 30-turn peak under
-/// which a target's steady military reads as gutted.
-pub(crate) const GUTTED_PEAK_SHARE: f64 = 0.6;
 /// `declaration-needs-production-parity`: our Production a turn over the
 /// target's under which an offensive declaration on a major holds. Of the 20
 /// declarations on majors in live Emperor G185-G198, the 16 made under 0.8
@@ -228,22 +215,6 @@ impl DeclarationEdge {
         self.peak_ratio() >= DECLARATION_PEAK_EDGE_RATIO
             || (self.their_production < self.our_production
                 && self.steady_ratio() >= DECLARATION_EDGE_RATIO)
-    }
-
-    /// `crushing-steady-passes-the-edge`: [`CRUSHING_STEADY_RATIO`] times
-    /// its steady power and at least [`CRUSHING_PEAK_FLOOR`] times its
-    /// 30-turn peak, whichever empire out-produces the other.
-    pub fn crushing_steady(&self) -> bool {
-        self.steady_ratio() >= CRUSHING_STEADY_RATIO && self.peak_ratio() >= CRUSHING_PEAK_FLOOR
-    }
-
-    /// `gutted-rival-passes-the-edge`: a target whose steady power has fallen
-    /// to [`GUTTED_PEAK_SHARE`] of its 30-turn peak, at version 1's
-    /// [`DECLARATION_EDGE_RATIO`] over what it has left, whichever empire
-    /// out-produces the other.
-    pub fn gutted(&self) -> bool {
-        self.steady <= GUTTED_PEAK_SHARE * self.peak
-            && self.steady_ratio() >= DECLARATION_EDGE_RATIO
     }
 }
 /// `diplomatic-contender-eliminated`: the Diplomatic Victory points at which
@@ -1108,27 +1079,6 @@ impl AdvancedAi {
     /// front, won the Diplomatic Victory at turn 242.
     pub(crate) fn diplomatic_contender(&self, g: &Game, pid: usize, other: usize) -> bool {
         self.diplomatic_contender_kept && self.diplomatic_contender_reading(g, pid, other)
-    }
-
-    /// `diplomatic-contender-kept-2`: among `enemies`, the one reading as a
-    /// diplomatic contender (`diplomatic_contender_reading`) with the most
-    /// Diplomatic Victory points. Only its elimination takes those points
-    /// off the board, so it takes the front ahead of every other clock. Live
-    /// King civvis-20261005T021048Z (game 93) fought Portugal (15 points, 7
-    /// cities, 172 military), the Zulu (14) and Indonesia (13, 988 military)
-    /// at once from turn 220, at 1,970 power, and aimed the campaign at
-    /// Indonesia every turn.
-    pub(crate) fn diplomatic_contender_front(
-        &self,
-        g: &Game,
-        pid: usize,
-        enemies: &[usize],
-    ) -> Option<usize> {
-        enemies
-            .iter()
-            .copied()
-            .filter(|enemy| self.diplomatic_contender_reading(g, pid, *enemy))
-            .max_by_key(|enemy| (g.players[*enemy].dvp, std::cmp::Reverse(*enemy)))
     }
 
     /// A living major at [`DIPLOMATIC_CONTENDER_DVP`] Diplomatic Victory

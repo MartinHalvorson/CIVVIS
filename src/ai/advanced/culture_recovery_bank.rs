@@ -20,13 +20,6 @@
 //! itself is unchanged (`culture_spending`: one a turn, its own band cap).
 use super::AdvancedAi;
 
-/// The bank, as a multiple of the cheapest Band or Naturalist on sale, past
-/// which Recovery's reserve gives way.
-pub(crate) const CULTURE_RECOVERY_BANK_MULTIPLE: f64 = 2.0;
-
-/// The units `culture_spending` buys with Faith.
-const CULTURE_FAITH_UNITS: [&str; 2] = ["rock_band", "naturalist"];
-
 impl AdvancedAi {}
 
 #[cfg(test)]

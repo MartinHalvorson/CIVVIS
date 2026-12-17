@@ -45,19 +45,7 @@
 
 use super::*;
 
-/// The public technology lead, ours subtracted from the neighbour's, that
-/// arms the upgrade. The measured split in the table above.
-pub(crate) const OUTGUNNED_TECH_LEAD: usize = 5;
-
-impl AdvancedAi {
-    /// The host's public technology count for `pid`.
-    fn tech_lead_public_techs(g: &Game, pid: usize) -> usize {
-        g.observed_public_empire_stats
-            .get(&pid)
-            .and_then(|stats| stats.techs)
-            .unwrap_or(g.players[pid].techs.len())
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

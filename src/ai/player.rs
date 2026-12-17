@@ -400,27 +400,6 @@ fn record_replan(game: &mut Game, pid: usize) {
         .or_default() += 1;
 }
 
-/// The foreign units and cities in `pid`'s sight: what
-/// `exploration-replans-need-a-sighting` compares before and after an order.
-fn foreign_in_sight(game: &Game, pid: usize) -> usize {
-    let sight = game.player_vision_frame(pid);
-    let seen = |pos: Pos| {
-        game.map
-            .tiles
-            .index_of(pos)
-            .is_some_and(|index| sight.contains(index))
-    };
-    game.units
-        .values()
-        .filter(|unit| unit.owner != pid && seen(unit.pos))
-        .count()
-        + game
-            .cities
-            .values()
-            .filter(|city| city.owner != pid && seen(city.pos))
-            .count()
-}
-
 /// Block every refused production order in a freshly observed view, so the
 /// frame planned on it cannot choose the same order again.
 fn block_refused_production(view: &mut Game, refused: &[(u32, Item)]) {

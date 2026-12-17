@@ -45,43 +45,10 @@
 
 use super::AdvancedAi;
 
-/// How far from the city our soldiers may stand and count: two turns' walk
-/// for a Warrior.
-pub(crate) const SOFT_CITY_REACH: i32 = 4;
-
-/// The melee soldiers that must stand that close.
-pub(crate) const SOFT_CITY_BODIES: usize = 3;
-
-/// The health a soldier needs to count.
-pub(crate) const SOFT_CITY_BODY_HEALTH: i32 = 50;
-
-/// The turns of blows the soldiers in reach may need to take the city, as
-/// for the first capital (`FIRST_CAPITAL_STRIKE_TURNS`). Three Warriors deal
-/// about 357 in three turns to a centre of 13 and 270 to one of 20, against
-/// 260 of health and healing; a centre of 23 asks for a fourth.
-pub(crate) const SOFT_CITY_STRIKE_TURNS: u32 = 3;
-
 /// What a garrisoned soldier's strength gains in a capital behind one wall
 /// level (`game/city.rs`: +3 each); charged to the strongest defender near
 /// an ungarrisoned city, because it walks in when the war opens.
 pub(crate) const SOFT_CITY_GARRISON_BONUS: f64 = 6.0;
-
-/// A soft city in reach and what the soldiers near it make of it.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SoftCity {
-    /// The owner.
-    pub(crate) rival: usize,
-    /// The city.
-    pub(crate) city: u32,
-    /// Our melee soldiers within reach.
-    pub(crate) bodies: usize,
-    /// Their mean blows over the strike turns.
-    pub(crate) blows: f64,
-    /// The city's health and healing over those turns.
-    pub(crate) needed: f64,
-    /// The centre as it will fight.
-    pub(crate) defence: f64,
-}
 
 impl AdvancedAi {}
 

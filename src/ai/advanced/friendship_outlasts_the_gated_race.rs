@@ -26,20 +26,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The journal line for a renewal this gene made possible.
-    pub(super) fn journal_gated_race_renewal(
-        &self,
-        g: &Game,
-        partner: usize,
-        (ours, theirs, edge): (f64, f64, f64),
-    ) {
-        think!(self.journal(), Diplomacy, Decision,
-               "Keeping the friendship with {}", g.players[partner].civ;
-               "friendship-outlasts-the-gated-race: they are racing to win, but a war on them \
-                needs {edge:.1} times their steady power; {ours:.0} against {theirs:.0}");
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

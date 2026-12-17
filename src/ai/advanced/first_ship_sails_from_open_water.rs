@@ -30,24 +30,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Journal the port's refusal: the claim then falls back to the original
-    /// pick.
-    pub(super) fn journal_first_ship_port_refused(&self, g: &Game, city: u32, why: &str) {
-        think!(self.journal(), Military, Detail,
-            "{} cannot take the first ship", g.cities[&city].name;
-            "first-ship-sails-from-open-water: {why}; the original pick follows");
-    }
-
-    /// Journal a pick the gene moved off a lake: `chosen` instead of the
-    /// `lake` city the claim would otherwise have used.
-    pub(super) fn journal_first_ship_off_the_lake(&self, g: &Game, chosen: u32, lake: Option<u32>) {
-        let Some(lake) = lake.filter(|lake| *lake != chosen) else {
-            return;
-        };
-        think!(self.journal(), Military, Detail,
-            "{} takes the first ship from {}", g.cities[&chosen].name, g.cities[&lake].name;
-            "first-ship-sails-from-open-water: {}'s only water is a lake; {} has open water",
-            g.cities[&lake].name, g.cities[&chosen].name);
-    }
-}
+impl AdvancedAi {}

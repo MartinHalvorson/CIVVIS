@@ -25,17 +25,5 @@
 //! nothing runs.
 
 use super::*;
-use crate::name::Name;
-
-/// The farthest a buying city may stand from the besieged city: a breaker
-/// bought further out walks past the war it was bought for.
-pub(in crate::ai::advanced) const BREAKER_PURCHASE_REACH: i32 = 12;
-
-/// Standard turns before a second breaker is bought for the same city.
-pub(in crate::ai::advanced) const BREAKER_PURCHASE_COOLDOWN: u32 = 8;
-
-/// A breaker on sale: support (a Ram or Tower) before a gun, then the
-/// nearer city, the stronger gun, the cheaper price, the lower ids.
-type BreakerOffer = (bool, i32, i64, i64, u32, Name, u32);
 
 impl AdvancedAi {}

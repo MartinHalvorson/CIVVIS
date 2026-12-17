@@ -51,9 +51,6 @@ use crate::think;
 /// rival. Under `science-denial-every-pad`'s 1,500, so a launch pad keeps
 /// first call on the network; well over the stock table's Culture 140.
 pub(crate) const CULTURE_HEIST_ASSIGN_PRIORITY: i32 = 700;
-const HEIST_MIN_VISITORS: i64 = 12;
-const HEIST_MIN_BAR: i64 = 20;
-const HEIST_POSTING_CLOCK: u32 = 40;
 const HEIST_RUSH_MIN_ODDS: f64 = 0.25;
 
 impl AdvancedAi {

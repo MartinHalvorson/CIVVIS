@@ -14,8 +14,4 @@
 
 use super::AdvancedAi;
 
-/// Standard turns a march may go without bringing our nearest land soldier
-/// closer to the objective before the ledger counts the turn as forgotten.
-pub(super) const CAPTURE_MARCH_PATIENCE: u32 = 3;
-
 impl AdvancedAi {}

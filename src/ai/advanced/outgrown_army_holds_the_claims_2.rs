@@ -42,55 +42,9 @@
 //! Off: nothing changes (with version 1 on, version 1 runs exactly). Grep
 //! the journal for `outgrown-army-holds-the-claims-2:`.
 
-use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
 use super::*;
 
-/// How close to one of our cities the neighbour's soldier must have stood.
-pub(crate) const OUTGROWN_DOOR_TILES: i32 = 6;
-
-/// How far a known city of the neighbour may stand from ours.
-pub(crate) const OUTGROWN_FAR_CITY_TILES: i32 = 14;
-
-/// The least multiple of our power the hidden neighbour must field. Below
-/// it only version 1's known-city test makes a neighbour, so a far, even
-/// rival does not take our queues.
-pub(crate) const OUTGROWN_HIDDEN_RATIO: f64 = 3.0;
-
-/// Why version 2 made `rival` a neighbour.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum HiddenNeighbour {
-    /// Its nearest known city, this many tiles from ours.
-    FarCity(i32),
-    /// The last turn one of its soldiers stood at our door.
-    Soldier(u32),
-}
-
-impl AdvancedAi {
-    /// A land combat unit that is not a scout.
-    fn outgrown_door_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        g.rules.units.get(unit.kind).is_some_and(|spec| {
-            spec.class == "military"
-                && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-                && spec.promotion_class != "recon"
-                && (spec.is_melee_capable() || spec.has_ranged_attack())
-        })
-    }
-
-    /// The journal's words for a hidden neighbour.
-    pub(super) fn outgrown_hidden_reason(g: &Game, why: HiddenNeighbour) -> String {
-        match why {
-            HiddenNeighbour::FarCity(gap) => format!(
-                "its nearest known city stands {gap} tiles from ours, past the \
-                 {DETERRENCE_NEAR_TILES}-tile neighbour test"
-            ),
-            HiddenNeighbour::Soldier(seen) => format!(
-                "none of its cities is known within {DETERRENCE_NEAR_TILES} tiles, but its \
-                 soldier stood within {OUTGROWN_DOOR_TILES} tiles of our cities {} turn(s) ago",
-                g.turn.saturating_sub(seen)
-            ),
-        }
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

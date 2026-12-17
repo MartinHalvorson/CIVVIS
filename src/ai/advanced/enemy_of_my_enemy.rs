@@ -65,100 +65,19 @@
 //! `eoe:envoys` (an envoy sent where this term was positive),
 //! `eoe:partners` (an alliance proposed to a partner this term favoured).
 
-use super::{AdvancedAi, GrandStrategy};
+use super::AdvancedAi;
 use crate::game::{DiplomaticDeal, Game};
-use crate::Pos;
 
 /// A camp this close to one of our cities is our problem whatever its
 /// scout reports: the third ring is the worked ring, and a raider raised
 /// beside it pillages us on the way to anyone.
 pub(crate) const ENEMY_OF_MY_ENEMY_HOME_RING: i32 = 3;
-/// A city-state this close to a rival's city is on that rival's frontier.
-pub(crate) const ENEMY_OF_MY_ENEMY_CITY_STATE_RADIUS: i32 = 9;
-/// Envoy score for a city-state on a rival's far side, before proximity.
-pub(crate) const ENEMY_OF_MY_ENEMY_CITY_STATE_BASE: i64 = 50;
-/// Envoy score per tile of proximity to the rival inside the radius.
-pub(crate) const ENEMY_OF_MY_ENEMY_CITY_STATE_PER_TILE: i64 = 8;
-/// Envoy score for unseating the rival as suzerain of its far-side client.
-pub(crate) const ENEMY_OF_MY_ENEMY_RIVAL_CLIENT: i64 = 160;
-/// Envoy score for a far-side city-state nobody holds.
-pub(crate) const ENEMY_OF_MY_ENEMY_OPEN_CITY_STATE: i64 = 40;
-/// Alliance partner score for a major with a city on a rival's far side.
-pub(crate) const ENEMY_OF_MY_ENEMY_PARTNER: f64 = 90.0;
-/// More still when that partner is already at war with the rival.
-pub(crate) const ENEMY_OF_MY_ENEMY_PARTNER_AT_WAR: f64 = 60.0;
-/// What a rival's invitation to war on its own far side is worth to us.
-pub(crate) const ENEMY_OF_MY_ENEMY_JOINT_WAR_REFUSAL: f64 = -600.0;
-/// A rival we are at war with, or the plan's target, weighs this much.
-pub(crate) const ENEMY_OF_MY_ENEMY_ENEMY_WEIGHT: i64 = 2;
-/// A rival merely within campaign reach of us weighs this much.
-pub(crate) const ENEMY_OF_MY_ENEMY_NEIGHBOUR_WEIGHT: i64 = 1;
 
 impl AdvancedAi {
     /// The gene's flag, read from the base controller that owns the camp
     /// clears. See `BasicAi::enemy_of_my_enemy`.
     pub fn enemy_of_my_enemy(&self) -> bool {
         false
-    }
-
-    /// The empire the standing plan is against, for the sites that carry no
-    /// plan of their own: the Conquest plan's target, else the appointed
-    /// war's.
-    pub(crate) fn enemy_of_my_enemy_target(&self) -> Option<usize> {
-        self.plan
-            .as_ref()
-            .filter(|plan| plan.strategy == GrandStrategy::Conquest)
-            .and_then(|plan| plan.target_player)
-            .or_else(|| self.war_plan.as_ref().map(|war| war.target_player))
-    }
-
-    /// The distance from `seat` to the nearest city of `rival` when the seat
-    /// lies on the rival's far side: within `reach` of the rival's cities,
-    /// nearer the rival than us, and farther from us than the rival itself
-    /// is. `None` on our side of the rival, beyond the reach, or while
-    /// either empire has no city.
-    pub(crate) fn far_side_of_rival(
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        seat: Pos,
-        reach: i32,
-    ) -> Option<i32> {
-        let ours: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
-            .collect();
-        let theirs: Vec<Pos> = g
-            .player_city_ids(rival)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
-            .collect();
-        let to_us = ours.iter().map(|pos| g.wdist(*pos, seat)).min()?;
-        let to_rival = theirs.iter().map(|pos| g.wdist(*pos, seat)).min()?;
-        let us_to_rival = ours
-            .iter()
-            .flat_map(|our| theirs.iter().map(move |their| (our, their)))
-            .map(|(our, their)| g.wdist(*our, *their))
-            .min()?;
-        (to_rival <= reach && to_rival < to_us && to_us > us_to_rival).then_some(to_rival)
-    }
-
-    /// Whether `other` holds a city on the far side of `rival`, within
-    /// campaign reach of the rival.
-    fn has_a_city_across(g: &Game, pid: usize, rival: usize, other: usize) -> bool {
-        g.player_city_ids(other).into_iter().any(|cid| {
-            g.cities.get(&cid).is_some_and(|city| {
-                Self::far_side_of_rival(
-                    g,
-                    pid,
-                    rival,
-                    city.pos,
-                    super::city_campaign::CAMPAIGN_REACH,
-                )
-                .is_some()
-            })
-        })
     }
 
     /// The incoming-deal term: [`ENEMY_OF_MY_ENEMY_JOINT_WAR_REFUSAL`] when a

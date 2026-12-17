@@ -68,19 +68,6 @@ pub(crate) const THREAT_SOLDIER_TILES: i32 = 3;
 /// Tiles within which an enemy siege gun, Battering Ram or Siege Tower arms
 /// the claim: a Trebuchet or Bombard strikes the walls from two or three.
 pub(crate) const THREAT_ENGINE_TILES: i32 = 4;
-/// Live turns the claim holds after the last reading: a party that steps
-/// back out of reach for a turn to heal is still at the door.
-pub(crate) const THREAT_HOLD_TURNS: u32 = 3;
-/// Our land shooters within [`SHOOTER_TILES`] of the capital at which the
-/// head turns to walls. The fallen capitals' war turns averaged 1.6 of ours
-/// within two tiles against a peak of 4.6 enemy soldiers.
-pub(crate) const SHOOTERS_WANTED: usize = 3;
-/// Tiles from the capital a shooter counts within: an Archer or Crossbowman
-/// two tiles out still reaches the City Center's neighbours.
-pub(crate) const SHOOTER_TILES: i32 = 2;
-
-/// The wall tiers in the order they are built.
-const WALL_TIERS: [&str; 3] = ["walls", "medieval_walls", "renaissance_walls"];
 
 /// What the watch read at the capital this turn.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -159,16 +146,6 @@ impl AdvancedAi {
         (reading.soldiers + reading.engines > 0).then_some(reading)
     }
 
-    /// Whether the claim holds at `capital` this turn: the watch reads now,
-    /// or read within [`THREAT_HOLD_TURNS`] while a war with a power the
-    /// watch counts lasts.
-    fn threatened_capital_armed(&self, g: &Game, pid: usize, capital: u32) -> bool {
-        if Self::capital_threat_reading(g, pid, capital).is_some() {
-            return true;
-        }
-        false
-    }
-
     /// A land shooter for the claim: a military unit with a ranged attack
     /// that is neither a siege gun nor recon.
     fn capital_shooter_spec(spec: &crate::rules::UnitSpec) -> bool {
@@ -177,75 +154,6 @@ impl AdvancedAi {
             && !spec.siege
             && spec.promotion_class != "recon"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-    }
-
-    /// Our land shooters within [`SHOOTER_TILES`] of `capital`.
-    pub(crate) fn capital_shooters_near(g: &Game, pid: usize, capital: u32) -> usize {
-        let home = g.cities[&capital].pos;
-        g.units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && unit.hp > 0
-                    && g.wdist(unit.pos, home) <= SHOOTER_TILES
-                    && Self::capital_shooter_spec(&g.rules.units[unit.kind])
-                    && !g.is_embarked(unit)
-            })
-            .count()
-    }
-
-    /// The shooter `capital` can train with the highest ranged strength, the
-    /// quicker on a tie, then by name.
-    fn capital_best_shooter(g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        let production = g.city_yields(capital).production.max(0.1);
-        g.producible_items(pid, capital)
-            .into_iter()
-            .filter_map(|item| {
-                let Item::Unit { unit } = &item else {
-                    return None;
-                };
-                let spec = g.rules.units.get(unit)?;
-                if !Self::capital_shooter_spec(spec) {
-                    return None;
-                }
-                let turns = g.item_remaining_cost_for_city(pid, capital, &item) / production;
-                Some((spec.ranged_attack_strength(), turns, unit.to_string(), item))
-            })
-            .max_by(|a, b| {
-                a.0.total_cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
-                    .then_with(|| b.2.cmp(&a.2))
-            })
-            .map(|(_, _, _, item)| item)
-    }
-
-    /// The next wall tier `capital` can build.
-    fn capital_next_walls(g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        WALL_TIERS
-            .iter()
-            .map(|building| Item::Building {
-                building: Name::new(building),
-            })
-            .find(|wall| g.can_produce(pid, capital, wall))
-    }
-
-    /// Whether `head` already answers the claim's `want`: a repair, the
-    /// Repair Outer Defenses project, a wall tier, or a land shooter while a
-    /// shooter is wanted.
-    fn capital_head_answers(g: &Game, head: &Item, shooter_wanted: bool) -> bool {
-        match head {
-            Item::Repair { .. } => true,
-            Item::Project { project } => project.as_str() == "repair_outer_defenses",
-            Item::Building { building } => WALL_TIERS.contains(&building.as_str()),
-            Item::Unit { unit } | Item::Formation { unit, .. } => {
-                shooter_wanted
-                    && g.rules
-                        .units
-                        .get(unit)
-                        .is_some_and(Self::capital_shooter_spec)
-            }
-            _ => false,
-        }
     }
 
     /// The three-seat native opening needs a much smaller handoff than the

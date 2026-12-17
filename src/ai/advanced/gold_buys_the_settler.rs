@@ -46,34 +46,6 @@
 //! `advanced_gold_spending` plays byte-identically.
 
 use super::*;
-use crate::shared_sort::SharedSort;
-
-/// Founded cities plus walking Settlers the fund fills to. Six cities at t60
-/// passed the gate 50% of the time against 22% at five; the seventh is the
-/// t75 band the early census named (57%).
-pub(crate) const SETTLER_FUND_CITIES: usize = 7;
-
-/// The window, in standard turns: 105 standard turns are live turn 70 at the
-/// seat's Online speed, late enough for the last bought Settler to found by
-/// the t75 band.
-pub(crate) const SETTLER_FUND_END_STANDARD: u32 = 105;
-
-/// The fund saves only while the cheapest Settler is this many standard
-/// turns of income away (twenty live turns at Online speed); a Settler
-/// further off leaves the treasury to its ordinary work. The second to
-/// fourth Settlers cost 220-340 Gold against a bank the census holds at
-/// 150-230 on +7 to +12 a turn, so a shorter horizon never starts saving.
-pub(crate) const SETTLER_FUND_SAVE_STANDARD: u32 = 30;
-
-/// More Settlers walking than this and the fund waits for them to found.
-pub(crate) const SETTLER_FUND_MAX_WALKERS: usize = 1;
-
-/// A city attacked within this many turns does not spend its population.
-const SETTLER_FUND_ATTACK_MEMORY: u32 = 4;
-
-/// The shipped purchase rate on a unit's Production cost, for the price the
-/// host will not quote until the treasury can pay it.
-const SETTLER_FUND_GOLD_PER_PRODUCTION: f64 = 4.0;
 
 /// What the fund did this turn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,39 +59,6 @@ pub(super) enum SettlerFund {
 }
 
 impl AdvancedAi {
-    fn settler_fund_item() -> Item {
-        Item::Unit {
-            unit: crate::name!("settler"),
-        }
-    }
-
-    fn settler_fund_walkers(g: &Game, pid: usize) -> usize {
-        g.player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| g.units[uid].kind == "settler")
-            .count()
-    }
-
-    /// Cities that may give a Settler: the host's population floor, no
-    /// barbarian raider in the home ring, the biggest first.
-    fn settler_fund_cities(g: &Game, pid: usize) -> Vec<u32> {
-        let mut cities: Vec<(i32, u32)> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                let city = &g.cities[cid];
-                city.pop >= 2
-                    && !g.units.values().any(|unit| {
-                        crate::ai::BasicAi::is_barbarian_raider(g, unit)
-                            && g.wdist(unit.pos, city.pos) <= crate::ai::HOME_THREAT_RADIUS
-                    })
-            })
-            .map(|cid| (g.cities[&cid].pop, cid))
-            .collect();
-        cities.sort_by_shared(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
-        cities.into_iter().map(|(_, cid)| cid).collect()
-    }
-
     /// See the module: buy the Settler the treasury can pay for, else say how
     /// much the discretionary purchases must leave behind while it saves.
     /// [`SettlerFund::Off`] with the gene off.

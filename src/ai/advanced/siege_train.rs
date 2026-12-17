@@ -225,12 +225,6 @@ pub(super) const ASSAULT_SURVIVOR_HP: i32 = 25;
 pub(super) const ASSAULT_TURNS: f64 = 2.0;
 /// ... counting one turn of the city's heal.
 pub(super) const ASSAULT_HEAL: f64 = 20.0;
-/// `siege-keeps-a-shooter`: walls standing at or under this share of their
-/// pool are a running breach that Civilization VI restores in full after a
-/// few turns without damage, so one shooter keeps firing on them.
-pub(super) const KEEPER_WALL_SHARE: f64 = 0.6;
-/// ... a kept shooter must keep at least this much past the city's strike.
-pub(super) const KEEPER_SURVIVE_MARGIN: f64 = 10.0;
 /// `melee-storms-an-open-city`: against a city with no standing walls the
 /// assault opens when the force's blows, past the city's heal, take it within
 /// this many turns.
@@ -5160,33 +5154,6 @@ impl AdvancedAi {
                 )
                 .1
             })
-    }
-
-    /// `ring-fires-on-the-city`: whether a hostile in `uid`'s reach stands
-    /// beside a wounded land unit of ours, the one case a shot at a unit
-    /// outranks the shot at the city. See `siege_shooter_step`.
-    pub(super) fn ring_is_threatened(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        let Some(shooter) = g.units.get(&uid) else {
-            return false;
-        };
-        let range = g.unit_attack_range(uid).max(1);
-        g.units.values().any(|hostile| {
-            let spec = &g.rules.units[hostile.kind];
-            hostile.owner != pid
-                && g.is_at_war(pid, hostile.owner)
-                && spec.class == "military"
-                && g.city_at(hostile.pos).is_none()
-                && g.wdist(shooter.pos, hostile.pos) <= range
-                && g.unit_visible_to(hostile.id, pid)
-                && g.nbrs(hostile.pos).into_iter().any(|pos| {
-                    g.unit_ids_at(pos).iter().any(|id| {
-                        let friend = &g.units[id];
-                        friend.owner == pid
-                            && friend.hp < super::battle_planner::ROTATE_HP
-                            && g.rules.units[friend.kind].class == "military"
-                    })
-                })
-        })
     }
 
     /// `breach-assault-closes-in`: whether this healthy melee unit, off the

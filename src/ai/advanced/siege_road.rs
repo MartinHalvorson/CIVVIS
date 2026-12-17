@@ -210,38 +210,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Current or previous-turn Stage holds on an existing war's major city.
-    /// Recheck the live route and unit owner; a stale hold, dead unit or a
-    /// finished war cannot spend envoys on an unrelated border.
-    pub(super) fn siege_minor_passage_blockers(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        self.siege_road_tally
-            .iter()
-            .filter_map(|(cid, tally)| {
-                let city = g.cities.get(cid)?;
-                let enemy = g.players.get(city.owner)?;
-                (tally.turn <= g.turn
-                    && g.turn - tally.turn <= 1
-                    && enemy.alive
-                    && !enemy.is_minor
-                    && !enemy.is_barbarian
-                    && g.is_at_war(pid, city.owner))
-                .then_some((city, tally))
-            })
-            .flat_map(|(city, tally)| {
-                tally.held.iter().filter_map(move |(uid, recorded)| {
-                    let owner = (*recorded)?;
-                    let minor = g.players.get(owner)?;
-                    (minor.alive
-                        && minor.is_minor
-                        && !minor.is_barbarian
-                        && g.units.get(uid).is_some_and(|unit| unit.owner == pid)
-                        && border_blocker(g, *uid, city.pos) == Some(owner))
-                    .then_some(owner)
-                })
-            })
-            .collect()
-    }
-
     /// `siege-buys-the-passage`: the majors at peace with us whose closed
     /// borders held a Stage march this turn or last — the passage the
     /// bridge's open-borders purchase asks for first. In 35 of 120 live
@@ -391,25 +359,6 @@ impl AdvancedAi {
                     && self.capture_stood_down_holds(g, *city)
             })
             && !self.rival_reachable_by_land(g, pid, rival)
-    }
-
-    /// `sea-locked-front-moves-on`: how many of `rival`'s cities have a road
-    /// stand-down still holding that named no closed border, the train held
-    /// short of water or impassable ground. Zero with
-    /// `siege-target-needs-a-road` off (nothing is recorded).
-    pub(super) fn water_road_stand_downs(&self, g: &Game, pid: usize, rival: usize) -> usize {
-        if !self.siege_target_needs_a_road {
-            return 0;
-        }
-        self.siege_road_closed
-            .iter()
-            .filter(|(city, closed)| {
-                closed.seat == pid
-                    && closed.owner == rival
-                    && closed.blocker.is_none()
-                    && self.capture_stood_down_holds(g, **city)
-            })
-            .count()
     }
 
     /// `blocker-becomes-the-target`: whether the second front `rival`, still

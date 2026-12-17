@@ -3556,50 +3556,6 @@ impl AdvancedAi {
         (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)
     }
 
-    /// How well a site can be held, on the same scale `settle_value` uses for
-    /// everything else. Never positive: this only ever discounts a site.
-    ///
-    /// Two terms, for the two things the shipped score is silent about. A camp
-    /// or barbarian city nearby is what actually takes new cities, and it is
-    /// filtered out of the rival-proximity penalty above. Distance from the
-    /// empire's own nearest city decides whether help can arrive at all: the
-    /// measured loss lands at city age ten, which is less time than a soldier
-    /// needs to cross open ground.
-    ///
-    /// Six tiles is the same threshold the rival-proximity penalty uses, and
-    /// the isolation term is capped so a first city — which has no other city
-    /// to be near — cannot be discounted without bound.
-    pub(super) fn defensibility(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let camp_distance = g
-            .barb_camps
-            .keys()
-            .chain(
-                g.cities
-                    .values()
-                    .filter(|city| g.players[city.owner].is_barbarian)
-                    .map(|city| &city.pos),
-            )
-            .map(|camp| g.wdist_capped(pos, *camp, 6))
-            .min()
-            .unwrap_or(20);
-        let exposure = match camp_distance < 6 {
-            true => (6 - camp_distance) as f64 * 7.0,
-            false => 0.0,
-        };
-        let support_distance = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| g.wdist_capped(pos, city.pos, 12))
-            .min()
-            .unwrap_or(0);
-        let isolation = match support_distance > 6 {
-            true => (support_distance - 6).min(6) as f64 * 5.0,
-            false => 0.0,
-        };
-        -(exposure + isolation)
-    }
-
     /// Rank settleable ground the way this agent would, for a caller outside the
     /// engine.
     ///

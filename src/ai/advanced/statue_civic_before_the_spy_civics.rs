@@ -43,28 +43,4 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// Whether the Spy civic goal waits for the Statue's civic road. Always
-    /// false with the gene off.
-    pub(super) fn spy_civics_wait_for_the_statue(&self, g: &Game, pid: usize) -> bool {
-        if !self.statue_civic_before_the_spy_civics
-            || self.lane_lost
-            || !g.victory_conditions.diplomatic
-            || self.active_victory_target(g) != Some(VictoryTarget::Diplomacy)
-            || g.players[pid]
-                .civics
-                .contains(&crate::name!("civil_engineering"))
-            || !Self::statue_still_open(g)
-        {
-            return false;
-        }
-        let district = BasicAi::civ_district(g, pid, "harbor");
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            let city = &g.cities[&cid];
-            Self::has_statue_harbor(g, city)
-                || g.district_sites(cid, district)
-                    .into_iter()
-                    .any(|pos| Self::statue_room(g, city, pos))
-        })
-    }
-}
+impl AdvancedAi {}

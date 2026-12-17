@@ -56,19 +56,9 @@
 //! draws home is the army that otherwise stands between rivals and our
 //! civilians. Ships opt-in and unarmed for the fleet screens.
 
-use super::objective_board::ObjectiveKey;
 use super::*;
 
-impl AdvancedAi {
-    /// Whether the task force `id` is the board's reserve: the units no row
-    /// claimed.
-    fn is_reserve_force(&self, id: u32) -> bool {
-        self.objective_board_state
-            .forces
-            .iter()
-            .any(|force| force.id == id && force.objective_key == ObjectiveKey::Reserve)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

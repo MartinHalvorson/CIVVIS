@@ -35,29 +35,8 @@
 //! front does.
 
 use super::AdvancedAi;
-use crate::game::Game;
 
-/// Our military power over the land-reachable enemy's for the front to move
-/// to it. The 10-10/11 census counted the turns another war ran at 1.5x or
-/// better; a front we do not outgun is no better use of an idle army than
-/// the shore.
-pub(crate) const SEA_LOCKED_SWAP_RATIO: f64 = 1.5;
-
-/// Road stand-downs of the front's cities, held short of water and still
-/// holding, that read the front as sea-locked although a land road from some
-/// city of ours reaches the rival. One can be an island city of a mainland
-/// rival; G004440Z had two from turn 169 (Amsterdam 165, Nijmegen 169).
-pub(crate) const SEA_LOCKED_STAND_DOWNS: usize = 2;
-
-impl AdvancedAi {
-    /// `sea-locked-front-moves-on`: whether the army cannot walk to `front`:
-    /// cut off from every city of ours (`siege_road_cuts_off`), or with
-    /// [`SEA_LOCKED_STAND_DOWNS`] of its cities stood down short of water.
-    pub(crate) fn front_sea_locked(&self, g: &Game, pid: usize, front: usize) -> bool {
-        self.siege_road_cuts_off(g, pid, front)
-            || self.water_road_stand_downs(g, pid, front) >= SEA_LOCKED_STAND_DOWNS
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

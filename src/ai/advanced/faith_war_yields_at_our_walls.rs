@@ -37,11 +37,4 @@
 
 use super::*;
 
-/// Turns since a city of ours was hit that still count as an assault.
-pub(crate) const WALLS_HIT_TURNS: u32 = 2;
-
-/// Tiles from a city of ours within which the rival's land soldier counts as
-/// the assault on it.
-pub(crate) const WALLS_REACH: i32 = 2;
-
 impl AdvancedAi {}

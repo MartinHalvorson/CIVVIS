@@ -291,34 +291,6 @@ pub const SIEGE_RANGED_FLOOR: usize = 3;
 /// `siege-ranged-floor`: the field bodies a Siege row asks for, the shooters
 /// and a melee taker with a spare.
 pub const SIEGE_BODY_FLOOR: usize = 5;
-/// `capital-keeps-its-defender-3`: a stronger major's soldier this close to
-/// an early city at peace is a threat to it (the surprise armies of 11-05
-/// parked one to four tiles out before declaring).
-pub const SURPRISE_TILES: i32 = 4;
-
-/// `capital-keeps-its-defender-2`: a Defend force below this share of the
-/// local hostile strength holds its city instead of engaging in the field.
-pub const DEFEND_HOLD_RATIO: f64 = 0.5;
-
-/// `capital-keeps-its-defender-2`: the first this many cities we founded —
-/// the operator's early_city_lost restart reads the same three.
-pub const EARLY_CITIES: usize = 3;
-
-/// `capital-keeps-its-defender-2`: the first [`EARLY_CITIES`] cities `pid`
-/// founded and still holds — its own cities never captured, lowest id first
-/// (ids grow with founding).
-pub(super) fn early_cities(g: &Game, pid: usize) -> Vec<u32> {
-    let mut founded: Vec<u32> = g
-        .cities
-        .values()
-        .filter(|city| city.original_owner == pid && city.captured_from.is_none())
-        .map(|city| city.id)
-        .collect();
-    founded.sort_unstable();
-    founded.truncate(EARLY_CITIES);
-    founded.retain(|cid| g.cities[cid].owner == pid);
-    founded
-}
 
 /// A camp's requirement is its guard's strength times this.
 pub const CAMP_MARGIN: f64 = 1.5;
@@ -770,19 +742,6 @@ pub(super) fn breaker_guns_wanted(city: &crate::game::City) -> usize {
     (city.wall_hp as usize)
         .div_ceil(100)
         .clamp(1, BREAKER_GUNS_MAX)
-}
-
-/// `breakers-stay-with-the-siege`: whether a walled Siege row on the board
-/// asks for guns. While one does, a siege gun is the walls' breaker and
-/// nothing else: a Defend, Relieve, Destroy, Escort or camp row takes it as
-/// strength and a body, and a gun is the weakest body there is. Live King
-/// civvis-20261005T024614Z (game 94) fielded Catapults at turn 103
-/// ("Reinforcing the campaign with catapult | the front at (11, 21) is 12
-/// tiles away") that went to the Guayaquil anvil and the heal rotations at
-/// (18-23, 29-31) while Lisbon's siege held for "a wall-breaker on its way".
-fn breaker_rows_ask(rows: &[Objective]) -> bool {
-    rows.iter()
-        .any(|row| row.kind == ObjectiveKind::Siege && row.requirement.siege > 0)
 }
 
 /// A unit's production cost at its hit points, in hammers.
@@ -2164,121 +2123,6 @@ impl AdvancedAi {
                 city.hp.max(0), super::CITY_MAX_HP, city.wall_hp.max(0), g.city_max_wall_hp(city),
                 rate, CAPITAL_DEFENSE_CONTACT, passed.join(", "));
         }
-    }
-
-    /// `capital-keeps-its-defender`: our capital's Defend row, when the board
-    /// has one, becomes urgent and ranks first. Live Lv 7 Immortal Standard
-    /// 11-04: in 4 of the 5 capitals lost before turn 100 the capital held no
-    /// soldier of ours within a tile for the 1-4 turns before it fell, while
-    /// its Defend row stood on the board unserved behind a secondary city
-    /// under fire, a settler's Escort and a Recon (190341Z t44: "Defend
-    /// Bogota, value 60, need 76, no force"). Urgency alone holds back only
-    /// offensive rows, and the allocation serves rows in rank order, so the
-    /// row must lead. Its Relieve follows it as before (a dependency). With
-    /// the gene off nothing is read.
-    pub(super) fn capital_defend_first(&mut self, g: &Game, pid: usize, rows: &mut Vec<Objective>) {
-        let Some(index) = rows.iter().position(|row| match row.key {
-            ObjectiveKey::Defend(cid) => g
-                .cities
-                .get(&cid)
-                .is_some_and(|city| city.owner == pid && city.is_capital),
-            _ => false,
-        }) else {
-            return;
-        };
-        rows[index].urgent = true;
-        if index == 0 {
-            return;
-        }
-        let passed: Vec<String> = rows[..index]
-            .iter()
-            .map(|row| format!("{} {}", row.kind.as_str(), row.label))
-            .collect();
-        let row = rows.remove(index);
-        let label = row.label.clone();
-        rows.insert(0, row);
-        think!(self.journal(), Military, Decision,
-            "{} keeps its defender: the capital's defense ranks first", label;
-            "capital-keeps-its-defender: ahead of {}", passed.join(", "));
-    }
-
-    /// `capital-keeps-its-defender-2`: the Defend rows of the first
-    /// [`EARLY_CITIES`] cities we founded go ahead of every other row,
-    /// urgent, ordered among themselves by risk — the visible hostile
-    /// strength in relief range over the city's own strength at its health,
-    /// highest first. Version one put the capital first and, at Deity under
-    /// the early_city_lost restart, stripped the second and third cities
-    /// that then fell while the capital never did.
-    pub(super) fn early_cities_defend_first(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        visible: &crate::world::TileBits,
-        rows: &mut Vec<Objective>,
-    ) {
-        let early = early_cities(g, pid);
-        let mut lead: Vec<(f64, Objective)> = Vec::new();
-        let mut rest: Vec<Objective> = Vec::new();
-        for row in std::mem::take(rows) {
-            match row.key {
-                ObjectiveKey::Defend(cid) if early.contains(&cid) => {
-                    let city = &g.cities[&cid];
-                    let health = f64::from(city.hp.max(1)) / f64::from(super::CITY_MAX_HP);
-                    let own = (g.city_strength(cid) * health).max(1.0);
-                    let surprise = 0.0;
-                    let hostile =
-                        self.hostile_strength_near(g, pid, city.pos, THREAT_RELIEF_RADIUS, visible)
-                            + surprise;
-                    lead.push((hostile / own, row));
-                }
-                _ => rest.push(row),
-            }
-        }
-        if lead.is_empty() {
-            *rows = rest;
-            return;
-        }
-        lead.sort_by_shared(|(a, row_a), (b, row_b)| {
-            b.total_cmp(a).then_with(|| row_a.key.cmp(&row_b.key))
-        });
-        let order: Vec<String> = lead
-            .iter()
-            .map(|(risk, row)| format!("{} {risk:.2}", row.label))
-            .collect();
-        for (_, row) in &mut lead {
-            row.urgent = true;
-        }
-        *rows = lead.into_iter().map(|(_, row)| row).chain(rest).collect();
-        think!(self.journal(), Military, Decision,
-            "The early cities' defense ranks first: {}", order.join(", ");
-            "capital-keeps-its-defender-2: risk = hostile strength in relief range over the city's own at its health; losing any of the first {EARLY_CITIES} cities ends the game");
-    }
-
-    /// `capital-keeps-its-defender-3`: the visible soldiers of stronger
-    /// majors we are at peace with near `at` — `(within SURPRISE_TILES,
-    /// within THREAT_RELIEF_RADIUS)`, each as its effective strength. The
-    /// first reading gates an early city's Defend row; the second enters the
-    /// row's need and the early cities' risk. A major already at war with
-    /// us is the at-war reading's, not this one's.
-    pub(super) fn surprise_strength_near(&self, g: &Game, pid: usize, at: Pos) -> (f64, f64) {
-        let mut close = 0.0;
-        let mut relief = 0.0;
-        // `four-faces-bars-the-surprise`: the same list with the gene off.
-        for uid in self.base.surprise_soldiers(g, pid) {
-            let unit = &g.units[&uid];
-            if g.is_at_war(pid, unit.owner) {
-                continue;
-            }
-            let distance = g.wdist(unit.pos, at);
-            let strength = effective_strength(g.unit_strength(unit, false), unit.hp);
-            if distance <= SURPRISE_TILES {
-                close += strength;
-            }
-            if distance <= THREAT_RELIEF_RADIUS {
-                relief += strength;
-            }
-        }
-        (close, relief)
     }
 
     /// Move the rows keyed in `first` ahead of the rest, each group in its

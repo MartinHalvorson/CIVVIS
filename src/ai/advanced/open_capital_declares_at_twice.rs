@@ -44,41 +44,7 @@
 
 use super::*;
 
-/// Our military over the target's steady military (`steady_rival_power`) at
-/// which an open capital is declared on.
-pub(super) const OPEN_CAPITAL_EDGE: f64 = 2.0;
-
-impl AdvancedAi {
-    /// The journal line for a declaration step the gene opens.
-    pub(super) fn journal_open_capital_at_twice(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        capital: u32,
-    ) {
-        if !self.journal().wants(crate::reasoning::Level::Detail) {
-            return;
-        }
-        let Some(city) = g.cities.get(&capital) else {
-            return;
-        };
-        let tiles = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .map(|ours| g.wdist(ours.pos, city.pos))
-            .min()
-            .unwrap_or(i32::MAX);
-        think!(self.journal(), Military, Detail,
-               "Opening on {} at its open capital", g.players[target].civ;
-               "open-capital-declares-at-twice: {} stands without walls {tiles} tiles from our nearest city; \
-                {:.0} power against their steady {:.0} (at least {OPEN_CAPITAL_EDGE:.1} times): the board's \
-                Defend and Siege rows and production parity are not asked",
-               city.name, g.military_power(pid), self.steady_rival_power(g, target);
-               city.pos);
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

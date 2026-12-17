@@ -30,44 +30,7 @@
 
 use super::*;
 
-const STRATEGIC_MOMENT: &str = "MOMENT_UNIT_CREATED_FIRST_REQUIRING_STRATEGIC";
-
-impl AdvancedAi {
-    /// Whether a unit of ours has already used `resource`, by the engine's own
-    /// guard or a unit on the map that needs it.
-    fn strategic_resource_used(g: &Game, pid: usize, resource: &Name) -> bool {
-        g.players[pid].counters.contains_key(&format!(
-            "historic_moment:first_unit_using_resource:{resource}"
-        )) || g.units.values().any(|unit| {
-            unit.owner == pid
-                && g.rules.units[unit.kind].requires_resource.as_ref() == Some(resource)
-        })
-    }
-
-    /// The fastest unit `city` can build now that needs a strategic resource
-    /// no unit of ours has used, with its whole production turns there.
-    fn strategic_unit_for(&self, g: &Game, pid: usize, city: u32) -> Option<(Name, f64)> {
-        g.rules
-            .units
-            .iter()
-            .filter(|(_, spec)| {
-                spec.requires_resource
-                    .as_ref()
-                    .is_some_and(|resource| !Self::strategic_resource_used(g, pid, resource))
-            })
-            .map(|(name, _)| *name)
-            .filter(|unit| g.can_produce(pid, city, &Item::Unit { unit: *unit }))
-            .map(|unit| {
-                let item = Item::Unit { unit };
-                (
-                    unit,
-                    self.production_build_turns(g, pid, city, &item).ceil(),
-                )
-            })
-            .filter(|(_, turns)| turns.is_finite())
-            .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)))
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

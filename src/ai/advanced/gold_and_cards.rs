@@ -137,12 +137,6 @@ pub const BUILD_BOOST_SHARE: f64 = 0.5;
 /// The most card bonus the governor prices. Limes and a Maritime Industries
 /// Galley reach +100%; nothing is priced past a doubling.
 pub const BUILD_BOOST_CAP: f64 = 1.0;
-/// The card multiplier is clamped into this range when pricing a purchase, so
-/// an item a Congress treaty forbids building (multiplier 0) reads as a slow
-/// build rather than an infinite one.
-pub const PURCHASE_CARD_MULT_RANGE: (f64, f64) = (0.25, 4.0);
-/// How recently a city must have been struck for the native emergency.
-pub const EMERGENCY_RECENT_TURNS: u32 = 4;
 /// Version two only reacts while the damage is still fresh: this turn or the
 /// immediately preceding turn. A longer-lived scar belongs to version one's
 /// deliberately broader experiment.

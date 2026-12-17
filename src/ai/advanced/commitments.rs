@@ -485,12 +485,6 @@ impl CommitmentLedger {
         turn + (hexes.max(0) as u32).div_ceil(2)
     }
 
-    /// `commitment-patience`: a commitment the gene gave up on. Ends as
-    /// `retired`, counted with the abandoned.
-    pub(super) fn retire(&mut self, key: (Kind, Owner), turn: u32) -> bool {
-        self.end_open(key, "retired", turn)
-    }
-
     /// `commitment-owner-acts`: a commitment the gene released because its
     /// next step was illegal or its owner stood inside a hostile's reach.
     /// Ends as `released`, counted with the abandoned.

@@ -61,15 +61,6 @@ pub(super) const TAKER_CALL_CITIES: usize = 2;
 /// The health a called body must have: fit to fight
 /// (`battle_planner::ROTATE_HP`).
 pub(super) const TAKER_CALL_MIN_HP: i32 = super::battle_planner::ROTATE_HP;
-/// `winning-capital-calls-every-taker`: the city whose capture wins calls
-/// takers at or under this health (half a city's 200).
-pub(super) const WINNING_CAPITAL_CALL_HP: i32 = 100;
-/// `winning-capital-calls-every-taker`: turns of its own movement within
-/// which a called taker's road must reach the winning city.
-pub(super) const WINNING_CAPITAL_CALL_TURNS: f64 = 8.0;
-/// `winning-capital-calls-every-taker`: bodies called to the winning city on
-/// one turn.
-pub(super) const WINNING_CAPITAL_CALL_PER_CITY: usize = 3;
 
 impl AdvancedAi {
     /// The falling cities this turn: the city whose capture wins first, then

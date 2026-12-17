@@ -58,10 +58,6 @@
 
 use super::*;
 
-/// `culture-pass-keeps-half-the-army`: our power over the near neighbour's
-/// below which the culture claims no longer pass the deterrent.
-pub(super) const CULTURE_PASS_ARMY_FLOOR: f64 = 0.5;
-
 impl AdvancedAi {
     /// Whether the culture claims pass the deterrent this turn: the gene is
     /// on, the seat aims at Culture, no major is at war with us, and (under

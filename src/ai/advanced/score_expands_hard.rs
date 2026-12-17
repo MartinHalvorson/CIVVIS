@@ -100,26 +100,7 @@
 //! sim arm of `score-seat-settles-what-pays` (#5213) found cost what they
 //! return.
 
-use super::holdable_land_keeps_settling::HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE;
 use super::*;
-
-/// The most Settlers walking or in production at once.
-pub(crate) const SCORE_EXPANDS_MAX_WIDTH: usize = 6;
-
-/// The width while the army is short of one body a city: the capital's
-/// back-to-back Settlers and nothing more.
-pub(crate) const SCORE_EXPANDS_THIN_WIDTH: usize = 2;
-
-/// The most of a Builder's cost that may already be paid for a Settler to
-/// take its queue.
-pub(crate) const SCORE_EXPANDS_BUILDER_SHARE: f64 = 0.5;
-
-/// The most of a Settler's cost that may already be paid for the Ancestral
-/// Hall to go ahead of it.
-pub(crate) const SCORE_EXPANDS_HALL_OVER_SETTLER_SHARE: f64 = 0.25;
-
-/// A city attacked within this many turns keeps its queue.
-const SCORE_EXPANDS_ATTACK_MEMORY: u32 = 4;
 
 /// A charted rival major's city this near one of ours makes it a frontier
 /// city: past the band turn its queue is left to the stock rules, so the
@@ -127,81 +108,12 @@ const SCORE_EXPANDS_ATTACK_MEMORY: u32 = 4;
 pub(crate) const SCORE_EXPANDS_FRONTIER_TILES: i32 = 8;
 
 impl AdvancedAi {
-    /// The gene is on, `no-city-limit` carries it, and the seat aims at
-    /// Score.
-    pub(super) fn score_expands_hard(&self) -> bool {
-        false
-    }
-
-    /// Whether a living major is at war with `pid`. While one is, the gene
-    /// stands down: a Settler trained then only shelters (see the module).
-    pub(super) fn score_expands_war_holds(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        })
-    }
-
-    /// The Settlers that may be walking or in production at once. See the
-    /// module, item 3.
-    pub(super) fn score_expands_width_for(cities: usize, soldiers: usize) -> usize {
-        if cities == 0 {
-            1
-        } else if soldiers < cities {
-            SCORE_EXPANDS_THIN_WIDTH
-        } else {
-            (1 + cities).min(SCORE_EXPANDS_MAX_WIDTH)
-        }
-    }
-
-    /// Whether `cid`'s queue head may give way to a Settler beyond what
-    /// `early_settler_may_displace` already allows. See the module, item 2.
-    pub(super) fn score_expands_may_displace(g: &Game, pid: usize, cid: u32) -> bool {
-        let Some(item) = g.cities[&cid].queue.first() else {
-            return true;
-        };
-        let cost = g.item_cost_for_city(pid, cid, item);
-        let invested = g.item_invested_production(cid, item);
-        if cost - invested <= g.city_yields(cid).production {
-            return false;
-        }
-        match item {
-            Item::District { district, .. } => {
-                let campus = crate::name!("campus");
-                let first_campus = g.district_family(*district) == campus
-                    && !g.player_city_ids(pid).iter().any(|other| {
-                        g.cities[other]
-                            .districts
-                            .keys()
-                            .any(|built| g.district_family(*built) == campus)
-                    });
-                !first_campus && invested <= HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE * cost
-            }
-            Item::Unit { unit } if *unit == "builder" => {
-                invested <= SCORE_EXPANDS_BUILDER_SHARE * cost
-            }
-            _ => false,
-        }
-    }
-
     /// Whether a city at `pos` stands within [`SCORE_EXPANDS_FRONTIER_TILES`]
     /// of a charted rival major's city (`holdable_land_threats`' list).
     pub(super) fn score_expands_on_the_frontier(g: &Game, rival_cities: &[Pos], pos: Pos) -> bool {
         rival_cities
             .iter()
             .any(|rival| g.wdist(*rival, pos) <= SCORE_EXPANDS_FRONTIER_TILES)
-    }
-
-    /// Whether the head of `cid`'s queue is the Ancestral Hall, which no
-    /// Settler displaces: it is what makes the next ones cheap.
-    pub(super) fn score_expands_keeps_the_hall(g: &Game, cid: u32) -> bool {
-        matches!(
-            g.cities[&cid].queue.first(),
-            Some(Item::Building { building }) if *building == "ancestral_hall"
-        )
     }
 }
 

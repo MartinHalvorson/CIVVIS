@@ -76,11 +76,6 @@
 //! `Kind::OptIn`.
 use super::*;
 
-/// `tribute-and-friendship-land`: Gold one tribute pays per point of visible
-/// opinion, by world era (0, 1, 2, then 3 and later): the inverse of the live
-/// median bought per ten Gold, 0.60, 0.67, 0.78 and 0.89, rounded up.
-pub const TRIBUTE_ERA_GOLD_PER_POINT: [f64; 4] = [17.0, 15.0, 13.0, 11.0];
-
 impl AdvancedAi {
     /// `tribute-and-friendship-land`: the Gold a tribute pays per point of
     /// opinion in `world_era`, or `None` with the gene off or no era read

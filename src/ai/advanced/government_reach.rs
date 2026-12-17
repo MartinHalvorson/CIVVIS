@@ -27,24 +27,4 @@
 
 use super::*;
 
-/// The slots a richer government must add before a seat leaves the listed
-/// pick it already holds. Communism to Corporate Libertarianism adds two.
-pub(crate) const GOVERNMENT_REACH_MIN_GAIN: i64 = 3;
-
-impl AdvancedAi {
-    /// Whether the seat keeps the listed pick it holds rather than reach for
-    /// `slots` against the pick's `listed`.
-    pub(super) fn government_reach_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        pick: Option<&str>,
-        slots: i64,
-        listed: i64,
-    ) -> bool {
-        self.government_reach_pays_the_switch
-            && pick.is_some()
-            && g.players[pid].government.as_deref() == pick
-            && slots < listed + GOVERNMENT_REACH_MIN_GAIN
-    }
-}
+impl AdvancedAi {}

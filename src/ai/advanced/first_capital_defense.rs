@@ -15,8 +15,6 @@
 
 use super::*;
 
-const OPENING_DEFENSE_STANDARD_TURNS: u32 = 60;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

@@ -183,9 +183,6 @@ const WARTIME_ARMY_CEILING: f64 = 2.0;
 /// [`WARTIME_ARMY_CEILING`]'s doubling. 1.5 asks a six-city empire at peace to
 /// hold 9 land units rather than 6 while it is outweighed, and stops there.
 const PEACETIME_DETERRENCE_CEILING: f64 = 1.5;
-/// [`PEACETIME_DETERRENCE_CEILING`] under the opt-in gene
-/// `peacetime-deterrence-ceiling-3`. See `advanced/peacetime_deterrence_ceiling_3.rs`.
-const PEACETIME_DETERRENCE_CEILING_3: f64 = 3.0;
 /// Radius `threatened_city` scores hostiles in. A group already inside it is
 /// part of the defence rather than a column marching to it.
 const THREAT_RELIEF_RADIUS: i32 = 6;
@@ -340,11 +337,6 @@ const STRATEGIC_WONDER_TOURISM_RATE: f64 = 95.0;
 /// way is the same envoy. `ENVOY_PRODUCTION_VALUE` is the other lanes' price.
 const DIPLOMATIC_ENVOY_PRODUCTION_VALUE: f64 = 300.0;
 
-/// A speculative Congress runway can nominate Diplomacy, but cannot outrank
-/// Religion's realised opening floor (46). Earned DVP and suzerainties still
-/// raise the baseline score past this cap normally.
-const DIPLOMATIC_FORECAST_OPENING_CAP: i32 = 45;
-
 /// Rings around a settle site inside which a rival major's owned tiles read as
 /// a provocation. See `AdvancedAi::foreign_border_pressure`.
 const FOREIGN_BORDER_RADIUS: i32 = 3;
@@ -461,9 +453,6 @@ const CHEAPEST_WONDER_TURNS: f64 = 12.0;
 /// hold a wonder lane under `cheapest-wonder-first`: Cumae took the only
 /// lane for 67 turns at 5 production while Rome built units.
 const CHEAPEST_WONDER_CITY_SHARE: f64 = 0.8;
-/// Under `cheapest-wonder-first`, the ordinary live race never opens for a
-/// wonder further from done than this.
-const CHEAPEST_WONDER_LANE_MAX_TURNS: f64 = 25.0;
 
 /// `border-parity`: a met major's visible city within this many tiles of one
 /// of ours is a border contact. Eleven of the thirteen pre-turn-100 wars
@@ -471,20 +460,9 @@ const CHEAPEST_WONDER_LANE_MAX_TURNS: f64 = 25.0;
 /// tiles of the declarer's; eight is the reach a Warrior stack covers in
 /// three turns.
 const BORDER_PARITY_CONTACT_RADIUS: i32 = 8;
-/// The share of the strongest bordering major's military power the seat
-/// keeps in peacetime. Twelve of fourteen city losses came at ratios under
-/// 0.8; at 0.8–1.0 one city was lost, at parity or above one.
-const BORDER_PARITY_RATIO: f64 = 0.8;
 /// Gold kept back from a parity purchase, so the buy never empties the
 /// treasury the way a bankruptcy would.
 const BORDER_PARITY_RESERVE: f64 = 100.0;
-/// A full turn without a new defender asks at least a quarter more field
-/// strength. Buy the credible defender now over marginal improvements.
-const BORDER_PARITY_WAIT_IMPROVEMENT: f64 = 1.25;
-/// Under this share of the bordering major's power `border-parity-2` starts
-/// the contact city's defender ahead of whatever it is building; above it,
-/// only an idle queue takes the defender.
-const BORDER_PARITY_SEVERE_RATIO: f64 = 0.5;
 /// `border-parity-3`: two visible non-recon land bodies this close to an
 /// ungarrisoned city are a concrete local staging threat, rather than the
 /// whole-empire power comparison versions one and two used.
@@ -621,10 +599,6 @@ const TOURISM_LEADER_MARGIN: f64 = 1.25;
 /// the capital march consumes the whole war. The diplomatic opening gate is
 /// wider; it does not mean an 18-tile capital is the best first siege.
 const DOMINATION_FIRST_CAPTURE_MARCH: i32 = 8;
-/// `domination-strikes-when-staged`: our power over the target at which a
-/// staged Domination army takes the surprise war instead of denouncing and
-/// waiting five turns for a Formal War. See `strike_when_staged`.
-const STRIKE_WHEN_STAGED_RATIO: f64 = 2.0;
 
 /// The capital whose capture completes Domination is a first objective out
 /// to this march when we hold [`FINISHING_CAPITAL_POWER`] times its owner's
@@ -1350,11 +1324,6 @@ pub(crate) const DOMINATION_SPECIALIZATION_PERCENT: u32 = 40;
 /// three more eliminations over 32 paired games: the stronger rivals punish
 /// the earlier war, so the shared halfway clock stands there.
 pub(crate) const DOMINATION_SPECIALIZATION_MAX_ORDER: usize = 4;
-/// `domination-clock-every-rung`: the share of the game clock (percent) after
-/// which an assigned Domination lane leaves its development half at any
-/// difficulty. 30% is turn 75 of the ladder's 250, while the rivals' cities
-/// near us still stand behind 0-100 walls.
-pub(crate) const DOMINATION_EVERY_RUNG_PERCENT: u32 = 30;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StrategicPlan {
@@ -11695,21 +11664,6 @@ const EXPANSION_HALL_SETTLER_VALUE: f64 = 500.0;
 /// The seat shortfall at which the hall is worth its full price; fewer seats
 /// short scale it down linearly. See `AdvancedAi::expansion_hall`.
 const EXPANSION_HALL_FULL_SHORTFALL: f64 = 6.0;
-/// The most Scouts `early_contact_window` will let an empire hold at once.
-const EARLY_CONTACT_SCOUT_MAX: usize = 3;
-/// What one unmet city-state is worth to a Scout bought while the world's
-/// borders are still open, before the per-eye discount.
-///
-/// Priced against what the contact actually buys and what it competes with.
-/// First contact hands the discovering major an Envoy standing at the
-/// city-state (`Game::record_contact`), which is the 1-Envoy type tier
-/// outright — measured at +5.5 Science a turn on a scientific seat, or about
-/// two and three quarter Libraries. Against that, a Scout is 30 production and
-/// the arm it has to outbid early is a Warrior or a Builder, not a Settler:
-/// with seven city-states still unmet and one Scout already out this pays
-/// 7 x 110 / 2 = 385, which sits above the ordinary military line and below
-/// the Settler's ~1500.
-const EARLY_CONTACT_UNMET_VALUE: f64 = 110.0;
 /// The most a repeatable district project is worth, before the (7 + turns)
 /// normalisation, while its city can still build a Library, University,
 /// Research Lab or Workshop it lacks. See `buildings_before_projects`. Low
@@ -11751,14 +11705,6 @@ const INDUSTRIAL_BUILDINGS_BEFORE_PROJECTS: [&str; 5] = [
 /// See `campus_through_expansion`: the Science lane's Campus arm, paid to a
 /// Science seat's Campus while its plan still reads Expansion.
 const CAMPUS_THROUGH_EXPANSION_DISTRICT: f64 = 170.0;
-/// See `campus_before_halfway`: the Science lane's Campus arm before the
-/// halfway clock, the same 170 the lane pays after it. Measured motive
-/// (2026-09-08): every September Emperor ladder game that ran to its outcome
-/// was lost to a rival's science victory at t182–224 while our one science
-/// win took 234 turns at King, and #3124 gated `victory_specialization_active`
-/// to the second half — so for 125 of 250 turns a Science seat priced its own
-/// Campus at zero to the lane.
-const CAMPUS_BEFORE_HALFWAY_DISTRICT: f64 = 170.0;
 /// See `campus_before_halfway`: the population at which a city can staff a
 /// Library, and from which the Campus keeps asking past the half-empire
 /// coverage cliff. Named by the 2026-08-19 repair note above
@@ -19177,86 +19123,6 @@ impl AdvancedAi {
                 .flat_map(|(_, empire)| empire.into_iter()),
         );
         actions
-    }
-
-    /// Do not keep buying ancient ranged units to close an impossible modern
-    /// parity gap at an already screened native contact city. In the T9 Mali
-    /// loss, five such purchases went to Chertomlyk while the real siege
-    /// opened elsewhere. A thin or damaged screen and an actual city-taker
-    /// already in movement range still get even the cheapest available help.
-    fn border_parity_already_screens_late_duel(
-        g: &Game,
-        pid: usize,
-        contact: u32,
-        rival: usize,
-    ) -> bool {
-        let city = &g.cities[&contact];
-        if g.world_era < 4
-            || g.difficulty != "deity"
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !battle_planner::DangerField::native_duel_city_trade(g, pid)
-            || city.hp < 200
-            || city.wall_hp < g.city_max_wall_hp(city)
-        {
-            return false;
-        }
-        let mut healthy = 0;
-        let mut modern = false;
-        for unit in g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && unit.hp >= 80 && g.wdist(unit.pos, city.pos) <= 3)
-        {
-            let spec = &g.rules.units[unit.kind];
-            if !Self::border_parity_ground_field_unit(spec) || g.is_embarked(unit) {
-                continue;
-            }
-            healthy += 1;
-            modern |= spec.strength.max(spec.ranged_strength) >= 50.0;
-            if healthy >= 2 && modern {
-                return !Self::border_parity_visible_taker_in_move(g, pid, contact, rival);
-            }
-        }
-        false
-    }
-
-    fn border_parity_ground_field_unit(spec: &crate::rules::UnitSpec) -> bool {
-        spec.class == "military"
-            && !spec.siege
-            && spec.promotion_class != "recon"
-            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
-    }
-
-    /// Waiting one income tick is only worth it behind intact walls and out
-    /// of immediate reach of a visible rival city-taker. Read the same
-    /// visibility and movement model as the live staging guard.
-    fn border_parity_can_wait(g: &Game, pid: usize, contact: u32, rival: usize) -> bool {
-        let city = &g.cities[&contact];
-        if city.wall_hp <= 0 || city.wall_hp < g.city_max_wall_hp(city) {
-            return false;
-        }
-        !Self::border_parity_visible_taker_in_move(g, pid, contact, rival)
-    }
-
-    fn border_parity_visible_taker_in_move(
-        g: &Game,
-        pid: usize,
-        contact: u32,
-        rival: usize,
-    ) -> bool {
-        let city = &g.cities[&contact];
-        let visible = g.player_vision_frame(pid);
-        g.units.values().filter(|u| u.owner == rival).any(|u| {
-            let spec = &g.rules.units[u.kind];
-            spec.is_melee_capable()
-                && spec.promotion_class != "recon"
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && g.wdist(u.pos, city.pos) <= g.unit_max_moves(u.id).ceil() as i32
-                && !g.is_embarked(u)
-                && g.sees(&visible, u.pos)
-                && g.unit_visible_to(u.id, pid)
-        })
     }
 
     /// `border-parity-3`'s local target: a city of ours with no non-recon
@@ -27924,13 +27790,6 @@ impl AdvancedAi {
 }
 
 impl AdvancedAi {}
-
-/// `ring-fires-on-the-city`: added to a ranged unit's shot at the campaign's
-/// target city, enough to rank it over a shot at a unit that kills nothing,
-/// unless a hostile in reach stands beside a wounded unit of ours. Opening
-/// census, 80 live runs October 4-5: 12 of 16 early wars never beat the
-/// city's 20 a turn of heal, firing 0.03-0.47 shots a turn at it.
-const RING_CITY_SHOT_BONUS: f64 = 40.0;
 
 impl Ai for AdvancedAi {
     fn fork(&self) -> Option<Box<dyn Ai + Send>> {

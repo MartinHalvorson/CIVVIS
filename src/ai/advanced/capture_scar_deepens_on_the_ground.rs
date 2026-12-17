@@ -19,10 +19,6 @@
 
 use super::*;
 
-/// The most doublings a scar takes: the fourth capture on the same ground
-/// retires it for eight times the first scar, and later ones no longer.
-pub(crate) const CAPTURE_SCAR_MAX_DOUBLINGS: u32 = 3;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

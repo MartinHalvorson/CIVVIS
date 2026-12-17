@@ -26,7 +26,6 @@ use crate::game::Game;
 use crate::Pos;
 
 const DEFAULT_FRESH_WATER_SITE_BONUS: f64 = 4.0;
-const TREATMENT_FRESH_WATER_SITE_BONUS: f64 = 12.0;
 
 impl AdvancedAi {
     /// Extra credit beyond the base housing or prefilter water term.

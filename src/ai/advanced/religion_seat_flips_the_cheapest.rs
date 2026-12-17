@@ -22,41 +22,7 @@
 
 use super::*;
 
-/// The shipped target score's weight on population (`advanced_missionary_step`).
-const SHIPPED_POP_WEIGHT: i32 = 12;
-
-/// The shipped target score's bonus for a capital.
-const SHIPPED_CAPITAL_BONUS: i32 = 18;
-
-/// Paid against each citizen, on top of taking the shipped weight back.
-const POP_CHARGE: i32 = 6;
-
-/// Paid for each city its owner still needs for our majority.
-const FLIP_NEEDED_CHARGE: i32 = 30;
-
-/// More cities still to convert than this all read alike.
-const FLIP_NEEDED_CAP: i32 = 8;
-
-/// Paid to a city no religion holds a majority of.
-const NO_MAJORITY_BONUS: i32 = 100;
-
-impl AdvancedAi {
-    /// How many more of `owner`'s cities must follow `religion` for a strict
-    /// majority.
-    fn flips_needed(g: &Game, owner: usize, religion: &str) -> i32 {
-        let known = g.player_city_ids(owner);
-        let cities = g
-            .observed_public_empire_stats
-            .get(&owner)
-            .and_then(|stats| stats.city_count)
-            .map_or(known.len(), |count| count.max(known.len()));
-        let following = known
-            .iter()
-            .filter(|cid| g.city_religion(&g.cities[cid]) == Some(religion))
-            .count();
-        (cities / 2 + 1).saturating_sub(following) as i32
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

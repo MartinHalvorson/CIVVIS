@@ -72,42 +72,6 @@ use super::AdvancedAi;
 use crate::game::{Game, Item};
 use crate::Pos;
 
-/// Kill premium: what one research point of an open boost is worth on the
-/// tactical scale, where a clean kill of a cheap unit scores ~190. Archery
-/// (50 × 0.4 = 20 points) pays a Slinger kill +20; Military Tactics (300 ×
-/// 0.4 = 120) would pay +120 and is capped below.
-pub(super) const CHASE_KILL_VALUE_PER_POINT: f64 = 1.0;
-/// The ceiling on the kill premium: a third of a kill's own base value, so
-/// the premium re-orders which kill is taken and never invents one.
-pub(super) const CHASE_KILL_VALUE_CAP: f64 = 60.0;
-/// Production premium per research point, on `production_value`'s raw
-/// scale. ⚠ THAT SCALE IS SMALL: measured on the probe's own board at turns
-/// 60–180, an Archer reads 68, a Campus 51, an Amphitheater 46, a Trebuchet
-/// 95–161, a Crossbowman 180. `eureka-chasing-production`'s 4.0 per point
-/// (capped at 400) added +234 to a Trebuchet and +400 to an Entertainment
-/// Complex — three to eight times the item's own worth — and a two-city
-/// empire built the trigger instead of the Settler; that is why that gene
-/// measured a null. A quarter point per beaker makes a 40-point step worth
-/// +10 against items worth 50–200: a nudge among comparable builds.
-pub(super) const CHASE_PRODUCTION_VALUE_PER_POINT: f64 = 0.25;
-/// The production premium's absolute ceiling, on the same scale.
-pub(super) const CHASE_PRODUCTION_VALUE_CAP: f64 = 60.0;
-/// The production premium's relative ceiling: never more than this share
-/// of the item's own positive value, so a trigger can only re-order builds
-/// of comparable worth and never lifts a marginal item over a Settler or a
-/// Campus.
-pub(super) const CHASE_PRODUCTION_RAW_FRACTION: f64 = 0.5;
-/// The builder premium's relative ceiling under this gene, against the
-/// improvement's own yield value: the same discipline as production.
-pub(super) const CHASE_BUILDER_VALUE_FRACTION: f64 = 0.5;
-/// How much of a step's value survives for each further step the trigger
-/// still needs: the third Archer is worth its full step only once two are
-/// standing, and a chase three builds out may never be finished.
-pub(super) const CHASE_STEP_DISCOUNT: f64 = 0.8;
-/// Beeline: a boost one actionable step away is priced as this much of a
-/// boost in hand — the action is available now, and the discount is
-/// credited mid-research if the node is still running when it lands.
-pub(super) const CHASE_ONE_STEP_FRACTION: f64 = 0.5;
 /// The cap, in turns of research, on the unlock credit under this gene.
 /// `boost-unlock-research` capped at six turns (132 on the value scale
 /// against a flat 28 for a boost in hand) and measured slightly negative;
@@ -126,14 +90,6 @@ pub(super) const CHASE_V2_PRODUCTION_VALUE_CAP: f64 = 50.0;
 pub(super) const CHASE_V2_PRODUCTION_RAW_FRACTION: f64 = 0.25;
 
 impl AdvancedAi {
-    /// The open chase for `node`, if its boost is still earnable.
-    pub(super) fn chase_for(&self, g: &Game, pid: usize, node: &str) -> Option<EurekaChase> {
-        self.eureka_chases(g, pid)
-            .iter()
-            .find(|chase| chase.node.as_str() == node)
-            .cloned()
-    }
-
     /// Is this chase one actionable step from firing: exactly one trigger
     /// step left, and the thing that step names is something the empire can
     /// do right now?
@@ -359,44 +315,6 @@ impl AdvancedAi {
             .map(|(_, payout, _)| payout)
             .sum();
         (payout * CHASE_V2_PRODUCTION_VALUE_PER_POINT).min(CHASE_V2_PRODUCTION_VALUE_CAP)
-    }
-
-    /// What `item` is worth toward open chases, less what the rest of the
-    /// empire has already queued for the same trigger. A chase needing three
-    /// Archers with two already queued elsewhere pays this city for the
-    /// third and nothing for a fourth.
-    pub(super) fn chase_production_premium(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: &Item,
-    ) -> f64 {
-        let Some(key) = Self::item_trigger_key(g, item) else {
-            return 0.0;
-        };
-        let queued_elsewhere = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && city.id != cid)
-            .flat_map(|city| city.queue.iter())
-            .filter(|queued| Self::item_trigger_key(g, queued).as_deref() == Some(key.as_str()))
-            .count() as i64;
-        let premium: f64 = self
-            .eureka_chases(g, pid)
-            .iter()
-            .filter(|chase| chase.trigger == key)
-            .map(|chase| {
-                let left = chase.remaining - queued_elsewhere;
-                if left <= 0 {
-                    return 0.0;
-                }
-                chase.per_step()
-                    * CHASE_PRODUCTION_VALUE_PER_POINT
-                    * CHASE_STEP_DISCOUNT.powi((left - 1) as i32)
-            })
-            .sum();
-        premium.min(CHASE_PRODUCTION_VALUE_CAP)
     }
 }
 

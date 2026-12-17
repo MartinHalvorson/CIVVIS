@@ -40,33 +40,9 @@
 //!
 //! Off: unchanged.
 
-use super::score_seat_holds_its_faith_strikes::HELD_NOTE_TURNS;
 use super::*;
 
-impl AdvancedAi {
-    fn journal_faithless_strike_held(&mut self, g: &Game, rival: usize) {
-        if !self.journal().wants(crate::reasoning::Level::Detail) {
-            return;
-        }
-        let window = g.standard_duration(HELD_NOTE_TURNS).max(1);
-        if self
-            .faith_war_held_noted
-            .get(&rival)
-            .is_some_and(|(turn, noted)| {
-                *noted == "faithless_seat" && g.turn.saturating_sub(*turn) < window
-            })
-        {
-            return;
-        }
-        self.faith_war_held_noted
-            .insert(rival, (g.turn, "faithless_seat"));
-        let (converted, living) = self.religious_conversion_tally(g, rival);
-        think!(self.journal(), Military, Detail,
-               "Holding the faith strike on {}", g.players[rival].civ;
-               "faithless-seat-holds-its-faith-strikes: its faith holds {converted} of {} living majors, short of match point ({} of them, or every one but us); we founded no religion, so no faith of ours is at stake, and the war costs units, grievances and friendships",
-               living, living.saturating_sub(1));
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

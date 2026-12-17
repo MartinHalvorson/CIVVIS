@@ -59,8 +59,6 @@ use super::*;
 
 /// A racer with this many space projects landed is at its match point.
 pub(crate) const MATCH_POINT_STAGES: usize = 3;
-const EARLY_STRONG_QUOTE: f64 = 0.70;
-const EARLY_FRESH_SOURCES_QUOTE: f64 = 0.625;
 
 impl AdvancedAi {
     /// The broad stage gate, or the narrow host-quoted preparation fallback.
@@ -79,50 +77,6 @@ impl AdvancedAi {
                 .is_some_and(|city| {
                     Self::science_denial_stages(g, city.owner) < self.match_point_stages()
                 })
-    }
-
-    /// A stronger host-confirmed launch-denial opportunity at a different
-    /// rival. Count a mission already ordered this turn too, so the reserve
-    /// does not depend on unit IDs or order-loop iteration.
-    fn other_racer_has_risky_disruption(g: &Game, spy: u32, pid: usize, rival: usize) -> bool {
-        g.spies.values().any(|other| {
-            if other.id == spy
-                || other.owner != pid
-                || other.captured_by.is_some()
-                || other.ready_turn > g.turn
-                || other.mission.as_ref().is_some_and(|mission| {
-                    mission.kind != "disrupt_rocketry" || mission.started != g.turn
-                })
-            {
-                return false;
-            }
-            let Some(city) = other.city.and_then(|id| g.cities.get(&id)) else {
-                return false;
-            };
-            if city.owner == pid
-                || city.owner == rival
-                || Self::science_denial_stages(g, city.owner) == 0
-            {
-                return false;
-            }
-            let Some((success, fail)) = g
-                .host_unit_facts
-                .get(&other.id)
-                .filter(|facts| {
-                    facts.spy_operation.is_none()
-                        && facts
-                            .spy_missions
-                            .as_ref()
-                            .is_some_and(|m| m.contains("disrupt_rocketry"))
-                })
-                .and_then(|facts| facts.spy_targets.as_ref())
-                .and_then(|targets| targets.get("disrupt_rocketry"))
-                .and_then(|quote| quote.success.zip(quote.fail))
-            else {
-                return false;
-            };
-            (0.39..=1.0).contains(&success) && (0.0..=1.0).contains(&fail) && success + fail <= 0.90
-        })
     }
 
     /// Whether the host or the board offers `spy` a Disrupt Rocketry this

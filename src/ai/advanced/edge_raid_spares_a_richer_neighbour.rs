@@ -49,12 +49,6 @@
 
 use super::AdvancedAi;
 
-/// Our score, as a share of the target's, under which the edge raid spares
-/// it. The line falls between the King duel raided at 0.73 (our elimination)
-/// and the King game won after a raid at 0.76; one Prince game won after a
-/// raid at 0.74 is the price of it.
-pub(crate) const EDGE_RAID_SCORE_SHARE: f64 = 0.75;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

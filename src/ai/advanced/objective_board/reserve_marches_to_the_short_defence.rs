@@ -25,20 +25,4 @@
 
 use super::*;
 
-/// How far, in tiles, a short Defend row reaches into the Reserve: two
-/// relief radii. Rome to Cumae in `civvis-t11-20261205T192805Z` is twelve.
-pub(super) const RESERVE_MARCH_REACH: i32 = 2 * THREAT_RELIEF_RADIUS;
-
-impl AdvancedAi {
-    /// Moves Reserve land soldiers into every short land Defend row, and
-    /// returns `(row label, soldiers moved)` for each row that took any.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn reserve_marches_to_the_short_defence(
-        &self,
-        assignment: &mut BTreeMap<u32, usize>,
-        next_id: &mut u32,
-    ) -> Vec<(String, usize)> {
-        let moved = Vec::new();
-        moved
-    }
-}
+impl AdvancedAi {}

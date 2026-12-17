@@ -29,11 +29,6 @@
 
 use super::*;
 
-/// The cities a Science lane holds before its lane outranks Expansion: the
-/// core whose Campuses the lane scales, and the count the reviewed games
-/// reached at t35-t45 and then sat on.
-pub(super) const SCIENCE_CORE_CITIES: usize = 4;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

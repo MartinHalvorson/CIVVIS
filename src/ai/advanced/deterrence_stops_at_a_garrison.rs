@@ -29,14 +29,6 @@
 
 use super::*;
 
-/// The neighbour's power against ours from which a deterrent cannot deter:
-/// half the rival's army is past what a city floor's queue can answer.
-pub(crate) const DETERRENCE_OUT_OF_REACH: f64 = 2.0;
-
-/// How far from its city a ranged land unit of ours stands as its garrison:
-/// the city tile, or beside it when a melee unit holds the tile.
-pub(crate) const GARRISON_REACH: i32 = 1;
-
 /// A land ranged unit that is not a siege gun: a city's garrison.
 fn garrison_shooter(spec: &crate::rules::UnitSpec) -> bool {
     spec.class == "military"
@@ -46,20 +38,6 @@ fn garrison_shooter(spec: &crate::rules::UnitSpec) -> bool {
 }
 
 impl AdvancedAi {
-    /// Whether a ranged land unit of ours (not a siege gun) stands on `cid`
-    /// or within [`GARRISON_REACH`] of it.
-    pub(super) fn city_has_ranged_garrison(g: &Game, pid: usize, cid: u32) -> bool {
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        g.units.values().any(|unit| {
-            unit.owner == pid
-                && garrison_shooter(&g.rules.units[unit.kind])
-                && !g.is_embarked(unit)
-                && g.wdist(unit.pos, city.pos) <= GARRISON_REACH
-        })
-    }
-
     /// The strongest ranged land unit (not a siege gun) `cid` can train: the
     /// garrison an out-of-reach deterrence still asks for.
     pub(super) fn garrison_shooter_for(g: &Game, pid: usize, cid: u32) -> Option<Name> {
@@ -75,19 +53,6 @@ impl AdvancedAi {
                     .then(b.0.cmp(a.0))
             })
             .map(|(kind, _)| *kind)
-    }
-
-    /// Whether `item` is the ranged garrison of a city of ours that has none
-    /// yet: the one deterrent an out-of-reach deterrence still holds.
-    pub(super) fn deterrence_garrison_head(g: &Game, pid: usize, item: &Item) -> bool {
-        let Item::Unit { unit } = item else {
-            return false;
-        };
-        g.rules.units.get(unit).is_some_and(garrison_shooter)
-            && g.player_city_ids(pid).into_iter().any(|cid| {
-                g.cities[&cid].queue.first() == Some(item)
-                    && !Self::city_has_ranged_garrison(g, pid, cid)
-            })
     }
 }
 

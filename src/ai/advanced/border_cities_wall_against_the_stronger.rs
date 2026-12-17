@@ -78,13 +78,6 @@ pub(super) const BORDER_MAX_WALL_TURNS: f64 = 12.0;
 pub(super) const BORDER_AT_ONCE: usize = 2;
 const BORDER_KEEP_TURNS: f64 = 2.0;
 
-/// Most turns of research version 2 spends on a wall tier's unlock.
-pub(super) const BORDER_CLIMB_RESEARCH_TURNS: f64 = 8.0;
-
-/// Most turns of production version 2 takes on for a wall tier, the cap
-/// `war-front-walls-climb-the-tiers` builds under.
-pub(super) const BORDER_CLIMB_MAX_TURNS: f64 = 8.0;
-
 /// One city that may start its border Walls this turn.
 struct BorderPick {
     /// Nearest rival city first, then the larger city, then the id.
@@ -344,56 +337,6 @@ impl AdvancedAi {
                 .get(&pid)
                 .is_some_and(|until| *until > g.turn),
         }
-    }
-
-    /// The tier above the walls `cid` stands behind and its unlock: Ancient
-    /// Walls → Medieval Walls (Castles), Medieval Walls → Renaissance Walls
-    /// (Siege Tactics). `None` unwalled or at the top.
-    pub(super) fn border_climb_tier(g: &Game, cid: u32) -> Option<(Name, Name)> {
-        let city = g.cities.get(&cid)?;
-        match g.city_max_wall_hp(city) {
-            100 => Some((crate::name!("medieval_walls"), crate::name!("castles"))),
-            200 => Some((
-                crate::name!("renaissance_walls"),
-                crate::name!("siege_tactics"),
-            )),
-            _ => None,
-        }
-    }
-
-    /// Our threatened walled cities, capital first, then the nearest rival
-    /// city, then the larger, with their threat.
-    fn border_climb_cities(&self, g: &Game, pid: usize) -> Vec<(u32, usize, i32, f64)> {
-        let mut cities: Vec<_> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| None)
-            .collect();
-        cities.sort_by_key_shared(|(cid, _, distance, _)| {
-            let city = &g.cities[cid];
-            (!city.is_capital, *distance, -city.pop, *cid)
-        });
-        cities
-    }
-
-    /// The journal reason for [`Self::border_climb_research`]'s pick.
-    pub(super) fn border_climb_research_reason(
-        &self,
-        g: &Game,
-        pid: usize,
-        tech: Name,
-    ) -> Option<String> {
-        self.border_climb_cities(g, pid)
-            .into_iter()
-            .find(|(cid, ..)| Self::border_climb_tier(g, *cid).is_some_and(|(_, unlock)| unlock == tech))
-            .map(|(cid, rival, distance, ratio)| {
-                format!(
-                    "border-cities-wall-against-the-stronger-2: unlock {} for {}'s next wall tier; {} is hostile, fields {ratio:.1}x our power and has a city {distance} tiles away",
-                    crate::reasoning::plain(tech.as_str()),
-                    g.cities[&cid].name,
-                    g.players[rival].civ
-                )
-            })
     }
 }
 

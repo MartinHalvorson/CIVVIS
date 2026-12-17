@@ -42,42 +42,7 @@
 
 use super::*;
 
-/// The enemy's military power over ours from which a seen soldier makes a
-/// walled city climb a tier. On the 12 live boards replayed for this gene the
-/// two enemies under it (0.56x, 0.59x) took no city of ours for the rest of
-/// the game; at or over it (1.03x-9.4x) five of seven games lost a city in
-/// the next 4-28 turns.
-pub(super) const WAR_FRONT_CLIMB_RATIO: f64 = 1.0;
-
-/// The longest build, in turns, a war-front city takes on for its next wall
-/// tier. A tier further away than this would land after the siege it is for.
-pub(super) const WAR_FRONT_CLIMB_MAX_TURNS: f64 = 8.0;
-
-/// The wall tiers above the first, in order.
-const CLIMB_TIERS: [&str; 2] = ["medieval_walls", "renaissance_walls"];
-
-impl AdvancedAi {
-    /// The next wall tier the walled city `cid` can raise now, its civ's own
-    /// version included; `None` for an unwalled city or one at the top.
-    pub(super) fn war_front_next_wall(g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        let city = g.cities.get(&cid)?;
-        if city.owner != pid || g.city_max_wall_hp(city) <= 0 {
-            return None;
-        }
-        CLIMB_TIERS
-            .iter()
-            .find_map(|family| BasicAi::civ_building(g, pid, cid, family))
-    }
-
-    /// Whether `item` is a wall tier of any level.
-    fn war_front_wall_item(g: &Game, item: &Item) -> bool {
-        matches!(item, Item::Building { building }
-            if g.building_is_family(*building, crate::name!("walls"))
-                || CLIMB_TIERS
-                    .iter()
-                    .any(|family| g.building_is_family(*building, Name::new(family))))
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

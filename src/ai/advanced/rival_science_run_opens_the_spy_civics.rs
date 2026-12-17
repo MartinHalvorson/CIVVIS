@@ -35,44 +35,7 @@
 
 use super::*;
 
-/// A met rival making at least this many times our Science a turn is
-/// running away with the science race. Tournament 8's losses read 2.6-2.7
-/// at turn 100.
-pub(crate) const RIVAL_SCIENCE_RUN_RATIO: f64 = 1.5;
-
-/// The rival's Science a turn under which no run is read: early-game
-/// readings (8 against 5) are noise, not a space race.
-pub(crate) const RIVAL_SCIENCE_RUN_FLOOR: f64 = 60.0;
-
-/// The Spy-slot civics in the order the goal takes them.
-pub(crate) const RIVAL_RUN_SPY_CIVICS: [&str; 2] = ["diplomatic_service", "nationalism"];
-
-impl AdvancedAi {
-    /// The met living rival major running the science race: the most
-    /// Science a turn, at least [`RIVAL_SCIENCE_RUN_RATIO`] times ours and
-    /// [`RIVAL_SCIENCE_RUN_FLOOR`]. `None` when nobody is.
-    pub(crate) fn rival_science_run(g: &Game, pid: usize) -> Option<usize> {
-        let ours = Self::seat_science_per_turn(g, pid).max(0.0);
-        g.players
-            .iter()
-            .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
-                    && g.has_met(pid, rival.id)
-            })
-            .map(|rival| (Self::seat_science_per_turn(g, rival.id), rival.id))
-            .filter(|(science, _)| {
-                *science >= RIVAL_SCIENCE_RUN_FLOOR && *science >= ours * RIVAL_SCIENCE_RUN_RATIO
-            })
-            .max_by(|(left, left_id), (right, right_id)| {
-                left.total_cmp(right).then(right_id.cmp(left_id))
-            })
-            .map(|(_, rival)| rival)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

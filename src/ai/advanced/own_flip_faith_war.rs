@@ -90,9 +90,7 @@
 //!
 //! Off: unchanged.
 
-use super::faith_war_before_the_flip::{
-    SMALL_WORLD_OWN_CITIES, SMALL_WORLD_OWN_LEANING, SMALL_WORLD_OWN_POWER, SMALL_WORLD_OWN_SHARE,
-};
+use super::faith_war_before_the_flip::{SMALL_WORLD_OWN_LEANING, SMALL_WORLD_OWN_SHARE};
 use super::*;
 
 /// `own-flip-faith-war-asks-no-power`: our cities from which the gene's
@@ -126,83 +124,6 @@ impl AdvancedAi {
                 && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities)
                 || !super::religious_interception::visible_home_spreaders(g, pid, rival, faith)
                     .is_empty())
-    }
-
-    /// `own-flip-faith-war-asks-no-power`: whether a visible soldier of a
-    /// living major at war with us stands within six tiles of a city of
-    /// ours: the threat that still holds the small-world war under the
-    /// gene. Barbarians and city-states do not count.
-    pub(crate) fn threat_is_a_majors_army(&self, g: &Game, pid: usize) -> bool {
-        let visible = g.player_vision_frame(pid);
-        let cities: Vec<crate::Pos> = g
-            .player_city_ids(pid)
-            .iter()
-            .filter_map(|cid| g.cities.get(cid))
-            .map(|city| city.pos)
-            .collect();
-        g.units.values().any(|unit| {
-            unit.owner != pid
-                && g.players
-                    .get(unit.owner)
-                    .is_some_and(|owner| owner.alive && !owner.is_minor && !owner.is_barbarian)
-                && g.is_at_war(pid, unit.owner)
-                && g.rules.units[unit.kind].class == "military"
-                && g.sees(&visible, unit.pos)
-                && g.unit_visible_to(unit.id, pid)
-                && cities.iter().any(|pos| g.wdist(*pos, unit.pos) <= 6)
-        })
-    }
-
-    /// `own-flip-faith-war-asks-no-power`: our power as a share of `rival`'s
-    /// steady power when the gene alone opens the war on it: the own-flip
-    /// reading holds and the shipped reading, which asks
-    /// [`SMALL_WORLD_OWN_POWER`], does not. `None` otherwise, and always
-    /// with the gene off.
-    pub(crate) fn own_flip_asks_no_power(&self) -> Option<f64> {
-        None
-    }
-
-    /// The journal's account of the waived power: `ours` against their
-    /// steady power, as the ratio and the floors it is under.
-    pub(crate) fn own_flip_power_waived(&self, g: &Game, pid: usize, rival: usize) -> String {
-        let ours = g.military_power(pid);
-        let steady = self.steady_rival_power(g, rival).max(1.0);
-        let ratio = ours / steady;
-        let under = if ratio < SMALL_WORLD_OWN_POWER {
-            format!(", under the {SMALL_WORLD_OWN_POWER:.1}x own-flip floor")
-        } else {
-            String::new()
-        };
-        format!("ours {ours:.0} against their steady {steady:.0} ({ratio:.2}x){under}")
-    }
-
-    /// The reading the journal names: the founder alone on its faith, how
-    /// many of our cities lean to it, and the thresholds that read it.
-    pub(crate) fn own_flip_cities(g: &Game, pid: usize, rival: usize) -> String {
-        let cities = g.player_city_ids(pid).len();
-        let Some(faith) = Self::faith_war_faith(g, rival) else {
-            return format!(
-                "only its founder follows its faith and our {cities} cities lean to it"
-            );
-        };
-        let leaning = Self::our_cities_on_the_faith(g, pid, faith);
-        let shipped = cities >= SMALL_WORLD_OWN_CITIES
-            && leaning >= SMALL_WORLD_OWN_LEANING
-            && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities;
-        let reading = if shipped {
-            format!(
-                "at least {SMALL_WORLD_OWN_LEANING} of {SMALL_WORLD_OWN_CITIES} and {SMALL_WORLD_OWN_SHARE}%"
-            )
-        } else {
-            let spreaders =
-                super::religious_interception::visible_home_spreaders(g, pid, rival, faith).len();
-            format!(
-                "from {OWN_FLIP_CITIES} cities, {spreaders} of its spreader(s) at ours; the shipped reading asks {SMALL_WORLD_OWN_LEANING} of {SMALL_WORLD_OWN_CITIES} and {SMALL_WORLD_OWN_SHARE}%"
-            )
-        };
-        format!(
-            "only its founder follows its faith and {leaning} of our {cities} cities lean to it ({reading}), so our flip is next"
-        )
     }
 }
 

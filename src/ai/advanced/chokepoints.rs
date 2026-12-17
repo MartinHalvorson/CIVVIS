@@ -137,8 +137,7 @@
 //! in `genes.rs`, and read nothing when off: every entry point returns before
 //! it touches the board. Fires probes under `docs/gene_screens/fires/`.
 
-use crate::shared_sort::SharedSort;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
@@ -185,15 +184,6 @@ const SITE_TILES: usize = 2;
 /// one runs 30–60, so a gate is a strong tiebreak and never a site on its own.
 const SITE_MAX: f64 = 10.0;
 
-/// A city center joining two seas, in site value. Above [`SITE_MAX`] because
-/// this one is not a preference over ground the border might cover: the
-/// passage exists only if the city center itself stands on that tile.
-const CANAL_CITY_VALUE: f64 = 8.0;
-
-/// A gate worth the whole [`CUT_DETOUR`], on the Gold plot shortlist's scale
-/// (a Luxury resource is 260, a Natural Wonder 320, and the shortlist buys
-/// nothing below 120).
-const CLAIM_VALUE: f64 = 320.0;
 /// A passage nobody else can reach is scenery. Somebody else's city or camp
 /// has to be within this many tiles of the tile before its closure is worth
 /// Gold.
@@ -203,39 +193,9 @@ const CLAIM_RIVAL_RANGE: i32 = 12;
 /// scale (a first Government Plaza is 420, the Conquest Encampment 170).
 const ENCAMPMENT_SEAL_VALUE: f64 = 180.0;
 
-/// The garrison reads gates this far from one of our cities: inside the
-/// ground the empire can actually supply and reinforce.
-const GATE_CITY_RANGE: i32 = 5;
-/// Somebody has to be able to come through it, from this far out.
-const GATE_SOURCE_RANGE: i32 = 14;
 /// Extra steps a gate must cost before a soldier is spent standing on it —
 /// higher than [`MIN_DETOUR`], because a body is worth more than a tiebreak.
 const GATE_MIN_DETOUR: f64 = 5.0;
-/// How many gates the empire mans at once. Two: this is the ground nothing
-/// else wanted a unit for, and an empire that garrisons every neck has no
-/// field army.
-const GATE_POSTS_MAX: usize = 2;
-/// A unit standing in one of our cities leaves it for a gate only while the
-/// city keeps at least this many military units of its own.
-const GATE_MIN_GARRISON: usize = 2;
-/// A unit further than this from a gate is somebody else's business.
-const GATE_UNIT_RANGE: i32 = 8;
-/// Gate candidates kept per post, so an unmannable one does not spend a post.
-const GATE_CANDIDATE_SLACK: usize = 3;
-
-/// What one tile is worth as a gate, in each of the three senses. Every field
-/// is extra steps, capped at [`CUT_DETOUR`], and zero when the tile is not a
-/// gate in that sense at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Narrows {
-    /// A land mover's detour when this land tile is closed to it: the pass.
-    pub(super) land: f64,
-    /// A hull's detour when this water tile is closed to it: the strait.
-    pub(super) sea: f64,
-    /// A hull's detour around this LAND tile, which is what a naval passage
-    /// standing on it — a city center — would save: the canal.
-    pub(super) canal: f64,
-}
 
 #[derive(Clone, Copy)]
 struct CachedNarrows {
@@ -752,37 +712,6 @@ impl NarrowsAtlas {
         self.overflow_tiles.insert(pos, entry);
         (0.0, 0.0)
     }
-
-    #[inline]
-    fn get_or_read_full(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pass_tbl: &RulesPassableTable,
-    ) -> Narrows {
-        if let Some(idx) = g.map.tiles.index_of(pos) {
-            let mut entry = match self.tiles[idx] {
-                Some(e) => e,
-                None => AdvancedAi::read_narrows_land_sea(g, pid, pos, idx, pass_tbl),
-            };
-            let canal = match entry.canal {
-                Some(c) => c,
-                None => {
-                    let c = AdvancedAi::read_narrows_canal(g, pid, pos, idx, pass_tbl);
-                    entry.canal = Some(c);
-                    c
-                }
-            };
-            self.tiles[idx] = Some(entry);
-            return Narrows {
-                land: entry.land,
-                sea: entry.sea,
-                canal,
-            };
-        }
-        Narrows::default()
-    }
 }
 
 /// One gate the garrison would hold.
@@ -825,14 +754,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // reading the map
     // ------------------------------------------------------------------
-
-    /// What `pos` is worth as a gate, from this turn's atlas.
-    pub(super) fn narrows_at(&self, g: &Game, pid: usize, pos: Pos) -> Narrows {
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        atlas.get_or_read_full(g, pid, pos, &pass_tbl)
-    }
 
     fn narrows_land_sea_at(&self, g: &Game, pid: usize, pos: Pos) -> (f64, f64) {
         let pass_tbl = RulesPassableTable::for_rules(&g.rules);
@@ -898,25 +819,6 @@ impl AdvancedAi {
             sea: 0.0,
             canal: None,
         }
-    }
-
-    fn read_narrows_canal(
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pos_idx: usize,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        let explored = &g.players[pid].explored;
-        let tiles = g.map.tiles.values().as_slice();
-        let tile = &tiles[pos_idx];
-        if pass_tbl.is_water(tile) || !pass_tbl.is_passable(tile) || !explored.contains(&pos) {
-            return 0.0;
-        }
-        let sea = |t: &crate::world::Tile| {
-            pass_tbl.is_water(t) && pass_tbl.is_passable(t) && explored.contains(&t.pos)
-        };
-        Self::gate_detour_with_tile(g, pos, sea)
     }
 
     /// Extra steps the worst-hit pair of sides pays when `pos` is closed to
@@ -1293,175 +1195,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // chokepoint-garrison
     // ------------------------------------------------------------------
-
-    /// The gates on the approaches to our own cities, best first.
-    fn read_gates(&self, g: &Game, pid: usize, plan: &mut GatePlan) {
-        let explored = &g.players[pid].explored;
-        // A city-state counts: `is_at_war` derives a client's side from its
-        // suzerain, so the minor on our border is a second army the moment
-        // somebody else's envoys take it. A teammate does not.
-        let sources: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| {
-                city.owner != pid && !g.same_team(pid, city.owner) && explored.contains(&city.pos)
-            })
-            .map(|city| city.pos)
-            .chain(
-                g.barb_camps
-                    .keys()
-                    .copied()
-                    .filter(|camp| explored.contains(camp)),
-            )
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let mut gates: BTreeMap<Pos, (Gate, i32)> = BTreeMap::new();
-        for cid in g.player_city_ids(pid) {
-            let home = g.cities[&cid].pos;
-            let near: Vec<Pos> = sources
-                .iter()
-                .copied()
-                .filter(|source| g.wdist(*source, home) <= GATE_SOURCE_RANGE)
-                .collect();
-            if near.is_empty() {
-                continue;
-            }
-            for at in g.wdisk(home, GATE_CITY_RANGE) {
-                if at == home || !Self::gate_stands(g, pid, at) {
-                    continue;
-                }
-                let (land, sea_detour) = self.narrows_land_sea_at(g, pid, at);
-                let sea = sea_detour > land;
-                let detour = land.max(sea_detour);
-                if detour < GATE_MIN_DETOUR {
-                    continue;
-                }
-                // On the approach, not behind us: the gate has to be nearer
-                // to whoever would come through it than our own city is.
-                if !near
-                    .iter()
-                    .any(|source| g.wdist(at, *source) < g.wdist(home, *source))
-                {
-                    continue;
-                }
-                // A corridor is several tiles long and every one of them
-                // cuts it equally. Hold the one nearest home: the same wall,
-                // inside our own reinforcement and healing. Two of our cities
-                // can read the same tile, and the reading itself is a
-                // property of the tile — only the distance home differs.
-                let reach = g.wdist(at, home);
-                let gate = Gate { at, detour, sea };
-                gates
-                    .entry(at)
-                    .and_modify(|(held, held_reach)| {
-                        if reach < *held_reach {
-                            *held = gate;
-                            *held_reach = reach;
-                        }
-                    })
-                    .or_insert((gate, reach));
-            }
-        }
-        let mut ordered: Vec<(Gate, i32)> = gates.into_values().collect();
-        ordered.sort_by_shared(|(left, left_reach), (right, right_reach)| {
-            right
-                .detour
-                .total_cmp(&left.detour)
-                .then(left_reach.cmp(right_reach))
-                .then(left.at.cmp(&right.at))
-        });
-        // ⚠ Keep more candidates than posts. A strait ranks by its own
-        // detour and an empire with no hull in reach cannot hold one, so
-        // truncating to the post count here would let an unmannable gate
-        // spend a post a land gate could have used. `man_the_gates` stops at
-        // the post count instead, once it has bodies for them.
-        ordered.truncate(GATE_POSTS_MAX * GATE_CANDIDATE_SLACK);
-        plan.gates = ordered.into_iter().map(|(gate, _)| gate).collect();
-    }
-
-    /// Whether a gate can be stood on at all: open ground of ours or nobody's,
-    /// with no city on it.
-    fn gate_stands(g: &Game, pid: usize, at: Pos) -> bool {
-        g.city_at(at).is_none()
-            && g.map.get(at).is_some_and(|tile| {
-                tile.owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .is_none_or(|city| city.owner == pid)
-            })
-    }
-
-    /// Send the nearest unit nothing else has claimed to each gate, best gate
-    /// first, and stop once [`GATE_POSTS_MAX`] of them are manned.
-    fn man_the_gates(&self, g: &Game, pid: usize, plan: &mut GatePlan) {
-        let mut taken: BTreeSet<u32> = BTreeSet::new();
-        let mut manned: Vec<Gate> = Vec::new();
-        for gate in plan.gates.clone() {
-            if manned.len() >= GATE_POSTS_MAX {
-                break;
-            }
-            let best = g
-                .player_unit_ids(pid)
-                .into_iter()
-                .filter(|uid| !taken.contains(uid) && self.gate_unit(g, pid, *uid, gate.sea))
-                .map(|uid| (g.wdist(g.units[&uid].pos, gate.at), uid))
-                .filter(|(distance, _)| *distance <= GATE_UNIT_RANGE)
-                .min();
-            if let Some((_, uid)) = best {
-                taken.insert(uid);
-                plan.posts.insert(uid, gate.at);
-                manned.push(gate);
-            }
-        }
-        // The plan keeps the gates it can actually hold: a candidate nothing
-        // could reach is not this turn's business.
-        if !manned.is_empty() {
-            plan.gates = manned;
-        }
-    }
-
-    /// Whether this unit may be sent to a gate: our own military body of the
-    /// gate's domain, not spoken for by the joint plan or a settler escort,
-    /// and — if it stands in one of our cities — a surplus over the garrison
-    /// that city keeps.
-    fn gate_unit(&self, g: &Game, pid: usize, uid: u32, sea: bool) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if self.distance_scout_available(g, pid, uid) {
-            return false;
-        }
-        let spec = &g.rules.units[unit.kind];
-        if unit.owner != pid || spec.class != "military" {
-            return false;
-        }
-        let naval = spec.domain.as_deref() == Some("sea");
-        if naval != sea || spec.domain.as_deref() == Some("air") {
-            return false;
-        }
-        if !naval && g.is_embarked(unit) {
-            return false;
-        }
-        if self.settler_guards.values().any(|guard| *guard == uid) {
-            return false;
-        }
-        // The city keeps its own defenders; only the surplus walks out.
-        if g.city_at(unit.pos).is_some() {
-            let garrison = g
-                .unit_ids_at(unit.pos)
-                .iter()
-                .filter(|other| {
-                    let other = &g.units[*other];
-                    other.owner == pid && g.rules.units[other.kind].class == "military"
-                })
-                .count();
-            if garrison <= GATE_MIN_GARRISON {
-                return false;
-            }
-        }
-        true
-    }
 }
 
 #[cfg(test)]

@@ -35,66 +35,9 @@
 //! the late claim answers every gap as before. Off: nothing is recorded and
 //! nothing changes. Grep the journal for `near-rival-deterrence-holds-late-2:`.
 
-use super::near_rival_deterrence_holds_late::LATE_DETERRENCE_RATIO;
 use super::*;
 
-/// The span, in standard turns, over which a neighbour's growth is read
-/// (20 live turns at the seat's Quick speed).
-pub(crate) const BUILDUP_WINDOW_STANDARD: u32 = 30;
-
-/// The least growth of the neighbour's power over the window that reads as
-/// a buildup: a fifth.
-pub(crate) const BUILDUP_GROWTH: f64 = 0.2;
-
-/// The least absolute gain in power over the window, so a few early units
-/// on a tiny army do not read as a buildup.
-pub(crate) const BUILDUP_MIN_GAIN: f64 = 40.0;
-
-/// How much faster than ours, as a growth factor, the neighbour's power
-/// must rise: an army keeping pace with the neighbour's is not outgrown.
-pub(crate) const BUILDUP_OUTPACE: f64 = 1.1;
-
-/// How long, in standard turns, a buildup read holds the claim (10 live
-/// turns at Quick).
-pub(crate) const BUILDUP_LATCH_STANDARD: u32 = 15;
-
 impl AdvancedAi {
-    /// The buildup reading from `history` (turn, theirs, ours), newest last,
-    /// at turn `now` with a window of `window` turns: (their power then,
-    /// now, ours then, now) when it reads as a buildup. "Then" is the
-    /// largest reading in the older half of the window, so one collapsed
-    /// public reading cannot fake growth.
-    pub(super) fn deterrence_buildup_reading(
-        history: &[(u32, f64, f64)],
-        now: u32,
-        window: u32,
-    ) -> Option<(f64, f64, f64, f64)> {
-        let &(turn, theirs_now, ours_now) = history.last()?;
-        if turn != now {
-            return None;
-        }
-        let half = (window / 2).max(1);
-        let older = history
-            .iter()
-            .filter(|(seen, _, _)| now.saturating_sub(*seen) >= half);
-        let (mut theirs_then, mut ours_then, mut any) = (0.0_f64, 0.0_f64, false);
-        for &(_, theirs, ours) in older {
-            theirs_then = theirs_then.max(theirs);
-            ours_then = ours_then.max(ours);
-            any = true;
-        }
-        if !any || theirs_then <= 0.0 {
-            return None;
-        }
-        let their_growth = theirs_now / theirs_then;
-        let our_growth = ours_now / ours_then.max(1.0);
-        (their_growth >= 1.0 + BUILDUP_GROWTH
-            && theirs_now - theirs_then >= BUILDUP_MIN_GAIN
-            && their_growth >= BUILDUP_OUTPACE * our_growth
-            && ours_now < LATE_DETERRENCE_RATIO * theirs_now)
-            .then_some((theirs_then, theirs_now, ours_then, ours_now))
-    }
-
     /// Once a turn: record each living major's power beside ours and latch a
     /// buildup. Exact no-op (and the memory cleared) unless the late claim
     /// needs a buildup.

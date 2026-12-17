@@ -46,12 +46,7 @@
 //!
 //! Journal: "raid-war-keeps-its-siege:".
 
-use super::opportunistic_war::RAID_POWER_RATIO;
 use super::AdvancedAi;
-
-/// Our military, as a multiple of the raid target's, at which a standing
-/// siege keeps the raid's war: the raid's declaration edge, `RAID_POWER_RATIO`.
-pub(crate) const RAID_SIEGE_EDGE: f64 = RAID_POWER_RATIO;
 
 impl AdvancedAi {}
 

@@ -71,7 +71,6 @@
 //! A spreader with nothing it knows left to convert still charts as before.
 //! Off, nothing changes.
 
-use super::religion_seat_charts_the_rivals::SCOUT_SHARE;
 use super::*;
 
 impl AdvancedAi {
@@ -133,12 +132,6 @@ impl AdvancedAi {
     /// Either version of the family is on: version two carries version one.
     fn spreads_before_it_charts(&self) -> bool {
         self.spreaders_spread_before_they_chart
-    }
-
-    /// The corps' one search budget: one in [`SCOUT_SHARE`] of `corps`
-    /// spreaders, at least one.
-    fn search_budget(corps: usize) -> usize {
-        (corps / SCOUT_SHARE).max(1)
     }
 }
 

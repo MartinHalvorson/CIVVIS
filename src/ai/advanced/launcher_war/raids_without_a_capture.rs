@@ -46,10 +46,6 @@
 
 use crate::ai::advanced::AdvancedAi;
 
-/// Land soldiers of ours that must stand within [`PAD_RAID_REACH`] of a pad:
-/// one raider and one to take its place when the city's strike drives it off.
-pub(crate) const PAD_RAID_BODIES: usize = 2;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

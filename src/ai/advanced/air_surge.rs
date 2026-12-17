@@ -350,11 +350,6 @@ impl AirSurgeCoverage {
         Self::with_radius(g, pid, radius)
     }
 
-    pub(super) fn fielded(g: &Game, pid: usize) -> Option<Self> {
-        let radius = Self::launch_radius(g, pid)?;
-        Some(Self::with_radius(g, pid, Some(radius)))
-    }
-
     pub(super) fn reaches(&self, g: &Game, objective: Pos) -> bool {
         self.radius.is_some_and(|radius| {
             self.bases

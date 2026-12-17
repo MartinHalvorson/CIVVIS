@@ -142,16 +142,6 @@ impl BasicAi {
         None
     }
 
-    /// One owned person's missing Artifact, using an existing Museum.
-    /// Proximity is a screen, not proof of a legal native walking route.
-    pub(crate) fn live_artifact_activation_pending(g: &Game, pid: usize) -> bool {
-        g.players[pid].counters.get("great_work:artifact") == Some(&0)
-            && g.players[pid]
-                .live_great_person_activation_needs
-                .iter()
-                .any(|need| need.required_great_work.as_deref() == Some("artifact"))
-    }
-
     pub(super) fn live_artifact_activation_digger(
         &self,
         g: &Game,

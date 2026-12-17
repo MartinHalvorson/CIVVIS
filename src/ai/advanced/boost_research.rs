@@ -102,14 +102,6 @@ pub(super) const BOOST_IN_HAND_FLAT_VALUE: f64 = 28.0;
 /// inspiration is the additive mistake in another costume.
 pub(super) const BOOST_SCALE_CAP: f64 = 2.0;
 
-/// `boost_first_research_2`: how close, in unscaled score, a boosted node must
-/// be to the ordinary argmax winner before its discount is allowed to decide.
-/// 85%: with the shipped 40% boost (scale 1.29) a node at the band's edge
-/// scores 1.10 of the winner and takes the slot, and a node at 80% — which v1
-/// lifts to 1.03 and takes, and which is where v1's +0.42 techs / −0.48 pp
-/// record says the wrong nodes come from — stays behind the clear leader.
-pub(super) const BOOST_TIEBREAK_BAND: f64 = 0.85;
-
 /// `boost_wait_research_2` / `boost_unlock_research`: what one turn of research
 /// is worth on the `tech_value` / `civic_value` scale, above the `sqrt(cost)`
 /// divisor. Both of those genes price something the node does for the rest of

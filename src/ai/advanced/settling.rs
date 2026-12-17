@@ -1642,24 +1642,6 @@ impl AdvancedAi {
             || (self.settler_never_idles && self.settler_routing_recovery_on())
     }
 
-    /// Whether a cached-target failure is intrinsic to the site, rather than
-    /// depending on this Settler's route, its guard, or the visible threat
-    /// frame. Version-2 hysteresis may share only these failures: its memory is
-    /// consulted by every Settler, while safety pricing deliberately depends on
-    /// the mover's support.
-    pub(super) fn settler_target_drop_is_empire_wide(why: &str) -> bool {
-        matches!(
-            why,
-            "the tile left the map"
-                | "water"
-                | "impassable"
-                | "a city within three tiles"
-                | "another empire's ground"
-                | "the host blocked the plot"
-                | "a settler was lost within three tiles"
-        )
-    }
-
     /// The first six legal founding rings beside a revealed city-state are not
     /// a safe frontier. A rival Suzerain can turn the city-state hostile without
     /// warning, then use the city-state's mobile siege stack to take an

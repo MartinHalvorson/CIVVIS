@@ -39,10 +39,6 @@
 
 use super::*;
 
-/// Tiles from the watched city within which a 2x major's soldier latches
-/// the walls: two more than the walls' own watch (eight).
-pub(crate) const LATCH_TILES: i32 = 10;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

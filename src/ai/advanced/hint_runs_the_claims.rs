@@ -44,19 +44,6 @@ use super::*;
 pub(crate) const HINT_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// The idle-queue claims, in the order `take_turn_inner` has always run
-    /// them. Each is an exact no-op while its own gene is off. Returns
-    /// `threatened-war-holds-the-claims`' hold, which the later claims in
-    /// `take_turn_inner` also read.
-    pub(super) fn run_idle_queue_claims(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.run_idle_queue_claims_with_repairs(g, pid, plan).0
-    }
-
     /// The turn keeps the affordable repairs until both governors have
     /// filled the queues. A next-production preview has no final head yet.
     pub(super) fn run_idle_queue_claims_with_repairs(
@@ -420,33 +407,6 @@ impl AdvancedAi {
             return true;
         }
         return false;
-    }
-
-    /// The defensive writers that `take_turn_inner` runs after the governors,
-    /// in its order, restricted to those that need no turn-start state: the
-    /// capital's and the frontier's Walls before a surprise war, the surprise
-    /// war's defensive wave, and the threatened city's defender. Under
-    /// `hint-runs-the-claims` the preview runs them after `advanced_production`,
-    /// so a claim never takes a hint the main path would have given to Walls.
-    /// Live replay (civvis-20261105T133505Z t80/t90) and -78's 188-board census
-    /// showed the claims alone displacing Walls on hint turns.
-    pub(super) fn run_hint_defence_writers(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        self.claim_capital_walls_before_the_surprise(g, pid);
-        // `watched-capital-trains-its-defender`: no-op with the gene off.
-        self.claim_watched_capital_defender(g, pid);
-        // `capital-archers-before-the-surprise`: no-op with the gene off.
-        self.claim_capital_archers_before_the_surprise(g, pid);
-        self.claim_frontier_walls_before_the_surprise(g, pid);
-        // `border-cities-wall-against-the-stronger`: no-op with the gene off.
-        self.claim_border_cities_wall_against_the_stronger(g, pid);
-        // `walls-for-the-war-front`: no-op with the gene off.
-        self.claim_walls_for_the_war_front(g, pid);
-        // `raided-city-builds-its-walls`: no-op with the gene off.
-        self.claim_raided_city_walls(g, pid);
-        self.mobilize_surprise_defense_production(g, pid);
-        self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
-        // `threatened-capital-trains-its-shooters`: no-op with the gene off.
-        self.claim_threatened_capital_shooters(g, pid);
     }
 
     /// Whether the city a hint is for stands in the war's reach: hit within
