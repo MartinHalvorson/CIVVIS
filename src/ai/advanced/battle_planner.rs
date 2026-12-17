@@ -434,7 +434,7 @@ fn empty_pos_arc() -> Arc<[Pos]> {
 /// without re-flooding or evicting the main board on speculative probes.
 pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos]> {
     let Some(stamp) = strike_board_stamp(g, pid) else {
-        return Arc::from(strike_reach_reading(g, pid, uid, None));
+        return Arc::from(strike_reach_reading(g, pid, uid));
     };
     let hit = STRIKE_REACH_BOARD_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -450,7 +450,7 @@ pub(crate) fn strike_reach_of_shared(g: &Game, pid: usize, uid: u32) -> Arc<[Pos
     if let Some(cached) = hit {
         return cached;
     }
-    let built: Arc<[Pos]> = Arc::from(strike_reach_reading(g, pid, uid, None));
+    let built: Arc<[Pos]> = Arc::from(strike_reach_reading(g, pid, uid));
     STRIKE_REACH_BOARD_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(pos) = cache
@@ -580,17 +580,8 @@ pub(super) fn with_strike_bits<R>(
 
 const RING1_DIRS: [Pos; 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
 
-/// [`strike_reach_of`], pushing onto `relaxed` the unit's own tile and every
-/// tile its movement flood relaxed: with the attack range, everything the
-/// answer read off the board. An air unit pushes nothing; its disk is read
-/// around its operation origin, not along a flood, so a caller that keeps a
-/// strike reach by what it read must not keep an air unit's this way.
-pub(super) fn strike_reach_reading(
-    g: &Game,
-    pid: usize,
-    uid: u32,
-    relaxed: Option<&mut Vec<Pos>>,
-) -> Vec<Pos> {
+/// [`strike_reach_of`], read off the board without its cache.
+fn strike_reach_reading(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
     let Some(unit) = g.units.get(&uid) else {
         return Vec::new();
     };
@@ -603,15 +594,12 @@ pub(super) fn strike_reach_reading(
     }
     let max_moves = g.unit_max_moves(uid);
     if max_moves <= 0.0 {
-        if let Some(relaxed) = relaxed {
-            relaxed.push(unit.pos);
-        }
         return Vec::new();
     }
     let tiles = g.map.tiles.values().as_slice();
     let mut out = Vec::new();
     with_strike_bits(tiles.len(), |acc| {
-        strike_reach_reading_into(g, pid, uid, max_moves, relaxed, acc);
+        strike_reach_reading_into(g, pid, uid, max_moves, acc);
         acc.drain_positions(tiles, &mut out);
     });
     out
@@ -622,7 +610,6 @@ fn strike_reach_reading_into(
     pid: usize,
     uid: u32,
     max_moves: f64,
-    relaxed: Option<&mut Vec<Pos>>,
     acc: &mut StrikeBitAccumulator,
 ) {
     let unit = &g.units[&uid];
@@ -634,17 +621,8 @@ fn strike_reach_reading_into(
         && spec.has_ranged_attack()
         && spec.siege
         && g.promotion_effect(unit, crate::name!("attack_after_move")) <= 0.0;
-    match relaxed {
-        Some(relaxed) => {
-            let (arrivals, flood) = g.approach_arrivals_on_a_fresh_turn_with_flood(uid);
-            relaxed.extend(flood);
-            relaxed.push(unit.pos);
-            if !only_from_origin {
-                stands.extend(arrivals);
-            }
-        }
-        None if only_from_origin => {}
-        None => g.approach_arrivals_on_a_fresh_turn(uid, &mut stands),
+    if !only_from_origin {
+        g.approach_arrivals_on_a_fresh_turn(uid, &mut stands);
     }
     mark_strikes_from_stands(g, pid, uid, &stands, acc);
     stands.clear();

@@ -4461,8 +4461,9 @@ impl Game {
     }
 
     /// All fresh-turn arrivals, including exhausted ones, and every tile
-    /// the flood relaxed, even those it only crossed. For a
-    /// caller that must know how far out the answer read the board.
+    /// the flood relaxed, even those it only crossed: the reference
+    /// `arrival_budget_tests` holds the pruned flood to.
+    #[cfg(test)]
     pub(crate) fn approach_arrivals_on_a_fresh_turn_with_flood(
         &self,
         uid: u32,
@@ -6573,6 +6574,7 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
     }
 }
 
+#[cfg(test)]
 struct ApproachWithFloodSink<'a> {
     game: &'a Game,
     unit: &'a Unit,
@@ -6584,6 +6586,7 @@ struct ApproachWithFloodSink<'a> {
     relaxed: Vec<Pos>,
 }
 
+#[cfg(test)]
 impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
     fn reserve_reached(&mut self, count: usize) {
         self.relaxed.reserve(count + 1);
