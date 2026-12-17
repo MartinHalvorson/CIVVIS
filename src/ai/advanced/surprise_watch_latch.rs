@@ -44,16 +44,6 @@ use super::*;
 pub(crate) const LATCH_TILES: i32 = 10;
 
 impl AdvancedAi {
-    /// Record this turn's latches: each watched city, under its own policy,
-    /// that sees a met peaceful major's soldier within [`LATCH_TILES`] while
-    /// that major fields twice our power. The key is `None` for the original
-    /// capital and `Some(city)` for a frontier city. Expired latches are
-    /// dropped. Nothing with the gene off.
-    #[cfg(test)]
-    pub(super) fn remember_surprise_watch_latches(&mut self, g: &Game, pid: usize) {
-        let mut visible = None;
-        self.remember_surprise_watch_latches_with_vision(g, pid, &mut visible);
-    }
 
     pub(super) fn remember_surprise_watch_latches_with_vision(
         &mut self,

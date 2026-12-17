@@ -73,6 +73,7 @@ use crate::shared_sort::SharedSort;
 
 pub(super) const BORDER_TILES: i32 = 9;
 pub(super) const BORDER_RATIO: f64 = 1.0;
+pub(super) const BORDER_MASONRY_RATIO: f64 = 1.2;
 pub(super) const BORDER_MAX_WALL_TURNS: f64 = 12.0;
 pub(super) const BORDER_AT_ONCE: usize = 2;
 const BORDER_KEEP_TURNS: f64 = 2.0;
@@ -110,25 +111,114 @@ impl AdvancedAi {
         })
     }
 
-    /// The stronger major whose city stands nearest this unwalled city, with
-    /// that distance and its power over ours. `None` for a walled city or
-    /// when no stronger major has a city within [`BORDER_TILES`].
+    /// The stronger major whose city (visible or remembered) or hostile land
+    /// soldier stands nearest this unwalled city, with that distance and its
+    /// power over ours. `None` for a walled city or when no stronger major
+    /// reaches within [`BORDER_TILES`].
     pub(super) fn border_walls_threat(g: &Game, pid: usize, cid: u32) -> Option<(usize, i32, f64)> {
         let city = g.cities.get(&cid)?;
         if city.owner != pid || g.city_max_wall_hp(city) > 0 {
             return None;
         }
         let ours = g.military_power(pid).max(1.0);
-        g.cities
-            .values()
-            .filter(|other| other.owner != pid)
-            .filter_map(|other| {
-                let distance = g.wdist(city.pos, other.pos);
-                (distance <= BORDER_TILES && Self::border_rival(g, pid, other.owner))
-                    .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
-            })
+        let city_threats = g.cities.values().filter_map(|other| {
+            if other.owner == pid {
+                return None;
+            }
+            let distance = g.wdist(city.pos, other.pos);
+            (distance <= BORDER_TILES && Self::border_rival(g, pid, other.owner))
+                .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
+        });
+        let remembered_threats = g
+            .players
+            .get(pid)
+            .into_iter()
+            .flat_map(|seat| seat.remembered_cities.values())
+            .filter_map(|remembered| {
+                let owner = remembered.owner;
+                if owner == pid {
+                    return None;
+                }
+                let distance = g.wdist(city.pos, remembered.pos);
+                (distance <= BORDER_TILES && Self::border_rival(g, pid, owner))
+                    .then(|| (owner, distance, g.military_power(owner) / ours))
+            });
+        // On a live board a rival's nearest city may still lie under fog while
+        // its hostile soldiers already patrol outside our unwalled border town.
+        let visible = g.player_vision_frame(pid);
+        let soldier_threats = g.units.values().filter_map(|unit| {
+            if unit.owner == pid
+                || !g.sees(&visible, unit.pos)
+                || !g.unit_visible_to(unit.id, pid)
+                || !Self::border_rival(g, pid, unit.owner)
+                || !Self::border_rival_hostile(g, pid, unit.owner)
+            {
+                return None;
+            }
+            let land_military = g.rules.units.get(unit.kind).is_some_and(|spec| {
+                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            });
+            if !land_military {
+                return None;
+            }
+            let distance = g.wdist(city.pos, unit.pos);
+            (distance <= BORDER_TILES)
+                .then(|| (unit.owner, distance, g.military_power(unit.owner) / ours))
+        });
+        city_threats
+            .chain(remembered_threats)
+            .chain(soldier_threats)
             .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO)
             .min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)))
+    }
+
+    /// The nearest unwalled city whose border threat warrants unlocking
+    /// Masonry before a war starts: a stronger border rival at or above
+    /// [`BORDER_MASONRY_RATIO`] or already hostile (Unfriendly, Denounced, or
+    /// at war). `None` with both border-wall genes off or once Masonry is
+    /// known.
+    pub(super) fn border_masonry_research_threat(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<(u32, usize, i32, f64)> {
+        if (!self.border_cities_wall_against_the_stronger
+            && !self.border_cities_wall_against_the_stronger_2)
+            || g.players[pid].techs.contains(&crate::name!("masonry"))
+            || g.max_turns.saturating_sub(g.turn) <= 10
+        {
+            return None;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let (rival, distance, ratio) = Self::border_walls_threat(g, pid, cid)?;
+                (ratio >= BORDER_MASONRY_RATIO || Self::border_rival_hostile(g, pid, rival))
+                    .then_some((cid, rival, distance, ratio))
+            })
+            .min_by(|a, b| {
+                a.2.cmp(&b.2)
+                    .then(b.3.total_cmp(&a.3))
+                    .then(a.0.cmp(&b.0))
+                    .then(a.1.cmp(&b.1))
+            })
+    }
+
+    /// `border-cities-wall-against-the-stronger`: unlock Masonry ahead of
+    /// economic beelines when an unwalled city borders a hostile or clearly
+    /// stronger major. `None` with the gene off or once Masonry is known.
+    pub(super) fn border_masonry_research(&self, g: &Game, pid: usize) -> Option<Name> {
+        self.border_masonry_research_threat(g, pid)
+            .map(|_| crate::name!("masonry"))
+    }
+
+    /// Journal reason for [`Self::border_masonry_research`].
+    pub(super) fn border_masonry_research_reason(&self, g: &Game, pid: usize) -> Option<String> {
+        let (cid, rival, distance, ratio) = self.border_masonry_research_threat(g, pid)?;
+        Some(format!(
+            "border-cities-wall-against-the-stronger: unlock Masonry for {}; {} fields {ratio:.1}x our power within {distance} tiles",
+            g.cities[&cid].name, g.players[rival].civ
+        ))
     }
 
     fn border_head_keeps_the_queue(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
@@ -293,16 +383,34 @@ impl AdvancedAi {
         }
         Self::border_climb_tier(g, cid)?;
         let ours = g.military_power(pid).max(1.0);
-        g.cities
-            .values()
-            .filter(|other| other.owner != pid)
-            .filter_map(|other| {
-                let distance = g.wdist(city.pos, other.pos);
+        let city_threats = g.cities.values().filter_map(|other| {
+            if other.owner == pid {
+                return None;
+            }
+            let distance = g.wdist(city.pos, other.pos);
+            (distance <= BORDER_TILES
+                && Self::border_rival(g, pid, other.owner)
+                && Self::border_rival_hostile(g, pid, other.owner))
+            .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
+        });
+        let remembered_threats = g
+            .players
+            .get(pid)
+            .into_iter()
+            .flat_map(|seat| seat.remembered_cities.values())
+            .filter_map(|remembered| {
+                let owner = remembered.owner;
+                if owner == pid {
+                    return None;
+                }
+                let distance = g.wdist(city.pos, remembered.pos);
                 (distance <= BORDER_TILES
-                    && Self::border_rival(g, pid, other.owner)
-                    && Self::border_rival_hostile(g, pid, other.owner))
-                .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
-            })
+                    && Self::border_rival(g, pid, owner)
+                    && Self::border_rival_hostile(g, pid, owner))
+                .then(|| (owner, distance, g.military_power(owner) / ours))
+            });
+        city_threats
+            .chain(remembered_threats)
             .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO)
             .min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)))
     }
