@@ -3257,11 +3257,6 @@
         -7,
         5
       ],
-      "every-lane-fights-the-conversion": [
-        0,
-        -4,
-        -3
-      ],
       "every-launch-holds-the-pad": [
         -9,
         -4,
@@ -3721,11 +3716,6 @@
         13,
         -8,
         7
-      ],
-      "friendship-spares-the-target": [
-        -3,
-        -7,
-        4
       ],
       "front-finishes-its-capital": [
         1,
@@ -4191,11 +4181,6 @@
         -7,
         11,
         6
-      ],
-      "land-grab-outlasts-the-opening": [
-        2,
-        -1,
-        -3
       ],
       "land-recon-before-the-first-capital": [
         6,
@@ -7077,11 +7062,6 @@
         -5,
         11
       ],
-      "unit-preservation": [
-        -7,
-        -3,
-        -10
-      ],
       "universities-before-the-forge": [
         -1,
         -10,
@@ -7855,7 +7835,6 @@
       "eureka-chasing-builder": "off",
       "eureka-chasing-builder-2": "off",
       "eureka-chasing-production": "off",
-      "every-lane-fights-the-conversion": "off",
       "every-launch-holds-the-pad": "off",
       "every-pad-holds-its-queue": "on",
       "every-shooter-at-the-walls": "off",
@@ -7948,7 +7927,6 @@
       "friendship-refuses-the-racer": "off",
       "friendship-spares-the-converter": "off",
       "friendship-spares-the-prey": "off",
-      "friendship-spares-the-target": "off",
       "front-finishes-its-capital": "on",
       "front-finishes-its-siege": "on",
       "front-needs-a-declarable-rival": "off",
@@ -8042,7 +8020,6 @@
       "kristina-builds-the-bibliotheque": "off",
       "kristina-fills-to-theme": "off",
       "land-army-asks-the-host-price": "off",
-      "land-grab-outlasts-the-opening": "off",
       "land-recon-before-the-first-capital": "off",
       "lane-culture-spending": "off",
       "lane-delegates-production": "remove",
@@ -8619,7 +8596,6 @@
       "unique-unit-preference": "off",
       "unit-cost-efficiency": "off",
       "unit-objective-memory": "off",
-      "unit-preservation": "off",
       "universities-before-the-forge": "off",
       "unseen-capital-is-unseen": "off",
       "unwalled-city-spares-the-train": "off",
@@ -10940,7 +10916,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261216T234145Z-25c3.json",
@@ -10987,7 +10964,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-16-standard-continuous-60000-total-seats-20261216T222646Z-c02e.json",
@@ -11034,7 +11012,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "Played by the clean build it names. #8154 later cut four of the genes it prices (unit-preservation, land-grab-outlasts-the-opening, every-lane-fights-the-conversion, friendship-spares-the-target); their rows are history."
     }
   ],
   "counts": {

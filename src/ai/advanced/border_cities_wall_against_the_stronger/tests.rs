@@ -183,3 +183,102 @@ fn at_peace_only_two_cities_start_new_walls_at_once() {
     // The nearest city to the rival is among them.
     assert_eq!(game.cities[&front].queue.first(), Some(&walls()));
 }
+
+#[test]
+fn unwalled_border_city_researches_masonry_before_the_war() {
+    let (mut game, _, front) = border(6, 140.0);
+    game.players[0].techs.remove(&crate::name!("masonry"));
+
+    // Off: no Masonry research goal.
+    assert_eq!(AdvancedAi::new().border_masonry_research(&game, 0), None);
+
+    // Armed with 1.4x border neighbour: requests Masonry.
+    let ai = armed();
+    assert_eq!(
+        ai.border_masonry_research(&game, 0),
+        Some(crate::name!("masonry"))
+    );
+    assert!(ai.border_masonry_research_reason(&game, 0).is_some());
+
+    // Barely stronger (1.05x) and not hostile: does not pull Masonry ahead yet.
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 105.0);
+    assert_eq!(ai.border_masonry_research(&game, 0), None);
+
+    // Same 1.05x rival turns UNFRIENDLY: requests Masonry.
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".to_string());
+    assert_eq!(
+        ai.border_masonry_research(&game, 0),
+        Some(crate::name!("masonry"))
+    );
+
+    // Once the border city is walled (or Masonry is learned), no goal.
+    game.cities
+        .get_mut(&front)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    assert_eq!(ai.border_masonry_research(&game, 0), None);
+}
+
+#[test]
+fn remembered_rival_city_and_hostile_border_soldier_trigger_walls_and_masonry() {
+    let (mut game, _, front) = border(6, 150.0);
+    game.players[0].techs.remove(&crate::name!("masonry"));
+    let rival_city_id = game.player_city_ids(1)[0];
+    let rival_pos = game.cities[&rival_city_id].pos;
+    game.cities.remove(&rival_city_id);
+
+    // Uncharted rival with no remembered city and no visible soldier: no threat.
+    assert!(AdvancedAi::border_walls_threat(&game, 0, front).is_none());
+
+    // Remembered city position restores border wall threat and Masonry research.
+    game.players[0].remembered_cities.insert(
+        rival_city_id,
+        crate::game::RememberedCity {
+            id: rival_city_id,
+            name: "Border-Rival".to_string(),
+            owner: 1,
+            pos: rival_pos,
+            pop: 4,
+            hp: 200,
+            is_capital: true,
+            original_owner: 1,
+            captured_from: None,
+            occupied_from: None,
+            wall_hp: 0,
+            wall_max: 0,
+            encampment_hp: 0,
+            encampment_wall_hp: 0,
+            encampment_pillaged: false,
+            defending_districts: Vec::new(),
+            religion: None,
+            seen_turn: 20,
+        },
+    );
+    assert!(AdvancedAi::border_walls_threat(&game, 0, front).is_some());
+    assert_eq!(
+        armed().border_masonry_research(&game, 0),
+        Some(crate::name!("masonry"))
+    );
+
+    // Clear remembered city; place a rival Warrior visible 4 tiles away.
+    game.players[0].remembered_cities.clear();
+    let soldier_pos = (game.cities[&front].pos.0 + 4, game.cities[&front].pos.1);
+    game.spawn_unit("warrior", 1, soldier_pos);
+    game.spawn_unit("warrior", 0, (soldier_pos.0 - 1, soldier_pos.1));
+
+    // Neutral soldier alone does not trigger border walls.
+    assert!(AdvancedAi::border_walls_threat(&game, 0, front).is_none());
+
+    // Unfriendly/hostile soldier triggers both border walls and Masonry research.
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".to_string());
+    assert!(AdvancedAi::border_walls_threat(&game, 0, front).is_some());
+    assert_eq!(
+        armed().border_masonry_research(&game, 0),
+        Some(crate::name!("masonry"))
+    );
+}

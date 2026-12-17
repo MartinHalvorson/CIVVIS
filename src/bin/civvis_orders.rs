@@ -9534,6 +9534,36 @@ fn friendship_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> Opt
         .map(|r| r.friendship_turn)
 }
 
+/// Whether this Great Person's own Great Works grew between the frames.
+///
+/// A Writer, Artist or Musician holds two or three works and no action
+/// charge, so the host keeps the unit and its `charges` at 0 until the last
+/// one. Reading charges alone failed 282 of 297 activations that had each
+/// made a work (40 live games to 2026-12-17).
+fn great_work_made(
+    person: Option<&civvis::mirror::StateUnit>,
+    before: &civvis::mirror::StateSnapshot,
+    after: &civvis::mirror::StateSnapshot,
+) -> bool {
+    let Some(individual) = person
+        .and_then(|unit| unit.great_person.as_ref())
+        .and_then(|person| person.individual.as_deref())
+    else {
+        return false;
+    };
+    let creator = format!("LOC_{individual}_NAME");
+    let made = |frame: &civvis::mirror::StateSnapshot| {
+        frame
+            .cities
+            .iter()
+            .filter_map(|city| city.great_works.as_ref())
+            .flatten()
+            .filter(|work| work.creator == creator)
+            .count()
+    };
+    made(after) > made(before)
+}
+
 /// Whether whatever stood on `pos` before the order is damaged, gone, or ours.
 /// A launch leaves two marks the next frame can show: one device fewer in the
 /// stockpile, and a hurt target. Either proves it. A device finished the same
@@ -10334,7 +10364,7 @@ fn verify_unit_order(
                 u.and_then(|u| u.great_person.as_ref()).map(|gp| gp.charges)
             };
             let spent = matches!((charges(was), charges(now)), (Some(b), Some(a)) if a < b);
-            if now.is_none() || spent {
+            if now.is_none() || spent || great_work_made(was, before, after) {
                 Verdict::Verified
             } else {
                 Verdict::Failed("not_activated".to_string())

@@ -81,13 +81,6 @@ pub(super) const FRIENDSHIP_CULTURE_HORIZON: f64 = 45.0;
 // each at turn 120, friends from turn 105 to the end and lost a Technology
 // race at 240 holding no rival capital.
 
-// `friendship-spares-the-target`: no friendship is offered (or renewed) to
-// the rival the strategic plan's campaign is aimed at. Live Emperor pins g-m
-// (25 games, 2026-10-18): 46 of 153 friendship offers went to the current
-// campaign target. civvis-20261018T125943Z aimed its campaign at China from
-// turn 81 while renewing the friendship at 93 and 114; China stood at 7
-// military power against our 579 at turn 100, a declared friend.
-
 /// `friendship-spares-the-prey`: a rival whose military power is below this
 /// share of ours is not offered (or re-offered) a friendship. Live Emperor,
 /// 2026-10-18 (44 pin-era games): at turn 100, 20 games held a rival under 0.4
@@ -300,13 +293,6 @@ impl AdvancedAi {
             && g.military_power(other) < FRIENDSHIP_PREY_RATIO * g.military_power(pid)
         {
             return Some("friendship-spares-the-prey: a conquest to make");
-        }
-        // `friendship-spares-the-target`: the rival the campaign is aimed at
-        // is a war to open, not one to forbid.
-        if self.friendship_spares_the_target
-            && self.plan.as_ref().and_then(|plan| plan.target_player) == Some(other)
-        {
-            return Some("friendship-spares-the-target: the campaign is aimed at them");
         }
         // `first-capital-before-the-walls`: a declared friendship forbids the
         // war the opening is for. `false` with the gene off.

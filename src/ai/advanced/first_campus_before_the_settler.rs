@@ -60,7 +60,7 @@ impl AdvancedAi {
     /// The gene is on, the seat pursues Domination, two cities stand, there
     /// is no rush, threatened city or war with a major, and `cid` is ours,
     /// not freshly attacked and clear of raiders.
-    fn first_campus_before_the_settler_safe(
+    pub(super) fn first_campus_before_the_settler_safe(
         &self,
         g: &Game,
         pid: usize,

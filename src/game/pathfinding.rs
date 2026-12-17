@@ -4461,9 +4461,9 @@ impl Game {
     }
 
     /// All fresh-turn arrivals, including exhausted ones, and every tile
-    /// the flood relaxed, even those it only crossed. For a
-    /// caller that must know how far out the answer read the board (see
-    /// `unit_preservation`'s `TrialReach`).
+    /// the flood relaxed, even those it only crossed: the reference
+    /// `arrival_budget_tests` holds the pruned flood to.
+    #[cfg(test)]
     pub(crate) fn approach_arrivals_on_a_fresh_turn_with_flood(
         &self,
         uid: u32,
@@ -4965,21 +4965,6 @@ impl Game {
         let entry = self.kept_flood_with_occupants(uid, &stops, region, occupants);
         self.keep_flood(uid, KeptFloodKind::Stops, entry);
         stops
-    }
-
-    /// [`Self::reachable`], and every tile its flood relaxed (the start
-    /// included), for a caller that must know how far out it read the board.
-    pub(crate) fn reachable_with_flood(&self, uid: u32) -> (Vec<Pos>, Vec<Pos>) {
-        let Some((start, moves)) = self.units.get(&uid).map(|u| (u.pos, u.moves_left)) else {
-            return (vec![], vec![]);
-        };
-        let best = self.flow(uid, start, moves);
-        let mut relaxed: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
-        relaxed.push(start);
-        (
-            self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos)),
-            relaxed,
-        )
     }
 
     fn stops_in(&self, uid: u32, start: Pos, tiles: impl Iterator<Item = Pos>) -> Vec<Pos> {
@@ -6589,6 +6574,7 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
     }
 }
 
+#[cfg(test)]
 struct ApproachWithFloodSink<'a> {
     game: &'a Game,
     unit: &'a Unit,
@@ -6600,6 +6586,7 @@ struct ApproachWithFloodSink<'a> {
     relaxed: Vec<Pos>,
 }
 
+#[cfg(test)]
 impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
     fn reserve_reached(&mut self, count: usize) {
         self.relaxed.reserve(count + 1);
