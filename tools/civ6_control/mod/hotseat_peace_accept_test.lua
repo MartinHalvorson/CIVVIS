@@ -1,0 +1,328 @@
+-- Hotseat: a CIVVIS seat accepts a human seat's pending peace when its own
+-- plan asks for that peace (`CivvisHotseatPeaceAccept`, reached through the
+-- real `applyOrder` peace arm, and `CivvisTrade.seatPeaceAnswer` in the
+-- `deal` order), inside the MAKE_DEAL session the deal orders use.
+--
+-- Hotseat rhai5-match-20261217T051110Z: the three CIVVIS seats asked each
+-- other for peace from turn 149 to 189 and every ask ended
+-- `no_peace_response`; each proposal sat pending at the other seat, which
+-- could neither price it nor answer it at war.
+--
+-- Run: lua5.1 tools/civ6_control/mod/hotseat_peace_accept_test.lua
+
+local here = arg[0]:match("(.*)/[^/]*$") or "."
+
+local function stub()
+	return setmetatable({}, {
+		__index = function() return stub() end,
+		__call = function() return stub() end,
+		__newindex = function() end,
+	})
+end
+setmetatable(_G, { __index = function(_, key)
+	if key == "CivvisTrade" or key == "CivvisApplyOrder" or key == "CivvisOnDiplomacyStatement"
+			or key == "CivvisHotseatPeaceAccept" then
+		return rawget(_G, key)
+	end
+	return stub()
+end })
+
+-- Seat 2 is this context's; 1, 2 and 3 are CIVVIS seats, 0 the person, 4 a
+-- Firaxis AI, 5 a seat we have not met.
+CivvisControlConfig = { Hotseat = true, HotseatSeat = 2, HotseatSeats = { 1, 2, 3 },
+	HotseatHumanSeats = { 0 }, TradeRetryTurns = 3, TradeResponseTurns = 2 }
+-- Shared by every UI context in the game (`seatSaid`, `seatNote`).
+ExposedMembers = {}
+
+local events = {}
+local realPrint = print
+print = function(line)
+	if type(line) == "string" and (line:find('"kind":"deal_', 1, true)
+			or line:find('"kind":"peace_', 1, true)) then
+		events[#events + 1] = line
+	end
+end
+
+DealDirection = { OUTGOING = "outgoing", INCOMING = "incoming" }
+DealItemTypes = { RESOURCES = "resources", FAVOR = "favor", GOLD = "gold",
+	AGREEMENTS = "agreements", GREATWORK = "greatwork", CAPTIVE = "captive", CITIES = "cities" }
+DealAgreementTypes = { OPEN_BORDERS = "open_borders", JOINT_WAR = "joint_war", MAKE_PEACE = "make_peace" }
+DealProposalAction = { PROPOSED = "PROPOSED", ACCEPTED = "ACCEPTED", REJECTED = "REJECTED",
+	ADJUSTED = "ADJUSTED", CLOSED = "CLOSED", EQUALIZE = "EQUALIZE" }
+local resourceRows = {
+	RESOURCE_DYES = { ResourceType = "RESOURCE_DYES", Index = 12, ResourceClassType = "RESOURCECLASS_LUXURY" },
+	RESOURCE_IRON = { ResourceType = "RESOURCE_IRON", Index = 44, ResourceClassType = "RESOURCECLASS_STRATEGIC" },
+	RESOURCE_SILK = { ResourceType = "RESOURCE_SILK", Index = 30, ResourceClassType = "RESOURCECLASS_LUXURY" },
+}
+GameInfo = {
+	Resources = setmetatable({}, { __index = function(_, key)
+		if type(key) == "number" then
+			for _, row in pairs(resourceRows) do if row.Index == key then return row end end
+			return nil
+		end
+		return resourceRows[key]
+	end, __call = function() local rows, i = {}, 0
+		for _, row in pairs(resourceRows) do rows[#rows + 1] = row end
+		return function() i = i + 1; return rows[i] end
+	end }),
+	GreatWorks = { [61] = { GreatWorkType = "GREATWORK_POE_1", GreatWorkObjectType = "GREATWORKOBJECT_WRITING" } },
+	Resource_Consumption = {},
+}
+
+local turn = 30
+Game = {
+	GetLocalPlayer = function() return 2 end,
+	GetCurrentGameTurn = function() return turn end,
+}
+local humans = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = false, [5] = true }
+-- A treasury of 200 Gold with 40 a turn net: the peace budget pays up to 300
+-- Gold over thirty turns.
+local treasury = { GetGoldBalance = function() return 200 end, GetGoldYield = function() return 50 end,
+	GetTotalMaintenance = function() return 10 end }
+local noCities = { Members = function() return function() return nil end end,
+	FindID = function() return nil end }
+Players = setmetatable({}, { __index = function(_, id)
+	return { IsHuman = function() return humans[id] end, IsMajor = function() return true end,
+		GetTreasury = function() return treasury end, GetCities = function() return noCities end,
+		GetDiplomacy = function() return diplomacy end }
+end })
+PlayerManager = { GetAliveMajorIDs = function() return { 0, 1, 2, 3, 4, 5 } end }
+-- At war with the person (0), CIVVIS seats 1 and 3 and the Firaxis AI (4).
+local war = { [0] = true, [1] = true, [3] = true, [4] = true }
+diplomacy = {
+	HasMet = function(_, other) return other ~= 5 end,
+	IsAtWarWith = function(_, other) return war[other] == true end,
+}
+local player = { GetDiplomacy = function() return diplomacy end }
+
+-- The deal manager. `pending[a][b]` = HasPendingDeal(a, b); working deals are
+-- item lists by direction and pair; `possible[from]` lists what `from` can
+-- put on the table. Sends move the pending flags the way the screen expects.
+local pending, working, possible, log = {}, {}, {}, {}
+local opts = {}
+local function note(entry) log[#log + 1] = entry end
+local function deal(dir, a, b)
+	working[dir] = working[dir] or {}
+	working[dir][a] = working[dir][a] or {}
+	working[dir][a][b] = working[dir][a][b] or {}
+	local list = working[dir][a][b]
+	local d = {}
+	function d:Items()
+		local i = 0
+		return function()
+			i = i + 1
+			local item = list[i]
+			if item == nil then return nil end
+			return {
+				GetType = function() return item.kind end,
+				GetFromPlayerID = function() return item.from end,
+				GetDuration = function() return item.duration or 0 end,
+				GetAmount = function() return item.amount end,
+				GetValueType = function() return item.value end,
+				GetSubType = function() return item.sub end,
+			}
+		end
+	end
+	function d:GetItemCount() return #list end
+	function d:AddItemOfType(kind, from)
+		local item = { kind = kind, from = from, id = #list + 1 }
+		list[#list + 1] = item
+		return {
+			SetDuration = function(_, v) item.duration = v end,
+			SetAmount = function(_, v) item.amount = v end,
+			SetValueType = function(_, v) item.value = v end,
+			SetSubType = function(_, v) item.sub = v end,
+			GetMaxAmount = function() return (opts.max or {})[kind] or 999 end,
+			IsValid = function() return opts.itemValid ~= false end,
+			GetID = function() return item.id end,
+		}
+	end
+	function d:RemoveItemByID(id)
+		for i, item in ipairs(list) do if item.id == id then table.remove(list, i); return end end
+	end
+	function d:Validate() note("validate") end
+	function d:IsValid() return opts.dealValid ~= false end
+	return d
+end
+local function items(dir, a, b) return ((working[dir] or {})[a] or {})[b] or {} end
+DealManager = {
+	HasPendingDeal = function(a, b) return (pending[a] or {})[b] == true end,
+	GetWorkingDeal = function(dir, a, b) return deal(dir, a, b) end,
+	ClearWorkingDeal = function(dir, a, b)
+		note("clear:" .. a .. ">" .. b)
+		working[dir] = working[dir] or {}
+		working[dir][a] = working[dir][a] or {}
+		working[dir][a][b] = {}
+	end,
+	GetPossibleDealItems = function(from, to, kind) return ((possible[from] or {})[kind]) or {} end,
+	CopyIncomingToOutgoingWorkingDeal = function(a, b)
+		note("copy:" .. a .. ">" .. b)
+		local copy = {}
+		for i, item in ipairs(items("incoming", a, b)) do copy[i] = item end
+		working.outgoing = working.outgoing or {}
+		working.outgoing[a] = working.outgoing[a] or {}
+		working.outgoing[a][b] = copy
+	end,
+	AreWorkingDealsEqual = function(a, b)
+		if opts.unequal then return false end
+		return #items("incoming", a, b) == #items("outgoing", a, b)
+	end,
+	SendWorkingDeal = function(action, a, b)
+		note("send:" .. tostring(action) .. ":" .. a .. ">" .. b)
+		if action == "PROPOSED" or action == "ADJUSTED" then
+			pending[a] = pending[a] or {}; pending[a][b] = true
+		elseif action == "CLOSED" then
+			if pending[a] then pending[a][b] = nil end
+		else
+			if pending[b] then pending[b][a] = nil end
+		end
+	end,
+}
+local openStatement = true
+DiplomacyManager = {
+	GetKeyName = function(v) return v end,
+	FindOpenSessionID = function() return nil end,
+	HasQueuedSession = function() return false end,
+	RequestSession = function(a, b, kind)
+		note("session:" .. a .. ">" .. b .. ":" .. kind)
+		-- Our own opening statement, delivered inside the request as the
+		-- engine may.
+		if openStatement then
+			CivvisOnDiplomacyStatement(a, b, { SessionID = 55, StatementType = "MAKE_DEAL" })
+		end
+	end,
+	CloseSession = function(id) note("close:" .. tostring(id)) end,
+}
+NotificationTypes = { DIPLOMACY_SESSION = 91 }
+NotificationManager = { GetList = function() return {} end, FindType = function() return nil end }
+
+local chunk, err = loadfile(here .. "/CivvisControlAgent.lua")
+assert(chunk, "could not load agent: " .. tostring(err))
+local ran, runtimeErr = pcall(chunk)
+assert(ran, "CivvisControlAgent.lua raised at chunk load: " .. tostring(runtimeErr))
+local applyOrder = rawget(_G, "CivvisApplyOrder")
+local trade = rawget(_G, "CivvisTrade")
+local accept = rawget(_G, "CivvisHotseatPeaceAccept")
+assert(type(applyOrder) == "function" and type(trade.seatOrder) == "function")
+assert(type(accept) == "function", "CivvisControlAgent.lua did not export CivvisHotseatPeaceAccept")
+assert(type(trade.seatPeaceAnswer) == "function", "CivvisTrade.seatPeaceAnswer is missing")
+for i = #events, 1, -1 do events[i] = nil end
+
+local failures = 0
+local function check(name, got, want)
+	if got ~= want then
+		failures = failures + 1
+		realPrint(string.format("FAIL %s: got %s want %s", name, tostring(got), tostring(want)))
+	else
+		realPrint(string.format("ok   %s = %s", name, tostring(got)))
+	end
+end
+local function order(kind, subject, verb, x)
+	local ok, why = applyOrder(player, 2, { kind = kind, subject = subject, verb = verb, x = x }, turn)
+	return why, ok
+end
+local function logged(prefix)
+	local n = 0
+	for _, entry in ipairs(log) do if entry:sub(1, #prefix) == prefix then n = n + 1 end end
+	return n
+end
+local function last(kind)
+	for i = #events, 1, -1 do
+		if events[i]:find('"kind":"' .. kind .. '"', 1, true) then return events[i] end
+	end
+end
+local function field(line, key)
+	if line == nil then return nil end
+	local quoted = line:match('"' .. key .. '":"([^"]*)"')
+	if quoted ~= nil then return quoted end
+	return line:match('"' .. key .. '":([^,}]*)')
+end
+-- `from` offers us peace: mutual peace plus `extra` items, pending to seat 2.
+local function offer(from, extra)
+	for i = #log, 1, -1 do log[i] = nil end
+	for i = #events, 1, -1 do events[i] = nil end
+	pending = { [from] = { [2] = true } }
+	working = { outgoing = { [from] = { [2] = {
+		{ kind = DealItemTypes.AGREEMENTS, from = from, sub = DealAgreementTypes.MAKE_PEACE, id = 1 },
+		{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, id = 2 },
+	} } } }
+	local list = working.outgoing[from][2]
+	for _, item in ipairs(extra or {}) do
+		item.id = #list + 1
+		list[#list + 1] = item
+	end
+	turn = turn + 1
+end
+
+-- Turn 188: MoonshotMaven's pending peace with 3 Gold a turn to us.
+offer(1, { { kind = DealItemTypes.GOLD, from = 1, amount = 3, duration = 30 } })
+local why, ok = order("peace", 1)
+check("our plan's peace with a CIVVIS seat takes its pending offer", why, "peace_accepted")
+check("as a success", ok, true)
+check("inside the MAKE_DEAL session", logged("session:2>1:MAKE_DEAL"), 1)
+check("ACCEPTED sent once, by this seat", logged("send:ACCEPTED:2>1"), 1)
+check("no proposal of our own", logged("send:PROPOSED"), 0)
+check("their deal is no longer pending", (pending[1] or {})[2], nil)
+check("the acceptance is written down", field(last("peace_accept"), "target"), "1")
+check("at no cost to us", field(last("peace_accept"), "gold_per_turn"), "0")
+check("as sent", field(last("peace_accept"), "submitted"), "true")
+check("and answered as a deal", field(last("deal_answer"), "action"), "ACCEPTED")
+
+-- A price inside the peace budget: 5 Gold a turn of ours.
+offer(0, { { kind = DealItemTypes.GOLD, from = 2, amount = 5, duration = 30 } })
+check("the person's priced peace inside the budget is taken", order("peace", 0), "peace_accepted")
+check("what we pay is written down", field(last("peace_accept"), "gold_per_turn"), "5")
+
+-- Beyond the budget: 20 Gold a turn is 600 over thirty turns.
+offer(1, { { kind = DealItemTypes.GOLD, from = 2, amount = 20, duration = 30 } })
+check("a peace past the budget is not taken", order("peace", 1) ~= "peace_accepted", true)
+check("and not accepted", logged("send:ACCEPTED"), 0)
+check("no acceptance written", last("peace_accept"), nil)
+
+-- Something besides peace and Gold from us: our Silk.
+offer(1, { { kind = DealItemTypes.RESOURCES, from = 2, value = 30, amount = 1, duration = 30 } })
+check("a peace that takes a resource of ours is not taken", order("peace", 1) ~= "peace_accepted", true)
+check("and not accepted", logged("send:ACCEPTED"), 0)
+
+-- A deal with no peace in it, at war.
+pending = { [1] = { [2] = true } }
+working = { outgoing = { [1] = { [2] = {
+	{ kind = DealItemTypes.GOLD, from = 1, amount = 5, duration = 0, id = 1 } } } } }
+check("a trade at war is no peace", order("peace", 1) ~= "peace_accepted", true)
+check("and the deal order still refuses it at war", order("deal", 1, "ACCEPT"), "deal_at_war")
+
+-- The deal order itself may accept a peace at war.
+offer(3, {})
+check("a deal ACCEPT of a pending peace at war goes out", select(2, order("deal", 3, "ACCEPT")), true)
+check("ACCEPTED sent", logged("send:ACCEPTED:2>3"), 1)
+offer(3, {})
+check("but REJECT at war is still refused", order("deal", 3, "REJECT"), "deal_at_war")
+
+-- A Firaxis AI's package is not ours to answer in hotseat.
+offer(4, {})
+check("an AI's pending peace is not taken here", order("peace", 4) ~= "peace_accepted", true)
+check("and nothing is accepted", logged("send:ACCEPTED"), 0)
+check("the helper alone says no", accept(player, 2, 4, turn), false)
+
+-- Switched off, and outside hotseat.
+offer(1, {})
+CivvisControlConfig.HotseatAcceptsPeace = false
+check("switched off: not taken", order("peace", 1) ~= "peace_accepted", true)
+check("and nothing is accepted", logged("send:ACCEPTED"), 0)
+CivvisControlConfig.HotseatAcceptsPeace = nil
+offer(1, {})
+CivvisControlConfig.Hotseat = false
+check("outside hotseat: the helper says no", accept(player, 2, 1, turn), false)
+check("and the deal order is not hotseat's", order("deal", 1, "ACCEPT"), "deal_not_hotseat")
+CivvisControlConfig.Hotseat = true
+
+-- No pending offer: the arm asks as before.
+for i = #log, 1, -1 do log[i] = nil end
+pending, working = {}, {}
+turn = turn + 1
+check("with nothing pending the arm asks its own peace", order("peace", 1) ~= "peace_accepted", true)
+check("and accepts nothing", logged("send:ACCEPTED"), 0)
+
+print = realPrint
+if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end
+print("hotseat peace accept: all checks passed")
