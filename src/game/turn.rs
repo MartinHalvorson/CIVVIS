@@ -987,9 +987,8 @@ impl Game {
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.queue.remove(0);
                 city.production = overflow;
-                if let Some(next) = city.queue.first() {
-                    let key = Self::item_progress_key(next);
-                    city.production += city.production_progress.remove(&key).unwrap_or(0.0);
+                if let Some(next) = city.queue.first().cloned() {
+                    city.production += Self::take_saved_item_progress(city, &next);
                 }
             } else if self.cities[&cid].queue.first() == Some(&item) {
                 // A completed unit waiting for an open placement tile
