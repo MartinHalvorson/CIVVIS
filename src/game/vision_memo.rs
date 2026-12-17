@@ -1040,7 +1040,7 @@ impl Game {
             thread_local! {
                 static VISION_FRAME_TLS: std::cell::RefCell<Box<[TlsVisionFrameSet]>> =
                     std::cell::RefCell::new(
-                        (0..64)
+                        (0..256)
                             .map(|_| TlsVisionFrameSet::EMPTY)
                             .collect::<Vec<_>>()
                             .into_boxed_slice(),
@@ -1051,7 +1051,7 @@ impl Game {
             let slot_arc = grid.slot_arc();
             let slot_ptr = Arc::as_ptr(slot_arc) as usize;
             let tiles_len = grid.len();
-            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 63;
+            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 255;
             let tls_hit = VISION_FRAME_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
@@ -1067,14 +1067,17 @@ impl Game {
                             && e.tiles_len == tiles_len
                             && e.rules_ptr == rules_ptr
                             && e.slot_ptr == slot_ptr
+                            && e.grid_weak.same_shape(grid)
                             && e.rules_weak.strong_count() > 0
                             && e.slot_weak.strong_count() > 0
-                            && e.grid_weak.same_shape(grid)
                         {
                             let vis = Arc::clone(&e.visible);
                             let stamp = set.tick();
                             if let Some(entry) = set.ways[w].as_mut() {
                                 entry.last_use = stamp;
+                            }
+                            if w != 0 {
+                                set.ways.swap(0, w);
                             }
                             return Some(vis);
                         }
@@ -1140,6 +1143,9 @@ impl Game {
                         last_use: stamp,
                         visible: Arc::clone(&visible),
                     });
+                    if victim != 0 {
+                        set.ways.swap(0, victim);
+                    }
                 });
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
                 visible
