@@ -112,10 +112,12 @@ The question a player asks first, so the answer with its evidence:
      ```
 
    - **Windows (PowerShell)** — installs cleanly into `%LOCALAPPDATA%\CIVVIS`
-     and opens `CIVVIS.exe`:
+     and opens `CIVVIS.exe`. It closes a CIVVIS that is open first: Windows does
+     not let a running program be replaced, and without that step the line left a
+     mix of old and new files that did not start (seen 2026-12-16):
 
      ```powershell
-     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
+     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
      ```
 4. The window says whether it found Civilization VI. Pick your leader/civ,
    difficulty, speed, map, map size, and mods, then press **Play**.

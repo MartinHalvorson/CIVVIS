@@ -532,18 +532,16 @@ impl BasicAi {
         let mut own_cids_stack = [0u32; 32];
         let mut own_cids_len = 0usize;
         let mut own_cids_overflow = false;
-        let mut any_own_city = false;
-        for city in g.cities.values() {
-            if city.owner == pid {
-                any_own_city = true;
-                if own_cids_len < own_cids_stack.len() {
-                    own_cids_stack[own_cids_len] = city.id;
-                    own_cids_len += 1;
-                } else {
-                    own_cids_overflow = true;
-                }
+        let any_own_city = g.cities.with_ids_for_owner(pid, |ids| {
+            if ids.is_empty() {
+                return false;
             }
-        }
+            let take = ids.len().min(own_cids_stack.len());
+            own_cids_stack[..take].copy_from_slice(&ids[..take]);
+            own_cids_len = take;
+            own_cids_overflow = ids.len() > own_cids_stack.len();
+            true
+        });
         if !any_own_city {
             return false;
         }
@@ -572,9 +570,9 @@ impl BasicAi {
         let shortest_routes = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
 
         #[derive(Clone, Copy, PartialEq, Eq)]
-        struct PracticalSettleCacheKey {
+        struct PracticalSettleBaseKey {
             rules_ptr: usize,
-            tiles_state_id: u64,
+            slot_ptr: usize,
             tiles_len: u32,
             cities_stamp: u64,
             cities_len: u32,
@@ -585,23 +583,45 @@ impl BasicAi {
             height: i32,
         }
         struct PracticalSettleCacheEntry {
-            key: PracticalSettleCacheKey,
+            base_key: PracticalSettleBaseKey,
+            tiles_state_id: u64,
             rules_weak: std::sync::Weak<crate::rules::Rules>,
+            slot_weak: std::sync::Weak<Vec<u32>>,
             result: bool,
+            /// Per-tile 4-bit predicate signature recorded for every tile
+            /// examined during the flood (`0` = unexamined, else
+            /// `0x80 | passable | (water << 1) | (ocean << 2) | (valid_dest << 3)`).
+            /// Lets Tier-2 delta validation prove bit-identical cache reuse
+            /// across routine single-tile writes (farms, mines, roads,
+            /// improvements, unrelated borders) in O(writes).
+            examined_sig: Vec<u8>,
         }
         thread_local! {
-            static PRACTICAL_SETTLE_CACHE: std::cell::RefCell<[Option<PracticalSettleCacheEntry>; 16]> =
-                const { std::cell::RefCell::new([const { None }; 16]) };
+            static PRACTICAL_SETTLE_CACHE: std::cell::RefCell<Box<[Option<PracticalSettleCacheEntry>]>> =
+                std::cell::RefCell::new(
+                    (0..16)
+                        .map(|_| None)
+                        .collect::<Vec<_>>()
+                        .into_boxed_slice(),
+                );
         }
+        let practical_settle_audit = {
+            static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_PRACTICAL_SETTLE_AUDIT").is_some())
+        };
         let tiles_state_id = g.map.tiles.state_id();
-        let cache_key = (tiles_state_id != 0).then(|| {
+        let slot_arc = g.map.tiles.slot_arc();
+        let slot_ptr = std::sync::Arc::as_ptr(slot_arc) as usize;
+        let tiles = g.map.tiles.values().as_slice();
+        let ocean = crate::name!("ocean");
+        let base_key = (tiles_state_id != 0).then(|| {
             let flags_bits = u8::from(shipbuilding)
                 | (u8::from(cartography) << 1)
                 | (u8::from(shortest_routes) << 2)
                 | (u8::from(g.map.sphere().is_some()) << 3);
-            PracticalSettleCacheKey {
+            PracticalSettleBaseKey {
                 rules_ptr: std::sync::Arc::as_ptr(&g.rules) as usize,
-                tiles_state_id,
+                slot_ptr,
                 tiles_len: g.map.tiles.len() as u32,
                 cities_stamp: g.cities.location_stamp(),
                 cities_len: g.cities.len() as u32,
@@ -612,25 +632,97 @@ impl BasicAi {
                 height: g.map.height,
             }
         });
-        if let Some(key) = cache_key {
-            let cached = PRACTICAL_SETTLE_CACHE.with(|cell| {
+        let tile_sig = |rules_flags: &SettlerRulesFlags, tile: &crate::world::Tile| -> u8 {
+            let passable = rules_flags.is_passable(tile);
+            let water = rules_flags.is_water(tile);
+            let is_ocean = tile.terrain == ocean;
+            let valid_dest = passable
+                && !water
+                && tile.owner_city.is_none_or(is_own_city)
+                && !tile
+                    .feature
+                    .is_some_and(|f| rules_flags.is_natural_wonder(f));
+            0x80u8
+                | u8::from(passable)
+                | (u8::from(water) << 1)
+                | (u8::from(is_ocean) << 2)
+                | (u8::from(valid_dest) << 3)
+        };
+        let cached_result = if let Some(bkey) = base_key {
+            PRACTICAL_SETTLE_CACHE.with(|cell| {
                 let mut slots = cell.borrow_mut();
-                let pos = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.key == key && e.rules_weak.strong_count() > 0)
-                })?;
-                let res = slots[pos].as_ref().unwrap().result;
+                // Tier 1: exact state_id hit.
+                if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref().is_some_and(|e| {
+                        e.tiles_state_id == tiles_state_id
+                            && e.base_key == bkey
+                            && e.rules_weak.strong_count() > 0
+                            && e.slot_weak.strong_count() > 0
+                    })
+                }) {
+                    let res = slots[pos].as_ref().unwrap().result;
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                    return Some(res);
+                }
+                // Tier 2: delta validation over single-tile writes since cached state_id.
+                let mut delta_pos = None;
+                for (pos, slot) in slots.iter().enumerate() {
+                    let Some(e) = slot.as_ref() else {
+                        continue;
+                    };
+                    if e.base_key != bkey
+                        || e.examined_sig.len() != tiles.len()
+                        || e.rules_weak.strong_count() == 0
+                        || e.slot_weak.strong_count() == 0
+                    {
+                        continue;
+                    }
+                    let Some(written) = g.map.tiles.single_writes_since_state(e.tiles_state_id)
+                    else {
+                        continue;
+                    };
+                    if written.len() > 64 {
+                        continue;
+                    }
+                    let invariant = SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
+                        written.iter().all(|&(_, _, pos_opt)| {
+                            let Some(p) = pos_opt else {
+                                return false;
+                            };
+                            let Some(idx) = g.map.tiles.index_of(p) else {
+                                return false;
+                            };
+                            let old = e.examined_sig[idx];
+                            old == 0 || tile_sig(rules_flags, &tiles[idx]) == old
+                        })
+                    });
+                    if invariant {
+                        delta_pos = Some(pos);
+                        break;
+                    }
+                }
+                let pos = delta_pos?;
+                let res = {
+                    let entry = slots[pos].as_mut().unwrap();
+                    entry.tiles_state_id = tiles_state_id;
+                    entry.result
+                };
                 if pos != 0 {
                     slots[..=pos].rotate_right(1);
                 }
                 Some(res)
-            });
-            if let Some(result) = cached {
+            })
+        } else {
+            None
+        };
+        if let Some(result) = cached_result {
+            if !practical_settle_audit {
                 return result;
             }
         }
 
-        let tiles = g.map.tiles.values().as_slice();
         let all_cities_indexed = g
             .cities
             .values()
@@ -660,7 +752,23 @@ impl BasicAi {
                     };
             }
 
-            let ocean = crate::name!("ocean");
+            let record_sig = base_key.is_some();
+            let mut examined_sig: Vec<u8> = if record_sig {
+                PRACTICAL_SETTLE_CACHE.with(|cell| {
+                    let mut slots = cell.borrow_mut();
+                    let mut reused = slots
+                        .last_mut()
+                        .and_then(|s| s.as_mut())
+                        .map(|e| std::mem::take(&mut e.examined_sig))
+                        .unwrap_or_default();
+                    reused.clear();
+                    reused.resize(tiles.len(), 0);
+                    reused
+                })
+            } else {
+                Vec::new()
+            };
+            let cached_nbrs = g.map.cached_neighbor_indices();
             let found = SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
                 PRACTICAL_FLOOD_SCRATCH.with(|cell| {
                     let mut scratch = cell.borrow_mut();
@@ -704,6 +812,9 @@ impl BasicAi {
                     } {
                         if (scratch.city_excluded[idx >> 6] & (1u64 << (idx & 63))) == 0 {
                             let tile = &tiles[idx];
+                            if record_sig && examined_sig[idx] == 0 {
+                                examined_sig[idx] = tile_sig(rules_flags, tile);
+                            }
                             if !rules_flags.is_water(tile)
                                 && tile.owner_city.is_none_or(is_own_city)
                                 && rules_flags.is_passable(tile)
@@ -717,12 +828,23 @@ impl BasicAi {
                         if steps >= max_steps {
                             continue;
                         }
-                        for &ni in g.map.neighbor_indices(idx).as_slice() {
+                        let nbrs_val;
+                        let nbrs = match cached_nbrs {
+                            Some(adj) => adj[idx].as_slice(),
+                            None => {
+                                nbrs_val = g.map.neighbor_indices(idx);
+                                nbrs_val.as_slice()
+                            }
+                        };
+                        for &ni in nbrs {
                             let next_idx = ni as usize;
                             if scratch.seen_gen[next_idx] == gen {
                                 continue;
                             }
                             let tile = &tiles[next_idx];
+                            if record_sig && examined_sig[next_idx] == 0 {
+                                examined_sig[next_idx] = tile_sig(rules_flags, tile);
+                            }
                             if !rules_flags.is_passable(tile)
                                 || (rules_flags.is_water(tile) && !shipbuilding)
                                 || (tile.terrain == ocean && !cartography)
@@ -739,15 +861,26 @@ impl BasicAi {
                     false
                 })
             });
-            if let Some(key) = cache_key {
+            if let Some(cached) = cached_result {
+                assert_eq!(
+                    cached, found,
+                    "CIVVIS_PRACTICAL_SETTLE_AUDIT: stale cache for seat {pid} on turn {}",
+                    g.turn
+                );
+            }
+            if let Some(bkey) = base_key {
                 let rules_weak = std::sync::Arc::downgrade(&g.rules);
+                let slot_weak = std::sync::Arc::downgrade(slot_arc);
                 PRACTICAL_SETTLE_CACHE.with(|cell| {
                     let mut slots = cell.borrow_mut();
                     slots.rotate_right(1);
                     slots[0] = Some(PracticalSettleCacheEntry {
-                        key,
+                        base_key: bkey,
+                        tiles_state_id,
                         rules_weak,
+                        slot_weak,
                         result: found,
+                        examined_sig,
                     });
                 });
             }
