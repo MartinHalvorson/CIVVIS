@@ -2238,16 +2238,6 @@
         -8,
         -8
       ],
-      "culture-defense-theater": [
-        -13,
-        -22,
-        0
-      ],
-      "culture-defense-theater-2": [
-        1,
-        -5,
-        -2
-      ],
       "culture-denial-heist": [
         -7,
         4,
@@ -3803,16 +3793,6 @@
         -4,
         6
       ],
-      "growth-prices-the-farm": [
-        4,
-        0,
-        -5
-      ],
-      "growth-prices-the-farm-2": [
-        -7,
-        0,
-        -13
-      ],
       "growth-to-settle": [
         7,
         1,
@@ -3932,16 +3912,6 @@
         8,
         -15,
         -1
-      ],
-      "holy-site-where-the-threat-is": [
-        -12,
-        -12,
-        -14
-      ],
-      "holy-site-where-the-threat-is-2": [
-        -4,
-        -11,
-        -3
       ],
       "home-war-calls-off-the-camp": [
         -7,
@@ -5283,11 +5253,6 @@
         -10,
         -1
       ],
-      "refusals-alone-reopen-the-turn": [
-        -28,
-        -27,
-        -17
-      ],
       "refused-friendship-waits": [
         -5,
         10,
@@ -6112,11 +6077,6 @@
         -1,
         17,
         11
-      ],
-      "settler-guard-holds-2": [
-        -2,
-        -14,
-        -17
       ],
       "settler-keeps-its-named-site": [
         -5,
@@ -6988,11 +6948,6 @@
         2,
         3
       ],
-      "upgrade-card-for-the-backlog": [
-        3,
-        -5,
-        4
-      ],
       "upgrade-the-garrison": [
         -9,
         18,
@@ -7227,16 +7182,6 @@
         7,
         -4,
         -6
-      ],
-      "wounded-out-of-reach": [
-        -7,
-        9,
-        -15
-      ],
-      "wounded-out-of-reach-2": [
-        -10,
-        -12,
-        -13
       ],
       "wounded-ship-sails-on": [
         3,
@@ -7536,8 +7481,6 @@
       "culture-core-ends-expansion": "off",
       "culture-counter-declares": "on",
       "culture-deck-seats-the-great-person-cards": "off",
-      "culture-defense-theater": "off",
-      "culture-defense-theater-2": "off",
       "culture-denial-heist": "off",
       "culture-digs-every-site": "off",
       "culture-digs-one-museum": "off",
@@ -7849,8 +7792,6 @@
       "great-work-completion-value": "off",
       "great-works-never-wait": "off",
       "group-steps-read-the-field": "off",
-      "growth-prices-the-farm": "off",
-      "growth-prices-the-farm-2": "off",
       "growth-to-settle": "off",
       "gun-queue-follows-the-road": "off",
       "gun-queues-behind-the-column": "off",
@@ -7875,8 +7816,6 @@
       "holdout-keeps-the-faith-war": "off",
       "holdout-keeps-the-faith-war-2": "off",
       "holy-lane-parity": "off",
-      "holy-site-where-the-threat-is": "remove",
-      "holy-site-where-the-threat-is-2": "off",
       "home-war-calls-off-the-camp": "off",
       "hopeless-army-yields-the-queue": "off",
       "hopeless-duel-plays-for-score": "off",
@@ -8145,7 +8084,6 @@
       "recovery-peace-waits": "off",
       "recovery-reads-the-war": "off",
       "recovery-reads-the-war-2": "off",
-      "refusals-alone-reopen-the-turn": "remove",
       "refused-friendship-waits": "off",
       "reinforce-before-stall": "off",
       "relief-column-marches": "off",
@@ -8311,7 +8249,6 @@
       "settler-fallback-takes-seen-ground": "on",
       "settler-founds-under-raiders": "off",
       "settler-guard-holds": "on",
-      "settler-guard-holds-2": "off",
       "settler-keeps-its-named-site": "off",
       "settler-marches-alone-when-clear": "off",
       "settler-never-idles": "on",
@@ -8486,7 +8423,6 @@
       "unwalled-city-takes-the-swarm": "off",
       "unwalled-ring-steps-in": "off",
       "unwalled-target-declares-into-the-strike": "off",
-      "upgrade-card-for-the-backlog": "off",
       "upgrade-the-garrison": "off",
       "upgrade-window-campaign": "off",
       "upkeep-reserve": "off",
@@ -8534,8 +8470,6 @@
       "world-leader-outvotes-the-self-votes": "off",
       "world-religion-condemns-the-faith": "on",
       "world-religion-condemns-the-faith-2": "off",
-      "wounded-out-of-reach": "off",
-      "wounded-out-of-reach-2": "off",
       "wounded-ship-sails-on": "on",
       "wounded-spreader-spends-far-from-home": "off",
       "wounded-taker-finishes-the-breach": "on",
@@ -9501,15 +9435,6 @@
           "culture-building-catchup-3": null
         }
       },
-      "culture-defense-theater": {
-        "rule_on": [],
-        "head": null,
-        "ships": null,
-        "versions": {
-          "culture-defense-theater": null,
-          "culture-defense-theater-2": null
-        }
-      },
       "culture-faith-site-per-theater": {
         "rule_on": [
           "culture-faith-site-per-theater-2"
@@ -9882,15 +9807,6 @@
           "granary-before-the-army-2": null
         }
       },
-      "growth-prices-the-farm": {
-        "rule_on": [],
-        "head": null,
-        "ships": null,
-        "versions": {
-          "growth-prices-the-farm": null,
-          "growth-prices-the-farm-2": null
-        }
-      },
       "guns-stay-out-of-reach": {
         "rule_on": [
           "guns-stay-out-of-reach-2"
@@ -9910,15 +9826,6 @@
         "versions": {
           "holdout-keeps-the-faith-war": null,
           "holdout-keeps-the-faith-war-2": null
-        }
-      },
-      "holy-site-where-the-threat-is": {
-        "rule_on": [],
-        "head": "holy-site-where-the-threat-is",
-        "ships": null,
-        "versions": {
-          "holy-site-where-the-threat-is": -0.031224,
-          "holy-site-where-the-threat-is-2": null
         }
       },
       "hostile-memory": {
@@ -10306,17 +10213,6 @@
           "settler-brake-counts-the-wanderer-2": null
         }
       },
-      "settler-guard-holds": {
-        "rule_on": [
-          "settler-guard-holds"
-        ],
-        "head": "settler-guard-holds",
-        "ships": "settler-guard-holds",
-        "versions": {
-          "settler-guard-holds": 0.080401,
-          "settler-guard-holds-2": null
-        }
-      },
       "settler-shelters-from-the-war": {
         "rule_on": [],
         "head": null,
@@ -10481,15 +10377,6 @@
         "versions": {
           "world-religion-condemns-the-faith": null,
           "world-religion-condemns-the-faith-2": null
-        }
-      },
-      "wounded-out-of-reach": {
-        "rule_on": [],
-        "head": null,
-        "ships": null,
-        "versions": {
-          "wounded-out-of-reach": null,
-          "wounded-out-of-reach-2": null
         }
       }
     },
@@ -10828,7 +10715,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "Played by the clean build it names. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history."
+      "unverified": "Played by the clean build it names. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-17-standard-continuous-60000-total-seats-20261217T043220Z-bfc8.json",
@@ -10876,13 +10763,13 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261217T043220Z-bfc8 continuous result was built from clean c44b2728e8e74f9d02380aaa22fb064e1e61e8ca; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history."
+      "unverified": "The immutable 20261217T043220Z-bfc8 continuous result was built from clean c44b2728e8e74f9d02380aaa22fb064e1e61e8ca; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally. #8186 later cut six of the genes it prices (flower-power-in-the-dark, modernization-prices-the-path, neighborhood-houses-the-capped-city, religion-seat-spends-the-whole-bank, universities-before-the-forge, walls-down-stack-keeps-the-melee); their rows are history. #8196 later cut eleven of the genes it prices (culture-defense-theater and -2, growth-prices-the-farm and -2, holy-site-where-the-threat-is and -2, refusals-alone-reopen-the-turn, settler-guard-holds-2, upgrade-card-for-the-backlog, wounded-out-of-reach and -2); their rows are history."
     }
   ],
   "counts": {
     "helps": 16,
     "hurts": 0,
-    "unresolved": 56,
+    "unresolved": 55,
     "default_on": 550
   },
   "genes": [
@@ -12187,51 +12074,6 @@
             "win_delta_pp": 0.015,
             "win_z": 0.023,
             "win_se_pp": 0.632
-          }
-        ]
-      }
-    },
-    {
-      "tag": "holy-site-where-the-threat-is",
-      "verdict": "unresolved",
-      "default_on": false,
-      "wins_last_10k": 19,
-      "wins_prior_10k": -19,
-      "wins_third_10k": null,
-      "win_diff_pp": -0.031224,
-      "posterior_pp": -1.100691,
-      "posterior_se_pp": 19.032158,
-      "posterior_screens": 2,
-      "posterior_tau_pp": 20.770618,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 19156,
-        "n_off": 19004,
-        "win_delta_pp": 0.391,
-        "win_z": 1.034,
-        "share_delta_pp": -0.088,
-        "share_z": -1.141,
-        "read": "~",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": 0.533,
-            "win_z": 1.017,
-            "win_se_pp": 0.524
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.235,
-            "win_z": 0.43,
-            "win_se_pp": 0.547
           }
         ]
       }

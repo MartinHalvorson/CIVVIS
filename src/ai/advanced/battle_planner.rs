@@ -2958,9 +2958,7 @@ impl AdvancedAi {
         if !self.battle_planner_on() {
             return false;
         }
-        self.battle_planner_ordered = self.withdraw_before_kill_prepass(g, pid, plan);
         self.credit_orders(g, OrderStep::Withdraw);
-        let withdrew = !self.battle_planner_ordered.is_empty();
         self.battle_planner_recovering.retain(|uid| {
             g.units
                 .get(uid)
@@ -3032,13 +3030,13 @@ impl AdvancedAi {
         // The caller's own rebuild after a strike is the version-one
         // contract and stands.
         if self.positions_plan_on() {
-            if struck || withdrew {
+            if struck {
                 self.rebuild_force_groups(g, pid, plan);
                 self.force_groups_dirty = false;
             }
             self.plan_positions(g, pid, plan, &mut field, &armed);
         }
-        struck || withdrew
+        struck
     }
 
     /// The kill plan alone — the ordered blows the search chose, before any

@@ -35,7 +35,6 @@ fn forced_versions_and_stock_rows_read_back_the_planners_flags() {
             builder_before_the_army, builder_before_the_army_2, builder_before_the_army_3,
             campus_before_harbor, campus_before_harbor_2,
             city_campaign, city_campaign_2, city_campaign_3,
-            culture_defense_theater, culture_defense_theater_2,
             culture_keeps_every_border_open, culture_keeps_every_border_open_2,
             culture_seat_theater_first, culture_seat_theater_first_2,
             declaration_needs_the_edge, declaration_needs_the_edge_2,

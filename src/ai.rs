@@ -2308,23 +2308,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `nuclear-goal-needs-a-launcher`.
     pub(crate) nuclear_goal_needs_a_launcher: bool,
-    /// A Theater Square ahead of the Harbor and every other district while
-    /// the empire's Culture trails the strongest rival's, until half the
-    /// cities hold one. Culture buys the civics a government and its policy
-    /// slots wait on, and it is one bar of the culture-victory defense: a
-    /// seat's domestic Tourists are its lifetime Culture over 100
-    /// (`Game::domestic_tourists`), and a rival wins once its foreign
-    /// Tourists outnumber the highest domestic count among the others
-    /// (`Game::check_culture_victory`). Culture was the commonest live King
-    /// loss (17 of 31 in late September); in 2026-09-30T221624Z ours was that
-    /// highest count (53) when Byzantium won at 51 and climbing. Our Culture
-    /// ran a third to a half of the strongest rival's through the 14 live
-    /// games of 2026-10-01/02, which built one Theater Square between them:
-    /// `theater_square` is the last `DISTRICT_PRIORITY` family in every bred
-    /// genome, so a city reaches it only after the other three.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `culture-defense-theater`.
-    pub(crate) culture_defense_theater: bool,
     /// The genome's own `mil_per_city` while `AdvancedAi::delegated_cities`
     /// has lent this governor a Domination war's higher army target, `None`
     /// otherwise. Below the genome's own floor every city still builds the
@@ -4702,7 +4685,6 @@ impl BasicAi {
             capital_library_first: false,
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
-            culture_defense_theater: false,
             lent_military_floor_base: None,
             exclude_space_race: false,
             exclude_fossil_power: false,

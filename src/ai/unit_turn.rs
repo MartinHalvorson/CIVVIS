@@ -1644,9 +1644,214 @@ impl BasicAi {
     /// This intentionally searches the whole map rather than only owned city
     /// tiles: a Nau's Feitoria is useful precisely because it must be placed in
     /// foreign territory with Open Borders.
+    /// Visit every tile `pos != current` on the map where at least one
+    /// improvement in `builds` is legal for `pid`, handing the caller the
+    /// exact `valid_improvements_among(pid, pos, Some(builds))` result while
+    /// prefiltering tiles that cannot match any improvement in `builds`.
+    pub(crate) fn for_each_special_improver_candidate(
+        g: &Game,
+        pid: usize,
+        builds: &[Name],
+        current: Pos,
+        mut on_site: impl FnMut(Pos, Vec<Name>),
+    ) {
+        if builds.is_empty() {
+            return;
+        }
+        let park = crate::name!("national_park");
+        let industry = crate::name!("industry");
+        let dig = crate::name!("archaeological_dig");
+        let shipwreck = crate::name!("shipwreck_excavation");
+        let seaside_resort = crate::name!("seaside_resort");
+
+        let mut any_special = false;
+        let mut any_water = false;
+        let mut any_land = false;
+        let mut any_outside = false;
+        let mut any_foreign = false;
+        let mut any_foreign_no_ob = false;
+        let mut any_own = false;
+        let mut any_connects_resource = false;
+        let mut any_unrestricted_terrain = false;
+        let mut allowed_terrains = [crate::name!("unknown"); 16];
+        let mut nt = 0usize;
+        let mut allowed_features = [crate::name!("unknown"); 16];
+        let mut nf = 0usize;
+
+        for &b in builds {
+            if b == park || b == industry || b == dig || b == shipwreck {
+                any_special = true;
+                any_water = true;
+                any_land = true;
+                any_outside = true;
+                any_foreign = true;
+                any_foreign_no_ob = true;
+                any_own = true;
+                any_connects_resource = true;
+                any_unrestricted_terrain = true;
+                break;
+            }
+            let Some(spec) = g.rules.improvements.get_interned(b) else {
+                any_special = true;
+                any_water = true;
+                any_land = true;
+                any_outside = true;
+                any_foreign = true;
+                any_foreign_no_ob = true;
+                any_own = true;
+                any_connects_resource = true;
+                any_unrestricted_terrain = true;
+                break;
+            };
+            if spec.water {
+                any_water = true;
+            } else {
+                any_land = true;
+            }
+            if spec.requires_foreign_territory {
+                any_foreign = true;
+                if !spec.requires_open_borders {
+                    any_foreign_no_ob = true;
+                }
+            } else {
+                any_own = true;
+                if spec.can_build_outside_territory {
+                    any_outside = true;
+                }
+            }
+            let connects_res = !spec.resources.is_empty()
+                || g.rules
+                    .resources
+                    .values()
+                    .any(|r| r.improvement == b.as_str());
+            if connects_res {
+                any_connects_resource = true;
+            }
+            if (spec.terrain.is_empty() && spec.feature.is_empty())
+                || !spec.feature_after_civic.is_empty()
+                || connects_res
+                || b == seaside_resort
+            {
+                any_unrestricted_terrain = true;
+            } else if !any_unrestricted_terrain {
+                for &t in &spec.terrain {
+                    if !allowed_terrains[..nt].contains(&t) {
+                        if nt < allowed_terrains.len() {
+                            allowed_terrains[nt] = t;
+                            nt += 1;
+                        } else {
+                            any_unrestricted_terrain = true;
+                            break;
+                        }
+                    }
+                }
+                if !any_unrestricted_terrain {
+                    for &f in &spec.feature {
+                        if !allowed_features[..nf].contains(&f) {
+                            if nf < allowed_features.len() {
+                                allowed_features[nf] = f;
+                                nf += 1;
+                            } else {
+                                any_unrestricted_terrain = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let players_fit_mask = g.players.len() <= 64;
+        let mut eligible_owner_mask = 0u64;
+        if !any_special && players_fit_mask {
+            for (owner, p) in g.players.iter().enumerate() {
+                let own_ok = any_own
+                    && (owner == pid
+                        || (p.is_minor && !p.is_barbarian && g.suzerain_of(owner) == Some(pid)));
+                let foreign_ok = any_foreign
+                    && owner != pid
+                    && !g.is_at_war(pid, owner)
+                    && (any_foreign_no_ob || g.has_open_borders(pid, owner));
+                if own_ok || foreign_ok {
+                    eligible_owner_mask |= 1u64 << owner;
+                }
+            }
+            if !any_outside && eligible_owner_mask == 0 {
+                return;
+            }
+        }
+
+        let _memo = g.query_memo();
+        let allowed_terrains = &allowed_terrains[..nt];
+        let allowed_features = &allowed_features[..nf];
+        let mut last_cid = u32::MAX;
+        let mut last_owner: Option<usize> = None;
+        for tile in g.map.tiles.values().as_slice() {
+            let position = tile.pos;
+            if position == current {
+                continue;
+            }
+            if tile.flooded
+                || tile.district.is_some()
+                || tile.district_foundation.is_some()
+                || tile.wonder.is_some()
+                || tile.improvement == Some(park)
+            {
+                continue;
+            }
+            if !any_special {
+                if tile.improvement.is_some() && (!any_connects_resource || tile.resource.is_none())
+                {
+                    continue;
+                }
+                let is_water = g.rules.is_water(tile);
+                if (is_water && !any_water) || (!is_water && !any_land) {
+                    continue;
+                }
+                match tile.owner_city {
+                    None => {
+                        if !any_outside {
+                            continue;
+                        }
+                    }
+                    Some(cid) => {
+                        if cid != last_cid {
+                            last_cid = cid;
+                            last_owner = g.cities.get(&cid).map(|c| c.owner);
+                        }
+                        let Some(owner) = last_owner else {
+                            continue;
+                        };
+                        if players_fit_mask && (eligible_owner_mask & (1u64 << owner)) == 0 {
+                            continue;
+                        }
+                    }
+                }
+                if !any_unrestricted_terrain
+                    && !allowed_terrains.contains(&tile.terrain)
+                    && !tile.feature.is_some_and(|f| allowed_features.contains(&f))
+                {
+                    continue;
+                }
+            }
+            let valid = g.valid_improvements_among(pid, position, Some(builds));
+            if !valid.is_empty() {
+                on_site(position, valid);
+            }
+        }
+    }
+
     pub(crate) fn special_improver_step(&self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
-        let current = g.units.get(&uid)?.pos;
-        let here = Self::special_unit_improvements(g, pid, uid, current);
+        let unit = g.units.get(&uid)?;
+        if unit.owner != pid || unit.charges <= 0 {
+            return None;
+        }
+        let kind = unit.kind;
+        if g.rules.units[kind].builds.is_empty() {
+            return None;
+        }
+        let current = unit.pos;
+        let here = g.valid_improvements_among(pid, current, Some(&g.rules.units[kind].builds));
         if let Some(improvement) = Self::best_improvement(g, current, &here) {
             return g
                 .apply(
@@ -1660,21 +1865,19 @@ impl BasicAi {
                 .map(|_| true);
         }
 
-        let targets = {
-            // `valid_improvements` asks several empire-wide questions. The
-            // special units are rare, but a memo scope still keeps this map
-            // scan proportional to tiles rather than repeated rule queries.
-            let _memo = g.query_memo();
-            g.map
-                .tiles
-                .keys()
-                .copied()
-                .filter(|position| {
-                    *position != current
-                        && !Self::special_unit_improvements(g, pid, uid, *position).is_empty()
-                })
-                .collect::<HashSet<_>>()
-        };
+        let mut targets = HashSet::new();
+        Self::for_each_special_improver_candidate(
+            g,
+            pid,
+            &g.rules.units[kind].builds,
+            current,
+            |position, _| {
+                targets.insert(position);
+            },
+        );
+        if targets.is_empty() {
+            return None;
+        }
         g.route_step_to_any(uid, &targets).and_then(|to| {
             g.apply(pid, &Action::Move { unit: uid, to })
                 .ok()
@@ -2881,10 +3084,81 @@ impl BasicAi {
                 && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize;
             let slots = g.map.tiles.slot_slice();
             let map_width = g.map.width;
+            let map_height = g.map.height;
+            let mut bitset_settled = false;
+            if let Some(ebits) = explored_bits
+                .filter(|_| dense_ring && !contact_sweep && (0..map_height).contains(&origin.1))
+            {
+                let extra = if self.explore_commit || island_home.is_some() {
+                    lookahead
+                } else {
+                    0
+                };
+                let width_mask = if map_width >= 128 {
+                    u128::MAX
+                } else {
+                    (1u128 << (map_width as u32)) - 1
+                };
+                let mut min_dist = i32::MAX;
+                let mut max_dist = i32::MAX;
+                let mut found: Vec<(i32, Pos)> = Vec::new();
+                let mut visit_row = |r: i32, min_dist: &mut i32, max_dist: &mut i32| {
+                    let w = (r as usize) << 1;
+                    let lo = ebits.get(w).copied().unwrap_or(0);
+                    let hi = ebits.get(w + 1).copied().unwrap_or(0);
+                    let mut rem = (!(u128::from(lo) | (u128::from(hi) << 64))) & width_mask;
+                    let row_base = (r * map_width) as usize;
+                    while rem != 0 {
+                        let col = rem.trailing_zeros() as i32;
+                        rem &= rem - 1;
+                        let index = slots[row_base + col as usize] as usize;
+                        let tile = &tiles_slice[index];
+                        let canonical = tile.pos;
+                        let dist = explore_dist.dist(g, origin, canonical);
+                        if dist <= 0 || dist > *max_dist {
+                            continue;
+                        }
+                        if open_unexplored_tile_at(index, &canonical, tile) {
+                            if dist < *min_dist {
+                                *min_dist = dist;
+                                *max_dist = (*min_dist).saturating_add(extra);
+                            }
+                            found.push((dist, canonical));
+                        }
+                    }
+                };
+                visit_row(origin.1, &mut min_dist, &mut max_dist);
+                let max_dr = origin.1.max(map_height - 1 - origin.1);
+                for dr in 1..=max_dr {
+                    if dr > max_dist {
+                        break;
+                    }
+                    let r_up = origin.1 - dr;
+                    if r_up >= 0 {
+                        visit_row(r_up, &mut min_dist, &mut max_dist);
+                    }
+                    let r_dn = origin.1 + dr;
+                    if r_dn < map_height {
+                        visit_row(r_dn, &mut min_dist, &mut max_dist);
+                    }
+                }
+                if min_dist == i32::MAX || !wraps || max_dist.saturating_mul(2) < map_width {
+                    if min_dist < i32::MAX {
+                        first_candidate_ring = Some(min_dist);
+                        candidates.extend(
+                            found
+                                .into_iter()
+                                .filter(|&(dist, _)| dist <= max_dist)
+                                .map(|(_, pos)| pos),
+                        );
+                    }
+                    bitset_settled = true;
+                }
+            }
             // Each ranking below breaks ties by position, including the sort
             // before route probes. Only the radius of the first open tile
             // matters here, so walk each ring without sorting wrapped cells.
-            while examined < tiles_slice.len() {
+            while !bitset_settled && examined < tiles_slice.len() {
                 let count = if let Some(search) = &mut globe_rings {
                     search.visit_next_ring(|pos| {
                         if open(&pos) {
@@ -3368,12 +3642,24 @@ impl BasicAi {
         }
         let role = Self::village_collector_role(g, pid, uid)?;
         let origin = g.units[&uid].pos;
+        let (min_step, _) = super::finishing::cached_min_step_cost_info(g);
+        let reach_bound = if min_step > 0.0 {
+            Some((g.units[&uid].moves_left / min_step).floor() as i32 + 2)
+        } else {
+            None
+        };
         if !self.village_seeking {
             if !self.hut_collection {
                 return None;
             }
-            let any_village = with_board_village_sites(g, |sites| !sites.is_empty());
-            if !any_village {
+            let any_near_village = with_board_village_sites(g, |sites| {
+                sites.iter().any(|&(pos, _)| {
+                    pos != origin
+                        && reach_bound
+                            .is_none_or(|bound| g.wdist_capped(origin, pos, bound) <= bound)
+                })
+            });
+            if !any_near_village {
                 return None;
             }
             let reachable = g.reachable(uid);
@@ -3389,36 +3675,47 @@ impl BasicAi {
         }
         let meteor_radius = Self::village_seek_radius(role, true);
         let village_radius = Self::village_seek_radius(role, false);
-        let (any_village, known_meteors, known_villages) = with_board_village_sites(g, |sites| {
-            if sites.is_empty() {
-                return (false, Vec::new(), Vec::new());
-            }
-            let explored = &g.players[pid].explored;
-            let mut meteors = Vec::new();
-            let mut villages = Vec::new();
-            for &(pos, is_meteor) in sites {
-                if pos == origin {
-                    continue;
+        let (any_village, any_near_village, known_meteors, known_villages) =
+            with_board_village_sites(g, |sites| {
+                if sites.is_empty() {
+                    return (false, false, Vec::new(), Vec::new());
                 }
-                let radius = if is_meteor {
-                    meteor_radius
-                } else {
-                    village_radius
-                };
-                if g.wdist_capped(origin, pos, radius) <= radius && explored.contains(&pos) {
-                    if is_meteor {
-                        meteors.push(pos);
+                let explored = &g.players[pid].explored;
+                let mut any_near = false;
+                let mut meteors = Vec::new();
+                let mut villages = Vec::new();
+                for &(pos, is_meteor) in sites {
+                    if pos == origin {
+                        continue;
+                    }
+                    if !any_near
+                        && reach_bound
+                            .is_none_or(|bound| g.wdist_capped(origin, pos, bound) <= bound)
+                    {
+                        any_near = true;
+                    }
+                    let radius = if is_meteor {
+                        meteor_radius
                     } else {
-                        villages.push(pos);
+                        village_radius
+                    };
+                    if g.wdist_capped(origin, pos, radius) <= radius && explored.contains(&pos) {
+                        if is_meteor {
+                            meteors.push(pos);
+                        } else {
+                            villages.push(pos);
+                        }
                     }
                 }
-            }
-            (true, meteors, villages)
-        });
+                (true, any_near, meteors, villages)
+            });
         if !any_village {
             return None;
         }
-        if !self.hut_collection && known_meteors.is_empty() && known_villages.is_empty() {
+        if (!self.hut_collection || !any_near_village)
+            && known_meteors.is_empty()
+            && known_villages.is_empty()
+        {
             return None;
         }
 
@@ -3428,6 +3725,19 @@ impl BasicAi {
         // guaranteed free advanced unit, while the latter is a random roll.
         // The legacy immediate-pickup arm still uses current sight below,
         // preserving its information boundary when bounded seeking is off.
+        if !any_near_village {
+            if let Some(meteor) = known_meteors
+                .into_iter()
+                .filter(|pos| Self::village_collector_owns(g, pid, uid, *pos))
+                .min_by_key(|pos| (g.wdist(origin, *pos), *pos))
+            {
+                return Some(meteor);
+            }
+            return known_villages
+                .into_iter()
+                .filter(|pos| Self::village_collector_owns(g, pid, uid, *pos))
+                .min_by_key(|pos| (g.wdist(origin, *pos), *pos));
+        }
         let reachable = g.reachable(uid);
         if let Some(meteor) = known_meteors
             .into_iter()
