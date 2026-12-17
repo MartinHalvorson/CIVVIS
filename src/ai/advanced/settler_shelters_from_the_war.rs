@@ -53,10 +53,14 @@
 //! founded. Version three walks the Settler's route to its site
 //! ([`Game::route_preview`]) and shelters only when a war soldier inside
 //! [`WAR_SHELTER_RADIUS`] could stand, within its moves of the turns that have
-//! passed, on a tile the Settler ends a turn on, the site included. A walk
-//! with no route shelters as version two does, and so does a Settler with no
-//! site. The same test in the open and in the city, so it does not walk out
-//! one turn and back the next.
+//! passed, on a tile the Settler ends a turn on, the site included; a ship
+//! reaches only a tile the Settler ends embarked on. A
+//! Settler with no site yet (one trained in the city while the war ran: the
+//! routine names its site only after this step) tests the site the routine's
+//! own picker would name ([`AdvancedAi::best_settler_target`]). A walk with
+//! no route, or a Settler with no site to name, shelters as version two does.
+//! The same test in the open and in the city, so it does not walk out one
+//! turn and back the next.
 //!
 //! Its target is kept, so the walk resumes once the soldier is gone.
 //! Barbarians are left to the existing capture rules. With the gene off,
@@ -128,9 +132,15 @@ impl AdvancedAi {
         if self.settler_targets.get(&uid) == Some(&current) && g.can_found_city(uid) {
             return None;
         }
-        // Version three: only a soldier that can reach the walk.
+        // Version three: only a soldier that can reach the walk. `three`
+        // names the reading in the journal; empty under versions one and two.
+        let mut three = String::new();
         if self.settler_shelters_from_the_war_3 {
-            if let Some(site) = self.settler_targets.get(&uid).copied() {
+            let site = self.settler_targets.get(&uid).copied().or_else(|| {
+                self.best_settler_target(g, pid, uid, 8, None)
+                    .map(|(site, _)| site)
+            });
+            if let Some(site) = site {
                 match self.war_soldier_reaching_the_walk(g, pid, uid, site) {
                     Some(None) => {
                         think!(self.journal(), Expansion, Detail,
@@ -140,9 +150,17 @@ impl AdvancedAi {
                                 the walk to {site:?}"; site);
                         return None;
                     }
-                    Some(Some((owner, near))) => (enemy, distance) = (owner, near),
-                    None => {}
+                    Some(Some((owner, near))) => {
+                        (enemy, distance) = (owner, near);
+                        three = format!(" (version three: it can reach the walk to {site:?})");
+                    }
+                    None => {
+                        three =
+                            format!(" (version three: no route to {site:?}, read as version two)");
+                    }
                 }
+            } else {
+                three = " (version three: no site to walk to, read as version two)".to_string();
             }
         }
         if let Some(city) = g
@@ -153,7 +171,7 @@ impl AdvancedAi {
                    "Settler shelters in {}", g.cities[&city].name;
                    "settler-shelters-from-the-war: a soldier of player {enemy} stands \
                     {distance} tiles away; the city is the one tile it cannot be taken \
-                    from"; current);
+                    from{three}"; current);
             return Some(true);
         }
         let shelter = g
@@ -164,7 +182,7 @@ impl AdvancedAi {
         think!(self.journal(), Expansion, Detail,
                "Settler heads for shelter at {shelter:?}";
                "settler-shelters-from-the-war: a soldier of player {enemy} stands \
-                {distance} tiles away; the nearest city of ours is {} tiles off",
+                {distance} tiles away; the nearest city of ours is {} tiles off{three}",
                g.wdist(current, shelter); shelter);
         if self.formationless_settler_escort() && self.settlement_safety {
             self.settler_step_out_of_reach(g, pid, uid, shelter);
@@ -225,9 +243,13 @@ impl AdvancedAi {
             })
             .filter(|unit| {
                 let moves = g.unit_max_moves(unit.id).ceil().max(1.0) as i32;
-                stops
-                    .iter()
-                    .any(|(turn, pos)| g.wdist(unit.pos, *pos) <= (*turn as i32 + 1) * moves + 1)
+                // A ship cannot step ashore, so it reaches only a stop the
+                // Settler ends embarked on.
+                let naval = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
+                stops.iter().any(|(turn, pos)| {
+                    (!naval || g.map.get(*pos).is_some_and(|tile| g.rules.is_water(tile)))
+                        && g.wdist(unit.pos, *pos) <= (*turn as i32 + 1) * moves + 1
+                })
             })
             .map(|unit| (unit.owner, g.wdist(unit.pos, from)))
             .min_by_key(|(owner, distance)| (*distance, *owner));
