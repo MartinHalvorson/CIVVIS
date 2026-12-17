@@ -182,24 +182,6 @@ impl AdvancedAi {
             && !spec.has_ranged_attack()
     }
 
-    /// `early-conquest-opening`: what `tech` is worth in `tech_value` for
-    /// leading to the strike force's shooter. Zero with the gene off,
-    /// outside the reservation window, and once the node is held.
-    ///
-    /// `city-state-before-the-first-capital` credits the breaker's and the
-    /// unique melee line's technologies from turn one at the same weight,
-    /// never on top of the opening's own credit. Exactly the shipped value
-    /// with that gene off.
-    pub(crate) fn conquest_research_value(&self) -> f64 {
-        self.conquest_opening_research_value().max(0.0)
-    }
-
-    /// The shipped [`Self::conquest_research_value`].
-    fn conquest_opening_research_value(&self) -> f64 {
-        let breach = 0.0;
-        breach
-    }
-
     // ------------------------------------------------------------------
     // 3. assembly and declaration
     // ------------------------------------------------------------------

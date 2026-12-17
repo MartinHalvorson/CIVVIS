@@ -254,16 +254,6 @@ impl AdvancedAi {
                 // plan off its own objective.
                 -300.0
             };
-            // `enemy_of_my_enemy`: a rival's war on its own far side is the
-            // war we least want to join. See `advanced/enemy_of_my_enemy.rs`.
-            value += self.enemy_of_my_enemy_joint_war_penalty(
-                g,
-                pid,
-                deal,
-                (plan.strategy == GrandStrategy::Conquest)
-                    .then_some(plan.target_player)
-                    .flatten(),
-            );
         }
         if let Some(promise) = deal.promise.as_deref() {
             let conflicts_with_plan = matches!(

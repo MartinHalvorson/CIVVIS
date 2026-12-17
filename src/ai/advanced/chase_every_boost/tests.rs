@@ -226,10 +226,7 @@ fn the_beeline_walks_the_boosted_prerequisite_first() {
     let civic = game.rules.civics["drama_poetry"].cost;
     game.players[0].boosted_civics.insert(name!("drama_poetry"));
     assert!((ai.beeline_step_cost(&game, "drama_poetry", false) - civic * 0.6).abs() < 1e-9);
-    assert_eq!(
-        plain.beeline_step_cost(&game, "drama_poetry", false),
-        civic
-    );
+    assert_eq!(plain.beeline_step_cost(&game, "drama_poetry", false), civic);
 }
 
 #[test]

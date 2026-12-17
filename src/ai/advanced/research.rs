@@ -2139,10 +2139,6 @@ impl AdvancedAi {
         // shooter, and every node on the way, while the empire lacks it.
         // Zero with the gene off.
         value += self.early_archers_research_value(g, pid, tech);
-        // `early-conquest-opening`: the node that upgrades the strike force's
-        // Slinger into a real shooter, while the reservation is open. Zero
-        // while off. See `advanced/early_conquest.rs`.
-        value += self.conquest_research_value();
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
             if self.tech_leads_to(g, tech, goal)
                 && !self.native_duel_navigation_is_optional(g, pid, goal)

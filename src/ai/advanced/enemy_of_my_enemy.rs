@@ -79,26 +79,6 @@ impl AdvancedAi {
     pub fn enemy_of_my_enemy(&self) -> bool {
         false
     }
-
-    /// The incoming-deal term: [`ENEMY_OF_MY_ENEMY_JOINT_WAR_REFUSAL`] when a
-    /// rival invites us to a joint war against a major on that rival's own
-    /// far side — the enemy of our enemy — unless that major is our plan's
-    /// target or already our enemy. Zero otherwise, and with the gene off.
-    pub(crate) fn enemy_of_my_enemy_joint_war_penalty(
-        &self,
-        g: &Game,
-        pid: usize,
-        deal: &DiplomaticDeal,
-        target: Option<usize>,
-    ) -> f64 {
-        let Some(against) = deal.joint_war_target else {
-            return 0.0;
-        };
-        if target == Some(against) || g.is_at_war(pid, against) {
-            return 0.0;
-        }
-        0.0
-    }
 }
 
 #[cfg(test)]
