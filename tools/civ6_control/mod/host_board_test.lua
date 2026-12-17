@@ -39,7 +39,7 @@
 --      burnt tile remains legal and combat units keep ordinary movement.
 --  19. An exact one-step MOVE_TO + FOUND_CITY shelter hand-off bypasses the
 --      raider hold only with host-proven movement left after arrival.
---  20. Our own city is shelter: a Settler leg into it is never held, an
+--  20. Our own city is shelter: a civilian leg into it is never held, an
 --      escape may end in it, and a Settler standing in it is not exposed.
 --      A rival's city is not shelter.
 --
@@ -120,6 +120,10 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 			end
 			return { UnitType = name, Combat = 20, RangedCombat = 0 }
 		end })
+	end
+	if k == "Districts" then
+		return { [0] = { DistrictType = "DISTRICT_CITY_CENTER" }, [4] = { DistrictType = "DISTRICT_HOLY_SITE" },
+			[5] = { DistrictType = "DISTRICT_CANAL" }, [6] = { DistrictType = "DISTRICT_WONDER" } }
 	end
 	if k == "Features" then
 		return setmetatable({}, { __index = function(_, index)
@@ -1058,6 +1062,39 @@ host.paths["63:" .. plotIndex(1, 2)] = {
 	plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
 applyOrders(player, PID, 7, { row(63, "MOVE_TO", 1, 2) })
 check("own city shelter: a scout does not hold a leg into our city", ops(63), "UNITOPERATION_MOVE_TO@1,2")
+
+-- A Builder gets the same shelter. Live run 20261217T010130Z t99: one step
+-- from its city with a Man-at-Arms two tiles off, its walk in was refused and
+-- it was captured where it stood. A battered city and a rival's are no shelter.
+for _, case in ipairs({
+	{ name = "healthy city", damage = 0, sent = true },
+	{ name = "healthy city, ranged ship", damage = 0, kind = "UNIT_QUADRIREME", sent = true },
+	{ name = "battered city", damage = 120 },
+	{ name = "rival city", rival = true },
+}) do
+	reset()
+	ourCity(2, 1, case.damage)
+	if case.rival then
+		host.cities[1] = nil
+		terrainPlots[plotIndex(2, 1)] = cityPlot(PID + 1)
+	end
+	host.units[68] = { id = 68, kind = "UNIT_BUILDER", x = 1, y = 1, moves = 2 }
+	host.barbarians[111] = { id = 111, kind = case.kind or "UNIT_SWORDSMAN", x = 4, y = 1, moves = 0 }
+	host.paths["68:" .. plotIndex(2, 1)] = {
+		plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+	applyOrders(player, PID, 7, { row(68, "MOVE_TO", 2, 1) })
+	check("own city shelter: Builder, " .. case.name, ops(68),
+		case.sent and "UNITOPERATION_MOVE_TO@2,1" or "")
+end
+reset()
+ourCity(0, 1)
+host.units[69] = { id = 69, kind = "UNIT_BUILDER", x = 1, y = 1, moves = 2 }
+host.barbarians[112] = { id = 112, kind = "UNIT_SWORDSMAN", x = 2, y = 1, moves = 0 }
+for _, x in ipairs({ 0, 2 }) do
+	host.paths["69:" .. plotIndex(x, 1)] = { plots = { plotIndex(1, 1), plotIndex(x, 1) }, turns = { 0, 1 } }
+end
+applyOrders(player, PID, 7, { row(69, "MOVE_TO", 2, 1) })
+check("own city shelter: a cornered Builder escapes into our city", ops(69), "UNITOPERATION_MOVE_TO@0,1")
 CityManager = savedCityManager
 
 -- A co-located guard can be queued in an earlier combat frame than the
@@ -1133,7 +1170,10 @@ for _, case in ipairs({
  { name = "plain land", water = false, city = false, district = -1, held = false },
  { name = "water", water = true, city = false, district = -1, held = true },
  { name = "city", water = false, city = true, district = -1, held = true },
- { name = "district", water = false, city = false, district = 5, held = true },
+ { name = "canal", water = false, city = false, district = 5, held = true },
+ { name = "wonder", water = false, city = false, district = 6, held = true },
+ { name = "land district", water = false, city = false, district = 4, held = false },
+ { name = "unnamed district", water = false, city = false, district = 9, held = true },
  { name = "unknown", held = true },
  { name = "native path", water = false, city = false, district = -1, path = true, held = true },
 }) do
@@ -1193,7 +1233,10 @@ for _, navalKind in ipairs({ "UNIT_GALLEY", "UNIT_CARAVEL" }) do
 		{ name = "plain land", water = false, city = false, district = -1, held = false },
 		{ name = "water", water = true, city = false, district = -1, held = true },
 		{ name = "city", water = false, city = true, district = -1, held = true },
-		{ name = "district", water = false, city = false, district = 5, held = true },
+		{ name = "canal", water = false, city = false, district = 5, held = true },
+		{ name = "wonder", water = false, city = false, district = 6, held = true },
+		{ name = "land district", water = false, city = false, district = 4, held = false },
+		{ name = "unnamed district", water = false, city = false, district = 9, held = true },
 		{ name = "unknown", held = true },
 		{ name = "native path", water = false, city = false, district = -1, path = true, held = true },
 		{ name = "raid ability", water = false, city = false, district = -1,
@@ -1249,54 +1292,6 @@ check("native Caravel distance hold permits land Builder approach",
 check("native Caravel land clear records the observed capability decision",
 	has(lastEvent("builder_naval_land_clear"), '"hostile":8519700')
 	and has(lastEvent("builder_naval_land_clear"), '"reason":"known_no_raiding_ability"'), true)
-
--- T9 Shaka t26: an owned, undamaged city and a reachable native Builder
--- leg. The non-raiding Quadrireme has no positive path and cannot occupy
--- the hostile city center. The old distance circle held that doorway.
-for _, case in ipairs({
-	{ name = "owned city under bombardment", ours = true, city = true, district = 0, send = true },
-	{ name = "city not listed as owned", city = true, district = 0 },
-	{ name = "water", ours = true, water = true, city = false, district = -1 },
-	{ name = "district transit", ours = true, city = false, district = 3 },
-	{ name = "unknown terrain", ours = true },
-	{ name = "unknown ability", ours = true, city = true, district = 0, ability_unknown = true },
-	{ name = "active raid", ours = true, city = true, district = 0, abilities = { "ABILITY_COASTAL_RAID" } },
-	{ name = "positive host path", ours = true, city = true, district = 0, path = true },
-	{ name = "another ship can take the city", ours = true, city = true, district = 0, galley = true },
-}) do
-	reset()
-	local origin, target, hostile = plotIndex(40, 15), plotIndex(40, 16), plotIndex(41, 15)
-	host.units[393220] = { id = 393220, kind = "UNIT_BUILDER", x = 40, y = 15, moves = 2 }
-	host.barbarians[1835028] = { id = 1835028, kind = "UNIT_QUADRIREME", x = 41, y = 15,
-		moves = 0, abilities = case.abilities, ability_unknown = case.ability_unknown }
-	if case.galley then
-		host.barbarians[983054] = { id = 983054, kind = "UNIT_GALLEY", x = 42, y = 16, moves = 0 }
-	end
-	if case.ours then host.cities[1] = { x = 40, y = 16 } end
-	terrainPlots[origin] = {
-		IsWater = function() return false end,
-		IsCity = function() return false end,
-		GetDistrictType = function() return -1 end,
-	}
-	if case.city ~= nil then
-		terrainPlots[target] = {
-			IsWater = function() return case.water == true end,
-			IsCity = function() return case.city end,
-			GetDistrictType = function() return case.district end,
-		}
-	end
-	host.paths["393220:" .. target] = { plots = { origin, target }, turns = { 0, 1 } }
-	if case.path then
-		host.paths["1835028:" .. target] = { plots = { hostile, target }, turns = { 0, 1 } }
-	end
-	applyOrders(player, PID, 26, { row(393220, "MOVE_TO", 40, 16) })
-	check("native Shaka Builder city: " .. case.name,
-		ops(393220) == "UNITOPERATION_MOVE_TO@40,16", case.send == true)
-	if case.send then
-		check("native Shaka city clear records the bombardment-only exclusion",
-			has(lastEvent("builder_naval_land_clear"), '"reason":"ranged_non_raider_cannot_enter_own_city"'), true)
-	end
-end
 
 -- Multiple Builder rows and the stationary pass can ask the same ship
 -- about the same plot. A replan in the same turn may nevertheless observe a

@@ -28432,6 +28432,19 @@ CivvisBoard.ownCityShelters = function(owner, x, y)
 	return damage ~= nil and maxDamage ~= nil and maxDamage > 0 and damage * 2 <= maxDamage;
 end;
 
+-- Whether no ship can ever stand on this plot: land, not a city, and carrying
+-- no district a ship sails into. A Canal is one, and the Panama Canal is a
+-- wonder, so those two stay open. Anything the host will not say is open too.
+CivvisBoard.closedToShips = function(x, y)
+	local plot = try(function() return Map.GetPlot(x, y); end, nil);
+	if try(function() return plot:IsWater(); end, nil) ~= false
+			or try(function() return plot:IsCity(); end, nil) ~= false then return false; end
+	local district = tonumber(try(function() return plot:GetDistrictType(); end, nil));
+	if district == nil or district < 0 then return district ~= nil; end
+	local name = try(function() return GameInfo.Districts[district].DistrictType; end, nil);
+	return name ~= nil and name ~= "DISTRICT_CANAL" and name ~= "DISTRICT_WONDER";
+end;
+
 -- When a visible hostile already covers a Settler's CURRENT tile, merely
 -- refusing its planned leg is not a safety action: the hostile phase still
 -- captures the stationary civilian.  Search the host's reachable movement plots
@@ -28490,8 +28503,6 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 		local distance = tonumber(try(function()
 			return Map.GetPlotDistance(x, y, wantX, wantY);
 		end, 9999)) or 9999;
-		-- Only a Settler caller names `shelterOwner`; the Builder hold keeps its
-		-- own naval-raider reading of a city doorway.
 		if not CivvisBoard.ownCityShelters(shelterOwner, x, y) then
 			if lesser then
 				local reaching, nearest = exposure(x, y);
@@ -29086,16 +29097,11 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 		end, nil);
 		-- A distance fallback is not a naval path. In the native 20260909T064545Z
 		-- t29 export, a galley caused a land Settler to flee toward a hidden warrior.
-		-- Keep a positive host path above, and preserve city/district transitions
-		-- (including canals), water captures, and unavailable terrain information.
-		if definition ~= nil and definition.Domain == "DOMAIN_SEA" then
-			local plot = try(function() return Map.GetPlot(x, y); end, nil);
-			local water = try(function() return plot:IsWater(); end, nil);
-			local city = try(function() return plot:IsCity(); end, nil);
-			local district = tonumber(try(function() return plot:GetDistrictType(); end, nil));
-			if water == false and city == false and district ~= nil and district < 0 then
-				return false, "naval_land";
-			end
+		-- Keep a positive host path above, and preserve cities, canals, water
+		-- captures, and unavailable terrain information.
+		if definition ~= nil and definition.Domain == "DOMAIN_SEA"
+				and CivvisBoard.closedToShips(x, y) then
+			return false, "naval_land";
 		end
 		local baseMoves = tonumber(definition ~= nil and definition.BaseMoves) or 2;
 		local distance = tonumber(try(function()
@@ -29512,31 +29518,15 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 			return GameInfo.Units[threat.unit:GetUnitType()];
 		end, nil);
 		-- A non-raiding naval distance envelope cannot capture a Builder on
-		-- ordinary land. Native 20261102T202907Z t96 held its Iron
-		-- approach for a Caravel under the distance fallback. T9 Shaka t26,
-		-- t36 and t39 held the Builder outside its own city for a Quadrireme
-		-- that can bombard, not occupy, that city. Other ships at the city are
-		-- still checked separately. Keep any positive path, water and non-city
-		-- district transitions conservative.
+		-- land. Native 20261102T202907Z t96 held its Iron approach for a
+		-- Caravel under the distance fallback. Keep any positive path, water,
+		-- cities and canals conservative.
 		if definition ~= nil and definition.Domain == "DOMAIN_SEA"
 				and canCoastalRaid(threat) == false then
-			local plot = try(function() return Map.GetPlot(x, y); end, nil);
-			local water = try(function() return plot:IsWater(); end, nil);
-			local city = try(function() return plot:IsCity(); end, nil);
-			local district = tonumber(try(function() return plot:GetDistrictType(); end, nil));
-			local reason = nil;
-			if water == false and city == false and district ~= nil and district < 0 then
-				reason = "known_no_raiding_ability";
-			elseif water == false and city == true and district ~= nil and district >= 0
-					and definition.PromotionClass == "PROMOTION_CLASS_NAVAL_RANGED"
-					and (tonumber(definition.RangedCombat) or 0) > 0
-					and (tonumber(definition.Range) or 0) > 0 and onOwnCity(x, y) then
-				reason = "ranged_non_raider_cannot_enter_own_city";
-			end
-			if reason ~= nil then
+			if CivvisBoard.closedToShips(x, y) then
 				emit("builder_naval_land_clear", {
 					turn = turn, hostile = threat.id, hostile_type = threat.name,
-					at = { x, y }, reason = reason,
+					at = { x, y }, reason = "known_no_raiding_ability",
 				});
 				return false, "naval_land";
 			end
@@ -29636,6 +29626,7 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 						builder, fromX, fromY, sentX, sentY);
 					if (sentX ~= fromX or sentY ~= fromY)
 							and builderReaches
+							and not CivvisBoard.ownCityShelters(pid, sentX, sentY)
 							and not guardedLeg(builderId, fromX, fromY, sentX, sentY) then
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
@@ -29672,7 +29663,7 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 			if currentThreat then
 				local escape = CivvisBoard.findSettlerCaptureEscape(
 					liveUnit(pid, builderId), heldLeg.fromX, heldLeg.fromY,
-					heldLeg.wantX, heldLeg.wantY, threats, threatReaches);
+					heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid);
 				if escape ~= nil then
 					heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
 					CivvisBoard.stats.builder_capture_escaped =
