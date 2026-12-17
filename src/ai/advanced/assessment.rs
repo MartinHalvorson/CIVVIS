@@ -648,23 +648,77 @@ impl AdvancedAi {
                     .map(|uid| g.units[&uid].pos),
             );
         }
-        let has_site = expansion_origins.iter().any(|pos| {
-            self.settle_site_exists(g, pid, *pos, 10)
-                || (g.players[pid].techs.contains(&crate::name!("shipbuilding"))
-                    && self.settle_site_exists(g, pid, *pos, g.map.width + g.map.height))
-        });
+        let has_shipbuilding = g.players[pid].techs.contains(&crate::name!("shipbuilding"));
+        let want_room =
+            self.city_target_meets_the_map && desired_cities.saturating_sub(cities.len()) > 1;
+        let share_exclusions = want_room || has_shipbuilding || expansion_origins.len() > 1;
+        let mut room_score_cache = SettlementScores::default();
+        let mut room_shared = SettlementScanShared::default();
+        let has_site = if share_exclusions {
+            expansion_origins.iter().any(|pos| {
+                !self
+                    .settle_sites_scanning_shared(
+                        g,
+                        pid,
+                        *pos,
+                        10,
+                        None,
+                        want_room.then_some(&mut room_score_cache),
+                        true,
+                        false,
+                        Some(&mut room_shared),
+                    )
+                    .is_empty()
+                    || (has_shipbuilding
+                        && !self
+                            .settle_sites_scanning_shared(
+                                g,
+                                pid,
+                                *pos,
+                                g.map.width + g.map.height,
+                                None,
+                                want_room.then_some(&mut room_score_cache),
+                                true,
+                                false,
+                                Some(&mut room_shared),
+                            )
+                            .is_empty())
+            })
+        } else {
+            expansion_origins
+                .iter()
+                .any(|pos| self.settle_site_exists(g, pid, *pos, 10))
+        };
         // See `city_target_meets_the_map`: the target above is a land census,
         // and land is not the same thing as somewhere to put a city.
         let desired_cities = if self.city_target_meets_the_map {
-            let room = self.map_settlement_room(g, pid, &expansion_origins, desired_cities);
-            // ⚠ THE CAP MUST NEVER CLOSE THE OPENING. `room` and `has_site`
-            // read the same scanner at the same radius, so a site the shipped
-            // expansion arms can see is always at least one seat here. Saying
-            // so out loud makes the failure mode that would matter -- a young
-            // empire capped to the cities it already holds while good land
-            // sits beside it -- unrepresentable rather than merely unlikely.
-            let room = room.max(usize::from(has_site));
-            desired_cities.min(cities.len() + room)
+            let needed = desired_cities.saturating_sub(cities.len());
+            if !has_site {
+                // `settle_site_exists` checks both normal and emergency sites
+                // without a prefilter, so `!has_site` implies `room == 0`.
+                desired_cities.min(cities.len())
+            } else if needed <= 1 {
+                // `room.max(usize::from(has_site)) >= 1 >= needed`, so
+                // `desired_cities.min(cities.len() + room)` equals `desired_cities`.
+                desired_cities
+            } else {
+                let room = self.map_settlement_room_with_shared(
+                    g,
+                    pid,
+                    &expansion_origins,
+                    needed,
+                    &mut room_score_cache,
+                    &mut room_shared,
+                );
+                // ⚠ THE CAP MUST NEVER CLOSE THE OPENING. `room` and `has_site`
+                // read the same scanner at the same radius, so a site the shipped
+                // expansion arms can see is always at least one seat here. Saying
+                // so out loud makes the failure mode that would matter -- a young
+                // empire capped to the cities it already holds while good land
+                // sits beside it -- unrepresentable rather than merely unlikely.
+                let room = room.max(usize::from(has_site));
+                desired_cities.min(cities.len() + room)
+            }
         } else {
             desired_cities
         };
@@ -2119,6 +2173,7 @@ impl AdvancedAi {
     /// twice. The walk stops as soon as it has counted `wanted` of them: the
     /// only question asked here is whether the target is reachable, and the
     /// scan is the expensive part of `assess`.
+    #[cfg(test)]
     pub(super) fn map_settlement_room(
         &self,
         g: &Game,
@@ -2129,29 +2184,62 @@ impl AdvancedAi {
         if wanted == 0 || origins.is_empty() {
             return 0;
         }
-        let radius = if g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
-            g.map.width + g.map.height
-        } else {
-            10
-        };
-        let mut sites: Vec<(Pos, f64)> = Vec::new();
         // Every origin scans the same board for the same seat: the exclusion
         // disks, the prefilter scores and the site values are shared across
         // the origins, and only the disk and the distance term differ.
         let mut score_cache = SettlementScores::default();
         let mut shared = SettlementScanShared::default();
-        for origin in origins {
-            sites.extend(self.settle_sites_for_room(
+        self.map_settlement_room_with_shared(g, pid, origins, wanted, &mut score_cache, &mut shared)
+    }
+
+    fn map_settlement_room_with_shared(
+        &self,
+        g: &Game,
+        pid: usize,
+        origins: &[Pos],
+        wanted: usize,
+        score_cache: &mut SettlementScores,
+        shared: &mut SettlementScanShared,
+    ) -> usize {
+        if wanted == 0 || origins.is_empty() {
+            return 0;
+        }
+        let radius = if g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
+            g.map.width + g.map.height
+        } else {
+            10
+        };
+        let mut sites: Vec<(Pos, f64)> = if g.map.sphere().is_none()
+            && radius >= g.map.width.saturating_add(g.map.height)
+            && origins.len() > 1
+            && origins.iter().all(|&o| g.map.tiles.index_of(o).is_some())
+        {
+            self.settle_sites_for_origins_full_map(
                 g,
                 pid,
-                *origin,
+                origins,
                 radius,
                 Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
                 self.shared_city_target,
-                &mut score_cache,
-                &mut shared,
-            ));
-        }
+                score_cache,
+                shared,
+            )
+        } else {
+            let mut sites: Vec<(Pos, f64)> = Vec::new();
+            for origin in origins {
+                sites.extend(self.settle_sites_for_room(
+                    g,
+                    pid,
+                    *origin,
+                    radius,
+                    Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
+                    self.shared_city_target,
+                    score_cache,
+                    shared,
+                ));
+            }
+            sites
+        };
         if sites.len() > 1 {
             sites.sort_unstable_by_shared(|a, b| {
                 b.1.partial_cmp(&a.1)

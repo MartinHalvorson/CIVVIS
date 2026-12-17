@@ -2046,8 +2046,10 @@ impl AdvancedAi {
         if let Some(memo) = kept_prefilter.as_deref_mut() {
             memo.scores.ensure_map(&g.map);
         }
-        if let Some(cache) = prefilter_cache.as_deref_mut() {
-            cache.ensure_map(&g.map);
+        if prefilter_limit.is_some() {
+            if let Some(cache) = prefilter_cache.as_deref_mut() {
+                cache.ensure_map(&g.map);
+            }
         }
         // An existence check without a prefilter reads eligible plots
         // directly in disk order until one qualifies.
@@ -2440,6 +2442,247 @@ impl AdvancedAi {
         sites
     }
 
+    /// Full-map multi-origin counterpart to [`Self::settle_sites_scanning_shared`]:
+    /// scans eligible tiles, builds the prefilter shortlist, prefills the
+    /// settlement atlas, and computes static `site_value`s ONCE across all
+    /// `origins`, then scores each origin's distance discount and optional
+    /// `campus_adjacency_threshold_2` boost identically to calling
+    /// `settle_sites_scanning_shared` per origin.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn settle_sites_for_origins_full_map(
+        &self,
+        g: &Game,
+        pid: usize,
+        origins: &[Pos],
+        radius: i32,
+        prefilter_limit: Option<usize>,
+        include_emergency: bool,
+        score_cache: &mut SettlementScores,
+        shared: &mut SettlementScanShared,
+    ) -> Vec<(Pos, f64)> {
+        debug_assert!(
+            g.map.sphere().is_none() && radius >= g.map.width.saturating_add(g.map.height)
+        );
+        let visible = self.battlefront_visibility(g, pid);
+        let distance_penalty = if self.settlement_safety {
+            if radius > 12 {
+                0.78
+            } else {
+                1.25
+            }
+        } else if radius > 12 {
+            0.45
+        } else {
+            SETTLE_DISTANCE_PENALTY
+        };
+        let (city_exclusion, city_state_exclusion) = shared.exclusions.get_or_insert_with(|| {
+            (
+                founding_exclusions(&g.map, g.cities.values().map(|city| city.pos)),
+                self.city_state_settlement_exclusion_bits(g, pid),
+            )
+        });
+        let tiles = g.map.tiles.values().as_slice();
+        let tables = g.movement_tables();
+        let settleable_base = settleable_base_bits_for(g, tables);
+        let has_blocked_sites = !g.blocked_city_sites.is_empty();
+        let mut own_cids_stack = [0u32; 32];
+        let mut own_cids_len = 0usize;
+        let mut own_cids_overflow = false;
+        g.cities.with_ids_for_owner(pid, |ids| {
+            let take = ids.len().min(own_cids_stack.len());
+            own_cids_stack[..take].copy_from_slice(&ids[..take]);
+            own_cids_len = take;
+            own_cids_overflow = ids.len() > own_cids_stack.len();
+        });
+        let own_cids = &own_cids_stack[..own_cids_len];
+        let has_own_city = own_cids_overflow || own_cids_len > 0;
+        let is_own_city = |cid: u32| -> bool {
+            if !own_cids_overflow {
+                own_cids.contains(&cid)
+            } else {
+                g.cities.get(&cid).is_some_and(|city| city.owner == pid)
+            }
+        };
+        let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
+        if let Some(memo) = kept_prefilter.as_deref_mut() {
+            memo.scores.ensure_map(&g.map);
+        }
+        if prefilter_limit.is_some() {
+            shared.prefilter.ensure_map(&g.map);
+        }
+        let is_menelik = prefilter_limit.is_some()
+            && has_own_city
+            && g.players
+                .get(pid)
+                .is_some_and(|seat| seat.civ == "Ethiopia")
+            && g.observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_MENELIK");
+        let check_contested = prefilter_limit.is_some()
+            && self.contested_land_first()
+            && !self.base.minor
+            && !self.base.barb
+            && self.contested_land_frame(g, pid).posture;
+        let mut ranked: Vec<(Pos, f64)> = Vec::new();
+        let base_words = settleable_base.words();
+        let city_words = city_exclusion.words();
+        let cs_words = city_state_exclusion.words();
+        for (w, &bw) in base_words.iter().enumerate() {
+            let excl =
+                city_words.get(w).copied().unwrap_or(0) | cs_words.get(w).copied().unwrap_or(0);
+            let mut bits = bw & !excl;
+            let base = w << 6;
+            while bits != 0 {
+                let index = base + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let tile = &tiles[index];
+                if (has_blocked_sites && g.blocked_city_sites.contains(&tile.pos))
+                    || !tile.owner_city.is_none_or(is_own_city)
+                {
+                    continue;
+                }
+                let pos = tile.pos;
+                let score = if prefilter_limit.is_none() {
+                    0.0
+                } else if let Some(cached) = shared.prefilter.get_slot(&g.map.tiles, index, pos) {
+                    cached
+                } else {
+                    let base =
+                        match kept_prefilter.as_deref_mut() {
+                            Some(memo) => self
+                                .kept_settlement_prefilter_score_indexed(g, pid, index, pos, memo),
+                            None => self
+                                .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
+                        };
+                    let contested = if check_contested {
+                        self.contested_land_credit(g, pid, pos)
+                    } else {
+                        0.0
+                    };
+                    let menelik = if is_menelik {
+                        Self::menelik_hill_site_credit(g, pid, pos)
+                    } else {
+                        0.0
+                    };
+                    let score = base + contested + menelik;
+                    shared.prefilter.insert_slot(&g.map, index, pos, score);
+                    score
+                };
+                ranked.push((pos, score));
+            }
+        }
+        drop(kept_prefilter);
+        let first = settlement_shortlist(&mut ranked, prefilter_limit);
+        let (candidates, overflow) = ranked.split_at(first);
+        if self.settlement_safety && self.battlefront_frame.is_some() {
+            let atlas_positions = candidates
+                .iter()
+                .map(|(pos, _)| *pos)
+                .filter(|pos| !score_cache.contains_key(pos))
+                .collect::<Vec<_>>();
+            if !atlas_positions.is_empty() {
+                self.settlement_atlas_values(g, pid, &atlas_positions);
+            }
+        }
+        let score_visible = self.settlement_scan_scorer_with_shared(
+            g,
+            pid,
+            &visible,
+            Some(&shared.foreign_border_counts),
+        );
+        let site_value_of = |score_cache: &mut SettlementScores, pos: Pos| -> f64 {
+            if let Some(&value) = score_cache.get(&pos) {
+                value
+            } else {
+                let value = if !self.settlement_safety {
+                    self.legacy_settle_value(g, pid, pos)
+                } else {
+                    score_visible(pos)
+                };
+                score_cache.insert(pos, value);
+                value
+            }
+        };
+        let scored_candidates: Vec<(Pos, f64)> = candidates
+            .iter()
+            .map(|&(pos, _)| (pos, site_value_of(score_cache, pos)))
+            .collect();
+        let mut scored_overflow: Option<Vec<(Pos, f64)>> = None;
+        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let mut all_sites: Vec<(Pos, f64)> = Vec::new();
+        let mut origin_sites: Vec<(Pos, f64)> = Vec::with_capacity(scored_candidates.len());
+        let mut origin_emergency: Vec<(Pos, f64)> = Vec::new();
+        for &from in origins {
+            origin_sites.clear();
+            origin_emergency.clear();
+            let eval_site = |pos: Pos, site_value: f64| {
+                let distance = flat_dist.dist(g, from, pos);
+                let overreach = if self.settlement_safety {
+                    distance.saturating_sub(8) as f64 * SETTLE_DISTANCE_PENALTY
+                } else {
+                    0.0
+                };
+                let value = site_value - distance as f64 * distance_penalty - overreach;
+                if value >= 12.0 {
+                    Some((pos, value, true))
+                } else if self.settlement_safety
+                    && radius > 12
+                    && value >= SETTLEMENT_EMERGENCY_SITE_MIN
+                {
+                    Some((pos, value, false))
+                } else {
+                    None
+                }
+            };
+            for &(pos, sv) in &scored_candidates {
+                if let Some((pos, value, normal)) = eval_site(pos, sv) {
+                    if normal {
+                        origin_sites.push((pos, value));
+                    } else {
+                        origin_emergency.push((pos, value));
+                    }
+                }
+            }
+            if origin_sites.is_empty() && !overflow.is_empty() {
+                let ov = scored_overflow.get_or_insert_with(|| {
+                    if self.settlement_safety && self.battlefront_frame.is_some() {
+                        let overflow_positions = overflow
+                            .iter()
+                            .map(|(pos, _)| *pos)
+                            .filter(|pos| !score_cache.contains_key(pos))
+                            .collect::<Vec<_>>();
+                        if !overflow_positions.is_empty() {
+                            self.settlement_atlas_values(g, pid, &overflow_positions);
+                        }
+                    }
+                    overflow
+                        .iter()
+                        .map(|&(pos, _)| (pos, site_value_of(score_cache, pos)))
+                        .collect()
+                });
+                for &(pos, sv) in ov.iter() {
+                    if let Some((pos, value, normal)) = eval_site(pos, sv) {
+                        if normal {
+                            origin_sites.push((pos, value));
+                        } else {
+                            origin_emergency.push((pos, value));
+                        }
+                    }
+                }
+            }
+            if origin_sites.is_empty() || include_emergency {
+                origin_sites.extend(origin_emergency.iter().copied());
+            }
+            if self.campus_adjacency_threshold_2 && origin_sites.len() > 1 {
+                origin_sites
+                    .sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+                let _ = Self::campus_threshold_boost_sorted(g, &mut origin_sites);
+            }
+            all_sites.extend(origin_sites.iter().copied());
+        }
+        all_sites
+    }
+
     /// `campus_adjacency_threshold_2`: credit each of the best
     /// `CAMPUS_THRESHOLD_SETTLE_CANDIDATES` sites `CAMPUS_THRESHOLD_SETTLE_SHARE` of
     /// its own value when a plot in its first three rings could host a Campus
@@ -2683,17 +2926,20 @@ impl AdvancedAi {
         // radius is priced by hex distance at one point a step.
         let turn_price = self.settle_sooner_walk_price(g, uid);
         if let Some((_, moves)) = turn_price {
-            let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
-            for (position, value) in candidates.iter_mut() {
-                if opening && Self::capital_can_settle_this_turn(g, uid, from, *position) {
-                    continue;
+            if !candidates.is_empty() {
+                let costs = Self::settler_walk_costs_cached(g, uid, radius, walk_costs);
+                for (position, value) in candidates.iter_mut() {
+                    if opening && Self::capital_can_settle_this_turn(g, uid, from, *position) {
+                        continue;
+                    }
+                    let movement_cost = costs
+                        .get(g, *position)
+                        .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
+                    *value -= Self::settle_sooner_walk_cost(turn_price, movement_cost);
                 }
-                let movement_cost = costs
-                    .get(g, *position)
-                    .unwrap_or_else(|| g.wdist(from, *position) as f64 * moves.max(1.0) / 2.0);
-                *value -= Self::settle_sooner_walk_cost(turn_price, movement_cost);
+                candidates
+                    .sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
             }
-            candidates.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         }
         if !self.settlement_safety {
             return cache.first_reachable_settle_site(g, uid, &candidates);

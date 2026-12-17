@@ -196,14 +196,15 @@ impl AdvancedAi {
             }
         }
         // The dearer tests run only on sites already worth the bar.
+        // Check cheap rival-city hex distance before loyalty/unpriceable checks.
         let mut seats: Vec<(Pos, f64)> = best
             .into_iter()
             .filter(|(site, _)| {
-                self.exhaustion_site_unpriceable(g, pid, *site).is_none()
+                rival_cities
+                    .iter()
+                    .all(|city| g.wdist(*city, *site) >= HOLDABLE_LAND_RIVAL_CITY_TILES)
+                    && self.exhaustion_site_unpriceable(g, pid, *site).is_none()
                     && !Self::inside_rival_sphere(g, pid, *site)
-                    && rival_cities
-                        .iter()
-                        .all(|city| g.wdist(*city, *site) >= HOLDABLE_LAND_RIVAL_CITY_TILES)
                     && !self.holdable_land_loyalty_refuses(g, pid, *site)
             })
             .collect();
@@ -233,6 +234,13 @@ impl AdvancedAi {
             return wanted;
         }
         let (walkers, _) = Self::early_settler_census(g, pid);
+        let room = GOOD_LAND_CITY_CEILING.saturating_sub(cities.len() + walkers);
+        if room == 0
+            && !(g.turn.is_multiple_of(SETTLER_ADMISSION_JOURNAL_STRIDE)
+                && self.journal().wants(crate::reasoning::Level::Detail))
+        {
+            return Self::good_land_lifted_target(wanted, cities.len(), walkers, 0);
+        }
         let claimed: Vec<Pos> = self
             .settler_targets
             .iter()
@@ -246,7 +254,6 @@ impl AdvancedAi {
         let unseated = walkers.saturating_sub(claimed.len());
         let origins: Vec<Pos> = cities.iter().map(|cid| g.cities[cid].pos).collect();
         let seats = self.good_land_seats(g, pid, &origins);
-        let room = GOOD_LAND_CITY_CEILING.saturating_sub(cities.len() + walkers);
         let free = Self::good_land_free_seats(g, &seats, &claimed, unseated, room);
         let lifted = Self::good_land_lifted_target(wanted, cities.len(), walkers, free);
         if lifted > wanted
