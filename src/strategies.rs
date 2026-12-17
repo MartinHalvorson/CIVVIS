@@ -1071,19 +1071,6 @@ mod tests {
             .all(|tag| crate::ai::gene(tag).is_some_and(|gene| gene.production())));
     }
 
-    #[test]
-    fn named_switches_report_one_way_and_two_way_replacements() {
-        let on = |name| genes_on(name).unwrap().1;
-        let campaign = on("stock+city-campaign-2+city-campaign");
-        assert!(campaign.contains(&"city-campaign"));
-        assert!(!campaign.contains(&"city-campaign-2"));
-        let newer = on("stock+bankruptcy-exits-the-drain+bankruptcy-exits-the-drain-2");
-        assert!(!newer.contains(&"bankruptcy-exits-the-drain"));
-        let both = on("stock+bankruptcy-exits-the-drain-2+bankruptcy-exits-the-drain");
-        assert!(both.contains(&"bankruptcy-exits-the-drain"));
-        assert!(both.contains(&"bankruptcy-exits-the-drain-2"));
-    }
-
     /// No deployment agent works to a fixed city count (operator,
     /// 2026-12-05: "we should not force most strats to cap at 10 cities"):
     /// each settles by the payback test, the Stock reference that pins the

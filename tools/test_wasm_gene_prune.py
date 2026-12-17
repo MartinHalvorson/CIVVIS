@@ -194,7 +194,7 @@ class TheRealCrate(unittest.TestCase):
         cls.result = prune.analyse(ROOT)
 
     def test_most_opt_in_genes_are_pruned(self):
-        self.assertGreater(len(self.result["pruned"]), 400)
+        self.assertGreater(len(self.result["pruned"]), 300)
 
     def test_flags_a_seat_switches_on_mid_turn_are_kept(self):
         # Both are set in `take_turn_inner` from the seat's specialization;
@@ -458,7 +458,7 @@ class TheRealTablesAreOffOnly(unittest.TestCase):
         after = prune.analyse(ROOT)
         self.assertLessEqual(set(before["pruned"]), set(after["pruned"]))
         more = set(after["pruned"]) - set(before["pruned"])
-        self.assertGreaterEqual(len(more), 30, sorted(more))
+        self.assertGreaterEqual(len(more), 20, sorted(more))
         # Every one of them was kept for being named, and for nothing else.
         for field in more:
             self.assertEqual(before["kept"][field], "named elsewhere in shipping code or data")

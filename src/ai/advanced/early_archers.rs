@@ -75,7 +75,6 @@
 //! bodies the plan wants, and does not move a unit.
 
 use super::{AdvancedAi, EmpireCounts};
-use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::name::Name;
 use crate::rules::UnitSpec;
@@ -99,6 +98,8 @@ pub(crate) const EARLY_ARCHERS_PER_MISSING: f64 = 60.0;
 /// On top, for a frontier city with no shooter on or beside it — the same
 /// credit `contested-land-first` pays that city's first Walls.
 pub(crate) const EARLY_ARCHERS_FRONTIER: f64 = 240.0;
+/// An own city within this of a met major's city is a frontier city.
+const EARLY_ARCHERS_FRONTIER_RADIUS: i32 = 8;
 /// Paid to the node that unlocks the cheapest shooter and to every node on
 /// the way, while the empire lacks it.
 pub(crate) const EARLY_ARCHERS_RESEARCH: f64 = 90.0;
@@ -159,7 +160,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let city = g.cities[&cid].pos;
-        let frontier = BasicAi::contested_frontier_distance_inner(g, pid, city).is_some()
+        let frontier = Self::early_archers_on_the_frontier(g, pid, city)
             && !Self::early_archers_shooter_near(g, pid, city);
         EARLY_ARCHERS_BASE
             + EARLY_ARCHERS_PER_MISSING * (missing - 1) as f64
@@ -168,6 +169,23 @@ impl AdvancedAi {
             } else {
                 0.0
             }
+    }
+
+    /// Whether a met, living major that is not a team-mate holds a city within
+    /// [`EARLY_ARCHERS_FRONTIER_RADIUS`] of `city`.
+    fn early_archers_on_the_frontier(g: &Game, pid: usize, city: Pos) -> bool {
+        g.cities
+            .values()
+            .filter(|other| other.owner != pid)
+            .filter(|other| {
+                let owner = &g.players[other.owner];
+                owner.alive
+                    && !owner.is_minor
+                    && !owner.is_barbarian
+                    && g.has_met(pid, other.owner)
+                    && !g.same_team(pid, other.owner)
+            })
+            .any(|other| g.wdist(other.pos, city) <= EARLY_ARCHERS_FRONTIER_RADIUS)
     }
 
     /// The technology that unlocks the cheapest shooter this civilization

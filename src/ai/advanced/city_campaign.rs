@@ -37,7 +37,7 @@
 //!    loyalty pressure but never refuses a city that flips back in eight
 //!    turns; `should_defer_city_capture` refuses only the capital-first case.
 //!
-//! ## The gene `city-campaign`
+//! ## The gene `city-campaign-3`
 //!
 //! [`AdvancedAi::plan_city_campaign`] appraises every met major with a city
 //! within [`CAMPAIGN_REACH`] of ours on public facts alone — military power
@@ -332,7 +332,7 @@ impl AdvancedAi {
     /// treatment toggles make the versions exclusive, but spelling the family
     /// predicate here keeps every consumer of the plan on the same contract.
     pub(super) fn city_campaign_active(&self) -> bool {
-        self.city_campaign || self.city_campaign_2 || self.city_campaign_3
+        self.city_campaign_2 || self.city_campaign_3
     }
 
     /// Version two's staged-only plan at peace. Version three keeps it and
@@ -1265,10 +1265,7 @@ impl AdvancedAi {
         // objective: the ordinary war desk already handles a stalled front,
         // a rout, or a secured capital.
         if self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && (self.one_war_front() == Some(campaign.target)
-                // Nor while the capital it took bleeds Loyalty: peace hands
-                // it back. See `holds_bleeding_capital_of`.
-                || self.holds_bleeding_capital_of(g, pid, campaign.target))
+            && self.holds_bleeding_capital_of(g, pid, campaign.target)
         {
             return;
         }
@@ -1318,24 +1315,10 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
-    use super::super::GrandStrategy;
+
     use super::*;
     use crate::game::Game;
     use crate::name;
-
-    #[test]
-    fn city_campaign_versions_are_native_opt_ins_and_select_one_version() {
-        opt_in_off_in_both_controllers("city-campaign", |ai| ai.city_campaign);
-        opt_in_off_in_both_controllers("city-campaign-2", |ai| ai.city_campaign_2);
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign();
-        assert!(ai.city_campaign);
-        assert!(!ai.city_campaign_2);
-        ai.enable_city_campaign_2();
-        assert!(!ai.city_campaign);
-        assert!(ai.city_campaign_2);
-    }
 
     /// A weaker neighbour is one we out-muscle and do not trail in science;
     /// an out-muscled one is weaker whatever it researches.
@@ -1446,85 +1429,6 @@ mod tests {
         {
             game.players[pid].techs.insert(tech);
         }
-    }
-
-    /// Three empires: ours with six Warriors and a second city, a weak
-    /// neighbour with one Warrior, a strong one with six and eight techs of
-    /// lead. The plan names the weak neighbour's capital, asks the spare,
-    /// and the gene off draws nothing.
-    #[test]
-    fn the_plan_names_the_weaker_neighbour_and_asks_the_spare() {
-        let mut game = flat_board(80_301, &[(6, 10), (16, 10), (28, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 5), None);
-        let army = warriors(&mut game, 0, home, 6);
-        let weak = game.cities[&game.player_city_ids(1)[0]].pos;
-        warriors(&mut game, 1, weak, 1);
-        let strong = game.cities[&game.player_city_ids(2)[0]].pos;
-        warriors(&mut game, 2, strong, 6);
-        give_techs(&mut game, 2, 8);
-
-        let mut ai = AdvancedAi::new();
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign, None, "off, nothing is planned");
-
-        ai.enable_city_campaign();
-        let weak_reading = ai.appraise_neighbour(&game, 0, 1).unwrap();
-        assert!(weak_reading.weak_enough(), "{weak_reading:?}");
-        let strong_reading = ai.appraise_neighbour(&game, 0, 2).unwrap();
-        assert!(!strong_reading.weak_enough(), "{strong_reading:?}");
-        assert_eq!(strong_reading.tech_lead, -8);
-
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai
-            .campaign
-            .clone()
-            .expect("a plan against the weak neighbour");
-        assert_eq!(plan.target, 1);
-        assert_eq!(plan.cities, vec![game.player_city_ids(1)[0]]);
-        assert_eq!(plan.planned, 60);
-        assert_eq!(plan.declared, None);
-        // The bill: one Warrior (20) plus the city's own strength, times the
-        // spare, in bodies of our own average plus one.
-        let average = AdvancedAi::campaign_strength_of(&game, &army) / army.len() as f64;
-        let hostile = 20.0 + game.city_strength(game.player_city_ids(1)[0]);
-        assert!(
-            (plan.requirement - hostile * CAMPAIGN_SUPERIORITY).abs() < 1e-9,
-            "{plan:?}"
-        );
-        assert_eq!(
-            plan.bodies,
-            ((plan.requirement / average).ceil() as usize).max(CAMPAIGN_MIN_BODIES)
-                + CAMPAIGN_SPARE_BODIES
-        );
-        assert!(ai.city_campaign_stands(&game, 0));
-        assert_eq!(ai.campaign_target(&game, 0), Some(1));
-        assert_eq!(
-            ai.campaign_objective_city(&game, 0, Some(1)),
-            Some(game.player_city_ids(1)[0])
-        );
-        assert_eq!(ai.campaign_objective_city(&game, 0, Some(2)), None);
-
-        // The same plan a turn later keeps its age; thirty turns on with no
-        // war it is dropped.
-        game.turn = 61;
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign.as_ref().map(|plan| plan.planned), Some(60));
-        assert_eq!(game.players[0].counters.get("campaign:planned"), Some(&1));
-        game.turn = 60 + game.standard_duration(CAMPAIGN_PATIENCE);
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign, None, "a plan never launched expires");
-        assert!(
-            ai.campaign_retry_after > game.turn,
-            "and holds off the next"
-        );
-        game.turn += 1;
-        ai.maintain_city_campaign(&mut game, 0);
-        assert_eq!(ai.campaign, None, "no plan inside the cooldown");
-        game.turn = ai.campaign_retry_after;
-        ai.maintain_city_campaign(&mut game, 0);
-        assert!(ai.campaign.is_some(), "and a fresh one after it");
-        assert_eq!(game.players[0].counters.get("campaign:planned"), Some(&2));
     }
 
     /// Units of `kind` for `pid` on the free tiles two out from `around`.
@@ -1760,200 +1664,6 @@ mod tests {
         });
     }
 
-    /// Version two refuses a merely empire-wide or nearby army: it needs the
-    /// whole spare-included bill on the existing target's staging ring, then
-    /// names exactly one city even when the neighbour has another nearby city
-    /// to take.
-    #[test]
-    fn v2_requires_a_staged_complete_bill_and_stops_at_one_city() {
-        let mut game = flat_board(80_305, &[(6, 10), (16, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 5), None);
-        warriors(&mut game, 0, home, 6);
-        let first = game.player_city_ids(1)[0];
-        let first_pos = game.cities[&first].pos;
-        warriors(&mut game, 1, first_pos, 1);
-        // This city is close enough to be an ordinary v1 sequel and to prove
-        // that the one-city result is deliberate rather than accidental.
-        let second = game.found_city_for(1, (17, 14), None);
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign_2();
-        assert!(!ai.city_campaign);
-        assert!(ai.city_campaign_2);
-        ai.plan = Some(StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(first),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: 60,
-            rush: false,
-        });
-        assert!(
-            ai.plan_city_campaign_2(&game, 0).is_none(),
-            "the global army is not a force on the target's staging ring"
-        );
-
-        let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
-        let army = ai.campaign_field_army(&game, 0);
-        let average = AdvancedAi::campaign_strength_of(&game, &army) / army.len() as f64;
-        let bill = ai.campaign_city_requirement(&game, 0, first, &appraisal, average);
-        let ring: Vec<Pos> = game
-            .wring(first_pos, 4)
-            .into_iter()
-            .filter(|pos| {
-                game.wdist(*pos, home) < game.wdist(first_pos, home)
-                    && game.map.tiles[pos].owner_city.is_none()
-                    && game.unit_ids_at(*pos).is_empty()
-            })
-            .collect();
-        assert!(
-            ring.len() >= bill.bodies,
-            "{} staging tiles for {} bodies",
-            ring.len(),
-            bill.bodies
-        );
-        for pos in ring.iter().take(bill.bodies) {
-            let uid = game.spawn_test_unit("warrior", 0, *pos);
-            fresh(&mut game, uid);
-        }
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("the staged complete bill plans");
-        assert_eq!(plan.target, 1);
-        assert_eq!(
-            plan.cities,
-            vec![first],
-            "v2 has no automatic sequel to nearby city {second}: {plan:?}"
-        );
-        let staged = ai.campaign_v2_staged_force(&game, 0, plan.target, first_pos);
-        assert!(
-            AdvancedAi::campaign_strength_of(&game, &staged) + 1e-9 >= plan.requirement
-                && staged.len() >= plan.bodies,
-            "the selected objective carries its complete bill on the ring: {plan:?}"
-        );
-    }
-
-    /// A city the capture cannot hold — the rival's population beside it
-    /// and none of ours — is not planned; the same city beside a big city
-    /// of ours is.
-    #[test]
-    fn a_city_that_would_flip_back_is_not_planned() {
-        let mut game = flat_board(80_302, &[(6, 10), (14, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 4), None);
-        let army = warriors(&mut game, 0, home, 6);
-        let rival_capital = game.player_city_ids(1)[0];
-        // A second rival city three tiles on, populous: its pressure on the
-        // capital outweighs ours at eight tiles.
-        let second = game.found_city_for(1, (17, 10), None);
-        game.cities.get_mut(&second).unwrap().pop = 8;
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign();
-        let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
-        assert!(appraisal.weak_enough());
-        let average = AdvancedAi::campaign_strength_of(&game, &army) / army.len() as f64;
-        let bill = ai.campaign_city_requirement(&game, 0, rival_capital, &appraisal, average);
-        assert!(!bill.holdable, "{bill:?}");
-        // The populous second city holds itself — a captured city's own
-        // citizens are domestic pressure — so the plan names it and leaves
-        // the capital that would flip back.
-        let second_bill = ai.campaign_city_requirement(&game, 0, second, &appraisal, average);
-        assert!(second_bill.holdable, "{second_bill:?}");
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("the city that holds is planned");
-        assert_eq!(plan.target, 1);
-        assert!(plan.cities.contains(&second), "{plan:?}");
-        assert!(
-            !plan.cities.contains(&rival_capital),
-            "a capital that flips back is not planned: {plan:?}"
-        );
-
-        // Our capital grown to twelve and a populous city of ours four tiles
-        // from theirs: the capture holds, and the capital joins the plan.
-        game.cities
-            .get_mut(&game.player_city_ids(0)[0])
-            .unwrap()
-            .pop = 12;
-        let near = game.found_city_for(0, (10, 10), None);
-        game.cities.get_mut(&near).unwrap().pop = 10;
-        let bill = ai.campaign_city_requirement(&game, 0, rival_capital, &appraisal, average);
-        assert!(bill.holdable, "{bill:?}");
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("a holdable capital is planned");
-        assert_eq!(plan.target, 1);
-        assert!(plan.cities.contains(&rival_capital), "{plan:?}");
-        assert!(plan.cities.contains(&second), "{plan:?}");
-        assert!(plan.cities.len() <= CAMPAIGN_MAX_CITIES);
-    }
-
-    /// Launch waits for the bill on the staging ring: strength, bodies and a
-    /// capturer.
-    #[test]
-    fn the_launch_waits_for_the_bill_on_the_staging_ring() {
-        let mut game = flat_board(80_303, &[(6, 10), (16, 10)]);
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        game.found_city_for(0, (6, 5), None);
-        warriors(&mut game, 0, home, 6);
-        let objective = game.player_city_ids(1)[0];
-        let weak = game.cities[&objective].pos;
-        warriors(&mut game, 1, weak, 1);
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign();
-        ai.maintain_city_campaign(&mut game, 0);
-        let plan = ai.campaign.clone().expect("planned");
-        let strategic = StrategicPlan {
-            strategy: GrandStrategy::Conquest,
-            target_player: Some(1),
-            target_city: Some(objective),
-            threatened_city: None,
-            desired_cities: 4,
-            assessed_turn: 60,
-            rush: false,
-        };
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 1, &strategic),
-            Some(false),
-            "nothing staged"
-        );
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 2, &strategic),
-            None,
-            "no plan names player 2"
-        );
-        // Stage the bill on the ring, four tiles out on our side.
-        let ring: Vec<Pos> = game
-            .wring(weak, 4)
-            .into_iter()
-            .filter(|pos| {
-                game.wdist(*pos, home) < game.wdist(weak, home)
-                    && game.map.tiles[pos].owner_city.is_none()
-                    && game.unit_ids_at(*pos).is_empty()
-            })
-            .collect();
-        assert!(
-            ring.len() >= plan.bodies,
-            "{} ring tiles for {} bodies",
-            ring.len(),
-            plan.bodies
-        );
-        for pos in ring.iter().take(plan.bodies - 1) {
-            let uid = game.spawn_test_unit("warrior", 0, *pos);
-            fresh(&mut game, uid);
-        }
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 1, &strategic),
-            Some(false),
-            "one body short of the bill"
-        );
-        let uid = game.spawn_test_unit("warrior", 0, ring[plan.bodies - 1]);
-        fresh(&mut game, uid);
-        assert_eq!(
-            ai.campaign_launch_ready(&game, 0, 1, &strategic),
-            Some(true)
-        );
-    }
-
     // ------------------------------------------------------------------
     // city-campaign-3: the war in hand
     // ------------------------------------------------------------------
@@ -1973,20 +1683,6 @@ mod tests {
         give_techs(&mut game, 2, 8);
         game.at_war.insert((0, 1));
         game
-    }
-
-    #[test]
-    fn city_campaign_3_is_a_native_opt_in_and_one_version_plays() {
-        opt_in_off_in_both_controllers("city-campaign-3", |ai| ai.city_campaign_3);
-        let mut ai = AdvancedAi::new();
-        ai.enable_city_campaign_2();
-        ai.enable_city_campaign_3();
-        assert!(ai.city_campaign_3 && !ai.city_campaign_2 && !ai.city_campaign);
-        ai.enable_city_campaign_2();
-        assert!(ai.city_campaign_2 && !ai.city_campaign_3);
-        ai.enable_city_campaign_3();
-        ai.enable_city_campaign();
-        assert!(ai.city_campaign && !ai.city_campaign_3);
     }
 
     /// The defect: version two — the one the live seat plays — returns at the

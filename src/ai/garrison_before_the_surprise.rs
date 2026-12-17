@@ -40,22 +40,8 @@
 //! an engine board. Off, nothing here runs and the controller is unchanged.
 use super::BasicAi;
 use crate::game::{Game, Unit};
-use crate::think;
-use crate::Pos;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How near a stronger major's soldier must stand to call a garrison: the
-/// distance `capital-walls-before-the-surprise` watches the capital at.
-pub(crate) const GARRISON_CALL_TILES: i32 = 8;
-
-/// How much stronger than us the major must be. A walk home is cheap, so the
-/// bar is below the Walls' 2x.
-pub(crate) const GARRISON_CALL_RATIO: f64 = 1.5;
-
-/// The farthest a soldier is drafted from.
-pub(crate) const GARRISON_CALL_RANGE: i32 = 12;
-
-const FRONTAGE_RADIUS: i32 = 3;
 const FRONTAGE_CITY_MARGIN: f64 = 7.0;
 const FRONTAGE_FRIENDLY_MARGIN: f64 = 5.0;
 
@@ -72,55 +58,6 @@ impl BasicAi {
             && spec.promotion_class != "recon"
             && (spec.is_melee_capable() || spec.has_ranged_attack())
             && !g.is_embarked(unit)
-    }
-
-    /// Our soldiers standing on `pos`.
-    fn garrison_call_soldiers_at(g: &Game, pid: usize, pos: Pos) -> Vec<u32> {
-        g.unit_ids_at(pos)
-            .iter()
-            .copied()
-            .filter(|uid| {
-                g.units
-                    .get(uid)
-                    .is_some_and(|unit| unit.owner == pid && Self::garrison_call_soldier(g, unit))
-            })
-            .collect()
-    }
-
-    /// The visible land soldiers (by id) of every met major whose military
-    /// power is at least [`GARRISON_CALL_RATIO`] times ours: the garrison
-    /// call's threat, shared with `capital-keeps-its-defender-3`, which
-    /// reads them near our first cities at peace.
-    pub(crate) fn stronger_major_soldiers(g: &Game, pid: usize) -> Vec<u32> {
-        let ours = g.military_power(pid).max(1.0);
-        let strong: BTreeSet<usize> = g
-            .players
-            .iter()
-            .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
-                    && g.has_met(pid, player.id)
-                    && g.military_power(player.id) >= GARRISON_CALL_RATIO * ours
-            })
-            .map(|player| player.id)
-            .collect();
-        if strong.is_empty() {
-            return Vec::new();
-        }
-        let visible = g.player_vision_frame(pid);
-        g.units
-            .values()
-            .filter(|unit| {
-                strong.contains(&unit.owner)
-                    && Self::garrison_call_soldier(g, unit)
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-            })
-            .map(|unit| unit.id)
-            .collect()
     }
 
     /// `four-faces-bars-the-surprise`: whether `rival` cannot open a war on
@@ -152,17 +89,6 @@ impl BasicAi {
             && !g.is_at_war(pid, rival)
             && !denounces(rival, pid)
             && !denounces(pid, rival)
-    }
-
-    /// [`Self::stronger_major_soldiers`] less the soldiers of a major that
-    /// cannot open a war on us by surprise
-    /// (`four-faces-bars-the-surprise`). The same list with that gene off.
-    pub(crate) fn surprise_soldiers(&self, g: &Game, pid: usize) -> Vec<u32> {
-        let mut soldiers = Self::stronger_major_soldiers(g, pid);
-        if self.four_faces_bars_the_surprise {
-            soldiers.retain(|uid| !self.four_faces_bars_surprise_from(g, pid, g.units[uid].owner));
-        }
-        soldiers
     }
 
     /// Same ready-to-fight baseline for both sides, avoiding different
@@ -266,143 +192,6 @@ impl BasicAi {
         radius: i32,
     ) -> Option<usize> {
         Self::native_frontage_warning(g, pid, cid, &self.native_frontage_soldiers(g, pid), radius)
-    }
-
-    /// Our cities whose visible threats call a garrison this turn.
-    /// Cached per turn: the reading is the turn-start frame.
-    pub(crate) fn garrison_called_cities(&mut self, g: &Game, pid: usize) -> Vec<Pos> {
-        if let Some((turn, cities)) = &self.garrison_call_cache {
-            if *turn == g.turn {
-                return cities.clone();
-            }
-        }
-        let soldiers: Vec<Pos> = self
-            .surprise_soldiers(g, pid)
-            .into_iter()
-            .map(|uid| g.units[&uid].pos)
-            .collect();
-        let native = self.native_frontage_soldiers(g, pid);
-        let cities = if soldiers.is_empty() && native.is_empty() {
-            Vec::new()
-        } else {
-            g.player_city_ids(pid)
-                .into_iter()
-                .filter_map(|cid| {
-                    let pos = g.cities[&cid].pos;
-                    (soldiers
-                        .iter()
-                        .any(|at| g.wdist(*at, pos) <= GARRISON_CALL_TILES)
-                        || Self::native_frontage_warning(g, pid, cid, &native, FRONTAGE_RADIUS)
-                            .is_some())
-                    .then_some(pos)
-                })
-                .collect()
-        };
-        self.garrison_call_cache = Some((g.turn, cities.clone()));
-        cities
-    }
-
-    /// Which called city, if any, `uid` is drafted to: the called cities
-    /// with no soldier, nearest-soldier first, each matched to the nearest
-    /// soldier not yet drafted.
-    pub(crate) fn garrison_call_draft(
-        g: &Game,
-        pid: usize,
-        called: &[Pos],
-        uid: u32,
-    ) -> Option<Pos> {
-        let garrisons: BTreeSet<u32> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| {
-                let soldiers = Self::garrison_call_soldiers_at(g, pid, g.cities[&cid].pos);
-                (soldiers.len() == 1).then(|| soldiers[0])
-            })
-            .collect();
-        let mut free: Vec<(u32, Pos)> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && Self::garrison_call_soldier(g, unit)
-                    && unit.linked_to.is_none()
-                    && !garrisons.contains(&unit.id)
-            })
-            .map(|unit| (unit.id, unit.pos))
-            .collect();
-        let mut empty: Vec<Pos> = called
-            .iter()
-            .copied()
-            .filter(|pos| Self::garrison_call_soldiers_at(g, pid, *pos).is_empty())
-            .collect();
-        // The city with the nearest available soldier is served first, so a
-        // soldier between two calls goes to the one it can reach.
-        let reach = |pos: Pos, free: &[(u32, Pos)]| {
-            free.iter()
-                .map(|(_, at)| g.wdist(*at, pos))
-                .filter(|distance| *distance <= GARRISON_CALL_RANGE)
-                .min()
-        };
-        while !empty.is_empty() {
-            let Some((index, _)) = empty
-                .iter()
-                .enumerate()
-                .filter_map(|(index, pos)| reach(*pos, &free).map(|distance| (index, distance)))
-                .min_by_key(|(index, distance)| (*distance, *index))
-            else {
-                break;
-            };
-            let city = empty.remove(index);
-            let Some(slot) = free
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, at))| g.wdist(*at, city) <= GARRISON_CALL_RANGE)
-                .min_by_key(|(_, (id, at))| (g.wdist(*at, city), *id))
-                .map(|(slot, _)| slot)
-            else {
-                continue;
-            };
-            let (drafted, _) = free.remove(slot);
-            if drafted == uid {
-                return Some(city);
-            }
-        }
-        None
-    }
-
-    /// See the module. `Some(acted)` when the step took this unit, `None` to
-    /// leave it to the rest of `peacetime_step`.
-    pub(super) fn garrison_before_the_surprise_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        if !self.garrison_before_the_surprise || self.minor || self.barb {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if !Self::garrison_call_soldier(g, unit) || unit.linked_to.is_some() {
-            return None;
-        }
-        let upos = unit.pos;
-        let called = self.garrison_called_cities(g, pid);
-        if called.is_empty() {
-            return None;
-        }
-        // Holding: the only soldier in a called city stays in it.
-        if called.contains(&upos) && Self::garrison_call_soldiers_at(g, pid, upos) == [uid] {
-            return Some(self.fortify_or_stop(g, pid, uid));
-        }
-        let city = Self::garrison_call_draft(g, pid, &called, uid)?;
-        if self.step_toward(g, pid, uid, city) {
-            think!(self.journal, Military, Detail,
-                   "A soldier walks home to garrison the city at ({}, {})", city.0, city.1;
-                   "garrison-before-the-surprise: the city holds none and has a visible \
-                    hostile frontage or a stronger rival nearby");
-            return Some(true);
-        }
-        None
     }
 }
 

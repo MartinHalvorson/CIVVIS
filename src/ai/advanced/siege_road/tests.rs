@@ -305,93 +305,6 @@ fn a_reachable_siege_is_not_stood_down() {
     );
 }
 
-fn front(target: usize, turn: u32) -> crate::ai::advanced::one_war::OneWarFront {
-    crate::ai::advanced::one_war::OneWarFront {
-        target,
-        since: turn,
-        ledger: (0, 0, 0, 0),
-        window: std::collections::VecDeque::new(),
-        tide_against_since: None,
-        city_health: std::collections::BTreeMap::new(),
-        sieges_advancing: 0,
-        closure_wanted_since: None,
-    }
-}
-
-/// `blocker-becomes-the-target`: the screen whose closed borders shut the
-/// stood-down siege's road -- weak, met, at peace and holding its own
-/// original capital -- is named as the war that opens the road, and the
-/// one-war gate admits it as the second front beside the cut-off war.
-/// With the gene off nothing is named, and a war on the screen (the road
-/// open) or a screen at strength names nothing either.
-#[test]
-fn a_weak_blocker_holding_a_capital_becomes_the_second_front() {
-    let (mut game, target, soldier) = strip();
-    game.record_contact(0, 1);
-    game.record_contact(0, 2);
-    let screen_capital = game.player_city_ids(1)[0];
-    assert!(
-        game.cities[&screen_capital].is_capital,
-        "fixture: the screen's capital"
-    );
-    for pos in [(6, 5), (6, 7)] {
-        game.spawn_test_unit("warrior", 0, pos);
-    }
-    let hold = StageMarch::Hold { wet: 30 };
-    for gene in [false, true] {
-        let mut ai = ai(true, &game, target);
-        if gene {
-            ai.enable_blocker_becomes_the_target();
-        }
-        ai.disable_capital_prey_opens_a_front();
-        ai.disable_capital_prey_opens_a_front_2();
-        ai.enable_one_war_at_a_time();
-        ai.one_war = Some(front(2, game.turn));
-        let mut g = game.clone();
-        run(&mut ai, &mut g, target, soldier, hold, ROAD_HOLD_TURNS);
-        assert!(
-            ai.capture_stood_down_holds(&g, target),
-            "the road stand-down holds"
-        );
-        assert!(
-            ai.declaration_edge_2(&g, 0, 1).passes(),
-            "fixture: the screen is weak"
-        );
-        if gene {
-            assert_eq!(
-                ai.road_blocker_front(&g, 0),
-                Some(1),
-                "gene on: the screen is named"
-            );
-            assert_eq!(
-                ai.one_war_second_front(&g, 0),
-                Some(1),
-                "and opens the second front"
-            );
-            // A war on the screen opens the road: nothing is named any more.
-            let mut opened = g.clone();
-            opened.at_war.insert((0, 1));
-            opened.at_war.insert((1, 0));
-            assert_eq!(
-                ai.road_blocker_front(&opened, 0),
-                None,
-                "at war: the road is open"
-            );
-        } else {
-            assert_eq!(
-                ai.road_blocker_front(&g, 0),
-                None,
-                "gene off: nothing is named"
-            );
-            assert_ne!(
-                ai.one_war_second_front(&g, 0),
-                Some(1),
-                "gene off: no second front on the screen"
-            );
-        }
-    }
-}
-
 /// `blocker-becomes-the-target`: a screen at strength -- out-producing
 /// nothing and short of the version-2 edge -- is not named, nor is a
 /// screen without an original capital.
@@ -443,100 +356,6 @@ fn a_blocker_short_of_the_edge_or_without_a_capital_is_not_named() {
     assert_eq!(ai_nocap.road_blocker_front(&g, 0), None);
 }
 
-/// Live King civvis-20261005T215912Z (game 167)'s shape: at war with the
-/// target (player 2), a Diplomatic Victory contender the elimination
-/// front keeps the plan on; its siege's road shut by the screen's
-/// (player 1's) closed borders and stood down; the screen weak, holding
-/// its original capital, and at 90% of a Science Victory. The road
-/// blocker is named and the plan stays on the elimination front either
-/// way; under the gene the diplomacy desk declares on the screen, off it
-/// nothing does.
-#[test]
-fn a_blocker_the_elimination_front_displaces_is_still_declared_on() {
-    let (mut game, target, soldier) = strip();
-    game.turn = 200;
-    game.record_contact(0, 1);
-    game.record_contact(0, 2);
-    game.found_city_for(0, (8, 4), None);
-    game.players[0].gold = 3000.0;
-    game.players[2].dvp = 18;
-    game.players[1].science_projects.extend([
-        "launch_earth_satellite".to_string(),
-        "launch_moon_landing".to_string(),
-        "launch_mars_colony".to_string(),
-        "exoplanet_expedition".to_string(),
-    ]);
-    let observed = std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
-        .entry(1)
-        .or_default();
-    observed.science_victory_points = Some(14.0);
-    observed.science_victory_points_needed = Some(25.0);
-    observed.science_victory_points_per_turn = Some(6.0);
-    for (seat, power) in [(0, 4000.0), (1, 600.0), (2, 500.0)] {
-        std::sync::Arc::make_mut(&mut game.observed_military_power).insert(seat, power);
-    }
-    let hold = StageMarch::Hold { wet: 30 };
-    for gene in [false, true] {
-        let mut ai = ai(true, &game, target);
-        if gene {
-            ai.enable_blocker_becomes_the_target();
-        }
-        ai.enable_diplomatic_contender_eliminated();
-        ai.enable_one_war_at_a_time();
-        ai.disable_capital_prey_opens_a_front();
-        ai.disable_capital_prey_opens_a_front_2();
-        ai.coalition_before_war = false;
-        ai.coalition_before_war_2 = false;
-        ai.one_war = Some(front(2, game.turn));
-        let mut g = game.clone();
-        run(&mut ai, &mut g, target, soldier, hold, ROAD_HOLD_TURNS);
-        assert!(
-            ai.capture_stood_down_holds(&g, target),
-            "the road stand-down holds"
-        );
-        assert_eq!(
-            ai.diplomatic_contender_to_eliminate(&g, 0),
-            Some(2),
-            "fixture: eliminating the target"
-        );
-        assert_eq!(
-            ai.rival_pressure(&g, 1).0,
-            GrandStrategy::Science,
-            "fixture: the screen's race"
-        );
-        let mut plan = ai.plan.clone().expect("the fixture's plan");
-        plan.assessed_turn = g.turn;
-        for _ in 0..12 {
-            if g.is_at_war(0, 1) {
-                break;
-            }
-            assert_eq!(
-                plan.target_player,
-                Some(2),
-                "the plan stays on the elimination front"
-            );
-            ai.advanced_diplomacy(&mut g, 0, &plan);
-            g.turn += 1;
-        }
-        if gene {
-            assert_eq!(
-                ai.road_blocker_front(&g, 0),
-                None,
-                "at war: the road is open"
-            );
-            assert!(
-                g.is_at_war(0, 1),
-                "gene on: the displaced blocker is declared on"
-            );
-        } else {
-            assert!(
-                !g.is_at_war(0, 1),
-                "gene off: nothing declares on the screen"
-            );
-        }
-    }
-}
-
 /// `blocker-becomes-the-target` is a registered, reversible opt-in.
 #[test]
 fn blocker_becomes_the_target_is_a_reversible_opt_in() {
@@ -576,8 +395,6 @@ fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
     ai.enable_blocker_becomes_the_target();
     ai.disable_capital_prey_opens_a_front();
     ai.disable_capital_prey_opens_a_front_2();
-    ai.enable_one_war_at_a_time();
-    ai.one_war = Some(front(2, g.turn));
     ai
 }
 

@@ -409,20 +409,6 @@ fn a_small_world_opens_the_faith_war_without_the_edge() {
     assert_eq!(ai.faith_war_small_world(&g, 0, 1), None, "rides version 2");
 }
 
-/// The treasury reserve and the income gate are lifted with the edge.
-#[test]
-fn a_small_world_opens_the_faith_war_on_an_empty_treasury() {
-    let (mut g, mut ai, plan, _, _) = small_world(4, 100.0, 200.0);
-    ai.enable_faith_war_on_a_small_world();
-    ai.war_needs_a_treasury = true;
-    g.players[0].gold = 0.0;
-    g.players[0].gold_per_turn = -1.0;
-    assert!(!ai.war_is_affordable(&g, 0));
-    assert_eq!(ai.faith_war_gate(&g, 0, 1), None);
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(g.is_at_war(0, 1));
-}
-
 /// Six living majors: held on power as today, gene or not. Four majors with
 /// the founder holding only itself (25%): held as today.
 #[test]

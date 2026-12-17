@@ -187,13 +187,6 @@ impl AdvancedAi {
         plan.strategy
     }
 
-    /// `lane-culture-spending`: the lane the Culture Faith pass and its
-    /// reserve read. Adaptive seats derive this from their public victory
-    /// focus; a targetless seat also keeps the pass open when the projected
-    /// Culture race is still live even if the current posture is Science or
-    /// Conquest. The opt-in remains available for an explicitly targeted seat
-    /// whose current plan has not named Culture.
-    ///
     /// ⚠ **NOT `lane_or_plan`, and the difference is the whole gene.** The
     /// three genes above choose between options the empire is picking anyway,
     /// so filling in an absent lane is enough. This one and
@@ -270,9 +263,7 @@ impl AdvancedAi {
         let named_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture);
         (plan.strategy != GrandStrategy::Recovery
             || named_culture && Self::recovery_faith_has_only_culture_units(g, pid))
-            && (named_culture
-                || culture_focus && self.lane_culture_spending
-                || self.adaptive_culture_lane_spends(g, pid, plan, culture_focus))
+            && (named_culture || self.adaptive_culture_lane_spends(g, pid, plan, culture_focus))
     }
 
     /// The lane the Culture Faith reserve is sized for: `Culture` when this
@@ -412,7 +403,6 @@ mod tests {
         let plan = expansion_plan();
         let mut armed = AdvancedAi::targeting(VictoryTarget::Culture);
         armed.enable_lane_great_people();
-        armed.enable_lane_culture_spending();
         assert_eq!(
             armed.great_person_lane(&g, 0, &plan),
             GrandStrategy::Culture
@@ -421,41 +411,6 @@ mod tests {
             armed.culture_faith_lane(&g, 0, &plan),
             GrandStrategy::Culture
         );
-    }
-
-    /// Native production seats are adaptive rather than targetless by
-    /// accident: when public tourism says Culture, the Faith pass must stay
-    /// reachable even while the plan is still Expansion. An explicitly
-    /// targeted seat keeps the opt-in boundary for that same plan posture.
-    #[test]
-    fn adaptive_culture_racer_opens_the_faith_pass_without_the_opt_in() {
-        let mut g = game();
-        g.record_contact(0, 1);
-        g.players[0].tourism_lifetime = 100_000.0;
-        g.players[1].culture_lifetime = 100.0;
-        let plan = expansion_plan();
-
-        let adaptive = AdvancedAi::new();
-        assert_eq!(
-            adaptive.victory_focus(&g, 0).strategy,
-            GrandStrategy::Culture
-        );
-        assert!(adaptive.culture_lane_spends(&g, 0, &plan));
-        assert_eq!(
-            adaptive.culture_faith_lane(&g, 0, &plan),
-            GrandStrategy::Culture
-        );
-
-        let targeted = AdvancedAi::targeting(VictoryTarget::Culture);
-        assert!(targeted.culture_lane_spends(&g, 0, &plan));
-        assert_eq!(
-            targeted.culture_faith_lane(&g, 0, &plan),
-            GrandStrategy::Culture
-        );
-
-        let mut science_target = AdvancedAi::targeting(VictoryTarget::Science);
-        science_target.enable_lane_culture_spending();
-        assert!(!science_target.culture_lane_spends(&g, 0, &plan));
     }
 
     /// A temporary Conquest or Science posture must not strand a targetless
@@ -576,8 +531,7 @@ mod tests {
         let g = game();
         let mut science = AdvancedAi::targeting(VictoryTarget::Science);
         science.enable_lane_space_race();
-        let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
-        culture.enable_lane_culture_spending();
+        let culture = AdvancedAi::targeting(VictoryTarget::Culture);
         for strategy in [
             GrandStrategy::Expansion,
             GrandStrategy::Conquest,
@@ -761,7 +715,6 @@ mod tests {
         ai.enable_engine_faith_price();
         // This test pins the recovery gate's own purchase; the conversion
         // reservation gene takes over the faith pass when it is on.
-        ai.disable_culture_faith_reservation();
         g.players[0].faith = 500.0;
         g.players[0].civics.insert(crate::name!("cold_war"));
         assert!(
@@ -822,33 +775,5 @@ mod tests {
             !ai.culture_lane_spends(&g, 0, &plan),
             "one missing city menu retains the hold"
         );
-    }
-
-    /// Every one of them is off in production and comes back off.
-    #[test]
-    fn the_victory_lane_genes_are_native_opt_ins() {
-        let mut ai = AdvancedAi::new();
-        assert!(!ai.lane_great_people);
-        assert!(!ai.lane_culture_spending);
-        assert!(!ai.lane_space_race);
-        assert!(!ai.competition_victory_points);
-
-        ai.enable_lane_great_people();
-        ai.enable_lane_culture_spending();
-        ai.enable_lane_space_race();
-        ai.enable_competition_victory_points();
-        assert!(ai.lane_great_people);
-        assert!(ai.lane_culture_spending);
-        assert!(ai.lane_space_race);
-        assert!(ai.competition_victory_points);
-
-        ai.disable_lane_great_people();
-        ai.disable_lane_culture_spending();
-        ai.disable_lane_space_race();
-        ai.disable_competition_victory_points();
-        assert!(!ai.lane_great_people);
-        assert!(!ai.lane_culture_spending);
-        assert!(!ai.lane_space_race);
-        assert!(!ai.competition_victory_points);
     }
 }

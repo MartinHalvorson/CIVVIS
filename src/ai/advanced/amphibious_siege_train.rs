@@ -50,7 +50,7 @@
 //! two, then one): a train that lands at two or one comes ashore under the
 //! city's ranged attack. Off, nothing runs and no order changes.
 //!
-//! **Version two (`amphibious-siege-train-2`, a superset).** The first live
+//! **Version two (`amphibious-siege-train-3`, a superset).** The first live
 //! crossing (civvis-20261013T083300Z, Susa) took 22 turns from forming to
 //! landing over a 12-water-tile lane, though the fewest-water road from the
 //! port crossed ONE water tile: members on the mixed router hopped between
@@ -615,14 +615,12 @@ fn start_name(g: &Game, train: &AmphibiousTrain) -> String {
 impl AdvancedAi {
     /// Whether any version of the gene runs.
     pub(super) fn amphibious_on(&self) -> bool {
-        self.amphibious_siege_train
-            || self.amphibious_siege_train_2
-            || self.amphibious_siege_train_3
+        self.amphibious_siege_train || self.amphibious_siege_train_3
     }
 
     /// Whether version two or its superset version three runs.
     pub(super) fn amphibious_v2_or_3(&self) -> bool {
-        self.amphibious_siege_train_2 || self.amphibious_siege_train_3
+        self.amphibious_siege_train_3
     }
 
     /// Version two's membership lock: `uid` belongs to the crossing in hand,

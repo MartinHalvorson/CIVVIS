@@ -83,13 +83,6 @@ impl BasicAi {
                 if g.turn < state.disabled_until {
                     return false;
                 }
-                // The Governors the reassignment itself keeps home.
-                if self.curator_keeps_his_seat
-                    && **governor == "pingala"
-                    && state.promotions.contains("curator")
-                {
-                    return false;
-                }
                 if self.pingala_loyalty_runway.is_some() && **governor == "pingala" {
                     return false;
                 }

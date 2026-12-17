@@ -118,7 +118,6 @@ impl AdvancedAi {
             || plan.strategy != GrandStrategy::Conquest
             || plan.threatened_city.is_some()
             || plan.target_player == Some(rival)
-            || self.one_war_prizes_in_reach(g, pid)
         {
             return false;
         }
@@ -173,7 +172,6 @@ impl AdvancedAi {
         if self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !self.deny_leaders
             || !g.victory_conditions.religious
-            || !self.war_is_affordable(g, pid)
             || self.threatened_city(g, pid).is_some()
             // `religious-match-point-defence`: a running war no longer
             // refuses the interception outright; each rival must clear

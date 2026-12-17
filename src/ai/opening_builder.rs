@@ -36,49 +36,6 @@ use crate::game::{Action, Game, Item};
 use crate::think;
 
 impl BasicAi {
-    /// Queue the opening Builder in `cid` when it is due; true when it was
-    /// queued. `active_settlers` counts Settlers on the board, `builders`
-    /// those held and queued.
-    pub(super) fn play_opening_builder(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        cid: u32,
-        n_cities: usize,
-        active_settlers: usize,
-        builders: usize,
-    ) -> bool {
-        if !self.opening_builder_after_the_first_settler
-            || self.opening_builder_paid
-            || builders > 0
-            || (n_cities < 2 && active_settlers == 0)
-            || !self.opening_builder_due(g, pid, cid)
-        {
-            return false;
-        }
-        let builder = Item::Unit {
-            unit: crate::name!("builder"),
-        };
-        if g.apply(
-            pid,
-            &Action::Produce {
-                city: cid,
-                item: builder,
-            },
-        )
-        .is_err()
-        {
-            return false;
-        }
-        self.opening_builder_paid = true;
-        think!(self.journal, Cities, Decision,
-               "{} trains the opening Builder", g.cities[&cid].name;
-               "opening-builder-after-the-first-settler: the first Settler is out \
-                ({n_cities} cities, {active_settlers} walking) and the empire has never held \
-                a Builder; it comes ahead of the next Settler");
-        true
-    }
-
     /// Whether `cid` is our capital, at peace with every major, free of a
     /// barbarian answer or a siege, with land left to improve and a Builder
     /// it can train.

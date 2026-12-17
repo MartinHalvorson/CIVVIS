@@ -1,4 +1,4 @@
-//! Recon disruption: the `pass-picket` opt-in gene spends the idle recon
+//! Recon disruption: the `pass-picket-2` opt-in gene spends the idle recon
 //! arm on the neighbours — hold the pass, watch the border.
 //!
 //! Operator goal (2026-08-24): *"a heuristic for … our recon units to disrupt
@@ -30,7 +30,7 @@
 //!
 //! ## The gene
 //!
-//! - **`pass-picket`** — [`AdvancedAi::plan_pickets`]: for every met major at
+//! - **`pass-picket-2`** — [`AdvancedAi::plan_pickets`]: for every met major at
 //!   peace whose nearest city is within [`NEIGHBOUR_RANGE`] of ours, the land
 //!   walk between the two cities is read and the first articulation tile
 //!   outside their borders on the rival's side is the post; when the walk has
@@ -135,7 +135,7 @@ impl AdvancedAi {
     /// Draw this turn's recon orders from the start-of-turn board. Nothing is
     /// read with the gene off.
     pub(super) fn recon_disruption_plan(&mut self, g: &Game, pid: usize) {
-        if !(self.pass_picket || self.pass_picket_2) {
+        if !self.pass_picket_2 {
             return;
         }
         if g.is_arena() || self.base.minor || self.base.barb {
@@ -188,7 +188,7 @@ impl AdvancedAi {
     }
 
     // ------------------------------------------------------------------
-    // pass-picket
+    // pass-picket-2
     // ------------------------------------------------------------------
 
     /// One post per neighbour, and a recon unit for each.
@@ -580,7 +580,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !(self.pass_picket || self.pass_picket_2) || self.recon_disruption.turn != Some(g.turn) {
+        if !self.pass_picket_2 || self.recon_disruption.turn != Some(g.turn) {
             return None;
         }
         let here = g.units.get(&uid)?.pos;
@@ -610,7 +610,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.pass_picket || self.pass_picket_2 {
+        if self.pass_picket_2 {
             if let Some(post) = self.recon_disruption.pickets.get(&uid).copied() {
                 if self.pass_picket_2 && self.settler_at_picket(g, pid, post) {
                     if here == post {

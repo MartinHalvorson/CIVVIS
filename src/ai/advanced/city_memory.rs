@@ -59,10 +59,6 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|(cid, until)| city(cid).map(|cid| (cid, until)))
             .collect();
-        self.campaign_cities_reached = std::mem::take(&mut self.campaign_cities_reached)
-            .into_iter()
-            .filter_map(city)
-            .collect();
         // A sighting carries its own position, so even a city the previous
         // board no longer held is found again.
         self.belief.cities = std::mem::take(&mut self.belief.cities)

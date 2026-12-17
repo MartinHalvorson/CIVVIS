@@ -219,7 +219,7 @@ impl BasicAi {
             return 0;
         };
         let defenders = Self::barbarian_local_defenders(g, pid, city);
-        if !self.siege_preempts_the_queue && !self.garrison_under_fire {
+        if !self.garrison_under_fire {
             return defenders;
         }
         let recon = g

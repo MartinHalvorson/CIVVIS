@@ -1077,7 +1077,7 @@ impl AdvancedAi {
         // front only where it stands at a threatened city of ours. Local
         // strength is still measured against every enemy. See
         // `advanced/one_war.rs`.
-        let objective_enemies = self.one_war_objective_enemies(g, plan.threatened_city, &enemies);
+        let objective_enemies = self.one_war_objective_enemies(&enemies);
         let visible = self.battlefront_visibility(g, pid);
 
         let mut remaining: BTreeSet<u32> = g

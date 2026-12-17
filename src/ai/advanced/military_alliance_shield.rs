@@ -1,4 +1,4 @@
-//! `military-alliance-shield`: hold a Military Alliance beside the lane's own
+//! `military-alliance-shield-2`: hold a Military Alliance beside the lane's own
 //! alliance — with the empire already fighting our enemy, or with the
 //! neighbour whose war on us we most need to prevent.
 //!
@@ -294,7 +294,7 @@ impl AdvancedAi {
     ) -> bool {
         self.military_alliance_shield_ask = None;
         let v2 = self.military_alliance_shield_2;
-        if !(self.military_alliance_shield || v2)
+        if !v2
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("civil_service"))
