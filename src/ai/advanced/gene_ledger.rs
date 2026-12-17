@@ -493,6 +493,10 @@ pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
         "score-seat-sprints-to-the-tally-2" => &["score-seat-sprints-to-the-tally"],
         "settler-guard-holds-2" => &["settler-guard-holds"],
         "settler-shelters-from-the-war-2" => &["settler-shelters-from-the-war"],
+        "settler-shelters-from-the-war-3" => &[
+            "settler-shelters-from-the-war",
+            "settler-shelters-from-the-war-2",
+        ],
         "settler-target-hysteresis-2" => &["settler-target-hysteresis"],
         _ => &[],
     }
