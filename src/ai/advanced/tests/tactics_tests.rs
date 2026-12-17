@@ -622,6 +622,9 @@ fn bomber_planners_choose_high_value_air_pillage_over_low_value_strikes() {
         .map(|(position, _)| *position)
         .unwrap();
     let enemy_city = game.found_city_for(1, enemy_center, None);
+    // A garrison keeps the strike on the city low-value: a blow on an empty
+    // city runs to 200 as the host's does (#8222) and outweighs the airstrip.
+    let garrison = game.spawn_test_unit("infantry", 1, enemy_center);
     let target = game
         .nbrs(enemy_center)
         .into_iter()
@@ -680,6 +683,7 @@ fn bomber_planners_choose_high_value_air_pillage_over_low_value_strikes() {
         .into_iter()
         .find(|position| *position != target && game.map.get(*position).is_some())
         .unwrap();
+    game.remove_unit(garrison);
     game.spawn_test_unit("modern_armor", 0, capture_post);
     game.cities.get_mut(&enemy_city).unwrap().hp = 80;
     assert_eq!(

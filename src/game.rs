@@ -1186,6 +1186,23 @@ pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
     (d.round() as i32).clamp(1, 100)
 }
 
+/// The most one blow takes from a city: its whole health. A unit has 100
+/// hit points and a blow on one stops there ([`damage`]); a city centre has
+/// 200, and the live host lets a blow on one run to 200. In 178 live
+/// 6-player Deity games (2026-12-08..15) 25 of 385 blows on a city of ours
+/// without walls took more than 100 (a Knight 200 to 25 at t68, a Llanero 200
+/// to 30, a Tank 159 to 33), every one on a health that chained exactly from
+/// the blow before it, and the largest blows on health and on walls alike
+/// stopped at exactly 200 (a Jet Bomber's walls 300 to 100).
+pub const CITY_BLOW_CAP: i32 = 200;
+
+/// [`damage`] for a blow on a city: the same roll and the same draw, capped
+/// at [`CITY_BLOW_CAP`] instead of a unit's 100.
+pub fn damage_to_city(att: f64, def: f64, rng: &mut Rng) -> i32 {
+    let d = 30.0 * ((att - def) / 25.0).exp() * rng.uniform(0.8, 1.2);
+    (d.round() as i32).clamp(1, CITY_BLOW_CAP)
+}
+
 /// [`damage`] with its uniform factor taken at its mean: the blow a
 /// controller should expect without consuming the game RNG or rounding to a
 /// particular roll. Stated here, beside the roll it is the centre of, so the

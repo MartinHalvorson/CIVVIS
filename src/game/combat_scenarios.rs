@@ -493,6 +493,33 @@ fn the_damage_curve_is_the_one_the_parameters_describe() {
 }
 
 #[test]
+fn a_blow_on_a_city_runs_to_its_whole_health() {
+    // A unit has 100 hit points and a blow on one stops there; a city centre
+    // has 200, and the live host lets one blow take up to 200 of it (a Knight
+    // 200 to 25, 12-17 live census). The roll and its draw are the unit's.
+    let mut a = crate::rng::Rng::new(4_166);
+    let mut b = crate::rng::Rng::new(4_166);
+    for (att, def) in [(50.0, 50.0), (60.0, 40.0), (70.0, 30.0), (90.0, 20.0)] {
+        let unit = damage(att, def, &mut a);
+        let city = damage_to_city(att, def, &mut b);
+        if unit < 100 {
+            assert_eq!(city, unit, "below a unit's cap the blows are one roll");
+        } else {
+            assert!(city >= unit, "{att} against {def}: {city} < {unit}");
+        }
+    }
+    // A Knight (48) on a city of strength 13 rolls past 100 (mean 122).
+    let mut rng = crate::rng::Rng::new(4_167);
+    let rolls: Vec<i32> = (0..200)
+        .map(|_| damage_to_city(48.0, 13.0, &mut rng))
+        .collect();
+    assert!(rolls.iter().any(|&roll| roll > 100), "{rolls:?}");
+    assert!(rolls.iter().all(|&roll| roll <= CITY_BLOW_CAP));
+    assert_eq!(damage_to_city(500.0, 1.0, &mut rng), CITY_BLOW_CAP);
+    assert_eq!(damage_to_city(1.0, 500.0, &mut rng), 1);
+}
+
+#[test]
 fn walls_absorb_the_share_of_each_attack_its_parameter_names() {
     // COMBAT_DEFENSE_DAMAGE_PERCENT_MELEE 15, _RANGED 50, _BOMBARD 100.
     // A melee swing barely scratches Outer Defenses; a Bombard takes them
