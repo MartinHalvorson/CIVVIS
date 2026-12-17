@@ -426,49 +426,30 @@ pub fn mutually_exclusive_family(tag: &str) -> Option<&'static str> {
 /// family describes those flags. Independent versions clear nothing here.
 pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
     match tag {
-        "air-surge-2" => &["air-surge"],
         "amenity-project-preemption-2" => &["amenity-project-preemption"],
         "amphibious-siege-train-2" => &["amphibious-siege-train"],
         "amphibious-siege-train-3" => &["amphibious-siege-train", "amphibious-siege-train-2"],
         "bankruptcy-exits-the-drain-2" => &["bankruptcy-exits-the-drain"],
         "battle-planner-2" => &["battle-planner"],
         "battle-planner-3" => &["battle-planner", "battle-planner-2"],
-        "camps-close-the-age-2" => &["camps-close-the-age"],
-        "camps-close-the-age-3" => &["camps-close-the-age", "camps-close-the-age-2"],
+        "camps-close-the-age-3" => &["camps-close-the-age"],
         "campus-adjacency-threshold-2" => &["campus-adjacency-threshold"],
-        "capital-keeps-its-defender-2" => &["capital-keeps-its-defender"],
-        "capital-keeps-its-defender-3" => {
-            &["capital-keeps-its-defender", "capital-keeps-its-defender-2"]
-        }
-        "capture-go-or-stand-down-2" => &["capture-go-or-stand-down"],
         "coastal-city-sites-2" => &["coastal-city-sites"],
-        "declaration-needs-the-edge-2" => &["declaration-needs-the-edge"],
-        "defend-force-holds-the-city-2" => &["defend-force-holds-the-city"],
         "denial-spies-fill-every-slot-2" => &["denial-spies-fill-every-slot"],
         "denial-spies-fill-every-slot-3" => &[
             "denial-spies-fill-every-slot",
             "denial-spies-fill-every-slot-2",
         ],
-        "district-coverage-2" => &["district-coverage"],
         "government-ladder" => &["government-ladder-3"],
         "government-ladder-2" => &["government-ladder-3"],
         "government-ladder-3" => &["government-ladder", "government-ladder-2"],
-        "guns-stay-out-of-reach-2" => &["guns-stay-out-of-reach", "guns-stay-out-of-reach-3"],
-        "guns-stay-out-of-reach-3" => &["guns-stay-out-of-reach", "guns-stay-out-of-reach-2"],
-        "holy-site-where-the-threat-is-2" => &["holy-site-where-the-threat-is"],
+        "guns-stay-out-of-reach-3" => &["guns-stay-out-of-reach"],
         "military-alliance-shield-2" => &["military-alliance-shield"],
         "naval-recon-2" => &["naval-recon"],
         "naval-recon-3" => &["naval-recon", "naval-recon-2"],
         "power-the-laboratory-2" => &["power-the-laboratory"],
         "science-victory-drive-2" => &["science-victory-drive"],
-        "score-seat-raises-wonders-2" => &["score-seat-raises-wonders"],
-        "score-seat-raises-wonders-3" => {
-            &["score-seat-raises-wonders", "score-seat-raises-wonders-2"]
-        }
-        "score-seat-sprints-to-the-tally-2" => &["score-seat-sprints-to-the-tally"],
-        "settler-guard-holds-2" => &["settler-guard-holds"],
-        "settler-shelters-from-the-war-2" => &["settler-shelters-from-the-war"],
-        "settler-target-hysteresis-2" => &["settler-target-hysteresis"],
+        "score-seat-raises-wonders-3" => &["score-seat-raises-wonders-2"],
         _ => &[],
     }
 }
