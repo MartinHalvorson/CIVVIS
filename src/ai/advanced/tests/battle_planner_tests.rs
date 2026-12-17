@@ -306,15 +306,13 @@ fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
     let _ = &plan;
     let units_before = game.player_unit_ids(0).len();
     let mut ai = AdvancedAi::new();
-    assert!(!ai.border_parity, "the gene ships off");
-    assert!(!AdvancedAi::legacy().border_parity);
+    assert!(!AdvancedAi::legacy().border_parity_2);
     let mut untouched = game.clone();
     assert!(
         !ai.border_parity_purchase(&mut untouched, 0),
         "off, nothing is bought"
     );
-    ai.enable_border_parity();
-    assert!(ai.border_parity);
+    ai.enable_border_parity_2();
     let gold_before = game.players[0].gold;
     assert!(
         ai.border_parity_purchase(&mut game, 0),
@@ -342,8 +340,6 @@ fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
         !ai.border_parity_purchase(&mut armed, 0),
         "at parity, nothing is bought"
     );
-    ai.disable_border_parity();
-    assert!(!ai.border_parity);
 }
 
 fn border_parity_native_quotes(game: &mut Game, city: u32) {
@@ -406,7 +402,7 @@ fn border_parity_native_quotes(game: &mut Game, city: u32) {
 fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
     let (mut game, city, _) = border_parity_fixture();
     let mut ai = AdvancedAi::new();
-    ai.enable_border_parity();
+    ai.enable_border_parity_2();
     border_parity_native_quotes(&mut game, city);
     Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(city, 100);
     game.cities.get_mut(&city).unwrap().wall_hp = 100;
@@ -451,7 +447,7 @@ fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
 fn border_parity_saves_one_income_tick_unless_a_city_taker_is_in_reach() {
     let (mut game, city, home) = border_parity_fixture();
     let mut ai = AdvancedAi::new();
-    ai.enable_border_parity();
+    ai.enable_border_parity_2();
     border_parity_native_quotes(&mut game, city);
     Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(city, 100);
     game.cities.get_mut(&city).unwrap().wall_hp = 100;
@@ -533,7 +529,7 @@ fn late_native_parity_shopping(quotes: &[(&str, f64)]) -> (Game, u32, Pos, Advan
         g.spawn_test_unit(kind, 0, pos);
     }
     let mut ai = AdvancedAi::new();
-    ai.enable_border_parity();
+    ai.enable_border_parity_2();
     (g, city, home, ai)
 }
 
@@ -605,46 +601,6 @@ fn a_seat_a_few_era_points_short_names_the_shortfall() {
     assert_eq!(ai.patronage_close_limit(500.0), 0.40);
     ai.disable_age_closer();
     assert!(!ai.age_closer);
-}
-
-#[test]
-fn boosted_bargain_versions_are_registered_reversible_and_exclusive() {
-    for (tag, field) in [
-        ("boosted-bargain-first", "boosted_bargain_first"),
-        ("boosted-bargain-first-2", "boosted_bargain_first_2"),
-        ("boosted-bargain-first-3", "boosted_bargain_first_3"),
-    ] {
-        assert!(
-            GENES
-                .iter()
-                .any(|gene| gene.opt_in() && gene.tag == tag && gene.field == field),
-            "{tag} must be a registered native opt-in"
-        );
-        assert!(
-            crate::ai::advanced::gene_ledger::screenable(tag),
-            "the ledger must be able to price {tag} independently"
-        );
-    }
-    let mut ai = AdvancedAi::new();
-    ai.enable_boosted_bargain_first();
-    assert!(ai.boosted_bargain_first && !ai.boosted_bargain_first_2);
-    ai.enable_boosted_bargain_first_2();
-    assert!(!ai.boosted_bargain_first && ai.boosted_bargain_first_2);
-    ai.enable_boosted_bargain_first();
-    assert!(ai.boosted_bargain_first && !ai.boosted_bargain_first_2);
-    ai.disable_boosted_bargain_first();
-    assert!(!ai.boosted_bargain_first);
-    ai.enable_boosted_bargain_first_2();
-    ai.disable_boosted_bargain_first_2();
-    assert!(!ai.boosted_bargain_first_2);
-    ai.enable_boosted_bargain_first_2();
-    ai.enable_boosted_bargain_first_3();
-    assert!(!ai.boosted_bargain_first && !ai.boosted_bargain_first_2 && ai.boosted_bargain_first_3);
-    ai.enable_boosted_bargain_first();
-    assert!(ai.boosted_bargain_first && !ai.boosted_bargain_first_3);
-    ai.enable_boosted_bargain_first_3();
-    ai.disable_boosted_bargain_first_3();
-    assert!(!ai.boosted_bargain_first_3);
 }
 
 /// `cheapest-wonder-first`: a one-city empire whose capital can finish a
@@ -812,10 +768,7 @@ fn visible_border_staging_fills_one_local_garrison_without_preemption() {
     assert_eq!(ai.border_parity_3_target(&game, 0), None, "off, nothing");
     ai.enable_border_parity_3();
     assert!(ai.border_parity_3);
-    assert!(
-        !ai.border_parity && !ai.border_parity_2,
-        "one family version"
-    );
+    assert!(!ai.border_parity_2, "one family version");
     let (strength, rival, contact, bodies) = ai
         .border_parity_3_target(&game, 0)
         .expect("two visible bodies stage beside the empty city");
@@ -881,16 +834,7 @@ fn visible_border_staging_fills_one_local_garrison_without_preemption() {
     );
     ai.enable_border_parity_2();
     assert!(ai.border_parity_2);
-    assert!(
-        !ai.border_parity && !ai.border_parity_3,
-        "v2 selects itself"
-    );
-    ai.enable_border_parity();
-    assert!(ai.border_parity);
-    assert!(
-        !ai.border_parity_2 && !ai.border_parity_3,
-        "v1 selects itself"
-    );
+    assert!(!ai.border_parity_3, "v2 selects itself");
 }
 
 #[test]
@@ -2220,20 +2164,15 @@ fn rush_route_targets_are_frozen_after_the_first_complete_capital_state() {
 }
 
 #[test]
-fn island_expansion_genes_are_reversible_opt_ins() {
+fn island_exploration_is_a_reversible_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.base.island_exploration);
-    assert!(!ai.overseas_settlement);
 
     ai.enable_island_exploration();
-    ai.enable_overseas_settlement();
     assert!(ai.base.island_exploration);
-    assert!(ai.overseas_settlement);
 
     ai.disable_island_exploration();
-    ai.disable_overseas_settlement();
     assert!(!ai.base.island_exploration);
-    assert!(!ai.overseas_settlement);
 }
 
 #[test]
@@ -9665,245 +9604,6 @@ fn an_isolated_site_is_penalised_and_the_penalty_is_bounded() {
     assert_eq!(
         further, far,
         "the isolation term stops growing past its cap ({further} vs {far})"
-    );
-}
-
-/// ⚠⚠ A BUILDER DOES NOT STOP WORKING BECAUSE IT RAN OUT OF JOBS. It stops
-/// because the one job it scored best cannot be walked to — and then it picks
-/// that same job again next turn, and the turn after that, for the rest of the
-/// game. `advanced_builder_step` prices distance with `wdist`, a straight line
-/// across the map, so a walled-in tile scores exactly as if the unit could
-/// stroll there; the refused step ends the turn and the pin in
-/// `builder_targets` survives to re-select it. See
-/// `builder_step_to_the_first_reachable_job`.
-#[test]
-fn a_builder_whose_best_job_is_walled_off_walks_to_the_next_one() {
-    let setup = || {
-        let (mut game, city, home) = empire_with_a_capital(71_141);
-        for uid in game.units.keys().copied().collect::<Vec<_>>() {
-            if game.units[&uid].owner != 0 {
-                game.remove_unit(uid);
-            }
-        }
-        game.barb_camps.clear();
-        game.barb_naval_camps.clear();
-        for tile in game.map.tiles.values_mut() {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-            tile.resource = None;
-            tile.improvement = Some(crate::name!("farm"));
-            tile.pillaged = false;
-        }
-        game.players[0].techs.extend([
-            crate::name!("mining"),
-            crate::name!("bronze_working"),
-            crate::name!("irrigation"),
-        ]);
-        game.players[0]
-            .explored
-            .extend(game.map.tiles.keys().copied());
-        // Two jobs the capital owns, in opposite directions: the near one is
-        // ringed by mountains, the far one is open ground.
-        let walled = (home.0 + 2, home.1);
-        let open = (home.0 - 4, home.1);
-        for pos in [walled, open] {
-            assert!(game.map.tiles.contains_key(&pos), "{pos:?} is on the map");
-            let tile = game.map.tiles.get_mut(&pos).unwrap();
-            tile.improvement = None;
-            tile.owner_city = Some(city);
-            game.cities.get_mut(&city).unwrap().owned_tiles.push(pos);
-        }
-        for pos in game.nbrs(walled) {
-            assert_ne!(pos, home, "the wall must not be the Builder's own tile");
-            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
-        }
-        let wall = game.nbrs(walled)[0];
-        assert!(
-            !game.rules.is_passable(&game.map.tiles[&wall]),
-            "the ring around the near job is impassable"
-        );
-        assert!(
-            game.rules.is_passable(&game.map.tiles[&open]),
-            "the far job is open ground"
-        );
-        (game, home, walled, open)
-    };
-
-    // Untreated: the Builder scores the walled tile best because it is nearer,
-    // cannot take a step toward it, and gives the turn up — with the pin left
-    // in place, so the next turn produces the same nothing.
-    let (mut stock_game, home, walled, _open) = setup();
-    let builder = stock_game.spawn_test_unit("builder", 0, home);
-    let mut stock = AdvancedAi::new();
-    assert!(!stock.advanced_builder_step(&mut stock_game, 0, builder, GrandStrategy::Expansion));
-    assert_eq!(
-        stock.builder_targets.get(&builder),
-        Some(&walled),
-        "the untreated Builder pins the job it cannot reach"
-    );
-    assert_eq!(
-        stock_game.units[&builder].pos, home,
-        "and does not move at all"
-    );
-    stock_game.units.get_mut(&builder).unwrap().moved = false;
-    assert!(!stock.advanced_builder_step(&mut stock_game, 0, builder, GrandStrategy::Expansion));
-    assert_eq!(
-        stock_game.units[&builder].pos, home,
-        "the pin re-selects the same unreachable tile next turn: this is the stall"
-    );
-
-    // Treated: the same ranking, the same first choice — and when the step is
-    // refused it unpins that tile and starts toward the job it can reach.
-    let (mut game, home, walled, open) = setup();
-    let builder = game.spawn_test_unit("builder", 0, home);
-    let mut treated = AdvancedAi::new();
-    treated.enable_builder_tries_the_next_tile();
-    assert!(treated.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Expansion));
-    assert_ne!(game.units[&builder].pos, home, "the Builder is working");
-    assert!(
-        game.wdist(game.units[&builder].pos, open) < game.wdist(home, open),
-        "and it is walking toward the reachable job, not the walled one"
-    );
-    assert_eq!(
-        treated.builder_targets.get(&builder),
-        Some(&open),
-        "the pin follows the job it can actually reach"
-    );
-    assert_ne!(treated.builder_targets.get(&builder), Some(&walled));
-}
-
-/// The half of the treatment that is *not* the fix: a Builder that refused
-/// because it had nothing left to spend is mid-journey, not stuck, and must
-/// keep the job it is walking to. Dropping the pin there would re-rank the
-/// whole empire every time a Builder ran its movement out.
-#[test]
-fn a_builder_out_of_movement_keeps_the_job_it_is_walking_to() {
-    let (mut game, city, home) = empire_with_a_capital(71_153);
-    for uid in game.units.keys().copied().collect::<Vec<_>>() {
-        if game.units[&uid].owner != 0 {
-            game.remove_unit(uid);
-        }
-    }
-    game.barb_camps.clear();
-    game.barb_naval_camps.clear();
-    for tile in game.map.tiles.values_mut() {
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = Some(crate::name!("farm"));
-        tile.pillaged = false;
-    }
-    game.players[0].techs.extend([
-        crate::name!("mining"),
-        crate::name!("bronze_working"),
-        crate::name!("irrigation"),
-    ]);
-    game.players[0]
-        .explored
-        .extend(game.map.tiles.keys().copied());
-    let job = (home.0 - 4, home.1);
-    let tile = game.map.tiles.get_mut(&job).unwrap();
-    tile.improvement = None;
-    tile.owner_city = Some(city);
-    game.cities.get_mut(&city).unwrap().owned_tiles.push(job);
-
-    let builder = game.spawn_test_unit("builder", 0, home);
-    let mut ai = AdvancedAi::new();
-    ai.enable_builder_tries_the_next_tile();
-    assert!(ai.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Expansion));
-    assert_eq!(ai.builder_targets.get(&builder), Some(&job));
-
-    // Spent: every tile refuses now, including the one it is walking to.
-    game.units.get_mut(&builder).unwrap().moves_left = 0.0;
-    let waypoint = game.units[&builder].pos;
-    assert!(!ai.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Expansion));
-    assert_eq!(game.units[&builder].pos, waypoint);
-    assert_eq!(
-        ai.builder_targets.get(&builder),
-        Some(&job),
-        "an empty movement bar is not a reason to forget the job"
-    );
-}
-
-/// The gene is off in the stock and legacy agents and follows the current
-/// deployment selection when repairs are enabled.
-#[test]
-fn builder_tries_the_next_tile_follows_the_ledger() {
-    assert!(!AdvancedAi::new().base.builder_tries_the_next_tile);
-    assert!(!AdvancedAi::legacy().base.builder_tries_the_next_tile);
-    let mut deployment = AdvancedAi::new();
-    deployment.enable_engine_repairs();
-    assert_eq!(
-        Some(deployment.base.builder_tries_the_next_tile),
-        crate::ai::advanced::gene_ledger::ledger_default_on("builder-tries-the-next-tile"),
-        "the deployment controller must follow the ledger"
-    );
-}
-
-/// The same defect one layer down, where the city-states and the basic ladder
-/// live: `BasicAi::builder_step` ranks every owned job by `wdist`, asks
-/// `step_toward` for the nearest one alone, and returns `false` when that is
-/// refused. See `BasicAi::builder_tries_the_next_tile`.
-#[test]
-fn a_basic_builder_walled_off_from_the_nearest_job_takes_the_next_one() {
-    let setup = || {
-        let (mut game, city, home) = empire_with_a_capital(71_147);
-        for uid in game.units.keys().copied().collect::<Vec<_>>() {
-            if game.units[&uid].owner != 0 {
-                game.remove_unit(uid);
-            }
-        }
-        game.barb_camps.clear();
-        game.barb_naval_camps.clear();
-        for tile in game.map.tiles.values_mut() {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-            tile.resource = None;
-            tile.improvement = Some(crate::name!("farm"));
-            tile.pillaged = false;
-        }
-        game.players[0].techs.extend([
-            crate::name!("mining"),
-            crate::name!("bronze_working"),
-            crate::name!("irrigation"),
-        ]);
-        game.players[0]
-            .explored
-            .extend(game.map.tiles.keys().copied());
-        let walled = (home.0 + 2, home.1);
-        let open = (home.0 - 4, home.1);
-        for pos in [walled, open] {
-            let tile = game.map.tiles.get_mut(&pos).unwrap();
-            tile.improvement = None;
-            tile.owner_city = Some(city);
-            game.cities.get_mut(&city).unwrap().owned_tiles.push(pos);
-        }
-        for pos in game.nbrs(walled) {
-            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
-        }
-        (game, home, open)
-    };
-
-    let (mut stock_game, home, _open) = setup();
-    let builder = stock_game.spawn_test_unit("builder", 0, home);
-    let stock = AdvancedAi::new();
-    assert!(
-        !stock.base.builder_step(&mut stock_game, 0, builder),
-        "the untreated Builder gives its turn up at the first refusal"
-    );
-    assert_eq!(stock_game.units[&builder].pos, home);
-
-    let (mut game, home, open) = setup();
-    let builder = game.spawn_test_unit("builder", 0, home);
-    let mut treated = AdvancedAi::new();
-    treated.enable_builder_tries_the_next_tile();
-    assert!(treated.base.builder_step(&mut game, 0, builder));
-    assert!(
-        game.wdist(game.units[&builder].pos, open) < game.wdist(home, open),
-        "it starts toward the job it can reach"
     );
 }
 

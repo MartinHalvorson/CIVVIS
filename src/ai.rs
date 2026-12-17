@@ -2185,20 +2185,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-in-the-district-list`.
     pub(crate) industry_in_the_district_list: bool,
-    /// `plaza-in-the-district-list`: the empire's first Government Plaza at
-    /// the front of the capital's district list, then the Plaza's Warlord's
-    /// Throne and Grand Master's Chapel ahead of the Harbor. The delegated
-    /// governor's list was the Campus, Commercial Hub, Holy Site and Theater
-    /// only, so the cities it builds for never opened a Plaza: 7 of 30 live
-    /// runs (October 5) built one, the earliest at turn 81 and most after
-    /// 159, against a district buildable from turns 27-40 at 30 production.
-    /// Without it there is no Grand Master's Chapel, the one building that
-    /// lets Faith buy land units (`faith_purchase_land_units`), and those runs
-    /// ended on 960-3,590 unspent Faith. See `plaza_wanted_here` and
-    /// `plaza_building_item`.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `plaza-in-the-district-list`.
-    pub(crate) plaza_in_the_district_list: bool,
     /// `kristina-builds-the-bibliotheque`: on Sweden's seat the Government
     /// Plaza's tier buildings are the Ancestral Hall, then the Queen's
     /// Bibliotheque, and the Plaza itself waits neither for a Prophet race
@@ -3282,10 +3268,6 @@ pub struct BasicAi {
     /// `solvency-first-trade-slot`; Advanced production turns it on after its
     /// repeated positive standard-screen result.
     pub(crate) solvency_first_trade_slot: bool,
-    /// Whether a Builder whose nearest improvable tile cannot be stepped
-    /// toward tries the next one instead of giving up the turn. Opt-in gene
-    /// `builder-tries-the-next-tile`; see `builder_step`.
-    pub(crate) builder_tries_the_next_tile: bool,
     /// Count a nearby barbarian ship as a home emergency only when its
     /// terrain-accurate next-turn attack envelope reaches one of our assets
     /// for a meaningful blow. Harmless ships remain legal ranged targets so
@@ -4676,7 +4658,6 @@ impl BasicAi {
             industry_before_the_army_2: false,
             industry_before_the_army_3: false,
             industry_in_the_district_list: false,
-            plaza_in_the_district_list: false,
             kristina_builds_the_bibliotheque: false,
             kristina_fills_to_theme: false,
             industrial_hub: false,
@@ -4800,7 +4781,6 @@ impl BasicAi {
             deck_follows_the_queue: false,
             deck_queue_signature: RefCell::new(BTreeMap::new()),
             solvency_first_trade_slot: false,
-            builder_tries_the_next_tile: false,
             naval_threat_triage: false,
             explore_goal: RefCell::new(HashMap::new()),
             unit_motion: BTreeMap::new(),

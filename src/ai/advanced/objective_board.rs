@@ -351,7 +351,7 @@ pub const CAMP_VALUE: f64 = 120.0;
 /// A Deter row is worth this share of the contact city.
 pub const DETER_SHARE: f64 = 0.3;
 /// Deter the strongest bordering major while our power is under this share
-/// of theirs — `border_parity`'s own ratio.
+/// of theirs — `BORDER_PARITY_RATIO`.
 pub const DETER_POWER_RATIO: f64 = 0.8;
 /// The arrival factor per turn late.
 pub const LATE_FACTOR: f64 = 0.7;

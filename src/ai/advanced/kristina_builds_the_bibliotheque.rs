@@ -83,12 +83,6 @@ impl BasicAi {
             .find_map(|building| Self::civ_building(g, pid, cid, building))
     }
 
-    /// Whether an open Prophet race holds the first Plaza back. Never on
-    /// Sweden's seat under the gene.
-    pub(crate) fn plaza_waits_for_the_prophet(&self, g: &Game, pid: usize) -> bool {
-        !self.kristina_builds_here(g, pid) && self.plaza_prophet_race_open(g, pid)
-    }
-
     /// Whether `pid`'s original capital has no site for a Government Plaza
     /// (or no longer stands).
     pub(crate) fn capital_cannot_hold_the_plaza(g: &Game, pid: usize) -> bool {
@@ -99,28 +93,6 @@ impl BasicAi {
                 city.is_capital && city.original_owner == pid
             })
             .is_none_or(|capital| Self::plaza_site_item(g, pid, capital).is_none())
-    }
-
-    /// The empire's first Plaza for `cid`: [`BasicAi::plaza_item`], and on
-    /// Sweden's seat under the gene any original city of ours when the capital
-    /// has no site for one.
-    pub(crate) fn plaza_item_for_seat(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if let Some(item) = Self::plaza_item(g, pid, cid) {
-            return Some(item);
-        }
-        if !self.kristina_builds_here(g, pid) {
-            return None;
-        }
-        let city = &g.cities[&cid];
-        if city.owner != pid
-            || city.is_capital
-            || city.original_owner != pid
-            || !Self::plaza_absent(g, pid)
-            || !Self::capital_cannot_hold_the_plaza(g, pid)
-        {
-            return None;
-        }
-        Self::plaza_site_item(g, pid, cid)
     }
 }
 

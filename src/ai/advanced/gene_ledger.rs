@@ -388,14 +388,12 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "enter-the-prophet-race",
     "settler-backlog-brake",
     "border-parity",
-    "boosted-bargain-first",
     "early-project-restraint",
     "chase-every-boost",
     "treasury-at-work-2",
     "builder-workforce-recovery",
     "culture-building-catchup",
     "research-building-catchup",
-    "lane-delegates-production",
     "age-closer",
     "boost-first-research",
     "builder-before-the-army",
@@ -1307,23 +1305,19 @@ mod tests {
 
     #[test]
     fn a_forced_parity_arm_wins_over_the_deployed_mutually_exclusive_version() {
-        for forced in ["border-parity", "border-parity-2"] {
+        for forced in ["border-parity-2", "border-parity-3"] {
             let mut ai = AdvancedAi::new();
             ai.enable_live_bridge_universe();
             ai.apply_gene_ledger_with_forced_live(&[forced]);
 
             assert_eq!(
-                ai.border_parity,
-                forced == "border-parity",
-                "the requested parity version must be active: {forced}"
-            );
-            assert_eq!(
                 ai.border_parity_2,
                 forced == "border-parity-2",
                 "the requested parity version must be active: {forced}"
             );
-            assert!(
-                !ai.border_parity_3,
+            assert_eq!(
+                ai.border_parity_3,
+                forced == "border-parity-3",
                 "a forced parity version must clear the deployed sibling: {forced}"
             );
         }
@@ -1332,7 +1326,7 @@ mod tests {
     #[test]
     fn a_forced_parity_arm_reports_the_same_winner_as_its_flags() {
         let baseline = deployment_treatments_with_forced_live(&[]);
-        let baseline_parity_arms = ["border-parity", "border-parity-2", "border-parity-3"]
+        let baseline_parity_arms = ["border-parity-2", "border-parity-3"]
             .into_iter()
             .filter(|tag| baseline.contains(tag))
             .count();
@@ -1341,20 +1335,18 @@ mod tests {
             "the deployment may select no parity arm or exactly one version"
         );
 
-        let version_one = deployment_treatments_with_forced_live(&["border-parity"]);
-        assert!(version_one.contains(&"border-parity"));
-        assert!(!version_one.contains(&"border-parity-2"));
-        assert!(!version_one.contains(&"border-parity-3"));
-
         let version_two = deployment_treatments_with_forced_live(&["border-parity-2"]);
-        assert!(!version_two.contains(&"border-parity"));
         assert!(version_two.contains(&"border-parity-2"));
         assert!(!version_two.contains(&"border-parity-3"));
+
+        let version_three = deployment_treatments_with_forced_live(&["border-parity-3"]);
+        assert!(!version_three.contains(&"border-parity-2"));
+        assert!(version_three.contains(&"border-parity-3"));
 
         // Stacked, the last forced arm the ledger holds off wins: a forced arm
         // the deployment already ships is no override. Which arms are held is
         // re-decided by every published batch, so read it from the ledger.
-        let order = ["border-parity-2", "border-parity"];
+        let order = ["border-parity-2", "border-parity-3"];
         let stacked = deployment_treatments_with_forced_live(&order);
         let winner = order
             .iter()
@@ -1362,7 +1354,7 @@ mod tests {
             .copied()
             .find(|tag| super::ledger_held_live_treatment(tag) || super::ledger_held_opt_in(tag))
             .expect("at most one parity version ships, so a forced arm is held");
-        for tag in ["border-parity", "border-parity-2", "border-parity-3"] {
+        for tag in ["border-parity-2", "border-parity-3"] {
             assert_eq!(
                 stacked.contains(&tag),
                 tag == winner,
