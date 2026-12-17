@@ -2933,6 +2933,13 @@ impl Game {
         Arc::try_unwrap(arc).unwrap_or_else(|shared| (*shared).clone())
     }
 
+    pub(in crate::game) fn luxury_amenity_allocations_shared(
+        &self,
+        pid: usize,
+    ) -> Arc<BTreeMap<u32, i64>> {
+        self.luxury_amenity_allocations_uncached_arc(pid, None)
+    }
+
     fn luxury_amenity_allocations_uncached_arc(
         &self,
         pid: usize,
