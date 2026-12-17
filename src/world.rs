@@ -157,13 +157,24 @@ impl Tile {
             fallout_until,
             storm,
         } = self;
-        (*terrain == other.terrain)
+        #[inline]
+        fn opt_u32(v: Option<u32>) -> u64 {
+            v.map_or(u64::MAX, u64::from)
+        }
+        #[inline]
+        fn opt_usize(v: Option<usize>) -> usize {
+            v.unwrap_or(usize::MAX)
+        }
+        let opts_diff = (opt_u32(*owner_city) ^ opt_u32(other.owner_city))
+            | ((opt_usize(*continent) ^ opt_usize(other.continent)) as u64)
+            | ((opt_usize(*improvement_owner) ^ opt_usize(other.improvement_owner)) as u64);
+        let plain_eq = (opts_diff == 0)
+            & (*terrain == other.terrain)
             & (*feature == other.feature)
             & (*resource == other.resource)
             & (*improvement == other.improvement)
             & (*district == other.district)
             & (*wonder == other.wonder)
-            & (*owner_city == other.owner_city)
             & (*storm == other.storm)
             & (*road == other.road)
             & (*coastal_lowland == other.coastal_lowland)
@@ -176,14 +187,22 @@ impl Tile {
             & (*submerged == other.submerged)
             & (*assumed_traversable == other.assumed_traversable)
             & (*assumed_navigable == other.assumed_navigable)
-            & (*improvement_owner == other.improvement_owner)
-            & (*continent == other.continent)
             & (*river_edges == other.river_edges)
-            & (*cliff_edges == other.cliff_edges)
-            & (*disaster_faith == other.disaster_faith)
-            & (*disaster_food == other.disaster_food)
-            & (*disaster_production == other.disaster_production)
-            & (*district_foundation == other.district_foundation)
+            & (*cliff_edges == other.cliff_edges);
+        if !plain_eq {
+            return false;
+        }
+        let float_bits_diff = (disaster_faith.to_bits() ^ other.disaster_faith.to_bits())
+            | (disaster_food.to_bits() ^ other.disaster_food.to_bits())
+            | (disaster_production.to_bits() ^ other.disaster_production.to_bits());
+        if float_bits_diff != 0
+            && !(*disaster_faith == other.disaster_faith
+                && *disaster_food == other.disaster_food
+                && *disaster_production == other.disaster_production)
+        {
+            return false;
+        }
+        *district_foundation == other.district_foundation
     }
 }
 
@@ -404,11 +423,17 @@ impl TileMemory {
             return;
         }
         let mut redacted: Vec<(Pos, RememberedTile)> = Vec::new();
+        let has_overrides = self.overrides.is_some();
         for &(pos, res) in self.resource_positions.iter() {
             if !is_hidden(res) {
                 continue;
             }
-            if let Some(&entry) = self.get(&pos) {
+            let entry_opt = if has_overrides {
+                self.get(&pos)
+            } else {
+                self.tiles.get(&pos)
+            };
+            if let Some(&entry) = entry_opt {
                 if entry.tile.resource.is_some_and(&mut is_hidden) {
                     let mut copy = entry;
                     copy.tile.resource = None;
@@ -470,10 +495,18 @@ impl TileMemory {
     fn record_content_write(&mut self, at: Option<Pos>) {
         let epoch = next_tile_memory_epoch();
         self.content_epoch = epoch;
-        let log = std::sync::Arc::make_mut(&mut self.writes);
         if at.is_none() {
-            log.clear();
-        } else if log.len() >= TILE_MEMORY_WRITE_LOG {
+            if std::sync::Arc::strong_count(&self.writes) > 1 {
+                self.writes = std::sync::Arc::new(vec![(epoch, None)]);
+            } else {
+                let log = std::sync::Arc::make_mut(&mut self.writes);
+                log.clear();
+                log.push((epoch, None));
+            }
+            return;
+        }
+        let log = std::sync::Arc::make_mut(&mut self.writes);
+        if log.len() >= TILE_MEMORY_WRITE_LOG {
             log.drain(..TILE_MEMORY_WRITE_LOG / 2);
         }
         log.push((epoch, at));
@@ -615,14 +648,34 @@ impl TileMemory {
     /// `stamp_overrides` when `stamps` is shared.
     pub fn mark_seen_many(&mut self, positions: impl Iterator<Item = Pos>, turn: u32) {
         if std::sync::Arc::strong_count(&self.stamps) > 1 {
-            let mut dirty: Vec<(Pos, u32)> = Vec::new();
-            let fast_stamps = self.overrides.is_none()
-                && self.stamp_overrides.is_none()
-                && self.stamps.len() == self.tiles.len();
-            if fast_stamps {
-                for pos in positions {
-                    if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
-                        dirty.push((pos, turn));
+            thread_local! {
+                static MARK_SEEN_DIRTY: std::cell::RefCell<Vec<(Pos, u32)>> =
+                    const { std::cell::RefCell::new(Vec::new()) };
+            }
+            let mut dirty = MARK_SEEN_DIRTY.with(|cell| {
+                let mut v = std::mem::take(&mut *cell.borrow_mut());
+                v.clear();
+                v
+            });
+            let same_keys = self.overrides.is_none() && self.stamps.len() == self.tiles.len();
+            if same_keys {
+                if let Some(ov) = self.stamp_overrides.as_deref() {
+                    for pos in positions {
+                        if let Some(&base_last) = self.stamps.get(&pos) {
+                            let cur = match ov.binary_search_by_key(&pos, |&(p, _)| p) {
+                                Ok(i) => ov[i].1,
+                                Err(_) => base_last,
+                            };
+                            if cur != turn {
+                                dirty.push((pos, turn));
+                            }
+                        }
+                    }
+                } else {
+                    for pos in positions {
+                        if self.stamps.get(&pos).is_some_and(|&last| last != turn) {
+                            dirty.push((pos, turn));
+                        }
                     }
                 }
             } else {
@@ -632,24 +685,25 @@ impl TileMemory {
                     }
                 }
             }
-            if dirty.is_empty() {
-                return;
-            }
-            if self.stamp_overrides.as_deref().map_or(0, Vec::len) + dirty.len()
-                <= MAX_TILE_STAMP_OVERRIDES
-            {
-                if !dirty.windows(2).all(|w| w[0].0 < w[1].0) {
-                    dirty.sort_unstable_by_key_shared(|&(p, _)| p);
-                    dirty.dedup_by_key(|&mut (p, _)| p);
+            if !dirty.is_empty() {
+                if self.stamp_overrides.as_deref().map_or(0, Vec::len) + dirty.len()
+                    <= MAX_TILE_STAMP_OVERRIDES
+                {
+                    if !dirty.windows(2).all(|w| w[0].0 < w[1].0) {
+                        dirty.sort_unstable_by_key_shared(|&(p, _)| p);
+                        dirty.dedup_by_key(|&mut (p, _)| p);
+                    }
+                    self.apply_sorted_stamp_updates(&dirty);
+                } else {
+                    self.materialize_stamp_overrides();
+                    let stamps = std::sync::Arc::make_mut(&mut self.stamps);
+                    for &(pos, t) in &dirty {
+                        stamps.insert(pos, t);
+                    }
                 }
-                self.apply_sorted_stamp_updates(&dirty);
-                return;
             }
-            self.materialize_stamp_overrides();
-            let stamps = std::sync::Arc::make_mut(&mut self.stamps);
-            for (pos, t) in dirty {
-                stamps.insert(pos, t);
-            }
+            dirty.clear();
+            MARK_SEEN_DIRTY.with(|cell| *cell.borrow_mut() = dirty);
             return;
         }
         self.materialize_stamp_overrides();
@@ -718,12 +772,21 @@ impl TileMemory {
         if std::sync::Arc::strong_count(&self.tiles) > 1
             && existing_ov_len + tiles.len() <= MAX_TILE_MEMORY_OVERRIDES
         {
+            type RememberScratch = (Vec<Pos>, Vec<(Pos, u32)>);
+            thread_local! {
+                static REMEMBER_SCRATCH: std::cell::RefCell<RememberScratch> =
+                    const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+            }
+            let (mut written_positions, mut stamp_updates) = REMEMBER_SCRATCH.with(|cell| {
+                let (mut wp, mut su) = std::mem::take(&mut *cell.borrow_mut());
+                wp.clear();
+                su.clear();
+                (wp, su)
+            });
             let track_positions = tiles.len() <= TILE_MEMORY_WRITE_LOG / 2;
-            let mut written_positions: Vec<Pos> = if track_positions {
-                tiles.iter().map(|&(p, _)| p).collect()
-            } else {
-                Vec::new()
-            };
+            if track_positions {
+                written_positions.extend(tiles.iter().map(|&(p, _)| p));
+            }
             // Fast-path already-strictly-sorted unique batches (the common case
             // from `refresh_visibility_snapshot_inner`) without sorting or
             // copying every 176-byte `RememberedTile`.
@@ -746,7 +809,7 @@ impl TileMemory {
                 out
             };
             let mut res_changes: Vec<(Pos, Option<Name>)> = Vec::new();
-            let mut stamp_updates: Vec<(Pos, u32)> = Vec::with_capacity(deduped.len());
+            stamp_updates.reserve(deduped.len());
             let mut added_new_no_prev = 0usize;
             let has_prev_overrides = self.overrides.is_some();
             for &(pos, tile) in &deduped {
@@ -823,10 +886,12 @@ impl TileMemory {
             self.apply_sorted_stamp_updates(&stamp_updates);
             if track_positions {
                 self.record_content_write_batch(&written_positions);
-                written_positions.clear();
             } else {
                 self.record_content_write(None);
             }
+            written_positions.clear();
+            stamp_updates.clear();
+            REMEMBER_SCRATCH.with(|cell| *cell.borrow_mut() = (written_positions, stamp_updates));
             return;
         }
         self.materialize_overrides();
@@ -2810,17 +2875,52 @@ impl WorldMap {
     /// Direction index from one adjacent tile to another, accounting for the
     /// east-west cylindrical seam or, on a globe, for the tile's own outline.
     /// An arena has no seam to account for.
+    #[inline]
     pub fn direction_to(&self, from: Pos, to: Pos) -> Option<usize> {
+        #[inline]
+        fn direct_dir(dq: i32, dr: i32) -> Option<usize> {
+            match (dq, dr) {
+                (1, 0) => Some(0),
+                (1, -1) => Some(1),
+                (0, -1) => Some(2),
+                (-1, 0) => Some(3),
+                (-1, 1) => Some(4),
+                (0, 1) => Some(5),
+                _ => None,
+            }
+        }
         if let Some(sphere) = self.sphere() {
             return sphere.direction_to(from, to);
         }
+        let dq = to.0 - from.0;
+        let dr = to.1 - from.1;
         // A step changes the offset column by at most one. Away from
         // the seam, every neighbour is already in its own column. Keep
-        // the folded walk at either edge, including on narrow maps where
+        // the folded walk at either edge on narrow or Möbius maps where
         // several directions can lead to the same tile.
         let (col, _) = hex::axial_to_offset(from.0, from.1);
         if self.topology == Topology::Rectangle || (col > 0 && col < self.width - 1) {
-            return hex::neighbors(from).into_iter().position(|p| p == to);
+            return direct_dir(dq, dr);
+        }
+        if self.topology == Topology::Cylinder
+            && self.width > 2
+            && (col == 0 || col == self.width - 1)
+        {
+            if !(-1..=1).contains(&dr) {
+                return None;
+            }
+            let (to_col, _) = hex::axial_to_offset(to.0, to.1);
+            if to_col < 0 || to_col >= self.width {
+                return None;
+            }
+            if let Some(d) = direct_dir(dq, dr) {
+                return Some(d);
+            }
+            return if col == 0 {
+                direct_dir(dq - self.width, dr)
+            } else {
+                direct_dir(dq + self.width, dr)
+            };
         }
         hex::neighbors(from)
             .into_iter()
