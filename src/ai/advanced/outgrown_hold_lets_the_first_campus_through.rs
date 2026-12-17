@@ -104,7 +104,8 @@ impl AdvancedAi {
     ) -> bool {
         self.outgrown_hold_first_campus_board_open(g, pid, plan)
             && !g.player_city_ids(pid).into_iter().any(|other| {
-                other != cid && g.city_has_district_family(&g.cities[&other], crate::name!("campus"))
+                other != cid
+                    && g.city_has_district_family(&g.cities[&other], crate::name!("campus"))
             })
     }
 
