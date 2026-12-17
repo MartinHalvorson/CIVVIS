@@ -872,7 +872,7 @@ impl ProductionRuleTables {
     }
 
     #[inline]
-    fn get(rules: &crate::rules::Rules) -> &Self {
+    pub(in crate::game) fn get(rules: &crate::rules::Rules) -> &Self {
         rules
             .production_rule_tables
             .get_or_init(|| ProductionRuleTables::build(rules))
@@ -881,6 +881,30 @@ impl ProductionRuleTables {
     #[inline]
     fn district_family_of(&self, d: Name) -> Option<Name> {
         self.district_family.get(d.id() as usize).copied().flatten()
+    }
+
+    #[inline]
+    pub(in crate::game) fn building_replaces_of(&self, building: Name) -> Option<Name> {
+        self.building_replaces
+            .get(building.id() as usize)
+            .copied()
+            .flatten()
+    }
+
+    #[inline]
+    pub(in crate::game) fn building_district_family_of(&self, building: Name) -> Option<Name> {
+        self.building_district_family
+            .get(building.id() as usize)
+            .copied()
+    }
+
+    #[inline]
+    pub(in crate::game) fn resource_slot_of(&self, resource: Name) -> Option<usize> {
+        self.resource_slot
+            .get(resource.id() as usize)
+            .copied()
+            .filter(|&s| s != u8::MAX)
+            .map(usize::from)
     }
 }
 
@@ -1516,7 +1540,21 @@ impl Game {
         if !unlocked {
             return false;
         }
-        if m.unique_to.is_some() && !self.uses_civ6_content(pid) {
+        if check_obsolete {
+            let obsolete =
+                bit_has_tech(tech_civic_bits, m.obsolete_tech_bit).unwrap_or_else(|| {
+                    self.rules.units[unit]
+                        .obsolete_tech
+                        .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
+                });
+            if obsolete {
+                return false;
+            }
+        }
+        let mut uses_civ6_cache: Option<bool> = None;
+        let mut uses_civ6 =
+            || -> bool { *uses_civ6_cache.get_or_insert_with(|| self.uses_civ6_content(pid)) };
+        if m.unique_to.is_some() && !uses_civ6() {
             return false;
         }
         let names = ProductionNames::get();
@@ -1561,17 +1599,22 @@ impl Game {
             }
         }
         let minor_or_barb = player.is_minor || player.is_barbarian;
-        let resolve_repl = |u: Name| -> Name {
+        let mut civ_idx_cache: Option<Option<usize>> = None;
+        let mut resolve_repl = |u: Name| -> Name {
             if minor_or_barb {
                 return u;
             }
-            if let Some((Some(civ_idx), _)) = self.player_civ_and_pantheon_idx(pid) {
+            let civ_idx = *civ_idx_cache.get_or_insert_with(|| {
+                self.player_civ_and_pantheon_idx(pid)
+                    .and_then(|(idx, _)| idx)
+            });
+            if let Some(civ_idx) = civ_idx {
                 if let Some(pairs) = t.civ_unit_repls.get(civ_idx) {
                     let is_byz = player.civ == "Byzantium";
                     if pairs.is_empty() && !is_byz {
                         return u;
                     }
-                    if !self.uses_civ6_content(pid) {
+                    if !uses_civ6() {
                         return u;
                     }
                     if is_byz && !self.byzantium_uses_basil_kit(pid) {
@@ -1596,15 +1639,6 @@ impl Game {
             return false;
         }
         if check_obsolete {
-            let obsolete =
-                bit_has_tech(tech_civic_bits, m.obsolete_tech_bit).unwrap_or_else(|| {
-                    self.rules.units[unit]
-                        .obsolete_tech
-                        .is_some_and(|tech| self.has_tech_with_bits(pid, tech_civic_bits, tech))
-                });
-            if obsolete {
-                return false;
-            }
             if let Some(base) = m.upgrade_to {
                 if minor_or_barb || !m.upgrade_to_has_repl {
                     if m.upgrade_to_buildable {
@@ -4213,6 +4247,17 @@ impl Game {
                     let unit_item = Item::Unit { unit: name };
                     let unit_ok = city_owned
                         && (flags & (U_RELIGIOUS | U_ROCK_OR_NAT)) == 0
+                        && !(if fast_bits {
+                            ((tbits_raw >> meta.obsolete_tech_bit) & 1) != 0
+                        } else {
+                            bit_has_tech(tech_civic_bits, meta.obsolete_tech_bit).unwrap_or_else(
+                                || {
+                                    self.rules.units[name].obsolete_tech.is_some_and(|tech| {
+                                        self.has_tech_with_bits(pid, tech_civic_bits, tech)
+                                    })
+                                },
+                            )
+                        })
                         && meta
                             .unique_to
                             .is_none_or(|civ| civ == player_civ_name && uses_civ6_flag())
@@ -4231,17 +4276,6 @@ impl Game {
                                     || !all_city_district_families.contains(&fam))
                         })
                         && (minor_or_barb || resolve_unit_replacement(name) == name)
-                        && !(if fast_bits {
-                            ((tbits_raw >> meta.obsolete_tech_bit) & 1) != 0
-                        } else {
-                            bit_has_tech(tech_civic_bits, meta.obsolete_tech_bit).unwrap_or_else(
-                                || {
-                                    self.rules.units[name].obsolete_tech.is_some_and(|tech| {
-                                        self.has_tech_with_bits(pid, tech_civic_bits, tech)
-                                    })
-                                },
-                            )
-                        })
                         && !meta.upgrade_to.is_some_and(|base| {
                             let target = if minor_or_barb || !meta.upgrade_to_has_repl {
                                 base
@@ -4598,15 +4632,18 @@ impl Game {
         let player_society = player.secret_society.as_deref();
         let mut active_districts_mask = 0u64;
         let mut project_active_mask = 0u64;
+        let at_war_any = self.war_mask_cached(pid) != Some(0);
         for (&built, &position) in city.districts.iter() {
             if self.district_is_active(city, built, position) {
                 let family = district_family_fast(built);
                 let bit = 1u64 << (family.id() & 63);
                 project_active_mask |= bit;
                 scratch.project_active_districts.push(family);
-                if !self.unit_ids_at(position).iter().any(|unit| {
-                    self.units[unit].owner != pid && self.is_at_war(pid, self.units[unit].owner)
-                }) {
+                if !at_war_any
+                    || !self.unit_ids_at(position).iter().any(|unit| {
+                        self.units[unit].owner != pid && self.is_at_war(pid, self.units[unit].owner)
+                    })
+                {
                     active_districts_mask |= bit;
                     scratch.active_district_families.push(family);
                 }
@@ -4661,8 +4698,7 @@ impl Game {
                     }
                     let congress_district = meta.district_family;
                     if congress_district != city_center
-                        && ((active_districts_mask & (1u64 << (congress_district.id() & 63))) == 0
-                            || !active_district_families.contains(&congress_district))
+                        && (active_districts_mask & (1u64 << (congress_district.id() & 63))) == 0
                     {
                         return;
                     }
@@ -4683,6 +4719,11 @@ impl Game {
                         )
                     };
                     if !unlocked {
+                        return;
+                    }
+                    if congress_district != city_center
+                        && !active_district_families.contains(&congress_district)
+                    {
                         return;
                     }
                     if ((city_buildings_mask & (1u64 << (name.id() & 63))) != 0
