@@ -13306,7 +13306,6 @@ mod capital_watch_slinger;
 /// gene: it changes no decision. See `docs/COMMITMENTS.md`.
 pub mod commitments;
 mod competitive_economy;
-mod envoys_open_the_siege_road;
 mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;

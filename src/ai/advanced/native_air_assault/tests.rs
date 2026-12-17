@@ -31,6 +31,7 @@ fn fixture() -> (Game, AdvancedAi, Pos, u32, Vec<u32>) {
     // 60-HP, strength-67 city without its still-unexecuted bomber sortie.
     std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 67.0);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.air_surge_2 = true;
     // The general plan drifted to a different war after the spotting board.
     ai.plan = Some(StrategicPlan {
         strategy: GrandStrategy::Conquest,

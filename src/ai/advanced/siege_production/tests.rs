@@ -822,7 +822,9 @@ fn a_high_walled_target_is_supplied_with_guns_in_parallel() {
     for gene in [false, true] {
         let (mut g, mut ai, plan, home, target) = siege_gap_case();
         ai.enable_lane_delegates_production_2();
-        if gene {}
+        if gene {
+            ai.enable_breaker_supply_scales_2();
+        }
         g.players[0]
             .techs
             .insert(crate::name::Name::new("military_engineering"));

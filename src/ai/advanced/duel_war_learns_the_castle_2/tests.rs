@@ -77,6 +77,7 @@ fn a_rival_engine_near_the_capital_calls_castles_at_peace() {
     ai.enable_duel_war_learns_the_castle();
     ai.enable_air_surge_2();
     assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
+    ai.enable_duel_war_learns_the_castle();
     assert_eq!(
         ai.native_duel_capital_wall_research(&g, 0),
         Some(crate::name!("castles"))

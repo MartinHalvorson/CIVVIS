@@ -120,6 +120,7 @@ fn the_first_faith_source_paid_work_and_missing_host_quotes_are_not_displaced() 
 #[test]
 fn the_last_slot_reservation_leaves_the_qualified_campus_visible() {
     let (mut g, mut ai, city, _, faith, campus) = fixture();
+    ai.enable_culture_seat_theater_first_2();
     ai.enable_culture_faith_opens_at_the_theaters();
     g.cities.get_mut(&city).unwrap().pop = 4;
     Arc::make_mut(&mut g.host_buildable)

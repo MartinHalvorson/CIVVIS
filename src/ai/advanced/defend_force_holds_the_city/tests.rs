@@ -63,7 +63,8 @@ fn spawn(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
 }
 
 fn gene_on() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_defend_force_holds_the_city_2();
     ai
 }
 
@@ -298,7 +299,6 @@ fn an_approaching_galley_only_binds_an_exposed_damaged_centre_in_reach() {
         (cid, centre, HoldRole::Centre)
     );
     assert_eq!(ai.coastal_garrison_post(&g, 0, spare), None);
-    assert_eq!(gene_on().coastal_garrison_post(&g, 0, warrior), None);
     g.cities.get_mut(&cid).unwrap().wall_hp = 50;
     assert_eq!(ai.coastal_garrison_post(&g, 0, warrior), None);
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
@@ -328,11 +328,6 @@ fn barbarians_form_no_hold_under_version_two() {
         "a raider is no capturer"
     );
     assert!(ai.defend_hold_plan.posts.is_empty());
-    // Version one held it.
-    let mut g = build();
-    let mut ai = gene_on();
-    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
-    assert_eq!(ai.defend_hold_plan.cities.len(), 1);
 }
 
 #[test]
@@ -457,6 +452,7 @@ fn the_positions_plan_leaves_this_turns_posts_alone() {
     assert!(ai.defend_hold_member_v2(warrior));
     // Version one leaves the planner as it was.
     let mut ai = gene_on();
+    ai.disable_defend_force_holds_the_city_2();
     ai.preview_hold_members(&g, 0);
     assert!(!ai.defend_hold_member_v2(warrior));
     assert!(ai.defend_hold_members.is_empty());

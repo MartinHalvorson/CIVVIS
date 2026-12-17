@@ -2155,6 +2155,7 @@ fn settler_target_hysteresis_v2_shares_a_permanently_blocked_site() {
     let other = game.spawn_test_unit("settler", 0, staging);
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    ai.enable_settler_target_hysteresis();
     ai.settler_targets.insert(dropping, target);
     std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(target);
 

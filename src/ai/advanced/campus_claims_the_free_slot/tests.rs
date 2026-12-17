@@ -204,7 +204,8 @@ fn earlier_culture_and_other_targets_keep_their_campus_claims() {
 }
 
 fn armed() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_campus_claims_the_free_slot_2();
     ai
 }
 
@@ -413,7 +414,7 @@ fn a_small_city_keeps_its_slot() {
     let (mut game, ranked) = campus_less_empire(95_104, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
     for cid in &ranked {
-        game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP - 1;
+        game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP_2 - 1;
     }
     let ai = armed();
     let plan = ai.assess(&game, 0);
@@ -461,7 +462,8 @@ fn version_two_claims_every_eligible_city_from_two_citizens() {
         game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP_2;
     }
     let mut v1 = game.clone();
-    let ai = armed();
+    let mut ai = armed();
+    ai.disable_campus_claims_the_free_slot_2();
     let plan = ai.assess(&v1, 0);
     ai.claim_free_slot_campus(&mut v1, 0, &plan);
     assert!(

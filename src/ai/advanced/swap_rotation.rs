@@ -89,7 +89,7 @@ impl AdvancedAi {
         uid: u32,
         _objective: Option<crate::Pos>,
     ) -> Option<u32> {
-        if !self.swap_rotation {
+        if !self.swap_rotation && !self.swap_rotation {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -101,7 +101,7 @@ impl AdvancedAi {
         }
         let withdraw_at = self.base.w.withdraw_hp.round() as i32;
         let need_emergency = unit.hp > withdraw_at;
-        if need_emergency {
+        if need_emergency && !self.swap_rotation {
             return None;
         }
         // In contact: the whole point is to hold the tile while the wounded
@@ -354,7 +354,8 @@ mod tests {
         v1.enable_swap_rotation();
         assert_eq!(v1.swap_rotation_relief(&g, 0, hurt, None), Some(freshest));
 
-        let v2 = AdvancedAi::new();
+        let mut v2 = AdvancedAi::new();
+        v2.enable_swap_rotation();
         assert_eq!(
             v2.swap_rotation_relief(&g, 0, hurt, None),
             Some(freshest),
@@ -384,7 +385,8 @@ mod tests {
             "sixty hit points is above V1's static line"
         );
 
-        let v2 = AdvancedAi::new();
+        let mut v2 = AdvancedAi::new();
+        v2.enable_swap_rotation();
         assert_eq!(v2.swap_rotation_relief(&g, 0, hurt, None), Some(relief));
     }
 

@@ -1580,6 +1580,7 @@ fn culture_unlocks_bands_before_the_late_government_ladder() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_government_ladder_2();
     ai.enable_culture_cold_war_window();
+    ai.chase_every_boost_2 = true;
     let mut plan = StrategicPlan {
         strategy: GrandStrategy::Culture,
         target_player: None,

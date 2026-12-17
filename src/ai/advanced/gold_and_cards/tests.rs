@@ -98,6 +98,7 @@ fn the_treasury_keeps_one_defender_while_a_city_is_threatened() {
         0.0,
         "unseen without the signal"
     );
+    on.enable_native_emergency_purchase_2();
     assert_eq!(on.threatened_city_gold_floor(&g, 0, &calm), defender);
     on.disable_threatened_city_reserve();
     assert_eq!(on.threatened_city_gold_floor(&g, 0, &threatened), 0.0);

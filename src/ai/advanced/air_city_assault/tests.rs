@@ -34,7 +34,8 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<u32>) {
         assessed_turn: 1,
         rush: false,
     };
-    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.air_surge_2 = true;
     (g, ai, plan, cavalry, bombers)
 }
 
@@ -535,6 +536,7 @@ fn a_breach_nobody_can_finish_draws_the_nearest_body_in() {
 #[test]
 fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
     let (mut g, mut ai, plan, cavalry, bombers) = fixture();
+    ai.disable_air_surge_2();
     g.remove_unit(cavalry);
     // A picket that sees the city but is no cavalry the maneuver could use.
     let picket = g.spawn_test_unit("infantry", 0, (18, 10));
@@ -570,6 +572,7 @@ fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
 
     // Version one keeps its cavalry-led maneuver only.
     let (mut g, mut ai, plan, cavalry, _) = fixture();
+    ai.disable_air_surge_2();
     g.remove_unit(cavalry);
     g.spawn_test_unit("infantry", 0, (18, 10));
     ai.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 2);
@@ -577,6 +580,7 @@ fn the_wing_bombs_a_visible_city_with_no_cavalry_in_reach() {
 
     // An unseen city still waits for a spotter.
     let (mut g, mut ai, plan, cavalry, _) = fixture();
+    ai.disable_air_surge_2();
     g.remove_unit(cavalry);
     ai.enable_air_surge_2();
     ai.observe_air_assault_frame(BTreeSet::new(), 2);
@@ -657,6 +661,7 @@ fn the_wing_clears_a_guarded_breach_before_the_capture() {
 fn a_breach_body_closes_in_under_shared_blows() {
     let run = |v2: bool| {
         let (mut g, mut ai, plan, cavalry, bombers) = fixture();
+        ai.disable_air_surge_2();
         g.remove_unit(cavalry);
         let breached = g.found_city_for(1, (30, 10), None);
         {
@@ -715,6 +720,7 @@ fn a_breach_body_closes_in_under_shared_blows() {
 fn a_soldier_spots_an_unseen_city_for_the_wing() {
     let run = |v2: bool| {
         let (mut g, mut ai, plan, cavalry, _) = fixture();
+        ai.disable_air_surge_2();
         g.remove_unit(cavalry);
         let infantry = g.spawn_test_unit("infantry", 0, (16, 10));
         let target = (20, 10);

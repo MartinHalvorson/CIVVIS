@@ -105,7 +105,8 @@ fn slinger(game: &mut Game, capital: u32, gap: i32) -> u32 {
 }
 
 fn armed() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_capital_archers_before_the_surprise_2();
     ai
 }
 
@@ -795,6 +796,7 @@ fn version_two_opens_the_door_at_two_and_a_half_times_in_the_opening() {
     power(&mut game, 1, 150.0);
 
     let mut one = armed();
+    one.disable_capital_archers_before_the_surprise_2();
     one.observe_turn_start_hostiles(&game, 0);
     assert!(
         one.capital_archers_threat(&game, 0).is_none(),

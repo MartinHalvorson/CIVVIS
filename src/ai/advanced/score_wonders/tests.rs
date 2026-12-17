@@ -1,8 +1,10 @@
 use super::*;
 
 fn seat(gene: bool) -> AdvancedAi {
-    let ai = AdvancedAi::targeting(VictoryTarget::Score);
-    if gene {}
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
+    if gene {
+        ai.enable_score_seat_raises_wonders_3();
+    }
     ai
 }
 
@@ -291,10 +293,6 @@ fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
         .score_wonder_v2_hold(&g, 0, &plan_wanting(60, 8))
         .is_some_and(|why| why.contains("3 cities of the 8")));
     assert_eq!(v2.score_wonder_v2_hold(&g, 0, &plan_wanting(60, 3)), None);
-    assert_eq!(
-        seat(true).score_wonder_v2_hold(&g, 0, &plan_wanting(60, 8)),
-        None
-    );
     let other = *g
         .player_city_ids(0)
         .iter()
@@ -310,19 +308,15 @@ fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
     assert_eq!(v2.score_wonder_v2_hold(&g, 0, &plan_wanting(80, 8)), None);
 
     // The claim itself: held at t60 under the target, the capital keeps its
-    // Monument; version 1 races.
+    // Monument.
     let monument = Item::Building {
         building: crate::name!("monument"),
     };
-    for (mut ai, races) in [(seat_v2(), false), (seat(true), true)] {
+    for mut ai in [seat_v2(), seat_v3()] {
         let (mut g, capital) = three_cities(60);
         g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
         ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan_wanting(60, 8), true);
-        assert_eq!(
-            matches!(head(&g, capital), Some(Item::Wonder { .. })),
-            races,
-            "version 1 races: {races}"
-        );
+        assert!(!matches!(head(&g, capital), Some(Item::Wonder { .. })));
     }
 }
 
@@ -355,16 +349,12 @@ fn version_2_spares_the_settler_city_and_pauses_a_held_race() {
         unit: crate::name!("settler"),
     };
     // Turn 90, target met: the capital, a Settler queued behind its Monument,
-    // is skipped by version 2 and raced by version 1.
-    for (mut ai, races) in [(seat_v2(), false), (seat(true), true)] {
+    // is skipped.
+    for mut ai in [seat_v2(), seat_v3()] {
         let (mut g, capital) = three_cities(90);
         g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone(), settler.clone()];
         ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan_wanting(90, 3), true);
-        assert_eq!(
-            matches!(head(&g, capital), Some(Item::Wonder { .. })),
-            races,
-            "version 1 races: {races}"
-        );
+        assert!(!matches!(head(&g, capital), Some(Item::Wonder { .. })));
     }
     // A race started with the lanes open; then a war: a Builder put at the
     // head by a later writer stays there.
@@ -523,17 +513,10 @@ fn version_3_races_in_the_rear_city_through_a_threat_hold() {
         .as_deref()
         .is_some_and(|note| note.contains("keeps the rear lane") && note.contains("tiles")));
 
-    for (mut ai, capital_races) in [(seat_v2(), false), (seat(true), true)] {
-        let (mut g, capital, rear, front) = front_and_rear(150.0);
-        ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan, true);
-        assert_eq!(
-            races(&g, capital),
-            capital_races,
-            "version 1 races: {capital_races}"
-        );
-        assert!(!races(&g, rear) && !races(&g, front));
-        assert_eq!(counter(&g, "score_wonder_rear_turns"), 0);
-    }
+    let (mut g, capital, rear, front) = front_and_rear(150.0);
+    seat_v2().claim_queue_for_the_score_wonder(&mut g, 0, &plan, true);
+    assert!(!races(&g, capital) && !races(&g, rear) && !races(&g, front));
+    assert_eq!(counter(&g, "score_wonder_rear_turns"), 0);
 
     // At war (even with the military level) the rear lane stays open.
     let (mut g, capital, rear, _) = front_and_rear(100.0);

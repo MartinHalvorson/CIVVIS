@@ -3030,6 +3030,13 @@ impl AdvancedAi {
             .round() as i64
     }
 
+    /// How many envoy orders the live bridge sends this turn. The planning
+    /// board places no more than that, so it never counts influence the host
+    /// was not asked for. Headless play has no cap.
+    pub fn set_envoy_order_budget(&mut self, placements: Option<usize>) {
+        self.envoy_order_budget = placements;
+    }
+
     pub(super) fn advanced_envoys(
         &self,
         g: &mut Game,
@@ -3039,7 +3046,7 @@ impl AdvancedAi {
     ) {
         let liquidity_reserve = self.banked_envoy_liquidity_reserve(g, pid);
         let mut placed = 0usize;
-        let budget = usize::MAX;
+        let budget = self.envoy_order_budget.unwrap_or(usize::MAX);
         while g.players[pid].envoys_free > 0 && placed < budget {
             let target = g
                 .players

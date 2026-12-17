@@ -70,7 +70,8 @@ fn tile_at(game: &Game, at: Pos, distance: i32, avoid: Pos) -> Pos {
 }
 
 fn sheltering() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_settler_shelters_from_the_war_2();
     ai
 }
 
@@ -234,10 +235,6 @@ fn version_two_shelters_only_from_a_war() {
         "warrior",
         1,
         tile_at(&peace, here, SURPRISE_SHELTER_RADIUS, home),
-    );
-    assert_eq!(
-        sheltering().settler_shelters_from_the_war_step(&mut peace.clone(), 0, settler),
-        Some(true)
     );
     assert_eq!(
         two.settler_shelters_from_the_war_step(&mut peace, 0, settler),

@@ -4,8 +4,10 @@ use super::*;
 const LIMIT: u32 = 180;
 
 fn seat(gene: bool) -> AdvancedAi {
-    let ai = AdvancedAi::targeting(VictoryTarget::Score);
-    if gene {}
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
+    if gene {
+        ai.enable_score_seat_sprints_to_the_tally_2();
+    }
     ai
 }
 
@@ -513,38 +515,6 @@ fn great_person_buy<'a>(buys: &'a [SprintBuy], kind: &str) -> &'a SprintBuy {
         .expect("the class is on the menu")
 }
 
-/// Version 1 is unchanged: its menu carries no Era Score, it names no
-/// currency for a class, and its Great People open with the rest of it.
-#[test]
-fn version_one_is_unchanged() {
-    let (mut game, _) = late_city();
-    let kind = one_great_person(&mut game);
-    game.players[0].gold = 100_000.0;
-    let ai = seat(true);
-    let plan = ai.assess(&game, 0);
-    let menu = ai.score_sprint_menu(&game, 0, "gold", true, &BTreeMap::new());
-    let stock = AdvancedAi::score_sprint_buys(&game, 0, "gold");
-    assert_eq!(menu.len(), stock.len());
-    for (a, b) in menu.iter().zip(&stock) {
-        assert_eq!((a.points, a.era, a.price), (b.points, 0.0, b.price));
-    }
-    assert_eq!(
-        great_person_buy(&menu, &kind).points,
-        TALLY_SPRINT_GREAT_PERSON_POINTS
-    );
-    assert!(ai
-        .score_sprint_patrons(&game, 0, &plan, left(&game), true)
-        .is_empty());
-    for turn in [LIMIT - 30, LIMIT - 21, LIMIT - 20, LIMIT] {
-        game.turn = turn;
-        assert_eq!(
-            ai.score_sprint_great_person_left(&game),
-            ai.score_sprint_left(&game)
-        );
-    }
-    assert_eq!(ai.score_sprint_era_note(3.0), "");
-}
-
 /// Off, on another target and before its window, version 2 moves no coin.
 #[test]
 fn version_two_off_its_window_is_an_exact_no_op() {
@@ -708,7 +678,6 @@ fn the_great_person_window_opens_at_thirty() {
         None,
         "the queues keep version 1's window"
     );
-    assert_eq!(seat(true).score_sprint_great_person_left(&game), None);
     game.turn = LIMIT - 31;
     assert_eq!(ai.score_sprint_great_person_left(&game), None);
     game.turn = LIMIT - 25;

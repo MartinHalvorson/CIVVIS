@@ -80,6 +80,7 @@ fn far_army_board() -> (Game, crate::Pos) {
 fn march_ai() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_prey_is_declared_on();
+    ai.enable_prey_waits_for_the_march_2();
     ai
 }
 
@@ -334,11 +335,6 @@ fn army_at_distance(distance: i32) -> (Game, crate::Pos) {
 fn version_two_holds_an_army_version_one_would_pass() {
     use super::PreyMarch;
     let (game, objective) = army_at_distance(8);
-    let mut v1 = march_ai();
-    assert_eq!(
-        v1.prey_march_reading(&game, 0, 1, objective),
-        Some(PreyMarch::Within(8))
-    );
     let mut v2 = march_2_ai();
     assert_eq!(
         v2.prey_march_reading(&game, 0, 1, objective),

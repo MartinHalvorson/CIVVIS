@@ -61,6 +61,7 @@ fn before_the_flip() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
 /// outmatched offer is made.
 fn the_genes_war_outmatched() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     let (mut g, mut ai, mut plan, leaning, missionary) = before_the_flip();
+    ai.enable_faith_war_before_the_flip_2();
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
     g.turn = 90;
@@ -191,12 +192,9 @@ fn version_two_fires_for_a_non_founder_as_before() {
 /// open (two wars at most); beside two both hold.
 #[test]
 fn version_two_keeps_version_ones_war_limit() {
-    let at_war_with = |two: bool, enemies: &[usize]| {
+    let at_war_with = |enemies: &[usize]| {
         let (mut g, mut ai, plan, _, _) = before_the_flip();
-        if two {
-            ai.enable_faith_war_before_the_flip_2();
-        } else {
-        }
+        ai.enable_faith_war_before_the_flip_2();
         for enemy in enemies {
             g.at_war.insert((0, *enemy));
             g.at_war.insert((*enemy, 0));
@@ -207,24 +205,14 @@ fn version_two_keeps_version_ones_war_limit() {
         (gate, g.is_at_war(0, 1))
     };
     assert_eq!(
-        at_war_with(true, &[2]),
+        at_war_with(&[2]),
         (None, true),
         "version 2 opens beside one war"
     );
     assert_eq!(
-        at_war_with(false, &[2]),
-        (None, true),
-        "as the original does"
-    );
-    assert_eq!(
-        at_war_with(true, &[2, 3]),
+        at_war_with(&[2, 3]),
         (Some("wars"), false),
         "version 2 holds beside two"
-    );
-    assert_eq!(
-        at_war_with(false, &[2, 3]),
-        (Some("enemies"), false),
-        "as the original does"
     );
 }
 

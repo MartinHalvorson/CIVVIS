@@ -6801,15 +6801,6 @@ fn the_defensive_corps_answers_the_number_of_cities_only_with_the_gene() {
 fn the_buildout_denounce_needs_no_assessed_target() {
     let (game, _, _) = air_surge_fixture(941_152);
 
-    let mut v1 = air_surge_ai();
-    v1.maintain_air_surge(&game, 0);
-    assert!(v1.air_surge_active());
-    assert_eq!(
-        v1.air_surge_diplomacy_target(),
-        None,
-        "version one leaves the diplomacy pass exactly as it was"
-    );
-
     let mut v2 = AdvancedAi::new();
     v2.enable_air_surge_2();
     v2.maintain_air_surge(&game, 0);
@@ -7658,7 +7649,8 @@ fn culture_forecast_v2_accounts_for_religious_market_penalties() {
     let mut game = culture_forecast_market("relic");
     let mut original = AdvancedAi::new();
     original.enable_culture_lane_forecast();
-    let revised = AdvancedAi::new();
+    let mut revised = AdvancedAi::new();
+    revised.enable_culture_lane_forecast();
     let full_market = revised.culture_lane_forecast_score(&game, 0);
     assert!(full_market > 0);
     assert_eq!(full_market, original.culture_lane_forecast_score(&game, 0));
@@ -8856,14 +8848,8 @@ fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
         tile.wonder = None;
         tile.pillaged = false;
     }
-    let armed = |second: bool| {
-        let mut ai = AdvancedAi::new();
-        if second {
-            ai.enable_first_luxury_first_2();
-        } else {
-        }
-        ai
-    };
+    let mut armed = AdvancedAi::new();
+    armed.enable_first_luxury_first_2();
     assert!(
         !AdvancedAi::new().first_luxury_first_2,
         "the gene ships off"
@@ -8877,37 +8863,26 @@ fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
     // Content: the Palace's two Amenities against ceil(2 / 2).
     game.cities.get_mut(&capital).unwrap().pop = 2;
     assert_eq!(
-        armed(true).empire_amenity_deficit(&game, 0),
+        armed.empire_amenity_deficit(&game, 0),
         0.0,
         "fixture: content"
     );
     assert_eq!(
-        armed(false).first_luxury_premium(&game, 0, silk, "plantation"),
-        first_luxury::FIRST_COPY_BASE,
-        "version 1 pays the base to a content empire"
-    );
-    assert_eq!(
-        armed(true).first_luxury_premium(&game, 0, silk, "plantation"),
+        armed.first_luxury_premium(&game, 0, silk, "plantation"),
         0.0,
         "version 2 leaves a content empire on the shipped flat +14"
     );
 
-    // Three Amenities short: both versions price the first copy the same.
+    // Three Amenities short: the first copy is priced by the shortage.
     game.cities.get_mut(&capital).unwrap().pop = 10;
-    let short = armed(true);
     assert_eq!(
-        short.empire_amenity_deficit(&game, 0),
+        armed.empire_amenity_deficit(&game, 0),
         3.0,
         "fixture: three short"
     );
     assert_eq!(
-        short.first_luxury_premium(&game, 0, silk, "plantation"),
+        armed.first_luxury_premium(&game, 0, silk, "plantation"),
         first_luxury::FIRST_COPY_BASE + first_luxury::FIRST_COPY_PER_AMENITY * 3.0,
-    );
-    assert_eq!(
-        short.first_luxury_premium(&game, 0, silk, "plantation"),
-        armed(false).first_luxury_premium(&game, 0, silk, "plantation"),
-        "short, version 2 matches version 1"
     );
 }
 

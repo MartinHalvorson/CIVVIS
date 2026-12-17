@@ -32,7 +32,9 @@ fn seat(lane: VictoryTarget, pad: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(lane);
     ai.enable_science_victory_drive();
     ai.enable_science_drive_answers_the_launch();
-    if pad {}
+    if pad {
+        ai.enable_science_drive_answers_from_the_pad_2();
+    }
     ai
 }
 
@@ -104,10 +106,12 @@ fn a_seat_one_project_behind_answers_under_version_2() {
         g.players[1].science_projects.insert(project.to_string());
     }
     let mut v1 = seat(VictoryTarget::Religion, true);
+    v1.disable_science_drive_answers_from_the_pad_2();
     v1.maintain_science_drive(&g, 0);
     assert!(v1.science_drive().is_none(), "v1: one behind is not level");
 
     let mut v2 = seat(VictoryTarget::Religion, false);
+    v2.disable_science_drive_answers_from_the_pad_2();
     v2.enable_science_drive_answers_from_the_pad_2();
     assert!(v2.answer_holds_the_pad(&g, 0));
     v2.maintain_science_drive(&g, 0);

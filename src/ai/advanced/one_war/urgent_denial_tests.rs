@@ -540,6 +540,7 @@ fn a_winning_second_front_on_a_standing_capital_is_kept_under_version_two() {
     let second = Some(OneWarPeace::SecondFront);
     ai.enable_second_front_kept_when_winning();
     assert_eq!(ai.one_war_peace(&g, 0, 2), second, "version one");
+    ai.enable_second_front_kept_when_winning();
     assert_eq!(ai.one_war_peace(&g, 0, 2), None, "its capital stands");
     let capital = g.player_city_ids(2)[0];
     assert!(g.cities[&capital].is_capital);

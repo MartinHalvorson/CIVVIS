@@ -71,7 +71,8 @@ fn walled_border(gap: i32, theirs: f64) -> (Game, u32, u32) {
 }
 
 fn climbing() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_border_cities_wall_against_the_stronger();
     ai
 }
 

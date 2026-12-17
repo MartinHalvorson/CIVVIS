@@ -343,6 +343,7 @@ fn a_siege_that_is_present_but_not_winning_is_stood_down_by_version_two() {
     let rounds = 1 + STALL_TURNS + CAPTURE_STALL_TURNS;
 
     let mut v2 = AdvancedAi::new();
+    v2.enable_capture_go_or_stand_down();
     assert!(
         !v2.capture_go_or_stand_down,
         "one version of the family plays"
@@ -431,6 +432,7 @@ fn a_capture_waiting_on_a_coming_breaker_is_not_stood_down() {
     // nearest breaker `nearest` tiles out, closing in every turn or not.
     let run = |game: &Game, started_ago: u32, nearest: i32, closing: bool| {
         let mut ai = AdvancedAi::new();
+        ai.enable_capture_go_or_stand_down();
         ai.enable_siege_needs_a_breaker();
         aim(&mut ai, game, target);
         let mut g = game.clone();
@@ -509,6 +511,7 @@ fn a_capture_whose_train_gathers_on_its_staging_ring_is_not_stood_down() {
     let rounds = 2 + CAPTURE_GO_TURNS;
     let run = |game: &Game, gene: bool, started_ago: u32| {
         let mut ai = AdvancedAi::new();
+        ai.enable_capture_go_or_stand_down();
         if gene {
             ai.enable_siege_needs_a_breaker();
         }
@@ -571,6 +574,7 @@ fn a_muster_around_the_breaker_that_came_is_not_stood_down() {
     // unless `left`, when the reading again finds none and none comes.
     let run = |game: &Game, gene: bool, after: u32, left: bool| {
         let mut ai = AdvancedAi::new();
+        ai.enable_capture_go_or_stand_down();
         ai.enable_siege_needs_a_breaker();
         if gene {
             ai.enable_stall_waits_for_the_breach();
@@ -680,6 +684,7 @@ fn a_siege_that_steps_forward_starts_its_stall_reading_again() {
     // The siege stage on each round, as `assess_siege` writes it.
     let run = |game: &Game, gene: bool, stages: &[SiegeStage]| {
         let mut ai = AdvancedAi::new();
+        ai.enable_capture_go_or_stand_down();
         if gene {
             ai.enable_stall_waits_for_the_breach();
         }
@@ -1069,6 +1074,7 @@ fn new_walls_knocked_down_are_progress_under_the_gene() {
             .expect("a land hex beside the objective");
         game.spawn_test_unit("warrior", 0, beside);
         let mut ai = AdvancedAi::new();
+        ai.enable_capture_go_or_stand_down();
         if gene {
             ai.enable_stall_rebases_on_new_walls();
         }

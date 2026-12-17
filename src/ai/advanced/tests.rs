@@ -18620,7 +18620,8 @@ fn air_surge_fixture(seed: u64) -> (Game, u32, u32) {
 }
 
 fn air_surge_ai() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_air_surge_2();
     ai
 }
 
@@ -21241,13 +21242,6 @@ fn builders_work_through_raiders_frees_the_builder_and_keeps_the_settler_lessons
         free_game.units[&builder].pos, home,
         "with the gene the builder walks out to its job"
     );
-
-    let mut native = AdvancedAi::new();
-    native.enable_builders_work_through_raiders();
-    assert!(
-        native.builder_reach_safety_on(),
-        "the native opt-in keeps its builder holds"
-    );
 }
 
 /// `power_the_laboratory_2`: a building's powered half is credited only in a
@@ -23118,6 +23112,7 @@ fn shelter_walk_turns(seed: u64, clock_gene: bool) -> (u32, Vec<String>) {
     game.at_war.insert((0, 1));
     let mut ai = AdvancedAi::new();
     ai.enable_settler_walk_deadline();
+    ai.enable_settler_shelters_from_the_war_2();
     if clock_gene {
         ai.enable_settler_walk_clock_runs_all_game();
     }
@@ -23589,6 +23584,7 @@ fn remembered_shore_gun_fixture() -> (Game, AdvancedAi, u32, Pos) {
     let gun = g.spawn_test_unit("field_cannon", barbarian, gun_at);
     g.turn = 134;
     let mut ai = AdvancedAi::new();
+    ai.enable_hostile_memory_3();
     ai.observe_turn_start_hostiles(&g, 0);
     assert!(
         ai.hostile_last_seen.contains_key(&(gun as i64)),

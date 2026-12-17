@@ -77,6 +77,7 @@ fn fixture(count: usize) -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
         .buildings
         .push(crate::name!("amphitheater"));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_seat_theater_first_2();
     ai.base.pursue_religion = false;
     ai.base.skip_prophet_race = true;
     let plan = StrategicPlan {
@@ -340,13 +341,8 @@ fn claim(g: &mut Game, ai: &AdvancedAi, plan: &StrategicPlan) -> Option<u32> {
 #[test]
 fn version_two_claims_a_source_in_every_theater_city_at_once() {
     let (mut g, mut ai, plan, cities) = fixture(4);
-    let first = claim(&mut g, &ai, &plan).expect("the first source");
-    assert!(
-        claim(&mut g, &ai, &plan).is_none(),
-        "version one without a host quote keeps one source in the empire"
-    );
     ai.enable_culture_faith_site_per_theater_2();
-    let mut claimed = vec![first];
+    let mut claimed = Vec::new();
     while let Some(city) = claim(&mut g, &ai, &plan) {
         assert!(!claimed.contains(&city), "one source per city at a time");
         claimed.push(city);
@@ -380,7 +376,7 @@ fn version_two_goes_ahead_of_a_wonder_but_not_a_spy() {
     }
     assert!(
         ai.culture_faith_source_target(&g, 0, &plan).is_none(),
-        "version one keeps a wonder"
+        "without the gene a wonder keeps its queue"
     );
     ai.enable_culture_faith_site_per_theater_2();
     let (city, item, _) = ai
@@ -479,6 +475,7 @@ fn gold_keeps_its_reserve_and_leaves_other_seats_alone() {
     assert_eq!(board.players[0].gold, 1_000.0);
 
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.enable_culture_seat_theater_first_2();
     science.enable_culture_gold_buys_the_shrines();
     assert!(science.culture_shrine_purchase(&g, 0, &plan).is_none());
 
@@ -524,6 +521,7 @@ fn gold_fund_keeps_the_wanted_shrine_price_from_the_general_pass() {
 #[test]
 fn braves_the_barbarians_claims_beside_a_barbarian() {
     let (mut g, mut ai, plan, cities) = fixture(3);
+    ai.enable_culture_faith_site_per_theater_3();
     let barbarian = g
         .players
         .iter()

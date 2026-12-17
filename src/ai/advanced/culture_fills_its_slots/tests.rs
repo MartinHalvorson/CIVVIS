@@ -359,6 +359,7 @@ fn the_holy_site_keeps_its_slot() {
         ai.culture_slot_item(&game, 0, city, &plan).is_some(),
         "with the faith gene off the free slot is the claim's"
     );
+    ai.enable_culture_seat_theater_first_2();
     ai.base.pursue_religion = false;
     ai.base.skip_prophet_race = true;
     ai.enable_culture_faith_site_per_theater_3();

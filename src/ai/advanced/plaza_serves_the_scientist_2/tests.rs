@@ -56,7 +56,8 @@ fn head(g: &Game, city: u32) -> Option<String> {
 }
 
 fn scientist(target: VictoryTarget) -> AdvancedAi {
-    let ai = AdvancedAi::targeting(target);
+    let mut ai = AdvancedAi::targeting(target);
+    ai.enable_plaza_serves_the_scientist_3();
     ai
 }
 

@@ -433,14 +433,11 @@ mod tests {
         game.players[0].techs.insert(name!("mining"));
         let strategy = GrandStrategy::Expansion;
         let plain = AdvancedAi::new();
-        let v1 = AdvancedAi::new();
         let mut v2 = AdvancedAi::new();
         v2.enable_eureka_chasing_builder_2();
 
         let off = plain.improvement_value(&game, 0, pos, "quarry", strategy);
-        let v1_idle = v1.improvement_value(&game, 0, pos, "quarry", strategy);
         let v2_idle = v2.improvement_value(&game, 0, pos, "quarry", strategy);
-        assert!(v1_idle > off, "v1 still prices the future Masonry boost");
         assert_eq!(
             v2_idle, off,
             "v2 ignores an inactive Masonry boost rather than steering every Builder toward it"

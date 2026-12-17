@@ -34,6 +34,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32) {
 #[test]
 fn an_archer_does_not_step_where_one_blow_destroys_it() {
     let (mut g, mut ai, archer, _, _) = fixture();
+    ai.enable_guns_stay_out_of_reach_3();
     ai.mark_gun_lethal_tiles(&g, 0);
     let lethal = &ai.base.unit_lethal_blows[&archer];
     assert!(lethal.contains_key(&(18, 10)), "{lethal:?}");

@@ -41,7 +41,8 @@ fn second_city(game: &mut Game) -> u32 {
 }
 
 fn armed() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_chase_every_boost_2();
     ai
 }
 
