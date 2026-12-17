@@ -536,6 +536,10 @@ fn a_gift_is_legal_buys_nothing_and_a_demand_is_refused() {
         gold: 25.0,
         ..DealItems::default()
     };
+    // A treasury counts toward military power, which an agenda can read;
+    // the host's figures are pinned so the gift is priced on its own.
+    std::sync::Arc::make_mut(&mut game.observed_military_power)
+        .extend([(0, 1_000.0), (1, 1_000.0)]);
     let opinion_before = game.relationship_opinion(1, 0);
     let gold_before = (game.players[0].gold, game.players[1].gold);
     game.do_trade(0, 1, &gift, &DealItems::default())
