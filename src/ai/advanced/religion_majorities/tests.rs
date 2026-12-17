@@ -334,3 +334,93 @@ fn the_spreader_shores_up_the_thin_majority() {
     assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
     assert_eq!(g.units[&uid].charges, charges - 1, "the holdout takes it");
 }
+
+#[test]
+fn war_holdout_spread_requires_corps_protection_and_peaceful_rivals_finished() {
+    let (mut g, mut ai, nearby, uid) = campaign();
+    let other_city = g.player_city_ids(2)[0];
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    // Default / single-gene off: never targets an at-war rival.
+    assert!(!ai.religion_target_war_allowed(&g, 0, 1, "Taoism"));
+    ai.enable_religion_finishes_majorities();
+    assert!(
+        !ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "needs corps-comes-home-alive so condemners are evaded"
+    );
+    ai.enable_corps_comes_home_alive();
+
+    // Player 2 is still peaceful and unconverted: finish peaceful fronts first.
+    assert!(
+        !ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "peaceful unconverted major rival still exists"
+    );
+
+    // Once every peaceful major rival follows our faith, the at-war holdout opens.
+    g.cities
+        .get_mut(&other_city)
+        .unwrap()
+        .pressure
+        .insert("Taoism".into(), 1000.0);
+    assert!(g.civ_follows_religion(2, "Taoism"));
+    assert!(
+        ai.religion_target_war_allowed(&g, 0, 1, "Taoism"),
+        "only unconverted major rival is at war"
+    );
+
+    // Adjacent spreader converts the unguarded at-war holdout instead of freezing.
+    let charges = g.units[&uid].charges;
+    assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
+    assert_eq!(
+        g.units[&uid].charges,
+        charges - 1,
+        "spreader converts unguarded at-war holdout"
+    );
+    let _ = nearby;
+}
+
+#[test]
+fn war_holdout_spreader_still_evades_visible_condemner_and_prefers_unguarded_city() {
+    let (mut g, mut ai, guarded_city, uid) = campaign();
+    ai.enable_religion_finishes_majorities();
+    ai.enable_corps_comes_home_alive();
+    // Convert player 2 so at-war player 1 is the sole remaining holdout.
+    let other_city = g.player_city_ids(2)[0];
+    g.cities
+        .get_mut(&other_city)
+        .unwrap()
+        .pressure
+        .insert("Taoism".into(), 1000.0);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    // Place a visible enemy warrior in the guarded city beside the multi-charge spreader.
+    let warrior = g.spawn_test_unit("warrior", 1, g.cities[&guarded_city].pos);
+    assert!(ai.city_guarded_by_war_enemy(&g, 0, g.cities[&guarded_city].pos));
+
+    // Multi-charge spreader flees the condemner rather than staying to die.
+    let start = g.units[&uid].pos;
+    let charges = g.units[&uid].charges;
+    assert!(charges > 1);
+    let mut multi = g.clone();
+    assert!(ai.advanced_religious_step(&mut multi, 0, uid, true));
+    assert_eq!(
+        multi.units[&uid].charges, charges,
+        "multi-charge flees condemner"
+    );
+    assert_ne!(multi.units[&uid].pos, start);
+
+    // A 1-charge spreader spends its final charge cleanly instead of fleeing.
+    let mut final_charge = g.clone();
+    final_charge.units.get_mut(&uid).unwrap().charges = 1;
+    assert!(ai.advanced_religious_step(&mut final_charge, 0, uid, true));
+    assert!(
+        !final_charge.units.contains_key(&uid),
+        "final charge spent and unit consumed cleanly"
+    );
+
+    // Removing the soldier makes the city unguarded again.
+    g.remove_unit(warrior);
+    assert!(!ai.city_guarded_by_war_enemy(&g, 0, g.cities[&guarded_city].pos));
+}

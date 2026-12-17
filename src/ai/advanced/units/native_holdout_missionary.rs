@@ -46,8 +46,9 @@ impl AdvancedAi {
                 _ => return false,
             }
         }
-        let Some(holdout) = holdout.filter(|&rival| converted > 0 && !g.is_at_war(pid, rival))
-        else {
+        let Some(holdout) = holdout.filter(|&rival| {
+            converted > 0 && self.religion_target_war_allowed(g, pid, rival, faith)
+        }) else {
             return false;
         };
         let Some((_, uid, city)) = g

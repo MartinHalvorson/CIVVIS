@@ -156,7 +156,7 @@ impl AdvancedAi {
 
     /// Whether a spreader beside a city it could convert would spend its
     /// last charge on it: the exception to fleeing.
-    pub(super) fn last_charge_spends_here(g: &Game, pid: usize, uid: u32) -> bool {
+    pub(super) fn last_charge_spends_here(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         if unit.charges != 1 || g.rules.units[unit.kind].religious_spread <= 0.0 {
             return false;
@@ -175,7 +175,7 @@ impl AdvancedAi {
             .any(|city| {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
     }
@@ -213,7 +213,7 @@ impl AdvancedAi {
             return None;
         }
         // `last-charge-joins-the-army`: a kept charge flees like any other.
-        if Self::last_charge_spends_here(g, pid, uid) && !self.keeps_its_last_charge(g, pid, uid) {
+        if self.last_charge_spends_here(g, pid, uid) && !self.keeps_its_last_charge(g, pid, uid) {
             return None;
         }
         let home_distance = |position: Pos| {
