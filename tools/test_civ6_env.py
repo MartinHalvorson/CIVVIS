@@ -530,7 +530,9 @@ class WindowsUserDirectory(unittest.TestCase):
                 os.utime(candidate / "HallofFame.sqlite", (stamp, stamp))
             self.assertEqual(civ6_env.windows_documents_user_dir(candidates), candidates[1])
 
-    def test_mod_locations_say_they_are_unmeasured(self):
+    def test_mod_locations_say_what_has_been_measured(self):
+        """The install's DLC folder, by the Windows games of 2026-12-16; the
+        user folder by nobody."""
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(civ6_env, "on_windows", return_value=True), \
                 mock.patch.dict(os.environ, {"CIV6_INSTALL": temporary,
@@ -539,7 +541,8 @@ class WindowsUserDirectory(unittest.TestCase):
         self.assertEqual([(name, path) for name, path, _ in rows],
                          [("install DLC", Path(temporary) / "DLC"),
                           ("user Mods", Path(temporary) / "Mods")])
-        self.assertTrue(all("UNMEASURED" in evidence for _, _, evidence in rows))
+        self.assertEqual(["UNMEASURED" in evidence for _, _, evidence in rows], [False, True])
+        self.assertIn("measured on Windows 2026-12-16", rows[0][2])
 
 
 class ScannedUserModsFolder(unittest.TestCase):

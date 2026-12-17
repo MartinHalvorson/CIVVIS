@@ -54,6 +54,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
+from civ6_control import steam_workshop_x64  # noqa: E402
 
 #: The interface version this build's library exports (`strings` on
 #: libsteam_api.dylib, 2026-12-06: STEAMUGC_INTERFACE_VERSION015).
@@ -310,8 +311,13 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
         extra = {}
         if env.on_windows():
             extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        done = runner(child_command(library, timeout_s, ids),
-                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 20, **extra)
+        if steam_workshop_x64.needed():
+            command = steam_workshop_x64.prepare(Path(tmp), library, ugc_interface(library),
+                                                 timeout_s, ids)
+        else:
+            command = child_command(library, timeout_s, ids)
+        done = runner(command, cwd=tmp, capture_output=True, text=True,
+                      timeout=timeout_s + 20, **extra)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if not lines:
         raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "
