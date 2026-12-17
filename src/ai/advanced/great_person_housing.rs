@@ -585,8 +585,11 @@ impl AdvancedAi {
             let redirectable = match city.queue.first() {
                 None => true,
                 Some(Item::Project { project }) => g.rules.projects[project].repeatable,
-                Some(Item::Building { building }) => {
-                    person.due && !g.rules.buildings[building].wonder
+                Some(head @ Item::Building { building }) => {
+                    person.due
+                        && !g.rules.buildings[building].wonder
+                        && !self.campus_building_claim_holds(g, pid, cid, plan, head)
+                        && !self.bound_granary_holds(g, pid, cid, plan, head)
                 }
                 _ => false,
             };

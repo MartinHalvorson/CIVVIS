@@ -305,6 +305,43 @@ fn the_university_passes_the_economy_items_only() {
             "{item:?}"
         );
     }
+
+    // During treasury insolvency recovery, do not pass income builds that
+    // `advanced_production` immediately restores on the same turn.
+    let mut insolvent = g.clone();
+    insolvent.players[0].gold = 0.0;
+    insolvent.players[0].gold_per_turn = -5.0;
+    for income in [building("market"), building("lighthouse")] {
+        assert!(
+            ai.science_university_passes(&insolvent, 0, cid, &income)
+                .is_none(),
+            "economic recovery must not thrash against {income:?}"
+        );
+    }
+    assert!(
+        ai.science_university_passes(&insolvent, 0, cid, &building("workshop"))
+            .is_some(),
+        "non-income workshop is still passable"
+    );
+}
+
+#[test]
+fn research_lab_is_also_held_when_opened_by_science_universities_pass_the_claims() {
+    let (mut g, ranked, mut ai, plan) = board(20.0, true);
+    ai.disable_campus_and_library_before_the_claims();
+    let cid = ranked[0];
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("university"));
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    let lab = building("research_lab");
+    set_head(&mut g, cid, &lab, 0.0);
+    assert!(
+        ai.science_university_holds(&g, 0, cid, &plan, &lab),
+        "Research Lab opened by science_university_opens must also be held"
+    );
 }
 
 #[test]

@@ -172,6 +172,8 @@ impl AdvancedAi {
         {
             return None;
         }
+        let economic_recovery =
+            self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid));
         let name = match item {
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
@@ -180,15 +182,15 @@ impl AdvancedAi {
                 }
                 match spec.replaces.unwrap_or(*building).as_str() {
                     "workshop" => "the Workshop",
-                    "market" => "the Market",
-                    "lighthouse" => "the Lighthouse",
+                    "market" if !economic_recovery => "the Market",
+                    "lighthouse" if !economic_recovery => "the Lighthouse",
                     _ => return None,
                 }
             }
             Item::District { district, .. } => match g.district_family(*district).as_str() {
                 "industrial_zone" => "the Industrial Zone",
-                "commercial_hub" => "the Commercial Hub",
-                "harbor" => "the Harbor",
+                "commercial_hub" if !economic_recovery => "the Commercial Hub",
+                "harbor" if !economic_recovery => "the Harbor",
                 _ => return None,
             },
             _ => return None,
@@ -209,7 +211,10 @@ impl AdvancedAi {
         item: &Item,
     ) -> bool {
         self.science_universities_pass_the_claims
-            && super::campus_building_claims_the_queue::campus_building_rank(g, item) == Some(1)
+            && matches!(
+                super::campus_building_claims_the_queue::campus_building_rank(g, item),
+                Some(1 | 2)
+            )
             && self
                 .campus_building_claim_item(g, pid, cid, plan)
                 .is_some_and(|(building, rank, turns)| {

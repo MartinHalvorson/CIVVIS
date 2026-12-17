@@ -225,7 +225,10 @@ impl AdvancedAi {
                 && city
                     .queue
                     .first()
-                    .is_none_or(|head| Self::spy_displaces(g, head))
+                    .is_none_or(|head| {
+                        Self::spy_displaces(g, head)
+                            && !self.campus_building_claim_holds(g, pid, cid, plan, head)
+                    })
                 // `claimed-granary-keeps-the-queue`: always false with that gene off.
                 && !self.claimed_granary_heads(g, pid, cid, plan)
                 && g.can_produce(pid, cid, &item))

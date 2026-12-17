@@ -346,3 +346,76 @@ fn version_three_leaves_a_citys_first_campus_at_its_head() {
     assert_eq!(head_district(&g, capital).as_deref(), Some("builder"));
     assert_eq!(g.players[0].counters.get("plaza_district_claims"), None);
 }
+
+#[test]
+fn plaza_tier_buildings_do_not_thrash_with_claimed_campus_buildings_or_aqueducts() {
+    let university = Item::Building {
+        building: crate::name!("university"),
+    };
+    let (mut g, city) = plaza_city(university.clone());
+    // Add a standing Campus with Library and Education so University is claimed.
+    let campus_site = g.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|position| {
+            let tile = &g.map.tiles[position];
+            *position != g.cities[&city].pos
+                && tile.district.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .unwrap();
+    g.map.tiles.get_mut(&campus_site).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus_site);
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("library"));
+    g.players[0].techs.insert(crate::name!("education"));
+    g.cities.get_mut(&city).unwrap().pop = 4;
+    let base_prod = g.city_yields(city).production;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        crate::rules::Yields {
+            production: 25.0 - base_prod,
+            ..Default::default()
+        },
+    );
+
+    let mut ai = scientist(VictoryTarget::Science);
+    ai.enable_campus_building_claims_the_queue();
+    ai.enable_science_universities_pass_the_claims();
+    assert!(
+        ai.campus_building_claim_holds(&g, 0, city, &plan(), &university),
+        "fixture: University is held by campus_building_claim_holds"
+    );
+
+    // A claimed University keeps its queue against the Plaza tier claim.
+    ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(
+        head(&g, city).as_deref(),
+        Some("university"),
+        "claimed University should not be displaced by Plaza tier building"
+    );
+
+    // Conversely, an active Plaza tier building is not deferred by capped_aqueduct_may_defer.
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    g.cities.get_mut(&city).unwrap().queue = vec![hall.clone()];
+    assert!(
+        !AdvancedAi::capped_aqueduct_may_defer(&g, 0, city, &hall, false),
+        "Government Plaza tier building should not be deferred by routine housing/campus claims"
+    );
+}
