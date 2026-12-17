@@ -130,10 +130,11 @@ impl Game {
             let mut slots = cell.borrow_mut();
             if let Some(pos) = slots.iter().position(|slot| {
                 slot.as_ref().is_some_and(|e| {
-                    e.grid.matches(grid)
+                    e.state_id == state_id
                         && e.geometry.chain == chain
                         && e.geometry.epoch == epoch
                         && e.geometry.tiles.len() == grid.len()
+                        && e.grid.matches(grid)
                 })
             }) {
                 if pos != 0 {
@@ -142,19 +143,18 @@ impl Game {
                 return slots[0].as_ref().map(|e| (e.geometry.clone(), e.stamp));
             }
             if state_id != 0 {
-                let mut found_pos: Option<usize> = None;
+                let mut found = None;
                 for (pos, slot) in slots.iter().enumerate() {
                     if let Some(e) = slot.as_ref() {
-                        if e.state_id != 0
-                            && e.geometry.tiles.len() == grid.len()
-                            && grid.single_writes_since_state(e.state_id).is_some()
-                        {
-                            found_pos = Some(pos);
-                            break;
+                        if e.state_id != 0 && e.geometry.tiles.len() == grid.len() {
+                            if let Some(written) = grid.single_writes_since_state(e.state_id) {
+                                found = Some((pos, written));
+                                break;
+                            }
                         }
                     }
                 }
-                if let Some(pos) = found_pos {
+                if let Some((pos, written)) = found {
                     let same_grid = slots[pos].as_ref().is_some_and(|e| e.grid.matches(grid));
                     let mut forked_geometry = if same_grid {
                         if pos != 0 {
@@ -163,18 +163,15 @@ impl Game {
                         None
                     } else {
                         let e = slots[pos].as_ref().expect("matched TLS map geometry slot");
-                        Some((e.geometry.clone(), e.state_id))
+                        Some(e.geometry.clone())
                     };
-                    let (geometry, old_state_id) = match forked_geometry.as_mut() {
-                        Some((g, sid)) => (g, *sid),
+                    let geometry = match forked_geometry.as_mut() {
+                        Some(g) => g,
                         None => {
                             let entry = slots[0].as_mut().expect("matched TLS map geometry slot");
-                            (&mut entry.geometry, entry.state_id)
+                            &mut entry.geometry
                         }
                     };
-                    let written = grid
-                        .single_writes_since_state(old_state_id)
-                        .expect("matched single_writes_since_state");
                     let tiles = grid.values().as_slice();
                     for &(_, _, pos_opt) in written {
                         let Some(position) = pos_opt else {
@@ -196,7 +193,7 @@ impl Game {
                     geometry.epoch = epoch;
                     geometry.chain = chain;
                     let stamp = Self::map_geometry_stamp(geometry);
-                    if let Some((geometry, _)) = forked_geometry {
+                    if let Some(geometry) = forked_geometry {
                         slots.rotate_right(1);
                         slots[0] = Some(TlsMapGeometryEntry {
                             state_id,
@@ -476,17 +473,37 @@ impl Game {
         // `suzerain_stable` memo without allocating or cloning a `BTreeMap`.
         let viewer_seat = &self.players[viewer];
         if !viewer_seat.is_minor && !viewer_seat.is_barbarian && viewer_seat.alive {
-            let may_be_suzerain = viewer_seat.envoys.iter().any(|&(_, n)| n >= 3)
-                || (!viewer_seat.governor_roster.is_empty()
-                    && viewer_seat
-                        .governor_roster
-                        .get_interned(crate::name!("amani"))
-                        .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until));
-            if may_be_suzerain {
+            let amani_minor = if !viewer_seat.governor_roster.is_empty()
+                && viewer_seat
+                    .governor_roster
+                    .get_interned(crate::name!("amani"))
+                    .is_some_and(|s| s.city.is_some() && self.turn >= s.disabled_until)
+            {
+                self.established_governor_city(viewer, crate::name!("amani"))
+                    .and_then(|cid| self.cities.get(&cid))
+                    .map(|c| c.owner)
+            } else {
+                None
+            };
+            let mut envoy3_mask = 0u64;
+            let mut any_envoy3_high = false;
+            for &(m, n) in &viewer_seat.envoys {
+                if n >= 3 {
+                    if m < 64 {
+                        envoy3_mask |= 1u64 << m;
+                    } else {
+                        any_envoy3_high = true;
+                    }
+                }
+            }
+            if envoy3_mask != 0 || any_envoy3_high || amani_minor.is_some() {
                 for minor in self.players.iter() {
                     if minor.is_minor
                         && !minor.is_barbarian
                         && minor.alive
+                        && (amani_minor == Some(minor.id)
+                            || (minor.id < 64 && (envoy3_mask & (1u64 << minor.id)) != 0)
+                            || (minor.id >= 64 && any_envoy3_high))
                         && self.suzerain_of(minor.id) == Some(viewer)
                     {
                         stamp =
@@ -1040,7 +1057,30 @@ impl Game {
             return (stamp, 0, true);
         }
         let mut by_owner: Option<Arc<Vec<Vec<u32>>>> = None;
-        let (mut stamp, units_epoch, solo_viewer) =
+        let trivially_solo = self.players.get(pid).is_some_and(|player| {
+            player.team.is_none()
+                && (player.alliances.is_empty()
+                    || !player.alliances.values().any(|alliance| {
+                        alliance.ends > self.turn
+                            && alliance.kind == "military"
+                            && alliance.level >= 2
+                    }))
+        }) && (self.active_emergencies.is_empty()
+            || !self
+                .active_emergencies
+                .iter()
+                .any(|e| e.ends > self.turn && e.members.contains(&pid)));
+        let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
+            let units_epoch = self.units.owner_sight_epoch(pid);
+            let stamp = vision_key(&[stamp, 1]);
+            let unit_stamp = self.unit_vision_stamp_for_viewer(pid, &mut by_owner);
+            let stamp = vision_key(&[
+                stamp,
+                pid as u64,
+                self.base_vision_input_stamp(pid, unit_stamp, city_stamps),
+            ]);
+            (stamp, units_epoch, true)
+        } else {
             self.with_visibility_viewers_at(pid, diplomacy, |viewers| {
                 let solo_viewer = viewers.len() == 1 && viewers.contains(&pid);
                 let units_epoch = if solo_viewer {
@@ -1058,7 +1098,8 @@ impl Game {
                     ]);
                 }
                 (stamp, units_epoch, solo_viewer)
-            });
+            })
+        };
         if pid == MIRRORED_SEAT {
             for position in self.host_observed.iter() {
                 stamp = vision_key(&[stamp, position.0 as i64 as u64, position.1 as i64 as u64]);
@@ -1112,23 +1153,23 @@ impl Game {
                 return (input_stamp, visible);
             }
             struct TlsVisionFrameEntry {
-                rules_ptr: usize,
                 rules_weak: std::sync::Weak<crate::rules::Rules>,
-                grid_weak: crate::world::TileGridWeak,
-                slot_ptr: usize,
                 slot_weak: std::sync::Weak<Vec<u32>>,
-                tiles_len: usize,
-                pid: usize,
-                input_stamp: u64,
-                last_use: u32,
                 visible: Arc<TileBits>,
+                tiles_len: u32,
+                width: i32,
+                height: i32,
+                pid: u32,
+                last_use: u32,
             }
             struct TlsVisionFrameSet {
+                tags: [u64; 8],
                 ways: [Option<TlsVisionFrameEntry>; 8],
                 clock: u32,
             }
             impl TlsVisionFrameSet {
                 const EMPTY: Self = Self {
+                    tags: [0; 8],
                     ways: [const { None }; 8],
                     clock: 0,
                 };
@@ -1156,16 +1197,22 @@ impl Game {
                             .into_boxed_slice(),
                     );
             }
-            let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+            let rules_ptr = Arc::as_ptr(&self.rules);
             let grid = &self.map.tiles;
             let slot_arc = grid.slot_arc();
-            let slot_ptr = Arc::as_ptr(slot_arc) as usize;
-            let tiles_len = grid.len();
+            let slot_ptr = Arc::as_ptr(slot_arc);
+            let tiles_len = grid.len() as u32;
+            let pid_u32 = pid as u32;
+            let width = self.map.width;
+            let height = self.map.height;
             let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 255;
             let tls_hit = VISION_FRAME_TLS.with(|cell| {
                 let mut sets = cell.borrow_mut();
                 let set = &mut sets[set_idx];
-                for w in 0..set.ways.len() {
+                for w in 0..8 {
+                    if set.tags[w] != input_stamp {
+                        continue;
+                    }
                     if let Some(e) = set.ways[w].as_ref() {
                         // `input_stamp` already folds the exact tile vision-geometry
                         // content stamp (`vision_geometry_stamp`) plus all viewer
@@ -1175,12 +1222,12 @@ impl Game {
                         // Held `rules_weak` and `slot_weak` pin both `ArcInner`
                         // addresses, so matching live pointers guarantees liveness
                         // with zero atomic loads.
-                        if e.input_stamp == input_stamp
-                            && e.pid == pid
+                        if e.pid == pid_u32
                             && e.tiles_len == tiles_len
-                            && e.rules_ptr == rules_ptr
-                            && e.slot_ptr == slot_ptr
-                            && e.grid_weak.same_shape(grid)
+                            && e.width == width
+                            && e.height == height
+                            && std::ptr::eq(e.rules_weak.as_ptr(), rules_ptr)
+                            && std::ptr::eq(e.slot_weak.as_ptr(), slot_ptr)
                         {
                             let vis = Arc::clone(&e.visible);
                             let stamp = set.tick();
@@ -1188,6 +1235,7 @@ impl Game {
                                 entry.last_use = stamp;
                             }
                             if w != 0 {
+                                set.tags.swap(0, w);
                                 set.ways.swap(0, w);
                             }
                             return Some(vis);
@@ -1242,19 +1290,19 @@ impl Game {
                         }
                     }
                     let stamp = set.tick();
+                    set.tags[victim] = input_stamp;
                     set.ways[victim] = Some(TlsVisionFrameEntry {
-                        rules_ptr,
                         rules_weak: Arc::downgrade(&self.rules),
-                        grid_weak: grid.weak_token(),
-                        slot_ptr,
                         slot_weak: Arc::downgrade(slot_arc),
-                        tiles_len,
-                        pid,
-                        input_stamp,
-                        last_use: stamp,
                         visible: Arc::clone(&visible),
+                        tiles_len,
+                        width,
+                        height,
+                        pid: pid_u32,
+                        last_use: stamp,
                     });
                     if victim != 0 {
+                        set.tags.swap(0, victim);
                         set.ways.swap(0, victim);
                     }
                 });
