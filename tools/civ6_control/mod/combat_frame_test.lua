@@ -199,6 +199,33 @@ check("a channel without the column reads as frame 0", ordersReady(12, 0), 1)
 check("…and answers no frame", ordersReady(12, 1), nil)
 check("…and its rows are frame 0's", #fetchOrders(12, 0), 1)
 
+-- 4b. A combat the host names nobody in (-1/-1, every combat of a Hot Seat seat
+-- on 2026-12-16) ends our oldest waiting shot on our own turn, one for one; on
+-- anybody else's turn it ends none.
+do
+	local players, visType, active = Players, CombatVisType, true
+	CombatVisType = { ATTACKER = 1, DEFENDER = 2 }
+	Players = { [PID] = { IsTurnActive = function() return active end } }
+	local nobody = { { playerID = -1, componentID = -1 }, { playerID = -1, componentID = -1 } }
+	local function combat() ledger.onCombatVisBegin(nobody); ledger.onCombatVisEnd(nobody) end
+	frames.pendingStrikes = {}
+	local first = frames.startStrike(PID, 5, 12, 4, 2)
+	local second = frames.startStrike(PID, 6, 12, 4, 3)
+	local theirs = frames.startStrike(PID + 1, 5, 12, 4, 2)
+	local city = frames.startStrike(PID, 7, 12, 4, 4)
+	frames.pendingStrikes[city].city_blow_at = 1
+	active = false; combat()
+	check("an unnamed combat off our turn ends no shot", frames.pendingStrikes[first] ~= nil, true)
+	active = true; combat()
+	check("an unnamed combat ends our oldest shot", frames.pendingStrikes[first], nil)
+	check("…and only that one", frames.pendingStrikes[second] ~= nil, true)
+	combat(); combat()
+	check("the next one ends the next", frames.pendingStrikes[second], nil)
+	check("another player's shot is not ours to end", frames.pendingStrikes[theirs] ~= nil, true)
+	check("a city blow keeps its own receipt", frames.pendingStrikes[city] ~= nil, true)
+	frames.pendingStrikes, Players, CombatVisType = {}, players, visType
+end
+
 -- 5. Off by default: with the flag unset nothing is ever wanted.
 CivvisControlConfig.CombatFrames = nil
 frames.reset()

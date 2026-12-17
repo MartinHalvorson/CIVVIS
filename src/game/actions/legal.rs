@@ -1342,6 +1342,7 @@ impl Game {
                 }
             });
 
+        let prod_tables = super::city::ProductionRuleTables::get(&self.rules);
         let host_menu =
             !prefilter.host_purchasable_empty && self.host_purchasable.contains_key(&cid);
         let mut built_stack = [names.city_center; 32];
@@ -1369,12 +1370,7 @@ impl Game {
             for &built in &city.buildings {
                 city_buildings_mask |= 1u64 << (built.id() & 63);
                 push_built(built);
-                if let Some(replaces) = self
-                    .rules
-                    .buildings
-                    .get_interned(built)
-                    .and_then(|s| s.replaces)
-                {
+                if let Some(replaces) = prod_tables.building_replaces_of(built) {
                     push_built(replaces);
                 }
             }
@@ -1492,7 +1488,7 @@ impl Game {
             }
         }
 
-        let has_holy_site = city_district_families.contains(&names.holy_site);
+        let has_holy_site = has_district_family(names.holy_site);
         let city_religion = (has_holy_site && !city.pressure.is_empty())
             .then(|| self.city_religion(city))
             .flatten();
@@ -1506,27 +1502,21 @@ impl Game {
                     self.religion_belief_effect(religion, names.religious_unit_faith_discount_pct)
                 })
                 .unwrap_or(0.0);
-            let ngazargamu_discount =
-                if prefilter.has_ngazargamu && !city.buildings.is_empty() {
-                    let encampment_buildings =
-                        city.buildings
-                            .iter()
-                            .filter(|building| {
-                                !city.pillaged_buildings.contains(*building)
-                                    && self.building_district_is_active(city, building)
-                                    && self.rules.buildings.get(building).is_some_and(
-                                        |building_spec| {
-                                            building_spec.district.is_some_and(|district| {
-                                                self.district_is_family(district, names.encampment)
-                                            })
-                                        },
-                                    )
-                            })
-                            .count() as f64;
-                    20.0 * encampment_buildings
-                } else {
-                    0.0
-                };
+            let ngazargamu_discount = if prefilter.has_ngazargamu && !city.buildings.is_empty() {
+                let encampment_buildings = city
+                    .buildings
+                    .iter()
+                    .filter(|&&building| {
+                        !city.pillaged_buildings.contains(&building)
+                            && prod_tables.building_district_family_of(building)
+                                == Some(names.encampment)
+                            && self.building_district_is_active(city, building)
+                    })
+                    .count() as f64;
+                20.0 * encampment_buildings
+            } else {
+                0.0
+            };
             super::UnitPurchaseFastCtx {
                 district_discount: if city.districts.is_empty() {
                     0.0
@@ -1554,11 +1544,17 @@ impl Game {
             }
         });
         let run_units = host_menu || !prefilter.units.is_empty();
+        let has_building_family_fast = |family: Name| -> bool {
+            if !host_menu {
+                has_built_family(family)
+            } else {
+                self.city_has_building_family(city, family)
+            }
+        };
         let formations_land = run_units
             && !p.is_minor
             && prefilter.any_land_formation
-            && ((!city.buildings.is_empty()
-                && self.city_has_building_family(city, names.military_academy))
+            && ((!city.buildings.is_empty() && has_building_family_fast(names.military_academy))
                 || city.districts.iter().any(|(district, position)| {
                     *district == names.ikanda && self.district_is_active(city, district, *position)
                 }));
@@ -1566,9 +1562,30 @@ impl Game {
             && !p.is_minor
             && prefilter.any_sea_formation
             && !city.buildings.is_empty()
-            && self.city_has_building_family(city, names.seaport);
+            && has_building_family_fast(names.seaport);
         let mut coastal_cache: Option<bool> = None;
         let city_owned = city.owner == pid;
+        let has_strategic = !p.strategic_resources.is_empty();
+        let mut stockpile_cache = [f64::NAN; 16];
+        let mut stockpile_fast = |resource: Name| -> f64 {
+            if !has_strategic {
+                return 0.0;
+            }
+            if let Some(slot) = prod_tables
+                .resource_slot_of(resource)
+                .filter(|&s| s < stockpile_cache.len())
+            {
+                let cached = stockpile_cache[slot];
+                if !cached.is_nan() {
+                    return cached;
+                }
+                let v = self.strategic_stockpile(pid, resource);
+                stockpile_cache[slot] = v;
+                v
+            } else {
+                self.strategic_stockpile(pid, resource)
+            }
+        };
 
         if !host_menu {
             if let Some(unit_purchase_ctx) = unit_purchase_ctx.as_ref() {
@@ -1613,8 +1630,7 @@ impl Game {
                                         resource_cost <= 0.0
                                             || (!city.strategic_resource_commitments.is_empty()
                                                 && self.unit_resource_is_committed(cid, &item))
-                                            || self.strategic_stockpile(pid, resource)
-                                                + f64::EPSILON
+                                            || stockpile_fast(resource) + f64::EPSILON
                                                 >= resource_cost
                                     })
                             } else {

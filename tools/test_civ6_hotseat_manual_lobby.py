@@ -956,6 +956,25 @@ class ModdingLogTest(unittest.TestCase):
             clock[0] = 31.0
             self.assertEqual(len(reader.poll()), 1)
 
+    def test_a_slow_start_is_not_a_game_without_the_mod(self) -> None:
+        """Measured 2026-12-16 on a 4 GB Windows laptop: our component came
+        34.6 s into the block, and the player was told to quit the game."""
+        with tempfile.TemporaryDirectory() as tmp:
+            clock = [0.0]
+            reader = hotseat.ModdingLog(self.log(tmp, "", "w"), clock=lambda: clock[0])
+            self.log(tmp, "[1.0] Stage: Configure Content\n[1.0] Game Mode: HOTSEAT\n")
+            self.assertEqual(reader.poll(), [])
+            for second in range(5, 35, 5):
+                clock[0] = float(second)
+                self.log(tmp, f"[{second}.0] LocalizedText - Loading Text/{second}.xml\n")
+                self.assertEqual(reader.poll(), [], f"{second} s in and still being written")
+            clock[0] = 35.0
+            self.log(tmp, "[35.0] Applying Component - CivvisControlAgentUI (AddUserInterfaces)\n"
+                          "[51.0] Stage: Initializing a new game\n")
+            (block,) = reader.poll()
+            self.assertTrue(block["civvis"])
+            self.assertIsNone(hotseat.modding_verdict(block))
+
 
 def lobby(*slots: str, **extra) -> dict:
     players = [{"id": i, "slot": s, "human": s == "human", "difficulty": "DIFFICULTY_PRINCE"}

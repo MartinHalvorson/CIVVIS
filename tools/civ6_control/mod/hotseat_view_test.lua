@@ -198,7 +198,7 @@ end
 -- shipped script by its own name and says it is armed.
 local expectedFallbacks = {
 	UnitFlagManager = "UnitFlagManager_BuilderCharges UnitFlagManager",
-	CityBannerManager = "CityBannerManager_Suk_UI CityBannerManager",
+	CityBannerManager = "CivvisSuk_CityBannerManager CityBannerManager",
 	WorldViewIconsManager = "WorldViewIconsManager",
 	MapPinManager = "mappinmanager_dmt MapPinManager",
 }
@@ -213,7 +213,7 @@ end
 -- chained directly and the bare stock script is not loaded a second time.
 local expectedMods = {
 	UnitFlagManager = "UnitFlagManager_BuilderCharges",
-	CityBannerManager = "CityBannerManager_Suk_UI",
+	CityBannerManager = "CivvisSuk_CityBannerManager",
 	MapPinManager = "mappinmanager_dmt",
 }
 for name, modFile in pairs(expectedMods) do
