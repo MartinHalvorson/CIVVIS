@@ -26,7 +26,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from civ6_control import steam_workshop  # noqa: E402
+from civ6_control import steam_workshop, steam_workshop_x64  # noqa: E402
 
 
 class Runner:
@@ -43,6 +43,43 @@ class Runner:
 class DownloadTest(unittest.TestCase):
     def setUp(self) -> None:
         self.library = Path(__file__)  # any file: the runner never loads it
+        native = mock.patch.object(steam_workshop_x64, "needed", return_value=False)
+        native.start()
+        self.addCleanup(native.stop)
+
+    def test_a_windows_arm64_program_asks_an_x86_64_one(self) -> None:
+        """Steam's library is x86-64 only. The request goes in a file: its path
+        has an apostrophe and parentheses, and the command goes through `cmd`."""
+        seen = {}
+
+        def runner(argv, cwd=None, **kwargs):
+            seen["argv"] = argv
+            seen["appid"] = Path(cwd, "steam_appid.txt").read_text().strip()
+            seen["request"] = Path(cwd, steam_workshop_x64.REQUEST_NAME).read_text(encoding="utf-8")
+            seen["script"] = Path(cwd, argv[argv.index("-File") + 1]).read_text(encoding="ascii")
+            return subprocess.CompletedProcess(argv, 0, '{"items": {"5": {"folder": "x"}}}\n', "")
+
+        with mock.patch.object(steam_workshop_x64, "needed", return_value=True), \
+                mock.patch.object(steam_workshop, "ugc_interface", return_value=b"STEAMUGC_INTERFACE_VERSION012"):
+            got = steam_workshop.download_many([5, 7], game_pids=lambda: [], runner=runner, timeout_s=9,
+                                               library=self.library, lock=contextlib.nullcontext)
+        self.assertEqual(got, {5: {"folder": "x"}})
+        self.assertEqual(seen["appid"], "289070")
+        self.assertEqual(seen["request"].splitlines(),
+                         [str(self.library), "STEAMUGC_INTERFACE_VERSION012", "9", "5,7"])
+        self.assertEqual(seen["argv"][seen["argv"].index("start"):][:6],
+                         ["start", "", "/b", "/wait", "/machine", "amd64"])
+        self.assertNotIn(str(self.library), " ".join(seen["argv"]))
+        # The states the script waits on are this module's.
+        self.assertIn(f"(state & {steam_workshop.INSTALLED}) == 0", seen["script"])
+        self.assertIn(f"(state & ({steam_workshop.NEEDS_UPDATE} | {steam_workshop.DOWNLOADING} | "
+                      f"{steam_workshop.DOWNLOAD_PENDING})) != 0", seen["script"])
+
+    def test_only_a_windows_arm64_python_needs_it(self) -> None:
+        mock.patch.stopall()
+        for platform, needs in (("win-arm64", True), ("win-amd64", False),
+                                ("macosx-14.0-arm64", False), ("linux-x86_64", False)):
+            self.assertIs(steam_workshop_x64.needed(platform), needs, platform)
 
     def test_it_waits_for_no_game(self) -> None:
         runner = Runner("{}")
