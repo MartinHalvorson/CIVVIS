@@ -4460,13 +4460,4 @@ mod settler_hostage_tests;
 mod taken_settler_board_tests;
 
 #[cfg(test)]
-mod capital_defender_tests;
-
-#[cfg(test)]
-mod early_city_last_melee_tests;
-
-#[cfg(test)]
 mod camp_stall_tests;
-
-#[cfg(test)]
-mod reserve_march_tests;

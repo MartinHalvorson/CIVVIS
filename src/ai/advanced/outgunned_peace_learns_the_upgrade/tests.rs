@@ -42,7 +42,8 @@ fn power(game: &mut Game, pid: usize, value: f64) {
 }
 
 fn armed() -> AdvancedAi {
-    let ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::new();
+    ai.enable_peace_upgrade_waits_for_writing();
     ai
 }
 

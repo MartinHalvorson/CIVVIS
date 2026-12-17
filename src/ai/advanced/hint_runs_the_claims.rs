@@ -196,17 +196,16 @@ impl AdvancedAi {
         // Wente Mapu's University finished at t115 with one free slot and
         // a 10-turn Harbor on offer; the live hint was an Industrial Zone
         // and the slot went to a Commercial Hub at t117. The Harbor came at
-        // t165 in another city, and the Statue never did. `None` (and the
-        // claim at its old place below) with the gene off.
-        let statue_claims_early = self
-            .diplo_seat_statue_harbor_2
-            .then(|| self.statue_claims_run(g, war_holds, false));
-        if statue_claims_early == Some(true) {
-            self.claim_statue_harbor(g, pid, plan);
-        } else if statue_claims_early == Some(false) {
-            // `statue-claims-run-behind-the-front`: under the threatened
-            // war's hold, the rear cities. Exact no-op with the gene off.
-            self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
+        // t165 in another city, and the Statue never did. The claim also
+        // keeps its old place below.
+        if self.diplo_seat_statue_harbor_2 {
+            if war_holds {
+                // `statue-claims-run-behind-the-front`: under the threatened
+                // war's hold, the rear cities. Exact no-op with the gene off.
+                self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
+            } else {
+                self.claim_statue_harbor(g, pid, plan);
+            }
         }
         // `rear-cities-industrialize-through-the-war`: under the war's hold
         // (not the outgrown army's, which has no front) the two industry
@@ -324,20 +323,14 @@ impl AdvancedAi {
         if growth_claims {
             self.claim_culture_slots(g, pid, plan);
         }
-        // `statue-claim-outlasts-the-army-hold`: under the outgrown-army
-        // hold the two Statue claims below still run. Exactly `!war_holds`
-        // while the gene is off. See
-        // `advanced/statue_claim_outlasts_the_army_hold.rs`.
-        let statue_claims =
-            statue_claims_early.unwrap_or_else(|| self.statue_claims_run(g, war_holds, false));
         // `diplo-seat-statue-harbor`: the Statue of Liberty's Harbor on a
         // Diplomacy seat. Exact no-op while the gene is off. See
         // `advanced/diplo_statue_harbor.rs`.
-        if statue_claims {
-            self.claim_statue_harbor(g, pid, plan);
-        } else {
+        if war_holds {
             // `statue-claims-run-behind-the-front`: see above.
             self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
+        } else {
+            self.claim_statue_harbor(g, pid, plan);
         }
         // `diplo-seat-wonder-claim`: one Diplomatic-point wonder in the
         // strongest city of a Diplomatic seat, after the Culture claims
@@ -345,7 +338,7 @@ impl AdvancedAi {
         // no-op while the gene is off. See `advanced/diplo_wonder_claim.rs`.
         // Under an actual war hold the wonder claim admits only a Statue
         // that wins on the points in hand, and only behind the front.
-        if statue_claims || rear_grows {
+        if !war_holds || rear_grows {
             self.claim_diplo_wonder(g, pid, plan);
         }
         // `diplo-seat-claims-the-competition`: one scored competition's
@@ -407,10 +400,7 @@ impl AdvancedAi {
         // breaker) in one of its training cities holds that queue too while
         // the window is open. `false` with the gene off. See
         // `advanced/edge_unit_takes_the_soft_city.rs`.
-        if self.edge_unit_training_holds(g, pid, cid, item) {
-            return true;
-        }
-        return false;
+        self.edge_unit_training_holds(g, pid, cid, item)
     }
 
     /// The defensive writers that follow the governors on the main path, in

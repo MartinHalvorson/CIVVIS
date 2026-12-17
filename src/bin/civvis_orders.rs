@@ -814,7 +814,6 @@ fn city_state_war_is_derived(
 fn queue_city_state_envoy_reclaim(
     orders: &mut Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
-    spared: Option<i64>,
 ) -> Option<(i64, i64)> {
     let held = state.envoys_free.filter(|held| *held > 0)?;
     let (needed, target) = state
@@ -822,7 +821,6 @@ fn queue_city_state_envoy_reclaim(
         .iter()
         .filter(|minor| minor.is_city_state() && minor.at_war)
         .filter(|minor| !city_state_war_is_derived(state, minor))
-        .filter(|minor| spared != Some(minor.player as i64))
         .map(|minor| (envoys_to_take_suzerainty(minor), minor.player as i64))
         .filter(|(needed, _)| held >= *needed)
         .filter(|(_, target)| {
@@ -6580,7 +6578,7 @@ fn decide(
         }
         Some(_) => {}
     }
-    let envoy_reclaim = queue_city_state_envoy_reclaim(&mut orders, state, None);
+    let envoy_reclaim = queue_city_state_envoy_reclaim(&mut orders, state);
     // A direct city-state peace remains the preferred reclaim: it cannot cost
     // a major-war concession.  If none is available, turn a peace the planner
     // already chose against the hostile Suzerain into an Envoy reservation.

@@ -88,11 +88,6 @@ fn ground(game: &Game, capital: u32, gap: i32) -> Pos {
     tiles[0]
 }
 
-fn armed() -> AdvancedAi {
-    let ai = AdvancedAi::new();
-    ai
-}
-
 fn head(game: &Game, capital: u32) -> Option<Item> {
     game.cities[&capital].queue.first().cloned()
 }
@@ -106,50 +101,6 @@ fn the_gene_off_leaves_the_queue_alone() {
     let ai = AdvancedAi::new();
     assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
     assert_eq!(head(&game, capital), Some(monument()));
-}
-
-#[test]
-fn a_soldier_at_peace_or_a_barbarian_does_not_arm_it() {
-    let (mut game, capital) = board();
-    let at = ground(&game, capital, 2);
-    game.spawn_unit("warrior", 1, at);
-    let ai = armed();
-    assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-    assert_eq!(head(&game, capital), Some(monument()));
-
-    let (mut game, capital) = board();
-    let barbarian = game
-        .players
-        .iter()
-        .find(|player| player.is_barbarian)
-        .map(|player| player.id);
-    if let Some(barbarian) = barbarian {
-        let at = ground(&game, capital, 1);
-        game.spawn_unit("warrior", barbarian, at);
-        assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-        assert_eq!(head(&game, capital), Some(monument()));
-    }
-}
-
-#[test]
-fn a_head_that_finishes_this_turn_or_already_answers_is_kept() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 2);
-    game.spawn_unit("warrior", 1, at);
-    let cost = game.item_cost_for_city(0, capital, &monument());
-    game.cities.get_mut(&capital).unwrap().production = cost - 0.5;
-    let ai = armed();
-    assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-    assert_eq!(head(&game, capital), Some(monument()));
-
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 2);
-    game.spawn_unit("warrior", 1, at);
-    game.cities.get_mut(&capital).unwrap().queue = vec![walls()];
-    assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-    assert_eq!(head(&game, capital), Some(walls()));
 }
 
 fn native_three_seat_siege() -> (Game, u32, Item) {

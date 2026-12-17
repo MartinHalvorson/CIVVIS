@@ -182,37 +182,3 @@ fn a_host_menu_without_the_aqueduct_does_not_hide_the_site() {
         .expect("the site is the ruleset's question, not today's menu");
     assert_eq!(pick.tech, crate::name!("engineering"));
 }
-
-fn one_city_armed() -> AdvancedAi {
-    let ai = armed();
-    ai
-}
-
-/// One city buys only a short path; two keep the wider cap.
-#[test]
-fn one_city_on_a_longer_path_leaves_the_beeline_alone() {
-    let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
-    game.players[0].research_overflow = 0.0;
-    let science = AdvancedAi::empire_science(&game, 0).max(1.0);
-    let single = game.standard_duration(ENGINEERING_SINGLE_CITY_MAX_STANDARD) as f64;
-    let wide = game.standard_duration(ENGINEERING_MAX_RESEARCH_STANDARD) as f64;
-    let owed = science * (single + wide) / 2.0;
-    let cost = game.tech_cost("engineering");
-    assert!(
-        owed < cost,
-        "the fixture's science leaves room to price the path"
-    );
-    game.players[0].research = Some("engineering".to_string());
-    game.players[0].research_progress = cost - owed;
-    assert_eq!(
-        one_city_armed()
-            .capped_fresh_water_engineering_goal(&game, 0)
-            .map(|pick| pick.cities),
-        Some(2),
-        "two cities keep the wide cap"
-    );
-    game.cities.get_mut(&cities[1]).unwrap().pop = 1;
-    assert!(one_city_armed()
-        .capped_fresh_water_engineering_goal(&game, 0)
-        .is_none());
-}

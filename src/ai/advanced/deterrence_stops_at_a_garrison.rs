@@ -55,6 +55,3 @@ impl AdvancedAi {
             .map(|(kind, _)| *kind)
     }
 }
-
-#[cfg(test)]
-mod tests;

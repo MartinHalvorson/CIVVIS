@@ -969,7 +969,7 @@ fn an_affordable_direct_city_state_war_peaces_before_envoys() {
     };
     let mut proposed = Vec::new();
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
+        queue_city_state_envoy_reclaim(&mut proposed, &state,),
         Some((9, 4)),
         "four held envoys raise our one to five and take Geneva"
     );
@@ -994,7 +994,7 @@ fn an_affordable_direct_city_state_war_peaces_before_envoys() {
     state.turn = 59;
     let mut retry = Vec::new();
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut retry, &state, None),
+        queue_city_state_envoy_reclaim(&mut retry, &state,),
         Some((9, 4))
     );
     let (sent, deferred) = defer_host_peace_retries(retry, &state, &mut retries);
@@ -1073,7 +1073,7 @@ fn city_state_envoy_reclaim_skips_derived_wars_and_short_pools() {
     };
     let mut proposed = Vec::new();
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
+        queue_city_state_envoy_reclaim(&mut proposed, &state,),
         None,
         "do not end a war when the pool still cannot win the city-state"
     );
@@ -1082,7 +1082,7 @@ fn city_state_envoy_reclaim_skips_derived_wars_and_short_pools() {
     state.envoys_free = Some(4);
     state.rivals[0].at_war = true;
     assert_eq!(
-        queue_city_state_envoy_reclaim(&mut proposed, &state, None),
+        queue_city_state_envoy_reclaim(&mut proposed, &state,),
         None,
         "a city-state follows its hostile Suzerain; direct peace would not unlock envoys"
     );

@@ -910,11 +910,8 @@ impl AdvancedAi {
         {
             return retreated;
         }
-        // The native opt-in and the live capture lessons share the exact
-        // reach response. Only the native opt-in can also finish the last
-        // charge here. The host-only lessons keep their existing retreat.
         if self.builder_reach_safety_on() {
-            if let Some(acted) = self.flee_or_finish_builder(g, pid, uid, None) {
+            if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
                 return acted;
             }
         }

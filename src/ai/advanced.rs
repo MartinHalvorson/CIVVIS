@@ -12688,9 +12688,6 @@ mod captives_come_home;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
-#[cfg(test)]
-mod claimed_granary_keeps_the_queue_tests;
-mod culture_denial_heist;
 mod domination_joins_the_race;
 mod dvp_leader_front;
 /// `engineering-for-capped-fresh-water`: the Aqueduct technology for a
@@ -12761,7 +12758,6 @@ mod nearly_built_keeps_its_queue;
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
 
-mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
 /// `unbreachable-capital-yields-the-front`: see
 /// `advanced/unbreachable_capital_yields_the_front.rs`.
@@ -12890,9 +12886,6 @@ mod stacked_soldiers_step_apart;
 /// `statue-claim-counts-to-twenty`: see
 /// `advanced/statue_claim_counts_to_twenty.rs`.
 mod statue_claim_counts_to_twenty;
-/// `statue-claim-outlasts-the-army-hold`: see
-/// `advanced/statue_claim_outlasts_the_army_hold.rs`.
-mod statue_claim_outlasts_the_army_hold;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
@@ -13156,8 +13149,6 @@ mod threatened_war_holds_the_claims;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
-#[cfg(test)]
-mod war_upgrade_outranks_the_far_rocket_tests;
 
 /// `first-capital-before-the-walls`: a Domination seat's early conquest on
 /// the nearest walkable rival capital before its walls pass Ancient. One
@@ -15455,9 +15446,7 @@ impl AdvancedAi {
         let carry = blind + (1.0 - blind) * share;
 
         let forecast = f64::from(sessions) * per_session * carry;
-        let score =
-            ((100.0 * forecast / f64::from(needed as i32)).round() as i64).clamp(0, 100) as i32;
-        score
+        ((100.0 * forecast / f64::from(needed as i32)).round() as i64).clamp(0, 100) as i32
     }
 
     /// How much of the Culture bar this empire will have cleared when the
@@ -29197,11 +29186,6 @@ mod match_point_last_holdout;
 /// finished and the Faith bank waits for it. See
 /// `advanced/counterweight_shrine.rs`.
 mod counterweight_shrine;
-
-/// `counterweight-flips-the-small-towns`: a defensive spreader breaks a
-/// rival faith's majority of our cities from the smallest town up. See
-/// `advanced/counterweight_small_towns.rs`.
-mod counterweight_small_towns;
 
 mod second_faith_source;
 

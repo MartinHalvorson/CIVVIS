@@ -74,8 +74,7 @@
 //! refused a Spy from turn 180 (slots held by captured agents), it was the
 //! network's only agent from 193.
 //!
-//! The home counter-spy and the culture-heist posting keep their places
-//! ahead of the post, and a Spy in a culture racer's city keeps the heist.
+//! The home counter-spy keeps its place ahead of the post.
 //! Under the gene the Spy claim also says when every city is refused a Spy
 //! below our capacity: those slots are held by captured agents the board
 //! cannot see.
@@ -405,8 +404,8 @@ impl AdvancedAi {
     }
 
     /// The city of `leader` an idle `spy` standing at `current_city` should
-    /// be posted to, if any: none while it stands in the leader's city or a
-    /// culture racer's, nor in another racer's city where this seat can run
+    /// be posted to, if any: none while it stands in the leader's city,
+    /// nor in another racer's city where this seat can run
     /// the Disrupt Rocketry offered there ([`Self::racer_spy_disrupt_runnable`],
     /// with every racer's pad re-filable, as live arms `science-denial-every-pad`);
     /// otherwise the leader's city no other Spy of ours holds,
@@ -430,7 +429,7 @@ impl AdvancedAi {
         current_city: Option<u32>,
         leader: Option<usize>,
         racers: &BTreeSet<usize>,
-        culture_racers: &BTreeSet<usize>,
+
         legal: &[Action],
         search: Option<RacerSpySearch<'_>>,
     ) -> Option<u32> {
@@ -440,7 +439,6 @@ impl AdvancedAi {
             current_city,
             leader,
             racers,
-            culture_racers,
             legal,
             search,
             false,
@@ -474,7 +472,7 @@ impl AdvancedAi {
         current_city: Option<u32>,
         leader: Option<usize>,
         racers: &BTreeSet<usize>,
-        culture_racers: &BTreeSet<usize>,
+
         legal: &[Action],
         search: Option<RacerSpySearch<'_>>,
         prefer_campus: bool,
@@ -507,7 +505,6 @@ impl AdvancedAi {
             && !Self::racer_spy_disrupt_offered(g, spy, legal);
         let standing_dry = campus_move && current_city.is_some_and(dry);
         if (here == Some(leader) && !searching && !campus_move)
-            || here.is_some_and(|owner| culture_racers.contains(&owner))
             || (here.is_some_and(|owner| racers.contains(&owner))
                 && Self::racer_spy_disrupt_runnable(g, spy, legal, refile))
         {

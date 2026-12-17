@@ -90,7 +90,6 @@ impl AdvancedAi {
         falling.sort_by_key_shared(|cid| {
             let city = &g.cities[cid];
             (
-                true,
                 Some(*cid) != plan.target_city,
                 !city.is_capital,
                 city.hp,

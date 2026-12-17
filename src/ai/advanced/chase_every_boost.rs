@@ -155,12 +155,11 @@ impl AdvancedAi {
     /// prerequisites this way cannot lengthen the path — every one of them is
     /// researched before the goal whatever the order.
     pub(super) fn beeline_step_cost(&self, g: &Game, node: &str, techs: bool) -> f64 {
-        let cost = if techs {
+        if techs {
             g.rules.techs[node].cost
         } else {
             g.rules.civics[node].cost
-        };
-        cost
+        }
     }
 
     /// The production premium `production_value` adds for `item` in city

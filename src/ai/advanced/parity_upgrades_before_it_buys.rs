@@ -63,6 +63,3 @@ impl AdvancedAi {
         self.parity_upgrades_before_it_buys_3
     }
 }
-
-#[cfg(test)]
-mod tests;

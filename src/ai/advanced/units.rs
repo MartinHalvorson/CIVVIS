@@ -281,7 +281,6 @@ impl AdvancedAi {
                     + swing / 10
                     + pressure_plan.get(&city.id).copied().unwrap_or(0)
                     + Self::religious_veto_target_bonus(pid, city, veto.as_ref(), held)
-                    + Self::small_town_target_adjustment(g, pid, city, &religion, None)
                     - g.wdist(current, city.pos) * 4
                     - war_guard_penalty;
                 (
@@ -3257,7 +3256,7 @@ impl AdvancedAi {
                 && !evacuated_aircraft.contains(uid)
         });
         if ids.len() > 1 {
-            let mut keyed: Vec<((u32, bool, u8, u32), u32)> = ids
+            let mut keyed: Vec<((u32, u8, u32), u32)> = ids
                 .iter()
                 .map(|&uid| {
                     let u = &g.units[&uid];
@@ -3272,7 +3271,7 @@ impl AdvancedAi {
                         _ => 6,
                     };
                     // Zero for every unit with `fire-plan` off: the shipped key.
-                    ((self.fire_plan_rank(uid), true, order, uid), uid)
+                    ((self.fire_plan_rank(uid), order, uid), uid)
                 })
                 .collect();
             keyed.sort_unstable();

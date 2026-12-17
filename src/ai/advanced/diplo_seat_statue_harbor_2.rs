@@ -117,8 +117,7 @@ impl AdvancedAi {
     /// The Statue's Harbor claim on the live production hint's throwaway
     /// board, for a hint that runs without the claim chain
     /// (`hint-runs-the-claims` off, as live). Under the same holds as the
-    /// chain's Statue claims (`statue_claims_run`). Exact no-op with the gene
-    /// off. See the module.
+    /// chain's Statue claims. Exact no-op with the gene off. See the module.
     pub(super) fn claim_statue_harbor_for_the_hint(
         &self,
         g: &mut Game,
@@ -129,12 +128,12 @@ impl AdvancedAi {
             return;
         }
         let war_holds = self.threatened_war_holds_the_claims_holds(g, pid, plan);
-        if self.statue_claims_run(g, war_holds, false) {
-            self.claim_statue_harbor(g, pid, plan);
-        } else {
+        if war_holds {
             // `statue-claims-run-behind-the-front`: the rear cities under
             // the threatened war's hold. Exact no-op with the gene off.
             self.claim_statue_harbor_behind_the_front(g, pid, plan, war_holds);
+        } else {
+            self.claim_statue_harbor(g, pid, plan);
         }
     }
 }

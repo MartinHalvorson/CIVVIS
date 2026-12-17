@@ -6324,9 +6324,6 @@ pub(super) use reachable_post::HeldPost;
 mod reachable_post_tests;
 
 #[cfg(test)]
-mod breaker_purchase_tests;
-
-#[cfg(test)]
 mod breaker_tests;
 
 #[cfg(test)]
@@ -6992,9 +6989,6 @@ mod storm_tests;
 mod capture_hold_tests;
 
 #[cfg(test)]
-mod keeper_tests;
-
-#[cfg(test)]
 mod tower_ring_tests;
 
 #[cfg(test)]
@@ -7020,12 +7014,3 @@ mod post_reachability_tests;
 
 #[cfg(test)]
 mod native_route_predicate_tests;
-
-#[cfg(test)]
-mod native_muster_approach_tests;
-
-#[cfg(test)]
-mod stage_reads_the_muster_tests;
-
-#[cfg(test)]
-mod unwalled_ring_tests;

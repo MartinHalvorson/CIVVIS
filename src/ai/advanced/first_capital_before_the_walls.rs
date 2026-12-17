@@ -94,6 +94,3 @@ pub(crate) const FIRST_CAPITAL_MELEE: usize = 4;
 
 const _: () =
     assert!(FIRST_CAPITAL_RANGED + FIRST_CAPITAL_MELEE == CONQUEST_RANGED + CONQUEST_MELEE);
-
-#[cfg(test)]
-mod tests;

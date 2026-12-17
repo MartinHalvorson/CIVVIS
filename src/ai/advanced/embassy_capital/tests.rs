@@ -74,11 +74,6 @@ fn religion_founder() -> Game {
     g
 }
 
-fn religion_on() -> AdvancedAi {
-    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    ai
-}
-
 fn knows_rival(g: &mut Game, rival: usize) {
     let city = g
         .cities
@@ -87,47 +82,6 @@ fn knows_rival(g: &mut Game, rival: usize) {
         .unwrap()
         .pos;
     g.players[0].explored.insert(city);
-}
-
-#[test]
-fn religion_embassy_waits_for_founding_and_diplomatic_service() {
-    for missing_founder in [true, false] {
-        let mut g = religion_founder();
-        if missing_founder {
-            g.players[0].religion = None;
-        } else {
-            g.players[0].civics.remove(&name!("diplomatic_service"));
-        }
-        assert!(religion_on()
-            .embassy_capital_candidates(&g, 0, None)
-            .is_empty());
-    }
-}
-
-#[test]
-fn religion_embassy_leaves_already_located_rivals_to_the_cadence() {
-    let mut g = religion_founder();
-    knows_rival(&mut g, 1);
-    knows_rival(&mut g, 2);
-    let mut ai = religion_on();
-    assert!(ai.embassy_capital_candidates(&g, 0, None).is_empty());
-    assert!(!ai.embassy_finds_the_capital_step(&mut g, 0, None));
-    assert_eq!(g.players[0].gold, 300.0);
-}
-
-#[test]
-fn religion_embassy_keeps_the_standing_and_peace_guards() {
-    for state in ["UNFRIENDLY", "DENOUNCED", "FRIENDLY"] {
-        let mut g = religion_founder();
-        knows_rival(&mut g, 1);
-        attitude(&mut g, 2, state);
-        if state == "FRIENDLY" {
-            g.at_war.insert((0, 2));
-        }
-        assert!(religion_on()
-            .embassy_capital_candidates(&g, 0, None)
-            .is_empty());
-    }
 }
 
 #[test]

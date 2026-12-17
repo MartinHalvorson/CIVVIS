@@ -52,11 +52,6 @@ fn with_iron(g: &mut Game) {
     tile.hills = true;
 }
 
-fn gene_on() -> AdvancedAi {
-    let ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai
-}
-
 fn counter(g: &Game, key: &str) -> i64 {
     g.players[0]
         .counters
@@ -125,28 +120,11 @@ fn rome_s_edge_unit_is_the_legion() {
 }
 
 #[test]
-fn the_unit_chosen_first_is_held_for_the_game() {
-    // A Writing seat finds a stronger Medieval unit within three
-    // technologies; a window that chose the Legion keeps it.
-    let writing = ["mining", "pottery", "writing", "currency", "mathematics"];
-    let (mut g, _) = fixture(&writing);
-    let later = edge_unit(&g, 0).expect("an edge unit");
-    assert!(later.strength > 40.0, "{later:?}");
-    let mut ai = gene_on();
-    ai.edge_unit_window = Some(EdgeWindow {
-        unit: Some(legion()),
-        ..EdgeWindow::default()
-    });
-    ai.maintain_edge_unit_window(&mut g, 0);
-    assert_eq!(window(&ai).unit, Some(legion()));
-}
-
-#[test]
 fn walls_without_a_breaker_we_can_train_are_not_soft() {
     let (mut g, _) = fixture(&["mining", "bronze_working", "iron_working"]);
     let rival = g.city_at(RIVAL).unwrap();
     g.cities.get_mut(&rival).unwrap().wall_hp = 100;
-    let ai = gene_on();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
     let ours = [CAPITAL, SECOND];
     assert_eq!(
         ai.edge_soft_city(&g, 0, 40.0, super::EDGE_MIN, &ours, 10, None),
@@ -170,7 +148,7 @@ fn at_war(legions: usize, next: Option<Pos>) -> (Game, AdvancedAi, u32) {
         g.spawn_test_unit("legion", 0, (10, 7 + k as i32));
     }
     g.at_war.insert((0, 1));
-    let mut ai = gene_on();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.edge_unit_window = Some(EdgeWindow {
         unit: Some(legion()),
         target: Some(EdgeTarget {
@@ -589,7 +567,7 @@ fn three_war_carts_at_the_city_declare_at_once_and_strike() {
     for pos in [(10, 8), (10, 9), (10, 7)] {
         g.spawn_test_unit("legion", 0, pos);
     }
-    let mut ai = gene_on();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.maintain_edge_unit_window(&mut g, 0);
     assert!(!g.is_at_war(0, 1));
 }

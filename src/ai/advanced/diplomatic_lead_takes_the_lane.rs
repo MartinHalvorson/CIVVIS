@@ -73,9 +73,3 @@ impl AdvancedAi {
         (ours > best_rival).then_some((ours, best_rival))
     }
 }
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod early_tests;

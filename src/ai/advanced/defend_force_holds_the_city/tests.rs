@@ -532,7 +532,6 @@ fn our_seat(arm: Arm) -> AdvancedAi {
         }
     }
     ai.disable_defend_force_holds_the_city_2();
-    if arm.v1 {}
     if arm.v2 {
         ai.enable_defend_force_holds_the_city_2();
     }

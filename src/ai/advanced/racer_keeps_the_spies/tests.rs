@@ -361,51 +361,24 @@ fn a_spy_in_the_leaders_or_a_culture_racers_city_is_not_posted() {
     let (mut g, capital, _, rival) = board();
     let spy = idle_spy(&mut g, rival);
     let legal = g.legal_spy_actions(0, spy);
-    let none = BTreeSet::new();
     let racers = BTreeSet::from([1]);
     assert_eq!(
-        AdvancedAi::racer_spy_post(
-            &g,
-            spy,
-            Some(rival),
-            Some(1),
-            &racers,
-            &BTreeSet::from([2]),
-            &legal,
-            None
-        ),
+        AdvancedAi::racer_spy_post(&g, spy, Some(rival), Some(1), &racers, &legal, None),
         None,
         "a culture racer's city keeps its Spy"
     );
-    assert!(AdvancedAi::racer_spy_post(
-        &g,
-        spy,
-        Some(rival),
-        Some(1),
-        &racers,
-        &none,
-        &legal,
-        None
-    )
-    .is_some());
+    assert!(
+        AdvancedAi::racer_spy_post(&g, spy, Some(rival), Some(1), &racers, &legal, None).is_some()
+    );
     assert_eq!(
-        AdvancedAi::racer_spy_post(&g, spy, Some(rival), None, &racers, &none, &legal, None),
+        AdvancedAi::racer_spy_post(&g, spy, Some(rival), None, &racers, &legal, None),
         None,
         "no racer, no post"
     );
     let inside = idle_spy(&mut g, capital);
     let legal = g.legal_spy_actions(0, inside);
     assert_eq!(
-        AdvancedAi::racer_spy_post(
-            &g,
-            inside,
-            Some(capital),
-            Some(1),
-            &racers,
-            &none,
-            &legal,
-            None
-        ),
+        AdvancedAi::racer_spy_post(&g, inside, Some(capital), Some(1), &racers, &legal, None),
         None,
         "the leader's city keeps its Spy"
     );
@@ -764,7 +737,6 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     let legal = g.legal_spy_actions(0, spy);
     let racers = BTreeSet::from([1]);
-    let none = BTreeSet::new();
     assert_eq!(
         AdvancedAi::racer_spy_post(
             &g,
@@ -772,7 +744,6 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
             Some(second),
             Some(1),
             &racers,
-            &none,
             &legal,
             ai.racer_spy_search()
         ),
@@ -786,16 +757,7 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
     let outside = idle_spy(&mut g, rival);
     let legal = g.legal_spy_actions(0, outside);
     assert_ne!(
-        AdvancedAi::racer_spy_post(
-            &g,
-            outside,
-            Some(rival),
-            Some(1),
-            &racers,
-            &none,
-            &legal,
-            None
-        ),
+        AdvancedAi::racer_spy_post(&g, outside, Some(rival), Some(1), &racers, &legal, None),
         Some(second),
         "stock: the capital first"
     );
@@ -806,7 +768,6 @@ fn a_found_pad_is_kept_and_ranks_as_seen() {
             Some(rival),
             Some(1),
             &racers,
-            &none,
             &legal,
             ai.racer_spy_search()
         ),
@@ -911,7 +872,6 @@ fn the_search_visits_the_least_recently_searched_city_first() {
     );
     let legal = g.legal_spy_actions(0, spy);
     let racers = BTreeSet::from([1]);
-    let none = BTreeSet::new();
     assert_eq!(
         AdvancedAi::racer_spy_post(
             &g,
@@ -919,7 +879,6 @@ fn the_search_visits_the_least_recently_searched_city_first() {
             Some(capital),
             Some(1),
             &racers,
-            &none,
             &legal,
             ai.racer_spy_search()
         ),
@@ -938,7 +897,6 @@ fn the_search_visits_the_least_recently_searched_city_first() {
             Some(capital),
             Some(1),
             &racers,
-            &none,
             &legal,
             ai.racer_spy_search()
         ),

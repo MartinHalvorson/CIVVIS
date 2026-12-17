@@ -645,12 +645,6 @@ impl AdvancedAi {
                     },
                 )
                 .is_ok();
-            if proposed && 0.0_f64 > 0.0 {
-                *g.players[pid]
-                    .counters
-                    .entry("eoe:partners".to_string())
-                    .or_insert(0) += 1;
-            }
             if proposed {
                 self.research_alliance_note_asked(g, pid, partner, kind);
                 self.alliance_note_asked(g, pid, partner);
@@ -3210,8 +3204,6 @@ impl AdvancedAi {
                         score
                     };
                     (
-                        false,
-                        std::cmp::Reverse(0),
                         score,
                         std::cmp::Reverse(needed),
                         std::cmp::Reverse(minor.id),
@@ -3219,15 +3211,11 @@ impl AdvancedAi {
                     )
                 })
                 .max()
-                .map(|(passage, _, score, _, _, id)| (id, score, passage));
-            let Some((target, score, passage)) = target else {
+                .map(|(score, _, _, id)| (id, score));
+            let Some((target, score)) = target else {
                 break;
             };
-            if !passage
-                && self.envoy_building_dividends
-                && score <= 0
-                && !self.saved_envoy_work_chosen(score)
-            {
+            if self.envoy_building_dividends && score <= 0 && !self.saved_envoy_work_chosen(score) {
                 think!(self.journal(), Diplomacy, Decision,
                        "Saving envoys for a paying threshold";
                        "{} placements available; no reachable building dividend or worthwhile suzerainty",
@@ -3238,11 +3226,7 @@ impl AdvancedAi {
             // once nothing on the board is worth an Envoy. Any surplus has a
             // productive opportunity cost, so it reinforces the best available
             // city-state instead of accumulating indefinitely.
-            if !passage
-                && self.bank_envoys
-                && score < 0
-                && g.players[pid].envoys_free <= liquidity_reserve
-            {
+            if self.bank_envoys && score < 0 && g.players[pid].envoys_free <= liquidity_reserve {
                 think!(self.journal(), Diplomacy, Decision,
                        "Banking {} envoy{}", g.players[pid].envoys_free,
                        if g.players[pid].envoys_free == 1 { "" } else { "s" };
@@ -3280,21 +3264,10 @@ impl AdvancedAi {
                        g.cs_type(&g.players[target].civ), strategy.as_str(),
                        if mine == 1 { "" } else { "s" });
             }
-            if passage {
-                think!(self.journal(), Diplomacy, Decision,
-                       "Buying siege passage through {} with envoys", g.players[target].civ;
-                       "the full suzerainty fits our remaining placements; its closed border held a march toward an existing enemy city");
-            }
             if g.apply(pid, &Action::SendEnvoy { player: target }).is_err() {
                 break;
             }
             placed += 1;
-            if passage {
-                *g.players[pid]
-                    .counters
-                    .entry("siege-road:envoys".to_string())
-                    .or_insert(0) += 1;
-            }
             if self.coalition_city_state_bonus(g, pid, target, 1) > 0 {
                 *g.players[pid]
                     .counters
@@ -3331,17 +3304,6 @@ impl AdvancedAi {
         // …less the pad cities where the host refused us the disruption with
         // the pad standing (the board's tie filing naming the wrong city).
         self.every_pad_drop_refused(g, pid, &mut every_pads);
-        let culture_heist_cities = Self::culture_heist_cities(g, pid, &BTreeSet::new());
-        let culture_space_racers = BTreeSet::new();
-        let culture_protected_pads = Self::every_pad_cities(g, pid, &culture_space_racers);
-        // Merely standing in a leading Culture rival's city must not block
-        // a posting to a decisive Science rival's real pad.
-        let empty_culture_keep = BTreeSet::new();
-        let culture_spy_keep = if culture_space_racers.is_empty() {
-            &BTreeSet::new()
-        } else {
-            &empty_culture_keep
-        };
         // `racer-keeps-the-spies`: the space racers, the one the Spies go to,
         // and the owners whose cities a Spy stays in (every racer and every
         // culture racer). All empty with the gene off. See
@@ -3369,11 +3331,6 @@ impl AdvancedAi {
             }
             seen_pad_racers.retain(|entry| !entry.pads.is_empty());
         }
-        let racer_spy_stays: BTreeSet<usize> = if racer_spy_racers.is_empty() {
-            BTreeSet::new()
-        } else {
-            racer_spy_racers.union(culture_spy_keep).copied().collect()
-        };
         let ids: Vec<u32> = g
             .spies
             .values()
@@ -3442,7 +3399,7 @@ impl AdvancedAi {
                     &racer_spy_racers,
                     self.racer_spy_search(),
                 )
-                && !Self::seen_pad_releases(g, pid, spy_id, &seen_pad_racers, culture_spy_keep)
+                && !Self::seen_pad_releases(g, pid, spy_id, &seen_pad_racers)
             {
                 continue;
             }
@@ -3540,17 +3497,6 @@ impl AdvancedAi {
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
-            let on_protected_pad = current_city.is_some_and(|cid| {
-                culture_protected_pads.contains(&cid)
-                    || (g
-                        .cities
-                        .get(&cid)
-                        .is_some_and(|city| culture_space_racers.contains(&city.owner))
-                        && legal.iter().any(|action| {
-                            matches!(action,
-                            Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
-                        }))
-            });
             if Some(spy_id) == home_defender
                 && matches!(
                     plan.strategy,
@@ -3629,7 +3575,6 @@ impl AdvancedAi {
                 spy_id,
                 current_city,
                 &seen_pad_racers,
-                culture_spy_keep,
                 &legal,
                 search_stages,
                 &racer_cover,
@@ -3713,42 +3658,12 @@ impl AdvancedAi {
                     continue;
                 }
             }
-            // `culture-denial-heist`: an idle spy in a foreign city that is no
-            // free Theater Square city of a culture racer leaves for the
-            // nearest one. Never taken with the gene off (`culture_heist_cities`
-            // empty).
-            if let Some(heist_city) =
-                Self::culture_heist_repost(g, pid, spy_id, current_city, &culture_heist_cities)
-                    .filter(|_| !on_protected_pad)
-            {
-                if let Some(action) = legal.iter().find(
-                    |action| matches!(action, Action::AssignSpy { city, .. } if *city == heist_city),
-                ) {
-                    if g.apply(pid, action).is_ok() {
-                        *g.players[pid]
-                            .counters
-                            .entry("culture_heist_posts".to_string())
-                            .or_insert(0) += 1;
-                    }
-                    self.spy_orders_until.insert(
-                        spy_id,
-                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
-                    );
-                    continue;
-                }
-            }
             // A spare spy supplies the wing's sight after the home defender,
-            // exact science-pad and culture-heist postings have their turn.
+            // exact science-pad postings have their turn.
             // The helper also preserves coverage of the leading racer.
-            if let Some(action) = self.wing_capital_spy_action(
-                g,
-                pid,
-                spy_id,
-                plan,
-                &legal,
-                racer_spy_leader,
-                culture_spy_keep,
-            ) {
+            if let Some(action) =
+                self.wing_capital_spy_action(g, pid, spy_id, plan, &legal, racer_spy_leader)
+            {
                 let wing_capital_spotting::WingSpyOrder::Act(action) = action else {
                     continue;
                 };
@@ -3799,7 +3714,6 @@ impl AdvancedAi {
                 current_city,
                 racer_spy_leader,
                 &racer_spy_racers,
-                culture_spy_keep,
                 &legal,
                 self.racer_spy_search(),
                 self.spies_steal_the_lead_on(plan),
@@ -3916,8 +3830,7 @@ impl AdvancedAi {
                 // Disruption and any more urgent posting have already been
                 // considered. Prepare in the construction window only when
                 // the Science seat otherwise has its steal available.
-                if !on_protected_pad
-                    && self.spies_steal_the_lead_on(plan)
+                if self.spies_steal_the_lead_on(plan)
                     && !g.host_visible_spaceport_foundations.is_empty()
                 {
                     if let Some(action) = self
@@ -3960,13 +3873,7 @@ impl AdvancedAi {
                 if training_yields {
                     self.journal_training_yields(g, spy_id);
                 }
-                let heist_before_training = (!on_protected_pad && !training_yields)
-                    .then(|| {
-                        self.culture_heist_before_training(g, spy_id, &BTreeSet::new(), &legal)
-                    })
-                    .flatten();
-                if g.spies[&spy_id].level < 2 && !training_yields && heist_before_training.is_none()
-                {
+                if g.spies[&spy_id].level < 2 && !training_yields {
                     // `spies-steal-the-lead`: a Science seat's green Spy
                     // steals a Eureka instead of training. `None` with the
                     // gene off.
@@ -4013,27 +3920,6 @@ impl AdvancedAi {
                     );
                     continue;
                 }
-                // `culture-denial-heist`: in a culture racer's city, the Great
-                // Work heist whenever it is offered. `None` with the gene off
-                // (`culture_heist_targets` empty).
-                if let Some(action) = heist_before_training.or_else(|| {
-                    (!on_protected_pad)
-                        .then(|| Self::culture_heist_action(g, pid, spy_id, &BTreeSet::new()))
-                        .flatten()
-                }) {
-                    if g.apply(pid, &action).is_ok() {
-                        *g.players[pid]
-                            .counters
-                            .entry("culture_heists".to_string())
-                            .or_insert(0) += 1;
-                        self.culture_heist_note(g, spy_id);
-                    }
-                    self.spy_orders_until.insert(
-                        spy_id,
-                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
-                    );
-                    continue;
-                }
                 // `racer-keeps-the-spies`: in a space racer's city, Disrupt
                 // Rocketry when offered, else only a safe operation, and the
                 // Spy keeps its slot. Never taken with the gene off.
@@ -4052,7 +3938,7 @@ impl AdvancedAi {
                         continue;
                     }
                     if let Some(action) = Self::racer_spy_operation(&legal) {
-                        self.run_post_or_steal(g, pid, action, &legal, on_protected_pad);
+                        self.run_post_or_steal(g, pid, action, &legal);
                         self.spy_orders_until.insert(
                             spy_id,
                             g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
@@ -4092,7 +3978,7 @@ impl AdvancedAi {
                         // `spies-steal-the-lead`: …except Steal Tech Boost on
                         // a Science aim. Unchanged with that gene off.
                         if !racer_spy_racers.is_empty()
-                            && !racer_spy_stays.contains(&defender)
+                            && !racer_spy_racers.contains(&defender)
                             && self.racer_spy_withholds(plan, mission)
                         {
                             return None;
@@ -4157,7 +4043,7 @@ impl AdvancedAi {
                     })
                     .map(|(_, _, action)| action);
                 if let Some(action) = operation {
-                    self.run_post_or_steal(g, pid, action, &legal, on_protected_pad);
+                    self.run_post_or_steal(g, pid, action, &legal);
                     self.spy_orders_until.insert(
                         spy_id,
                         g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
@@ -4240,16 +4126,6 @@ impl AdvancedAi {
                                     pid,
                                     spy_id,
                                     &every_pads,
-                                    *city,
-                                )
-                                // `culture-denial-heist`: every free Theater
-                                // Square city of a culture racer. Zero with
-                                // the gene off.
-                                + Self::culture_heist_assignment_bonus(
-                                    g,
-                                    pid,
-                                    spy_id,
-                                    &culture_heist_cities,
                                     *city,
                                 ),
                             std::cmp::Reverse(*city),

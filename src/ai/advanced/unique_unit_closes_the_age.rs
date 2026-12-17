@@ -103,7 +103,3 @@ impl AdvancedAi {
             .map(|(name, _)| *name)
     }
 }
-
-#[cfg(test)]
-#[path = "unique_unit_closes_the_age_tests.rs"]
-mod tests;

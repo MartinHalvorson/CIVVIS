@@ -80,15 +80,7 @@ fn idle_spy(g: &mut Game, city: u32) -> u32 {
 }
 
 fn candidate(g: &Game, ai: &AdvancedAi, plan: &StrategicPlan, spy: u32) -> Option<Action> {
-    selected_action(ai.wing_capital_spy_action(
-        g,
-        0,
-        spy,
-        plan,
-        &g.legal_spy_actions(0, spy),
-        None,
-        &BTreeSet::new(),
-    ))
+    selected_action(ai.wing_capital_spy_action(g, 0, spy, plan, &g.legal_spy_actions(0, spy), None))
 }
 
 fn selected_action(order: Option<WingSpyOrder>) -> Option<Action> {
@@ -200,36 +192,12 @@ fn the_leading_racer_keeps_coverage_before_the_wing_gets_a_spare() {
     let (mut g, ai, plan, spy, capital, _, _) = fixture();
     let legal = g.legal_spy_actions(0, spy);
     assert!(ai
-        .wing_capital_spy_action(&g, 0, spy, &plan, &legal, Some(2), &BTreeSet::new())
+        .wing_capital_spy_action(&g, 0, spy, &plan, &legal, Some(2),)
         .is_none());
     let racer_city = g.player_city_ids(2)[0];
     idle_spy(&mut g, racer_city);
     assert_eq!(
-        selected_action(ai.wing_capital_spy_action(
-            &g,
-            0,
-            spy,
-            &plan,
-            &legal,
-            Some(2),
-            &BTreeSet::new()
-        )),
-        Some(Action::AssignSpy { spy, city: capital })
-    );
-}
-
-#[test]
-fn a_culture_racer_keeps_coverage_before_the_wing_gets_a_spare() {
-    let (mut g, ai, plan, spy, capital, _, _) = fixture();
-    let legal = g.legal_spy_actions(0, spy);
-    let targets = [2].into();
-    assert!(ai
-        .wing_capital_spy_action(&g, 0, spy, &plan, &legal, None, &targets)
-        .is_none());
-    let racer_city = g.player_city_ids(2)[0];
-    idle_spy(&mut g, racer_city);
-    assert_eq!(
-        selected_action(ai.wing_capital_spy_action(&g, 0, spy, &plan, &legal, None, &targets)),
+        selected_action(ai.wing_capital_spy_action(&g, 0, spy, &plan, &legal, Some(2),)),
         Some(Action::AssignSpy { spy, city: capital })
     );
 }
@@ -246,7 +214,7 @@ fn an_offered_disruption_is_not_traded_for_sight() {
         },
     ];
     assert!(ai
-        .wing_capital_spy_action(&g, 0, spy, &plan, &legal, None, &BTreeSet::new())
+        .wing_capital_spy_action(&g, 0, spy, &plan, &legal, None,)
         .is_none());
 }
 
@@ -260,7 +228,7 @@ fn the_post_holds_when_no_safe_operation_is_offered() {
         target: g.cities[&capital].pos,
     }];
     assert!(matches!(
-        ai.wing_capital_spy_action(&g, 0, spy, &plan, &legal, None, &BTreeSet::new()),
+        ai.wing_capital_spy_action(&g, 0, spy, &plan, &legal, None,),
         Some(WingSpyOrder::Hold)
     ));
 }

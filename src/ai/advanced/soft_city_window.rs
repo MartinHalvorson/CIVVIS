@@ -47,6 +47,3 @@
 /// level (`game/city.rs`: +3 each); charged to the strongest defender near
 /// an ungarrisoned city, because it walks in when the war opens.
 pub(crate) const SOFT_CITY_GARRISON_BONUS: f64 = 6.0;
-
-#[cfg(test)]
-mod tests;

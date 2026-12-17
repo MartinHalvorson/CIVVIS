@@ -1614,7 +1614,6 @@ impl AdvancedAi {
                             .then_with(|| b.cmp(a))
                     })
                     .cloned()
-                    .map(|ordinary| ordinary)
             });
             // `civic-awaits-its-inspiration`: a civic that would finish before
             // its near inspiration lands gives way. See
