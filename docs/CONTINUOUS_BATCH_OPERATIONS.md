@@ -159,8 +159,8 @@ agent's threads are kept on the lower cluster at a low clock: the tournament
 is already "efficiency core work", and pays 1.55 times the CPU seconds for
 it. `Interactive` would return that, with the workers then on the Super
 cores at full clock beside whatever else wants them (Nice 15 still puts any
-ordinary thread ahead). Not changed here: it is a choice about heat, battery
-and the live game's neighbours, not a defect. A class is fixed when a thread
+ordinary thread ahead). Which to use depends on whether the host plays live
+games; see the launch rule below. A class is fixed when a thread
 is created, so changing it takes a new segment.
 
 **What that class is given, and why the governor reads it.** The same host,
@@ -197,7 +197,23 @@ whose path holds `/target/` or `gene_screen` when under 20% of the host is
 idle beside a live game. Three probes parked together read an identical 406
 ms a turn at 2.32 GHz. Probe with a copy of the binary under another name.
 
-Launch the launchd job as `ProcessType` `Standard` with a positive `Nice`
+**On a host that plays no live games, launch it as `Interactive` with `Nice`
+15.** Measured 2026-12-17 on an 18-core host with live games halted, same
+batch and source, beside a second screen of ten workers: 775 games an hour as
+`Standard` with 14 workers, 6,800 as `Interactive` with 14 and 6,100 with
+eight. A plain spin loop, eight threads at Nice 10, got 34% of a core each as
+`Standard` and 98% as `Interactive` or from a shell. The starved threads stay
+runnable, so they also push the load average over `--machine-load-ceiling`
+and the governor pauses the games on top. `host_cpu` near 50% with
+`games_cores` under 3 in the progress lines is the sign of it. An
+`Interactive` tournament takes cores from any `Standard` one beside it (that
+second screen lost a third of its rate or more), so give both the same class.
+
+To change a running service: edit the plist, `launchctl bootout` it, SIGTERM
+the game process, `launchctl bootstrap` it. The batch continues on fresh
+seeds and loses only the games in progress.
+
+Beside live games, launch it as `ProcessType` `Standard` with a positive `Nice`
 (15 on `mbp-m5-max-128`), **not** `Background`. Measured 2026-09-30 on that
 host (18 logical cores: 6 Super + 12 Performance): under `Background` every
 game worker ran at scheduler priority 4 on the lower cluster only, and nine
