@@ -2852,3 +2852,23 @@ The engine before this change measures **19,905 decisions /
 `0x5d64_96d0_4dbf_f564`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
+
+## v58 (2026-12-17) — military strength counts what the live host counts
+
+A rules correction in `Game::military_power` (`src/game.rs`). A unit counts
+its stronger rating, melee or ranged, and a Corps or Army its formation bonus
+(+10, +17), each scaled by health, and the treasury adds 0.0835 of its Gold
+(`MILITARY_TREASURY_SHARE`). This is the figure the live host reports for
+every major: fitted on 2,173 turns of our own seat in 6-player Deity games,
+the median miss falls from 18.4% (melee strength alone) to 1.8%. Every
+controller reads this figure in its war, peace and agenda gates, the
+anchor's `AdvancedAi::legacy()` included, so all five anchor profiles move.
+A live seat already read the host's figure (`observed_military_power`); the
+change reaches only the simulator.
+
+The engine before this change measures **17,494 decisions /
+`0xaa5e_847c_f6a5_aa41`**. The corrected engine measures **17,414 decisions /
+`0x06bf_25a7_3ed8_282f`**, the value CI measured for this branch (run
+50117912081). The legacy planning configuration and the five anchor profiles
+are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
