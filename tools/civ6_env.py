@@ -795,7 +795,8 @@ def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
     except SystemExit:
         dlc = None
     if on_windows():
-        return [("install DLC", dlc, "UNMEASURED on Windows; this is where install.py writes"),
+        return [("install DLC", dlc, "measured on Windows 2026-12-16: scanned; this is "
+                 "where install.py writes"),
                 ("user Mods", mods_dir(), "UNMEASURED on Windows; the folder hand-installed "
                  "Windows mods conventionally use; install.py does not write here")]
     return [("install DLC", dlc, "measured on macOS: scanned; this is where install.py writes "
