@@ -454,3 +454,67 @@ fn the_cards_are_priced_by_the_system_and_the_study() {
     );
     assert_eq!(lxxviii.pol_science, own.pol_science * ESTABLISHMENT_SHARE);
 }
+
+#[test]
+fn uncharted_met_rival_does_not_slash_peacetime_army_floor() {
+    let (mut g, _, theirs) = board(8);
+    // Simulate a live board where player 1 is met but none of its cities have been charted yet.
+    g.cities.remove(&theirs);
+    let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
+    observed.insert(0, 30.0);
+    observed.insert(1, 105.0);
+
+    // Pre-ocean contact: met rival with hidden cities is on our side of the map.
+    let read = AdvancedAi::napoleon_campaign_read(&g, 0, &plan(None, None));
+    assert!(!read.natural_frontier);
+    assert_eq!(read.neighbour_power, 105.0);
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_napoleon_establishments_before_the_army();
+    ai.enable_napoleon_frontier_rests_on_nature();
+    let floor = ai.base.w.mil_per_city;
+    ai.napoleon_lend_weights(&g, 0, &plan(None, None));
+    assert_eq!(ai.base.w.mil_per_city, floor);
+    ai.napoleon_return_weights();
+
+    // Post-ocean contact (Cartography known): a neutral uncharted rival clears natural_frontier
+    // without inflating neighbour_power, while an Unfriendly one counts in neighbour_power.
+    g.players[0].techs.insert(crate::name!("cartography"));
+    let neutral_read = AdvancedAi::napoleon_campaign_read(&g, 0, &plan(None, None));
+    assert!(!neutral_read.natural_frontier);
+    assert_eq!(neutral_read.neighbour_power, 0.0);
+
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".to_string());
+    let hostile_read = AdvancedAi::napoleon_campaign_read(&g, 0, &plan(None, None));
+    assert!(!hostile_read.natural_frontier);
+    assert_eq!(hostile_read.neighbour_power, 105.0);
+
+    // A declared friend with uncharted cities does not revoke natural_frontier or raise neighbour_power.
+    g.players[1].observed_diplomatic_state.clear();
+    g.players[0].friends_until.insert(1, g.turn + 30);
+    g.players[1].friends_until.insert(0, g.turn + 30);
+    let friend_read = AdvancedAi::napoleon_campaign_read(&g, 0, &plan(None, None));
+    assert!(friend_read.natural_frontier);
+    assert_eq!(friend_read.neighbour_power, 0.0);
+}
+
+#[test]
+fn visible_rival_soldier_near_our_city_counts_as_neighbour() {
+    let (mut g, ours, _) = board(14);
+    let home = g.cities[&ours].pos;
+    let near_tile = g
+        .wdisk(home, 2)
+        .into_iter()
+        .find(|pos| *pos != home && !g.rules.is_water(&g.map.tiles[pos]))
+        .expect("adjacent passable tile");
+    g.spawn_unit("swordsman", 1, near_tile);
+    let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
+    observed.insert(0, 40.0);
+    observed.insert(1, 120.0);
+
+    let read = AdvancedAi::napoleon_campaign_read(&g, 0, &plan(None, None));
+    assert!(!read.natural_frontier);
+    assert_eq!(read.neighbour_power, 120.0);
+}
