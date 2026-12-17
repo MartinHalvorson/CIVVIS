@@ -613,6 +613,8 @@ pub(crate) use policy_cards::PolicyCatalog;
 /// City power: demand, supply, renewables, and powered yields. See
 /// `game/power.rs`.
 mod power;
+pub(crate) use power::terrestrial_laser_key;
+pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
 mod religion;
@@ -762,6 +764,9 @@ mod specialist_tests;
 
 #[cfg(test)]
 mod power_tests;
+
+#[cfg(test)]
+mod terrestrial_laser_power_tests;
 
 #[cfg(test)]
 mod maintenance_tests;
@@ -19099,6 +19104,16 @@ impl Game {
 
     /// Native flight speed for the interval starting on this turn. Speculative
     /// play uses the model even if the host supplied a speed for the rankings.
+    ///
+    /// A Lagrange station adds its light year wherever it was built. A
+    /// Terrestrial station adds its light year only while its own city is
+    /// fully powered, and it adds `TERRESTRIAL_LASER_POWER` to that city's
+    /// demand. Live Deity: in civvis-t11-20261208T163606Z-cont1 three pad
+    /// cities with too little Power (Addis Ababa 8 free of 24 required)
+    /// completed seven Terrestrial stations from t169 to t177 and World
+    /// Rankings read 1 light year a turn throughout. The race was lost at
+    /// 23 of 25. In the ten Deity Science wins read alongside it, every pad
+    /// was fully powered and each completion raised the speed by one.
     fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
@@ -19109,11 +19124,27 @@ impl Game {
             .get("project:lagrange_laser_station")
             .copied()
             .unwrap_or(0) as f64
-            + p.counters
-                .get("project:terrestrial_laser_station")
-                .copied()
-                .unwrap_or(0) as f64
+            + self.powered_terrestrial_laser_stations(pid) as f64
             + self.station_flight_bonus(pid, interval_start)
+    }
+
+    /// Terrestrial Laser Stations standing in `pid`'s cities that are fully
+    /// powered now.
+    fn powered_terrestrial_laser_stations(&self, pid: usize) -> i64 {
+        if self.players[pid]
+            .counters
+            .get("project:terrestrial_laser_station")
+            .is_none_or(|built| *built <= 0)
+        {
+            return 0;
+        }
+        self.cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .map(|city| (city, self.terrestrial_laser_stations_in(city)))
+            .filter(|(city, stations)| *stations > 0 && self.city_is_powered_uncached(city))
+            .map(|(_, stations)| stations)
+            .sum()
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {

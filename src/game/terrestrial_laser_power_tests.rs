@@ -1,0 +1,141 @@
+//! A Terrestrial Laser Station draws `TERRESTRIAL_LASER_POWER` from its own
+//! city and pushes the Exoplanet Expedition only while that city is fully
+//! powered. A Lagrange station pushes it wherever it stands. See
+//! `Game::modeled_exoplanet_speed`.
+
+use super::*;
+
+/// One city with a Spaceport, every technology, and an Exoplanet Expedition
+/// already in flight.
+fn launched() -> (Game, u32) {
+    let mut game = Game::new_full(1, 30, 20, 880_144, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.found_city_for(0, game.units[&settler].pos, None);
+    game.players[0].techs = game.rules.techs.keys().cloned().collect();
+    let city = game.player_city_ids(0)[0];
+    for position in game.cities[&city].owned_tiles.clone() {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.resource = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+    }
+    install_test_district(&mut game, city, "spaceport");
+    game.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    (game, city)
+}
+
+fn station(project: &str) -> Item {
+    Item::Project {
+        project: Name::new(project),
+    }
+}
+
+/// A Nuclear Power Plant with Uranium for it: 16 Power, enough for three
+/// stations.
+fn power_the_city(game: &mut Game, city: u32) {
+    install_test_district(game, city, "industrial_zone");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("nuclear_power_plant"));
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("uranium"), 20.0);
+    game.process_power(0);
+}
+
+#[test]
+fn a_station_draws_five_power_from_its_own_city() {
+    let (mut game, city) = launched();
+    let before = game.city_power_demand(&game.cities[&city]);
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    assert_eq!(
+        game.city_power_demand(&game.cities[&city]),
+        before + TERRESTRIAL_LASER_POWER
+    );
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    assert_eq!(
+        game.city_power_demand(&game.cities[&city]),
+        before + 2.0 * TERRESTRIAL_LASER_POWER
+    );
+    assert_eq!(game.terrestrial_laser_stations_in(&game.cities[&city]), 2);
+}
+
+#[test]
+fn a_station_in_a_dark_city_does_not_push_the_ship() {
+    let (mut game, city) = launched();
+    assert_eq!(game.exoplanet_speed(0), 1.0);
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    game.process_power(0);
+    assert!(!game.city_is_powered_uncached(&game.cities[&city]));
+    assert_eq!(
+        game.exoplanet_speed(0),
+        1.0,
+        "live Deity: seven unpowered stations, one light year a turn"
+    );
+}
+
+#[test]
+fn a_station_in_a_powered_city_adds_a_light_year() {
+    let (mut game, city) = launched();
+    power_the_city(&mut game, city);
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    game.process_power(0);
+    assert!(game.city_is_powered_uncached(&game.cities[&city]));
+    assert_eq!(game.exoplanet_speed(0), 2.0);
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    game.process_power(0);
+    assert_eq!(game.exoplanet_speed(0), 3.0);
+}
+
+#[test]
+fn a_lagrange_station_pushes_the_ship_without_power() {
+    let (mut game, city) = launched();
+    let before = game.city_power_demand(&game.cities[&city]);
+    assert!(game.complete_item(0, city, &station("lagrange_laser_station")));
+    game.process_power(0);
+    assert_eq!(game.exoplanet_speed(0), 2.0);
+    assert_eq!(game.city_power_demand(&game.cities[&city]), before);
+}
+
+/// The signal the Science endgame reads to run Industrial Zone Logistics in a
+/// dark pad. Native boards compute it as the host reports it on a live board.
+#[test]
+fn a_dark_pad_reports_its_shortfall_and_a_powered_one_does_not() {
+    let (mut game, city) = launched();
+    assert!(
+        !game.laser_power_shortfall(city),
+        "no station, nothing to power"
+    );
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    game.process_power(0);
+    assert!(game.laser_power_shortfall(city));
+    power_the_city(&mut game, city);
+    assert!(!game.laser_power_shortfall(city));
+}
+
+/// Industrial Zone Logistics powers the city while it runs, so the station
+/// pushes the ship, and the shortfall still stands, as the host reports it
+/// "outside an active project". Otherwise the project would be dropped the
+/// turn after it started.
+#[test]
+fn logistics_powers_the_station_without_hiding_the_shortfall() {
+    let (mut game, city) = launched();
+    install_test_district(&mut game, city, "industrial_zone");
+    assert!(game.complete_item(0, city, &station("terrestrial_laser_station")));
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .queue
+        .insert(0, station("industrial_zone_logistics"));
+    game.process_power(0);
+    assert_eq!(game.exoplanet_speed(0), 2.0);
+    assert!(game.laser_power_shortfall(city));
+}

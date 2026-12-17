@@ -718,6 +718,13 @@ impl Game {
                 }
                 if spec.repeatable {
                     bump(&mut self.players[pid], &format!("project:{project}"));
+                    // A Terrestrial Laser Station stands in its own city: that
+                    // city carries its Power demand, and its push lasts only
+                    // while that city is powered. See
+                    // `Game::terrestrial_laser_stations_in`.
+                    if project == "terrestrial_laser_station" {
+                        bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+                    }
                 } else {
                     self.players[pid]
                         .science_projects
