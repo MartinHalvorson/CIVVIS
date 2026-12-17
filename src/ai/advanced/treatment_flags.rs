@@ -1263,6 +1263,9 @@ impl AdvancedAi {
         /// Opt-in gene `world-leader-outvotes-the-self-votes`; see
         /// `advanced/world_leader_outvotes_the_self_votes.rs`.
         world_leader_outvotes_the_self_votes => enable_world_leader_outvotes_the_self_votes, disable_world_leader_outvotes_the_self_votes;
+        /// Opt-in gene `spies-mass-on-the-leading-racer`; see
+        /// `advanced/spies_mass_on_the_leading_racer.rs`.
+        spies_mass_on_the_leading_racer => enable_spies_mass_on_the_leading_racer, disable_spies_mass_on_the_leading_racer;
     }
 
     toggles! {

@@ -1,0 +1,169 @@
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+
+/// Three majors at peace, seat 0 ours. Seat 1 leads the space race from a
+/// second city with a Spaceport we have seen; seat 2 races too, and our Spy
+/// stands in its capital.
+fn board() -> (Game, u32, u32, u32) {
+    let mut g = Game::new_full(3, 30, 20, 79_208, 250, 0, false);
+    for pid in 0..3 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("each fixture major begins with a Settler");
+        let position = g.units[&settler].pos;
+        g.found_city_for(pid, position, None);
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    let capital = g.player_city_ids(1)[0];
+    let centre = g.cities[&capital].pos;
+    let site = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| {
+            let tile = &g.map.tiles[pos];
+            tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.cities.values().all(|city| g.wdist(city.pos, *pos) >= 5)
+        })
+        .min_by_key(|pos| (g.wdist(centre, *pos), *pos))
+        .expect("the fixture map has room for a second city");
+    let pad_city = g.found_city_for(1, site, None);
+    g.current = 0;
+    g.turn = 150;
+    g.at_war.clear();
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    let pad = g
+        .wdisk(site, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != site
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+        })
+        .expect("the fixture city has a free land neighbour");
+    let tile = g.map.tiles.get_mut(&pad).unwrap();
+    tile.owner_city = Some(pad_city);
+    tile.district = Some(crate::name!("spaceport"));
+    tile.pillaged = false;
+    tile.improvement = None;
+    g.cities
+        .get_mut(&pad_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad);
+    g.players[0].explored.insert(pad);
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    let racer_city = g.player_city_ids(2)[0];
+    let spy = g.next_id;
+    g.next_id += 1;
+    g.spies.insert(
+        spy,
+        crate::game::Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(racer_city),
+            ready_turn: g.turn,
+            mission: None,
+            sources_city: Some(racer_city),
+            sources_until: g.turn + 20,
+            captured_by: None,
+        },
+    );
+    (g, spy, pad_city, racer_city)
+}
+
+fn post(ai: &AdvancedAi, g: &Game, spy: u32, here: u32, legal: &[Action]) -> Option<u32> {
+    ai.spy_masses_on_the_leader(g, spy, Some(here), Some(1), &BTreeSet::from([1, 2]), legal)
+}
+
+fn on() -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_spies_mass_on_the_leading_racer();
+    ai
+}
+
+#[test]
+fn the_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("spies-mass-on-the-leading-racer", |ai| {
+        ai.spies_mass_on_the_leading_racer
+    });
+}
+
+#[test]
+fn a_spy_at_another_racer_leaves_for_the_leaders_free_pad() {
+    let (g, spy, pad_city, here) = board();
+    let legal = [Action::AssignSpy {
+        spy,
+        city: pad_city,
+    }];
+    assert_eq!(post(&on(), &g, spy, here, &legal), Some(pad_city));
+    let off = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(post(&off, &g, spy, here, &legal), None, "off: it stays");
+}
+
+#[test]
+fn it_waits_for_the_leaders_first_project() {
+    let (mut g, spy, pad_city, here) = board();
+    g.players[1].science_projects.clear();
+    let legal = [Action::AssignSpy {
+        spy,
+        city: pad_city,
+    }];
+    assert_eq!(post(&on(), &g, spy, here, &legal), None);
+}
+
+#[test]
+fn no_free_seen_standing_pad_keeps_it_where_it_is() {
+    let (mut g, spy, pad_city, here) = board();
+    let legal = [Action::AssignSpy {
+        spy,
+        city: pad_city,
+    }];
+    let pad = g.cities[&pad_city].districts[&crate::name!("spaceport")];
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    assert_eq!(post(&on(), &g, spy, here, &legal), None, "a pillaged pad");
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = false;
+    g.players[0].explored.remove(&pad);
+    assert_eq!(post(&on(), &g, spy, here, &legal), None, "an unseen pad");
+    g.players[0].explored.insert(pad);
+    assert_eq!(
+        post(&on(), &g, spy, here, &[]),
+        None,
+        "the host refuses the post"
+    );
+}
+
+#[test]
+fn a_spy_in_the_leaders_city_or_a_bystanders_stays() {
+    let (g, spy, pad_city, here) = board();
+    let legal = [Action::AssignSpy {
+        spy,
+        city: pad_city,
+    }];
+    let ai = on();
+    assert_eq!(
+        ai.spy_masses_on_the_leader(&g, spy, Some(here), Some(1), &BTreeSet::from([1]), &legal),
+        None,
+        "seat 2 is no racer"
+    );
+    let leader_capital = g.player_city_ids(1)[0];
+    assert_eq!(
+        post(&ai, &g, spy, leader_capital, &legal),
+        None,
+        "already the leader's"
+    );
+}

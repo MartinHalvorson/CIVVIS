@@ -3707,6 +3707,43 @@ impl AdvancedAi {
                         && Self::racer_spy_disrupt_offered(g, spy_id, &legal)
                 })
                 .map(|city| (g.players[city.owner].civ.to_string(), city.name.clone()));
+            // `spies-mass-on-the-leading-racer`: a Spy in another racer's
+            // city leaves for a free pad city of the leader once the leader
+            // has landed a project. Never taken with the gene off.
+            if let Some(post) = self.spy_masses_on_the_leader(
+                g,
+                spy_id,
+                current_city,
+                racer_spy_leader,
+                &racer_spy_racers,
+                &legal,
+            ) {
+                if let Some(action) = legal.iter().find(
+                    |action| matches!(action, Action::AssignSpy { city, .. } if *city == post),
+                ) {
+                    if g.apply(pid, action).is_ok() {
+                        *g.players[pid]
+                            .counters
+                            .entry("leader_mass_posts".to_string())
+                            .or_insert(0) += 1;
+                        let to = g.cities[&post].name.clone();
+                        let leader = g.players[g.cities[&post].owner].civ.to_string();
+                        let from = current_city
+                            .and_then(|city| g.cities.get(&city))
+                            .map_or_else(String::new, |city| city.name.clone());
+                        think!(self.journal(), Military, Decision,
+                               "A Spy leaves {from} for {leader}'s Spaceport in {to}";
+                               "spies-mass-on-the-leading-racer: {leader} leads the space \
+                                race and has landed a project; its free pad outranks \
+                                another racer's");
+                    }
+                    self.spy_orders_until.insert(
+                        spy_id,
+                        g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                    );
+                    continue;
+                }
+            }
             // `spies-steal-the-lead`: a Science aim posts to a Campus city.
             if let Some(post) = Self::racer_spy_post_for(
                 g,

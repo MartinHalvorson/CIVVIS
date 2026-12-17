@@ -11355,6 +11355,11 @@ pub struct AdvancedAi {
     /// field's largest self-vote, when it can afford it. See
     /// `advanced/world_leader_outvotes_the_self_votes.rs`. Opt-in.
     world_leader_outvotes_the_self_votes: bool,
+    /// `spies-mass-on-the-leading-racer`: once the leading space racer has
+    /// landed a project, a Spy in another racer's city leaves for a free
+    /// city of the leader with a Spaceport we have seen standing. See
+    /// `advanced/spies_mass_on_the_leading_racer.rs`. Opt-in.
+    spies_mass_on_the_leading_racer: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12037,6 +12042,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `spies-mass-on-the-leading-racer`; see
+/// `advanced/spies_mass_on_the_leading_racer.rs`.
+mod spies_mass_on_the_leading_racer;
 /// `statue-civic-before-the-match-point`; see
 /// `advanced/statue_civic_before_the_match_point.rs`.
 mod statue_civic_before_the_match_point;
