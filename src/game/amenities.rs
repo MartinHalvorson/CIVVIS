@@ -122,6 +122,12 @@ struct WonderEntry {
     local_amenity: f64,
     housing: f64,
     has_special_amenity: bool,
+    has_regional: bool,
+    regional_range: i32,
+    regional_yields: Yields,
+    regional_amenity: f64,
+    regional_faith: f64,
+    regional_faith_range: i32,
 }
 
 const FEAT_AMENITY_GEOTHERMAL: u8 = 1;
@@ -648,11 +654,30 @@ impl AmenityRuleTables {
                         .get_name(names.adjacent_lake_amenity)
                         .unwrap_or(0.0)
                         != 0.0);
+            let regional_faith = if spec.effects.is_empty() {
+                0.0
+            } else {
+                spec.effects.get_name(names.regional_faith).unwrap_or(0.0)
+            };
+            let regional_faith_range = if regional_faith != 0.0 {
+                spec.effects
+                    .get_name(names.regional_faith_range)
+                    .unwrap_or(0.0) as i32
+            } else {
+                0
+            };
+            let has_regional = spec.regional_range > 0 || regional_faith != 0.0;
             wonder_slot[name.id() as usize] = wonder_entries.len() as u16;
             wonder_entries.push(WonderEntry {
                 local_amenity,
                 housing: spec.housing,
                 has_special_amenity,
+                has_regional,
+                regional_range: spec.regional_range,
+                regional_yields: spec.yields,
+                regional_amenity: spec.amenity,
+                regional_faith,
+                regional_faith_range,
             });
         }
 
@@ -1703,7 +1728,10 @@ impl Game {
         if !self.cities.player_has_any_wonder(city.owner) {
             return (Yields::default(), 0.0);
         }
-        let names = AmenityNames::get();
+        let tables = amenity_rule_tables(&self.rules);
+        let flat_cylinder_width = (self.map.sphere().is_none()
+            && self.map.topology == crate::world::Topology::Cylinder)
+            .then_some(self.map.width);
         let mut yields = Yields::default();
         let mut amenities = 0.0;
         self.cities.with_ids_for_owner(city.owner, |cids| {
@@ -1712,25 +1740,47 @@ impl Game {
                 if source.wonders.is_empty() {
                     continue;
                 }
-                for (wonder, position) in &source.wonders {
-                    let spec = &self.rules.wonders[wonder];
-                    if spec.regional_range > 0
-                        && self.wdist(*position, city.pos) <= spec.regional_range
-                    {
-                        yields.add(spec.yields);
-                        amenities += spec.amenity;
-                    }
-                    if !spec.effects.is_empty() {
-                        let faith = spec.effects.get_name(names.regional_faith).unwrap_or(0.0);
-                        if faith != 0.0 {
-                            let range = spec
-                                .effects
-                                .get_name(names.regional_faith_range)
-                                .unwrap_or(0.0) as i32;
-                            if self.wdist(*position, city.pos) <= range {
-                                yields.faith += faith;
+                for (&wonder, &position) in &source.wonders {
+                    let Some(entry) = tables.wonder_entry(wonder) else {
+                        let spec = &self.rules.wonders[wonder];
+                        if spec.regional_range > 0
+                            && self.wdist(position, city.pos) <= spec.regional_range
+                        {
+                            yields.add(spec.yields);
+                            amenities += spec.amenity;
+                        }
+                        if !spec.effects.is_empty() {
+                            let names = AmenityNames::get();
+                            let faith = spec.effects.get_name(names.regional_faith).unwrap_or(0.0);
+                            if faith != 0.0 {
+                                let range =
+                                    spec.effects
+                                        .get_name(names.regional_faith_range)
+                                        .unwrap_or(0.0) as i32;
+                                if self.wdist(position, city.pos) <= range {
+                                    yields.faith += faith;
+                                }
                             }
                         }
+                        continue;
+                    };
+                    if !entry.has_regional {
+                        continue;
+                    }
+                    let dist_within = |range: i32| -> bool {
+                        if let Some(w) = flat_cylinder_width {
+                            (position.1 - city.pos.1).abs() <= range
+                                && crate::hex::wdistance(position, city.pos, w) <= range
+                        } else {
+                            self.wdist(position, city.pos) <= range
+                        }
+                    };
+                    if entry.regional_range > 0 && dist_within(entry.regional_range) {
+                        yields.add(entry.regional_yields);
+                        amenities += entry.regional_amenity;
+                    }
+                    if entry.regional_faith != 0.0 && dist_within(entry.regional_faith_range) {
+                        yields.faith += entry.regional_faith;
                     }
                 }
             }
@@ -1788,10 +1838,11 @@ impl Game {
         // ruleset; deciding them per resource meant re-deriving every
         // city-state's patron twenty-odd times over.
         let can_cs = self.player_can_have_cs_bonus(pid);
+        let owner_player = &self.players[pid];
         let mut clients_stack = [0usize; 16];
         let mut clients_len = 0usize;
         let mut clients_overflow: Vec<usize> = Vec::new();
-        if can_cs {
+        if can_cs && (!owner_player.envoys.is_empty() || !owner_player.governor_roster.is_empty()) {
             for player in self.players.iter() {
                 if player.is_minor
                     && !player.is_barbarian
@@ -1882,15 +1933,11 @@ impl Game {
         let compute_lux_local_hash = || -> u64 {
             const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
             let tiles = self.map.tiles.values().as_slice();
-            let dense_flat = self.map.sphere().is_none()
+            let dense_cyl = self.map.sphere().is_none()
                 && self.map.tiles.is_complete_dense()
-                && matches!(
-                    self.map.topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                );
+                && self.map.topology == crate::world::Topology::Cylinder;
             let map_width = self.map.width;
             let map_height = self.map.height;
-            let wraps = self.map.topology == crate::world::Topology::Cylinder;
             let slot_slice = self.map.tiles.slot_slice();
             let mut h = 0xcbf2_9ce4_8422_2325u64;
             let mut hash_owner = |owner: usize| {
@@ -1898,10 +1945,10 @@ impl Game {
                     for &cid in cids {
                         let city = &self.cities[&cid];
                         h = (h ^ u64::from(cid)).wrapping_mul(MUL);
-                        for &pos in &city.owned_tiles {
-                            let tile = if dense_flat && pos.1 >= 0 && pos.1 < map_height {
-                                let mut col = pos.0 + (pos.1 >> 1);
-                                if wraps {
+                        if dense_cyl {
+                            for &pos in &city.owned_tiles {
+                                let tile = if pos.1 >= 0 && pos.1 < map_height {
+                                    let mut col = pos.0 + (pos.1 >> 1);
                                     if col < 0 {
                                         col += map_width;
                                         if col < 0 {
@@ -1914,27 +1961,39 @@ impl Game {
                                         }
                                     }
                                     &tiles[slot_slice[(pos.1 * map_width + col) as usize] as usize]
-                                } else if col >= 0 && col < map_width {
-                                    &tiles[slot_slice[(pos.1 * map_width + col) as usize] as usize]
                                 } else {
                                     &self.map.tiles[&pos]
-                                }
-                            } else {
-                                match self.map.tiles.index_of(pos) {
+                                };
+                                let Some(resource) = tile.resource else {
+                                    continue;
+                                };
+                                let w0 = u64::from(resource.id())
+                                    | (u64::from(tile.improvement.map_or(u32::MAX, |i| i.id()))
+                                        << 32);
+                                let w1 = u64::from(tile.district.map_or(u32::MAX, |d| d.id()))
+                                    | (u64::from(tile.pillaged) << 32)
+                                    | (u64::from(pos == city.pos) << 33);
+                                h = (h ^ w0).wrapping_mul(MUL);
+                                h = (h ^ w1).wrapping_mul(MUL);
+                            }
+                        } else {
+                            for &pos in &city.owned_tiles {
+                                let tile = match self.map.tiles.index_of(pos) {
                                     Some(index) => &tiles[index],
                                     None => &self.map.tiles[&pos],
-                                }
-                            };
-                            let Some(resource) = tile.resource else {
-                                continue;
-                            };
-                            let w0 = u64::from(resource.id())
-                                | (u64::from(tile.improvement.map_or(u32::MAX, |i| i.id())) << 32);
-                            let w1 = u64::from(tile.district.map_or(u32::MAX, |d| d.id()))
-                                | (u64::from(tile.pillaged) << 32)
-                                | (u64::from(pos == city.pos) << 33);
-                            h = (h ^ w0).wrapping_mul(MUL);
-                            h = (h ^ w1).wrapping_mul(MUL);
+                                };
+                                let Some(resource) = tile.resource else {
+                                    continue;
+                                };
+                                let w0 = u64::from(resource.id())
+                                    | (u64::from(tile.improvement.map_or(u32::MAX, |i| i.id()))
+                                        << 32);
+                                let w1 = u64::from(tile.district.map_or(u32::MAX, |d| d.id()))
+                                    | (u64::from(tile.pillaged) << 32)
+                                    | (u64::from(pos == city.pos) << 33);
+                                h = (h ^ w0).wrapping_mul(MUL);
+                                h = (h ^ w1).wrapping_mul(MUL);
+                            }
                         }
                     }
                 });
@@ -2560,6 +2619,320 @@ impl Game {
         self.city_local_amenities_inner(city, None, None, &mut ignored_park_flag)
     }
 
+    #[cold]
+    #[inline(never)]
+    fn tile_is_adjacent_to_ent_complex(&self, index: usize, ent_complex: Name) -> bool {
+        let tiles = self.map.tiles.values().as_slice();
+        let fallback_nbrs;
+        let nbrs = match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(index);
+                fallback_nbrs.as_slice()
+            }
+        };
+        nbrs.iter()
+            .any(|&nb| tiles[nb as usize].district == Some(ent_complex))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn tile_is_adjacent_to_water(&self, index: usize) -> bool {
+        let tiles = self.map.tiles.values().as_slice();
+        let fallback_nbrs;
+        let nbrs = match self.map.cached_neighbor_indices() {
+            Some(adj) => adj[index].as_slice(),
+            None => {
+                fallback_nbrs = self.map.neighbor_indices(index);
+                fallback_nbrs.as_slice()
+            }
+        };
+        nbrs.iter()
+            .any(|&nb| self.rules.is_water(&tiles[nb as usize]))
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn accumulate_tile_local_amenities(
+        &self,
+        index: usize,
+        tile: &Tile,
+        tables: &AmenityRuleTables,
+        ent_complex: Name,
+        feature_supply: &mut f64,
+        has_geothermal: &mut bool,
+        improvement_supply: &mut f64,
+        mound_count: &mut usize,
+        saw_national_park: &mut bool,
+    ) {
+        if tile.feature.is_none() && tile.improvement.is_none() {
+            return;
+        }
+        if let Some(feature) = tile.feature {
+            if let Some(fe) = tables.feature_entry(feature) {
+                let ff = fe.flags;
+                if ff & FEAT_AMENITY_GEOTHERMAL != 0 {
+                    *has_geothermal = true;
+                }
+                if ff & FEAT_AMENITY_LOCAL != 0 {
+                    *feature_supply += fe.city_amenity;
+                }
+                // Pamukkale grants one more Amenity while its plot is adjacent to
+                // an Entertainment Complex.
+                if ff & FEAT_AMENITY_ENT_ADJ != 0
+                    && self.tile_is_adjacent_to_ent_complex(index, ent_complex)
+                {
+                    *feature_supply += fe.ent_adj_amenity;
+                }
+            }
+        }
+        if let Some(improvement) = tile.improvement {
+            if let Some(ie) = tables.imp_amenity_entry(improvement) {
+                let imf = ie.flags;
+                if imf & IMP_AMENITY_NATIONAL_PARK != 0 {
+                    *saw_national_park = true;
+                }
+                if !tile.pillaged {
+                    if imf & IMP_AMENITY_MOUND != 0 {
+                        *mound_count += 1;
+                    }
+                    if imf & IMP_AMENITY_LOCAL != 0 {
+                        *improvement_supply += ie.amenity;
+                    }
+                    if imf & IMP_AMENITY_CITY_PARK_WATER != 0
+                        && (tile.has_river() || self.tile_is_adjacent_to_water(index))
+                    {
+                        *improvement_supply += ie.adj_water_amenity;
+                    }
+                }
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scan_owned_tiles_local_amenities_slow(
+        &self,
+        city: &City,
+        tables: &AmenityRuleTables,
+        ent_complex: Name,
+        saw_national_park: &mut bool,
+    ) -> (f64, bool, f64, usize) {
+        let tiles = self.map.tiles.values().as_slice();
+        let mut feature_supply = 0.0_f64;
+        let mut has_geothermal = false;
+        let mut improvement_supply = 0.0_f64;
+        let mut mound_count = 0_usize;
+        for &position in &city.owned_tiles {
+            let Some(index) = self.map.tiles.index_of(position) else {
+                continue;
+            };
+            self.accumulate_tile_local_amenities(
+                index,
+                &tiles[index],
+                tables,
+                ent_complex,
+                &mut feature_supply,
+                &mut has_geothermal,
+                &mut improvement_supply,
+                &mut mound_count,
+                saw_national_park,
+            );
+        }
+        (
+            feature_supply,
+            has_geothermal,
+            improvement_supply,
+            mound_count,
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_per_luxury_building_amenities(
+        &self,
+        city: &City,
+        tables: &AmenityRuleTables,
+        per_luxury: f64,
+    ) -> f64 {
+        let mut seen_bits = [0u64; 8];
+        let mut distinct_lux = 0usize;
+        let mut overflow: Option<BTreeSet<Name>> = None;
+        for &position in &city.owned_tiles {
+            let tile = &self.map.tiles[&position];
+            let Some(resource) = tile.resource else {
+                continue;
+            };
+            let rid = resource.id() as usize;
+            let is_lux = tables.resource_entry(resource).map_or_else(
+                || {
+                    self.rules
+                        .resources
+                        .get_interned(resource)
+                        .is_some_and(|spec| spec.class == "luxury")
+                },
+                |e| e.class == 1,
+            );
+            if !is_lux || !self.tile_connects_resource(tile, resource, position == city.pos) {
+                continue;
+            }
+            if rid < 512 {
+                let word = &mut seen_bits[rid >> 6];
+                let bit = 1u64 << (rid & 63);
+                if (*word & bit) == 0 {
+                    *word |= bit;
+                    distinct_lux += 1;
+                }
+            } else if overflow.get_or_insert_with(BTreeSet::new).insert(resource) {
+                distinct_lux += 1;
+            }
+        }
+        per_luxury * distinct_lux as f64
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_wonder_special_amenities(
+        &self,
+        pid: usize,
+        city: &City,
+        tables: &AmenityRuleTables,
+        names: &AmenityNames,
+    ) -> f64 {
+        let tiles = self.map.tiles.values().as_slice();
+        let cached_adj = self.map.cached_neighbor_indices();
+        let mut extra = 0.0_f64;
+        for (wonder, position) in &city.wonders {
+            if !tables
+                .wonder_entry(*wonder)
+                .is_none_or(|w| w.has_special_amenity)
+            {
+                continue;
+            }
+            let spec = &self.rules.wonders[wonder];
+            if spec.effects.is_empty() {
+                continue;
+            }
+            if let Some(range) = spec.effects.get_name(names.improvement_amenity_range) {
+                let mut count = 0usize;
+                self.map
+                    .for_each_disk(*position, range as i32, |candidate| {
+                        if self.map.get(candidate).is_some_and(|tile| {
+                            tile.owner_city
+                                .and_then(|owner_city| self.cities.get(&owner_city))
+                                .is_some_and(|owner_city| owner_city.owner == pid)
+                                && tile.improvement.is_some_and(|imp| {
+                                    imp == names.camp
+                                        || imp == names.pasture
+                                        || imp == names.plantation
+                                })
+                                && !tile.pillaged
+                        }) {
+                            count += 1;
+                        }
+                    });
+                extra += count as f64;
+            }
+            let lake_amenity = spec
+                .effects
+                .get_name(names.adjacent_lake_amenity)
+                .unwrap_or(0.0);
+            if lake_amenity != 0.0 {
+                let lakes = if let Some(widx) = self.map.tiles.index_of(*position) {
+                    let fallback_nbrs;
+                    let nbrs = match cached_adj {
+                        Some(adj) => adj[widx].as_slice(),
+                        None => {
+                            fallback_nbrs = self.map.neighbor_indices(widx);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    nbrs.iter()
+                        .filter(|&&nb| tiles[nb as usize].terrain == names.lake)
+                        .count()
+                } else {
+                    self.nbrs(*position)
+                        .iter()
+                        .filter(|candidate| self.map.tiles[candidate].terrain == names.lake)
+                        .count()
+                };
+                extra += lake_amenity * lakes as f64;
+            }
+        }
+        extra
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_mound_amenities(&self, pid: usize, mound_count: usize, names: &AmenityNames) -> f64 {
+        let mound = &self.rules.improvements[names.mound];
+        let mound_limit = if self.has_civic(pid, names.natural_history) {
+            mound
+                .effects
+                .get("city_amenity_limit_after_natural_history")
+                .copied()
+                .unwrap_or(0.0)
+        } else {
+            mound
+                .effects
+                .get("city_amenity_limit")
+                .copied()
+                .unwrap_or(0.0)
+        };
+        (mound_count as f64).min(mound_limit)
+            * mound.effects.get("city_amenity").copied().unwrap_or(0.0)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_national_park_amenities(
+        &self,
+        pid: usize,
+        city: &City,
+        parks: &[(u32, [Pos; 4])],
+        names: &AmenityNames,
+    ) -> f64 {
+        let effects = &self.rules.improvements[names.national_park].effects;
+        let host_amenity = effects.get("host_city_amenity").copied().unwrap_or(0.0);
+        let nearby_count = effects
+            .get("nearby_city_count")
+            .copied()
+            .unwrap_or(0.0)
+            .max(0.0) as usize;
+        let nearby_amenity = effects.get("nearby_city_amenity").copied().unwrap_or(0.0);
+        let mut extra = 0.0;
+        for &(source_city, positions) in parks {
+            if source_city == city.id {
+                extra += host_amenity;
+                continue;
+            }
+            let mut nearest: Vec<(i32, u32)> = self
+                .cities
+                .values()
+                .filter(|candidate| candidate.owner == pid && candidate.id != source_city)
+                .map(|candidate| {
+                    (
+                        positions
+                            .iter()
+                            .map(|position| self.wdist(candidate.pos, *position))
+                            .min()
+                            .unwrap_or(i32::MAX),
+                        candidate.id,
+                    )
+                })
+                .collect();
+            nearest.sort_unstable();
+            if nearest
+                .into_iter()
+                .take(nearby_count)
+                .any(|(_, candidate)| candidate == city.id)
+            {
+                extra += nearby_amenity;
+            }
+        }
+        extra
+    }
+
     fn city_local_amenities_inner(
         &self,
         city: &City,
@@ -2587,15 +2960,11 @@ impl Game {
         };
         let has_governor_roster = !self.players[pid].governor_roster.is_empty();
         let tiles = self.map.tiles.values().as_slice();
-        let dense_flat = self.map.sphere().is_none()
+        let dense_cyl = self.map.sphere().is_none()
             && self.map.tiles.is_complete_dense()
-            && matches!(
-                self.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
+            && self.map.topology == crate::world::Topology::Cylinder;
         let map_width = self.map.width;
         let map_height = self.map.height;
-        let wraps = self.map.topology == crate::world::Topology::Cylinder;
         let slot_slice = self.map.tiles.slot_slice();
         let encampment = names.encampment;
         // REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS counts functioning
@@ -2606,83 +2975,85 @@ impl Game {
         let mut active_fams_len = 0usize;
         let mut active_fams_mask = 0u64;
         let mut active_fams_overflow = false;
-        for (district, position) in city.districts.iter() {
-            let drow = tables.district_entry(*district);
-            let family = drow
-                .map(|d| d.family)
-                .unwrap_or_else(|| self.district_family(*district));
-            if city.encampment_pillaged && family == encampment {
-                continue;
-            }
-            let tile_opt = if dense_flat && position.1 >= 0 && position.1 < map_height {
-                let mut col = position.0 + (position.1 >> 1);
-                if wraps {
-                    if col < 0 {
-                        col += map_width;
-                        if col < 0 {
-                            col = col.rem_euclid(map_width);
-                        }
-                    } else if col >= map_width {
-                        col -= map_width;
-                        if col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
-                    }
-                    Some(&tiles[slot_slice[(position.1 * map_width + col) as usize] as usize])
-                } else if col >= 0 && col < map_width {
-                    Some(&tiles[slot_slice[(position.1 * map_width + col) as usize] as usize])
-                } else {
-                    self.map.get(*position)
+        if !city.districts.0.is_empty() {
+            for &(district, ref positions) in &city.districts.0 {
+                let drow = tables.district_entry(district);
+                let family = drow
+                    .map(|d| d.family)
+                    .unwrap_or_else(|| self.district_family(district));
+                if city.encampment_pillaged && family == encampment {
+                    continue;
                 }
-            } else {
-                match self.map.tiles.index_of(*position) {
-                    Some(index) => Some(&tiles[index]),
-                    None => self.map.get(*position),
-                }
-            };
-            let pillaged = tile_opt.is_some_and(|t| t.pillaged);
-            if !pillaged {
-                if active_fams_len < active_fams.len() {
-                    active_fams[active_fams_len] = family;
-                    active_fams_len += 1;
-                    active_fams_mask |= 1u64 << (family.id() & 63);
-                } else {
-                    active_fams_overflow = true;
-                }
-                specialty_districts += usize::from(
-                    drow.map(|d| d.specialty)
-                        .unwrap_or_else(|| self.rules.districts[district].specialty),
-                );
+                let is_specialty = drow
+                    .map(|d| d.specialty)
+                    .unwrap_or_else(|| self.rules.districts[district].specialty);
                 let (base_am, geo_am) =
                     drow.map_or((0.0, 0.0), |d| (d.base_amenity, d.geo_amenity));
-                if (family != names.holy_site || !tile_opt.is_some_and(Tile::has_river))
-                    && geo_am <= 0.0
-                {
-                    supply += base_am;
-                } else {
-                    supply += self.district_amenity_for_family(*district, family, *position);
-                }
-                if has_governor_roster && (family == names.canal || family == names.dam) {
-                    supply += self.governor_effect(pid, city.id, names.canal_dam_amenity);
-                }
-                if family == names.commercial_hub {
-                    let muscat = match ctx {
-                        Some(c) => match c.muscat.get() {
-                            Some(value) => value,
-                            None => {
-                                let value = self.player_can_have_cs_bonus(pid)
-                                    && self.grants_city_state_unique_bonus(pid, "Muscat");
-                                c.muscat.set(Some(value));
-                                value
+                let is_holy_site = family == names.holy_site;
+                let is_canal_or_dam =
+                    has_governor_roster && (family == names.canal || family == names.dam);
+                let is_commercial_hub = family == names.commercial_hub;
+                for &position in positions {
+                    let tile_opt = if dense_cyl && position.1 >= 0 && position.1 < map_height {
+                        let mut col = position.0 + (position.1 >> 1);
+                        if col < 0 {
+                            col += map_width;
+                            if col < 0 {
+                                col = col.rem_euclid(map_width);
                             }
-                        },
-                        None => {
-                            self.player_can_have_cs_bonus(pid)
-                                && self.grants_city_state_unique_bonus(pid, "Muscat")
+                        } else if col >= map_width {
+                            col -= map_width;
+                            if col >= map_width {
+                                col = col.rem_euclid(map_width);
+                            }
+                        }
+                        Some(&tiles[slot_slice[(position.1 * map_width + col) as usize] as usize])
+                    } else {
+                        match self.map.tiles.index_of(position) {
+                            Some(index) => Some(&tiles[index]),
+                            None => self.map.get(position),
                         }
                     };
-                    if muscat {
-                        supply += 1.0;
+                    let pillaged = tile_opt.is_some_and(|t| t.pillaged);
+                    if !pillaged {
+                        if active_fams_len < active_fams.len() {
+                            active_fams[active_fams_len] = family;
+                            active_fams_len += 1;
+                            active_fams_mask |= 1u64 << (family.id() & 63);
+                        } else {
+                            active_fams_overflow = true;
+                        }
+                        specialty_districts += usize::from(is_specialty);
+                        if (!is_holy_site || !tile_opt.is_some_and(Tile::has_river))
+                            && geo_am <= 0.0
+                        {
+                            supply += base_am;
+                        } else {
+                            supply += self.district_amenity_for_family(district, family, position);
+                        }
+                        if is_canal_or_dam {
+                            supply += self.governor_effect(pid, city.id, names.canal_dam_amenity);
+                        }
+                        if is_commercial_hub {
+                            let muscat = match ctx {
+                                Some(c) => match c.muscat.get() {
+                                    Some(value) => value,
+                                    None => {
+                                        let value = self.player_can_have_cs_bonus(pid)
+                                            && self.grants_city_state_unique_bonus(pid, "Muscat");
+                                        c.muscat.set(Some(value));
+                                        value
+                                    }
+                                },
+                                None => {
+                                    self.player_can_have_cs_bonus(pid)
+                                        && self.grants_city_state_unique_bonus(pid, "Muscat")
+                                }
+                            };
+                            if muscat {
+                                supply += 1.0;
+                            }
+                        }
                     }
                 }
             }
@@ -2798,224 +3169,63 @@ impl Game {
         // Scan owned tiles once, accumulating feature, geothermal, improvement,
         // and mound contributions separately so floating-point addition order
         // stays identical to the separate passes.
-        let mut feature_supply = 0.0_f64;
-        let mut has_geothermal = false;
-        let mut improvement_supply = 0.0_f64;
-        let mut mound_count = 0_usize;
         let ent_complex = names.entertainment_complex;
-        let mound_name = names.mound;
-        let national_park_name = names.national_park;
-        let cached_adj = self.map.cached_neighbor_indices();
-        for &position in &city.owned_tiles {
-            let index = if dense_flat && position.1 >= 0 && position.1 < map_height {
+        let (feature_supply, has_geothermal, improvement_supply, mound_count) = if dense_cyl {
+            let mut feature_supply = 0.0_f64;
+            let mut has_geothermal = false;
+            let mut improvement_supply = 0.0_f64;
+            let mut mound_count = 0_usize;
+            for &position in &city.owned_tiles {
+                if position.1 < 0 || position.1 >= map_height {
+                    continue;
+                }
                 let mut col = position.0 + (position.1 >> 1);
-                if wraps {
+                if col < 0 {
+                    col += map_width;
                     if col < 0 {
-                        col += map_width;
-                        if col < 0 {
-                            col = col.rem_euclid(map_width);
-                        }
-                    } else if col >= map_width {
-                        col -= map_width;
-                        if col >= map_width {
-                            col = col.rem_euclid(map_width);
-                        }
+                        col = col.rem_euclid(map_width);
                     }
-                    slot_slice[(position.1 * map_width + col) as usize] as usize
-                } else if col >= 0 && col < map_width {
-                    slot_slice[(position.1 * map_width + col) as usize] as usize
-                } else {
-                    continue;
-                }
-            } else {
-                let Some(index) = self.map.tiles.index_of(position) else {
-                    continue;
-                };
-                index
-            };
-            let tile = &tiles[index];
-            if tile.feature.is_none() && tile.improvement.is_none() {
-                continue;
-            }
-            if let Some(feature) = tile.feature {
-                if let Some(fe) = tables.feature_entry(feature) {
-                    let ff = fe.flags;
-                    if ff & FEAT_AMENITY_GEOTHERMAL != 0 {
-                        has_geothermal = true;
-                    }
-                    if ff & FEAT_AMENITY_LOCAL != 0 {
-                        feature_supply += fe.city_amenity;
-                    }
-                    // Pamukkale grants one more Amenity while its plot is adjacent to
-                    // an Entertainment Complex.
-                    if ff & FEAT_AMENITY_ENT_ADJ != 0 {
-                        let fallback_nbrs;
-                        let nbrs = match cached_adj {
-                            Some(adj) => adj[index].as_slice(),
-                            None => {
-                                fallback_nbrs = self.map.neighbor_indices(index);
-                                fallback_nbrs.as_slice()
-                            }
-                        };
-                        if nbrs
-                            .iter()
-                            .any(|&nb| tiles[nb as usize].district == Some(ent_complex))
-                        {
-                            feature_supply += fe.ent_adj_amenity;
-                        }
+                } else if col >= map_width {
+                    col -= map_width;
+                    if col >= map_width {
+                        col = col.rem_euclid(map_width);
                     }
                 }
+                let index = slot_slice[(position.1 * map_width + col) as usize] as usize;
+                self.accumulate_tile_local_amenities(
+                    index,
+                    &tiles[index],
+                    tables,
+                    ent_complex,
+                    &mut feature_supply,
+                    &mut has_geothermal,
+                    &mut improvement_supply,
+                    &mut mound_count,
+                    saw_national_park,
+                );
             }
-            if let Some(improvement) = tile.improvement {
-                if let Some(ie) = tables.imp_amenity_entry(improvement) {
-                    let imf = ie.flags;
-                    if imf & IMP_AMENITY_NATIONAL_PARK != 0 {
-                        *saw_national_park = true;
-                    }
-                    if !tile.pillaged {
-                        if imf & IMP_AMENITY_MOUND != 0 {
-                            mound_count += 1;
-                        }
-                        if imf & IMP_AMENITY_LOCAL != 0 {
-                            improvement_supply += ie.amenity;
-                        }
-                        if imf & IMP_AMENITY_CITY_PARK_WATER != 0 {
-                            let near_water = tile.has_river() || {
-                                let fallback_nbrs;
-                                let nbrs = match cached_adj {
-                                    Some(adj) => adj[index].as_slice(),
-                                    None => {
-                                        fallback_nbrs = self.map.neighbor_indices(index);
-                                        fallback_nbrs.as_slice()
-                                    }
-                                };
-                                nbrs.iter()
-                                    .any(|&nb| self.rules.is_water(&tiles[nb as usize]))
-                            };
-                            if near_water {
-                                improvement_supply += ie.adj_water_amenity;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            (
+                feature_supply,
+                has_geothermal,
+                improvement_supply,
+                mound_count,
+            )
+        } else {
+            self.scan_owned_tiles_local_amenities_slow(city, tables, ent_complex, saw_national_park)
+        };
         supply += feature_supply;
         if has_geothermal && geo_building_amenity != 0.0 {
             supply += geo_building_amenity;
         }
         if per_luxury != 0.0 {
-            let mut seen_bits = [0u64; 8];
-            let mut distinct_lux = 0usize;
-            let mut overflow: Option<BTreeSet<Name>> = None;
-            for &position in &city.owned_tiles {
-                let tile = &self.map.tiles[&position];
-                let Some(resource) = tile.resource else {
-                    continue;
-                };
-                let rid = resource.id() as usize;
-                let is_lux = tables.resource_entry(resource).map_or_else(
-                    || {
-                        self.rules
-                            .resources
-                            .get_interned(resource)
-                            .is_some_and(|spec| spec.class == "luxury")
-                    },
-                    |e| e.class == 1,
-                );
-                if !is_lux || !self.tile_connects_resource(tile, resource, position == city.pos) {
-                    continue;
-                }
-                if rid < 512 {
-                    let word = &mut seen_bits[rid >> 6];
-                    let bit = 1u64 << (rid & 63);
-                    if (*word & bit) == 0 {
-                        *word |= bit;
-                        distinct_lux += 1;
-                    }
-                } else if overflow.get_or_insert_with(BTreeSet::new).insert(resource) {
-                    distinct_lux += 1;
-                }
-            }
-            supply += per_luxury * distinct_lux as f64;
+            supply += self.add_per_luxury_building_amenities(city, tables, per_luxury);
         }
         if !city.wonders.is_empty() {
-            for (wonder, position) in &city.wonders {
-                if !tables
-                    .wonder_entry(*wonder)
-                    .is_none_or(|w| w.has_special_amenity)
-                {
-                    continue;
-                }
-                let spec = &self.rules.wonders[wonder];
-                if spec.effects.is_empty() {
-                    continue;
-                }
-                if let Some(range) = spec.effects.get_name(names.improvement_amenity_range) {
-                    let mut count = 0usize;
-                    self.map
-                        .for_each_disk(*position, range as i32, |candidate| {
-                            if self.map.get(candidate).is_some_and(|tile| {
-                                tile.owner_city
-                                    .and_then(|owner_city| self.cities.get(&owner_city))
-                                    .is_some_and(|owner_city| owner_city.owner == pid)
-                                    && tile.improvement.is_some_and(|imp| {
-                                        imp == names.camp
-                                            || imp == names.pasture
-                                            || imp == names.plantation
-                                    })
-                                    && !tile.pillaged
-                            }) {
-                                count += 1;
-                            }
-                        });
-                    supply += count as f64;
-                }
-                let lake_amenity = spec
-                    .effects
-                    .get_name(names.adjacent_lake_amenity)
-                    .unwrap_or(0.0);
-                if lake_amenity != 0.0 {
-                    let lakes = if let Some(widx) = self.map.tiles.index_of(*position) {
-                        let fallback_nbrs;
-                        let nbrs = match cached_adj {
-                            Some(adj) => adj[widx].as_slice(),
-                            None => {
-                                fallback_nbrs = self.map.neighbor_indices(widx);
-                                fallback_nbrs.as_slice()
-                            }
-                        };
-                        nbrs.iter()
-                            .filter(|&&nb| tiles[nb as usize].terrain == names.lake)
-                            .count()
-                    } else {
-                        self.nbrs(*position)
-                            .iter()
-                            .filter(|candidate| self.map.tiles[candidate].terrain == names.lake)
-                            .count()
-                    };
-                    supply += lake_amenity * lakes as f64;
-                }
-            }
+            supply += self.add_wonder_special_amenities(pid, city, tables, names);
         }
         supply += improvement_supply;
         if mound_count > 0 {
-            let mound = &self.rules.improvements[mound_name];
-            let mound_limit = if self.has_civic(pid, names.natural_history) {
-                mound
-                    .effects
-                    .get("city_amenity_limit_after_natural_history")
-                    .copied()
-                    .unwrap_or(0.0)
-            } else {
-                mound
-                    .effects
-                    .get("city_amenity_limit")
-                    .copied()
-                    .unwrap_or(0.0)
-            };
-            supply += (mound_count as f64).min(mound_limit)
-                * mound.effects.get("city_amenity").copied().unwrap_or(0.0);
+            supply += self.add_mound_amenities(pid, mound_count, names);
         }
         if specialty_districts >= 2
             && !city.pressure.is_empty()
@@ -3033,43 +3243,7 @@ impl Game {
             }
         };
         if !parks.is_empty() {
-            let effects = &self.rules.improvements[national_park_name].effects;
-            let host_amenity = effects.get("host_city_amenity").copied().unwrap_or(0.0);
-            let nearby_count = effects
-                .get("nearby_city_count")
-                .copied()
-                .unwrap_or(0.0)
-                .max(0.0) as usize;
-            let nearby_amenity = effects.get("nearby_city_amenity").copied().unwrap_or(0.0);
-            for &(source_city, positions) in parks {
-                if source_city == city.id {
-                    supply += host_amenity;
-                    continue;
-                }
-                let mut nearest: Vec<(i32, u32)> = self
-                    .cities
-                    .values()
-                    .filter(|candidate| candidate.owner == pid && candidate.id != source_city)
-                    .map(|candidate| {
-                        (
-                            positions
-                                .iter()
-                                .map(|position| self.wdist(candidate.pos, *position))
-                                .min()
-                                .unwrap_or(i32::MAX),
-                            candidate.id,
-                        )
-                    })
-                    .collect();
-                nearest.sort_unstable();
-                if nearest
-                    .into_iter()
-                    .take(nearby_count)
-                    .any(|(_, candidate)| candidate == city.id)
-                {
-                    supply += nearby_amenity;
-                }
-            }
+            supply += self.add_national_park_amenities(pid, city, parks, names);
         }
         if city.pop >= 10 {
             supply += match ctx {
@@ -3374,31 +3548,41 @@ impl Game {
                 _ => u32::MAX,
             };
             oc = (oc ^ u64::from(proj_id)).wrapping_mul(MUL);
-            oc = (oc ^ (c.districts.len() as u64)).wrapping_mul(MUL);
-            for (d, p) in c.districts.iter() {
-                oc = (oc ^ (u64::from(d.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
-                    .wrapping_mul(MUL);
+            let mut dist_count = 0u64;
+            for &(d, ref positions) in &c.districts.0 {
+                let did = u64::from(d.id());
+                dist_count += positions.len() as u64;
+                for &p in positions {
+                    oc = (oc ^ (did ^ ((p.0 as u64) << 16) ^ (p.1 as u64))).wrapping_mul(MUL);
+                }
             }
+            oc = (oc ^ dist_count).wrapping_mul(MUL);
             let mut bldg_count = 0u64;
-            for &b in &c.buildings {
-                if tables.building_affects_luxury_alloc(b) {
-                    bldg_count += 1;
-                    oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+            if !c.buildings.is_empty() {
+                for &b in &c.buildings {
+                    if tables.building_affects_luxury_alloc(b) {
+                        bldg_count += 1;
+                        oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                    }
                 }
             }
             oc = (oc ^ bldg_count).wrapping_mul(MUL);
             let mut pillaged_count = 0u64;
-            for &b in &c.pillaged_buildings {
-                if tables.building_affects_luxury_alloc(b) {
-                    pillaged_count += 1;
-                    oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+            if !c.pillaged_buildings.is_empty() {
+                for &b in &c.pillaged_buildings {
+                    if tables.building_affects_luxury_alloc(b) {
+                        pillaged_count += 1;
+                        oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                    }
                 }
             }
             oc = (oc ^ pillaged_count).wrapping_mul(MUL);
             oc = (oc ^ (c.wonders.len() as u64)).wrapping_mul(MUL);
-            for (&w, p) in &c.wonders {
-                oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
-                    .wrapping_mul(MUL);
+            if !c.wonders.is_empty() {
+                for (&w, p) in &c.wonders {
+                    oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
+                        .wrapping_mul(MUL);
+                }
             }
             if any_amenity_religion && !c.pressure.is_empty() {
                 if let Some(rel) = self.city_religion(c) {

@@ -27,9 +27,12 @@ impl Hasher for FastHasher {
         for word in words {
             self.mix(u64::from_le_bytes(*word));
         }
-        let mut last = [0u8; 8];
-        last[..tail.len()].copy_from_slice(tail);
-        self.mix(u64::from_le_bytes(last) ^ ((tail.len() as u64) << 56));
+        let tail_word = if tail.is_empty() {
+            0
+        } else {
+            crate::specmap::short_word(tail) ^ ((tail.len() as u64) << 56)
+        };
+        self.mix(tail_word);
     }
 
     #[inline]

@@ -188,6 +188,11 @@ pub(crate) struct MovementTables {
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
     pub(super) golden_gate_bridge: Name,
+    /// Pre-computed `(tech_mask, civic_mask, exact)` unlock bits for mountain traversal improvements.
+    ski_resort_bits: (u128, u128, bool),
+    qhapaq_nan_bits: (u128, u128, bool),
+    mountain_tunnel_bits: (u128, u128, bool),
+    shipbuilding_bit: (u128, bool),
 }
 
 impl MovementTables {
@@ -520,6 +525,34 @@ impl MovementTables {
                 (0.0, 0.0)
             };
 
+        let imp_unlock_bits = |imp: Name| -> (u128, u128, bool) {
+            let Some(spec) = rules.improvements.get_interned(imp) else {
+                return (0, 0, false);
+            };
+            let (tm, tok) = match spec.tech {
+                None => (0u128, true),
+                Some(t) => match rules.techs.position_of(t) {
+                    Some(idx) if idx < 128 => (1u128 << idx, true),
+                    _ => (0, false),
+                },
+            };
+            let (cm, cok) = match spec.civic {
+                None => (0u128, true),
+                Some(c) => match rules.civics.position_of(c) {
+                    Some(idx) if idx < 128 => (1u128 << idx, true),
+                    _ => (0, false),
+                },
+            };
+            (tm, cm, tok && cok)
+        };
+        let ski_resort_bits = imp_unlock_bits(names.ski_resort);
+        let qhapaq_nan_bits = imp_unlock_bits(names.qhapaq_nan);
+        let mountain_tunnel_bits = imp_unlock_bits(names.mountain_tunnel);
+        let shipbuilding_bit = match rules.techs.position_of(names.shipbuilding) {
+            Some(idx) if idx < 128 => (1u128 << idx, true),
+            _ => (0, false),
+        };
+
         Self {
             terrain_flags,
             terrain_move_cost,
@@ -563,6 +596,10 @@ impl MovementTables {
             min_non_road_step_cost,
             min_road_step_cost,
             golden_gate_bridge: names.golden_gate_bridge,
+            ski_resort_bits,
+            qhapaq_nan_bits,
+            mountain_tunnel_bits,
+            shipbuilding_bit,
         }
     }
 
@@ -752,50 +789,16 @@ impl MovementTables {
         Some(!separate_military)
     }
 
-    #[inline]
-    fn class_can_traverse_with_city(
+    #[cold]
+    #[inline(never)]
+    fn class_can_traverse_slow(
         &self,
         game: Option<&Game>,
         class: TraversalClass,
         tile: &Tile,
-        has_city: impl FnOnce() -> bool,
+        tf: u8,
+        has_city: bool,
     ) -> bool {
-        let tf = self
-            .terrain_flags
-            .get(tile.terrain.id() as usize)
-            .copied()
-            .unwrap_or(0);
-        if !class.sea {
-            if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE)) == MOV_T_PASSABLE
-                && !tile.feature.is_some_and(|feature| {
-                    self.feature_impassable
-                        .get(feature.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                })
-            {
-                return true;
-            }
-            if (tf & (MOV_T_UNKNOWN | MOV_T_WATER)) == MOV_T_WATER
-                && (!class.embark && tile.wonder != Some(self.golden_gate_bridge))
-            {
-                return false;
-            }
-        } else if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE))
-            == (MOV_T_WATER | MOV_T_PASSABLE)
-            && (class.ocean || (tf & MOV_T_OCEAN) == 0)
-            && !tile.feature.is_some_and(|feature| {
-                self.feature_impassable
-                    .get(feature.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            })
-        {
-            return true;
-        }
-        if tf & MOV_T_UNKNOWN != 0 {
-            return tile.assumed_traversable || (class.sea && tile.assumed_navigable);
-        }
         let passable = (tf & MOV_T_PASSABLE != 0)
             && !tile.feature.is_some_and(|feature| {
                 self.feature_impassable
@@ -827,7 +830,7 @@ impl MovementTables {
         }
         if class.sea {
             water
-                || has_city()
+                || has_city
                 || (!tile.pillaged
                     && tile.district.is_some_and(|district| {
                         (self
@@ -847,6 +850,86 @@ impl MovementTables {
         } else {
             !water || class.embark || tile.wonder == Some(self.golden_gate_bridge)
         }
+    }
+
+    #[inline]
+    fn class_can_traverse_with_city(
+        &self,
+        game: Option<&Game>,
+        class: TraversalClass,
+        tile: &Tile,
+        has_city: impl FnOnce() -> bool,
+    ) -> bool {
+        let tf = self
+            .terrain_flags
+            .get(tile.terrain.id() as usize)
+            .copied()
+            .unwrap_or(0);
+        if !class.sea {
+            if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE)) == MOV_T_PASSABLE
+                && !tile.feature.is_some_and(|feature| {
+                    self.feature_impassable
+                        .get(feature.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                })
+            {
+                return true;
+            }
+            if (tf & MOV_T_UNKNOWN) != 0 {
+                return tile.assumed_traversable;
+            }
+            if (tf & MOV_T_WATER) != 0 {
+                if !class.embark && tile.wonder != Some(self.golden_gate_bridge) {
+                    return false;
+                }
+                if (tf & MOV_T_OCEAN) != 0 && !class.ocean {
+                    return false;
+                }
+                if class.embark
+                    && (tf & MOV_T_PASSABLE) != 0
+                    && !tile.feature.is_some_and(|feature| {
+                        self.feature_impassable
+                            .get(feature.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    })
+                {
+                    return true;
+                }
+            } else if (tf & MOV_T_PASSABLE) == 0 && !class.mountain && tile.improvement.is_none() {
+                return false;
+            }
+        } else {
+            if (tf & (MOV_T_UNKNOWN | MOV_T_WATER | MOV_T_PASSABLE))
+                == (MOV_T_WATER | MOV_T_PASSABLE)
+                && (class.ocean || (tf & MOV_T_OCEAN) == 0)
+                && !tile.feature.is_some_and(|feature| {
+                    self.feature_impassable
+                        .get(feature.id() as usize)
+                        .copied()
+                        .unwrap_or(false)
+                })
+            {
+                return true;
+            }
+            if (tf & MOV_T_UNKNOWN) != 0 {
+                return tile.assumed_traversable || tile.assumed_navigable;
+            }
+            if (tf & MOV_T_WATER) != 0 {
+                if (tf & MOV_T_OCEAN) != 0 && !class.ocean {
+                    return false;
+                }
+            } else if tile.district.is_none() && tile.wonder.is_none() {
+                if !has_city() {
+                    return false;
+                }
+                return self.class_can_traverse_slow(game, class, tile, tf, true);
+            } else {
+                return self.class_can_traverse_slow(game, class, tile, tf, has_city());
+            }
+        }
+        self.class_can_traverse_slow(game, class, tile, tf, false)
     }
 
     #[inline]
@@ -1374,8 +1457,39 @@ impl Game {
         {
             return (!patrols.is_empty()).then(|| Arc::clone(patrols));
         }
+        self.non_empty_air_patrols_slow()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn non_empty_air_patrols_slow(&self) -> Option<AirPatrols> {
         let patrols = self.air_patrols();
         (!patrols.is_empty()).then_some(patrols)
+    }
+
+    #[inline]
+    fn has_any_air_patrols(&self) -> bool {
+        let roster = self.units.patrol_epoch();
+        if let Some((_, patrols)) = self
+            .query_memo
+            .air_patrols_stable
+            .borrow()
+            .as_ref()
+            .filter(|(epoch, _)| *epoch == roster)
+        {
+            return !patrols.is_empty();
+        }
+        !self.air_patrols().is_empty()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn air_patrol_blocks_entry(&self, owner: usize, pos: Pos) -> bool {
+        self.non_empty_air_patrols().is_some_and(|patrols| {
+            patrols.iter().any(|&(patrol_owner, at)| {
+                at == pos && patrol_owner != owner && self.is_at_war(owner, patrol_owner)
+            })
+        })
     }
 
     /// `true` at `Name::id` for every improvement whose `passage` effect is
@@ -1412,6 +1526,12 @@ impl Game {
         self.step_terms_with_tables(unit, movement_tables(&self.rules))
     }
 
+    #[cold]
+    #[inline(never)]
+    fn player_has_ability_slow(&self, pid: usize, ability: &str) -> bool {
+        self.has_ability(pid, ability)
+    }
+
     #[inline]
     fn player_has_knarr(&self, pid: usize, tables: &MovementTables) -> bool {
         let Some(p) = self.players.get(pid) else {
@@ -1432,7 +1552,7 @@ impl Game {
         if !tables.rules_grant_knarr && p.attached_modifiers.is_empty() {
             return false;
         }
-        self.has_ability(pid, "knarr")
+        self.player_has_ability_slow(pid, "knarr")
     }
 
     #[inline]
@@ -1455,7 +1575,7 @@ impl Game {
         if !tables.rules_grant_mana && p.attached_modifiers.is_empty() {
             return false;
         }
-        self.has_ability(pid, "mana")
+        self.player_has_ability_slow(pid, "mana")
     }
 
     #[inline]
@@ -1776,7 +1896,15 @@ impl Game {
         let crosses_without_research =
             unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
         let is_builder = unit.kind == names.builder;
-        let bits = self.player_tech_civic_bits(unit.owner);
+        let is_mil_eng = !is_builder && unit.kind == names.military_engineer;
+        let owner_player = &self.players[unit.owner];
+        let bits = if owner_player.techs.is_empty() && owner_player.civics.is_empty() {
+            Some((0u128, 0u128))
+        } else if crosses_without_research && !(is_builder || is_mil_eng) {
+            None
+        } else {
+            self.player_tech_civic_bits(unit.owner)
+        };
         let ocean = crosses_without_research
             || {
                 #[cfg(not(test))]
@@ -1793,35 +1921,36 @@ impl Game {
             }
             || (sea
                 && self.player_has_knarr(unit.owner, tables)
-                && self.players[unit.owner].techs.contains(&names.shipbuilding));
-        let mountain = if is_builder || unit.kind == names.military_engineer {
-            (is_builder
-                && !self.observed_builders_avoid_mountains
-                && self.unlocked_with_bits(
+                && match (bits, tables.shipbuilding_bit) {
+                    (Some((tb, _)), (mask, true)) => (tb & mask) != 0,
+                    _ => owner_player.techs.contains(&names.shipbuilding),
+                });
+        let mountain = if is_builder || is_mil_eng {
+            let imp_unlocked = |unlock: (u128, u128, bool), imp: Name| -> bool {
+                if let Some((tb, cb)) = bits {
+                    if unlock.2 {
+                        return (tb & unlock.0) == unlock.0 && (cb & unlock.1) == unlock.1;
+                    }
+                }
+                self.unlocked_with_bits(
                     unit.owner,
                     bits,
-                    &self.rules.improvements[names.ski_resort].tech,
-                    &self.rules.improvements[names.ski_resort].civic,
-                ))
+                    &self.rules.improvements[imp].tech,
+                    &self.rules.improvements[imp].civic,
+                )
+            };
+            (is_builder
+                && !self.observed_builders_avoid_mountains
+                && imp_unlocked(tables.ski_resort_bits, names.ski_resort))
                 // Qhapaq Nan is built by a Builder *on* a mountain. The
                 // ordinary mountain passage comes from the finished route,
                 // but an Incan Builder must be able to reach the first site
                 // when Foreign Trade unlocks it.
                 || (is_builder
-                    && self.players[unit.owner].civ == "Inca"
-                    && self.unlocked_with_bits(
-                        unit.owner,
-                        bits,
-                        &self.rules.improvements[names.qhapaq_nan].tech,
-                        &self.rules.improvements[names.qhapaq_nan].civic,
-                    ))
-                || (unit.kind == names.military_engineer
-                    && self.unlocked_with_bits(
-                        unit.owner,
-                        bits,
-                        &self.rules.improvements[names.mountain_tunnel].tech,
-                        &self.rules.improvements[names.mountain_tunnel].civic,
-                    ))
+                    && owner_player.civ == "Inca"
+                    && imp_unlocked(tables.qhapaq_nan_bits, names.qhapaq_nan))
+                || (is_mil_eng
+                    && imp_unlocked(tables.mountain_tunnel_bits, names.mountain_tunnel))
         } else {
             false
         };
@@ -2239,6 +2368,8 @@ impl Game {
         self.unit_can_cross_cliff_between(uid, a, b)
     }
 
+    #[cold]
+    #[inline(never)]
     pub(super) fn unit_can_cross_cliff_between(&self, uid: u32, from: &Tile, to: &Tile) -> bool {
         if !self.crosses_cliff(from, to) {
             return true;
@@ -2255,6 +2386,15 @@ impl Game {
             || to.wonder == ggb
             || MovementTables::promo_sum(&tables.promo_scale_cliffs, &unit.promotions) > 0.0
             || self.embarkation_facility_at(water_side)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn unit_can_cross_cliff_from(&self, uid: u32, from: Pos, to_tile: &Tile) -> bool {
+        self.map.get(from).is_none_or(|from_tile| {
+            from_tile.cliff_edges == [false; 6]
+                || self.unit_can_cross_cliff_between(uid, from_tile, to_tile)
+        })
     }
 
     #[inline]
@@ -2375,45 +2515,61 @@ impl Game {
             || terms.monumentality_builder
             || terms.exodus_religious
         {
-            if terms.guru_adjacent {
-                moves += self.eval_movement_wonder_effect(u.owner, &tables.guru_adj_wonders);
-            }
-            if (uflags16 & MOV_U16_GDR) != 0 {
-                let names = movement_names();
-                moves += self.eval_movement_tree_effect(
-                    u.owner,
-                    tables.gdr_move_tree.as_ref(),
-                    names.gdr_movement,
-                );
-            }
-            if (uflags16 & MOV_U16_CLEAR_START) != 0 {
-                let clear_bonus = tables.unit_clear_terrain_start_movement(u.kind);
-                let names = movement_names();
-                if clear_bonus > 0.0
-                    && start_tile
-                        .or_else(|| self.map.get(u.pos))
-                        .is_some_and(|tile| {
-                            !tile.hills
-                                && !tile
-                                    .feature
-                                    .is_some_and(|f| f == names.forest || f == names.jungle)
-                                && tables.is_passable_non_water(tile)
-                        })
-                {
-                    moves += clear_bonus;
-                }
-            }
-            if terms.monumentality_builder {
-                moves += 2.0;
-            }
-            if terms.exodus_religious {
-                moves += 2.0;
-            }
+            moves = self
+                .add_unit_allowance_special_bonuses(u, uflags16, &terms, tables, start_tile, moves);
         }
         if conditions.emergency {
             moves += 1.0;
         }
         moves += terms.adjacent_movement;
+        moves
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_unit_allowance_special_bonuses(
+        &self,
+        u: &Unit,
+        uflags16: u16,
+        terms: &MoveTerms,
+        tables: &MovementTables,
+        start_tile: Option<&Tile>,
+        mut moves: f64,
+    ) -> f64 {
+        if terms.guru_adjacent {
+            moves += self.eval_movement_wonder_effect(u.owner, &tables.guru_adj_wonders);
+        }
+        if (uflags16 & MOV_U16_GDR) != 0 {
+            let names = movement_names();
+            moves += self.eval_movement_tree_effect(
+                u.owner,
+                tables.gdr_move_tree.as_ref(),
+                names.gdr_movement,
+            );
+        }
+        if (uflags16 & MOV_U16_CLEAR_START) != 0 {
+            let clear_bonus = tables.unit_clear_terrain_start_movement(u.kind);
+            let names = movement_names();
+            if clear_bonus > 0.0
+                && start_tile
+                    .or_else(|| self.map.get(u.pos))
+                    .is_some_and(|tile| {
+                        !tile.hills
+                            && !tile
+                                .feature
+                                .is_some_and(|f| f == names.forest || f == names.jungle)
+                            && tables.is_passable_non_water(tile)
+                    })
+            {
+                moves += clear_bonus;
+            }
+        }
+        if terms.monumentality_builder {
+            moves += 2.0;
+        }
+        if terms.exodus_religious {
+            moves += 2.0;
+        }
         moves
     }
 
@@ -3267,6 +3423,20 @@ impl Game {
 
     #[cold]
     #[inline(never)]
+    fn city_owner_fallback(&self, cid: u32) -> Option<usize> {
+        self.cities.get(&cid).map(|c| c.owner)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn foreign_great_person_blocks(&self, pos: Pos, owner: usize) -> bool {
+        self.great_person_plots
+            .get(&pos)
+            .is_some_and(|&gp_owner| gp_owner != owner)
+    }
+
+    #[cold]
+    #[inline(never)]
     fn enemy_occ_blocks_slow(
         &self,
         tables: &MovementTables,
@@ -3314,6 +3484,7 @@ impl Game {
                     }
             })
         });
+        let enemy_patrols = if has_enemy_patrols { patrols } else { None };
         let access_class = self.unit_territory_access_class(u);
         let has_cities = !self.cities.is_empty();
         let players_fit_u64 = self.players.len() <= 64;
@@ -3369,7 +3540,15 @@ impl Game {
             || territory_access_fallback
                 .as_ref()
                 .is_some_and(|access| access.iter().any(|&ok| !ok));
-        let check_closed_borders = access_class == 0 && !self.closed_borders.is_empty();
+        let closed_bounds = if access_class == 0 && !self.closed_borders.is_empty() {
+            self.closed_borders
+                .first()
+                .copied()
+                .zip(self.closed_borders.last().copied())
+        } else {
+            None
+        };
+        let check_territory = any_territory_denied || closed_bounds.is_some();
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_owners = if has_foreign_cities {
             self.cities.dense_owners()
@@ -3395,14 +3574,13 @@ impl Game {
                 return false;
             }
             let pos = to_tile.pos;
-            if has_enemy_patrols
-                && patrols.as_ref().is_some_and(|patrols| {
-                    self.enemy_patrol_blocks_tile(patrols, u.owner, war_mask, pos)
-                })
-            {
-                return false;
+            if let Some(patrols) = enemy_patrols.as_deref() {
+                if self.enemy_patrol_blocks_tile(patrols, u.owner, war_mask, pos) {
+                    return false;
+                }
             }
             if from_tile.cliff_edges != [false; 6]
+                && to_tile.cliff_edges != [false; 6]
                 && !self.unit_can_cross_cliff_between(uid, from_tile, to_tile)
             {
                 return false;
@@ -3414,11 +3592,11 @@ impl Game {
                         .copied()
                         .filter(|&o| o != u16::MAX)
                         .map(usize::from),
-                    None => self.cities.get(&cid).map(|c| c.owner),
+                    None => self.city_owner_fallback(cid),
                 }
             };
             let mut resolved_tile_owner: Option<Option<usize>> = None;
-            if any_territory_denied || check_closed_borders {
+            if check_territory {
                 let to_owner = to_tile.owner_city.and_then(owner_of);
                 resolved_tile_owner = Some(to_owner);
                 match to_owner {
@@ -3432,8 +3610,13 @@ impl Game {
                         }
                     }
                     None => {
-                        if check_closed_borders && self.closed_borders.contains(&pos) {
-                            return false;
+                        if let Some((min_pos, max_pos)) = closed_bounds {
+                            if pos >= min_pos
+                                && pos <= max_pos
+                                && self.closed_borders.contains(&pos)
+                            {
+                                return false;
+                            }
                         }
                     }
                 }
@@ -3462,12 +3645,7 @@ impl Game {
             if through_units {
                 return true;
             }
-            if has_great_person_plots
-                && self
-                    .great_person_plots
-                    .get(&pos)
-                    .is_some_and(|&owner| owner != u.owner)
-            {
+            if has_great_person_plots && self.foreign_great_person_blocks(pos, u.owner) {
                 return false;
             }
             if let Some(mask) = war_mask {
@@ -3801,21 +3979,12 @@ impl Game {
         // Only a fighter actually flying a patrol over this very tile can
         // block the step, and deciding a war is far from free — a city-state's
         // belligerence follows its Suzerain, which is derived from every
-        // major's envoys. This used to walk every unit in the world here, once
-        // per neighbour a route search considers; `non_empty_air_patrols`
-        // skips even cloning the Arc in every game that fields no fighter.
-        if let Some(patrols) = self.non_empty_air_patrols() {
-            if patrols
-                .iter()
-                .any(|&(owner, at)| at == pos && owner != u.owner && self.is_at_war(u.owner, owner))
-            {
-                return Entry::Blocked;
-            }
+        // major's envoys. `has_any_air_patrols` skips cloning the Arc and
+        // avoids the patrol loop in every game that fields no fighter.
+        if self.has_any_air_patrols() && self.air_patrol_blocks_entry(u.owner, pos) {
+            return Entry::Blocked;
         }
-        if to_tile.cliff_edges != [false; 6]
-            && self.map.get(from).is_some_and(|from_tile| {
-                !self.unit_can_cross_cliff_between(uid, from_tile, to_tile)
-            })
+        if to_tile.cliff_edges != [false; 6] && !self.unit_can_cross_cliff_from(uid, from, to_tile)
         {
             return Entry::Blocked;
         }
@@ -3825,7 +3994,7 @@ impl Game {
         match to_territory_owner {
             // The owner is on the board, so ordinary diplomacy is authoritative.
             Some(owner) => {
-                if !self.unit_has_territory_access(u, owner) {
+                if owner != u.owner && !self.unit_has_territory_access(u, owner) {
                     return Entry::Blocked;
                 }
             }
@@ -3854,8 +4023,8 @@ impl Game {
         }
         if let Some(district) = to_tile.district {
             if !to_tile.pillaged
-                && tables.district_is_defensible(district)
                 && to_territory_owner.is_some_and(|owner| owner != u.owner)
+                && tables.district_is_defensible(district)
                 && self.defending_district_at(pos).is_some()
             {
                 return Entry::Blocked;
@@ -3864,6 +4033,21 @@ impl Game {
         if through_units {
             return Entry::Stop;
         }
+        let occ = self.occ.get_index(to_index);
+        if occ.is_empty() && self.great_person_plots.is_empty() {
+            return Entry::Stop;
+        }
+        self.entry_from_occupants(u, tables, pos, occ)
+    }
+
+    #[inline(never)]
+    fn entry_from_occupants(
+        &self,
+        u: &crate::game::Unit,
+        tables: &MovementTables,
+        pos: Pos,
+        occ: &[u32],
+    ) -> Entry {
         let uflags = tables.unit_flags(u.kind);
         let u_religious = (uflags & MOV_U_RELIGIOUS) != 0;
         let u_military = (uflags & MOV_U_MILITARY) != 0;
@@ -3889,7 +4073,7 @@ impl Game {
         }
         // Read the occupancy list in place: `units_at` copies it into a fresh
         // `Vec`, and `flow_past` asks this once per neighbour of every tile.
-        for oid in self.occ.get_index(to_index) {
+        for oid in occ {
             let o = &self.units[oid];
             if o.owner != u.owner {
                 let oflags = tables.unit_flags(o.kind);
