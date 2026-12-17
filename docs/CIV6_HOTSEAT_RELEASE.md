@@ -23,7 +23,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
-| The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
+| The harness with the game | **measured** from a checkout: the project plays on it | **measured** for the first 10 to 11 turns on one laptop (2026-12-16, Windows 11 on ARM, Steam, DirectX 11); later turns unmeasured |
 | The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
@@ -363,8 +363,8 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
 
 - `doctor` prints where it found the game, your user folder (`AppOptions.txt`,
   `Logs`, `Mods`), the places a mod can be, whether the game is running, and
-  what the download contains. On Windows it says plainly that game behaviour
-  there is unverified.
+  what the download contains. On Windows it says how little of the game has
+  been played there.
 - `selfcheck` proves the download works on this computer without touching the
   game, all in a scratch folder: it installs the mod the way `--manual-lobby`
   does, feeds a recorded opening board through a scratch `Automation.log`, has
@@ -581,7 +581,7 @@ on a runner with no game.
 | a CIVVIS seat's Historic Moments and boost popups closed under the cover, not kept for the person's turn | tests only (`hotseat_cover_queue_test.lua` 2b); the fault itself was seen live (`hotseat-20261128T031456Z`) | tests only |
 | a seat's defeat shown on a CIVVIS turn: the end screen over the cover, that turn still covered after Next Player | tests only (`hotseat_cover_test.lua` 8b) | tests only |
 | the game's process names | measured (`Civ6_Exe_Child`) | `CivilizationVI.exe` measured 2026-12-16 (DirectX 11); `CivilizationVI_DX12.exe` from the Steam depot |
-| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | **unmeasured** |
+| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | measured for 11 turns with CI's x86-64 bundle of #8135 (`hotseat-20261217T003357Z`, 2026-12-16, under emulation, a stand-in on the player's seat); the published archive with these fixes: **unmeasured** |
 | a browser-downloaded copy past Gatekeeper / SmartScreen | the stop itself measured (2026-12-01, the browser's mark set by hand: "CIVVIS" Not Opened, Move to Trash / Done); Open Anyway and a real browser download **unmeasured**. A copy fetched with `curl` opens with no stop (measured) | **unmeasured** |
 
 ### Found on the way, fixed for Windows in this bundle
@@ -590,13 +590,18 @@ These were defects on the harness's non-screen path, found by reading it for
 Windows; each is fixed behind a platform check, so macOS runs exactly as before.
 
 Found by playing on a 4 GB Windows 11 ARM64 laptop on 2026-12-16 (from a
-checkout; the third, fourth and fifth are not behind a platform check):
+checkout; the last three are not behind a platform check):
 
 - **The harness read the logs in the wrong folder.** The game reached turn 1
   with the mod loaded and not one event was recorded (the table above has the
   right folder).
 - **Steam answered no mod folder.** The interface version asked for is now read
   from the game's own program.
+- **The ARM64 download could not fetch a mod.** Steam's library is x86-64 only, and
+  an ARM64 program cannot load it. Windows' own PowerShell, started as an x86-64
+  program, now asks Steam instead (`tools/civ6_control/steam_workshop_x64.py`).
+  Measured with mods already on the disk; a first download that way is
+  **unmeasured**.
 - **Founding a city ran the game out of memory.** Sukritact's
   `CityBannerManager_Suk_UI.lua` was exported under its own name and included by
   name as well. The shipped `CityBannerManager.lua` ends with
