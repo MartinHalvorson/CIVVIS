@@ -40,14 +40,14 @@ struct UnitCombatMeta {
     see_through_woods: f64,
 }
 
-struct CombatRuleTables {
+pub(in crate::game) struct CombatRuleTables {
     unit_meta: Vec<UnitCombatMeta>,
     promo_see_through_woods: Vec<f64>,
     promo_range: Vec<f64>,
 }
 
 impl CombatRuleTables {
-    fn build(rules: &Rules) -> Self {
+    pub(in crate::game) fn build(rules: &Rules) -> Self {
         let stw = crate::name!("see_through_woods");
         let range_eff = crate::name!("range");
         let gdr = crate::name!("giant_death_robot");
@@ -161,12 +161,6 @@ impl CombatRuleTables {
     }
 }
 
-struct CachedCombatTables {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<Rules>,
-    tables: CombatRuleTables,
-}
-
 #[derive(Default)]
 struct AttackHeightCache {
     gen: u32,
@@ -205,38 +199,14 @@ struct AttackReachScratch {
 thread_local! {
     static ATTACK_REACH_SCRATCH: RefCell<AttackReachScratch> =
         RefCell::new(AttackReachScratch::default());
-    static COMBAT_TABLES_CACHE: RefCell<[Option<CachedCombatTables>; 2]> =
-        const { RefCell::new([const { None }; 2]) };
 }
 
 #[inline]
-fn with_combat_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&CombatRuleTables) -> R) -> R {
-    let ptr = Arc::as_ptr(rules) as usize;
-    COMBAT_TABLES_CACHE.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        // Holding `rules_weak` keeps the old `ArcInner` allocation pinned at
-        // `rules_ptr` until `rules_weak` is dropped, so a matching pointer with
-        // `strong_count() > 0` guarantees identity without atomic RMWs.
-        if let Some(slot) = slots[0].as_ref() {
-            if slot.rules_ptr == ptr && slot.rules_weak.strong_count() > 0 {
-                return f(&slot.tables);
-            }
-        }
-        if let Some(slot) = slots[1].as_ref() {
-            if slot.rules_ptr == ptr && slot.rules_weak.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(&slots[0].as_ref().unwrap().tables);
-            }
-        }
-        let tables = CombatRuleTables::build(rules);
-        slots[1] = slots[0].take();
-        slots[0] = Some(CachedCombatTables {
-            rules_ptr: ptr,
-            rules_weak: Arc::downgrade(rules),
-            tables,
-        });
-        f(&slots[0].as_ref().unwrap().tables)
-    })
+fn mark_attack_word(words: &mut [u64], min_word: &mut usize, max_word: &mut usize, idx: usize) {
+    let w = idx >> 6;
+    words[w] |= 1u64 << (idx & 63);
+    *min_word = (*min_word).min(w);
+    *max_word = (*max_word).max(w);
 }
 
 #[cfg(test)]
@@ -292,9 +262,11 @@ impl MovementFloodOutput<f64> for AttackFootprintIndexed {
     }
 }
 
+#[cfg(test)]
 #[derive(Default)]
 struct IndexedFlood(Vec<(usize, Pos, f64)>);
 
+#[cfg(test)]
 impl MovementFloodOutput<f64> for IndexedFlood {
     fn reserve_reached(&mut self, count: usize) {
         self.0.reserve(count);
@@ -493,17 +465,19 @@ impl Game {
     }
 
     pub(super) fn governor_unit_defense_bonus(&self, unit: &Unit) -> f64 {
-        self.map.tiles[&unit.pos]
-            .owner_city
-            .filter(|city_id| {
-                self.cities
-                    .get(city_id)
-                    .is_some_and(|city| city.owner == unit.owner)
-            })
-            .map(|city_id| {
-                self.governor_effect(unit.owner, city_id, crate::name!("city_unit_defense"))
-            })
-            .unwrap_or(0.0)
+        if self.players[unit.owner].governor_roster.is_empty() {
+            return 0.0;
+        }
+        let Some(idx) = self.map.tiles.index_of(unit.pos) else {
+            return 0.0;
+        };
+        let Some(city_id) = self.map.tiles.values().as_slice()[idx].owner_city else {
+            return 0.0;
+        };
+        if self.cities.owner_of(city_id) != Some(unit.owner) {
+            return 0.0;
+        }
+        self.governor_effect(unit.owner, city_id, crate::name!("city_unit_defense"))
     }
 
     pub(super) fn ranged_defense_bonus(&self, unit: &Unit, city_attack: bool) -> f64 {
@@ -771,20 +745,11 @@ impl Game {
 
     pub fn unit_attack_range(&self, uid: u32) -> i32 {
         let unit = &self.units[&uid];
-        if let Some((base_range, is_siege_promo, promo_bonus)) =
-            with_combat_tables(&self.rules, |ct| {
-                ct.meta_of(unit.kind).map(|m| {
-                    (
-                        m.base_range,
-                        (m.flags & CU_SIEGE_PROMO) != 0,
-                        ct.promo_range_bonus(unit),
-                    )
-                })
-            })
-        {
-            base_range
-                + promo_bonus
-                + if is_siege_promo {
+        let ct = &UnitPowerTable::get(&self.rules).combat;
+        if let Some(m) = ct.meta_of(unit.kind) {
+            m.base_range
+                + ct.promo_range_bonus(unit)
+                + if (m.flags & CU_SIEGE_PROMO) != 0 {
                     self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
                 } else {
                     0
@@ -886,6 +851,524 @@ impl Game {
         self.attack_reach_with_footprint(uid, false, true)
     }
 
+    #[cfg(test)]
+    #[inline(never)]
+    fn flow_past_for_attack_flood_test(
+        &self,
+        uid: u32,
+        start: Pos,
+        max_moves: f64,
+        terms: &StepTerms,
+        positions_buf: Vec<(usize, Pos, f64)>,
+    ) -> Vec<(usize, Pos, f64)> {
+        let mut flood = IndexedFlood(positions_buf);
+        self.flow_past_with_max_moves_and_terms_into(
+            uid, start, max_moves, max_moves, terms, true, &mut flood,
+        );
+        flood.0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn mark_ranged_attack_targets(
+        &self,
+        uid: u32,
+        unit: &Unit,
+        start: Pos,
+        attack_range: i32,
+        see_through_woods: bool,
+        siege_after_move: bool,
+        positions: &[(usize, Pos, f64)],
+        words: &mut [u64],
+        min_word: &mut usize,
+        max_word: &mut usize,
+        height_cache: &mut AttackHeightCache,
+    ) {
+        let is_embarked = self.embarkation_test(unit);
+        let tiles = self.map.tiles.values().as_slice();
+        let grid = &self.map.tiles;
+        let adj = self.map.cached_neighbor_indices();
+        let flat_ring2_map = self.map.topology.wraps_east_west()
+            && self.map.sphere().is_none()
+            && !self.map.turns_over()
+            && self.map.width > 4;
+        let width = self.map.width;
+        let height = self.map.height;
+        let slots = grid.slot_slice();
+        let dense_ring2 = flat_ring2_map
+            && grid.is_complete_dense()
+            && height > 0
+            && slots.len() == (width * height) as usize;
+        let direct_range3 = flat_ring2_map && width > attack_range.saturating_mul(2);
+        let ring_idx_at = |q: i32, r: i32| -> Option<usize> {
+            if dense_ring2 {
+                if r < 0 || r >= height {
+                    return None;
+                }
+                let mut col = q + (r >> 1);
+                if col < 0 {
+                    col += width;
+                } else if col >= width {
+                    col -= width;
+                }
+                debug_assert!((0..width).contains(&col));
+                Some(slots[(r * width + col) as usize] as usize)
+            } else {
+                grid.index_of(hex::canon((q, r), width))
+            }
+        };
+        let use_height_cache = attack_range >= 2 && positions.len() > 1;
+        let mut height_gen = 0u32;
+        for &(raw_idx, from, remaining) in positions {
+            if remaining <= 0.0 {
+                continue;
+            }
+            if from != start && !siege_after_move {
+                continue;
+            }
+            let from_idx = if raw_idx != usize::MAX {
+                Some(raw_idx)
+            } else {
+                grid.index_of(from)
+            };
+            let from_tile = from_idx.map(|i| &tiles[i]);
+            if is_embarked(from, from_tile) {
+                continue;
+            }
+            if attack_range == 1 {
+                if let Some(i) = from_idx {
+                    let fallback_nbrs;
+                    let nbr_slice = match adj {
+                        Some(a) => a[i].as_slice(),
+                        None => {
+                            fallback_nbrs = self.map.neighbor_indices(i);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    for &nb in nbr_slice {
+                        mark_attack_word(words, min_word, max_word, nb as usize);
+                    }
+                }
+            } else if attack_range >= 2 {
+                if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
+                    let from_col = from.0 + (from.1 >> 1);
+                    let interior_ring2 = dense_ring2
+                        && from.1 >= 2
+                        && from.1 + 2 < height
+                        && from_col >= 2
+                        && from_col + 2 < width;
+                    let mut ring1_idx = [usize::MAX; 6];
+                    let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
+                    let mut ring2_len = 0usize;
+                    if interior_ring2 {
+                        let r0 = from.1;
+                        let row_m2 = ((r0 - 2) * width) as usize;
+                        let row_m1 = ((r0 - 1) * width) as usize;
+                        let row_0 = (r0 * width) as usize;
+                        let row_p1 = ((r0 + 1) * width) as usize;
+                        let row_p2 = ((r0 + 2) * width) as usize;
+                        let c_m2 = from.0 + ((r0 - 2) >> 1);
+                        let c_m1 = from.0 + ((r0 - 1) >> 1);
+                        let c_0 = from_col;
+                        let c_p1 = from.0 + ((r0 + 1) >> 1);
+                        let c_p2 = from.0 + ((r0 + 2) >> 1);
+                        ring1_idx = [
+                            slots[row_0 + (c_0 + 1) as usize] as usize,
+                            slots[row_m1 + (c_m1 + 1) as usize] as usize,
+                            slots[row_m1 + c_m1 as usize] as usize,
+                            slots[row_0 + (c_0 - 1) as usize] as usize,
+                            slots[row_p1 + (c_p1 - 1) as usize] as usize,
+                            slots[row_p1 + c_p1 as usize] as usize,
+                        ];
+                        for &idx in &ring1_idx {
+                            mark_attack_word(words, min_word, max_word, idx);
+                        }
+                        let ring2_coords: [(usize, u8, u8); 12] = [
+                            (slots[row_0 + (c_0 + 2) as usize] as usize, 0, 0),
+                            (slots[row_m1 + (c_m1 + 2) as usize] as usize, 0, 1),
+                            (slots[row_m2 + (c_m2 + 2) as usize] as usize, 1, 1),
+                            (slots[row_m2 + (c_m2 + 1) as usize] as usize, 1, 2),
+                            (slots[row_m2 + c_m2 as usize] as usize, 2, 2),
+                            (slots[row_m1 + (c_m1 - 1) as usize] as usize, 2, 3),
+                            (slots[row_0 + (c_0 - 2) as usize] as usize, 3, 3),
+                            (slots[row_p1 + (c_p1 - 2) as usize] as usize, 3, 4),
+                            (slots[row_p2 + (c_p2 - 2) as usize] as usize, 4, 4),
+                            (slots[row_p2 + (c_p2 - 1) as usize] as usize, 4, 5),
+                            (slots[row_p2 + c_p2 as usize] as usize, 5, 5),
+                            (slots[row_p1 + (c_p1 + 1) as usize] as usize, 5, 0),
+                        ];
+                        for (idx, k1, k2) in ring2_coords {
+                            if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                ring2_unmarked[ring2_len] = (idx, k1, k2);
+                                ring2_len += 1;
+                            }
+                        }
+                    } else {
+                        for (k, &(dq, dr)) in super::visibility::RING1_DIRS.iter().enumerate() {
+                            if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                                ring1_idx[k] = idx;
+                                mark_attack_word(words, min_word, max_word, idx);
+                            }
+                        }
+                        for k in 0..6 {
+                            let (dq1, dr1) = super::visibility::RING1_DIRS[k];
+                            if let Some(idx) = ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2) {
+                                if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                    ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
+                                    ring2_len += 1;
+                                }
+                            }
+                            let next = if k == 5 { 0 } else { k + 1 };
+                            let (dq2, dr2) = super::visibility::RING1_DIRS[next];
+                            if let Some(idx) = ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2) {
+                                if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                                    ring2_unmarked[ring2_len] = (idx, k as u8, next as u8);
+                                    ring2_len += 1;
+                                }
+                            }
+                        }
+                    }
+                    if ring2_len > 0 {
+                        let from_tile_ref = &tiles[from_i];
+                        let attacker_height = if from_tile_ref.district.is_none() {
+                            Self::terrain_sight_level(from_tile_ref)
+                        } else {
+                            self.see_from_level_at(from_i, from_tile_ref)
+                        };
+                        if use_height_cache {
+                            if height_gen == 0 {
+                                height_gen = height_cache.begin(tiles.len());
+                            }
+                            let mut ring1_blocker = [i32::MIN; 6];
+                            let mut blocker_for = |k: usize| -> i32 {
+                                let cached = ring1_blocker[k];
+                                if cached != i32::MIN {
+                                    return cached;
+                                }
+                                let idx = ring1_idx[k];
+                                let h = if idx == usize::MAX {
+                                    0
+                                } else if height_cache.blocker_gen[idx] == height_gen {
+                                    i32::from(height_cache.blocker_val[idx])
+                                } else {
+                                    let computed =
+                                        self.blocker_height_at(idx, &tiles[idx], see_through_woods);
+                                    height_cache.blocker_gen[idx] = height_gen;
+                                    height_cache.blocker_val[idx] = computed as i8;
+                                    computed
+                                };
+                                ring1_blocker[k] = h;
+                                h
+                            };
+                            for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
+                                let b = if k1 == k2 {
+                                    blocker_for(k1 as usize)
+                                } else {
+                                    blocker_for(k1 as usize).min(blocker_for(k2 as usize))
+                                };
+                                let hit = if b <= attacker_height {
+                                    true
+                                } else {
+                                    let th = if height_cache.target_gen[idx] == height_gen {
+                                        i32::from(height_cache.target_val[idx])
+                                    } else {
+                                        let computed = self.strike_target_height_at(&tiles[idx]);
+                                        height_cache.target_gen[idx] = height_gen;
+                                        height_cache.target_val[idx] = computed as i8;
+                                        computed
+                                    };
+                                    b < th
+                                };
+                                if hit {
+                                    mark_attack_word(words, min_word, max_word, idx);
+                                }
+                            }
+                        } else {
+                            let mut ring1_blocker = [i32::MIN; 6];
+                            let mut blocker_for = |k: usize| -> i32 {
+                                let cached = ring1_blocker[k];
+                                if cached != i32::MIN {
+                                    return cached;
+                                }
+                                let idx = ring1_idx[k];
+                                let h = if idx == usize::MAX {
+                                    0
+                                } else {
+                                    self.blocker_height_at(idx, &tiles[idx], see_through_woods)
+                                };
+                                ring1_blocker[k] = h;
+                                h
+                            };
+                            for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
+                                let b = if k1 == k2 {
+                                    blocker_for(k1 as usize)
+                                } else {
+                                    blocker_for(k1 as usize).min(blocker_for(k2 as usize))
+                                };
+                                if b <= attacker_height
+                                    || b < self.strike_target_height_at(&tiles[idx])
+                                {
+                                    mark_attack_word(words, min_word, max_word, idx);
+                                }
+                            }
+                        }
+                    }
+                    if attack_range >= 3 {
+                        if direct_range3 && dense_ring2 {
+                            let dr_min = (-attack_range).max(-from.1);
+                            let dr_max = attack_range.min(height - 1 - from.1);
+                            for dr in dr_min..=dr_max {
+                                let r = from.1 + dr;
+                                let row_base = (r * width) as usize;
+                                let col_base = from.0 + (r >> 1);
+                                let abs_dr = dr.abs();
+                                let dq_min = (-attack_range).max(-attack_range - dr);
+                                let dq_max = attack_range.min(attack_range - dr);
+                                for dq in dq_min..=dq_max {
+                                    if abs_dr.max(dq.abs()).max((dq + dr).abs()) < 3 {
+                                        continue;
+                                    }
+                                    let mut col = col_base + dq;
+                                    if col < 0 {
+                                        col += width;
+                                    } else if col >= width {
+                                        col -= width;
+                                    }
+                                    let index = slots[row_base + col as usize] as usize;
+                                    mark_attack_word(words, min_word, max_word, index);
+                                }
+                            }
+                        } else if direct_range3 {
+                            for dq in -attack_range..=attack_range {
+                                let dr_min = (-attack_range).max(-attack_range - dq);
+                                let dr_max = attack_range.min(attack_range - dq);
+                                let abs_dq = dq.abs();
+                                for dr in dr_min..=dr_max {
+                                    if abs_dq.max(dr.abs()).max((dq + dr).abs()) < 3 {
+                                        continue;
+                                    }
+                                    if let Some(index) = ring_idx_at(from.0 + dq, from.1 + dr) {
+                                        mark_attack_word(words, min_word, max_word, index);
+                                    }
+                                }
+                            }
+                        } else {
+                            self.map.for_each_disk(from, attack_range, |target| {
+                                if target == from {
+                                    return;
+                                }
+                                if let Some(index) = grid.index_of(target) {
+                                    if (words[index >> 6] & (1u64 << (index & 63))) == 0
+                                        && self.wdist_capped(from, target, 2) >= 3
+                                    {
+                                        mark_attack_word(words, min_word, max_word, index);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                } else {
+                    self.map.for_each_disk(from, attack_range, |target| {
+                        if target == from {
+                            return;
+                        }
+                        if let Some(index) = grid.index_of(target) {
+                            let w = index >> 6;
+                            if (words[w] & (1u64 << (index & 63))) == 0 {
+                                let has_los = if see_through_woods {
+                                    self.unit_has_line_of_sight_from(uid, from, target)
+                                } else {
+                                    self.has_line_of_sight(from, target, true)
+                                };
+                                if has_los {
+                                    mark_attack_word(words, min_word, max_word, index);
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn mark_melee_attack_targets(
+        &self,
+        uid: u32,
+        unit: &Unit,
+        start: Pos,
+        max_moves: f64,
+        meta_flags: u8,
+        shared_terms: Option<StepTerms>,
+        positions: &[(usize, Pos, f64)],
+        words: &mut [u64],
+        min_word: &mut usize,
+        max_word: &mut usize,
+    ) {
+        let tables = movement::movement_tables(&self.rules);
+        let min_non_road = tables.min_non_road_step_cost;
+        let min_road = tables.min_road_step_cost;
+        let city_slots = self.city_by_pos.slots().as_slice();
+        let land_only = (meta_flags & (CU_SEA | CU_GDR)) == 0;
+        let traversal = if land_only {
+            None
+        } else {
+            self.unit_traversal(unit.id)
+        };
+        let terms = shared_terms.unwrap_or_else(|| self.step_terms(unit));
+        let mut melee_step = None;
+        let tiles = self.map.tiles.values().as_slice();
+        let grid = &self.map.tiles;
+        let adj = self.map.cached_neighbor_indices();
+        if land_only {
+            for &(raw_idx, pos, remaining) in positions {
+                if remaining > 0.0
+                    && pos != start
+                    && raw_idx != usize::MAX
+                    && !tables.is_water(&tiles[raw_idx])
+                {
+                    mark_attack_word(words, min_word, max_word, raw_idx);
+                }
+            }
+        } else {
+            for &(raw_idx, pos, remaining) in positions {
+                if remaining > 0.0 && pos != start && raw_idx != usize::MAX {
+                    mark_attack_word(words, min_word, max_word, raw_idx);
+                }
+            }
+        }
+        let host_unembarked = unit.host_embarked.is_none();
+        for &(raw_idx, from, remaining) in positions {
+            if remaining <= 0.0 {
+                continue;
+            }
+            let i = if raw_idx != usize::MAX {
+                raw_idx
+            } else {
+                grid.index_of(from).expect("flood origin on map")
+            };
+            let fresh = from == start && remaining >= max_moves;
+            if !fresh && min_road > 0.0 && remaining < min_road {
+                continue;
+            }
+            let fallback_nbrs;
+            let nbr_slice = match adj {
+                Some(a) => a[i].as_slice(),
+                None => {
+                    fallback_nbrs = self.map.neighbor_indices(i);
+                    fallback_nbrs.as_slice()
+                }
+            };
+            let mut unmarked = [0usize; 6];
+            let mut unmarked_len = 0usize;
+            for &index in nbr_slice {
+                let index = index as usize;
+                if (words[index >> 6] & (1u64 << (index & 63))) == 0 {
+                    unmarked[unmarked_len] = index;
+                    unmarked_len += 1;
+                }
+            }
+            if unmarked_len == 0 {
+                continue;
+            }
+            let origin = &tiles[i];
+            let origin_has_cliff = origin.cliff_edges != [false; 6];
+            if fresh {
+                for &index in &unmarked[..unmarked_len] {
+                    let tile = &tiles[index];
+                    if land_only {
+                        if tables.is_water(tile) {
+                            continue;
+                        }
+                    } else if !traversal.is_some_and(|class| {
+                        tables.can_traverse_indexed(class, index, tile, city_slots)
+                    }) {
+                        continue;
+                    }
+                    if origin_has_cliff
+                        && tile.cliff_edges != [false; 6]
+                        && !self.unit_can_cross_cliff_between(uid, origin, tile)
+                    {
+                        continue;
+                    }
+                    mark_attack_word(words, min_word, max_word, index);
+                }
+                continue;
+            }
+            let cur_road = origin.road;
+            let min_out = if cur_road > 0 { min_road } else { min_non_road };
+            if min_out > 0.0 && remaining < min_out {
+                continue;
+            }
+            let need_road_on_dest = cur_road > 0 && min_non_road > 0.0 && remaining < min_non_road;
+            let source_is_water = tables.is_water(origin);
+            let fast_flat_land = land_only
+                && host_unembarked
+                && !source_is_water
+                && origin.river_edges == [false; 6]
+                && remaining >= 1.0;
+            let mut source_opt = None;
+            let mut cur_river_check = false;
+            let mut cur_is_ggb = false;
+            let mut cur_embark_fac: Option<bool> = None;
+            for &index in &unmarked[..unmarked_len] {
+                let tile = &tiles[index];
+                if need_road_on_dest && tile.road == 0 {
+                    continue;
+                }
+                if land_only {
+                    if tables.is_water(tile) {
+                        continue;
+                    }
+                } else if !traversal.is_some_and(|class| {
+                    tables.can_traverse_indexed(class, index, tile, city_slots)
+                }) {
+                    continue;
+                }
+                if origin_has_cliff
+                    && tile.cliff_edges != [false; 6]
+                    && !self.unit_can_cross_cliff_between(uid, origin, tile)
+                {
+                    continue;
+                }
+                if fast_flat_land
+                    && (terms.ignores_terrain_movement_cost
+                        || remaining >= tables.move_cost(&self.rules, tile))
+                {
+                    mark_attack_word(words, min_word, max_word, index);
+                    continue;
+                }
+                let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
+                let source = *source_opt.get_or_insert_with(|| {
+                    cur_river_check = origin.river_edges != [false; 6]
+                        && !source_is_water
+                        && terms.amphibious <= 0.0
+                        && !terms.ignores_river_movement_cost;
+                    cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
+                    step(origin)
+                });
+                if remaining
+                    >= self.price_step_for_flood(
+                        &terms,
+                        tables,
+                        source,
+                        i,
+                        cur_road,
+                        cur_river_check,
+                        cur_is_ggb,
+                        &mut cur_embark_fac,
+                        step(tile),
+                        index,
+                        city_slots,
+                    )
+                {
+                    mark_attack_word(words, min_word, max_word, index);
+                }
+            }
+        }
+    }
+
     fn attack_reach_with_footprint(
         &self,
         uid: u32,
@@ -895,60 +1378,52 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return (vec![], vec![]);
         };
-        let (meta_flags, attack_range, see_through_woods) =
-            if let Some((flags, base_range, promo_range, stw)) =
-                with_combat_tables(&self.rules, |ct| {
-                    ct.meta_of(unit.kind).map(|m| {
-                        let range_bonus = ct.promo_range_bonus(unit);
-                        let stw = (m.flags & CU_RANGED) != 0
-                            && (m.base_range + range_bonus >= 2 || (m.flags & CU_SIEGE_PROMO) != 0)
-                            && ct.unit_has_see_through_woods(unit, m.see_through_woods);
-                        (m.flags, m.base_range, range_bonus, stw)
-                    })
-                })
-            {
-                if (flags & CU_MILITARY) == 0 || (flags & (CU_MELEE | CU_RANGED)) == 0 {
-                    return (vec![], vec![]);
-                }
-                let range = base_range
-                    + promo_range
-                    + if (flags & CU_SIEGE_PROMO) != 0 {
-                        self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
-                    } else {
-                        0
-                    };
-                (flags, range, (flags & CU_RANGED) != 0 && range >= 2 && stw)
-            } else {
-                let spec = &self.rules.units[unit.kind];
-                if spec.class != "military"
-                    || (!spec.is_melee_capable() && !spec.has_ranged_attack())
-                {
-                    return (vec![], vec![]);
-                }
-                let mut flags = CU_MILITARY;
-                if spec.is_melee_capable() {
-                    flags |= CU_MELEE;
-                }
-                if spec.has_ranged_attack() {
-                    flags |= CU_RANGED;
-                }
-                if spec.domain.as_deref() == Some("air") {
-                    flags |= CU_AIR;
-                } else if spec.domain.as_deref() == Some("sea") {
-                    flags |= CU_SEA;
-                }
-                if spec.siege {
-                    flags |= CU_SIEGE;
-                }
-                if unit.kind == "giant_death_robot" {
-                    flags |= CU_GDR;
-                }
-                let range = self.unit_attack_range_for(unit, spec);
-                let stw = (flags & CU_RANGED) != 0
-                    && range >= 2
-                    && self.unit_effect(unit, "see_through_woods") > 0.0;
-                (flags, range, stw)
-            };
+        let ct = &UnitPowerTable::get(&self.rules).combat;
+        let (meta_flags, attack_range, see_through_woods) = if let Some(m) = ct.meta_of(unit.kind) {
+            if (m.flags & CU_MILITARY) == 0 || (m.flags & (CU_MELEE | CU_RANGED)) == 0 {
+                return (vec![], vec![]);
+            }
+            let range_bonus = ct.promo_range_bonus(unit);
+            let range = m.base_range
+                + range_bonus
+                + if (m.flags & CU_SIEGE_PROMO) != 0 {
+                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                } else {
+                    0
+                };
+            let stw = (m.flags & CU_RANGED) != 0
+                && range >= 2
+                && ct.unit_has_see_through_woods(unit, m.see_through_woods);
+            (m.flags, range, stw)
+        } else {
+            let spec = &self.rules.units[unit.kind];
+            if spec.class != "military" || (!spec.is_melee_capable() && !spec.has_ranged_attack()) {
+                return (vec![], vec![]);
+            }
+            let mut flags = CU_MILITARY;
+            if spec.is_melee_capable() {
+                flags |= CU_MELEE;
+            }
+            if spec.has_ranged_attack() {
+                flags |= CU_RANGED;
+            }
+            if spec.domain.as_deref() == Some("air") {
+                flags |= CU_AIR;
+            } else if spec.domain.as_deref() == Some("sea") {
+                flags |= CU_SEA;
+            }
+            if spec.siege {
+                flags |= CU_SIEGE;
+            }
+            if unit.kind == "giant_death_robot" {
+                flags |= CU_GDR;
+            }
+            let range = self.unit_attack_range_for(unit, spec);
+            let stw = (flags & CU_RANGED) != 0
+                && range >= 2
+                && self.unit_effect(unit, "see_through_woods") > 0.0;
+            (flags, range, stw)
+        };
 
         if (meta_flags & CU_AIR) != 0 {
             let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
@@ -994,35 +1469,47 @@ impl Game {
                         ));
                     }
                     buf
-                } else if for_cache || !need_flood {
-                    // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
-                    // pruning terrain-exhausted `remaining == 0.0` tiles inside the
-                    // Dijkstra core that the attack loop below immediately skips.
-                    let terms = self.step_terms(unit);
-                    let mut footprint = AttackFootprintIndexed(positions_buf);
-                    self.flow_past_with_max_moves_and_terms_into(
-                        uid,
-                        start,
-                        max_moves,
-                        max_moves,
-                        &terms,
-                        true,
-                        &mut footprint,
-                    );
-                    if is_melee {
-                        shared_terms = Some(terms);
-                    }
-                    footprint.0
                 } else {
+                    #[cfg(test)]
+                    let use_full_flood = !for_cache && need_flood;
+                    #[cfg(not(test))]
+                    let use_full_flood = false;
                     let terms = self.step_terms(unit);
-                    let mut flood = IndexedFlood(positions_buf);
-                    self.flow_past_with_max_moves_and_terms_into(
-                        uid, start, max_moves, max_moves, &terms, true, &mut flood,
-                    );
+                    let pos_out = if use_full_flood {
+                        #[cfg(test)]
+                        {
+                            self.flow_past_for_attack_flood_test(
+                                uid,
+                                start,
+                                max_moves,
+                                &terms,
+                                positions_buf,
+                            )
+                        }
+                        #[cfg(not(test))]
+                        {
+                            unreachable!()
+                        }
+                    } else {
+                        // `AttackFootprintIndexed` sets `NEEDS_MOVEMENT_LEFT = true`,
+                        // pruning terrain-exhausted `remaining == 0.0` tiles inside the
+                        // Dijkstra core that the attack loop below immediately skips.
+                        let mut footprint = AttackFootprintIndexed(positions_buf);
+                        self.flow_past_with_max_moves_and_terms_into(
+                            uid,
+                            start,
+                            max_moves,
+                            max_moves,
+                            &terms,
+                            true,
+                            &mut footprint,
+                        );
+                        footprint.0
+                    };
                     if is_melee {
                         shared_terms = Some(terms);
                     }
-                    flood.0
+                    pos_out
                 };
             let flood: Vec<Pos> = if need_flood {
                 positions.iter().map(|(_, position, _)| *position).collect()
@@ -1033,29 +1520,6 @@ impl Game {
                 scratch.flood = positions;
                 return (Vec::new(), flood);
             }
-            // Adjacent firing positions offer many of the same targets. Mark a
-            // tile only after a legal hit so a blocked line or costly step from
-            // one position never rules it out from another. TileGrid indices
-            // already have the ascending Pos order the envelope promises.
-            let embarked_test = has_ranged.then(|| self.embarkation_test(unit));
-            let tables = movement::movement_tables(&self.rules);
-            let min_non_road = tables.min_non_road_step_cost;
-            let min_road = tables.min_road_step_cost;
-            let city_slots = self.city_by_pos.slots().as_slice();
-            // Each melee edge is priced for the same unit on the same board.
-            // Share its movement terms and attack domain across the whole flood,
-            // deferring `step_on_tile` until a non-fresh frontier edge needs it.
-            let melee = is_melee.then(|| {
-                let land_only = (meta_flags & (CU_SEA | CU_GDR)) == 0;
-                let traversal = if land_only {
-                    None
-                } else {
-                    self.unit_traversal(unit.id)
-                };
-                let terms = shared_terms.unwrap_or_else(|| self.step_terms(unit));
-                (land_only, traversal, terms)
-            });
-            let mut melee_step = None;
             let tiles = self.map.tiles.values().as_slice();
             let word_count = tiles.len().div_ceil(64);
             let words = &mut scratch.words;
@@ -1064,524 +1528,34 @@ impl Game {
             }
             let mut min_word = word_count;
             let mut max_word = 0usize;
-            #[inline]
-            fn mark_word(
-                words: &mut [u64],
-                min_word: &mut usize,
-                max_word: &mut usize,
-                idx: usize,
-            ) {
-                let w = idx >> 6;
-                words[w] |= 1u64 << (idx & 63);
-                *min_word = (*min_word).min(w);
-                *max_word = (*max_word).max(w);
+            if has_ranged {
+                self.mark_ranged_attack_targets(
+                    uid,
+                    unit,
+                    start,
+                    attack_range,
+                    see_through_woods,
+                    siege_after_move,
+                    &positions,
+                    words,
+                    &mut min_word,
+                    &mut max_word,
+                    &mut scratch.height_cache,
+                );
             }
-            let flat_ring2_map = self.map.topology.wraps_east_west()
-                && self.map.sphere().is_none()
-                && !self.map.turns_over()
-                && self.map.width > 4;
-            let width = self.map.width;
-            let height = self.map.height;
-            let grid = &self.map.tiles;
-            let adj = self.map.cached_neighbor_indices();
-            let slots = grid.slot_slice();
-            let dense_ring2 = flat_ring2_map
-                && grid.is_complete_dense()
-                && height > 0
-                && slots.len() == (width * height) as usize;
-            let direct_range3 = flat_ring2_map && width > attack_range.saturating_mul(2);
-            let ring_idx_at = |q: i32, r: i32| -> Option<usize> {
-                if dense_ring2 {
-                    if r < 0 || r >= height {
-                        return None;
-                    }
-                    let mut col = q + (r >> 1);
-                    if col < 0 {
-                        col += width;
-                    } else if col >= width {
-                        col -= width;
-                    }
-                    debug_assert!((0..width).contains(&col));
-                    Some(slots[(r * width + col) as usize] as usize)
-                } else {
-                    grid.index_of(hex::canon((q, r), width))
-                }
-            };
-            // Any non-start tile reached by `flow_past_into` with
-            // `remaining > 0.0` was entered from a flooded predecessor with
-            // strictly more remaining movement than `price_step_for_flood` and
-            // a legal cliff/domain crossing. Pre-marking these interior tiles
-            // lets the melee neighbor loop skip redundant `price_step_for_flood`
-            // calls on interior edges and price only the outer frontier ring.
-            if let Some((land_only, _, _)) = &melee {
-                if *land_only {
-                    for &(raw_idx, pos, remaining) in &positions {
-                        if remaining > 0.0
-                            && pos != start
-                            && raw_idx != usize::MAX
-                            && !tables.is_water(&tiles[raw_idx])
-                        {
-                            mark_word(words, &mut min_word, &mut max_word, raw_idx);
-                        }
-                    }
-                } else {
-                    for &(raw_idx, pos, remaining) in &positions {
-                        if remaining > 0.0 && pos != start && raw_idx != usize::MAX {
-                            mark_word(words, &mut min_word, &mut max_word, raw_idx);
-                        }
-                    }
-                }
-            }
-            let host_unembarked = unit.host_embarked.is_none();
-            let use_height_cache = has_ranged && attack_range >= 2 && positions.len() > 1;
-            let mut height_gen = 0u32;
-            let height_cache = &mut scratch.height_cache;
-            for &(raw_idx, from, remaining) in &positions {
-                if remaining <= 0.0 {
-                    continue;
-                }
-                let from_idx = if raw_idx != usize::MAX {
-                    Some(raw_idx)
-                } else {
-                    grid.index_of(from)
-                };
-
-                if let Some(is_embarked) = &embarked_test {
-                    let from_tile = from_idx.map(|i| &tiles[i]);
-                    if (from == start || siege_after_move) && !is_embarked(from, from_tile) {
-                        if attack_range == 1 {
-                            if let Some(i) = from_idx {
-                                let fallback_nbrs;
-                                let nbr_slice = match adj {
-                                    Some(a) => a[i].as_slice(),
-                                    None => {
-                                        fallback_nbrs = self.map.neighbor_indices(i);
-                                        fallback_nbrs.as_slice()
-                                    }
-                                };
-                                for &nb in nbr_slice {
-                                    mark_word(words, &mut min_word, &mut max_word, nb as usize);
-                                }
-                            }
-                        } else if attack_range >= 2 {
-                            if let Some(from_i) = from_idx.filter(|_| flat_ring2_map) {
-                                // Fast branchless interior path when `from` is
-                                // at least 2 rows/cols inside the dense grid.
-                                let from_col = from.0 + (from.1 >> 1);
-                                let interior_ring2 = dense_ring2
-                                    && from.1 >= 2
-                                    && from.1 + 2 < height
-                                    && from_col >= 2
-                                    && from_col + 2 < width;
-                                // Ring 1: adjacent ranged fire is unconditionally in LOS.
-                                let mut ring1_idx = [usize::MAX; 6];
-                                let mut ring2_unmarked = [(usize::MAX, 0u8, 0u8); 12];
-                                let mut ring2_len = 0usize;
-                                if interior_ring2 {
-                                    // Unrolled 5-row offsets around `from` in the
-                                    // dense flat interior (no wrap/bounds checks).
-                                    let r0 = from.1;
-                                    let row_m2 = ((r0 - 2) * width) as usize;
-                                    let row_m1 = ((r0 - 1) * width) as usize;
-                                    let row_0 = (r0 * width) as usize;
-                                    let row_p1 = ((r0 + 1) * width) as usize;
-                                    let row_p2 = ((r0 + 2) * width) as usize;
-                                    let c_m2 = from.0 + ((r0 - 2) >> 1);
-                                    let c_m1 = from.0 + ((r0 - 1) >> 1);
-                                    let c_0 = from_col;
-                                    let c_p1 = from.0 + ((r0 + 1) >> 1);
-                                    let c_p2 = from.0 + ((r0 + 2) >> 1);
-                                    ring1_idx = [
-                                        slots[row_0 + (c_0 + 1) as usize] as usize,
-                                        slots[row_m1 + (c_m1 + 1) as usize] as usize,
-                                        slots[row_m1 + c_m1 as usize] as usize,
-                                        slots[row_0 + (c_0 - 1) as usize] as usize,
-                                        slots[row_p1 + (c_p1 - 1) as usize] as usize,
-                                        slots[row_p1 + c_p1 as usize] as usize,
-                                    ];
-                                    for &idx in &ring1_idx {
-                                        mark_word(words, &mut min_word, &mut max_word, idx);
-                                    }
-                                    let ring2_coords: [(usize, u8, u8); 12] = [
-                                        (slots[row_0 + (c_0 + 2) as usize] as usize, 0, 0),
-                                        (slots[row_m1 + (c_m1 + 2) as usize] as usize, 0, 1),
-                                        (slots[row_m2 + (c_m2 + 2) as usize] as usize, 1, 1),
-                                        (slots[row_m2 + (c_m2 + 1) as usize] as usize, 1, 2),
-                                        (slots[row_m2 + c_m2 as usize] as usize, 2, 2),
-                                        (slots[row_m1 + (c_m1 - 1) as usize] as usize, 2, 3),
-                                        (slots[row_0 + (c_0 - 2) as usize] as usize, 3, 3),
-                                        (slots[row_p1 + (c_p1 - 2) as usize] as usize, 3, 4),
-                                        (slots[row_p2 + (c_p2 - 2) as usize] as usize, 4, 4),
-                                        (slots[row_p2 + (c_p2 - 1) as usize] as usize, 4, 5),
-                                        (slots[row_p2 + c_p2 as usize] as usize, 5, 5),
-                                        (slots[row_p1 + (c_p1 + 1) as usize] as usize, 5, 0),
-                                    ];
-                                    for (idx, k1, k2) in ring2_coords {
-                                        if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
-                                            ring2_unmarked[ring2_len] = (idx, k1, k2);
-                                            ring2_len += 1;
-                                        }
-                                    }
-                                } else {
-                                    for (k, &(dq, dr)) in
-                                        super::visibility::RING1_DIRS.iter().enumerate()
-                                    {
-                                        if let Some(idx) = ring_idx_at(from.0 + dq, from.1 + dr) {
-                                            ring1_idx[k] = idx;
-                                            mark_word(words, &mut min_word, &mut max_word, idx);
-                                        }
-                                    }
-                                    // Ring 2: collect only unmarked tiles first so we skip
-                                    // attacker/blocker elevation reads when all 12 are already
-                                    // covered by an earlier firing position in the flood.
-                                    for k in 0..6 {
-                                        let (dq1, dr1) = super::visibility::RING1_DIRS[k];
-                                        if let Some(idx) =
-                                            ring_idx_at(from.0 + dq1 * 2, from.1 + dr1 * 2)
-                                        {
-                                            if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
-                                                ring2_unmarked[ring2_len] = (idx, k as u8, k as u8);
-                                                ring2_len += 1;
-                                            }
-                                        }
-                                        let next = if k == 5 { 0 } else { k + 1 };
-                                        let (dq2, dr2) = super::visibility::RING1_DIRS[next];
-                                        if let Some(idx) =
-                                            ring_idx_at(from.0 + dq1 + dq2, from.1 + dr1 + dr2)
-                                        {
-                                            if (words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
-                                                ring2_unmarked[ring2_len] =
-                                                    (idx, k as u8, next as u8);
-                                                ring2_len += 1;
-                                            }
-                                        }
-                                    }
-                                }
-                                if ring2_len > 0 {
-                                    let from_tile_ref = &tiles[from_i];
-                                    let attacker_height = if from_tile_ref.district.is_none() {
-                                        Self::terrain_sight_level(from_tile_ref)
-                                    } else {
-                                        self.see_from_level_at(from_i, from_tile_ref)
-                                    };
-                                    if use_height_cache {
-                                        if height_gen == 0 {
-                                            height_gen = height_cache.begin(tiles.len());
-                                        }
-                                        let mut ring1_blocker = [i32::MIN; 6];
-                                        let mut blocker_for = |k: usize| -> i32 {
-                                            let cached = ring1_blocker[k];
-                                            if cached != i32::MIN {
-                                                return cached;
-                                            }
-                                            let idx = ring1_idx[k];
-                                            let h = if idx == usize::MAX {
-                                                0
-                                            } else if height_cache.blocker_gen[idx] == height_gen {
-                                                i32::from(height_cache.blocker_val[idx])
-                                            } else {
-                                                let computed = self.blocker_height_at(
-                                                    idx,
-                                                    &tiles[idx],
-                                                    see_through_woods,
-                                                );
-                                                height_cache.blocker_gen[idx] = height_gen;
-                                                height_cache.blocker_val[idx] = computed as i8;
-                                                computed
-                                            };
-                                            ring1_blocker[k] = h;
-                                            h
-                                        };
-                                        for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
-                                            let b = if k1 == k2 {
-                                                blocker_for(k1 as usize)
-                                            } else {
-                                                blocker_for(k1 as usize)
-                                                    .min(blocker_for(k2 as usize))
-                                            };
-                                            let hit = if b <= attacker_height {
-                                                true
-                                            } else {
-                                                let th = if height_cache.target_gen[idx]
-                                                    == height_gen
-                                                {
-                                                    i32::from(height_cache.target_val[idx])
-                                                } else {
-                                                    let computed =
-                                                        self.strike_target_height_at(&tiles[idx]);
-                                                    height_cache.target_gen[idx] = height_gen;
-                                                    height_cache.target_val[idx] = computed as i8;
-                                                    computed
-                                                };
-                                                b < th
-                                            };
-                                            if hit {
-                                                mark_word(words, &mut min_word, &mut max_word, idx);
-                                            }
-                                        }
-                                    } else {
-                                        let mut ring1_blocker = [i32::MIN; 6];
-                                        let mut blocker_for = |k: usize| -> i32 {
-                                            let cached = ring1_blocker[k];
-                                            if cached != i32::MIN {
-                                                return cached;
-                                            }
-                                            let idx = ring1_idx[k];
-                                            let h = if idx == usize::MAX {
-                                                0
-                                            } else {
-                                                self.blocker_height_at(
-                                                    idx,
-                                                    &tiles[idx],
-                                                    see_through_woods,
-                                                )
-                                            };
-                                            ring1_blocker[k] = h;
-                                            h
-                                        };
-                                        for &(idx, k1, k2) in &ring2_unmarked[..ring2_len] {
-                                            let b = if k1 == k2 {
-                                                blocker_for(k1 as usize)
-                                            } else {
-                                                blocker_for(k1 as usize)
-                                                    .min(blocker_for(k2 as usize))
-                                            };
-                                            if b <= attacker_height
-                                                || b < self.strike_target_height_at(&tiles[idx])
-                                            {
-                                                mark_word(words, &mut min_word, &mut max_word, idx);
-                                            }
-                                        }
-                                    }
-                                }
-                                // Range 3+ lobs shots unconditionally without LOS checks.
-                                if attack_range >= 3 {
-                                    if direct_range3 && dense_ring2 {
-                                        let dr_min = (-attack_range).max(-from.1);
-                                        let dr_max = attack_range.min(height - 1 - from.1);
-                                        for dr in dr_min..=dr_max {
-                                            let r = from.1 + dr;
-                                            let row_base = (r * width) as usize;
-                                            let col_base = from.0 + (r >> 1);
-                                            let abs_dr = dr.abs();
-                                            let dq_min = (-attack_range).max(-attack_range - dr);
-                                            let dq_max = attack_range.min(attack_range - dr);
-                                            for dq in dq_min..=dq_max {
-                                                if abs_dr.max(dq.abs()).max((dq + dr).abs()) < 3 {
-                                                    continue;
-                                                }
-                                                let mut col = col_base + dq;
-                                                if col < 0 {
-                                                    col += width;
-                                                } else if col >= width {
-                                                    col -= width;
-                                                }
-                                                let index = slots[row_base + col as usize] as usize;
-                                                mark_word(
-                                                    words,
-                                                    &mut min_word,
-                                                    &mut max_word,
-                                                    index,
-                                                );
-                                            }
-                                        }
-                                    } else if direct_range3 {
-                                        for dq in -attack_range..=attack_range {
-                                            let dr_min = (-attack_range).max(-attack_range - dq);
-                                            let dr_max = attack_range.min(attack_range - dq);
-                                            let abs_dq = dq.abs();
-                                            for dr in dr_min..=dr_max {
-                                                if abs_dq.max(dr.abs()).max((dq + dr).abs()) < 3 {
-                                                    continue;
-                                                }
-                                                if let Some(index) =
-                                                    ring_idx_at(from.0 + dq, from.1 + dr)
-                                                {
-                                                    mark_word(
-                                                        words,
-                                                        &mut min_word,
-                                                        &mut max_word,
-                                                        index,
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        self.map.for_each_disk(from, attack_range, |target| {
-                                            if target == from {
-                                                return;
-                                            }
-                                            if let Some(index) = grid.index_of(target) {
-                                                if (words[index >> 6] & (1u64 << (index & 63))) == 0
-                                                    && self.wdist_capped(from, target, 2) >= 3
-                                                {
-                                                    mark_word(
-                                                        words,
-                                                        &mut min_word,
-                                                        &mut max_word,
-                                                        index,
-                                                    );
-                                                }
-                                            }
-                                        });
-                                    }
-                                }
-                            } else {
-                                self.map.for_each_disk(from, attack_range, |target| {
-                                    if target == from {
-                                        return;
-                                    }
-                                    if let Some(index) = grid.index_of(target) {
-                                        let w = index >> 6;
-                                        if (words[w] & (1u64 << (index & 63))) == 0 {
-                                            let has_los = if see_through_woods {
-                                                self.unit_has_line_of_sight_from(uid, from, target)
-                                            } else {
-                                                self.has_line_of_sight(from, target, true)
-                                            };
-                                            if has_los {
-                                                mark_word(
-                                                    words,
-                                                    &mut min_word,
-                                                    &mut max_word,
-                                                    index,
-                                                );
-                                            }
-                                        }
-                                    }
-                                });
-                            }
-                        }
-                    }
-                }
-
-                if let Some((land_only, traversal, terms)) = &melee {
-                    let i = from_idx.expect("flood origin on map");
-                    let fresh = from == start && remaining >= max_moves;
-                    if !fresh && min_road > 0.0 && remaining < min_road {
-                        continue;
-                    }
-                    // Filter to unmarked neighbor indices using only the
-                    // L1-resident adjacency table and target bitset before
-                    // loading the 160-byte `origin` tile or computing
-                    // `step(origin)` — interior flood tiles typically have all
-                    // 6 neighbors already marked.
-                    let fallback_nbrs;
-                    let nbr_slice = match adj {
-                        Some(a) => a[i].as_slice(),
-                        None => {
-                            fallback_nbrs = self.map.neighbor_indices(i);
-                            fallback_nbrs.as_slice()
-                        }
-                    };
-                    let mut unmarked = [0usize; 6];
-                    let mut unmarked_len = 0usize;
-                    for &index in nbr_slice {
-                        let index = index as usize;
-                        if (words[index >> 6] & (1u64 << (index & 63))) == 0 {
-                            unmarked[unmarked_len] = index;
-                            unmarked_len += 1;
-                        }
-                    }
-                    if unmarked_len == 0 {
-                        continue;
-                    }
-                    let origin = &tiles[i];
-                    let origin_has_cliff = origin.cliff_edges != [false; 6];
-                    if fresh {
-                        for &index in &unmarked[..unmarked_len] {
-                            let tile = &tiles[index];
-                            if *land_only {
-                                if tables.is_water(tile) {
-                                    continue;
-                                }
-                            } else if !traversal.is_some_and(|class| {
-                                tables.can_traverse_indexed(class, index, tile, city_slots)
-                            }) {
-                                continue;
-                            }
-                            if origin_has_cliff
-                                && tile.cliff_edges != [false; 6]
-                                && !self.unit_can_cross_cliff_between(uid, origin, tile)
-                            {
-                                continue;
-                            }
-                            mark_word(words, &mut min_word, &mut max_word, index);
-                        }
-                        continue;
-                    }
-                    let cur_road = origin.road;
-                    let min_out = if cur_road > 0 { min_road } else { min_non_road };
-                    if min_out > 0.0 && remaining < min_out {
-                        continue;
-                    }
-                    let need_road_on_dest =
-                        cur_road > 0 && min_non_road > 0.0 && remaining < min_non_road;
-                    let source_is_water = tables.is_water(origin);
-                    let fast_flat_land = *land_only
-                        && host_unembarked
-                        && !source_is_water
-                        && origin.river_edges == [false; 6]
-                        && remaining >= 1.0;
-                    let mut source_opt = None;
-                    let mut cur_river_check = false;
-                    let mut cur_is_ggb = false;
-                    let mut cur_embark_fac: Option<bool> = None;
-                    for &index in &unmarked[..unmarked_len] {
-                        let tile = &tiles[index];
-                        if need_road_on_dest && tile.road == 0 {
-                            continue;
-                        }
-                        if *land_only {
-                            if tables.is_water(tile) {
-                                continue;
-                            }
-                        } else if !traversal.is_some_and(|class| {
-                            tables.can_traverse_indexed(class, index, tile, city_slots)
-                        }) {
-                            continue;
-                        }
-                        if origin_has_cliff
-                            && tile.cliff_edges != [false; 6]
-                            && !self.unit_can_cross_cliff_between(uid, origin, tile)
-                        {
-                            continue;
-                        }
-                        if fast_flat_land
-                            && (terms.ignores_terrain_movement_cost
-                                || remaining >= tables.move_cost(&self.rules, tile))
-                        {
-                            mark_word(words, &mut min_word, &mut max_word, index);
-                            continue;
-                        }
-                        let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
-                        let source = *source_opt.get_or_insert_with(|| {
-                            cur_river_check = origin.river_edges != [false; 6]
-                                && !source_is_water
-                                && terms.amphibious <= 0.0
-                                && !terms.ignores_river_movement_cost;
-                            cur_is_ggb = origin.wonder == Some(tables.golden_gate_bridge);
-                            step(origin)
-                        });
-                        if remaining
-                            >= self.price_step_for_flood(
-                                terms,
-                                tables,
-                                source,
-                                i,
-                                cur_road,
-                                cur_river_check,
-                                cur_is_ggb,
-                                &mut cur_embark_fac,
-                                step(tile),
-                                index,
-                                city_slots,
-                            )
-                        {
-                            mark_word(words, &mut min_word, &mut max_word, index);
-                        }
-                    }
-                }
+            if is_melee {
+                self.mark_melee_attack_targets(
+                    uid,
+                    unit,
+                    start,
+                    max_moves,
+                    meta_flags,
+                    shared_terms,
+                    &positions,
+                    words,
+                    &mut min_word,
+                    &mut max_word,
+                );
             }
             scratch.flood = positions;
             if min_word > max_word {
