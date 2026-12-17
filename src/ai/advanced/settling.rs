@@ -2050,15 +2050,12 @@ impl AdvancedAi {
                 }
                 None => self.settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
             };
-            // The cheaper shortlist must see the same native
-            // site bonus that the full settlement score reads.
-            let contested = 0.0;
             let menelik = if is_menelik {
                 Self::menelik_hill_site_credit(g, pid, pos)
             } else {
                 0.0
             };
-            let score = base + contested + menelik;
+            let score = base + menelik;
             if let Some(cache) = prefilter_cache.as_deref_mut() {
                 cache.insert_slot(&g.map, index, pos, score);
             }

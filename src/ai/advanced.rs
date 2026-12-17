@@ -24984,9 +24984,6 @@ impl AdvancedAi {
         // `denial-spies-count-their-losses`: the base production fallback
         // reads this. See `advanced/denial_spies_count_their_losses.rs`.
         self.base.spy_training_paused = self.spy_losses_pause_training(g);
-        // `parity-upgrades-before-it-buys-2`: the base defender purchases
-        // read this. See `advanced/parity_upgrades_before_it_buys.rs`.
-        self.base.obsolete_military_buys_barred = false;
         self.base.obsolete_buys_read_our_techs = self.obsolete_buys_read_our_techs();
         // `plaza-serves-the-scientist` (and version 2, which carries it): the
         // Plaza's tier list reads this.
@@ -25479,10 +25476,6 @@ impl AdvancedAi {
         );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
         self.advanced_diplomacy(g, pid, &plan);
-        // `declared-capture-is-the-objective`: a declaration diplomacy just
-        // made on the gate's city makes it the first objective before this
-        // turn's board and units read the plan. No-op with the gene off.
-        let plan = plan;
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);

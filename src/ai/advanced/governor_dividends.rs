@@ -348,8 +348,6 @@ impl AdvancedAi {
         for (governor, enabled) in [
             ("pingala", self.pingala_follows_research),
             ("magnus", self.magnus_follows_settlers),
-            ("liang", false),
-            ("reyna", false),
             ("amani", self.amani_follows_suzerainty),
         ] {
             if !enabled {

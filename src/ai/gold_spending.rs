@@ -124,10 +124,6 @@ impl BasicAi {
                     {
                         continue;
                     }
-                    // `parity-upgrades-before-it-buys-2`: no obsolete body.
-                    if self.obsolete_military_buys_barred && Self::obsolete_buy(g, name.as_str()) {
-                        continue;
-                    }
                     // `parity-upgrades-before-it-buys-3`: obsolete by our own
                     // technology, not by the world era's clock.
                     if technology_era

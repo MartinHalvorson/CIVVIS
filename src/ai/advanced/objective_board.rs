@@ -1216,17 +1216,16 @@ impl AdvancedAi {
             Self::campaign_strength_of(g, &army) / army.len() as f64
         };
         let bill = self.campaign_city_requirement(g, pid, cid, &appraisal, average_body);
-        let (ranged, bodies) = (0, 0);
         ForceNeed {
             strength: bill.strength * SIEGE_MARGIN,
             melee: 1,
-            ranged,
+            ranged: 0,
             siege: if self.siege_needs_a_breaker {
                 breaker_guns_wanted(city)
             } else {
                 usize::from(city.wall_hp > 0)
             },
-            bodies,
+            bodies: 0,
         }
     }
 

@@ -399,7 +399,6 @@ impl AdvancedAi {
                 Debt::Culture,
                 self.culture_building_catchup_3 && ours.culture < 0.7 * best_culture,
             ),
-            (Debt::Research, false),
             (
                 Debt::Builder,
                 self.builder_workforce_recovery

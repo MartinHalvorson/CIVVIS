@@ -502,16 +502,9 @@ impl AdvancedAi {
         }
         let owner = self.owner_of(g, pid, uid);
         self.unit_orders.ladder = Some((uid, owner));
-        // `one-owner-per-unit`: a pass that would cross the claim is refused
-        // and the owner's step keeps the unit. See `advanced/unit_owner.rs`.
-        let already_credited = false;
         let acted = self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
-        if already_credited {
-            self.unit_orders.naming = None;
-        } else {
-            let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
-            self.credit_orders(g, step);
-        }
+        let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
+        self.credit_orders(g, step);
         self.unit_orders.ladder = None;
         acted
     }
