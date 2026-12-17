@@ -48,7 +48,7 @@ How much of the controller the genome instrument can vary at all.
 genes". The denominators change on every gene pull request, so they
 are not committed: `python3 tools/eval_manifest.py --counts` prints them.
 
-- Measured by at least one screen: **72**
+- Measured by at least one screen: **71**
 - Resolved by the ledger (helps or hurts): **16**
 - **Unreachable by any screen: 43**
 

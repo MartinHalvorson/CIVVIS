@@ -214,12 +214,7 @@ impl Owner {
             ),
             Owner::Recovering => matches!(
                 step,
-                S::Healing
-                    | S::Retreat
-                    | S::SwapRotation
-                    | S::WoundedOutOfReach
-                    | S::Rotation
-                    | S::Withdraw
+                S::Healing | S::Retreat | S::SwapRotation | S::Rotation | S::Withdraw
             ),
             Owner::CampBounty => matches!(step, S::Camp),
             Owner::RetainersGarrison => matches!(step, S::Peacetime | S::Garrison),
@@ -260,12 +255,7 @@ pub fn deliberate_crossing(
         Owner::SiegeMember
             if matches!(
                 step,
-                S::Healing
-                    | S::Retreat
-                    | S::Rotation
-                    | S::WoundedOutOfReach
-                    | S::SwapRotation
-                    | S::Withdraw
+                S::Healing | S::Retreat | S::Rotation | S::SwapRotation | S::Withdraw
             ) && g
                 .units
                 .get(&uid)

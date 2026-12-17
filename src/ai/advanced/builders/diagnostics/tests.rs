@@ -29,7 +29,6 @@ fn fixture() -> (Game, AdvancedAi, u32, Pos) {
     g.map.tiles.get_mut(&hill).unwrap().hills = true;
     let builder = g.spawn_test_unit("builder", 0, (5, 5));
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_growth_prices_the_farm_2();
     ai.enable_builders_improve_the_worked_for_production();
     ai.enable_builder_prices_travel_in_turns();
     (g, ai, builder, hill)
@@ -53,8 +52,6 @@ fn diagnostics_show_real_food_and_production_alternatives_and_scores() {
         let sum: f64 = [
             "intrinsic_value",
             "first_luxury_premium",
-            "growth_farm_premium",
-            "growing_city_food_premium",
             "worked_production_premium",
         ]
         .iter()
