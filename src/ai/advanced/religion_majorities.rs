@@ -354,6 +354,76 @@ impl AdvancedAi {
             && self.thin_majority_reading(g, owner, religion).is_none()
     }
 
+    /// Whether an offensive spreader on a Religion seat may target a foreign
+    /// city owned by `owner`.
+    ///
+    /// Peaceful rivals are always allowed. Once `corps-comes-home-alive` (so
+    /// `condemners_near` keeps spreaders outside every visible enemy soldier's
+    /// and warship's reach) and `religion-finishes-majorities` are both armed
+    /// on a Religion-target founder, an at-war living major rival also becomes
+    /// eligible whenever no peaceful living major rival still has a known
+    /// unconverted city that the campaign needs. This keeps peaceful fronts
+    /// first while preventing a stubborn wartime holdout from freezing the
+    /// Apostle corps indefinitely.
+    pub(super) fn religion_target_war_allowed(
+        &self,
+        g: &Game,
+        pid: usize,
+        owner: usize,
+        religion: &str,
+    ) -> bool {
+        if !g.is_at_war(pid, owner) {
+            return true;
+        }
+        if !self.corps_comes_home_alive
+            || !self.religion_finishes_majorities
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g.victory_conditions.religious
+            || g.players[pid].religion.as_deref() != Some(religion)
+        {
+            return false;
+        }
+        let target = &g.players[owner];
+        if !target.alive
+            || target.is_minor
+            || target.is_barbarian
+            || target.is_free_city
+            || g.same_team(pid, owner)
+        {
+            return false;
+        }
+        !g.cities.values().any(|city| {
+            let rival = &g.players[city.owner];
+            city.owner != pid
+                && !g.is_at_war(pid, city.owner)
+                && !g.same_team(pid, city.owner)
+                && rival.alive
+                && !rival.is_minor
+                && !rival.is_barbarian
+                && !rival.is_free_city
+                && g.city_religion(city) != Some(religion)
+                && !self.religion_campaign_releases_civ(g, city.owner, religion)
+        })
+    }
+
+    /// Whether a visible hostile non-air military unit sits within two tiles
+    /// of `city_pos` (used to prefer unguarded at-war cities over garrisoned
+    /// ones so spreaders convert open flanks first).
+    pub(super) fn city_guarded_by_war_enemy(&self, g: &Game, pid: usize, city_pos: Pos) -> bool {
+        g.units.values().any(|soldier| {
+            soldier.owner != pid
+                && Some(soldier.owner) != g.barb_pid
+                && soldier.hp > 0
+                && g.is_at_war(pid, soldier.owner)
+                && g.wdist(city_pos, soldier.pos) <= 2
+                && self.battlefront_unit_visible(g, pid, soldier.id)
+                && {
+                    let spec = &g.rules.units[soldier.kind];
+                    spec.class == "military" && spec.domain.as_deref() != Some("air")
+                }
+        })
+    }
+
     /// Never let the visible subset stand in for a missing native verdict.
     pub(super) fn religion_campaign_has_converted_civ(
         g: &Game,

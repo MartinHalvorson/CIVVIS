@@ -325,7 +325,7 @@ impl AdvancedAi {
         // scout; wounded and in a rival's reach, it is spent like any other.
         let kept = self.keeps_its_last_charge(g, pid, uid)
             && g.units[&uid].hp > super::apostle_army::RETREAT_FLOOR;
-        if Self::last_charge_spends_here(g, pid, uid) && !kept {
+        if self.last_charge_spends_here(g, pid, uid) && !kept {
             crate::think!(self.journal(), Faith, Detail,
                 "{kind} {uid} spends its last charge before a rival Apostle reaches it";
                 "spreader-steps-out-of-the-apostle: the charge removes the unit, so the \
@@ -397,7 +397,7 @@ impl AdvancedAi {
         // A kept last charge is spent here too: with every tile in a rival's
         // reach the choice is the spread or the death, and a death hands the
         // rival faith 250 pressure around it.
-        let useful = can_spread && Self::spread_helps_here(g, pid, uid);
+        let useful = can_spread && self.spread_helps_here(g, pid, uid);
         if useful {
             crate::think!(self.journal(), Faith, Detail,
                 "{kind} {uid} spreads before a rival Apostle reaches it";
@@ -418,7 +418,7 @@ impl AdvancedAi {
     /// Whether a charge spent from here lands on a city our faith wants:
     /// one of ours that needs support, or a foreign one at peace that does
     /// not follow it yet.
-    fn spread_helps_here(g: &Game, pid: usize, uid: u32) -> bool {
+    fn spread_helps_here(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         let Some(religion) = unit
             .religion
@@ -434,7 +434,7 @@ impl AdvancedAi {
             .any(|city| {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
     }

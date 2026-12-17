@@ -251,7 +251,7 @@ impl AdvancedAi {
                     Self::city_needs_religious_support(g, pid, city, &religion)
                         || (offensive
                             && city.owner != pid
-                            && !g.is_at_war(pid, city.owner)
+                            && self.religion_target_war_allowed(g, pid, city.owner, &religion)
                             && self.religion_campaign_needs_city(g, pid, city, &religion)
                             && g.city_religion(city) != Some(religion.as_str()))
                 })
@@ -269,6 +269,14 @@ impl AdvancedAi {
                     let held = veto
                         .as_ref()
                         .is_some_and(|veto| g.city_religion(city) == Some(veto.religion.as_str()));
+                    let war_guard_penalty = if city.owner != pid
+                        && g.is_at_war(pid, city.owner)
+                        && self.city_guarded_by_war_enemy(g, pid, city.pos)
+                    {
+                        250
+                    } else {
+                        0
+                    };
                     let score = defensive_conversion
                     + foreign * 90
                     + city.pop * 12
@@ -284,7 +292,8 @@ impl AdvancedAi {
                         city,
                         &religion,
                         small_town_threat.as_deref(),
-                    ) - g.wdist(current, city.pos) * 4;
+                    ) - g.wdist(current, city.pos) * 4
+                        - war_guard_penalty;
                     (
                         recovery.contains(&city.id),
                         score,
