@@ -10,11 +10,16 @@
 //!
 //! This is the first rung of AI_GAPS item 5. It supplies the memory; using
 //! it to value scouting as information gain is the next step.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::game::Game;
 use crate::world::TileBits;
 use crate::Pos;
+
+thread_local! {
+    static SEEN_NOW_SCRATCH: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sighting {
@@ -67,66 +72,90 @@ impl BeliefState {
         let vis = g.player_visibility_bits(pid);
         self.updated_turn = g.turn;
 
-        let mut seen_now: Vec<u32> = Vec::new();
-        for unit in g.units.values() {
-            if unit.owner == pid || !g.sees(&vis, unit.pos) {
-                continue;
-            }
-            if !g.unit_visible_to(unit.id, pid) {
-                continue;
-            }
-            seen_now.push(unit.id);
-            let strength = crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
-            if let Some(existing) = self.units.get_mut(&unit.id) {
-                existing.pos = unit.pos;
-                existing.turn = g.turn;
-                existing.owner = unit.owner;
-                if existing.kind != unit.kind.as_str() {
-                    existing.kind.clear();
-                    existing.kind.push_str(unit.kind.as_str());
+        SEEN_NOW_SCRATCH.with(|cell| {
+            let mut seen_now = cell.borrow_mut();
+            seen_now.clear();
+            for unit in g.units.values() {
+                if unit.owner == pid || !g.sees(&vis, unit.pos) {
+                    continue;
                 }
-                existing.strength = strength;
-            } else {
-                self.units.insert(
-                    unit.id,
-                    Sighting {
-                        pos: unit.pos,
-                        turn: g.turn,
-                        owner: unit.owner,
-                        kind: unit.kind.to_string(),
-                        strength,
-                    },
-                );
+                if !g.unit_detected_by(unit, pid) {
+                    continue;
+                }
+                seen_now.push(unit.id);
+                let strength =
+                    crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
+                let kind_str = unit.kind.as_str();
+                if let Some(existing) = self.units.get_mut(&unit.id) {
+                    existing.pos = unit.pos;
+                    existing.turn = g.turn;
+                    existing.owner = unit.owner;
+                    if !crate::specmap::same_bytes(existing.kind.as_bytes(), kind_str.as_bytes()) {
+                        existing.kind.clear();
+                        existing.kind.push_str(kind_str);
+                    }
+                    existing.strength = strength;
+                } else {
+                    self.units.insert(
+                        unit.id,
+                        Sighting {
+                            pos: unit.pos,
+                            turn: g.turn,
+                            owner: unit.owner,
+                            kind: kind_str.to_string(),
+                            strength,
+                        },
+                    );
+                }
             }
-        }
-        debug_assert!(seen_now.windows(2).all(|w| w[0] < w[1]));
-        // Forget what we can see is gone: a remembered tile now in view and
-        // no longer holding that unit is positive evidence it moved.
-        self.units.retain(|id, sighting| {
-            if seen_now.binary_search(id).is_ok() {
-                return true;
-            }
-            !g.sees(&vis, sighting.pos)
+            debug_assert!(seen_now.windows(2).all(|w| w[0] < w[1]));
+            // Forget what we can see is gone: a remembered tile now in view and
+            // no longer holding that unit is positive evidence it moved (or
+            // died). Both `self.units` and `seen_now` are strictly ascending,
+            // so a linear cursor replaces `binary_search`, and any unit kept
+            // via `seen_now` is live while any unit kept outside `seen_now` is
+            // already out of view (`!g.sees(&vis, sighting.pos)`), making a
+            // second dead-unit retain pass redundant.
+            let mut cursor = 0usize;
+            let seen_slice = seen_now.as_slice();
+            self.units.retain(|&id, sighting| {
+                while cursor < seen_slice.len() && seen_slice[cursor] < id {
+                    cursor += 1;
+                }
+                if cursor < seen_slice.len() && seen_slice[cursor] == id {
+                    cursor += 1;
+                    return true;
+                }
+                !g.sees(&vis, sighting.pos)
+            });
+            seen_now.clear();
         });
-        // Dead units stay remembered only until their last tile is seen.
-        self.units
-            .retain(|id, sighting| g.units.contains_key(id) || !g.sees(&vis, sighting.pos));
 
         for city in g.cities.values() {
             if city.owner == pid || !g.sees(&vis, city.pos) {
                 continue;
             }
-            self.cities.insert(
-                city.id,
-                CitySighting {
-                    pos: city.pos,
-                    turn: g.turn,
-                    owner: city.owner,
-                    hp: city.hp,
-                    wall_hp: city.wall_hp,
-                    strength: g.city_strength(city.id),
-                },
-            );
+            let strength = g.city_strength(city.id);
+            if let Some(existing) = self.cities.get_mut(&city.id) {
+                existing.pos = city.pos;
+                existing.turn = g.turn;
+                existing.owner = city.owner;
+                existing.hp = city.hp;
+                existing.wall_hp = city.wall_hp;
+                existing.strength = strength;
+            } else {
+                self.cities.insert(
+                    city.id,
+                    CitySighting {
+                        pos: city.pos,
+                        turn: g.turn,
+                        owner: city.owner,
+                        hp: city.hp,
+                        wall_hp: city.wall_hp,
+                        strength,
+                    },
+                );
+            }
         }
     }
 
@@ -166,23 +195,36 @@ impl BeliefState {
         radius: i32,
         horizon: u32,
     ) -> f64 {
-        self.units
-            .values()
-            .filter(|sighting| sighting.owner != pid && g.is_at_war(pid, sighting.owner))
-            .filter(|sighting| !g.sees(visible, sighting.pos))
-            .filter(|sighting| {
-                g.rules
-                    .units
-                    .get(sighting.kind.as_str())
-                    .is_some_and(|spec| spec.class == "military")
-            })
-            .filter(|sighting| g.wdist(sighting.pos, at) <= radius)
-            .map(|sighting| {
-                let age = self.staleness(sighting).min(horizon) as f64;
-                let decay = 1.0 - age / horizon.max(1) as f64;
-                sighting.strength * decay
-            })
-            .sum()
+        if self.units.is_empty() || g.war_mask_cached(pid) == Some(0) {
+            return 0.0;
+        }
+        let war_mask = g.war_mask_cached(pid);
+        let inv_horizon = horizon.max(1) as f64;
+        let mut total = 0.0;
+        for sighting in self.units.values() {
+            if sighting.owner == pid {
+                continue;
+            }
+            let at_war = match war_mask {
+                Some(mask) if sighting.owner < 64 => (mask & (1u64 << sighting.owner)) != 0,
+                _ => g.is_at_war(pid, sighting.owner),
+            };
+            if !at_war || g.sees(visible, sighting.pos) || g.wdist(sighting.pos, at) > radius {
+                continue;
+            }
+            if !g
+                .rules
+                .units
+                .get(sighting.kind.as_str())
+                .is_some_and(|spec| spec.class == "military")
+            {
+                continue;
+            }
+            let age = self.staleness(sighting).min(horizon) as f64;
+            let decay = 1.0 - age / inv_horizon;
+            total += sighting.strength * decay;
+        }
+        total
     }
 
     /// Enemy units we remember but cannot currently see.

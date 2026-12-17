@@ -112,11 +112,12 @@ pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usi
 /// keeps two lakes apart — a plot beside one that has already flooded is
 /// coastal land by the time the scan reaches it.
 fn lake_eligible(wm: &WorldMap, land: &BTreeSet<Pos>, pos: Pos) -> bool {
+    let volcano = crate::name!("volcano");
     if !land.contains(&pos)
         || wm
             .tiles
             .get(&pos)
-            .is_none_or(|tile| tile.has_river() || tile.feature.as_deref() == Some("volcano"))
+            .is_none_or(|tile| tile.has_river() || tile.feature == Some(volcano))
     {
         return false;
     }
@@ -144,7 +145,7 @@ fn lake_eligible(wm: &WorldMap, land: &BTreeSet<Pos>, pos: Pos) -> bool {
 fn flood_lake_plot(wm: &mut WorldMap, land: &mut BTreeSet<Pos>, pos: Pos) {
     land.remove(&pos);
     let tile = wm.tiles.get_mut(&pos).unwrap();
-    tile.terrain = "coast".into();
+    tile.terrain = crate::name!("coast");
     // Relief was settled before the rivers ran; water has none.
     tile.hills = false;
     // Continents are assigned before relief so their boundaries can influence
@@ -199,17 +200,20 @@ pub(super) fn add_lakes(
     rng: &mut Rng,
 ) {
     let (width, height) = (wm.width, wm.height);
-    let scan: Vec<Pos> = (0..height)
-        .flat_map(|row| (0..width).map(move |col| hex::offset_to_axial(col, row)))
-        .collect();
-    for pos in scan {
-        if dry.contains(&pos) || !lake_eligible(wm, land, pos) || rng.below(LAKE_PLOT_RANDOM) != 0 {
-            continue;
+    for row in 0..height {
+        for col in 0..width {
+            let pos = hex::offset_to_axial(col, row);
+            if dry.contains(&pos)
+                || !lake_eligible(wm, land, pos)
+                || rng.below(LAKE_PLOT_RANDOM) != 0
+            {
+                continue;
+            }
+            if large_lakes > 0 && spread_lake(wm, land, pos, dry, rng) {
+                large_lakes -= 1;
+            }
+            flood_lake_plot(wm, land, pos);
         }
-        if large_lakes > 0 && spread_lake(wm, land, pos, dry, rng) {
-            large_lakes -= 1;
-        }
-        flood_lake_plot(wm, land, pos);
     }
 }
 
@@ -220,10 +224,56 @@ pub(super) fn add_lakes(
 /// fractal coastline encloses basins of its own: a pocket the sea cannot reach
 /// has always been a lake, and until now CIVVIS painted it as open ocean.
 pub(super) fn classify_lakes(wm: &mut WorldMap) {
+    let coast = crate::name!("coast");
+    let ocean = crate::name!("ocean");
+    let lake = crate::name!("lake");
+    if let Some(adj) = wm.cached_neighbor_indices() {
+        let n = wm.tiles.len();
+        let mut water = crate::world::TileBits::with_capacity(n);
+        for (idx, tile) in wm.tiles.values().enumerate() {
+            if tile.terrain == coast || tile.terrain == ocean {
+                water.insert(idx);
+            }
+        }
+        let mut visited = crate::world::TileBits::with_capacity(n);
+        let mut stack: Vec<usize> = Vec::new();
+        let mut comp: Vec<usize> = Vec::new();
+        let mut lakes: Vec<Pos> = Vec::new();
+        let tiles = wm.tiles.values().as_slice();
+        for start in 0..n {
+            if !water.contains(start) || visited.contains(start) {
+                continue;
+            }
+            visited.insert(start);
+            stack.clear();
+            comp.clear();
+            stack.push(start);
+            comp.push(start);
+            while let Some(cur) = stack.pop() {
+                for &nb_u32 in adj[cur].as_slice() {
+                    let nb = nb_u32 as usize;
+                    if water.contains(nb) && !visited.contains(nb) {
+                        visited.insert(nb);
+                        stack.push(nb);
+                        comp.push(nb);
+                    }
+                }
+            }
+            if comp.len() <= LAKE_MAX_AREA_SIZE {
+                for &idx in &comp {
+                    lakes.push(tiles[idx].pos);
+                }
+            }
+        }
+        for pos in lakes {
+            wm.tiles.get_mut(&pos).unwrap().terrain = lake;
+        }
+        return;
+    }
     let water: BTreeSet<Pos> = wm
         .tiles
         .iter()
-        .filter(|(_, tile)| matches!(tile.terrain.as_str(), "coast" | "ocean"))
+        .filter(|(_, tile)| tile.terrain == coast || tile.terrain == ocean)
         .map(|(pos, _)| *pos)
         .collect();
     let enclosed = connected_components(wm, &water);
@@ -232,7 +282,7 @@ pub(super) fn classify_lakes(wm: &mut WorldMap) {
             continue;
         }
         for pos in body {
-            wm.tiles.get_mut(&pos).unwrap().terrain = "lake".into();
+            wm.tiles.get_mut(&pos).unwrap().terrain = lake;
         }
     }
 }

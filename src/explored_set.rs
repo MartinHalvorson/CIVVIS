@@ -23,7 +23,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::hash::BuildHasherDefault;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 static NEXT_EXPLORED_STATE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -45,10 +45,10 @@ pub struct ExploredSet {
     sets: Arc<Sets>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Sets {
     state_id: u64,
-    ordered: BTreeSet<Pos>,
+    len: usize,
     /// Dense 2D bitset indexed by offset column `col = q + (r >> 1)` and row `r`
     /// for `0 <= col < 128 && 0 <= r < 256` (2 `u64`s per row, ~736 bytes on a
     /// 74x46 map), keeping 100% of standard map coordinates — including negative
@@ -56,6 +56,22 @@ struct Sets {
     bits: Vec<u64>,
     /// Fallback hashed index only for out-of-range coordinates.
     overflow: HashSet<Pos, BuildHasherDefault<FastHasher>>,
+    /// Lazily materialized ordered view for `Deref<Target = BTreeSet<Pos>>`,
+    /// iteration, `Debug`, and `Serialize`. Kept empty on `Clone` so
+    /// copy-on-write forks only copy the compact ~736-byte bitset.
+    ordered: OnceLock<BTreeSet<Pos>>,
+}
+
+impl Clone for Sets {
+    fn clone(&self) -> Self {
+        Self {
+            state_id: self.state_id,
+            len: self.len,
+            bits: self.bits.clone(),
+            overflow: self.overflow.clone(),
+            ordered: OnceLock::new(),
+        }
+    }
 }
 
 /// Non-pinning value snapshot of an [`ExploredSet`]: keeps only a monotonic
@@ -100,8 +116,7 @@ impl ExploredSnapshot {
         if self.state_id != 0 && self.state_id == other.sets.state_id {
             return true;
         }
-        if self.len != other.sets.ordered.len() || self.overflow.len() != other.sets.overflow.len()
-        {
+        if self.len != other.sets.len || self.overflow.len() != other.sets.overflow.len() {
             return false;
         }
         if trimmed_bits(&self.bits) != trimmed_bits(&other.sets.bits) {
@@ -206,11 +221,56 @@ impl Sets {
             self.overflow.remove(pos);
         }
     }
+    #[inline]
+    fn ordered(&self) -> &BTreeSet<Pos> {
+        self.ordered.get_or_init(|| {
+            let mut out = BTreeSet::new();
+            for (w, &word_raw) in self.bits.iter().enumerate() {
+                let mut word = word_raw;
+                if word != 0 {
+                    let row = (w >> 1) as i32;
+                    let col_hi = ((w & 1) << 6) as i32;
+                    let row_half = row >> 1;
+                    while word != 0 {
+                        let bit = word.trailing_zeros() as i32;
+                        word &= word - 1;
+                        let col = col_hi | bit;
+                        let q = col.wrapping_sub(row_half);
+                        out.insert((q, row));
+                    }
+                }
+            }
+            for &pos in &self.overflow {
+                out.insert(pos);
+            }
+            out
+        })
+    }
+
+    fn ordered_mut(&mut self) -> &mut BTreeSet<Pos> {
+        if self.ordered.get().is_none() {
+            let built = self.ordered().clone();
+            let _ = self.ordered.set(built);
+        }
+        self.ordered
+            .get_mut()
+            .expect("ordered set materialized immediately above")
+    }
 }
 
 impl ExploredSet {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.sets.len
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.sets.len == 0
     }
 
     #[inline]
@@ -240,8 +300,11 @@ impl ExploredSet {
         }
         let sets = Arc::make_mut(&mut self.sets);
         sets.state_id = next_explored_state_id();
-        sets.ordered.insert(pos);
+        sets.len += 1;
         sets.insert_index(pos);
+        if let Some(ordered) = sets.ordered.get_mut() {
+            ordered.insert(pos);
+        }
         true
     }
 
@@ -251,28 +314,40 @@ impl ExploredSet {
         }
         let sets = Arc::make_mut(&mut self.sets);
         sets.state_id = next_explored_state_id();
-        sets.ordered.remove(pos);
+        sets.len -= 1;
         sets.remove_index(pos);
+        if let Some(ordered) = sets.ordered.get_mut() {
+            ordered.remove(pos);
+        }
         true
     }
 
     pub fn clear(&mut self) {
-        if !self.sets.ordered.is_empty() {
+        if self.sets.len != 0 {
             self.sets = Arc::new(Sets {
                 state_id: next_explored_state_id(),
-                ordered: BTreeSet::new(),
+                len: 0,
                 bits: Vec::new(),
                 overflow: HashSet::default(),
+                ordered: OnceLock::new(),
             });
         }
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&Pos) -> bool) {
+        if self.sets.len == 0 {
+            return;
+        }
         let sets = Arc::make_mut(&mut self.sets);
         sets.state_id = next_explored_state_id();
+        let _ = sets.ordered_mut();
         let bits = &mut sets.bits;
         let overflow = &mut sets.overflow;
-        sets.ordered.retain(|pos| {
+        let ordered = sets
+            .ordered
+            .get_mut()
+            .expect("ordered set materialized immediately above");
+        ordered.retain(|pos| {
             let kept = keep(pos);
             if !kept {
                 if let Some((word, mask)) = Sets::bit_slot(*pos) {
@@ -285,6 +360,7 @@ impl ExploredSet {
             }
             kept
         });
+        sets.len = ordered.len();
     }
 
     /// Capture a compact non-pinning snapshot for cross-turn caches.
@@ -296,7 +372,7 @@ impl ExploredSet {
         }
         ExploredSnapshot {
             state_id: self.sets.state_id,
-            len: self.sets.ordered.len(),
+            len: self.sets.len,
             bits: self.sets.bits.clone(),
             overflow,
         }
@@ -304,7 +380,7 @@ impl ExploredSet {
 
     /// The ordered set, for callers that need a `BTreeSet` by value.
     pub fn to_btree(&self) -> BTreeSet<Pos> {
-        self.sets.ordered.clone()
+        self.sets.ordered().clone()
     }
 
     fn diff_bits_from_subset(
@@ -360,9 +436,9 @@ impl ExploredSet {
         }
         Self::diff_bits_from_subset(
             &self.sets.bits,
-            self.sets.ordered.len(),
+            self.sets.len,
             &old.sets.bits,
-            old.sets.ordered.len(),
+            old.sets.len,
             limit,
             out,
         )
@@ -379,7 +455,7 @@ impl ExploredSet {
         }
         Self::diff_bits_from_subset(
             &self.sets.bits,
-            self.sets.ordered.len(),
+            self.sets.len,
             &old.bits,
             old.len,
             limit,
@@ -392,28 +468,32 @@ impl std::ops::Deref for ExploredSet {
     type Target = BTreeSet<Pos>;
 
     fn deref(&self) -> &BTreeSet<Pos> {
-        &self.sets.ordered
+        self.sets.ordered()
     }
 }
 
 impl From<BTreeSet<Pos>> for ExploredSet {
     fn from(ordered: BTreeSet<Pos>) -> Self {
-        let mut sets = Sets {
-            state_id: next_explored_state_id(),
-            ordered,
-            bits: Vec::new(),
-            overflow: HashSet::default(),
-        };
-        for &pos in &sets.ordered {
+        let len = ordered.len();
+        let mut bits = Vec::new();
+        let mut overflow = HashSet::default();
+        for &pos in &ordered {
             if let Some((word, mask)) = Sets::bit_slot(pos) {
-                if word >= sets.bits.len() {
-                    sets.bits.resize((word | 1) + 1, 0);
+                if word >= bits.len() {
+                    bits.resize((word | 1) + 1, 0);
                 }
-                sets.bits[word] |= mask;
+                bits[word] |= mask;
             } else {
-                sets.overflow.insert(pos);
+                overflow.insert(pos);
             }
         }
+        let sets = Sets {
+            state_id: next_explored_state_id(),
+            len,
+            bits,
+            overflow,
+            ordered: OnceLock::from(ordered),
+        };
         Self {
             sets: Arc::new(sets),
         }
@@ -422,7 +502,22 @@ impl From<BTreeSet<Pos>> for ExploredSet {
 
 impl FromIterator<Pos> for ExploredSet {
     fn from_iter<I: IntoIterator<Item = Pos>>(iter: I) -> Self {
-        Self::from(iter.into_iter().collect::<BTreeSet<Pos>>())
+        let mut sets = Sets {
+            state_id: next_explored_state_id(),
+            len: 0,
+            bits: Vec::new(),
+            overflow: HashSet::default(),
+            ordered: OnceLock::new(),
+        };
+        for pos in iter {
+            if !sets.contains_index(&pos) {
+                sets.len += 1;
+                sets.insert_index(pos);
+            }
+        }
+        Self {
+            sets: Arc::new(sets),
+        }
     }
 }
 
@@ -434,12 +529,18 @@ impl Extend<Pos> for ExploredSet {
         };
         let sets = Arc::make_mut(&mut self.sets);
         sets.state_id = next_explored_state_id();
-        sets.ordered.insert(first);
+        sets.len += 1;
         sets.insert_index(first);
+        if let Some(ordered) = sets.ordered.get_mut() {
+            ordered.insert(first);
+        }
         for pos in iter {
             if !sets.contains_index(&pos) {
-                sets.ordered.insert(pos);
+                sets.len += 1;
                 sets.insert_index(pos);
+                if let Some(ordered) = sets.ordered.get_mut() {
+                    ordered.insert(pos);
+                }
             }
         }
     }
@@ -456,13 +557,22 @@ impl<'a> IntoIterator for &'a ExploredSet {
     type IntoIter = std::collections::btree_set::Iter<'a, Pos>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.sets.ordered.iter()
+        self.sets.ordered().iter()
     }
 }
 
 impl PartialEq for ExploredSet {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.sets, &other.sets) || self.sets.ordered == other.sets.ordered
+        if Arc::ptr_eq(&self.sets, &other.sets) {
+            return true;
+        }
+        if self.sets.state_id != 0 && self.sets.state_id == other.sets.state_id {
+            return true;
+        }
+        self.sets.len == other.sets.len
+            && self.sets.overflow.len() == other.sets.overflow.len()
+            && trimmed_bits(&self.sets.bits) == trimmed_bits(&other.sets.bits)
+            && (self.sets.overflow.is_empty() || self.sets.overflow == other.sets.overflow)
     }
 }
 
@@ -470,13 +580,13 @@ impl Eq for ExploredSet {}
 
 impl std::fmt::Debug for ExploredSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.sets.ordered.fmt(f)
+        self.sets.ordered().fmt(f)
     }
 }
 
 impl Serialize for ExploredSet {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.sets.ordered.serialize(serializer)
+        self.sets.ordered().serialize(serializer)
     }
 }
 
@@ -670,5 +780,38 @@ mod tests {
         let mut expected: Vec<crate::Pos> = a.symmetric_difference(&b).copied().collect();
         expected.sort();
         assert_eq!(sym, expected);
+    }
+
+    #[test]
+    fn lazy_ordered_stays_unmaterialized_across_cow_clones_and_mutations() {
+        let a: ExploredSet = [(0, 0), (-1, 2), (51, 45), (-200, 300)]
+            .into_iter()
+            .collect();
+        assert!(a.sets.ordered.get().is_none());
+        assert_eq!(a.len(), 4);
+        assert!(!a.is_empty());
+        assert!(a.sets.ordered.get().is_none());
+
+        let mut b = a.clone();
+        assert!(b.insert((10, 12)));
+        assert!(b.sets.ordered.get().is_none());
+        assert_ne!(a, b);
+        assert!(a.sets.ordered.get().is_none());
+        assert!(b.sets.ordered.get().is_none());
+
+        // Materializing `a` and then cloning + mutating `c` leaves `c`'s ordered
+        // view unmaterialized while keeping exact parity on later iteration.
+        let a_vec: Vec<_> = a.iter().copied().collect();
+        assert!(a.sets.ordered.get().is_some());
+        let mut c = a.clone();
+        assert!(c.remove(&(-1, 2)));
+        assert!(c.sets.ordered.get().is_none());
+        c.extend([(10, 12), (-1, 2)]);
+        assert_eq!(c, b);
+        assert_eq!(
+            c.iter().copied().collect::<Vec<_>>(),
+            b.iter().copied().collect::<Vec<_>>()
+        );
+        assert_eq!(a_vec, vec![(-200, 300), (-1, 2), (0, 0), (51, 45)]);
     }
 }

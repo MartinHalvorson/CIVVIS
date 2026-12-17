@@ -25,16 +25,9 @@ pub const DEFAULT_FRAC_Y_EXP: i32 = 6;
 
 const FLOAT_PRECISION: i32 = 1000;
 
-/// `hexspaceDirections`: north-east, east, south-east, south-west, west,
-/// north-west, as cube-coordinate steps.
-const HEXSPACE_DIRECTIONS: [[i32; 3]; 6] = [
-    [0, 1, -1],
-    [1, 0, -1],
-    [1, -1, 0],
-    [0, -1, 1],
-    [-1, 0, 1],
-    [-1, 1, 0],
-];
+/// `hexspaceDirections` (north-east `[0,1,-1]`, east `[1,0,-1]`,
+/// south-east `[1,-1,0]`, south-west `[0,-1,1]`, west `[-1,0,1]`,
+/// north-west `[-1,1,0]`) are folded algebraically in [`estimate_direction`].
 
 #[derive(Clone)]
 pub struct CvFractal {
@@ -71,15 +64,20 @@ fn hex_distance(dx: i32, dy: i32) -> i32 {
 }
 
 /// Which of the six hex directions a hexspace step points along most nearly.
+#[inline]
 fn estimate_direction(dx: i32, dy: i32) -> Option<i32> {
     if dx == 0 && dy == 0 {
         return None;
     }
-    let dz = -dx - dy;
+    // With `dz = -dx - dy`, the six `HEXSPACE_DIRECTIONS` dot products reduce
+    // to three signed sums and their negations with zero multiplications.
+    let a = dx + 2 * dy;
+    let b = 2 * dx + dy;
+    let c = dx - dy;
+    let dots = [a, b, c, -a, -b, -c];
     let mut best = 0;
     let mut best_index = None;
-    for (index, direction) in HEXSPACE_DIRECTIONS.iter().enumerate() {
-        let dot = dx * direction[0] + dy * direction[1] + dz * direction[2];
+    for (index, &dot) in dots.iter().enumerate() {
         if dot > best {
             best = dot;
             best_index = Some(index as i32);
@@ -307,18 +305,32 @@ impl CvFractal {
     pub fn height_from_percent(&self, percent: i32) -> i32 {
         let percent = percent.clamp(0, 100);
         let cells = self.frac_x * self.frac_y;
+        // One-pass histogram + prefix sum answers every bisection step in O(1)
+        // instead of rescanning the entire lattice ~8 times per call.
+        let mut hist = [0i32; 257];
+        let mut under_zero = 0i32;
+        let stride = (self.frac_y + 1) as usize;
+        let fx = self.frac_x as usize;
+        let fy = self.frac_y as usize;
+        for x in 0..fx {
+            let col = &self.frac[x * stride..x * stride + fy];
+            for &h in col {
+                if h < 0 {
+                    under_zero += 1;
+                } else if h < 256 {
+                    hist[h as usize + 1] += 1;
+                }
+            }
+        }
+        hist[0] = under_zero;
+        for i in 1..257 {
+            hist[i] += hist[i - 1];
+        }
         let mut lower = 0;
         let mut upper = 255;
         let mut estimate = 255 * percent / 100;
         while estimate != lower {
-            let mut below = 0;
-            for x in 0..self.frac_x {
-                for y in 0..self.frac_y {
-                    if self.at(x, y) < estimate {
-                        below += 1;
-                    }
-                }
-            }
+            let below = hist[estimate as usize];
             if (100 * below) / cells > percent {
                 upper = estimate;
             } else {
@@ -409,42 +421,70 @@ impl CvFractal {
             seeds.push(seed);
         }
 
-        for x in 0..self.frac_x {
-            for y in 0..self.frac_y {
-                let this_hex_x = x_to_hexspace_x(x, y);
-                let this_hex_y = y;
-                let mut closest = i32::MAX;
-                let mut next_closest = i32::MAX;
-                for seed in &seeds {
-                    let mut distance =
-                        hex_distance(this_hex_x - seed.hex_x, this_hex_y - seed.hex_y);
-                    if ridge_flags != 0 {
-                        distance += seed.weakness;
-                        distance += rng.below(3) as i32;
-                        let direction =
-                            estimate_direction(seed.hex_x - this_hex_x, seed.hex_y - this_hex_y);
-                        if direction == Some(seed.bias_direction) {
-                            distance -= seed.bias_strength;
-                        } else if direction == Some((seed.bias_direction + 3) % 6) {
-                            distance += seed.bias_strength;
+        let blend_denom = (blend_ridge + blend_fract).max(1);
+        let opp_dirs: Vec<i32> = seeds.iter().map(|s| (s.bias_direction + 3) % 6).collect();
+        if ridge_flags != 0 {
+            for x in 0..self.frac_x {
+                for y in 0..self.frac_y {
+                    let this_hex_x = x_to_hexspace_x(x, y);
+                    let this_hex_y = y;
+                    let mut closest = i32::MAX;
+                    let mut next_closest = i32::MAX;
+                    for (seed, &opp_dir) in seeds.iter().zip(&opp_dirs) {
+                        let dx = this_hex_x - seed.hex_x;
+                        let dy = this_hex_y - seed.hex_y;
+                        let mut distance =
+                            hex_distance(dx, dy) + seed.weakness + rng.below(3) as i32;
+                        if seed.bias_strength != 0 {
+                            let direction = estimate_direction(-dx, -dy);
+                            if direction == Some(seed.bias_direction) {
+                                distance -= seed.bias_strength;
+                            } else if direction == Some(opp_dir) {
+                                distance += seed.bias_strength;
+                            }
                         }
-                        distance = distance.max(1);
+                        let distance = distance.max(1);
+                        if distance < closest {
+                            next_closest = closest;
+                            closest = distance;
+                        } else if distance < next_closest {
+                            next_closest = distance;
+                        }
                     }
-                    if distance < closest {
-                        next_closest = closest;
-                        closest = distance;
-                    } else if distance < next_closest {
-                        next_closest = distance;
-                    }
+                    let ridge_height = if next_closest != 0 {
+                        (255 * closest) / next_closest
+                    } else {
+                        0
+                    };
+                    let cell = self.at_mut(x, y);
+                    *cell = (ridge_height * blend_ridge + *cell * blend_fract) / blend_denom;
                 }
-                let ridge_height = if next_closest != 0 {
-                    ((255 * i64::from(closest)) / i64::from(next_closest)) as i32
-                } else {
-                    0
-                };
-                let blended = (ridge_height * blend_ridge + self.at(x, y) * blend_fract)
-                    / (blend_ridge + blend_fract).max(1);
-                *self.at_mut(x, y) = blended;
+            }
+        } else {
+            for x in 0..self.frac_x {
+                for y in 0..self.frac_y {
+                    let this_hex_x = x_to_hexspace_x(x, y);
+                    let this_hex_y = y;
+                    let mut closest = i32::MAX;
+                    let mut next_closest = i32::MAX;
+                    for seed in &seeds {
+                        let distance =
+                            hex_distance(this_hex_x - seed.hex_x, this_hex_y - seed.hex_y);
+                        if distance < closest {
+                            next_closest = closest;
+                            closest = distance;
+                        } else if distance < next_closest {
+                            next_closest = distance;
+                        }
+                    }
+                    let ridge_height = if next_closest != 0 {
+                        (255 * closest) / next_closest
+                    } else {
+                        0
+                    };
+                    let cell = self.at_mut(x, y);
+                    *cell = (ridge_height * blend_ridge + *cell * blend_fract) / blend_denom;
+                }
             }
         }
     }

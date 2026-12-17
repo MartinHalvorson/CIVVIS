@@ -45,40 +45,74 @@ pub(super) struct SpawnLayoutScore {
 /// only the best nearby tiles count so a large empty desert is not rewarded.
 pub(super) fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
     let center = &wm.tiles[&pos];
-    let fresh_water = center.has_river()
-        || wm.neighbors(pos).into_iter().any(|neighbor| {
-            wm.get(neighbor)
-                .is_some_and(|tile| tile.feature.as_deref() == Some("oasis"))
-        });
-    let coastal = wm
-        .neighbors(pos)
-        .into_iter()
-        .any(|neighbor| wm.get(neighbor).is_some_and(|tile| rules.is_water(tile)));
+    let oasis = crate::name!("oasis");
+    let mut fresh_water = center.has_river();
+    let mut coastal = false;
+    for neighbor in wm.neighbors(pos) {
+        if let Some(tile) = wm.get(neighbor) {
+            if !fresh_water && tile.feature == Some(oasis) {
+                fresh_water = true;
+            }
+            if !coastal && rules.is_water(tile) {
+                coastal = true;
+            }
+            if fresh_water && coastal {
+                break;
+            }
+        }
+    }
 
-    let mut nearby_yields = Vec::new();
+    // Keep the top-8 ring-1/2 tile scores in a small stack buffer instead of
+    // allocating and sorting a `Vec<i32>`.
+    let mut top = [i32::MIN; 8];
+    let mut top_len = 0usize;
     let mut workable_land = 0;
-    for tile_pos in wm.disk(pos, 3) {
+    let mut visit = |tile_pos: Pos, dist_hint: Option<i32>| {
         let Some(tile) = wm.get(tile_pos) else {
-            continue;
+            return;
         };
         if !rules.is_water(tile) && rules.is_passable(tile) {
             workable_land += 1;
         }
-        if tile_pos == pos || wm.distance(pos, tile_pos) > 2 {
-            continue;
+        if tile_pos == pos {
+            return;
+        }
+        let dist = dist_hint.unwrap_or_else(|| wm.distance(pos, tile_pos));
+        if dist > 2 {
+            return;
         }
         let yields = rules.tile_yields(tile);
-        nearby_yields.push(
-            (yields.food * 4.0
-                + yields.production * 5.0
-                + yields.gold
-                + yields.science * 2.0
-                + yields.culture * 2.0
-                + yields.faith) as i32,
-        );
+        let score = (yields.food * 4.0
+            + yields.production * 5.0
+            + yields.gold
+            + yields.science * 2.0
+            + yields.culture * 2.0
+            + yields.faith) as i32;
+        if top_len < 8 {
+            let mut i = top_len;
+            while i > 0 && top[i - 1] < score {
+                top[i] = top[i - 1];
+                i -= 1;
+            }
+            top[i] = score;
+            top_len += 1;
+        } else if score > top[7] {
+            let mut i = 7;
+            while i > 0 && top[i - 1] < score {
+                top[i] = top[i - 1];
+                i -= 1;
+            }
+            top[i] = score;
+        }
+    };
+    if wm.sphere().is_some() || wm.width > 6 {
+        wm.for_each_disk_with_distance(pos, 3, &mut visit);
+    } else {
+        for tile_pos in wm.disk(pos, 3) {
+            visit(tile_pos, None);
+        }
     }
-    nearby_yields.sort_unstable_by_shared(|a, b| b.cmp(a));
-    let best_nearby: i32 = nearby_yields.into_iter().take(8).sum();
+    let best_nearby: i32 = top[..top_len].iter().sum();
     best_nearby
         + workable_land * 2
         + if fresh_water {
@@ -515,6 +549,35 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
         return None;
     }
     let stride = region.len().div_ceil(REGION_SAMPLE).max(1);
+    if wm.sphere().is_none() {
+        let sample: Vec<(Pos, i64)> = region
+            .iter()
+            .copied()
+            .step_by(stride)
+            .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
+            .collect();
+        let turns_over = wm.turns_over();
+        let width = wm.width;
+        let mut best_pos = region[0];
+        let mut best_cost = i64::MAX;
+        for &pos in region {
+            let mut cost = 0i64;
+            if turns_over {
+                for &(other, weight) in &sample {
+                    cost += wm.distance(other, pos) as i64 * weight;
+                }
+            } else {
+                for &(other, weight) in &sample {
+                    cost += hex::wdistance(other, pos, width) as i64 * weight;
+                }
+            }
+            if cost < best_cost || (cost == best_cost && pos < best_pos) {
+                best_cost = cost;
+                best_pos = pos;
+            }
+        }
+        return Some(best_pos);
+    }
     let sample: Vec<Pos> = region.iter().copied().step_by(stride).collect();
     let mut costs = vec![0_i64; region.len()];
     for other in sample {
@@ -553,12 +616,22 @@ pub(super) fn divide_into_regions(
         return Vec::new();
     }
     let count = count.min(land.len());
-    let mut centers: Vec<Pos> = Vec::with_capacity(count);
-    if let Some(first) = land
+    if count == 1 {
+        let mut only = land.to_vec();
+        only.sort_unstable();
+        return vec![only];
+    }
+    let land_fert: Vec<i64> = land
         .iter()
-        .max_by_key(|position| (fertility.get(*position).copied().unwrap_or(1), **position))
+        .map(|position| fertility.get(position).copied().unwrap_or(1) as i64)
+        .collect();
+    let mut centers: Vec<Pos> = Vec::with_capacity(count);
+    if let Some((first_idx, _)) = land_fert
+        .iter()
+        .enumerate()
+        .max_by_key(|&(i, &f)| (f, land[i]))
     {
-        centers.push(*first);
+        centers.push(land[first_idx]);
     }
     // Farthest-point sampling only changes a tile's nearest-center distance
     // when a new center is added. Carry that minimum forward instead of
@@ -586,56 +659,111 @@ pub(super) fn divide_into_regions(
         centers.push(next);
     }
 
-    let total: i64 = land
-        .iter()
-        .map(|position| fertility.get(position).copied().unwrap_or(1) as i64)
-        .sum();
+    let total: i64 = land_fert.iter().sum();
     // A little slack keeps the last region from being handed a ring of
     // leftovers on the far side of the map purely to top its quota up.
     let capacity = (total * 102 / (100 * centers.len().max(1) as i64)).max(1);
+    let land_sorted = land.windows(2).all(|w| w[0] < w[1]);
 
     let mut regions: Vec<Vec<Pos>> = Vec::new();
+    let mut owner = vec![usize::MAX; land.len()];
+    let mut load = vec![0_i64; centers.len()];
+    let mut nearest_center = vec![0usize; land.len()];
+    let mut bucket_counts: Vec<usize> = Vec::new();
+    let mut raw_pairs: Vec<(u32, u32, u16)> = Vec::new();
+    let mut sorted_pairs: Vec<(u32, u16)> = Vec::new();
     for _ in 0..REGION_PASSES {
         let distance_rows: Vec<MapDistanceRow<'_>> = centers
             .iter()
             .copied()
             .map(|center| MapDistanceRow::new_cached(wm, center, &mut distance_cache))
             .collect();
-        let mut reach: Vec<(i32, Pos, usize)> = Vec::with_capacity(land.len() * centers.len());
-        for position in land {
-            for (index, distances) in distance_rows.iter().enumerate() {
-                reach.push((distances.distance(*position), *position, index));
+        owner.fill(usize::MAX);
+        load.fill(0);
+        if land_sorted && centers.len() <= u16::MAX as usize {
+            raw_pairs.clear();
+            raw_pairs.reserve(land.len() * centers.len());
+            let mut max_d = 0usize;
+            for (slot, &position) in land.iter().enumerate() {
+                let mut best_d = i32::MAX;
+                let mut best_c = 0usize;
+                for (index, distances) in distance_rows.iter().enumerate() {
+                    let d = distances.distance(position);
+                    if d < best_d {
+                        best_d = d;
+                        best_c = index;
+                    }
+                    let du = d.max(0) as u32;
+                    if (du as usize) > max_d {
+                        max_d = du as usize;
+                    }
+                    raw_pairs.push((du, slot as u32, index as u16));
+                }
+                nearest_center[slot] = best_c;
             }
-        }
-        reach.sort_unstable();
-        let mut owner = vec![usize::MAX; wm.tiles.len()];
-        let mut load = vec![0_i64; centers.len()];
-        for (_, position, index) in &reach {
-            let tile_index = wm.tiles.index_of(*position).unwrap();
-            if owner[tile_index] != usize::MAX || load[*index] >= capacity {
-                continue;
+            bucket_counts.clear();
+            bucket_counts.resize(max_d + 2, 0);
+            for &(d, _, _) in &raw_pairs {
+                bucket_counts[d as usize + 1] += 1;
             }
-            owner[tile_index] = *index;
-            load[*index] += fertility.get(position).copied().unwrap_or(1) as i64;
-        }
-        // Anything whose every region filled up joins its nearest one anyway;
-        // `reach` is sorted by distance, so the first entry for a tile is it.
-        for (_, position, index) in &reach {
-            let tile_index = wm.tiles.index_of(*position).unwrap();
-            if owner[tile_index] == usize::MAX {
-                owner[tile_index] = *index;
+            for i in 1..bucket_counts.len() {
+                bucket_counts[i] += bucket_counts[i - 1];
             }
-        }
-        regions = vec![Vec::new(); centers.len()];
-        for position in land {
-            let tile_index = wm.tiles.index_of(*position).unwrap();
-            let index = owner[tile_index];
-            if index != usize::MAX {
-                regions[index].push(*position);
+            sorted_pairs.resize(raw_pairs.len(), (0, 0));
+            for &(d, slot, c) in &raw_pairs {
+                let pos = bucket_counts[d as usize];
+                bucket_counts[d as usize] = pos + 1;
+                sorted_pairs[pos] = (slot, c);
             }
-        }
-        for region in &mut regions {
-            region.sort_unstable();
+            for &(slot_u32, c_u16) in &sorted_pairs {
+                let slot = slot_u32 as usize;
+                let index = c_u16 as usize;
+                if owner[slot] != usize::MAX || load[index] >= capacity {
+                    continue;
+                }
+                owner[slot] = index;
+                load[index] += land_fert[slot];
+            }
+            for slot in 0..land.len() {
+                if owner[slot] == usize::MAX {
+                    owner[slot] = nearest_center[slot];
+                }
+            }
+            regions = vec![Vec::new(); centers.len()];
+            for (slot, &position) in land.iter().enumerate() {
+                regions[owner[slot]].push(position);
+            }
+        } else {
+            let mut reach: Vec<(i32, Pos, usize, usize)> =
+                Vec::with_capacity(land.len() * centers.len());
+            for (slot, &position) in land.iter().enumerate() {
+                for (index, distances) in distance_rows.iter().enumerate() {
+                    reach.push((distances.distance(position), position, index, slot));
+                }
+            }
+            reach.sort_unstable();
+            for &(_, _, index, slot) in &reach {
+                if owner[slot] != usize::MAX || load[index] >= capacity {
+                    continue;
+                }
+                owner[slot] = index;
+                load[index] += land_fert[slot];
+            }
+            for &(_, _, index, slot) in &reach {
+                if owner[slot] == usize::MAX {
+                    owner[slot] = index;
+                }
+            }
+            regions = vec![Vec::new(); centers.len()];
+            for (slot, &position) in land.iter().enumerate() {
+                let index = owner[slot];
+                if index != usize::MAX {
+                    regions[index].push(position);
+                }
+            }
+            for region in &mut regions {
+                region.sort_unstable();
+            }
         }
 
         let moved: Vec<Pos> = regions
