@@ -224,54 +224,6 @@ fn seowon_protection_survives_planner_floors_without_double_charging() {
 }
 
 #[test]
-fn seowon_protection_reaches_the_culture_defense_reservation() {
-    let (mut g, cid, _, _) = fixture();
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(
-        1,
-        Yields {
-            culture: 200.0,
-            ..Yields::default()
-        },
-    );
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    let mut control = AdvancedAi::targeting(VictoryTarget::Science);
-    control.enable_culture_defense_theater();
-    control.base.w.city_target = 1.0;
-    let mut protected = control.clone();
-    protected.enable_districts_protect_seowon_science();
-    let mut off = g.clone();
-    let mut on = g.clone();
-    control.reserve_culture_defense_theater(&mut off, 0, &plan);
-    protected.reserve_culture_defense_theater(&mut on, 0, &plan);
-    let site = |board: &Game| match board.cities[&cid].queue.first() {
-        Some(Item::District { district, pos }) if district == "theater_square" => *pos,
-        other => panic!("the reservation must still build its Theater: {other:?}"),
-    };
-    let original = site(&off);
-    let clean = site(&on);
-    assert!(loss(&protected, &g, original, "theater_square") > 0.0);
-    assert_eq!(loss(&protected, &g, clean, "theater_square"), 0.0);
-    assert_ne!(
-        original, clean,
-        "the reservation must reach the site protection"
-    );
-    let item = off.cities[&cid].queue[0].clone();
-    assert_eq!(
-        control.seowon_protection_reserved_site(&g, 0, cid, item.clone(), &plan),
-        item,
-        "the disabled gene must preserve the original reservation"
-    );
-}
-
-#[test]
 fn seowon_protection_changes_production_site_preference_and_exposes_alternatives() {
     let (g, cid, _, site) = fixture();
     let ai = on();

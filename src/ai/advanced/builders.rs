@@ -33,7 +33,6 @@ pub(super) struct BuilderCityCtx {
     yields: Option<Yields>,
     housing_headroom: Option<f64>,
     shortfall: Option<f64>,
-    growth_citizens: Option<f64>,
 }
 
 impl BuilderCityCtx {
@@ -45,7 +44,6 @@ impl BuilderCityCtx {
             yields: None,
             housing_headroom: None,
             shortfall: None,
-            growth_citizens: None,
         }
     }
 
@@ -80,13 +78,6 @@ impl BuilderCityCtx {
         };
         self.shortfall = Some(val);
         val
-    }
-
-    #[inline]
-    pub(super) fn growth_citizens(&mut self, g: &Game, headroom: f64) -> f64 {
-        *self
-            .growth_citizens
-            .get_or_insert_with(|| AdvancedAi::growth_citizens(g, self.pop, headroom))
     }
 }
 
@@ -653,9 +644,8 @@ impl AdvancedAi {
         let has_resource = tile.resource.is_some();
         let appeal = OnceCell::new();
         let tile_worked = OnceCell::new();
-        let need_tree_yields = self.improvement_upgrades_count
-            || self.growth_prices_the_farm_2
-            || self.builders_improve_the_worked_for_production;
+        let need_tree_yields =
+            self.improvement_upgrades_count || self.builders_improve_the_worked_for_production;
         // `first-luxury-first`: zero for every tile with the gene off, and
         // zero for any improvement that does not open the empire's first copy
         // of a luxury, so the ranking below is the shipped one until it fires.
@@ -701,37 +691,22 @@ impl AdvancedAi {
             } else {
                 0.0
             };
-            let (growth, food, worked) =
-                if let (Some(city), Some(ctx)) = (own_city, city_ctx.as_deref_mut()) {
-                    (
-                        self.growth_farm_premium_with_ctx(g, city, spec, ctx),
-                        self.growing_city_food_premium_with_ctx(
-                            g,
-                            pid,
-                            pos,
-                            city,
-                            spec,
-                            pid_tree_yields.food,
-                            strategy,
-                            ctx,
-                            &tile_worked,
-                        ),
-                        self.worked_production_premium_with_ctx(
-                            g,
-                            pid,
-                            pos,
-                            city,
-                            spec,
-                            pid_tree_yields.production,
-                            strategy,
-                            ctx,
-                            &tile_worked,
-                        ),
-                    )
-                } else {
-                    (0.0, 0.0, 0.0)
-                };
-            base + lux + growth + food + worked
+            let worked = if let (Some(city), Some(ctx)) = (own_city, city_ctx.as_deref_mut()) {
+                self.worked_production_premium_with_ctx(
+                    g,
+                    pid,
+                    pos,
+                    city,
+                    spec,
+                    pid_tree_yields.production,
+                    strategy,
+                    ctx,
+                    &tile_worked,
+                )
+            } else {
+                0.0
+            };
+            base + lux + worked
         };
         // Pricing our own current job also refreshes the boost planner's
         // commitments. Keep that visit even when there is no replacement.
