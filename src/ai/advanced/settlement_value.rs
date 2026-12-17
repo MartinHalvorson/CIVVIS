@@ -97,39 +97,6 @@ where
     }
 }
 
-const SITE_UNIT_MILITARY: u8 = 1;
-const SITE_UNIT_AIR: u8 = 2;
-const SITE_UNIT_SEA: u8 = 4;
-const SITE_UNIT_RECON: u8 = 8;
-const SITE_UNIT_RANGED: u8 = 16;
-
-#[derive(Clone, Copy, Default)]
-struct UnitSiteThreatMeta {
-    flags: u8,
-    capture_reach: i16,
-}
-
-const RADIUS2_OFFSETS: [(i32, i32, i32); 18] = [
-    (-2, 0, 2),
-    (-2, 1, 2),
-    (-2, 2, 2),
-    (-1, -1, 2),
-    (-1, 0, 1),
-    (-1, 1, 1),
-    (-1, 2, 2),
-    (0, -2, 2),
-    (0, -1, 1),
-    (0, 1, 1),
-    (0, 2, 2),
-    (1, -2, 2),
-    (1, -1, 1),
-    (1, 0, 1),
-    (1, 1, 2),
-    (2, -2, 2),
-    (2, -1, 2),
-    (2, 0, 2),
-];
-
 /// Cached per-rules lookup tables for settlement valuation and wonder-site
 /// scans, kept in a 4-slot MRU TLS ring so alternating world `Rules` and
 /// `player_decision_view`'s `rules_with_unknown_terrain()` never thrash.
@@ -143,7 +110,6 @@ pub(super) struct SettlementRulesTable {
     feature_adjacent_yields: Vec<Yields>,
     improvement_unworkable: Vec<bool>,
     resource_value: Vec<f64>,
-    unit_site_threat: Vec<UnitSiteThreatMeta>,
 }
 
 impl SettlementRulesTable {
@@ -204,33 +170,6 @@ impl SettlementRulesTable {
                 _ => 1.5,
             };
         }
-        let mut unit_site_threat = Vec::new();
-        for (name, spec) in &rules.units {
-            let id = name.id() as usize;
-            if id >= unit_site_threat.len() {
-                unit_site_threat.resize(id + 1, UnitSiteThreatMeta::default());
-            }
-            let mut flags = 0u8;
-            if spec.class == "military" {
-                flags |= SITE_UNIT_MILITARY;
-            }
-            match spec.domain.as_deref() {
-                Some("air") => flags |= SITE_UNIT_AIR,
-                Some("sea") => flags |= SITE_UNIT_SEA,
-                _ => {}
-            }
-            if spec.promotion_class == "recon" {
-                flags |= SITE_UNIT_RECON;
-            }
-            if spec.has_ranged_attack() {
-                flags |= SITE_UNIT_RANGED;
-            }
-            unit_site_threat[id] = UnitSiteThreatMeta {
-                flags,
-                capture_reach: (spec.moves.ceil() as i32).clamp(i16::MIN as i32, i16::MAX as i32)
-                    as i16,
-            };
-        }
         Self {
             rules_ptr: Arc::as_ptr(rules) as usize,
             rules_weak: Arc::downgrade(rules),
@@ -241,7 +180,6 @@ impl SettlementRulesTable {
             feature_adjacent_yields,
             improvement_unworkable,
             resource_value,
-            unit_site_threat,
         }
     }
 
@@ -1538,20 +1476,6 @@ impl AdvancedAi {
         let wonder_adj_on = self.wonder_adjacent_sites_on();
         let russia_tundra_on = self.russia_settles_the_tundra
             && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
-        let fresh_water_bonus = if self.fresh_water_prices_the_site {
-            12.0
-        } else {
-            4.0
-        };
-        let dry_site_adj = match Self::early_city_water_inputs(g, pid) {
-            None => 0.0,
-            Some(Some(true)) => -6.0,
-            Some(_) => -20.0,
-        };
-        let nusantara_on = self.nusantara_settles_the_shore
-            && g.players
-                .get(pid)
-                .is_some_and(|seat| seat.civ == "Indonesia");
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
             SettlementWorkCache::with_for(g, wonder_adj_on, russia_tundra_on, |work_cache| {
                 FORECAST_SCRATCH.with(|fcell| {
@@ -1567,9 +1491,6 @@ impl AdvancedAi {
                         Some(work_cache),
                         &wonder_prox,
                         mohenjo_daro,
-                        fresh_water_bonus,
-                        dry_site_adj,
-                        nusantara_on,
                         &mut forecast_scratch,
                     )
                 })
@@ -1590,9 +1511,6 @@ impl AdvancedAi {
         work_cache: Option<&mut SettlementWorkCache>,
         wonder_prox: &super::settling::BoardWonderProximity,
         mohenjo_daro: bool,
-        fresh_water_bonus: f64,
-        dry_site_adj: f64,
-        nusantara_on: bool,
         forecast_scratch: &mut ForecastScratch,
     ) -> f64 {
         let mut indexed_stack = [(Pos::default(), 0usize); 19];
@@ -1621,14 +1539,21 @@ impl AdvancedAi {
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
             has_rings = true;
-            for &(dq, dr, ring) in &RADIUS2_OFFSETS {
+            for dq in -2..=2 {
+                let lo = (-2i32).max(-dq - 2);
+                let hi = 2i32.min(-dq + 2);
                 let q = pos.0 + dq;
-                let r = pos.1 + dr;
-                let col = q + (r >> 1);
-                let idx = slots[(r * width + col) as usize] as usize;
-                indexed_stack[indexed_len] = ((q, r), idx);
-                rings_stack[indexed_len] = ring;
-                indexed_len += 1;
+                for dr in lo..=hi {
+                    if dq != 0 || dr != 0 {
+                        let r = pos.1 + dr;
+                        let p = (q, r);
+                        let col = q + (r >> 1);
+                        let idx = slots[(r * width + col) as usize] as usize;
+                        indexed_stack[indexed_len] = (p, idx);
+                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
+                        indexed_len += 1;
+                    }
+                }
             }
         } else if flat_dense
             && g.map.topology == crate::world::Topology::Cylinder
@@ -1641,19 +1566,25 @@ impl AdvancedAi {
             let slots = g.map.tiles.slot_slice();
             center_idx = Some(slots[(crow * width + ccol) as usize] as usize);
             has_rings = true;
-            for &(dq, dr, ring) in &RADIUS2_OFFSETS {
+            for dq in -2..=2 {
+                let lo = (-2i32).max(-dq - 2);
+                let hi = 2i32.min(-dq + 2);
                 let q = pos.0 + dq;
-                let r = pos.1 + dr;
-                let mut col = q + (r >> 1);
-                if col < 0 {
-                    col += width;
-                } else if col >= width {
-                    col -= width;
+                for dr in lo..=hi {
+                    if dq != 0 || dr != 0 {
+                        let r = pos.1 + dr;
+                        let mut col = q + (r >> 1);
+                        if col < 0 {
+                            col += width;
+                        } else if col >= width {
+                            col -= width;
+                        }
+                        let idx = slots[(r * width + col) as usize] as usize;
+                        indexed_stack[indexed_len] = (map_tiles[idx].pos, idx);
+                        rings_stack[indexed_len] = dq.abs().max(dr.abs()).max((dq + dr).abs());
+                        indexed_len += 1;
+                    }
                 }
-                let idx = slots[(r * width + col) as usize] as usize;
-                indexed_stack[indexed_len] = (map_tiles[idx].pos, idx);
-                rings_stack[indexed_len] = ring;
-                indexed_len += 1;
             }
         } else {
             center_idx = g.map.tiles.index_of(pos);
@@ -1732,14 +1663,11 @@ impl AdvancedAi {
             self.coastal_city_site_bonus_indexed(g, pos, center_idx, positions_indexed, map_tiles);
         // Match the shortlist's fresh-water credit beyond base housing.
         if fresh {
-            debug_assert_eq!(fresh_water_bonus, self.fresh_water_site_bonus(g, pid, pos));
-            value += fresh_water_bonus;
+            value += self.fresh_water_site_bonus(g, pid, pos);
         }
         // `nusantara-settles-the-shore`: zero with the gene off and for any
         // other civilization. See `advanced/nusantara_settles_the_shore.rs`.
-        if nusantara_on {
-            value += self.nusantara_shore_site_bonus(g, pid, pos);
-        }
+        value += self.nusantara_shore_site_bonus(g, pid, pos);
         value += self.wonder_footprint_value_indexed(
             center_idx,
             positions_indexed,
@@ -1750,8 +1678,7 @@ impl AdvancedAi {
         value +=
             self.water_science_wonder_site_value_with_prox(g, pid, pos, center_idx, wonder_prox);
         if !fresh && !coastal {
-            debug_assert_eq!(dry_site_adj, Self::early_city_water_adjustment(g, pid, pos));
-            value += dry_site_adj;
+            value += Self::early_city_water_adjustment(g, pid, pos);
         }
         if !other_cities.is_empty() {
             let mut enemy_distance = 6;
@@ -1817,21 +1744,6 @@ impl AdvancedAi {
                             .players
                             .get(pid)
                             .is_some_and(|seat| seat.civ == "Russia");
-                    let fresh_water_bonus = if ai.fresh_water_prices_the_site {
-                        12.0
-                    } else {
-                        4.0
-                    };
-                    let dry_site_adj = match Self::early_city_water_inputs(&game, pid) {
-                        None => 0.0,
-                        Some(Some(true)) => -6.0,
-                        Some(_) => -20.0,
-                    };
-                    let nusantara_on = ai.nusantara_settles_the_shore
-                        && game
-                            .players
-                            .get(pid)
-                            .is_some_and(|seat| seat.civ == "Indonesia");
                     PlotAdjacencies::with_scratch_for(&game, pid, |plots| {
                         SettlementRulesTable::with_rules(&game.rules, |rules_tbl| {
                             SettlementWorkCache::with_for(
@@ -1856,9 +1768,6 @@ impl AdvancedAi {
                                                         Some(work_cache),
                                                         &wonder_prox,
                                                         mohenjo_daro,
-                                                        fresh_water_bonus,
-                                                        dry_site_adj,
-                                                        nusantara_on,
                                                         &mut forecast_scratch,
                                                     );
                                                 (index, value)
@@ -1902,20 +1811,6 @@ impl AdvancedAi {
         let wonder_adj_on = self.wonder_adjacent_sites_on();
         let russia_tundra_on = self.russia_settles_the_tundra
             && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
-        let fresh_water_bonus = if self.fresh_water_prices_the_site {
-            12.0
-        } else {
-            4.0
-        };
-        let dry_site_adj = match Self::early_city_water_inputs(g, pid) {
-            None => 0.0,
-            Some(Some(true)) => -6.0,
-            Some(_) => -20.0,
-        };
-        let nusantara_on = self.nusantara_settles_the_shore
-            && g.players
-                .get(pid)
-                .is_some_and(|seat| seat.civ == "Indonesia");
         PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
                 SettlementWorkCache::with_for(g, wonder_adj_on, russia_tundra_on, |work_cache| {
@@ -1938,9 +1833,6 @@ impl AdvancedAi {
                                         Some(work_cache),
                                         &wonder_prox,
                                         mohenjo_daro,
-                                        fresh_water_bonus,
-                                        dry_site_adj,
-                                        nusantara_on,
                                         &mut forecast_scratch,
                                     ),
                                 )
@@ -2164,20 +2056,6 @@ impl AdvancedAi {
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
-        let fresh_water_bonus = if self.fresh_water_prices_the_site {
-            12.0
-        } else {
-            4.0
-        };
-        let dry_site_adj = match Self::early_city_water_inputs(g, pid) {
-            None => 0.0,
-            Some(Some(true)) => -6.0,
-            Some(_) => -20.0,
-        };
-        let nusantara_on = self.nusantara_settles_the_shore
-            && g.players
-                .get(pid)
-                .is_some_and(|seat| seat.civ == "Indonesia");
         PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
                 FORECAST_SCRATCH.with(|fcell| {
@@ -2194,9 +2072,6 @@ impl AdvancedAi {
                             None,
                             &wonder_prox,
                             mohenjo_daro,
-                            fresh_water_bonus,
-                            dry_site_adj,
-                            nusantara_on,
                             &mut forecast_scratch,
                         );
                         assert!(
@@ -2279,91 +2154,62 @@ impl AdvancedAi {
         let mut units = Vec::new();
         let mut own_land_military = Vec::new();
         let mut war = crate::ai::WarMemo::new(g, pid);
-        SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-            let unit_meta = rules_tbl.unit_site_threat.as_slice();
-            for unit in g.units.values() {
-                let meta = unit_meta.get(unit.kind.id() as usize).copied();
-                if unit.owner == pid {
-                    let is_land_mil = match meta {
-                        Some(m) => {
-                            (m.flags & SITE_UNIT_MILITARY) != 0
-                                && (m.flags & (SITE_UNIT_AIR | SITE_UNIT_SEA)) == 0
-                        }
-                        None => {
-                            let spec = &g.rules.units[unit.kind];
-                            spec.class == "military"
-                                && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
-                        }
-                    };
-                    if is_land_mil {
-                        own_land_military.push((unit.pos, unit.hp));
-                    }
-                    continue;
+        for unit in g.units.values() {
+            if unit.owner == pid {
+                let spec = &g.rules.units[unit.kind];
+                if spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                {
+                    own_land_military.push((unit.pos, unit.hp));
                 }
-                if !g.sees(visible, unit.pos) {
-                    continue;
-                }
-                let at_war = war.at_war_with(unit.owner);
-                let threat = at_war || self.person_threatens_civilians(g, pid, unit.owner);
-                if !(threat && g.unit_visible_to(unit.id, pid)) {
-                    continue;
-                }
-                let (is_mil, is_air, is_sea, is_recon, has_ranged, capture_reach) = match meta {
-                    Some(m) => (
-                        (m.flags & SITE_UNIT_MILITARY) != 0,
-                        (m.flags & SITE_UNIT_AIR) != 0,
-                        (m.flags & SITE_UNIT_SEA) != 0,
-                        (m.flags & SITE_UNIT_RECON) != 0,
-                        (m.flags & SITE_UNIT_RANGED) != 0,
-                        i32::from(m.capture_reach),
-                    ),
-                    None => {
-                        let spec = &g.rules.units[unit.kind];
-                        let domain = spec.domain.as_deref();
-                        (
-                            spec.class == "military",
-                            domain == Some("air"),
-                            domain == Some("sea"),
-                            spec.promotion_class == "recon",
-                            spec.has_ranged_attack(),
-                            spec.moves.ceil() as i32,
-                        )
-                    }
-                };
-                if !is_mil || is_air {
-                    continue;
-                }
-                let is_barb_recon = g.players[unit.owner].is_barbarian && is_recon;
-                if self.barbarian_scouts_are_scouts && is_barb_recon {
-                    continue;
-                }
-                let attack_range = if has_ranged {
-                    g.unit_attack_range(unit.id)
-                } else {
-                    1
-                };
-                let approach_range = attack_range + capture_reach;
-                let site_max_r = if !at_war && !is_sea {
-                    capture_reach + 1
-                } else if is_sea {
-                    approach_range
-                } else {
-                    attack_range.max(approach_range)
-                };
-                units.push(SiteThreatUnit {
-                    unit,
-                    pos: unit.pos,
-                    at_war,
-                    is_sea,
-                    is_barb_recon,
-                    capture_reach,
-                    attack_range,
-                    approach_range,
-                    site_max_r,
-                    effective_strength: std::cell::Cell::new(None),
-                });
+                continue;
             }
-        });
+            if !g.sees(visible, unit.pos) {
+                continue;
+            }
+            let at_war = war.at_war_with(unit.owner);
+            let threat = at_war || self.person_threatens_civilians(g, pid, unit.owner);
+            if !(threat && g.unit_visible_to(unit.id, pid)) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            let domain = spec.domain.as_deref();
+            if spec.class != "military" || domain == Some("air") {
+                continue;
+            }
+            let is_barb_recon =
+                g.players[unit.owner].is_barbarian && spec.promotion_class == "recon";
+            if self.barbarian_scouts_are_scouts && is_barb_recon {
+                continue;
+            }
+            let is_sea = domain == Some("sea");
+            let capture_reach = spec.moves.ceil() as i32;
+            let attack_range = if spec.has_ranged_attack() {
+                g.unit_attack_range(unit.id)
+            } else {
+                1
+            };
+            let approach_range = attack_range + capture_reach;
+            let site_max_r = if !at_war && !is_sea {
+                capture_reach + 1
+            } else if is_sea {
+                approach_range
+            } else {
+                attack_range.max(approach_range)
+            };
+            units.push(SiteThreatUnit {
+                unit,
+                pos: unit.pos,
+                at_war,
+                is_sea,
+                is_barb_recon,
+                capture_reach,
+                attack_range,
+                approach_range,
+                site_max_r,
+                effective_strength: std::cell::Cell::new(None),
+            });
+        }
         let mut barb_posts: Vec<Pos> = g.barb_camps.keys().copied().collect();
         let mut has_foreign_major_cities = false;
         let mut support = Vec::new();

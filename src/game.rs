@@ -3205,145 +3205,22 @@ thread_local! {
         std::cell::RefCell::new(QueryMemoSpares::default());
 }
 
-const QUERY_MEMO_PLAYER_SPARE_MAX_CAP: usize = 64;
-const QUERY_MEMO_ENTITY_SPARE_MAX_CAP: usize = 256;
-const QUERY_MEMO_TILE_SPARE_MAX_CAP: usize = 512;
+const QUERY_MEMO_SPARE_MAX_CAP: usize = 2048;
 
+#[inline]
 fn recycle_query_map<K, V>(
     slot: &mut Option<crate::fast_map::FastMap<K, V>>,
     spare: &mut crate::fast_map::FastMap<K, V>,
-    max_cap: usize,
 ) {
     if let Some(mut map) = slot.take() {
         let cap = map.capacity();
-        if cap > 0 && cap <= max_cap {
+        if cap > 0 && cap <= QUERY_MEMO_SPARE_MAX_CAP {
             if !map.is_empty() {
                 map.clear();
             }
             *spare = map;
         }
     }
-}
-
-fn recycle_movement_maps(q: &QueryCache, spares: &mut QueryMemoSpares) {
-    recycle_query_map(
-        &mut q.traversal.borrow_mut(),
-        &mut spares.traversal,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.movement.borrow_mut(),
-        &mut spares.movement,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.unit_territory_access.borrow_mut(),
-        &mut spares.unit_territory_access,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.suzerain.borrow_mut(),
-        &mut spares.suzerain,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.tree_effects.borrow_mut(),
-        &mut spares.tree_effects,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-}
-
-fn recycle_city_yields_maps(q: &QueryCache, spares: &mut QueryMemoSpares) {
-    recycle_query_map(
-        &mut q.yields.borrow_mut(),
-        &mut spares.yields,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.appeal.borrow_mut(),
-        &mut spares.appeal,
-        QUERY_MEMO_TILE_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.district_yields.borrow_mut(),
-        &mut spares.district_yields,
-        QUERY_MEMO_TILE_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.amenities.borrow_mut(),
-        &mut spares.amenities,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.housing.borrow_mut(),
-        &mut spares.housing,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.lux_alloc.borrow_mut(),
-        &mut spares.lux_alloc,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.lux_names.borrow_mut(),
-        &mut spares.lux_names,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.suzerain.borrow_mut(),
-        &mut spares.suzerain,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.regional.borrow_mut(),
-        &mut spares.regional,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.tree_effects.borrow_mut(),
-        &mut spares.tree_effects,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.housed_works.borrow_mut(),
-        &mut spares.housed_works,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.housed_pieces.borrow_mut(),
-        &mut spares.housed_pieces,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.gw_slots.borrow_mut(),
-        &mut spares.gw_slots,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.gw_housing.borrow_mut(),
-        &mut spares.gw_housing,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.powered.borrow_mut(),
-        &mut spares.powered,
-        QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.national_parks.borrow_mut(),
-        &mut spares.national_parks,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.regional_slots.borrow_mut(),
-        &mut spares.regional_slots,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
-    recycle_query_map(
-        &mut q.wonder_effects.borrow_mut(),
-        &mut spares.wonder_effects,
-        QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
-    );
 }
 
 impl Drop for QueryMemo<'_> {
@@ -3353,7 +3230,14 @@ impl Drop for QueryMemo<'_> {
             if self.kind == QueryMemoKind::Movement {
                 QUERY_MEMO_SPARES.with(|cell| {
                     let mut spares = cell.borrow_mut();
-                    recycle_movement_maps(q, &mut spares);
+                    recycle_query_map(&mut q.traversal.borrow_mut(), &mut spares.traversal);
+                    recycle_query_map(&mut q.movement.borrow_mut(), &mut spares.movement);
+                    recycle_query_map(
+                        &mut q.unit_territory_access.borrow_mut(),
+                        &mut spares.unit_territory_access,
+                    );
+                    recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
+                    recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
                 });
                 q.war_mask_last.set(None);
                 return;
@@ -3361,7 +3245,36 @@ impl Drop for QueryMemo<'_> {
             if self.kind == QueryMemoKind::CityYields {
                 QUERY_MEMO_SPARES.with(|cell| {
                     let mut spares = cell.borrow_mut();
-                    recycle_city_yields_maps(q, &mut spares);
+                    recycle_query_map(&mut q.yields.borrow_mut(), &mut spares.yields);
+                    recycle_query_map(&mut q.appeal.borrow_mut(), &mut spares.appeal);
+                    recycle_query_map(
+                        &mut q.district_yields.borrow_mut(),
+                        &mut spares.district_yields,
+                    );
+                    recycle_query_map(&mut q.amenities.borrow_mut(), &mut spares.amenities);
+                    recycle_query_map(&mut q.housing.borrow_mut(), &mut spares.housing);
+                    recycle_query_map(&mut q.lux_alloc.borrow_mut(), &mut spares.lux_alloc);
+                    recycle_query_map(&mut q.lux_names.borrow_mut(), &mut spares.lux_names);
+                    recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
+                    recycle_query_map(&mut q.regional.borrow_mut(), &mut spares.regional);
+                    recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
+                    recycle_query_map(&mut q.housed_works.borrow_mut(), &mut spares.housed_works);
+                    recycle_query_map(&mut q.housed_pieces.borrow_mut(), &mut spares.housed_pieces);
+                    recycle_query_map(&mut q.gw_slots.borrow_mut(), &mut spares.gw_slots);
+                    recycle_query_map(&mut q.gw_housing.borrow_mut(), &mut spares.gw_housing);
+                    recycle_query_map(&mut q.powered.borrow_mut(), &mut spares.powered);
+                    recycle_query_map(
+                        &mut q.national_parks.borrow_mut(),
+                        &mut spares.national_parks,
+                    );
+                    recycle_query_map(
+                        &mut q.regional_slots.borrow_mut(),
+                        &mut spares.regional_slots,
+                    );
+                    recycle_query_map(
+                        &mut q.wonder_effects.borrow_mut(),
+                        &mut spares.wonder_effects,
+                    );
                 });
                 q.alternate_production.set(None);
                 q.city_state_names.set(None);
@@ -3370,56 +3283,63 @@ impl Drop for QueryMemo<'_> {
             }
             QUERY_MEMO_SPARES.with(|cell| {
                 let mut spares = cell.borrow_mut();
-                recycle_city_yields_maps(q, &mut spares);
+                recycle_query_map(&mut q.yields.borrow_mut(), &mut spares.yields);
+                recycle_query_map(&mut q.appeal.borrow_mut(), &mut spares.appeal);
+                recycle_query_map(&mut q.tile_yields.borrow_mut(), &mut spares.tile_yields);
                 recycle_query_map(
-                    &mut q.tile_yields.borrow_mut(),
-                    &mut spares.tile_yields,
-                    QUERY_MEMO_TILE_SPARE_MAX_CAP,
+                    &mut q.district_yields.borrow_mut(),
+                    &mut spares.district_yields,
                 );
-                recycle_query_map(
-                    &mut q.traversal.borrow_mut(),
-                    &mut spares.traversal,
-                    QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-                );
-                recycle_query_map(
-                    &mut q.movement.borrow_mut(),
-                    &mut spares.movement,
-                    QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
-                );
+                recycle_query_map(&mut q.traversal.borrow_mut(), &mut spares.traversal);
+                recycle_query_map(&mut q.movement.borrow_mut(), &mut spares.movement);
+                recycle_query_map(&mut q.amenities.borrow_mut(), &mut spares.amenities);
+                recycle_query_map(&mut q.housing.borrow_mut(), &mut spares.housing);
                 recycle_query_map(
                     &mut q.unit_territory_access.borrow_mut(),
                     &mut spares.unit_territory_access,
-                    QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
                 );
+                recycle_query_map(&mut q.lux_alloc.borrow_mut(), &mut spares.lux_alloc);
+                recycle_query_map(&mut q.lux_names.borrow_mut(), &mut spares.lux_names);
+                recycle_query_map(&mut q.suzerain.borrow_mut(), &mut spares.suzerain);
+                recycle_query_map(&mut q.regional.borrow_mut(), &mut spares.regional);
+                recycle_query_map(&mut q.tree_effects.borrow_mut(), &mut spares.tree_effects);
                 recycle_query_map(
                     &mut q.builder_candidates.borrow_mut(),
                     &mut spares.builder_candidates,
-                    QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
                 );
                 recycle_query_map(
                     &mut q.purchase_price.borrow_mut(),
                     &mut spares.purchase_price,
-                    QUERY_MEMO_ENTITY_SPARE_MAX_CAP,
                 );
                 recycle_query_map(
                     &mut q.worked_backlog.borrow_mut(),
                     &mut spares.worked_backlog,
-                    QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
                 );
                 recycle_query_map(
                     &mut q.production_backlog.borrow_mut(),
                     &mut spares.production_backlog,
-                    QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
+                );
+                recycle_query_map(&mut q.housed_works.borrow_mut(), &mut spares.housed_works);
+                recycle_query_map(&mut q.housed_pieces.borrow_mut(), &mut spares.housed_pieces);
+                recycle_query_map(&mut q.gw_slots.borrow_mut(), &mut spares.gw_slots);
+                recycle_query_map(&mut q.gw_housing.borrow_mut(), &mut spares.gw_housing);
+                recycle_query_map(&mut q.powered.borrow_mut(), &mut spares.powered);
+                recycle_query_map(
+                    &mut q.national_parks.borrow_mut(),
+                    &mut spares.national_parks,
                 );
                 recycle_query_map(
-                    &mut q.tourism.borrow_mut(),
-                    &mut spares.tourism,
-                    QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
+                    &mut q.regional_slots.borrow_mut(),
+                    &mut spares.regional_slots,
                 );
+                recycle_query_map(
+                    &mut q.wonder_effects.borrow_mut(),
+                    &mut spares.wonder_effects,
+                );
+                recycle_query_map(&mut q.tourism.borrow_mut(), &mut spares.tourism);
                 recycle_query_map(
                     &mut q.domestic_tourists.borrow_mut(),
                     &mut spares.domestic_tourists,
-                    QUERY_MEMO_PLAYER_SPARE_MAX_CAP,
                 );
             });
             q.alternate_production.set(None);
@@ -4879,24 +4799,8 @@ impl Clone for VisibilityBatch {
     }
 }
 
-#[inline]
 fn bump(p: &mut Player, key: &str) {
-    p.counters.add(key, 1);
-}
-
-#[inline]
-fn bump_prefixed(p: &mut Player, prefix: &str, suffix: &str) {
-    let total = prefix.len() + suffix.len();
-    if total <= 96 {
-        let mut buf = [0u8; 96];
-        buf[..prefix.len()].copy_from_slice(prefix.as_bytes());
-        buf[prefix.len()..total].copy_from_slice(suffix.as_bytes());
-        if let Ok(key) = std::str::from_utf8(&buf[..total]) {
-            p.counters.add(key, 1);
-            return;
-        }
-    }
-    p.counters.add(&format!("{prefix}{suffix}"), 1);
+    *p.counters.entry(key.to_string()).or_insert(0) += 1;
 }
 
 // ------------------------------------------------------------------ entities
@@ -8647,431 +8551,6 @@ pub fn is_agent_note(key: &str) -> bool {
         )
 }
 
-const RULE_HOT_WARLORDS_THRONE: u8 = 1 << 0;
-const RULE_HOT_GP_OIL: u8 = 1 << 1;
-const RULE_HOT_INQUISITION: u8 = 1 << 2;
-const RULE_HOT_FUTURE_TECH: u8 = 1 << 3;
-const RULE_DELTA_LIMIT: usize = 16;
-
-#[inline]
-fn rule_hot_bit(key: &str) -> u8 {
-    match key.len() {
-        21 if key == "warlords_throne_until" => RULE_HOT_WARLORDS_THRONE,
-        25 if key == "great_person:oil_per_turn" => RULE_HOT_GP_OIL,
-        11 if key == "inquisition" => RULE_HOT_INQUISITION,
-        28 if key == "tree_completions:future_tech" => RULE_HOT_FUTURE_TECH,
-        _ => 0,
-    }
-}
-
-/// Copy-on-write rules counter map with a small unmerged delta overlay.
-///
-/// When `base` is shared across `speculative_clone` lookaheads or decision
-/// views (`Arc::strong_count > 1`), mutations (`add`, `entry`, `insert`,
-/// `remove`, `get_mut`) record small overrides in `delta` instead of cloning
-/// the entire `BTreeMap<String, i64>` and every `String` key inside it. Once
-/// `base` is unique again (or `materialized` was built by `as_btree`), pending
-/// overrides are folded in place without cloning.
-#[derive(Default)]
-struct RuleCounters {
-    base: Arc<BTreeMap<String, i64>>,
-    delta: Vec<(String, Option<i64>)>,
-    materialized: std::sync::OnceLock<BTreeMap<String, i64>>,
-    hot_mask: u8,
-}
-
-impl Clone for RuleCounters {
-    #[inline]
-    fn clone(&self) -> Self {
-        Self {
-            base: Arc::clone(&self.base),
-            delta: self.delta.clone(),
-            materialized: std::sync::OnceLock::new(),
-            hot_mask: self.hot_mask,
-        }
-    }
-}
-
-impl PartialEq for RuleCounters {
-    fn eq(&self, other: &Self) -> bool {
-        if self.delta.is_empty() && other.delta.is_empty() {
-            Arc::ptr_eq(&self.base, &other.base) || self.base == other.base
-        } else {
-            self.as_btree() == other.as_btree()
-        }
-    }
-}
-
-impl std::fmt::Debug for RuleCounters {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(self.as_btree(), f)
-    }
-}
-
-impl RuleCounters {
-    #[inline]
-    fn try_promote_or_flush_unique(&mut self) -> bool {
-        if let Some(mat) = self.materialized.take() {
-            self.base = Arc::new(mat);
-            self.delta.clear();
-        }
-        if let Some(base_mut) = Arc::get_mut(&mut self.base) {
-            if !self.delta.is_empty() {
-                for (k, v) in self.delta.drain(..) {
-                    match v {
-                        Some(val) => {
-                            base_mut.insert(k, val);
-                        }
-                        None => {
-                            base_mut.remove(&k);
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-        false
-    }
-
-    #[inline]
-    fn unique_base_mut(&mut self) -> Option<&mut BTreeMap<String, i64>> {
-        if self.try_promote_or_flush_unique() {
-            Arc::get_mut(&mut self.base)
-        } else {
-            None
-        }
-    }
-
-    fn flush_shared(&mut self) {
-        if let Some(mat) = self.materialized.take() {
-            self.base = Arc::new(mat);
-            self.delta.clear();
-            return;
-        }
-        if self.delta.is_empty() {
-            return;
-        }
-        let base_mut = Arc::make_mut(&mut self.base);
-        for (k, v) in self.delta.drain(..) {
-            match v {
-                Some(val) => {
-                    base_mut.insert(k, val);
-                }
-                None => {
-                    base_mut.remove(&k);
-                }
-            }
-        }
-    }
-
-    #[inline]
-    fn get(&self, key: &str) -> Option<&i64> {
-        let hb = rule_hot_bit(key);
-        if hb != 0 && (self.hot_mask & hb) == 0 {
-            return None;
-        }
-        if !self.delta.is_empty() {
-            for (dk, dv) in &self.delta {
-                if dk == key {
-                    return dv.as_ref();
-                }
-            }
-        }
-        self.base.get(key)
-    }
-
-    #[inline]
-    fn contains_key(&self, key: &str) -> bool {
-        self.get(key).is_some()
-    }
-
-    fn get_mut(&mut self, key: &str) -> Option<&mut i64> {
-        let hb = rule_hot_bit(key);
-        if hb != 0 && (self.hot_mask & hb) == 0 {
-            return None;
-        }
-        if self.try_promote_or_flush_unique() {
-            let slot = Arc::get_mut(&mut self.base).unwrap().get_mut(key)?;
-            self.hot_mask |= hb;
-            return Some(slot);
-        }
-        if let Some(pos) = self.delta.iter().position(|(dk, _)| dk == key) {
-            return self.delta[pos].1.as_mut();
-        }
-        let existing = *self.base.get(key)?;
-        if self.delta.len() >= RULE_DELTA_LIMIT {
-            self.flush_shared();
-            self.hot_mask |= hb;
-            return Arc::make_mut(&mut self.base).get_mut(key);
-        }
-        self.hot_mask |= hb;
-        self.delta.push((key.to_string(), Some(existing)));
-        self.delta.last_mut().unwrap().1.as_mut()
-    }
-
-    #[inline]
-    fn add(&mut self, key: &str, by: i64) {
-        self.hot_mask |= rule_hot_bit(key);
-        if let Some(base_mut) = self.unique_base_mut() {
-            if let Some(slot) = base_mut.get_mut(key) {
-                *slot += by;
-            } else {
-                base_mut.insert(key.to_string(), by);
-            }
-            return;
-        }
-        for (dk, dv) in &mut self.delta {
-            if dk == key {
-                match dv {
-                    Some(v) => *v += by,
-                    None => *dv = Some(by),
-                }
-                return;
-            }
-        }
-        if self.delta.len() >= RULE_DELTA_LIMIT {
-            self.flush_shared();
-            let base_mut = Arc::make_mut(&mut self.base);
-            if let Some(slot) = base_mut.get_mut(key) {
-                *slot += by;
-            } else {
-                base_mut.insert(key.to_string(), by);
-            }
-            return;
-        }
-        let base_val = self.base.get(key).copied().unwrap_or(0);
-        self.delta.push((key.to_string(), Some(base_val + by)));
-    }
-
-    fn insert(&mut self, key: String, value: i64) -> Option<i64> {
-        self.hot_mask |= rule_hot_bit(&key);
-        if let Some(base_mut) = self.unique_base_mut() {
-            return base_mut.insert(key, value);
-        }
-        for (dk, dv) in &mut self.delta {
-            if *dk == key {
-                return dv.replace(value);
-            }
-        }
-        let prev = self.base.get(&key).copied();
-        if prev == Some(value) {
-            return prev;
-        }
-        if self.delta.len() >= RULE_DELTA_LIMIT {
-            self.flush_shared();
-            return Arc::make_mut(&mut self.base).insert(key, value);
-        }
-        self.delta.push((key, Some(value)));
-        prev
-    }
-
-    fn remove(&mut self, key: &str) -> Option<i64> {
-        let hb = rule_hot_bit(key);
-        if hb != 0 && (self.hot_mask & hb) == 0 {
-            return None;
-        }
-        if let Some(base_mut) = self.unique_base_mut() {
-            return base_mut.remove(key);
-        }
-        for (dk, dv) in &mut self.delta {
-            if dk == key {
-                return dv.take();
-            }
-        }
-        let prev = self.base.get(key).copied()?;
-        if self.delta.len() >= RULE_DELTA_LIMIT {
-            self.flush_shared();
-            return Arc::make_mut(&mut self.base).remove(key);
-        }
-        self.delta.push((key.to_string(), None));
-        Some(prev)
-    }
-
-    fn or_insert_shared(&mut self, key: String, default: i64) -> &mut i64 {
-        self.hot_mask |= rule_hot_bit(&key);
-        if let Some(pos) = self.delta.iter().position(|(dk, _)| *dk == key) {
-            let slot = &mut self.delta[pos].1;
-            if slot.is_none() {
-                *slot = Some(default);
-            }
-            return slot.as_mut().unwrap();
-        }
-        if self.delta.len() >= RULE_DELTA_LIMIT {
-            self.flush_shared();
-            return Arc::make_mut(&mut self.base).entry(key).or_insert(default);
-        }
-        let val = self.base.get(&key).copied().unwrap_or(default);
-        self.delta.push((key, Some(val)));
-        self.delta.last_mut().unwrap().1.as_mut().unwrap()
-    }
-
-    fn as_btree(&self) -> &BTreeMap<String, i64> {
-        if self.delta.is_empty() {
-            &self.base
-        } else {
-            self.materialized.get_or_init(|| {
-                let mut map = (*self.base).clone();
-                for (k, v) in &self.delta {
-                    match v {
-                        Some(val) => {
-                            map.insert(k.clone(), *val);
-                        }
-                        None => {
-                            map.remove(k);
-                        }
-                    }
-                }
-                map
-            })
-        }
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        if self.delta.is_empty() {
-            self.base.is_empty()
-        } else if self.delta.iter().any(|(_, v)| v.is_some()) {
-            false
-        } else {
-            self.as_btree().is_empty()
-        }
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        if self.delta.is_empty() {
-            self.base.len()
-        } else {
-            self.as_btree().len()
-        }
-    }
-
-    /// Visit every `(key, value)` in strict lexicographical order without
-    /// materializing or cloning `base` when `delta` is small.
-    fn for_each_sorted(&self, mut f: impl FnMut(&str, i64)) {
-        if self.delta.is_empty() {
-            for (k, &v) in self.base.iter() {
-                f(k.as_str(), v);
-            }
-            return;
-        }
-        if let Some(mat) = self.materialized.get() {
-            for (k, &v) in mat.iter() {
-                f(k.as_str(), v);
-            }
-            return;
-        }
-        let dlen = self.delta.len();
-        if dlen > RULE_DELTA_LIMIT {
-            for (k, &v) in self.as_btree().iter() {
-                f(k.as_str(), v);
-            }
-            return;
-        }
-        let mut order = [0usize; RULE_DELTA_LIMIT];
-        for (i, slot) in order.iter_mut().enumerate().take(dlen) {
-            *slot = i;
-        }
-        // Tiny insertion sort over <= 16 delta entries (lexicographical key order).
-        for i in 1..dlen {
-            let cur = order[i];
-            let cur_key = self.delta[cur].0.as_str();
-            let mut j = i;
-            while j > 0 && self.delta[order[j - 1]].0.as_str() > cur_key {
-                order[j] = order[j - 1];
-                j -= 1;
-            }
-            order[j] = cur;
-        }
-        let mut base_it = self.base.iter().peekable();
-        let mut di = 0usize;
-        while di < dlen {
-            let (dk, dv) = &self.delta[order[di]];
-            let dks = dk.as_str();
-            while let Some(&(bk, &bv)) = base_it.peek() {
-                match bk.as_str().cmp(dks) {
-                    std::cmp::Ordering::Less => {
-                        f(bk.as_str(), bv);
-                        base_it.next();
-                    }
-                    std::cmp::Ordering::Equal => {
-                        base_it.next();
-                        break;
-                    }
-                    std::cmp::Ordering::Greater => break,
-                }
-            }
-            if let Some(val) = *dv {
-                f(dks, val);
-            }
-            di += 1;
-        }
-        for (bk, &bv) in base_it {
-            f(bk.as_str(), bv);
-        }
-    }
-}
-
-/// Mutable entry handle returned by [`Counters::entry`].
-pub struct CounterEntry<'a> {
-    inner: CounterEntryInner<'a>,
-}
-
-enum CounterEntryInner<'a> {
-    BTree(std::collections::btree_map::Entry<'a, String, i64>),
-    RuleShared {
-        side: &'a mut RuleCounters,
-        key: String,
-    },
-}
-
-impl<'a> CounterEntry<'a> {
-    #[inline]
-    pub fn or_insert(self, default: i64) -> &'a mut i64 {
-        match self.inner {
-            CounterEntryInner::BTree(entry) => entry.or_insert(default),
-            CounterEntryInner::RuleShared { side, key } => side.or_insert_shared(key, default),
-        }
-    }
-
-    #[inline]
-    pub fn or_insert_with<F: FnOnce() -> i64>(self, default: F) -> &'a mut i64 {
-        match self.inner {
-            CounterEntryInner::BTree(entry) => entry.or_insert_with(default),
-            CounterEntryInner::RuleShared { side, key } => {
-                if side.contains_key(&key) {
-                    side.or_insert_shared(key, 0)
-                } else {
-                    let val = default();
-                    side.or_insert_shared(key, val)
-                }
-            }
-        }
-    }
-
-    #[inline]
-    pub fn or_default(self) -> &'a mut i64 {
-        self.or_insert(0)
-    }
-
-    #[inline]
-    pub fn and_modify<F: FnOnce(&mut i64)>(self, f: F) -> Self {
-        match self.inner {
-            CounterEntryInner::BTree(entry) => CounterEntry {
-                inner: CounterEntryInner::BTree(entry.and_modify(f)),
-            },
-            CounterEntryInner::RuleShared { side, key } => {
-                if let Some(slot) = side.get_mut(&key) {
-                    f(slot);
-                }
-                CounterEntry {
-                    inner: CounterEntryInner::RuleShared { side, key },
-                }
-            }
-        }
-    }
-}
-
 /// A seat's named tallies, answering as one map.
 ///
 /// The rules keep tallies here that they read back (goody huts claimed,
@@ -9086,99 +8565,52 @@ impl<'a> CounterEntry<'a> {
 /// before.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Counters {
-    rules: RuleCounters,
+    rules: Arc<BTreeMap<String, i64>>,
     notes: Arc<BTreeMap<String, i64>>,
 }
 
 impl Counters {
-    #[inline]
-    pub fn get(&self, key: &str) -> Option<&i64> {
+    fn side(&self, key: &str) -> &BTreeMap<String, i64> {
         if is_agent_note(key) {
-            self.notes.get(key)
+            &self.notes
         } else {
-            self.rules.get(key)
+            &self.rules
         }
+    }
+
+    fn side_mut(&mut self, key: &str) -> &mut BTreeMap<String, i64> {
+        if is_agent_note(key) {
+            Arc::make_mut(&mut self.notes)
+        } else {
+            Arc::make_mut(&mut self.rules)
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&i64> {
+        self.side(key).get(key)
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut i64> {
-        if is_agent_note(key) {
-            if !self.notes.contains_key(key) {
-                return None;
-            }
-            Arc::make_mut(&mut self.notes).get_mut(key)
-        } else {
-            self.rules.get_mut(key)
-        }
+        self.side_mut(key).get_mut(key)
     }
 
-    #[inline]
     pub fn contains_key(&self, key: &str) -> bool {
-        if is_agent_note(key) {
-            self.notes.contains_key(key)
-        } else {
-            self.rules.contains_key(key)
-        }
-    }
-
-    #[inline]
-    pub(crate) fn add(&mut self, key: &str, by: i64) {
-        if is_agent_note(key) {
-            let notes = Arc::make_mut(&mut self.notes);
-            if let Some(slot) = notes.get_mut(key) {
-                *slot += by;
-            } else {
-                notes.insert(key.to_string(), by);
-            }
-        } else {
-            self.rules.add(key, by);
-        }
+        self.side(key).contains_key(key)
     }
 
     pub fn insert(&mut self, key: String, value: i64) -> Option<i64> {
-        if is_agent_note(&key) {
-            if let Some(&prev) = self.notes.get(&key) {
-                if prev == value {
-                    return Some(prev);
-                }
-            }
-            Arc::make_mut(&mut self.notes).insert(key, value)
-        } else {
-            self.rules.insert(key, value)
-        }
+        self.side_mut(&key).insert(key, value)
     }
 
     pub fn remove(&mut self, key: &str) -> Option<i64> {
-        if is_agent_note(key) {
-            if !self.notes.contains_key(key) {
-                return None;
-            }
-            Arc::make_mut(&mut self.notes).remove(key)
-        } else {
-            self.rules.remove(key)
-        }
+        self.side_mut(key).remove(key)
     }
 
-    pub fn entry(&mut self, key: String) -> CounterEntry<'_> {
+    pub fn entry(&mut self, key: String) -> std::collections::btree_map::Entry<'_, String, i64> {
         if is_agent_note(&key) {
-            CounterEntry {
-                inner: CounterEntryInner::BTree(Arc::make_mut(&mut self.notes).entry(key)),
-            }
+            Arc::make_mut(&mut self.notes).entry(key)
         } else {
-            self.rules.hot_mask |= rule_hot_bit(&key);
-            if self.rules.try_promote_or_flush_unique() {
-                CounterEntry {
-                    inner: CounterEntryInner::BTree(
-                        Arc::get_mut(&mut self.rules.base).unwrap().entry(key),
-                    ),
-                }
-            } else {
-                CounterEntry {
-                    inner: CounterEntryInner::RuleShared {
-                        side: &mut self.rules,
-                        key,
-                    },
-                }
-            }
+            Arc::make_mut(&mut self.rules).entry(key)
         }
     }
 
@@ -9200,65 +8632,13 @@ impl Counters {
         true
     }
 
-    #[inline]
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty() && self.notes.is_empty()
     }
 
-    #[inline]
-    pub(crate) fn rules_is_empty(&self) -> bool {
-        self.rules.is_empty()
-    }
-
-    pub(crate) fn has_rule_in_range(&self, start: &str, end_excl: &str) -> bool {
-        if self.rules.delta.is_empty() {
-            return self
-                .rules
-                .base
-                .range::<str, _>((
-                    std::ops::Bound::Included(start),
-                    std::ops::Bound::Excluded(end_excl),
-                ))
-                .next()
-                .is_some();
-        }
-        if self
-            .rules
-            .delta
-            .iter()
-            .any(|(k, v)| v.is_some() && k.as_str() >= start && k.as_str() < end_excl)
-        {
-            return true;
-        }
-        for (k, _) in self.rules.base.range::<str, _>((
-            std::ops::Bound::Included(start),
-            std::ops::Bound::Excluded(end_excl),
-        )) {
-            if !self
-                .rules
-                .delta
-                .iter()
-                .any(|(dk, dv)| dk == k && dv.is_none())
-            {
-                return true;
-            }
-        }
-        false
-    }
-
-    #[inline]
-    pub(crate) fn for_each_rule_sorted(&self, f: impl FnMut(&str, i64)) {
-        self.rules.for_each_sorted(f);
-    }
-
     /// Every tally, rules' and agents' together, in key order.
     pub fn iter(&self) -> std::vec::IntoIter<(&String, &i64)> {
-        let mut all: Vec<(&String, &i64)> = self
-            .rules
-            .as_btree()
-            .iter()
-            .chain(self.notes.iter())
-            .collect();
+        let mut all: Vec<(&String, &i64)> = self.rules.iter().chain(self.notes.iter()).collect();
         all.sort();
         all.into_iter()
     }
@@ -9275,7 +8655,7 @@ impl Counters {
 
     /// The tallies the rules keep: the part of this map that is the world.
     pub fn rules(&self) -> &BTreeMap<String, i64> {
-        self.rules.as_btree()
+        &self.rules
     }
 
     /// The stock agents' own notes.
@@ -19399,12 +18779,17 @@ impl Game {
 
     fn record_kill(&mut self, pid: usize, weapon: Option<&str>, victim: &Unit) {
         self.tally_combat_removal(pid, victim.owner, victim.kind);
-        let player = &mut self.players[pid];
-        bump(player, "kills");
+        bump(&mut self.players[pid], "kills");
         if let Some(kind) = weapon {
-            bump_prefixed(player, "kill_with:", kind);
+            *self.players[pid]
+                .counters
+                .entry(format!("kill_with:{kind}"))
+                .or_insert(0) += 1;
         }
-        bump_prefixed(player, "kill_kind:", victim.kind.as_str());
+        *self.players[pid]
+            .counters
+            .entry(format!("kill_kind:{}", victim.kind))
+            .or_insert(0) += 1;
         // The loss side of the same ledger. Only `kills` and `barbs_killed`
         // existed, so a game could say what an empire took from the
         // barbarians but never what the barbarians took from it. Free Cities
@@ -19602,76 +18987,3 @@ mod ranged_handicap_tests;
 
 #[cfg(test)]
 mod seat_cheat_level_tests;
-
-#[cfg(test)]
-mod rule_counters_delta_tests {
-    use super::*;
-
-    #[test]
-    fn shared_rule_counters_mutate_in_delta_without_cloning_base() {
-        let mut orig = Counters::default();
-        orig.insert("b_key".into(), 10);
-        orig.insert("d_key".into(), 20);
-        orig.insert("f_key".into(), 30);
-        assert_eq!(orig.get("warlords_throne_until"), None);
-
-        let mut fork = orig.clone();
-        assert!(Arc::ptr_eq(&orig.rules.base, &fork.rules.base));
-
-        // All shared rule mutations stay in `delta` without cloning `base`.
-        fork.add("b_key", 5);
-        fork.add("a_key", 1);
-        *fork.entry("c_key".into()).or_default() += 7;
-        fork.entry("d_key".into())
-            .and_modify(|v| *v += 2)
-            .or_insert(99);
-        fork.entry("e_key".into())
-            .and_modify(|v| *v += 99)
-            .or_insert(4);
-        assert_eq!(fork.remove("f_key"), Some(30));
-        assert_eq!(fork.remove("f_key"), None);
-        assert_eq!(fork.get("f_key"), None);
-        assert_eq!(fork.get_mut("f_key"), None);
-        *fork.get_mut("b_key").unwrap() += 1;
-        fork.insert("warlords_throne_until".into(), 55);
-        assert!(Arc::ptr_eq(&orig.rules.base, &fork.rules.base));
-        assert_eq!(fork.get("warlords_throne_until"), Some(&55));
-        assert_eq!(orig.get("warlords_throne_until"), None);
-
-        // `for_each_rule_sorted` matches materialized `rules()` in exact lexical order.
-        let mut streamed = Vec::new();
-        fork.for_each_rule_sorted(|k, v| streamed.push((k.to_string(), v)));
-        let expected: Vec<(String, i64)> = vec![
-            ("a_key".into(), 1),
-            ("b_key".into(), 16),
-            ("c_key".into(), 7),
-            ("d_key".into(), 22),
-            ("e_key".into(), 4),
-            ("warlords_throne_until".into(), 55),
-        ];
-        assert_eq!(streamed, expected);
-        let mat: Vec<(String, i64)> = fork.rules().iter().map(|(k, &v)| (k.clone(), v)).collect();
-        assert_eq!(mat, expected);
-
-        // Original is completely untouched.
-        assert_eq!(orig.get("b_key"), Some(&10));
-        assert_eq!(orig.get("d_key"), Some(&20));
-        assert_eq!(orig.get("f_key"), Some(&30));
-        assert_eq!(orig.get("a_key"), None);
-
-        // Serialization and round-trip match exact map equality.
-        let json = serde_json::to_string(&fork).unwrap();
-        let back: Counters = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, fork);
-        assert_eq!(back.get("warlords_throne_until"), Some(&55));
-
-        // Compaction past RULE_DELTA_LIMIT preserves every entry cleanly.
-        let mut heavy = orig.clone();
-        for i in 0..24 {
-            heavy.add(&format!("k_{i:02}"), i as i64 + 1);
-        }
-        assert_eq!(heavy.len(), 27);
-        assert_eq!(heavy.get("k_23"), Some(&24));
-        assert_eq!(orig.len(), 3);
-    }
-}

@@ -5718,14 +5718,15 @@ impl Game {
                     }
                 }
                 mix(&mut owner_sig, active_alliances);
-                player.counters.for_each_rule_sorted(|ks, v| {
+                for (k, &v) in player.counters.rules() {
+                    let ks = k.as_str();
                     if ks.starts_with("commit:")
                         || ks.starts_with("trained:")
                         || ks.starts_with("purchased:")
                         || ks.starts_with("rock_concert:")
                         || ks.starts_with("strongest_")
                     {
-                        return;
+                        continue;
                     }
                     mix_str(&mut owner_sig, ks);
                     if ks == "warlords_throne_until" {
@@ -5733,7 +5734,7 @@ impl Game {
                     } else {
                         mix(&mut owner_sig, v as u64);
                     }
-                });
+                }
                 mix(&mut owner_sig, player.great_work_pieces.len() as u64);
                 for piece in &player.great_work_pieces {
                     mix_str(&mut owner_sig, piece.kind.as_str());
@@ -5815,7 +5816,7 @@ impl Game {
         }
         let may_have_gw = !player.great_work_pieces.is_empty()
             || !player.gp_claimed.is_empty()
-            || !player.counters.rules_is_empty();
+            || !player.counters.rules().is_empty();
         let mode_flags = u8::from(has_luxury_congress) | (u8::from(may_have_gw) << 1);
         let cities_gen = self.cities.owner_generation(owner);
         let garrison_units_epoch = if has_garrison_policy {
@@ -8196,7 +8197,7 @@ impl Game {
             || ((!city.buildings.is_empty()
                 || !city.wonders.is_empty()
                 || self.city_has_palace(city))
-                && (!player.gp_claimed.is_empty() || !player.counters.rules_is_empty()));
+                && (!player.gp_claimed.is_empty() || !player.counters.rules().is_empty()));
         let cs_mask = match precomputed_cs_mask {
             Some(mask) => mask,
             None => {

@@ -469,58 +469,9 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether any city that `pid` owns (or could capture from a current war
-    /// enemy during a military pre-pass) has a war-enemy land military unit
-    /// within `CENTRE_THREAT_REACH`. When `false`, `keeps_the_centre` cannot
-    /// hold for any unit before or after the pre-pass.
-    fn any_city_could_be_centre_threatened(&self, g: &Game, pid: usize) -> bool {
-        let reach = super::centre_keeps_its_garrison::CENTRE_THREAT_REACH;
-        let war_mask = g.war_mask_cached(pid);
-        if war_mask == Some(0) {
-            return false;
-        }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
-        let enemy_near_cities = |enemy: &crate::game::Unit| -> bool {
-            if enemy.owner == pid || enemy.hp <= 0 || !g.is_at_war(pid, enemy.owner) {
-                return false;
-            }
-            let spec = &g.rules.units[enemy.kind];
-            if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-                return false;
-            }
-            for city in g.cities.values() {
-                if (city.owner == pid || g.is_at_war(pid, city.owner))
-                    && flat_dist.dist(g, city.pos, enemy.pos) <= reach
-                {
-                    return true;
-                }
-            }
-            false
-        };
-        if let Some(mut mask) = war_mask {
-            let by_owner = g.units.by_owner_arc();
-            while mask != 0 {
-                let owner = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
-                if let Some(uids) = by_owner.get(owner) {
-                    for &uid in uids {
-                        if let Some(enemy) = g.units.get(&uid) {
-                            if enemy_near_cities(enemy) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-            false
-        } else {
-            g.units.values().any(enemy_near_cities)
-        }
-    }
-
     /// O(1) pre-check: whether any claim source whose owner does not act for
     /// `step` could currently hold a unit.
-    fn has_potential_crossing_claim(&self, g: &Game, pid: usize, step: OrderStep) -> bool {
+    fn has_potential_crossing_claim(&self, g: &Game, step: OrderStep) -> bool {
         (!Owner::SiegeTaker.acts_for(step) && !self.reserved_units.is_empty())
             || (!Owner::Amphibious.acts_for(step)
                 && self.amphibious_on()
@@ -528,9 +479,7 @@ impl AdvancedAi {
                     .amphibious_train
                     .as_ref()
                     .is_some_and(|train| !train.members.is_empty()))
-            || (!Owner::CentreKeeper.acts_for(step)
-                && self.centre_keeps_its_garrison
-                && self.any_city_could_be_centre_threatened(g, pid))
+            || (!Owner::CentreKeeper.acts_for(step) && self.centre_keeps_its_garrison)
             || (!Owner::DefendPost.acts_for(step)
                 && self.defend_hold_on()
                 && self.defend_hold_plan.turn == g.turn
@@ -578,16 +527,11 @@ impl AdvancedAi {
             return false;
         }
         // Moving onto a threatened City Center during the pass can create a
-        // dynamic `CentreKeeper` claim when `centre-keeps-its-garrison` is on,
-        // but only if a war-enemy land military unit actually stands within
-        // `CENTRE_THREAT_REACH` of an own or capturable city.
-        if self.centre_keeps_its_garrison
-            && !Owner::CentreKeeper.acts_for(step)
-            && self.any_city_could_be_centre_threatened(g, pid)
-        {
+        // dynamic `CentreKeeper` claim when `centre-keeps-its-garrison` is on.
+        if self.centre_keeps_its_garrison && !Owner::CentreKeeper.acts_for(step) {
             return false;
         }
-        if !self.has_potential_crossing_claim(g, pid, step) {
+        if !self.has_potential_crossing_claim(g, step) {
             return true;
         }
         !g.units.values().any(|unit| {

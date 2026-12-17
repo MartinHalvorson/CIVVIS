@@ -215,7 +215,6 @@ type CitizenPlanSelection = (Vec<Pos>, Vec<String>);
 
 thread_local! {
     static CITIZEN_CANDS: RefCell<Vec<CitizenJob>> = const { RefCell::new(Vec::new()) };
-    static CITIZEN_IDX_KEYS: RefCell<Vec<u128>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_TILE_IDX: RefCell<Vec<(Pos, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_YIELD_SPEC_IDX: RefCell<Vec<(Name, u32)>> = const { RefCell::new(Vec::new()) };
     static CITIZEN_SPEC_DISTRICTS: RefCell<Vec<(Name, Yields)>> = const { RefCell::new(Vec::new()) };
@@ -1686,29 +1685,6 @@ impl Game {
                         }
                     }
                     all_mask & !((1u64 << w0.idx) | (1u64 << w1.idx))
-                } else if idx_ordered {
-                    // Pack `(tier: 2 bits, desc_val: 64 bits, idx: 6 bits)` into a
-                    // single `u128` in a reused TLS buffer so `select_nth_unstable`
-                    // runs pure integer comparisons with zero stack zero-init and
-                    // zero closure dispatch.
-                    CITIZEN_IDX_KEYS.with(|kcell| {
-                        let mut keys = kcell.borrow_mut();
-                        keys.clear();
-                        keys.reserve(n);
-                        for (idx, job) in cands.iter().enumerate() {
-                            keys.push(
-                                (u128::from(job.fallback_tier) << 70)
-                                    | (u128::from(f64_desc_key(job.value)) << 6)
-                                    | (idx as u128),
-                            );
-                        }
-                        keys.select_nth_unstable(workers - 1);
-                        let mut m = 0u64;
-                        for &k in &keys[..workers] {
-                            m |= 1u64 << ((k & 63) as usize);
-                        }
-                        m
-                    })
                 } else {
                     // Pack `(desc_val, tier, idx)` into a 16-byte struct so
                     // `select_nth_unstable_by` fits 4 entries per cache line and
@@ -1726,12 +1702,23 @@ impl Game {
                             idx: idx as u8,
                         };
                     }
-                    keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
-                        a.tier
-                            .cmp(&b.tier)
-                            .then_with(|| a.desc_val.cmp(&b.desc_val))
-                            .then_with(|| cands[a.idx as usize].key.cmp(&cands[b.idx as usize].key))
-                    });
+                    if idx_ordered {
+                        keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
+                            a.tier
+                                .cmp(&b.tier)
+                                .then_with(|| a.desc_val.cmp(&b.desc_val))
+                                .then_with(|| a.idx.cmp(&b.idx))
+                        });
+                    } else {
+                        keys[..n].select_nth_unstable_by(workers - 1, |a, b| {
+                            a.tier
+                                .cmp(&b.tier)
+                                .then_with(|| a.desc_val.cmp(&b.desc_val))
+                                .then_with(|| {
+                                    cands[a.idx as usize].key.cmp(&cands[b.idx as usize].key)
+                                })
+                        });
+                    }
                     let mut m = 0u64;
                     for k in &keys[..workers] {
                         m |= 1u64 << k.idx;

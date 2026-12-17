@@ -38,6 +38,43 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-16: seven caches that saved nothing, and the count that shows it
+
+Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or
+"Speed up ..." merged. They added 36,185 lines and deleted 11,924. Every one
+played the same games as its parent in the `paired-cost` job, and none quoted
+a speed measurement in its body. The job's own readings, compounded, say the
+63 together took between 2% (median pair) and 7% (pooled) off a turn. Most of
+them individually read inside the job's 1% noise floor, so nothing on the pull
+request said whether the new cache was worth keeping.
+
+Counting instructions settles it. `speed_ab.py` now prints them on a Mac
+(`/usr/bin/time -l`); a hosted runner is a virtual machine and has no such
+counter. The table is one `release` `gene_screen` of `main` at `14414d8e76`
+against the same commit with one pull request reverted, on tournament seeds
+91334000 onward with other work running (load average 12 to 17). Every game was
+identical.
+
+| Reverted | Net lines it had added | Games | Instructions without it, median [range] |
+|---|---:|---:|---:|
+| #8138 | 687 | 6 | -0.01% [-0.17, +0.04] |
+| #8130 | 173 | 8 | -0.05% [-0.17, +0.03] |
+| #8129 | 222 | 8 | -0.02% [-0.27, +0.02] |
+| #8128 | 241 | 8 | -0.05% [-0.39, +0.03] |
+| #8119 | 120 | 8 | +0.05% [-0.08, +0.20] |
+| #8118 | 652 | 6 | -0.06% [-0.27, +0.03] |
+| #8117 | 705 | 8 | +0.16% [+0.05, +0.20] |
+| #8107 | 1,390 | 8 | +1.73% [+1.22, +2.07] |
+
+Cycles moved by less than their own scatter in every row (single pairs ranged
+from -12% to +16%), which is why the seconds could not decide any of them.
+#8107 pays and stays. The other seven are reverted in #8148.
+
+The profile of the same build is flat: after `memmove` (3.1%) and `memcmp`
+(1.7%) the largest function is 1.5% of the samples. Another cache in front of a
+1% function can save at most 1%. What is left to win is fewer calls from the
+planner, not a cheaper call.
+
 ## 2026-11-24: profile-guided optimization saves 3-5% of the clock in the release build
 
 The 2026-11-15 section below found PGO cut instructions by 9.8% but could not

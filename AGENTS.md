@@ -198,6 +198,15 @@ green; something simply asserts a fact that nothing verifies.
   green rows in `docs/MECHANICS.md` knew. `tools/civ6_scripts.py grep
   <regex>` finds the line on a fleet Mac; `check-pr` posts a notice, never a
   block, when such a PR carries no citation.
+- **A speed change is counted before it merges, and one that does not pay is
+  deleted.** Build `gene_screen` in `release` with and without the change and
+  run `python3 tools/speed_ab.py --workload tournament --baseline OLD
+  --candidate NEW --games 6` on a Mac. Its `counted, per game` line repeats to
+  about 0.1% on a busy host, where the seconds CI reads resolve about 1%. Quote
+  that line in the PR. A cache or fast path that saves less than 0.3% of the
+  instructions is not worth its lines, however good the argument for it: seven
+  that had merged on the argument alone saved nothing (#8148,
+  `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s
