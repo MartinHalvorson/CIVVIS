@@ -3,10 +3,8 @@ use super::*;
 /// The fixture's turn limit.
 const LIMIT: u32 = 180;
 
-fn seat(gene: bool) -> AdvancedAi {
-    let ai = AdvancedAi::targeting(VictoryTarget::Score);
-    if gene {}
-    ai
+fn seat() -> AdvancedAi {
+    AdvancedAi::targeting(VictoryTarget::Score)
 }
 
 /// One city of seven citizens with an empty queue, every unit removed, a few
@@ -66,7 +64,7 @@ fn left(game: &Game) -> u32 {
 #[test]
 fn a_scoring_head_keeps_its_place() {
     let (mut game, city) = late_city();
-    let ai = seat(true);
+    let ai = seat();
     let rest = left(&game);
     let best = ai
         .score_sprint_best(&game, 0, city, rest, None)
@@ -83,7 +81,7 @@ fn a_scoring_head_keeps_its_place() {
 #[test]
 fn nothing_starts_that_cannot_finish() {
     let (mut game, city) = late_city();
-    let ai = seat(true);
+    let ai = seat();
     let monument = Item::Building {
         building: Name::new("monument"),
     };
@@ -200,7 +198,7 @@ fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
 #[test]
 fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
     let (mut g, cid, _, _) = close_host_duel();
-    let ai = seat(true);
+    let ai = seat();
     let district = crate::name!("neighborhood");
     let item = Item::District {
         district,
@@ -329,7 +327,7 @@ fn cheapest_gold_building(game: &mut Game) -> (Name, f64) {
 #[test]
 fn the_reserve_stays_in_the_bank() {
     let (mut game, city) = late_city();
-    let ai = seat(true);
+    let ai = seat();
     let (_, price) = cheapest_gold_building(&mut game);
     // One Gold short of the cheapest building over the reserve.
     let bank = TALLY_SPRINT_GOLD_RESERVE + price - 1.0;

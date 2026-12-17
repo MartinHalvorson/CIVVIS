@@ -37,10 +37,9 @@ fn front() -> (Game, u32, u32) {
     (g, walled, open)
 }
 
-fn controller(on: bool) -> AdvancedAi {
+fn controller() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_siege_commitment();
-    if on {}
     ai
 }
 
@@ -49,7 +48,7 @@ fn a_taker_past_the_march_does_not_count() {
     let (mut g, walled, _) = front();
     g.spawn_test_unit("heavy_chariot", 0, (8, 8));
     assert_eq!(
-        controller(true).capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
+        controller().capture_opportunity_city(&g, 0, walled, GrandStrategy::Conquest),
         None,
         "ten tiles from the open city is past the march"
     );

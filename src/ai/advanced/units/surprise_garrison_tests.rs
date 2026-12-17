@@ -44,10 +44,9 @@ fn board() -> (Game, StrategicPlan, u32, u32, usize, Pos, Pos) {
     (g, plan, fighter, raider, barb, city, raid)
 }
 
-fn controller(armed: bool) -> AdvancedAi {
+fn controller() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.battlefront_observation = false;
-    if armed {}
     ai
 }
 
@@ -56,7 +55,7 @@ fn a_ready_kill_is_not_dropped_for_the_garrison_call() {
     let (mut g, plan, fighter, raider, _, city, _) = board();
     g.relocate(raider, (15, 12));
     g.units.get_mut(&raider).unwrap().hp = 1;
-    let mut ai = controller(true);
+    let mut ai = controller();
     assert!(ai.advanced_military_step(&mut g, 0, fighter, &plan));
     assert!(!g.units.contains_key(&raider));
     assert_ne!(g.units[&fighter].pos, city);
