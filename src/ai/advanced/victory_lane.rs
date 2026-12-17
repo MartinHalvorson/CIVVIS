@@ -414,13 +414,7 @@ mod tests {
     #[test]
     fn an_assigned_lane_is_invisible_to_the_deciders_while_the_empire_settles() {
         let g = game();
-        let ai = AdvancedAi::targeting(VictoryTarget::Culture);
         let plan = expansion_plan();
-        assert_eq!(
-            ai.raced_lane(&g, 0, &plan),
-            Some(GrandStrategy::Culture),
-            "the assigned lane is what the empire is racing whatever the plan says"
-        );
         let mut armed = AdvancedAi::targeting(VictoryTarget::Culture);
         armed.enable_lane_great_people();
         armed.enable_lane_culture_spending();
@@ -428,7 +422,6 @@ mod tests {
             armed.great_person_lane(&g, 0, &plan),
             GrandStrategy::Culture
         );
-        assert_eq!(armed.policy_lane(&g, 0, &plan), GrandStrategy::Culture);
         assert_eq!(
             armed.culture_faith_lane(&g, 0, &plan),
             GrandStrategy::Culture

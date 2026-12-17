@@ -31,7 +31,7 @@
 //!
 //! **What it does.** With `monument-first` on, a city of ours other than the
 //! capital that has no Monument and can finish one within
-//! [`CAPITAL_MONUMENT_MAX_STANDARD`] standard turns takes an idle queue for
+//! [`MONUMENT_MAX_STANDARD`] standard turns takes an idle queue for
 //! it, straight after the floor's Settler, the backlog's first Builder and
 //! the capital's own Monument claim, and ahead of the Granary, the deterrent,
 //! the Trader and the Campus claims. It displaces nothing: a working queue
@@ -55,7 +55,7 @@
 //!
 //! Off, nothing runs.
 
-use super::capital_monument::CAPITAL_MONUMENT_MAX_STANDARD;
+use super::culture_monuments::MONUMENT_MAX_STANDARD;
 use super::*;
 
 impl AdvancedAi {
@@ -88,8 +88,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(CAPITAL_MONUMENT_MAX_STANDARD) as f64)
-            .then_some((monument, turns))
+        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD) as f64).then_some((monument, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene opens

@@ -18,7 +18,7 @@
 //!
 //! **What the gene does.** For a Culture seat with two cities or more and no
 //! major at war with us, a city with no Monument that can finish one within
-//! `CAPITAL_MONUMENT_MAX_STANDARD` standard turns claims it: an idle queue,
+//! `MONUMENT_MAX_STANDARD` standard turns claims it: an idle queue,
 //! or one over a deferrable head that keeps its progress (the Theater
 //! claim's rule: a Settler, Walls, a wonder, a project, the faith defence's
 //! buildings and anything finishing this turn keep their place). The heads
@@ -91,8 +91,15 @@
 //! Off, or for any other victory target, nothing changes; a Culture seat
 //! plays as before with the gene on.
 
-use super::capital_monument::{CAPITAL_MONUMENT_MAX_STANDARD, CAPITAL_MONUMENT_MIN_CITIES};
 use super::*;
+
+/// The longest a claimed Monument may take, in standard turns (ten live turns
+/// at Online).
+pub(crate) const MONUMENT_MAX_STANDARD: u32 = 20;
+
+/// Cities standing (not settlers on the road) before a city stops for its
+/// Monument.
+pub(crate) const MONUMENT_MIN_CITIES: usize = 2;
 
 /// Version two: an at-war major's soldier this close to a city holds its
 /// Monument claim.
@@ -164,7 +171,7 @@ impl AdvancedAi {
         let min_cities = if science_like {
             SCIENCE_MONUMENT_MIN_CITIES
         } else {
-            CAPITAL_MONUMENT_MIN_CITIES
+            MONUMENT_MIN_CITIES
         };
         let city = g.cities.get(&cid)?;
         if city.owner != pid
@@ -182,8 +189,7 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        (turns <= g.standard_duration(CAPITAL_MONUMENT_MAX_STANDARD) as f64)
-            .then_some((monument, turns))
+        (turns <= g.standard_duration(MONUMENT_MAX_STANDARD) as f64).then_some((monument, turns))
     }
 
     /// Whether `item` at the head of `cid` is the Monument this gene claims

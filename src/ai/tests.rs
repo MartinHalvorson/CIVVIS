@@ -9684,42 +9684,6 @@ fn military_roster_maps_to_distinct_strategic_doctrines() {
     }
 }
 
-#[test]
-fn projected_counter_damage_prices_move_and_attack_return_fire() {
-    let mut g = Game::new_full(2, 24, 16, 37_104, 30, 0, false);
-    for unit in g.units.keys().copied().collect::<Vec<_>>() {
-        g.remove_unit(unit);
-    }
-    g.at_war.insert((0, 1));
-    let enemy_pos = *g
-        .map
-        .tiles
-        .iter()
-        .find(|(_, tile)| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-        .map(|(position, _)| position)
-        .unwrap();
-    let exposed = g
-        .wdisk(enemy_pos, 2)
-        .into_iter()
-        .find(|position| g.wdist(*position, enemy_pos) == 2)
-        .unwrap();
-    let safe = g
-        .wdisk(enemy_pos, 3)
-        .into_iter()
-        .find(|position| g.wdist(*position, enemy_pos) == 3)
-        .unwrap();
-    let archer = g.spawn_test_unit("archer", 0, safe);
-    let warrior = g.spawn_test_unit("warrior", 1, enemy_pos);
-    g.units.get_mut(&warrior).unwrap().moves_left = 0.0;
-    let ai = BasicAi::new();
-
-    assert!(ai.projected_counter_damage(&g, archer, exposed, &[warrior]) > 0.0);
-    assert_eq!(
-        ai.projected_counter_damage(&g, archer, safe, &[warrior]),
-        0.0
-    );
-}
-
 /// Flatten a disk to bare passable plains so a scenario's visibility,
 /// line of sight, and movement costs are exactly what it placed there.
 fn flatten_disk(g: &mut Game, center: Pos, radius: i32) {

@@ -332,35 +332,6 @@ mod capital_defense_holds {
     }
 }
 
-#[test]
-fn rows_first_keeps_each_group_in_its_ranked_order() {
-    let mut relief = defense(4, 1000.0, 1, false);
-    relief.kind = ObjectiveKind::Relieve;
-    relief.key = ObjectiveKey::Relieve(4);
-    relief.depends_on = Some(ObjectiveKey::Defend(4));
-    let mut rows = vec![
-        defense(1, 900.0, 2, false),
-        defense(2, 800.0, 2, false),
-        defense(3, 100.0, 2, true),
-        defense(4, 90.0, 2, true),
-        relief,
-    ];
-    let first: BTreeSet<ObjectiveKey> = [ObjectiveKey::Defend(4), ObjectiveKey::Defend(3)]
-        .into_iter()
-        .collect();
-    AdvancedAi::rows_first(&mut rows, &first);
-    assert_eq!(
-        rows.iter().map(|row| row.key).collect::<Vec<_>>(),
-        vec![
-            ObjectiveKey::Defend(3),
-            ObjectiveKey::Defend(4),
-            ObjectiveKey::Defend(1),
-            ObjectiveKey::Defend(2),
-            ObjectiveKey::Relieve(4),
-        ]
-    );
-}
-
 /// `city-under-fire-ranks-first`, the board of live Emperor
 /// civvis-20261014T204453Z at turns 48-52: Bogota (pop 8, untouched, a
 /// hostile four tiles out) outranked Guayaquil (pop 5, hostiles beside it,

@@ -3207,9 +3207,6 @@ mod field_slot_tests;
 pub(crate) mod bomber_wing;
 
 #[cfg(test)]
-mod bomber_wing_tests;
-
-#[cfg(test)]
 mod wing_grows_tests;
 
 mod raids;

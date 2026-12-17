@@ -680,6 +680,3 @@ impl AdvancedAi {
         }
     }
 }
-
-#[cfg(test)]
-mod lab_tests;

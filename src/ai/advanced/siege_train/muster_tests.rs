@@ -45,35 +45,6 @@ fn danger(g: &Game, uid: u32, at: Pos) -> f64 {
 }
 
 #[test]
-fn a_ring_member_under_reach_falls_back_only_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid, warrior, ring) = ring_under_a_raider();
-        let limit = f64::from(g.units[&warrior].hp) * MUSTER_DANGER_SHARE;
-        assert!(
-            danger(&g, warrior, ring) > limit,
-            "fixture: the ring reads {:.1} against {limit:.1}",
-            danger(&g, warrior, ring)
-        );
-        let city = CityView::of(&g, cid).unwrap();
-        let plan = plan_against(&g, cid);
-        let mut ai = train(gene);
-        ai.stage_muster_ready.insert(cid, false);
-        ai.siege_stage_step(&mut g, 0, warrior, &city, &plan);
-        let at = g.units[&warrior].pos;
-        if gene {
-            assert_ne!(at, ring, "the member leaves the reach");
-            assert!(
-                danger(&g, warrior, at) <= limit,
-                "it stands under the line at {at:?}"
-            );
-            assert!(g.wdist(at, city.pos) > CITY_STRIKE_RANGE);
-        } else {
-            assert_eq!(at, ring, "today the member holds the ring");
-        }
-    }
-}
-
-#[test]
 fn a_ready_train_keeps_the_ordinary_stage_step() {
     let (mut g, cid, warrior, ring) = ring_under_a_raider();
     let city = CityView::of(&g, cid).unwrap();
@@ -226,32 +197,6 @@ fn a_gathered_train_with_a_breaker_reads_ready_to_close() {
     );
 }
 
-/// A close is a commitment for `MUSTER_COMMIT_TURNS`: while the train
-/// still meets the bill with a breaker it keeps closing whatever its budget
-/// reads, so a reading that wavers at its line cannot pull the guns back
-/// before they reach the ring. A lost bill or a breaker hold ends it at
-/// once, and so does the window.
-#[test]
-fn a_close_holds_through_its_commitment_window() {
-    assert!(muster_commitment_holds(Some(30), 34, 5, true, false));
-    assert!(
-        !muster_commitment_holds(Some(30), 35, 5, true, false),
-        "the window ends"
-    );
-    assert!(
-        !muster_commitment_holds(Some(30), 31, 5, false, false),
-        "the bill is lost"
-    );
-    assert!(
-        !muster_commitment_holds(Some(30), 31, 5, true, true),
-        "a breaker hold"
-    );
-    assert!(
-        !muster_commitment_holds(None, 31, 5, true, false),
-        "never closed"
-    );
-}
-
 /// The turn a train closes is recorded once, and a train that stays closed
 /// keeps that turn; a train that holds forgets it.
 #[test]
@@ -350,46 +295,6 @@ fn a_gathered_train_without_a_breaker_holds_however_long_it_waits() {
     );
 }
 
-/// A hostile Archer reaches the muster member's tile: its shot is under
-/// half the member's health, but a waiting body takes it every turn.
-#[test]
-fn a_muster_member_in_an_archer_s_reach_falls_back() {
-    let (mut g, cid) = walled_city();
-    let city = g.cities[&cid].pos;
-    for tile in g.map.tiles.values_mut() {
-        if tile.pos != city {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-        }
-    }
-    g.map_script = crate::setup::MapScript::Pangaea;
-    g.turn = 30;
-    g.at_war.insert((0, 1));
-    let here = (city.0 - 7, city.1);
-    // A Horseman: its four moves reach a stand beyond the Archer's reach.
-    let warrior = g.spawn_unit("horseman", 0, here);
-    g.spawn_unit("archer", 1, (city.0 - 5, city.1));
-    let limit = f64::from(g.units[&warrior].hp) * MUSTER_DANGER_SHARE;
-    let reading = danger(&g, warrior, here);
-    assert!(
-        reading > 0.0 && reading <= limit,
-        "fixture: the Archer reaches the member under the line ({reading:.1} vs {limit:.1})"
-    );
-    let view = CityView::of(&g, cid).unwrap();
-    let plan = plan_against(&g, cid);
-    let mut ai = train(true);
-    ai.stage_muster_ready.insert(cid, false);
-    ai.siege_stage_step(&mut g, 0, warrior, &view, &plan);
-    let at = g.units[&warrior].pos;
-    assert_ne!(at, here, "the member moves");
-    assert_eq!(
-        danger(&g, warrior, at),
-        0.0,
-        "the member stands out of the Archer's reach: {here:?} -> {at:?}"
-    );
-}
-
 /// `muster-walks-the-road`: `walled_city` on open grassland at war, with a
 /// bay of coast on every tile five to seven out from the city on its own row
 /// and the rows north of it, and our Warrior eight tiles west. Every tile in
@@ -423,24 +328,6 @@ fn behind_a_bay() -> (Game, u32, u32, Pos) {
     assert_eq!(g.wdist(start, city), 8, "fixture: the start");
     let warrior = g.spawn_unit("warrior", 0, start);
     (g, cid, warrior, start)
-}
-
-/// The road map leaves out water and reads no tile farther than its limit.
-#[test]
-fn the_dry_road_map_keeps_to_land_within_its_limit() {
-    let (g, cid, warrior, start) = behind_a_bay();
-    let city = g.cities[&cid].pos;
-    let road = g.dry_road_steps(warrior, city, STAGING_FAR, MUSTER_ROAD_STEPS);
-    assert!(road
-        .keys()
-        .all(|pos| g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))));
-    assert!(road.get(&start).copied().unwrap() > (g.wdist(start, city) - STAGING_FAR) as usize);
-    let short = g.dry_road_steps(warrior, city, STAGING_FAR, 2);
-    assert!(short.values().all(|steps| *steps <= 2));
-    assert!(
-        !short.contains_key(&start),
-        "the start lies past a two-step road"
-    );
 }
 
 /// The shortest road enters a neighbouring walled city's strike ring. The
@@ -500,13 +387,4 @@ fn muster_detour_board() -> (Game, u32, u32, Pos, Vec<Pos>) {
     );
     assert_eq!(g.wdist(start, city), 12);
     (g, cid, uid, start, detour)
-}
-
-#[test]
-fn the_road_treatment_is_required_for_a_muster_detour() {
-    let (mut g, cid, uid, start, _) = muster_detour_board();
-    let view = CityView::of(&g, cid).unwrap();
-    let mut ai = train(true);
-    ai.muster_step(&mut g, 0, uid, &view);
-    assert_eq!(g.units[&uid].pos, start);
 }

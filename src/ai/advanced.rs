@@ -11194,8 +11194,6 @@ mod food_focus_grows_the_small_city;
 /// `advanced/foreign_site_open_border.rs`.
 mod foreign_site_open_border;
 
-/// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
-mod capital_monument;
 /// `monument-first`: a city with no Monument opens on one, and the routine
 /// claims leave it there. See `advanced/monument_first.rs`.
 mod monument_first;
@@ -11836,9 +11834,6 @@ mod aqueduct_claims_the_capped_queue;
 /// the second city stands. See `advanced/astrology_before_the_second_city.rs`.
 mod astrology_before_the_second_city;
 mod backlog_builder_takes_the_queue;
-/// `band-buys-near-the-stage`: a Rock Band is bought in the city nearest a
-/// stage it can play. See `advanced/band_buys_near_the_stage.rs`.
-mod band_buys_near_the_stage;
 mod band_hunt;
 /// `band-plays-its-stage`: a Rock Band's promotion is priced by the stages its
 /// survival depends on. See `advanced/band_plays_its_stage.rs`.
@@ -11855,6 +11850,9 @@ mod band_plays_the_stage_at_hand;
 /// stage it can really reach; a refused trip turns it to another host. See
 /// `advanced/band_plays_what_it_can_reach.rs`.
 mod band_plays_what_it_can_reach;
+/// `band-buys-near-the-stage`: a Rock Band is bought in the city nearest a
+/// stage it can play. See `advanced/band_buys_near_the_stage.rs`.
+mod band_stages;
 /// `band-stall-bars-no-host`: a Rock Band trip the host walked nowhere bars
 /// its host only on the second turn running. See
 /// `advanced/band_stall_bars_no_host.rs`.

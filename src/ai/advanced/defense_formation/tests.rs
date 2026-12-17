@@ -181,30 +181,18 @@ fn the_independent_gene_is_off_in_both_controllers() {
 fn the_later_movement_score_cannot_restore_a_denied_outward_shot() {
     let (mut g, mut ai, uid, cid, far, _) = board();
     let center = g.cities[&cid].pos;
-    let group = ai.force_groups[0].clone();
     let outward = g
         .wring(center, 3)
         .into_iter()
         .filter(|p| g.map.get(*p).is_some())
         .min_by_key(|p| g.wdist(*p, far))
         .unwrap();
-    let score = |g: &Game, ai: &AdvancedAi, tile| {
-        ai.strike_opening_value(super::super::StrikeOpening {
-            g,
-            pid: 0,
-            uid,
-            tile,
-            group: &group,
-            enemies: &[1],
-            visible: None,
-        })
-    };
-    assert_eq!(score(&g, &ai, outward), 0.0);
+    assert!(!ai.leaves_defensive_reach(&g, 0, uid, outward));
     ai.enable_defenders_keep_the_city_in_reach();
-    assert_eq!(score(&g, &ai, outward), f64::NEG_INFINITY);
-    assert_eq!(score(&g, &ai, g.units[&uid].pos), 0.0);
+    assert!(ai.leaves_defensive_reach(&g, 0, uid, outward));
+    assert!(!ai.leaves_defensive_reach(&g, 0, uid, g.units[&uid].pos));
     g.units.get_mut(&uid).unwrap().hp = 30;
-    assert_eq!(score(&g, &ai, outward), 0.0);
+    assert!(!ai.leaves_defensive_reach(&g, 0, uid, outward));
 }
 
 use super::super::battle_planner::{DangerField, PositionPlan};

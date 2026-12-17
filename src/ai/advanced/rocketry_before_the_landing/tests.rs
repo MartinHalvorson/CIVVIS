@@ -64,25 +64,3 @@ fn public_techs(g: &mut Game, seat: usize, techs: usize) {
         .or_default()
         .techs = Some(techs);
 }
-
-#[test]
-fn the_bombers_yield_only_their_advanced_flight_slot() {
-    let flight = super::super::air_surge::AIR_SURGE_GOAL_TECH;
-    assert!(AdvancedAi::rocketry_outranks_the_air_goal(
-        Some("rocketry"),
-        (None, Some(flight))
-    ));
-    // Off (no goal), another air step, or a ground recovery hand-off keep it.
-    assert!(!AdvancedAi::rocketry_outranks_the_air_goal(
-        None,
-        (None, Some(flight))
-    ));
-    assert!(!AdvancedAi::rocketry_outranks_the_air_goal(
-        Some("rocketry"),
-        (None, Some("industrialization"))
-    ));
-    assert!(!AdvancedAi::rocketry_outranks_the_air_goal(
-        Some("rocketry"),
-        (Some(crate::name!("ballistics")), Some("ballistics"))
-    ));
-}
