@@ -6198,6 +6198,12 @@ pub const GENES: &[Gene] = &[
     // government civic and ranked below the decisive window's Corps civic.
     // See `advanced/statue_civic_skips_the_tier_two_wait.rs`.
     Gene { tag: "statue-civic-skips-the-tier-two-wait", field: "statue_civic_skips_the_tier_two_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_skips_the_tier_two_wait, disable: AdvancedAi::disable_statue_civic_skips_the_tier_two_wait },
+    // `spies-mass-on-the-leading-racer`: once the leading space racer has
+    // landed a project, a Spy in another racer's city leaves for a free pad
+    // city of the leader. Live 6P Deity 12-08..15: 62% of our 584 Disrupt
+    // Rocketry runs in the 108 Science losses hit a rival that did not win.
+    // See `advanced/spies_mass_on_the_leading_racer.rs`.
+    Gene { tag: "spies-mass-on-the-leading-racer", field: "spies_mass_on_the_leading_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_mass_on_the_leading_racer, disable: AdvancedAi::disable_spies_mass_on_the_leading_racer },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
