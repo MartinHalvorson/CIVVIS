@@ -28132,7 +28132,9 @@ impl AdvancedAi {
             // under `breaker-bought-for-the-siege`. `false` with it off.
             // The stepping stone's missing melee bodies after its Ram. `false`
             // with `city-state-before-the-first-capital` off.
-            if !bought_condemner && !self.buy_domination_breaker(g, pid, &plan) {}
+            if !bought_condemner {
+                self.buy_domination_breaker(g, pid, &plan);
+            }
         }
         let mut held_acropolis_site = None;
         // A watched prewar capital can arm one healthy Slinger before the
