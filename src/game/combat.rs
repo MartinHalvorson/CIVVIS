@@ -1126,6 +1126,7 @@ impl Game {
                     }
                 }
             }
+            let host_unembarked = unit.host_embarked.is_none();
             let use_height_cache = has_ranged && attack_range >= 2 && positions.len() > 1;
             let mut height_gen = 0u32;
             let height_cache = &mut scratch.height_cache;
@@ -1251,8 +1252,12 @@ impl Game {
                                     }
                                 }
                                 if ring2_len > 0 {
-                                    let attacker_height =
-                                        self.see_from_level_at(from_i, &tiles[from_i]);
+                                    let from_tile_ref = &tiles[from_i];
+                                    let attacker_height = if from_tile_ref.district.is_none() {
+                                        Self::terrain_sight_level(from_tile_ref)
+                                    } else {
+                                        self.see_from_level_at(from_i, from_tile_ref)
+                                    };
                                     if use_height_cache {
                                         if height_gen == 0 {
                                             height_gen = height_cache.begin(tiles.len());
@@ -1506,6 +1511,12 @@ impl Game {
                     }
                     let need_road_on_dest =
                         cur_road > 0 && min_non_road > 0.0 && remaining < min_non_road;
+                    let source_is_water = tables.is_water(origin);
+                    let fast_flat_land = *land_only
+                        && host_unembarked
+                        && !source_is_water
+                        && origin.river_edges == [false; 6]
+                        && remaining >= 1.0;
                     let mut source_opt = None;
                     let mut cur_river_check = false;
                     let mut cur_is_ggb = false;
@@ -1530,9 +1541,15 @@ impl Game {
                         {
                             continue;
                         }
+                        if fast_flat_land
+                            && (terms.ignores_terrain_movement_cost
+                                || remaining >= tables.move_cost(&self.rules, tile))
+                        {
+                            mark_word(words, &mut min_word, &mut max_word, index);
+                            continue;
+                        }
                         let step = melee_step.get_or_insert_with(|| self.step_on_tile(unit));
                         let source = *source_opt.get_or_insert_with(|| {
-                            let source_is_water = tables.is_water(origin);
                             cur_river_check = origin.river_edges != [false; 6]
                                 && !source_is_water
                                 && terms.amphibious <= 0.0

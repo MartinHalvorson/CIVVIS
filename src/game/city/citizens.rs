@@ -1317,7 +1317,7 @@ impl Game {
             let width = self.map.width;
             let height = self.map.height;
             let wraps = self.map.topology == crate::world::Topology::Cylinder;
-            let slot_slice = self.map.tiles.slot_arc().as_slice();
+            let slot_slice = self.map.tiles.slot_slice();
             let mut tiles_already_sorted = true;
             let mut prev_tile_pos: Option<Pos> = None;
             for &pos in &city.owned_tiles {
@@ -1796,6 +1796,68 @@ impl Game {
                     }
                     let employed = worked_tiles.len() + specialists.len();
                     return (employed, Some((worked_tiles, specialists)));
+                }
+                if !materialize_plan {
+                    // Collect only the `k` selected bits directly from `mask`
+                    // rather than marking `cands` and rescanning all `cands.len()`
+                    // entries inside `emit_selected_citizen_jobs`.
+                    let tile_mask = if tile_cand_count >= 64 {
+                        u64::MAX
+                    } else {
+                        (1u64 << tile_cand_count) - 1
+                    };
+                    let mut tbits = mask & tile_mask;
+                    let mut sbits = mask & !tile_mask;
+                    let mut employed = 0usize;
+                    if tbits != 0 {
+                        if tbits & (tbits - 1) == 0 {
+                            let idx = tbits.trailing_zeros() as usize;
+                            let job = &cands[idx];
+                            ys_out.add(job.yields);
+                            if farm_food != 0.0 && job.is_active_farm {
+                                ys_out.food += farm_food;
+                            }
+                            employed = 1;
+                        } else {
+                            let mut sel_tiles = [((0i32, 0i32), 0u8); 64];
+                            let mut sel_len = 0usize;
+                            let mut sorted = true;
+                            let mut prev_pos: Option<Pos> = None;
+                            while tbits != 0 {
+                                let idx = tbits.trailing_zeros() as usize;
+                                tbits &= tbits - 1;
+                                if let CitizenSlot::Tile(pos) = cands[idx].slot {
+                                    if let Some(prev) = prev_pos {
+                                        if pos < prev {
+                                            sorted = false;
+                                        }
+                                    }
+                                    prev_pos = Some(pos);
+                                    sel_tiles[sel_len] = (pos, idx as u8);
+                                    sel_len += 1;
+                                }
+                            }
+                            let slice = &mut sel_tiles[..sel_len];
+                            if !sorted && sel_len > 1 {
+                                sort_small_by_key(slice, |(pos, _)| *pos);
+                            }
+                            for &(_, idx) in slice.iter() {
+                                let job = &cands[idx as usize];
+                                ys_out.add(job.yields);
+                                if farm_food != 0.0 && job.is_active_farm {
+                                    ys_out.food += farm_food;
+                                }
+                            }
+                            employed = sel_len;
+                        }
+                    }
+                    while sbits != 0 {
+                        let idx = sbits.trailing_zeros() as usize;
+                        sbits &= sbits - 1;
+                        ys_out.add(cands[idx].yields);
+                        employed += 1;
+                    }
+                    return (employed, None);
                 }
                 let mut m = mask;
                 while m != 0 {
