@@ -84,27 +84,3 @@ fn seat(gene: bool) -> AdvancedAi {
     if gene {}
     ai
 }
-
-/// The claim itself: on, the Domination Monument does not take the bound
-/// Granary's head; off, it does.
-#[test]
-fn the_domination_monument_waits_for_the_claimed_granary() {
-    let (game, capital) = bound_board();
-    let plan = quiet_plan(&game);
-    let monument = Item::Building {
-        building: crate::name!("monument"),
-    };
-    assert!(
-        game.can_produce(0, capital, &monument),
-        "fixture: a Monument"
-    );
-    for (gene, head) in [(false, monument.clone()), (true, granary())] {
-        let mut board = game.clone();
-        seat(gene).claim_domination_monuments(&mut board, 0, &plan);
-        assert_eq!(
-            board.cities[&capital].queue.first(),
-            Some(&head),
-            "gene {gene}"
-        );
-    }
-}

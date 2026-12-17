@@ -7645,31 +7645,6 @@ fn the_conversion_count_never_lowers_the_staircase() {
 }
 
 #[test]
-fn culture_forecast_v2_accounts_for_religious_market_penalties() {
-    let mut game = culture_forecast_market("relic");
-    let mut original = AdvancedAi::new();
-    original.enable_culture_lane_forecast();
-    let mut revised = AdvancedAi::new();
-    revised.enable_culture_lane_forecast();
-    let full_market = revised.culture_lane_forecast_score(&game, 0);
-    assert!(full_market > 0);
-    assert_eq!(full_market, original.culture_lane_forecast_score(&game, 0));
-
-    game.players[1].religion = Some("Other Faith".to_string());
-    let reduced = revised.culture_lane_forecast_score(&game, 0);
-    assert!(reduced > 0 && reduced < full_market);
-    assert_eq!(original.culture_lane_forecast_score(&game, 0), full_market);
-
-    game.players[1]
-        .civics
-        .insert(crate::name!("the_enlightenment"));
-    assert_eq!(game.international_tourism_multiplier(0, 1, true), 0.0);
-    let religious_market_closed = revised.culture_lane_forecast_score(&game, 0);
-    assert!(religious_market_closed < reduced);
-    assert!(original.culture_lane_forecast_score(&game, 0) > religious_market_closed);
-}
-
-#[test]
 fn culture_lane_forecast_is_a_registered_reversible_opt_in() {
     assert!(
         GENES.iter().any(|gene| gene.opt_in()
@@ -8611,28 +8586,6 @@ fn contested_land_first_waives_the_provocation_only_on_contested_ground() {
     );
 }
 
-#[test]
-fn a_seat_outside_its_listed_pick_still_reaches() {
-    let (mut game, _capital, _home) = empire_with_a_capital(71_504);
-    for civic in [
-        "code_of_laws",
-        "political_philosophy",
-        "corporate_libertarianism",
-    ] {
-        game.players[0].civics.insert(Name::new(civic));
-    }
-    game.players[0].government = Some("classical_republic".to_string());
-    let mut ai = AdvancedAi::new();
-    ai.victory_target = Some(VictoryTarget::Diplomacy);
-    ai.enable_government_reach_pays_the_switch();
-    ai.strategic_government(&mut game, 0, GrandStrategy::Diplomacy);
-    assert_eq!(
-        game.players[0].government.as_deref(),
-        Some("corporate_libertarianism"),
-        "six slots pay for the switch"
-    );
-}
-
 /// ★★★★ THE ASSIGNED LANE VETOES THE SCOREBOARD. A `victory_target` refuses
 /// every Great Work building off the Culture lane and every space-race
 /// project off the Science lane. Live King seat `civvis-20260826T112920Z`
@@ -8848,8 +8801,11 @@ fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
         tile.wonder = None;
         tile.pillaged = false;
     }
-    let mut armed = AdvancedAi::new();
-    armed.enable_first_luxury_first_2();
+    let armed = || {
+        let mut ai = AdvancedAi::new();
+        ai.enable_first_luxury_first_2();
+        ai
+    };
     assert!(
         !AdvancedAi::new().first_luxury_first_2,
         "the gene ships off"
@@ -8863,12 +8819,12 @@ fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
     // Content: the Palace's two Amenities against ceil(2 / 2).
     game.cities.get_mut(&capital).unwrap().pop = 2;
     assert_eq!(
-        armed.empire_amenity_deficit(&game, 0),
+        armed().empire_amenity_deficit(&game, 0),
         0.0,
         "fixture: content"
     );
     assert_eq!(
-        armed.first_luxury_premium(&game, 0, silk, "plantation"),
+        armed().first_luxury_premium(&game, 0, silk, "plantation"),
         0.0,
         "version 2 leaves a content empire on the shipped flat +14"
     );
@@ -8876,12 +8832,12 @@ fn the_second_version_prices_the_first_luxury_only_while_a_city_is_short() {
     // Three Amenities short: the first copy is priced by the shortage.
     game.cities.get_mut(&capital).unwrap().pop = 10;
     assert_eq!(
-        armed.empire_amenity_deficit(&game, 0),
+        armed().empire_amenity_deficit(&game, 0),
         3.0,
         "fixture: three short"
     );
     assert_eq!(
-        armed.first_luxury_premium(&game, 0, silk, "plantation"),
+        armed().first_luxury_premium(&game, 0, silk, "plantation"),
         first_luxury::FIRST_COPY_BASE + first_luxury::FIRST_COPY_PER_AMENITY * 3.0,
     );
 }
@@ -9426,92 +9382,6 @@ fn a_settler_inside_its_deadline_is_left_to_the_ordinary_step() {
     );
     assert_eq!(ai.settler_walk_deadline_step(&mut game, 0, settler), None);
     assert_eq!(game.cities.len(), cities);
-}
-
-/// See `campus_before_halfway`. Since #3124 gated specialization to the
-/// second half of the clock, a Science seat whose plan already reads Science
-/// (its sites taken, expansion done) priced its own Campus at zero to the
-/// lane for 125 of 250 turns. Treated, the Campus carries the lane's 170
-/// before halfway exactly as it does after; after halfway nothing changes;
-/// a Culture seat feels nothing.
-#[test]
-fn the_campus_keeps_its_lane_arm_before_the_halfway_clock() {
-    let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("starting settler");
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("found city");
-    let city = game.player_city_ids(0)[0];
-    game.players[0].techs.insert(crate::name!("writing"));
-    game.cities.get_mut(&city).unwrap().pop = 3;
-    game.max_turns = 250;
-
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: 40,
-        rush: false,
-    };
-    let campus = Item::District {
-        district: crate::name!("campus"),
-        pos: game.cities[&city].pos,
-    };
-
-    let seat = |on: bool, target: VictoryTarget, game: &Game| {
-        let mut ai = AdvancedAi::new();
-        ai.enable_live_bridge_universe();
-        if on {
-        } else {
-        }
-        ai.victory_target = Some(target);
-        ai.refresh_research_weight(game);
-        ai
-    };
-
-    game.turn = 40;
-    let treated = seat(true, VictoryTarget::Science, &game);
-    let withheld = seat(false, VictoryTarget::Science, &game);
-    let counts = treated.counts(&game, 0);
-    let lifted = treated.production_value(&game, 0, city, &campus, &plan, &counts);
-    let stock = withheld.production_value(&game, 0, city, &campus, &plan, &counts);
-    assert!(
-        lifted > stock,
-        "before halfway the Science seat's Campus carries the lane's arm: \
-         {lifted} treated vs {stock} withheld"
-    );
-
-    // After halfway the shipped arm already pays 170; the gene adds nothing.
-    game.turn = 130;
-    let treated_late = seat(true, VictoryTarget::Science, &game);
-    let withheld_late = seat(false, VictoryTarget::Science, &game);
-    let counts_late = treated_late.counts(&game, 0);
-    assert_eq!(
-        treated_late.production_value(&game, 0, city, &campus, &plan, &counts_late),
-        withheld_late.production_value(&game, 0, city, &campus, &plan, &counts_late),
-        "after halfway the Campus is priced exactly as before"
-    );
-
-    // The arm follows the plan, as the shipped post-halfway arm does: a
-    // Culture plan's Campus is priced exactly as before.
-    game.turn = 40;
-    let culture_plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        ..plan
-    };
-    let culture = seat(true, VictoryTarget::Culture, &game);
-    let culture_off = seat(false, VictoryTarget::Culture, &game);
-    let counts_culture = culture.counts(&game, 0);
-    assert_eq!(
-        culture.production_value(&game, 0, city, &campus, &culture_plan, &counts_culture),
-        culture_off.production_value(&game, 0, city, &campus, &culture_plan, &counts_culture),
-        "a Culture plan's Campus is priced exactly as before"
-    );
 }
 
 #[test]

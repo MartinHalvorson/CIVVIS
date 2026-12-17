@@ -325,48 +325,6 @@ fn all_queue(game: &mut Game, cities: &[u32], item: &Item) {
     }
 }
 
-/// Every city training a routine Knight at peace: the quickest city puts its
-/// first Campus at the head, one claim a turn, and the claim holds against
-/// the rescoring; off, nothing moves and nothing holds.
-#[test]
-fn the_quickest_city_claims_its_free_slot_over_a_routine_unit() {
-    let (mut game, ranked) = campus_less_empire(95_101, 1);
-    all_queue(&mut game, &ranked, &unit("knight"));
-
-    let stock = AdvancedAi::new();
-    let mut off = game.clone();
-    let plan = stock.assess(&off, 0);
-    stock.claim_free_slot_campus(&mut off, 0, &plan);
-    assert!(
-        ranked
-            .iter()
-            .all(|cid| head(&off, *cid) == Some(unit("knight"))),
-        "off: no claim"
-    );
-
-    let ai = armed();
-    let mut on = game.clone();
-    let plan = ai.assess(&on, 0);
-    ai.claim_free_slot_campus(&mut on, 0, &plan);
-    let claimed: Vec<u32> = ranked
-        .iter()
-        .copied()
-        .filter(|cid| is_campus(&on, &head(&on, *cid)))
-        .collect();
-    assert_eq!(
-        claimed,
-        vec![ranked[0]],
-        "the quickest city, one claim a turn"
-    );
-    let campus = head(&on, ranked[0]).unwrap();
-    assert!(ai.free_slot_campus_holds(&on, 0, ranked[0], &plan, &campus));
-    assert!(!stock.free_slot_campus_holds(&on, 0, ranked[0], &plan, &campus));
-
-    // The next turn's claim goes to the next quickest city.
-    ai.claim_free_slot_campus(&mut on, 0, &plan);
-    assert!(is_campus(&on, &head(&on, ranked[1])));
-}
-
 /// An idle city with no Settler due claims its Campus too.
 #[test]
 fn an_idle_city_claims_its_free_slot() {

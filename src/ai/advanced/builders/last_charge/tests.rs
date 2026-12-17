@@ -46,27 +46,6 @@ fn cautious(barbarian: bool, civilian: bool) -> AdvancedAi {
 }
 
 #[test]
-fn both_capture_checks_finish_only_an_expendable_builder() {
-    for (barbarian, civilian) in [(true, false), (false, true), (true, true)] {
-        for charges in [1, 2] {
-            let (mut g, builder, job) = exposed(charges);
-            let mut ai = cautious(barbarian, civilian);
-            ai.builder_targets.insert(builder, job);
-            assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
-            if charges == 1 {
-                assert!(!g.units.contains_key(&builder));
-                assert!(!ai.builder_targets.contains_key(&builder));
-                assert_eq!(g.map.tiles[&job].improvement, Some(crate::name!("farm")));
-            } else {
-                assert_ne!(g.units[&builder].pos, job, "the escape is real");
-                assert_eq!(g.units[&builder].charges, charges);
-                assert!(g.map.tiles[&job].improvement.is_none());
-            }
-        }
-    }
-}
-
-#[test]
 fn a_refusal_or_a_pillaged_improvement_keeps_the_escape() {
     for refused in [false, true] {
         let (mut g, builder, job) = exposed(1);

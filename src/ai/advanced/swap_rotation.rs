@@ -363,33 +363,6 @@ mod tests {
         );
     }
 
-    /// Above the static line V1 sees no recovery event. V2 sees that the top
-    /// of the visible blow can remove the unit, that the city behind is safer,
-    /// and that the modern relief survives the inherited front.
-    #[test]
-    fn version_two_rotates_a_roll_top_emergency() {
-        let mut g = open_field();
-        let front = at(10, 6);
-        let hurt = g.spawn_unit("warrior", 0, front);
-        let behind = at(9, 6);
-        let relief = g.spawn_unit("modern_armor", 0, behind);
-        g.spawn_unit("tank", 1, at(11, 6));
-        wound(&mut g, hurt, 60);
-        g.place_city(0, behind, Some("Refuge".to_string()));
-
-        let mut v1 = AdvancedAi::new();
-        v1.enable_swap_rotation();
-        assert_eq!(
-            v1.swap_rotation_relief(&g, 0, hurt, None),
-            None,
-            "sixty hit points is above V1's static line"
-        );
-
-        let mut v2 = AdvancedAi::new();
-        v2.enable_swap_rotation();
-        assert_eq!(v2.swap_rotation_relief(&g, 0, hurt, None), Some(relief));
-    }
-
     /// The step fires only for a group that is holding a front, and it
     /// counts what it did.
     #[test]

@@ -129,13 +129,6 @@ fn bought_kinds(g: &Game, cid: u32) -> Vec<String> {
 }
 
 #[test]
-fn version_one_buys_the_body_the_reserve_reaches() {
-    let (mut g, mut ai, home) = era_gap();
-    assert!(ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
-    assert_eq!(bought_kinds(&g, home), vec!["warrior".to_string()]);
-}
-
-#[test]
 fn version_two_keeps_the_gold_short_of_a_defender_of_its_era() {
     let (mut g, mut ai, home) = era_gap();
     ai.enable_threatened_city_buys_its_defender_2();

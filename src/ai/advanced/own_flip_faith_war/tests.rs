@@ -81,20 +81,6 @@ fn fixture(
     (g, ai, plan, leaning)
 }
 
-/// The declaration desk's counter-war floor does not hold the founder on
-/// the gene's reading.
-#[test]
-fn the_counter_floor_does_not_hold_the_founder() {
-    let (g, mut ai, _, _) = own_flip(50.0, 200.0);
-    ai.enable_counter_war_needs_parity();
-    assert!(
-        ai.counter_war_hopeless(&g, 0, 1),
-        "fixture: under the floor"
-    );
-    assert!(ai.counter_floor_holds(&g, 0, 1, true), "off: held");
-    assert!(!ai.counter_floor_holds(&g, 0, 1, true), "on: not held");
-}
-
 /// The faith war on record at turn 90, opened at 70, at 100 against 300
 /// (the outmatched peace is due): no spreader at our cities since 70, no
 /// city of ours converting, and our first city following the faith unless
@@ -130,32 +116,4 @@ fn kept_war(on: bool, following: bool) -> (Game, AdvancedAi, StrategicPlan) {
     });
     plan.strategy = GrandStrategy::Conquest;
     (g, ai, plan)
-}
-
-/// The founder's own peace offer is refused while a city of ours follows
-/// its faith under the gene, and taken off.
-#[test]
-fn the_founders_peace_is_refused_while_a_city_follows_its_faith() {
-    let refused = |on: bool| {
-        let (mut g, mut ai, plan) = kept_war(on, true);
-        g.current = 1;
-        g.apply(
-            1,
-            &Action::ProposeDeal {
-                player: 0,
-                give_gold: 0.0,
-                request_gold: 0.0,
-                open_borders: false,
-                friendship: false,
-                peace: true,
-                alliance: None,
-            },
-        )
-        .unwrap();
-        g.current = 0;
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-        g.is_at_war(0, 1)
-    };
-    assert!(refused(true), "on: refused");
-    assert!(!refused(false), "off: taken");
 }

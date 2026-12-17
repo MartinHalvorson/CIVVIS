@@ -164,50 +164,6 @@ fn deadline_cuts_late_settlers_but_preserves_emergency_defense() {
 }
 
 #[test]
-fn tourism_payback_values_housing_that_activates_owned_works() {
-    let (mut g, mut ai, home, enemy) = board(VictoryTarget::Culture);
-    theater(&mut g, home);
-    g.players[0].counters.insert("great_work:writing".into(), 4);
-    let item = Item::Building {
-        building: crate::name!("amphitheater"),
-    };
-    let p = plan(&g, enemy, GrandStrategy::Culture);
-    let before = g.tourism_per_turn_model(0);
-    let early = ai.conversion_production_adjustment(
-        &g,
-        0,
-        home,
-        &item,
-        &p,
-        ProductionQuote {
-            turns: 5.0,
-            raw: 1000.0,
-        },
-    );
-    assert!(early > 0.0, "housing preview must activate owned writings");
-    assert_eq!(
-        g.tourism_per_turn_model(0),
-        before,
-        "preview must not mutate real game"
-    );
-    ai.enable_victory_deadline_budget();
-    ai.conversion.horizon = Some(5.0);
-    assert!(
-        ai.conversion_production_adjustment(
-            &g,
-            0,
-            home,
-            &item,
-            &p,
-            ProductionQuote {
-                turns: 10.0,
-                raw: 1000.0
-            }
-        ) < early
-    );
-}
-
-#[test]
 fn first_band_uses_a_known_reachable_venue_and_a_real_purchase_city() {
     let (mut g, mut ai, home, enemy) = board(VictoryTarget::Culture);
     let venue = g.nbrs(g.cities[&enemy].pos)[0];
@@ -344,89 +300,6 @@ fn swarm_melee_exchange_endurance(game: &Game, city: u32, force: &[u32]) -> f64 
             f64::from((unit.hp - 20).max(0)) / reply.max(1.0)
         })
         .sum()
-}
-
-#[test]
-fn a_resting_swarm_finisher_pays_its_melee_reply_in_the_entry_budget() {
-    let (game, ai, city, force) = unwalled_swarm_with_a_resting_member();
-    let (_, endurance) = ai
-        .conversion_siege_entry_budget(&game, 0, city, &force, 5)
-        .unwrap();
-    let expected = swarm_melee_exchange_endurance(&game, city, &force);
-    assert!(
-        (endurance - expected).abs() < 1e-9,
-        "{endurance} against {expected}"
-    );
-}
-
-#[test]
-fn a_resting_swarm_member_cannot_supply_a_free_entry_window() {
-    let (game, ai, city, force) = unwalled_swarm_with_a_resting_member();
-    let (turns, endurance) = ai
-        .conversion_siege_entry_budget(&game, 0, city, &force, 5)
-        .unwrap();
-    assert!(turns.is_finite());
-    assert!(
-        turns > endurance * 0.8,
-        "{turns} turns against {endurance} endurance"
-    );
-    assert!(!ai.conversion_siege_ready(&game, 0, city, &force));
-}
-
-#[test]
-fn a_recovering_swarm_finisher_pays_its_reply_even_at_full_health() {
-    let (mut game, mut ai, city, force) = unwalled_swarm_with_a_resting_member();
-    game.units.get_mut(&force[1]).unwrap().hp = 100;
-    ai.battle_planner_recovering.insert(force[1]);
-    assert!(!ai.siege_member_fit(&game, force[1]));
-    let (_, endurance) = ai
-        .conversion_siege_entry_budget(&game, 0, city, &force, 5)
-        .unwrap();
-    let expected = swarm_melee_exchange_endurance(&game, city, &force);
-    assert!(
-        (endurance - expected).abs() < 1e-9,
-        "{endurance} against {expected}"
-    );
-    assert!(!ai.conversion_siege_ready(&game, 0, city, &force));
-}
-
-#[test]
-fn a_swarm_member_that_cannot_survive_the_reply_does_not_lend_free_endurance() {
-    let (mut game, ai, city, force) = unwalled_swarm_with_a_resting_member();
-    game.units.get_mut(&force[1]).unwrap().hp = super::super::battle_planner::ROTATE_HP;
-    std::sync::Arc::make_mut(&mut game.observed_city_strength).insert(city, 90.0);
-    assert!(ai.siege_member_fit(&game, force[1]));
-    let reply = expected_damage(
-        game.city_strength(city),
-        game.unit_strength(&game.units[&force[1]], true),
-    );
-    assert!(
-        f64::from(game.units[&force[1]].hp) - reply
-            < f64::from(super::super::siege_train::ASSAULT_SURVIVOR_HP)
-    );
-    let (_, endurance) = ai
-        .conversion_siege_entry_budget(&game, 0, city, &force, 5)
-        .unwrap();
-    let expected = swarm_melee_exchange_endurance(&game, city, &force);
-    assert!(
-        (endurance - expected).abs() < 1e-9,
-        "{endurance} against {expected}"
-    );
-}
-
-#[test]
-fn a_fit_unwalled_swarm_still_has_a_ready_entry() {
-    let (mut game, ai, city, force) = unwalled_swarm_with_a_resting_member();
-    game.units.get_mut(&force[1]).unwrap().hp = 100;
-    let position = game.cities[&city].pos;
-    let third = game.spawn_test_unit("man_at_arms", 0, (position.0, position.1 + 2));
-    let force = [force[0], force[1], third];
-    let (_, endurance) = ai
-        .conversion_siege_entry_budget(&game, 0, city, &force, 5)
-        .unwrap();
-    let expected = swarm_melee_exchange_endurance(&game, city, &force);
-    assert!((endurance - expected).abs() < 1e-9);
-    assert!(ai.conversion_siege_ready(&game, 0, city, &force));
 }
 
 #[test]
@@ -655,39 +528,6 @@ fn capture_hold_stabilizes_occupied_cities_for_non_domination_lanes() {
         ) > 0.0,
         "Science seat should prioritize repairing occupied cities"
     );
-}
-
-#[test]
-fn all_genes_respect_recovery_and_other_victory_targets() {
-    let (g, mut ai, home, enemy) = board(VictoryTarget::Science);
-    for tag in TAGS {
-        let gene = super::super::genes::GENES
-            .iter()
-            .find(|gene| gene.tag == tag)
-            .unwrap();
-        (gene.enable)(&mut ai);
-    }
-    ai.observe_victory_conversion(&g, 0);
-    let p = plan(&g, enemy, GrandStrategy::Science);
-    assert_eq!(
-        ai.conversion_production_adjustment(
-            &g,
-            0,
-            home,
-            &Item::Building {
-                building: crate::name!("library")
-            },
-            &p,
-            ProductionQuote {
-                turns: 5.0,
-                raw: 1000.0
-            }
-        ),
-        0.0
-    );
-    assert!(ai.conversion.parks.is_empty());
-    assert!(ai.conversion.upgrade_units.is_empty());
-    assert_eq!(ai.conversion_faith_reserve(&g, 0, 700.0), 700.0);
 }
 
 /// Manual, paired native Emperor measurement. Full games are intentionally

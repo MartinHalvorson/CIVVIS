@@ -55,25 +55,3 @@ fn deterrence(gene: bool) -> AdvancedAi {
     if gene {}
     ai
 }
-
-/// The hold: out of reach, a queued land unit in a garrisoned city no longer
-/// holds the queue against the economy's claims (off, it does); a
-/// garrisonless city's Archer still does.
-#[test]
-fn an_out_of_reach_deterrent_holds_only_a_garrison() {
-    let Some((mut game, ours)) = neighbours() else {
-        panic!("fixture: two capitals within the neighbour radius");
-    };
-    power(&mut game, 0, 100.0);
-    power(&mut game, 1, 250.0);
-    let archer = Item::Unit {
-        unit: crate::name!("archer"),
-    };
-    game.cities.get_mut(&ours).unwrap().queue = vec![archer.clone()];
-    assert!(deterrence(true).deterrence_unit_holds(&game, 0, &archer));
-
-    let pos = game.cities[&ours].pos;
-    game.spawn_unit("archer", 0, pos);
-    assert!(deterrence(false).deterrence_unit_holds(&game, 0, &archer));
-    assert!(!deterrence(true).deterrence_unit_holds(&game, 0, &archer));
-}

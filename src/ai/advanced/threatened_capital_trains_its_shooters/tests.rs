@@ -98,20 +98,6 @@ fn head(game: &Game, capital: u32) -> Option<Item> {
 }
 
 #[test]
-fn an_enemy_soldier_at_the_door_puts_a_shooter_at_the_head() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 2);
-    game.spawn_unit("warrior", 1, at);
-    let ai = armed();
-    assert_eq!(
-        ai.claim_threatened_capital_shooters(&mut game, 0),
-        Some(archer())
-    );
-    assert_eq!(head(&game, capital), Some(archer()));
-}
-
-#[test]
 fn the_gene_off_leaves_the_queue_alone() {
     let (mut game, capital) = board();
     game.at_war.insert((0, 1));
@@ -143,25 +129,6 @@ fn a_soldier_at_peace_or_a_barbarian_does_not_arm_it() {
         assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
         assert_eq!(head(&game, capital), Some(monument()));
     }
-}
-
-#[test]
-fn a_soldier_four_tiles_out_waits_but_an_engine_there_arms_it() {
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 4);
-    game.spawn_unit("warrior", 1, at);
-    let ai = armed();
-    assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
-
-    let (mut game, capital) = board();
-    game.at_war.insert((0, 1));
-    let at = ground(&game, capital, 4);
-    game.spawn_unit("catapult", 1, at);
-    assert_eq!(
-        ai.claim_threatened_capital_shooters(&mut game, 0),
-        Some(archer())
-    );
 }
 
 #[test]

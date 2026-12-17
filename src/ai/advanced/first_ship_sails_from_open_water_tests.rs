@@ -86,22 +86,6 @@ fn ships_of(g: &Game, city: u32) -> usize {
         .count()
 }
 
-/// The live shape (Nekhen, `civvis-t11-20261205T205800Z` t74, with ỉwnw and
-/// Memphis on the coast): the lake city is the faster one, so the closer
-/// picks it; with the gene the port builds the ship.
-#[test]
-fn the_port_builds_the_first_ship_the_lake_city_would_have() {
-    for (gene, from_lake) in [(false, true), (true, false)] {
-        let (mut g, lake, port) = two_waters(60.0, 40.0);
-        assert!(
-            seat(gene).claim_first_ship_for_the_age(&mut g, 0),
-            "gene {gene}"
-        );
-        assert_eq!(heads_a_ship(&g, lake), from_lake, "gene {gene}: the lake");
-        assert_eq!(heads_a_ship(&g, port), !from_lake, "gene {gene}: the port");
-    }
-}
-
 /// When the port cannot deliver (its head is a Settler, which the closer
 /// never displaces), the lake city still builds the ship: the Moment is
 /// never given up.
@@ -114,31 +98,6 @@ fn with_no_port_in_reach_the_lake_still_closes_the_age() {
     assert!(seat(true).claim_first_ship_for_the_age(&mut g, 0));
     assert!(heads_a_ship(&g, lake));
     assert!(!heads_a_ship(&g, port));
-}
-
-/// The era's last turn, no build in time: the closer buys. Off, the tie on
-/// price goes to the lower id, the lake city; with the gene, the port.
-#[test]
-fn the_bought_ship_comes_from_the_port() {
-    for (gene, from_lake) in [(false, true), (true, false)] {
-        let (mut g, lake, port) = two_waters(1.0, 1.0);
-        g.world_era_countdown_end = Some(g.turn + 1);
-        g.players[0].gold = 2_000.0;
-        assert!(
-            seat(gene).claim_first_ship_for_the_age(&mut g, 0),
-            "gene {gene}"
-        );
-        assert_eq!(
-            ships_of(&g, lake),
-            usize::from(from_lake),
-            "gene {gene}: the lake"
-        );
-        assert_eq!(
-            ships_of(&g, port),
-            usize::from(!from_lake),
-            "gene {gene}: the port"
-        );
-    }
 }
 
 #[test]

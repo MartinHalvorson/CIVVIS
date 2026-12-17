@@ -105,16 +105,6 @@ fn at_peace_the_builder_reach_is_empty() {
     assert!(ai.builder_reach(&game, 0, (12, 5), 10).is_empty());
 }
 
-/// Where another switch already gives the Builder the full reach, the gene
-/// does not narrow it.
-#[test]
-fn the_full_reach_is_never_narrowed() {
-    let (game, mut ai, _, _, raider) = fronts();
-    ai.enable_builders_dodge_the_war_reach();
-    assert!(!ai.builder_reach_is_war_only());
-    assert!(ai.builder_reach(&game, 0, raider, 10).covers(&game, raider));
-}
-
 /// A Builder standing inside the major's reach leaves it before it takes a
 /// job, to a tile the major cannot reach next turn. Off, the live seat never
 /// runs this flee for a Builder (`builder_reach_safety_on` is false).

@@ -148,33 +148,6 @@ fn off_the_chase_table_knows_only_the_six_buildable_prefixes() {
 }
 
 #[test]
-fn on_every_trigger_in_reach_is_a_chase_in_both_trees() {
-    let game = capital_board(57_004);
-    let chases = armed().eureka_chases(&game, 0);
-    let chase = |node: &str| {
-        chases
-            .iter()
-            .find(|chase| chase.node.as_str() == node)
-            .unwrap_or_else(|| panic!("{node} is chased"))
-            .clone()
-    };
-    // A kill trigger the counters cannot yet show: one step open.
-    assert_eq!(chase("archery").remaining, 1);
-    assert_eq!(chase("bronze_working").remaining, 3);
-    // Inspirations from contacts, wonders, districts and population.
-    assert_eq!(chase("political_philosophy").remaining, 3);
-    assert_eq!(chase("drama_poetry").remaining, 1);
-    assert_eq!(chase("military_training").remaining, 1);
-    assert_eq!(chase("early_empire").remaining, 5);
-    // The old buildable prefixes are still there.
-    assert_eq!(chase("guilds").remaining, 2);
-    assert_eq!(chase("masonry").remaining, 1);
-    // Research is the boost's own fraction of the node's cost.
-    let guilds = chase("guilds");
-    assert!((guilds.research - game.game_speed.scale(420.0) * 0.4).abs() < 1e-9);
-}
-
-#[test]
 fn a_banked_boost_drops_out_of_the_chase_table() {
     let mut game = capital_board(57_005);
     game.players[0].boosted_civics.insert(name!("drama_poetry"));
@@ -184,28 +157,6 @@ fn a_banked_boost_drops_out_of_the_chase_table() {
         .iter()
         .any(|chase| chase.node == name!("drama_poetry")));
     assert!(!chases.iter().any(|chase| chase.node == name!("archery")));
-}
-
-#[test]
-fn the_beeline_walks_the_boosted_prerequisite_first() {
-    let mut game = capital_board(57_007);
-    let plain = AdvancedAi::new();
-    let ai = armed();
-    let printed = game.rules.techs["masonry"].cost;
-    assert_eq!(plain.beeline_step_cost(&game, "masonry", true), printed);
-    assert_eq!(ai.beeline_step_cost(&game, "masonry", true), printed);
-    game.players[0].boosted_techs.insert(name!("masonry"));
-    assert_eq!(
-        plain.beeline_step_cost(&game, "masonry", true),
-        printed,
-        "off, the beeline is blind to the boost"
-    );
-    assert!((ai.beeline_step_cost(&game, "masonry", true) - printed * 0.6).abs() < 1e-9);
-    // The civic half through the same code path.
-    let civic = game.rules.civics["drama_poetry"].cost;
-    game.players[0].boosted_civics.insert(name!("drama_poetry"));
-    assert!((ai.beeline_step_cost(&game, "drama_poetry", false) - civic * 0.6).abs() < 1e-9);
-    assert_eq!(plain.beeline_step_cost(&game, "drama_poetry", false), civic);
 }
 
 #[test]

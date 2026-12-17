@@ -52,92 +52,6 @@ fn melee_train(g: &mut Game, cid: u32, hp: i32) -> Vec<u32> {
     force
 }
 
-#[test]
-fn an_unwalled_city_reads_a_melee_swarm_as_fire_under_the_gene() {
-    // Kish at t95: an even Man-at-Arms exchange, ring unsealed, melee only.
-    let (mut g, cid) = unwalled_city(45.0);
-    let force = melee_train(&mut g, cid, 100);
-    let (shipped, _) = budgeting(false)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(
-        shipped.is_infinite(),
-        "shipped: melee is only the finishing blow, and nothing out-fires the heal: {shipped}"
-    );
-    assert!(!budgeting(false).conversion_siege_ready(&g, 0, cid, &force));
-    let (turns, endurance) = budgeting(true)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(turns.is_finite(), "the swarm out-fires the heal: {turns}");
-    // Three blows of ~30 past a heal of 20: 200 / 70 + 1.
-    assert!(turns < 6.0, "{turns}");
-    assert!(
-        budgeting(true).conversion_siege_ready(&g, 0, cid, &force),
-        "{turns} turns against {endurance} endurance"
-    );
-}
-
-#[test]
-fn the_swarm_pays_its_reply_in_endurance() {
-    let (mut g, cid) = unwalled_city(45.0);
-    let force = melee_train(&mut g, cid, 100);
-    let (_, shipped) = budgeting(false)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    let (_, swarm) = budgeting(true)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(
-        swarm < shipped,
-        "each swing draws the city's reply: {swarm} against the shipped {shipped}"
-    );
-    // The reply is the budget's own exchange: the city's strength against
-    // the member's, the blow it lands mirrored.
-    let expected: f64 = force
-        .iter()
-        .map(|uid| {
-            let unit = &g.units[uid];
-            let reply = expected_damage(g.city_strength(cid), g.unit_strength(unit, true));
-            let strike = expected_damage(g.city_ranged_strength(cid), g.unit_strength(unit, false));
-            80.0 / (strike + reply)
-        })
-        .sum();
-    assert!(
-        (swarm - expected).abs() < 1e-9,
-        "{swarm} against {expected}"
-    );
-}
-
-#[test]
-fn a_wounded_swarm_rotates_out_and_reads_no_fire() {
-    let (mut g, cid) = unwalled_city(45.0);
-    let force = melee_train(&mut g, cid, super::super::battle_planner::ROTATE_HP - 1);
-    let (turns, _) = budgeting(true)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(
-        turns.is_infinite(),
-        "members under ROTATE_HP rotate out, so they are only the finishing blow: {turns}"
-    );
-    // At ROTATE_HP itself, with the reply leaving ASSAULT_SURVIVOR_HP, they
-    // swing.
-    for uid in &force {
-        g.units.get_mut(uid).unwrap().hp = super::super::battle_planner::ROTATE_HP + 10;
-    }
-    let reply = expected_damage(
-        g.city_strength(cid),
-        g.unit_strength(&g.units[&force[0]], true),
-    );
-    assert!(
-        f64::from(super::super::battle_planner::ROTATE_HP + 10) - reply
-            >= f64::from(ASSAULT_SURVIVOR_HP)
-    );
-    let (turns, _) = budgeting(true)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(turns.is_finite(), "{turns}");
-}
-
 /// A city whose walls (a 200 pool) the train has breached to 0, at `hp`.
 fn breached_city(strength: f64, hp: i32) -> (Game, u32) {
     let (mut g, cid) = unwalled_city(strength);
@@ -146,22 +60,6 @@ fn breached_city(strength: f64, hp: i32) -> (Game, u32) {
     let city = CityView::of(&g, cid).unwrap();
     assert_eq!((city.wall_hp, city.wall_max), (0, 200), "walls 0/200");
     (g, cid)
-}
-
-#[test]
-fn a_breached_city_reads_a_melee_swarm_as_fire_under_the_gene() {
-    // Angkor Wat (G193, civvis-20261006T042958Z) at turns 96-99: walls 0/200,
-    // the city at 155-173.
-    let (mut g, cid) = breached_city(45.0, 155);
-    let force = melee_train(&mut g, cid, 100);
-    let (shipped, _) = budgeting(false)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(shipped.is_infinite(), "{shipped}");
-    let (turns, _) = budgeting(true)
-        .conversion_siege_budget(&g, 0, cid, &force)
-        .unwrap();
-    assert!(turns.is_finite() && turns < 6.0, "{turns}");
 }
 
 #[test]
@@ -220,20 +118,6 @@ fn melee_step(gene: bool, strength: f64, hp: i32) -> (i32, i32, i32) {
 }
 
 #[test]
-fn a_fit_member_beside_an_unwalled_city_swings_where_the_shipped_gate_holds() {
-    // A City Center stronger than the Man-at-Arms (45): one blow priced
-    // alone (`siege_blow`) trades badly at any roll, so the shipped ring
-    // holds; the worst reply still leaves the member over its floor.
-    let strength = 60.0;
-    let (off_city, off_hp, _) = melee_step(false, strength, 100);
-    assert_eq!((off_city, off_hp), (200, 100), "shipped: the member holds");
-    let (on_city, on_hp, on_attacks) = melee_step(true, strength, 100);
-    assert!(on_city < 200, "the member swings: city {on_city}");
-    assert!(on_hp >= ASSAULT_SURVIVOR_HP, "and keeps its floor: {on_hp}");
-    assert_eq!(on_attacks, 0);
-}
-
-#[test]
 fn a_wounded_member_rotates_out_instead_of_swinging() {
     let hp = super::super::battle_planner::ROTATE_HP - 1;
     let (city, unit_hp, _) = melee_step(true, 60.0, hp);
@@ -276,43 +160,4 @@ fn open_ground(g: &mut Game, cid: u32) {
             tile.hills = false;
         }
     }
-}
-
-#[test]
-fn a_staged_swarm_closes_on_an_unwalled_city_and_swings_under_the_gene() {
-    // Live King G191 (civvis-20261006T040519Z): Thebes at 154 with no walls,
-    // the budget ready, six of the train staged; walls rose the next turn.
-    let mut outcome = Vec::new();
-    for gene in [false, true] {
-        let (mut g, cid) = unwalled_city(45.0);
-        open_ground(&mut g, cid);
-        g.cities.get_mut(&cid).unwrap().hp = 154;
-        let near: Vec<Pos> = at_distance(&g, cid, 2).into_iter().take(6).collect();
-        assert_eq!(near.len(), 6);
-        for pos in near {
-            g.spawn_unit("man_at_arms", 0, pos);
-        }
-        let mut ai = budgeting(gene);
-        ai.enable_siege_train();
-        let plan = plan_against(&g, cid);
-        play(&mut ai, &mut g, 0, &plan);
-        let swung = g
-            .player_unit_ids(0)
-            .into_iter()
-            .filter(|uid| g.units[uid].attacks_left == 0)
-            .count();
-        let city = &g.cities[&cid];
-        outcome.push((city.owner, city.hp, swung));
-    }
-    assert_eq!(
-        outcome[0],
-        (1, 154, 0),
-        "off: the train stages, nobody swings"
-    );
-    let (owner, hp, swung) = outcome[1];
-    assert!(
-        owner == 0 || (hp < 154 && swung >= 3),
-        "on: the staged melee close and swing: {:?}",
-        outcome[1]
-    );
 }

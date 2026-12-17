@@ -5504,8 +5504,8 @@ fn decide(
         state,
         host_order_refusals,
     ));
-    // The planner must not buy passage with placements the outbound cap
-    // will discard. Reapplied for every disposable decision board.
+    // The planner must not count placements the outbound cap will discard.
+    // Reapplied for every disposable decision board.
     ai.set_envoy_order_budget(Some(ENVOY_ORDERS_PER_TURN));
     let (war_finishers, ai_actions_begin, air_assault_resumed) =
         air_assault_continuation.plan_frame(ai, &mut planned_game, state, &mirror_state.civ6_of);

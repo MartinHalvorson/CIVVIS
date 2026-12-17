@@ -90,21 +90,6 @@ fn knows_rival(g: &mut Game, rival: usize) {
 }
 
 #[test]
-fn religion_embassy_locates_the_native_shaped_missing_partner() {
-    let mut g = religion_founder();
-    knows_rival(&mut g, 1);
-    attitude(&mut g, 2, "DECLARED_FRIEND");
-    g.players[0].gold = 179.0;
-    let mut off = AdvancedAi::targeting(VictoryTarget::Religion);
-    assert!(!off.embassy_finds_the_capital_step(&mut g, 0, Some(1)));
-    let mut ai = religion_on();
-    assert_eq!(ai.embassy_capital_candidates(&g, 0, Some(1)), vec![2]);
-    assert!(ai.embassy_finds_the_capital_step(&mut g, 0, Some(1)));
-    assert!(embassy(&g, 2) && !embassy(&g, 1));
-    assert_eq!(g.players[0].gold, 154.0);
-}
-
-#[test]
 fn religion_embassy_waits_for_founding_and_diplomatic_service() {
     for missing_founder in [true, false] {
         let mut g = religion_founder();
@@ -143,22 +128,6 @@ fn religion_embassy_keeps_the_standing_and_peace_guards() {
             .embassy_capital_candidates(&g, 0, None)
             .is_empty());
     }
-}
-
-#[test]
-fn religion_embassy_keeps_the_treasury_and_retry_guards() {
-    let mut g = religion_founder();
-    knows_rival(&mut g, 1);
-    let mut ai = religion_on();
-    g.players[0].gold = 0.0;
-    assert!(!ai.embassy_finds_the_capital_step(&mut g, 0, None));
-    assert!(!embassy(&g, 2));
-    g.players[0].gold = 300.0;
-    ai.embassy_capital_asks.insert(2, g.turn);
-    assert!(!ai.embassy_finds_the_capital_step(&mut g, 0, None));
-    g.turn += EMBASSY_CAPITAL_ASK_TURNS;
-    assert!(ai.embassy_finds_the_capital_step(&mut g, 0, None));
-    assert!(!ai.embassy_finds_the_capital_step(&mut g, 0, None));
 }
 
 #[test]

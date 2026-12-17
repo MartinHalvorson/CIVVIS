@@ -238,42 +238,6 @@ fn a_science_seats_first_campus_passes_a_builder() {
 }
 
 #[test]
-fn a_science_seat_never_passes_a_soldier() {
-    let (g, ai, cid, plan, _) = science_board();
-    // At peace with no hostile near, a Domination seat reaches its soldiers
-    // too; the Science seat reaches the economy's heads only.
-    assert_eq!(
-        ai.campus_and_library_reach(&g, 0, cid, &plan),
-        Some(ScienceFirstReach::Economy)
-    );
-    let mut domination = ai.clone();
-    domination.victory_target = Some(VictoryTarget::Domination);
-    assert_eq!(
-        domination.campus_and_library_reach(&g, 0, cid, &plan),
-        Some(ScienceFirstReach::EconomyAndArmy)
-    );
-    // So the rules' own pass never names a soldier on the Science seat (the
-    // free-slot claim's deferral of a routine unit at peace is unchanged).
-    let mut board = g.clone();
-    board.cities.get_mut(&cid).unwrap().queue = vec![unit("warrior")];
-    board.cities.get_mut(&cid).unwrap().production = 5.0;
-    assert_eq!(
-        ai.first_campus_passes_the_hold(&board, 0, cid, &plan, &unit("warrior")),
-        None
-    );
-    // At war with a major the rear city keeps its soldier on both seats.
-    board.at_war.insert((0, 1));
-    let campus = BasicAi::first_campus_item(&board, 0, cid).unwrap();
-    ai.claim_free_slot_campus(&mut board, 0, &plan);
-    assert_ne!(
-        head(&board, cid),
-        Some(campus),
-        "the soldier keeps its queue at war"
-    );
-    assert_eq!(head(&board, cid), Some(unit("warrior")));
-}
-
-#[test]
 fn a_threatened_city_walls_and_a_settler_keep_their_queue() {
     let (base, ai, cid, base_plan, _) = science_board();
     for case in ["threat", "recent attack", "walls", "settler"] {

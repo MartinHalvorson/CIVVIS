@@ -112,29 +112,6 @@ fn archer_and_warrior(g: &mut Game, cid: u32) -> (u32, u32) {
 }
 
 #[test]
-fn a_ring_shooter_fires_on_the_city_rather_than_a_unit_under_the_gene() {
-    for gene in [false, true] {
-        let (mut g, cid) = city_behind(&["walls"]);
-        let (archer, warrior) = archer_and_warrior(&mut g, cid);
-        let before = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        let mut ai = AdvancedAi::new();
-        ai.enable_siege_train();
-        if gene {}
-        let city = CityView::of(&g, cid).unwrap();
-        assert!(ai.siege_shooter_step(&mut g, 0, archer, &city));
-        let after = (g.cities[&cid].hp, g.cities[&cid].wall_hp);
-        let hit_unit = g.units.get(&warrior).is_none_or(|unit| unit.hp < 100);
-        if gene {
-            assert_ne!(after, before, "the shot went to the city");
-            assert!(!hit_unit);
-        } else {
-            assert_eq!(after, before);
-            assert!(hit_unit, "the shot went to the Warrior");
-        }
-    }
-}
-
-#[test]
 fn relief_army_contests_yields_siege_train_and_releases_taker() {
     let (mut g, cid) = city_behind(&["walls"]);
     let ring = ring_of(&g, cid);

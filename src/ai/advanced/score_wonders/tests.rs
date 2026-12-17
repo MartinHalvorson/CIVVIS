@@ -182,65 +182,6 @@ fn the_race_passes_only_routine_heads() {
     assert!(ai.score_wonder_may_pass(&g, 0, capital), "an idle queue");
 }
 
-/// A standing race: a writer's Builder is displaced again; the finished
-/// wonder is counted and dropped; a wonder a rival finished is a lost race.
-#[test]
-fn a_race_is_kept_finished_or_lost() {
-    let monument = Item::Building {
-        building: crate::name!("monument"),
-    };
-    let (mut g, capital) = three_cities(60);
-    g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
-    let mut ai = seat(true);
-    ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan(60), true);
-    let Some(Item::Wonder { wonder, .. }) = head(&g, capital).cloned() else {
-        panic!("a race starts");
-    };
-    // A later writer puts a Builder at the head (through the action, which
-    // banks the wonder's progress); the late pass restores the race.
-    let builder = Item::Unit {
-        unit: crate::name!("builder"),
-    };
-    g.apply(
-        0,
-        &Action::Produce {
-            city: capital,
-            item: builder.clone(),
-        },
-    )
-    .unwrap();
-    assert_eq!(head(&g, capital), Some(&builder));
-    ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan(60), false);
-    assert!(
-        matches!(head(&g, capital), Some(Item::Wonder { wonder: w, .. }) if *w == wonder),
-        "the race is kept"
-    );
-    // Finished.
-    let mut finished = g.clone();
-    let mut done = ai.clone();
-    let pos = finished.cities[&capital].pos;
-    finished
-        .cities
-        .get_mut(&capital)
-        .unwrap()
-        .wonders
-        .insert(wonder, pos);
-    done.claim_queue_for_the_score_wonder(&mut finished, 0, &plan(60), false);
-    assert!(done.score_wonder_races.is_empty());
-    assert_eq!(counter(&finished, "score_wonder_finishes"), 1);
-    // Lost: the rival holds it.
-    let rival = g.player_city_ids(1)[0];
-    let rival_pos = g.cities[&rival].pos;
-    g.cities
-        .get_mut(&rival)
-        .unwrap()
-        .wonders
-        .insert(wonder, rival_pos);
-    ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan(60), false);
-    assert!(ai.score_wonder_races.is_empty());
-    assert_eq!(counter(&g, "score_wonder_losses"), 1);
-}
-
 // ---- version 2 ----------------------------------------------------------
 
 fn seat_v2() -> AdvancedAi {

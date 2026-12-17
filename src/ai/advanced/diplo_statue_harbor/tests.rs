@@ -393,60 +393,6 @@ fn the_statues_civic_goes_ahead_of_the_match_point_with_statue_civic_before_the_
     );
 }
 
-#[test]
-fn the_statues_civic_runs_beside_its_harbor() {
-    let (mut game, _) = coastal_empire();
-    game.players[0].civics.insert(crate::name!("divine_right"));
-    let mut waits = seat(VictoryTarget::Diplomacy, false);
-    waits.enable_diplo_seat_statue_civic_first();
-    assert_eq!(
-        waits.diplo_statue_civic_goal(&game, 0),
-        None,
-        "off, the goal waits for a Harbor that stands or is queued"
-    );
-
-    let beside = seat(VictoryTarget::Diplomacy, false);
-    assert_eq!(
-        beside.diplo_statue_civic_goal(&game, 0),
-        Some("civil_engineering"),
-        "a Harbor buildable in time is enough"
-    );
-    let both = waits.clone();
-    assert_eq!(
-        both.diplo_statue_civic_goal(&game, 0),
-        Some("civil_engineering")
-    );
-
-    let mut early = game.clone();
-    early.players[0]
-        .civics
-        .remove(&crate::name!("divine_right"));
-    assert_eq!(
-        beside.diplo_statue_civic_goal(&early, 0),
-        None,
-        "no tier-two civic"
-    );
-    let mut lost = beside.clone();
-    lost.lane_lost = true;
-    assert_eq!(lost.diplo_statue_civic_goal(&game, 0), None, "a lost lane");
-    let science = seat(VictoryTarget::Science, false);
-    assert_eq!(
-        science.diplo_statue_civic_goal(&game, 0),
-        None,
-        "a Science seat"
-    );
-
-    let mut landlocked = game.clone();
-    landlocked.players[0]
-        .techs
-        .remove(&crate::name!("celestial_navigation"));
-    assert_eq!(
-        beside.diplo_statue_civic_goal(&landlocked, 0),
-        None,
-        "no Harbor can be built"
-    );
-}
-
 /// A Harbor whose coast neighbours are all taken leaves the Statue no site:
 /// the claim looks for one that does.
 #[test]

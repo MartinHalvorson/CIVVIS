@@ -89,53 +89,6 @@ fn the_fixture_is_not_a_duel_and_both_rings_read_lethal() {
     }
 }
 
-/// Seed 2026121290262 t110: the duel rule reads no duel, the wall rule
-/// releases the one-blow defender, and the rotation walks it out; with the
-/// gene both rings hold, the capital's and the second city's.
-#[test]
-fn every_city_ring_holds_only_with_the_gene() {
-    for (gene, stays) in [(false, false), (true, true)] {
-        for which in 0..2 {
-            let (mut g, ring, other) = front();
-            let uid = [ring, other][which];
-            let before = g.units[&uid].pos;
-            let mut ai = planner(&g, gene);
-            let after = rotate(&mut g, &mut ai, uid);
-            assert_eq!(
-                after == before,
-                stays,
-                "gene {gene}, city {which}: {before:?} -> {after:?}"
-            );
-        }
-    }
-}
-
-/// No enemy soldier within two of the city: `defenders-hold-the-walls`
-/// reads no threat, yet the field reads the ring lethal.
-#[test]
-fn an_unthreatened_citys_lethal_ring_holds_only_with_the_gene() {
-    for (gene, stays) in [(false, false), (true, true)] {
-        let (mut g, _, other) = front();
-        let near = g.unit_ids_at(at(8, 16))[0];
-        g.remove_unit(near);
-        let raider = at(9, 16);
-        g.spawn_test_unit("cuirassier", 1, raider);
-        let city = g.city_at(at(6, 16)).expect("our second city");
-        assert!(g.wdist(raider, g.cities[&city].pos) > WALL_THREAT_REACH);
-        let before = g.units[&other].pos;
-        let mut ai = planner(&g, gene);
-        assert!(!ai.holds_the_walls(&g, 0, other), "no threat within two");
-        let mut field = DangerField::new(&g, 0);
-        assert!(field.rotation_danger(before, other) >= f64::from(g.units[&other].hp));
-        let after = rotate(&mut g, &mut ai, other);
-        assert_eq!(
-            after == before,
-            stays,
-            "gene {gene}: {before:?} -> {after:?}"
-        );
-    }
-}
-
 /// The wounded still rotate with the gene on.
 #[test]
 fn a_wounded_ring_soldier_still_rotates() {

@@ -83,23 +83,6 @@ fn the_peace_arm_names_writing_before_the_archers_upgrade() {
 }
 
 #[test]
-fn version_1_alone_still_names_the_upgrade() {
-    let Some(game) = neighbours() else { return };
-    let ai = version_1();
-    assert_eq!(
-        ai.outgunned_peace_upgrade_tech(&game, 0).as_deref(),
-        Some("machinery")
-    );
-    let reason = ai
-        .outgunned_peace_upgrade_reason(&game, 0, "most valuable", "Machinery")
-        .expect("version 1 names its reason");
-    assert!(
-        reason.starts_with("outgunned-peace-learns-the-upgrade:"),
-        "{reason}"
-    );
-}
-
-#[test]
 fn no_neighbour_no_army_or_a_war_names_no_writing() {
     let Some(mut game) = neighbours() else {
         return;

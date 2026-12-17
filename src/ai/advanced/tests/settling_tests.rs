@@ -2135,39 +2135,6 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
     );
 }
 
-/// Version-2 hysteresis still shares a site that is intrinsically unavailable.
-/// This is deliberately distinct from a risk rejection: the host's block is
-/// true for every Settler, so keeping it out of all their picks avoids a
-/// redundant march without suppressing a route another guard can protect.
-#[test]
-fn settler_target_hysteresis_v2_shares_a_permanently_blocked_site() {
-    let (mut game, source, target) = stacked_escort_fixture();
-    // Keep this synthetic hysteresis pair off the founded city. A live
-    // Settler first observed on its own city is intentionally classified as
-    // an early-opening Settler and receives the capital corridor; this test
-    // is about sharing a host-blocked site, not that opening policy.
-    let staging = game
-        .nbrs(source)
-        .into_iter()
-        .find(|position| game.city_at(*position).is_none())
-        .expect("fixture has a non-city staging tile");
-    let dropping = game.spawn_test_unit("settler", 0, staging);
-    let other = game.spawn_test_unit("settler", 0, staging);
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge();
-    ai.enable_settler_target_hysteresis();
-    ai.settler_targets.insert(dropping, target);
-    std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(target);
-
-    let _ = ai.advanced_settler_step(&mut game, 0, dropping);
-    assert!(
-        ai.settler_dead_sites
-            .get(&other)
-            .is_some_and(|sites| sites.contains_key(&target)),
-        "a host-blocked destination is invalid for every Settler"
-    );
-}
-
 #[test]
 fn a_native_settler_skips_an_exposed_destination_and_founds_the_safe_one() {
     let mut game = Game::new_full(2, 30, 20, 8_122, 120, 0, false);

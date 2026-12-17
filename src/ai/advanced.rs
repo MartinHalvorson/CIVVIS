@@ -28304,10 +28304,10 @@ impl AdvancedAi {
         }
         // Keep the mature ancillary systems: governments, policies, beliefs,
         // religions, and envoys. Research is already selected.
-        // The advanced envoy pass owns the unissued balance under this
-        // opt-in, including an adapter budget. The ancillary fallback must
-        // not spend it after the bounded pass has stopped.
+        // Under the live bridge's envoy cap, what the bounded pass left
+        // unspent stays unspent: the ancillary fallback must not place it.
         let banked_by_base = self.base.bank_envoys;
+        self.base.bank_envoys |= self.envoy_order_budget.is_some();
         self.base
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
         self.base.bank_envoys = banked_by_base;

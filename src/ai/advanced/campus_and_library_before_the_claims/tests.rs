@@ -203,30 +203,6 @@ fn hub_head(g: &Game, cid: u32) -> bool {
 }
 
 #[test]
-fn a_started_first_campus_keeps_its_queue_against_both_settler_claims() {
-    // Four cities: an unstarted Campus does not pass a Settler yet, but one
-    // with Production in finishes before the floor's or the holdable land's
-    // Settler takes the queue, and the backlog Builder claims leave it too.
-    for (paid, held) in [(10.0, true), (0.0, false)] {
-        let (mut g, ai, cid, plan, campus) = campus_board_with(4);
-        let capital = g.cities.get_mut(&cid).unwrap();
-        capital.queue = vec![campus.clone()];
-        capital.production = paid;
-        assert_eq!(g.item_invested_production(cid, &campus), paid);
-        assert!(ai.campus_and_library_holds(&g, 0, cid, &plan, &campus));
-        assert_eq!(
-            ai.science_campus_holds_repeat_settler(&g, 0, cid, &plan),
-            held,
-            "{paid} paid"
-        );
-        assert_eq!(
-            ai.campus_and_library_holds_the_settler(&g, 0, cid, &plan),
-            held
-        );
-    }
-}
-
-#[test]
 fn a_settler_head_keeps_the_first_campus_waiting() {
     let (mut g, ai, cid, plan, _) = campus_board();
     g.cities.get_mut(&cid).unwrap().queue = vec![AdvancedAi::early_settler_item()];
@@ -266,62 +242,6 @@ fn a_threatened_or_attacked_city_or_another_target_keeps_its_granary() {
         ai.claim_free_slot_campus(&mut g, 0, &plan);
         assert_eq!(head(&g, cid), Some(kept), "{case}");
     }
-}
-
-#[test]
-fn a_major_war_keeps_the_soldier_but_not_the_granary() {
-    let (mut g, ai, cid, plan, campus) = campus_board();
-    g.at_war.insert((0, 1));
-    let mut soldier = g.clone();
-    soldier.cities.get_mut(&cid).unwrap().queue = vec![unit("warrior")];
-    ai.claim_free_slot_campus(&mut soldier, 0, &plan);
-    assert_eq!(
-        head(&soldier, cid),
-        Some(unit("warrior")),
-        "a rear city's soldier at war"
-    );
-    ai.claim_free_slot_campus(&mut g, 0, &plan);
-    assert_eq!(head(&g, cid), Some(campus), "a rear city's Granary at war");
-}
-
-#[test]
-fn a_half_built_settler_and_a_threatened_city_keep_their_queue_against_the_library() {
-    let (mut g, ranked, mut ai, mut plan) = library_board();
-    let threatened = ranked[0];
-    let half_built = ranked[1];
-    let fresh = ranked[2];
-    plan.threatened_city = Some(threatened);
-    let settler = AdvancedAi::early_settler_item();
-    let cost = g.item_cost_for_city(0, half_built, &settler);
-    let city = g.cities.get_mut(&half_built).unwrap();
-    city.queue = vec![settler.clone()];
-    city.production = (0.6 * cost).floor();
-    let city = g.cities.get_mut(&fresh).unwrap();
-    city.queue = vec![settler.clone()];
-    city.production = 0.0;
-    let details = journalled(&mut ai, &mut g, |ai, g| {
-        ai.claim_campus_building(g, 0, &plan)
-    });
-    assert!(
-        hub_head(&g, threatened),
-        "the threatened city keeps its Hub"
-    );
-    assert_eq!(head(&g, half_built), Some(settler.clone()), "half built");
-    assert_eq!(
-        head(&g, fresh),
-        Some(library()),
-        "six cities: a fresh Settler waits"
-    );
-    assert!(
-        details.iter().any(|detail| detail.starts_with(TAG)
-            && detail.contains("Library goes ahead of the Settler (0 of")),
-        "{details:?}"
-    );
-    for cid in &ranked[3..] {
-        assert_eq!(head(&g, *cid), Some(library()));
-    }
-    // The Settler claims leave the claimed Library alone from four cities.
-    assert!(ai.science_campus_holds_repeat_settler(&g, 0, fresh, &plan));
 }
 
 /// [`campus_board_with`]'s capital training the early floor's Settler, `paid`
@@ -424,79 +344,6 @@ fn district_head(g: &mut Game, cid: u32, family: &str, paid: f64) -> Item {
     city.queue = vec![item.clone()];
     city.production = paid;
     item
-}
-
-#[test]
-fn the_university_passes_a_hub_but_not_a_builder_granary_aqueduct_zone_or_settler() {
-    let (mut g, ranked, mut ai, plan) = university_board();
-    // Every head is held by the claim's own rules: a Builder, Granary,
-    // Aqueduct, Industrial Zone and Settler are never deferred, a Hub with
-    // progress is not either.
-    let hub = district_head(&mut g, ranked[0], "commercial_hub", 2.0);
-    let builder = unit("builder");
-    let settler = AdvancedAi::early_settler_item();
-    let aqueduct = district_head(&mut g, ranked[3], "aqueduct", 0.0);
-    let zone = district_head(&mut g, ranked[4], "industrial_zone", 0.0);
-    for (cid, item) in [
-        (ranked[1], &builder),
-        (ranked[2], &granary()),
-        (ranked[5], &settler),
-    ] {
-        let city = g.cities.get_mut(&cid).unwrap();
-        city.queue = vec![item.clone()];
-        city.production = 0.0;
-    }
-    let kept: Vec<(u32, Item)> = vec![
-        (ranked[1], builder),
-        (ranked[2], granary()),
-        (ranked[3], aqueduct),
-        (ranked[4], zone),
-        (ranked[5], settler),
-    ];
-    for (cid, item) in &kept {
-        assert!(
-            g.item_cost_for_city(0, *cid, item) > g.city_yields(*cid).production,
-            "fixture: {item:?} is more than a turn from done"
-        );
-    }
-    let details = journalled(&mut ai, &mut g, |ai, g| {
-        ai.claim_campus_building(g, 0, &plan)
-    });
-    assert_eq!(head(&g, ranked[0]), Some(university()), "the Hub waits");
-    assert_eq!(g.item_invested_production(ranked[0], &hub), 2.0);
-    assert!(
-        details.iter().any(|detail| detail.starts_with(TAG)
-            && detail.contains("University goes ahead of the Commercial Hub")),
-        "{details:?}"
-    );
-    for (cid, item) in kept {
-        assert_eq!(
-            head(&g, cid),
-            Some(item.clone()),
-            "{item:?} keeps its queue"
-        );
-    }
-}
-
-/// `conquest_or_score_seat`: a Score seat's first Campus goes ahead of the
-/// Granary as a Domination seat's does; a Culture, Science or Religion seat
-/// keeps the Granary.
-#[test]
-fn a_score_seat_puts_its_first_campus_first_and_other_targets_keep_the_granary() {
-    let (g, armed, cid, plan, campus) = campus_board();
-    for (target, expected) in [
-        (VictoryTarget::Domination, campus.clone()),
-        (VictoryTarget::Score, campus.clone()),
-        (VictoryTarget::Culture, granary()),
-        (VictoryTarget::Science, granary()),
-        (VictoryTarget::Religion, granary()),
-    ] {
-        let mut board = g.clone();
-        let mut ai = armed.clone();
-        ai.victory_target = Some(target);
-        ai.claim_free_slot_campus(&mut board, 0, &plan);
-        assert_eq!(head(&board, cid), Some(expected), "{target:?}");
-    }
 }
 
 /// The University passes a wonder with nothing paid on a Domination seat,

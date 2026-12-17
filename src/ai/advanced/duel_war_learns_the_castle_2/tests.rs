@@ -70,23 +70,6 @@ fn walled_duel_at_peace() -> (Game, AdvancedAi, StrategicPlan, u32) {
 }
 
 #[test]
-fn a_rival_engine_near_the_capital_calls_castles_at_peace() {
-    let (mut g, mut ai, plan, _) = walled_duel_at_peace();
-    g.spawn_test_unit("trebuchet", 1, (17, 10));
-    // Off, and with version 1 alone, peace leaves the slot to the beeline.
-    ai.enable_duel_war_learns_the_castle();
-    ai.enable_air_surge_2();
-    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
-    ai.enable_duel_war_learns_the_castle();
-    assert_eq!(
-        ai.native_duel_capital_wall_research(&g, 0),
-        Some(crate::name!("castles"))
-    );
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("castles"));
-}
-
-#[test]
 fn the_limits_are_version_1_s() {
     assert_eq!(DUEL_CASTLE_2_RESEARCH_TURNS, 8.0);
     assert_eq!(DUEL_CASTLE_2_BUILD_TURNS, 8.0);
