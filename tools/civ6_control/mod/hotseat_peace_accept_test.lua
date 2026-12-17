@@ -371,8 +371,15 @@ pending[2] = { [4] = true }
 opts.sticky = true
 check("with the pair still pending the arm stays pending", order("peace", 4), "pending")
 check("no proposal over a pending pair", logged("send:PROPOSED"), 0)
-check("written down as still pending", field(last("peace_ai_offer"), "phase"), "still_pending")
+check("written down as kept for a later frame", field(last("peace_ai_offer"), "phase"), "queued")
+check("still reading both deals pending", field(last("peace_ai_offer"), "theirs_left"), "true")
+-- The engine closes both after the call returns: the next frame sends it.
 opts.sticky = nil
+pending = {}
+check("the next frame sends the kept offer", order("peace", 4), "peace_offered_back")
+check("one proposal", logged("send:PROPOSED:2>4"), 1)
+check("written down as offered", field(last("peace_ai_offer"), "phase"), "offered")
+check("from the turn it was kept", field(last("peace_ai_offer"), "queued_turn"), tostring(turn))
 
 -- Beyond the budget, a resource of ours, or no peace: never offered back.
 offer(4, { { kind = DealItemTypes.GOLD, from = 2, amount = 20, duration = 30 } })
@@ -479,6 +486,128 @@ pending, working = {}, {}
 turn = turn + 1
 check("with nothing pending the arm asks its own peace", order("peace", 1) ~= "peace_accepted", true)
 check("and accepts nothing", logged("send:ACCEPTED"), 0)
+
+-- ★ rhai5-match-20261217T191328Z, TouristTrap and Khmer (here seat 2 and the
+-- AI, 4): our ask of turn 131 pending at Khmer, its counter of 134 (peace,
+-- its Dyes and 34 Gold a turn to us) pending beside it, and the decider's
+-- next peace order not before 141. The end of the frame's orders answers it.
+local tick = rawget(_G, "CivvisHotseatAiPeaceTick")
+assert(type(tick) == "function", "CivvisControlAgent.lua did not export CivvisHotseatAiPeaceTick")
+local function counter()
+	for i = #log, 1, -1 do log[i] = nil end
+	for i = #events, 1, -1 do events[i] = nil end
+	pending = { [2] = { [4] = true }, [4] = { [2] = true } }
+	working = { outgoing = { [4] = { [2] = {
+		{ kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.MAKE_PEACE, id = 1 },
+		{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, id = 2 },
+		{ kind = DealItemTypes.RESOURCES, from = 4, value = 12, amount = 1, duration = 30, id = 3 },
+		{ kind = DealItemTypes.GOLD, from = 4, amount = 34, duration = 30, id = 4 },
+	} } } }
+end
+trade.aiPeaceTried, trade.aiPeaceQueued = {}, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 20
+check("turn 131: our ask pending, the arm reads it pending", order("peace", 4), "pending")
+turn = turn + 3
+counter()
+opts.sticky = true
+check("turn 134: the frame's tick sends nothing over the pending pair", tick(player, 2, turn), 0)
+check("our ask is withdrawn", logged("send:CLOSED:2>4"), 1)
+check("their counter is refused", logged("send:REJECTED:2>4"), 1)
+check("no proposal while both read pending", logged("send:PROPOSED"), 0)
+check("the offer is kept", field(last("peace_ai_offer"), "phase"), "queued")
+check("with nothing asked of us", field(last("peace_ai_offer"), "terms"), "0")
+check("and their Dyes and Gold left out", field(last("peace_ai_offer"), "gifts_left"), "2")
+check("a frame later with both still pending, it waits", tick(player, 2, turn), 0)
+check("sending nothing again", logged("send:CLOSED") + logged("send:REJECTED") + logged("send:PROPOSED"), 2)
+opts.sticky = nil
+pending = {}
+for i = #log, 1, -1 do log[i] = nil end
+check("once both are gone the tick sends the kept offer", tick(player, 2, turn), 1)
+check("one proposal to Khmer", logged("send:PROPOSED:2>4"), 1)
+sent = items("outgoing", 2, 4)
+check("our peace alone", #sent, 1)
+check("locked", sent[1] and sent[1].locked, true)
+check("written down as offered", field(last("peace_ai_offer"), "phase"), "offered")
+check("from the kept offer", field(last("peace_ai_offer"), "queued_turn"), tostring(turn))
+check("our proposal is pending", (pending[2] or {})[4], true)
+check("and the tick adds nothing beside it", tick(player, 2, turn), 0)
+check("so one proposal in all", logged("send:PROPOSED"), 1)
+check("the peace order that turn waits on it", order("peace", 4), "peace_cooldown")
+
+-- A kept offer the engine never clears is dropped after two turns.
+trade.aiPeaceTried, trade.aiPeaceQueued = {}, nil
+turn = turn + 1
+counter()
+opts.sticky = true
+tick(player, 2, turn)
+check("kept", field(last("peace_ai_offer"), "phase"), "queued")
+turn = turn + 1
+check("a turn on, still waiting", tick(player, 2, turn), 0)
+check("with nothing new written", field(last("peace_ai_offer"), "phase"), "queued")
+turn = turn + 1
+tick(player, 2, turn)
+check("two turns on it is dropped", field(last("peace_ai_offer"), "phase"), "queue_expired")
+check("never proposed", logged("send:PROPOSED"), 0)
+check("and the arm's window is spent", trade.aiPeaceTried[4], turn)
+opts.sticky = nil
+
+-- A kept offer the budget no longer pays is dropped unsent.
+trade.aiPeaceTried, trade.aiPeaceQueued = {}, nil
+turn = turn + 1
+counter()
+working.outgoing[4][2][3] = { kind = DealItemTypes.GOLD, from = 2, amount = 2, duration = 30, id = 3 }
+working.outgoing[4][2][4] = nil
+opts.sticky = true
+pending[2][4] = true
+tick(player, 2, turn)
+check("a priced counter is kept", field(last("peace_ai_offer"), "phase"), "queued")
+opts.sticky = nil
+pending = {}
+local afford = trade.peaceAffordable
+trade.peaceAffordable = function() return false end
+check("with the budget gone the tick sends nothing", tick(player, 2, turn), 0)
+check("written down as unaffordable", field(last("peace_ai_offer"), "phase"), "queue_unaffordable")
+check("no proposal", logged("send:PROPOSED"), 0)
+trade.peaceAffordable = afford
+
+-- No recent ask of ours: the tick leaves an AI's package alone.
+trade.aiPeaceTried, trade.aiPeaceQueued = {}, nil
+turn = turn + 40
+counter()
+pending[2] = nil
+check("no recent ask: the tick does nothing", tick(player, 2, turn), 0)
+check("and sends nothing", logged("send:"), 0)
+
+-- While we win the war (`CivvisHotseatPeaceHeld`), nothing.
+pending, working = { [2] = { [4] = true } }, {}
+check("a fresh ask's turn", order("peace", 4), "pending")
+counter()
+local held = CivvisHotseatPeaceHeld
+CivvisHotseatPeaceHeld = function() return true end
+check("held while winning: the tick does nothing", tick(player, 2, turn), 0)
+check("and sends nothing", logged("send:"), 0)
+CivvisHotseatPeaceHeld = held
+
+-- Not at war with it: nothing.
+war[4] = nil
+check("at peace: the tick does nothing", tick(player, 2, turn), 0)
+check("and sends nothing", logged("send:"), 0)
+war[4] = true
+
+-- Switched off: the arm reads still pending as before, and the tick is idle.
+CivvisControlConfig.HotseatAiPeaceWaits = false
+trade.aiPeaceTried, trade.aiPeaceQueued = {}, nil
+counter()
+opts.sticky = true
+check("waits off: the tick does nothing", tick(player, 2, turn), 0)
+check("and sends nothing", logged("send:"), 0)
+order("peace", 4)
+check("the peace order still withdraws and refuses", logged("send:CLOSED:2>4") + logged("send:REJECTED:2>4"), 2)
+check("written down as still pending", field(last("peace_ai_offer"), "phase"), "still_pending")
+check("and nothing kept", trade.aiPeaceQueued == nil or trade.aiPeaceQueued[4] == nil, true)
+opts.sticky = nil
+CivvisControlConfig.HotseatAiPeaceWaits = nil
 
 print = realPrint
 if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end
