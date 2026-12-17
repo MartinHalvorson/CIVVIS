@@ -91,7 +91,8 @@ HARNESS_RECHECK_S = 30.0
 #: A launch this old with no game process: say how to start the game by hand.
 LAUNCH_LATE_S = 45.0
 #: A game process this old that has not finished loading: say what macOS may be
-#: showing (`civ6_control.launcher.gatekeeper_refusal`).
+#: showing (`civ6_control.launcher.gatekeeper_refusal`), and on Windows what to
+#: do if the game is in fact up and this window has not heard it.
 LOAD_LATE_S = 240.0
 #: The harness option that has the game open its own Hot Seat setup page and
 #: seat CIVVIS's rows (`civ6_hotseat.py --front-lobby`), and the word the game
@@ -1351,12 +1352,16 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                         "here, or from Steam as you always do.",
                         primary=("Start Civilization VI", "launch"), secondary=stop)
         if not snapshot.menu_ready:
-            late = since is not None and since > LOAD_LATE_S and sys.platform == "darwin"
+            late = since is not None and since > LOAD_LATE_S
             return View("loading", "Civilization VI is loading",
-                        ("Still loading. If macOS is showing a message that Civilization VI "
+                        ("This takes a minute or two." if not late else
+                         "Still loading. If macOS is showing a message that Civilization VI "
                          "is damaged or cannot be opened, press Cancel there, open System "
                          "Settings, Privacy & Security, and choose Open Anyway."
-                         if late else "This takes a minute or two."),
+                         if sys.platform == "darwin" else
+                         "Still loading, which a slow PC can take. If Civilization VI is "
+                         "already at its main menu or in a game, CIVVIS cannot hear it: quit "
+                         "Civilization VI, press Stop CIVVIS here, then Play again."),
                         secondary=stop, busy=True, tone="warn" if late else "plain")
         if snapshot.verdict == "not_loaded":
             return View("restart_civ", "Quit Civilization VI and start it again",

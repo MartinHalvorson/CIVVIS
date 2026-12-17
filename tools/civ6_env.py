@@ -623,8 +623,11 @@ def windows_live_dir(environ: dict | None = None,
     logs in Documents left the harness deaf: the game reached turn 1 with the
     mod loaded and not one event was recorded.
 
-    The same rule as macOS decides when both hold options: the freshest
-    AppOptions.txt. With neither written, the live folder.
+    Where more than one could be it, the one holding the newest
+    Logs\\Modding.log: the game writes that file at every start and nothing else
+    does, while these tools write AppOptions.txt themselves, so a folder chosen
+    wrongly once would go on looking like the freshest. With no log anywhere, the
+    freshest AppOptions.txt, the rule macOS has; with neither, the live folder.
     """
     environ = os.environ if environ is None else environ
     documents = windows_user_dir_candidates() if documents is None else documents
@@ -632,7 +635,8 @@ def windows_live_dir(environ: dict | None = None,
     if not local and environ.get("USERPROFILE"):
         local = str(Path(environ["USERPROFILE"]) / "AppData" / "Local")
     candidates = ([Path(local) / WINDOWS_LIVE_SUBPATH] if local else []) + documents
-    return _freshest(candidates, "AppOptions.txt") or candidates[0]
+    return (_freshest(candidates, str(Path("Logs") / "Modding.log"))
+            or _freshest(candidates, "AppOptions.txt") or candidates[0])
 
 
 def windows_documents_user_dir(candidates: list[Path] | None = None) -> Path:
