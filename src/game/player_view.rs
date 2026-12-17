@@ -435,7 +435,19 @@ pub(in crate::game) struct PublicCityRatesCache {
     view_loyalty: Vec<Option<CachedObservedLoyalty>>,
     view_modeled: Vec<Option<CachedViewModeled>>,
     view_rivals: Vec<Vec<Option<CachedRedactedRival>>>,
+    own_redacted_player: Vec<Option<CachedOwnRedactedAside>>,
     rival_public_stats: Vec<Option<CachedRivalPublicStats>>,
+}
+
+struct CachedOwnRedactedAside {
+    rules_ptr: usize,
+    aside_epoch: u64,
+    aside_ptr: usize,
+    mem_content_epoch: u64,
+    locked_resources: Vec<Name>,
+    redacted_aside: Option<SharedAside>,
+    seat_full_epoch: u64,
+    redacted_player: Option<Arc<Player>>,
 }
 
 struct CachedRivalPublicStats {
@@ -474,7 +486,23 @@ impl Players {
     #[inline]
     fn replace_arc(&mut self, index: usize, player: Arc<Player>) {
         self.mark_written();
+        self.3[index] = self.3[index].wrapping_add(1);
         self.0[index] = (player, self.2);
+    }
+
+    #[inline]
+    fn arc_at(&self, index: usize) -> Arc<Player> {
+        Arc::clone(&self.0[index].0)
+    }
+
+    #[inline]
+    fn replace_aside_for_view(&mut self, index: usize, aside: SharedAside) {
+        self.mark_written();
+        let next = self.2;
+        self.3[index] = self.3[index].wrapping_add(1);
+        let (seat, epoch) = &mut self.0[index];
+        *epoch = next;
+        Arc::make_mut(seat).aside = aside;
     }
 }
 
@@ -849,10 +877,16 @@ impl ViewRatesContext {
                 if a < n {
                     self.at_war_stamp[a].usize(a);
                     self.at_war_stamp[a].usize(b);
+                    if b < n {
+                        self.at_war_stamp[a].bool(game.players[b].alive);
+                    }
                 }
                 if b < n && b != a {
                     self.at_war_stamp[b].usize(a);
                     self.at_war_stamp[b].usize(b);
+                    if a < n {
+                        self.at_war_stamp[b].bool(game.players[a].alive);
+                    }
                 }
                 if a < n && b < n && a != b {
                     let pa = &game.players[a];
@@ -870,8 +904,11 @@ impl ViewRatesContext {
             }
             // Derived city-state wars: when a minor's suzerain `s` is at war
             // with `enemy`, `enemy` is also at war with that minor (disabling
-            // envoy yields from that minor). Fold those derived pairs into
-            // `at_war_stamp` so suzerainty flips invalidate affected belligerents.
+            // envoy yields from that minor and activating wartime citizen
+            // weights), provided `enemy` is not itself a minor controlled by a
+            // different suzerain (`is_at_war_via_suzerain`). Fold those derived
+            // pairs into `at_war_stamp` so suzerainty flips invalidate affected
+            // belligerents.
             for (minor, suz_opt) in self.suzerain_of_minor.iter().enumerate() {
                 let Some(s) = *suz_opt else {
                     continue;
@@ -888,10 +925,14 @@ impl ViewRatesContext {
                         None
                     };
                     if let Some(enemy) = enemy.filter(|&e| e < n && e != minor) {
-                        self.at_war_stamp[enemy].u64(0x5355_5a01);
-                        self.at_war_stamp[enemy].usize(minor);
-                        self.at_war_stamp[minor].u64(0x5355_5a02);
-                        self.at_war_stamp[minor].usize(enemy);
+                        if self.suzerain_of_minor[enemy].is_none() {
+                            self.at_war_stamp[enemy].u64(0x5355_5a01);
+                            self.at_war_stamp[enemy].usize(minor);
+                            self.at_war_stamp[enemy].bool(game.players[minor].alive);
+                            self.at_war_stamp[minor].u64(0x5355_5a02);
+                            self.at_war_stamp[minor].usize(enemy);
+                            self.at_war_stamp[minor].bool(game.players[enemy].alive);
+                        }
                     }
                 }
             }
@@ -1669,6 +1710,10 @@ impl Game {
             && tile_wonders
                 .iter()
                 .any(|w| tf_table.route_gold_wonders.contains(w));
+        view.query_memo.route_gold_wonders.set(Some((
+            view.map.tiles.write_chain(),
+            view_has_route_gold_wonder,
+        )));
         // A finished World Wonder is public. Civilization VI notifies every
         // player (`NOTIFICATION_WONDER_COMPLETED`,
         // Base/Assets/Gameplay/Data/Notifications.xml:233), unmet builders
@@ -2006,17 +2051,124 @@ impl Game {
         for city in view.cities.values() {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }
-        // Unrevealed resources are hidden even on remembered terrain. Scan only
-        // remembered resource tiles read-only first, and redact into a sparse
-        // overlay without deep-cloning the underlying BTreeMap.
-        if any_hidden_res
-            && self.players[pid]
-                .remembered_tiles
-                .has_hidden_resource(resource_hidden)
+        // Unrevealed resources are hidden even on remembered terrain. Reuse the
+        // cached redacted own `SharedAside` (and `Arc<Player>` when the full
+        // seat is unchanged) so repeated decision views across non-sight actions
+        // skip `PlayerAside`/`TileMemory` chunk cloning and resource scanning.
+        if any_hidden_res {
+            let own_player = &self.players[pid];
+            let own_full_epoch = self.players.seat_full_epoch(pid).unwrap_or(0);
+            let aside_epoch = own_player.aside.epoch();
+            let aside_ptr = own_player.aside.as_ptr();
+            let mem_content_epoch = own_player.remembered_tiles.content_epoch();
+            let rules_ptr = Arc::as_ptr(&self.rules) as usize;
+            let locked_total_len = locked_slice.len() + locked_overflow.len();
+            enum OwnRedactHit {
+                PlayerArc(Arc<Player>),
+                AsideOnly(SharedAside),
+                NoHidden,
+                Miss,
+            }
+            let hit = {
+                let mut cache = self.query_memo.public_city_rates.borrow_mut();
+                if let Some(Some(c)) = cache.own_redacted_player.get_mut(pid) {
+                    let locked_matches = c.rules_ptr == rules_ptr
+                        && c.locked_resources.len() == locked_total_len
+                        && c.locked_resources[..locked_slice.len()] == *locked_slice
+                        && c.locked_resources[locked_slice.len()..] == *locked_overflow;
+                    if locked_matches && c.aside_epoch == aside_epoch && c.aside_ptr == aside_ptr {
+                        if let Some(ra) = c.redacted_aside.as_ref() {
+                            if c.seat_full_epoch == own_full_epoch {
+                                if let Some(arc) = c.redacted_player.as_ref() {
+                                    OwnRedactHit::PlayerArc(Arc::clone(arc))
+                                } else {
+                                    OwnRedactHit::AsideOnly(ra.clone())
+                                }
+                            } else {
+                                OwnRedactHit::AsideOnly(ra.clone())
+                            }
+                        } else {
+                            OwnRedactHit::NoHidden
+                        }
+                    } else if locked_matches
+                        && c.redacted_aside.is_none()
+                        && c.mem_content_epoch == mem_content_epoch
+                    {
+                        c.aside_epoch = aside_epoch;
+                        c.aside_ptr = aside_ptr;
+                        OwnRedactHit::NoHidden
+                    } else {
+                        OwnRedactHit::Miss
+                    }
+                } else {
+                    OwnRedactHit::Miss
+                }
+            };
+            match hit {
+                OwnRedactHit::PlayerArc(arc) => {
+                    view.players.replace_arc(pid, arc);
+                }
+                OwnRedactHit::AsideOnly(aside) => {
+                    view.players.replace_aside_for_view(pid, aside);
+                    let player_arc = view.players.arc_at(pid);
+                    if let Some(Some(c)) = self
+                        .query_memo
+                        .public_city_rates
+                        .borrow_mut()
+                        .own_redacted_player
+                        .get_mut(pid)
+                    {
+                        c.seat_full_epoch = own_full_epoch;
+                        c.redacted_player = Some(player_arc);
+                    }
+                }
+                OwnRedactHit::NoHidden => {}
+                OwnRedactHit::Miss => {
+                    let (redacted_aside, redacted_player) = if self.players[pid]
+                        .remembered_tiles
+                        .has_hidden_resource(resource_hidden)
+                    {
+                        view.players[pid]
+                            .remembered_tiles
+                            .redact_resources(resource_hidden);
+                        (
+                            Some(view.players[pid].aside.clone()),
+                            Some(view.players.arc_at(pid)),
+                        )
+                    } else {
+                        (None, None)
+                    };
+                    let mut locked_resources = Vec::with_capacity(locked_total_len);
+                    locked_resources.extend_from_slice(locked_slice);
+                    locked_resources.extend_from_slice(&locked_overflow);
+                    let mut cache = self.query_memo.public_city_rates.borrow_mut();
+                    if cache.own_redacted_player.len() <= pid {
+                        cache.own_redacted_player.resize_with(pid + 1, || None);
+                    }
+                    cache.own_redacted_player[pid] = Some(CachedOwnRedactedAside {
+                        rules_ptr,
+                        aside_epoch,
+                        aside_ptr,
+                        mem_content_epoch,
+                        locked_resources,
+                        redacted_aside,
+                        seat_full_epoch: own_full_epoch,
+                        redacted_player,
+                    });
+                }
+            }
+        } else if self
+            .query_memo
+            .public_city_rates
+            .borrow()
+            .own_redacted_player
+            .get(pid)
+            .is_some_and(Option::is_some)
         {
-            view.players[pid]
-                .remembered_tiles
-                .redact_resources(resource_hidden);
+            self.query_memo
+                .public_city_rates
+                .borrow_mut()
+                .own_redacted_player[pid] = None;
         }
         // Own gross strategic income is public (shipped Gathering Storm
         // TopPanel_Expansion2.lua:50-64), even when a source's infrastructure
@@ -2623,11 +2775,8 @@ impl Game {
         h.usize(other);
         h.u64(self.players.seat_epoch(other).unwrap_or(u64::MAX));
         let player = &self.players[other];
-        let rules = player.counters.rules();
-        if !rules.is_empty() {
-            if let Some(&until) = rules.get("warlords_throne_until") {
-                h.bool(until >= self.turn as i64);
-            }
+        if let Some(&until) = player.counters.get("warlords_throne_until") {
+            h.bool(until >= self.turn as i64);
         }
         if !player.governor_roster.is_empty() {
             for (&gname, state) in &player.governor_roster {
@@ -2779,9 +2928,8 @@ impl Game {
             h.usize(piece.era);
             h.bytes(piece.creator.as_bytes());
         }
-        let rule_counters = player.counters.rules();
-        if !rule_counters.is_empty() {
-            if let Some(&until) = rule_counters.get("warlords_throne_until") {
+        if player.counters.has_yield_rules() {
+            if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.u64(0x1001);
                 h.bool(until >= self.turn as i64);
             }
@@ -2793,17 +2941,28 @@ impl Game {
                 (0x1006, "great_person:strategic_destination_trade_gold"),
                 (0x1007, "emergency_city_state_route_gold"),
             ] {
-                if let Some(&v) = rule_counters.get(key) {
+                if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);
                     h.u64(v as u64);
                 }
             }
-            for (k, &v) in rule_counters.range::<str, _>((
-                std::ops::Bound::Included("trading_post_city:"),
-                std::ops::Bound::Excluded("trading_post_city;"),
-            )) {
-                h.bytes(k.as_bytes());
-                h.u64(v as u64);
+            if player.counters.has_great_work_rules() {
+                player
+                    .counters
+                    .for_each_rule_in_range("great_work:", "great_work;", |k, v| {
+                        h.bytes(k.as_bytes());
+                        h.u64(v as u64);
+                    });
+            }
+            if player.counters.has_trading_post_rules() {
+                player.counters.for_each_rule_in_range(
+                    "trading_post_city:",
+                    "trading_post_city;",
+                    |k, v| {
+                        h.bytes(k.as_bytes());
+                        h.u64(v as u64);
+                    },
+                );
             }
         }
         h.u64(0xdead_0007);

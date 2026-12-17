@@ -943,15 +943,8 @@ impl Game {
         let free_own_posts =
             own_post_gold != 0.0 && self.civ_effect(owner, names.free_trading_posts) > 0.0;
         let counters = &self.players[owner].counters;
-        let has_foreign_posts = !counters.rules.is_empty()
-            && counters
-                .rules
-                .range::<str, _>((
-                    std::ops::Bound::Included("trading_post_city:"),
-                    std::ops::Bound::Excluded("trading_post_city;"),
-                ))
-                .next()
-                .is_some();
+        let has_foreign_posts = counters.has_trading_post_rules()
+            && counters.has_rule_in_range("trading_post_city:", "trading_post_city;");
         let foreign_post_gold =
             if has_foreign_posts && self.grants_city_state_unique_bonus(owner, "Bandar Brunei") {
                 2.0
