@@ -4,7 +4,7 @@ use crate::game::Action;
 /// Two majors (player 1 unsettled): our capital and a second city of ours,
 /// turn 30, every unit
 /// removed, 50 Production banked on the capital's Monument so the
-/// `capital-monument-after-the-second-city` claim takes it. The second city
+/// `culture-seat-monuments` claim takes it. The second city
 /// is busy, so the only queue a claim can fill is the previewed capital's.
 fn board() -> (Game, u32, Item) {
     let mut game = Game::new_full(2, 32, 20, 936_431, 200, 0, false);
@@ -57,7 +57,8 @@ fn board() -> (Game, u32, Item) {
 }
 
 fn seat(hint_claims: bool, book_done: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_seat_monuments();
     if hint_claims {
         ai.enable_hint_runs_the_claims();
     }

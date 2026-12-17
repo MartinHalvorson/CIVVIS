@@ -1,31 +1,10 @@
 //! An independent, bounded opening experiment: buy eyes before expansion.
-//!
-//! `opening-scout-comes-back` (opt-in) keeps those eyes. Two decisions:
-//!
-//! 1. When the opening's barbarian defence takes a city's queue from a Scout
-//!    (`Action::Produce` replaces the whole queue, so the Scout is gone and
-//!    the book has already moved past it), the Scout is owed: it is the
-//!    next build in that city once the defender leaves the queue, unless a
-//!    recon unit of ours stands or is queued by then. The debt is kept on
-//!    the city's tile, never its id.
-//! 2. When a Scout of ours has stood on the board, none stands or is queued
-//!    now, the turn is before [`OPENING_SCOUT_LOSS_TURNS`] standard turns
-//!    (turn 25 at Online) and no living major rival's original capital is
-//!    charted, the capital starts a Scout at once, unless it is training a
-//!    soldier. Once a game.
-//!
-//! Live Gran Colombia, 24 Deity games of 2026-11-11 from 19:57Z: in
-//! 200336Z, 222533Z and 230722Z "slinger takes the queue before scout" at
-//! turns 2-4 and the empire had no Scout until turns 23, 31 and 46 (230722Z
-//! met no rival by turn 45). In 223549Z the Scout was lost at about turn 7
-//! and replaced at turn 29. All four were among the twelve games whose
-//! nearest rival capital, 13-20 tiles away, was not charted by turn 20.
 use super::{BasicAi, UnitDoctrine};
 use crate::game::{Action, Game, Item};
 use crate::think;
 
-/// `opening-scout-comes-back`: a Scout lost before this many standard turns
-/// (turn 25 at Online) is replaced at once.
+/// The opening's last standard turn for a Scout (turn 25 at Online); the recon
+/// claims start from it.
 pub(crate) const OPENING_SCOUT_LOSS_TURNS: u32 = 37;
 
 impl BasicAi {

@@ -13,8 +13,7 @@
 //!   t80, but a Theater Square holds no Culture until its buildings and
 //!   Great Works arrive; a Monument is two Culture a turn from the turn it is
 //!   finished, for the cheapest building on the menu.
-//! - `capital-monument-after-the-second-city` covers only the capital, and on
-//!   the live seat the early Settler floor takes that queue first.
+//! - On the live seat the early Settler floor takes the capital's queue first.
 //!
 //! **What the gene does.** For a Culture seat with two cities or more and no
 //! major at war with us, a city with no Monument that can finish one within
@@ -111,9 +110,7 @@ pub(crate) const MONUMENT_THREAT_RADIUS: i32 = 6;
 pub(crate) const MONUMENT_FINISH_STANDARD: u32 = 4;
 
 /// `science-seat-monuments`: the city count from which a Science seat claims.
-/// The early Settler floor and the first Campus come first in the opening,
-/// and `capital-monument-after-the-second-city` already covers the capital at
-/// two.
+/// The early Settler floor and the first Campus come first in the opening.
 pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
 
 /// Which Monument claim contract applies to this seat.

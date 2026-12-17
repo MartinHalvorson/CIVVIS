@@ -163,9 +163,7 @@ impl AdvancedAi {
     }
 
     /// The production premium `production_value` adds for `item` in city
-    /// `cid`: the old `eureka-chasing-production` rate when only that gene is
-    /// on, v1's broad chase-aware version when it is on, or v2's active-study
-    /// final-trigger tiebreak. Zero with all three genes off.
+    /// `cid`: v2's active-study final-trigger tiebreak. Zero with it off.
     pub(super) fn production_boost_premium(
         &self,
         g: &Game,

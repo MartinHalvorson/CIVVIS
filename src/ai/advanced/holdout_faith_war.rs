@@ -129,19 +129,9 @@ impl AdvancedAi {
         let (converted, living) = self.religious_conversion_tally(g, rival);
         let race = 100 * converted / living.max(1);
         (race >= MATCH_POINT_RACE
-            && !self.our_city_actually_falling(g, pid)
+            && !Self::our_cities_falling(g, pid)
             && !self.our_capital_besieged(g, pid))
         .then_some(race)
-    }
-
-    /// A city of ours hit within [`RECENTLY_HIT_TURNS`] turns, or under fire
-    /// on the board (`city-under-fire-ranks-first`), at [`FALLING_CITY_HP`]
-    /// or less.
-    fn our_city_actually_falling(&self, g: &Game, pid: usize) -> bool {
-        if Self::our_cities_falling(g, pid) {
-            return true;
-        }
-        false
     }
 
     /// Our capital hit within [`RECENTLY_HIT_TURNS`] turns, or under fire on

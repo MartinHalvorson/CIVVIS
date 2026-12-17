@@ -14,21 +14,6 @@
 //! holds while the city stands at or below zero Amenities, so the city the
 //! garrison has just made Content keeps it; it drops when the unit is gone,
 //! the city is lost, or the city stands above zero.
-//!
-//! `bleeding-city-garrisons-for-limitanei` shares the walk and the claim map
-//! for a second reason: a city bleeding Loyalty. Limitanei (+2) and Martial
-//! Law (+4) pay their Loyalty only to a city holding a soldier. Across six
-//! Lv 7-8 T11 games of 2026-12-06 (civvis-t11-20261206T023520Z, 033504Z,
-//! 035623Z, 073307Z, 084359Z, 092403Z) every city lost to Loyalty bled at
-//! -1 to -13 a turn for 6-20 turns, most already under a Governor, while
-//! Limitanei stood available and was never slotted and the bleeding city
-//! held no soldier: Pest t59-t72 (Magnus seated, -1.2 to -7.7), Sais
-//! t111-t126 (Reyna and Praetorium, -4 to -12), Shenyang t148-t160,
-//! Nicaea t167-t179 (-0.4 to -2.5), Ratumacos t124-t136 (-0.7 to -3.2).
-//! An idle soldier claims the nearest bleeding city with no soldier in
-//! [`BLEEDING_CITY_GARRISON_RANGE`]; the claim holds until the city is back
-//! at full Loyalty and no longer falling. `AdvancedAi` slots the card (see
-//! `policies.rs`).
 use super::BasicAi;
 use crate::game::{Game, Unit};
 use crate::think;
@@ -64,16 +49,15 @@ impl BasicAi {
         if !self.retainers_garrison_the_short_cities || self.minor || self.barb {
             return None;
         }
-        let amenity = self.retainers_garrison_the_short_cities
-            && g.policy_effect(pid, "garrison_amenity") > 0.0;
-        if !amenity {
+        if g.policy_effect(pid, "garrison_amenity") <= 0.0 {
             self.retainers_garrison_claims.clear();
             return None;
         }
         self.retainers_garrison_claims.retain(|cid, claimant| {
-            g.cities.get(cid).is_some_and(|city| {
-                city.owner == pid && (amenity && g.city_amenity_surplus(city) <= 0)
-            }) && g.units.get(claimant).is_some_and(|unit| unit.owner == pid)
+            g.cities
+                .get(cid)
+                .is_some_and(|city| city.owner == pid && g.city_amenity_surplus(city) <= 0)
+                && g.units.get(claimant).is_some_and(|unit| unit.owner == pid)
         });
         if !Self::retainers_garrison_soldier(g, &g.units[&uid]) {
             return None;
@@ -87,9 +71,7 @@ impl BasicAi {
             Some(cid) => cid,
             None => {
                 let upos = g.units[&uid].pos;
-                // A bleeding city outranks an Amenity-short one; the
-                // nearest goes first within each.
-                let (bleeding, pick) = g
+                let (_, pick) = g
                     .player_city_ids(pid)
                     .into_iter()
                     .filter(|cid| !self.retainers_garrison_claims.contains_key(cid))
@@ -99,28 +81,16 @@ impl BasicAi {
                             return None;
                         }
                         let dist = g.wdist(upos, city.pos);
-                        (amenity
-                            && dist <= RETAINERS_GARRISON_RANGE
-                            && g.city_amenity_surplus(city) < 0)
-                            .then_some((false, cid, dist))
+                        (dist <= RETAINERS_GARRISON_RANGE && g.city_amenity_surplus(city) < 0)
+                            .then_some((dist, cid))
                     })
-                    .min_by_key(|(bleeding, cid, dist)| (!*bleeding, *dist, *cid))
-                    .map(|(bleeding, cid, _)| (bleeding, cid))?;
+                    .min()?;
                 self.retainers_garrison_claims.insert(pick, uid);
                 let city = &g.cities[&pick];
-                if bleeding {
-                    think!(self.journal, Military, Detail,
-                           "A soldier garrisons {}, which is bleeding Loyalty", city.name;
-                           "bleeding-city-garrisons-for-limitanei: {:.0} Loyalty at {:+.1} a turn \
-                            and no soldier inside; Limitanei and Martial Law pay their Loyalty \
-                            only to a garrisoned city",
-                           city.loyalty, g.city_loyalty_per_turn(city));
-                } else {
-                    think!(self.journal, Military, Detail,
-                           "A soldier garrisons {} for Retainers", city.name;
-                           "retainers-garrison-the-short-cities: the city is short of Amenities \
-                            and holds no soldier; Retainers gives a garrisoned city one");
-                }
+                think!(self.journal, Military, Detail,
+                       "A soldier garrisons {} for Retainers", city.name;
+                       "retainers-garrison-the-short-cities: the city is short of Amenities \
+                        and holds no soldier; Retainers gives a garrisoned city one");
                 pick
             }
         };

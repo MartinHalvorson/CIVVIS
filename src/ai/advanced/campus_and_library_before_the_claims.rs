@@ -31,8 +31,7 @@
 //! **The gene.** It applies while the active victory target is Domination or
 //! Score, in a city that is ours, is not the plan's threatened city, was not attacked
 //! within four turns and, while a major is at war with us, stands away from
-//! the front (no hostile presses it: `rear-cities-grow-through-the-war-hold`'s
-//! rear-city test). There:
+//! the front (no hostile presses it). There:
 //!
 //! 1. The first Campus `campus-claims-the-free-slot` (or `-2`) would claim
 //!    but for a hold goes ahead of a Builder (the backlog claims' included), a

@@ -1,5 +1,5 @@
-//! `settler-target-floor`: a Settler is never sent to a site that is not
-//! worth the walk.
+//! A Settler is never sent to a site that is not worth the walk. Part of
+//! `rapid-city-expansion-2`; the stand-alone gene was removed.
 //!
 //! ## The live evidence (Emperor, run `civvis-20260901T182050Z`, Rome)
 //!
@@ -13,7 +13,7 @@
 //! Two Settlers were lost on those roads (t97, t103); none of the far marches
 //! ended in a city.
 //!
-//! ## What the gene does
+//! ## The rule
 //!
 //! Every candidate a Settler may be sent to is charged for the walk beyond
 //! the ordinary eight-tile ring at [`SETTLER_EXTRA_TRAVEL_PRICE`] a tile, and
@@ -24,7 +24,7 @@
 //! the Settler does when nothing passes is unchanged: the exhaustion ladder,
 //! then the stranded hold or a founding where it stands.
 //!
-//! Off (the default) the predicate is `true` for every site.
+//! With `rapid-city-expansion-2` off the predicate is `true` for every site.
 use super::{AdvancedAi, SETTLER_EXTRA_TRAVEL_PRICE};
 use crate::game::Game;
 use crate::Pos;
@@ -48,7 +48,7 @@ impl AdvancedAi {
         worth - extra * SETTLER_EXTRA_TRAVEL_PRICE
     }
 
-    /// Whether the gene lets a Settler at `from` take `site` as a target.
+    /// Whether a Settler at `from` may take `site` as a target.
     pub(super) fn settler_target_clears_floor(
         &self,
         g: &Game,

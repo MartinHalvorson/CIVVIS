@@ -33,8 +33,7 @@
 //!    to every victory lane.
 //! 3. **Cross-lane counterweight defense**: opens `counterweight_lane` and
 //!    `counterweight_faithless` to Science, Culture, Diplomacy, and Adaptive
-//!    seats once a rival faith engages our veto (`stake >= 0.5`), and opens
-//!    `counterweight_builds_its_source` at match point (`stake >= 0.75`).
+//!    seats once a rival faith engages our veto (`stake >= 0.5`).
 //!
 //! Off: exact no-op.
 

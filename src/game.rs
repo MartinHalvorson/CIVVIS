@@ -8951,7 +8951,6 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "score_wonder_rear_turns"
                 | "score_wonder_starts"
                 | "sea_scout_claims"
-                | "seen_foundation_preparation"
                 | "seen_pad_disrupts"
                 | "seen_pad_posts"
                 | "sources_before_disrupt"

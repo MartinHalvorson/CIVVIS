@@ -872,9 +872,6 @@ impl AdvancedAi {
         // Domination, and the finishing front fell away. Over October 4-5,
         // Recovery turns at twice the strongest rival's power or more lost a
         // city within 5 turns 4 times in 82, against 110 in 807 under parity.
-        // `war-threat-holds-recovery`: a city threatened in the war's last
-        // few turns counts as threatened now. `false` with the gene off. See
-        // `advanced/war_threat_holds_recovery.rs`.
         let threat_seen = threatened_city.is_some();
         let threat_recovery = threat_seen
             && !(self.recovery_needs_the_deficit

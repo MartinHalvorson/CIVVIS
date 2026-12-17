@@ -48,15 +48,6 @@
 //! binary keeps its alliance orders and the agent takes them under
 //! `ScienceAllies`.
 //!
-//! **`science-seat-allies-2`** (2026-11-05) carries version one and, while the
-//! seat waits for a legal Research Alliance before Diplomatic Service, asks
-//! for a Military Alliance meanwhile (same partner bars). Holding any alliance
-//! boosts Diplomatic Service by 40%, the first civic Spy slot; in 35 live
-//! Deity games it was never boosted and no alliance stood before it. A
-//! Military Alliance also adds combat strength against a shared enemy and a
-//! neighbour that will not declare on us. See
-//! [`AdvancedAi::science_seat_allies_early`].
-//!
 //! Off, or for a seat not aiming at Culture (or Science under
 //! `science-seat-allies`), nothing changes.
 

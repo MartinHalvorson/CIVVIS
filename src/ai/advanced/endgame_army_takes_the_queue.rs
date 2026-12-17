@@ -68,10 +68,8 @@
 //! - and only where the unit is built within [`ENDGAME_ARRIVAL_SHARE`] of
 //!   the turns left, so it reaches the fight;
 //! - and not at all while the plan's war target has walls nothing of ours
-//!   breaches (`walls_nothing_breaches`, the reading of
-//!   `hopeless-army-yields-the-queue`, which lowers the army target in that
-//!   case): this gene raises military production only while the army can
-//!   fight.
+//!   breaches (`walls_nothing_breaches`): this gene raises military
+//!   production only while the army can fight.
 //! A threatened city (the plan's, or one hit within four turns) and a city
 //! with a pillaged district to repair keep their queue for the governor's
 //! defence and repair steps. Walls, encampment and aerodrome buildings and
@@ -283,7 +281,7 @@ impl AdvancedAi {
     }
 
     /// Turns `rival`'s Science victory has left after its latest space
-    /// launch, at the medians `science-ladder-reads-the-clock` reads. `None`
+    /// launch, at the medians of `SCIENCE_TURNS_AFTER_SATELLITE`. `None`
     /// before its Earth Satellite.
     pub(crate) fn endgame_science_turns(g: &Game, rival: usize) -> Option<f64> {
         let projects = &g.players[rival].science_projects;
@@ -391,11 +389,9 @@ impl AdvancedAi {
     }
 
     /// The plan's war target when nothing of ours breaches its walls
-    /// (`walls_nothing_breaches`, the reading `hopeless-army-yields-the-queue`
-    /// makes, read here whatever that gene's flag): the target city of a war,
-    /// or the city a Conquest plan names in its target's empire. That gene
-    /// lowers the army target while a siege cannot breach; this one raises
-    /// military production only while the army can fight.
+    /// (`walls_nothing_breaches`): the target city of a war, or the city a
+    /// Conquest plan names in its target's empire. The gene raises military
+    /// production only while the army can fight.
     pub(crate) fn endgame_offensive_hopeless(
         g: &Game,
         pid: usize,

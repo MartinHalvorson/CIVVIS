@@ -2843,7 +2843,7 @@ impl BasicAi {
     /// Production toward Settlers in the Plaza's city, a free Builder for every
     /// new city); the Intelligence Agency grants a Spy and a Spy slot and makes
     /// every operation likelier (`BUILDING_GOV_SPIES`, `GovernmentTierRequirement`
-    /// Tier2 like the Chapel), which `spies-steal-the-lead` turns into stolen
+    /// Tier2 like the Chapel), worth stolen
     /// Eurekas. The Audience Chamber was passed over: its -2 Loyalty in every
     /// city without a Governor is a real risk where loyalty flips already cost
     /// cities. A Plaza already holding another tier-one building goes straight

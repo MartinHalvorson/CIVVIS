@@ -1352,10 +1352,7 @@ impl AdvancedAi {
     /// parks a retired one, so the next pick is a different one. The holds it
     /// leaves standing are the step that is itself inside a hostile's reach or
     /// over the settler step-risk limit: a passing raider is a wait, not a new
-    /// decision, and `commitment-patience` prices how long. With
-    /// `route-block-is-a-wait` on, a step that is merely not legal this turn
-    /// joins them, bounded by the same `COMMITMENT_PATIENCE` — see the field
-    /// doc for the live measurement that says a route block is transient too.
+    /// decision, and `commitment-patience` prices how long.
     ///
     /// Exact no-op while the gene is off.
     pub(super) fn commitment_owners_act(&mut self, g: &mut Game, pid: usize) {
@@ -1455,16 +1452,6 @@ impl AdvancedAi {
                 Kind::Capture => OwnerAct::Held("a capture has no unit owner"),
             };
         }
-        // `route-block-is-a-wait`: a step that is not legal THIS TURN is a
-        // wait, not a new decision. `route_step` returns `None` for a zone of
-        // control exactly as it does for no route at all (the predicate is
-        // private to `game`), and `can_move` refuses a tile a passing unit
-        // will vacate — so the unbounded release below discards sites over
-        // blockers that clear on their own. Measured over 53 live runs: 502
-        // of 547 releases are this one turn, and 18% of the settle drops sit
-        // within two tiles of the site. Hold until the block outlasts
-        // `COMMITMENT_PATIENCE` consecutive forgotten turns, which
-        // `reconcile_units` counts whether or not `commitment_patience` is on.
         let route_step = g
             .route_step(uid, site, 0)
             .filter(|next| g.can_move(uid, *next));

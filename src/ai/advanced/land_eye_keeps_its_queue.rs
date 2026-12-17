@@ -44,8 +44,8 @@
 //!   37.5-turn Skirmisher (civvis-t11-20261212T055216Z, turn 72) is not an
 //!   eye worth a city.
 //! - **Claim** ([`AdvancedAi::claim_queue_for_the_missing_land_eye`]): from
-//!   `OPENING_SCOUT_LOSS_TURNS` standard turns (turn 25 Online, where
-//!   `opening-scout-comes-back` stops), with no land recon unit standing or
+//!   `OPENING_SCOUT_LOSS_TURNS` standard turns (turn 25 Online), with no
+//!   land recon unit standing or
 //!   queued and at least [`LAND_EYE_MIN_FOG`] unseen tiles beside ground a
 //!   walk from our cities reaches, the safe city that finishes the best recon
 //!   unit soonest puts it at the head of a queue a claim may displace (no

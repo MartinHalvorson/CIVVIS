@@ -92,8 +92,7 @@ const CULTURE_FAITH_PER_THEATER_INCOME: (f64, f64) = (20.0, 160.0);
 const CULTURE_FAITH_PER_THEATER_INCOME_3: f64 = 40.0;
 
 /// `culture-gold-buys-the-shrines`: Gold the Shrine or Temple buy leaves in
-/// the treasury on top of the army's upkeep floor
-/// (`purchases-keep-the-upkeep-reserve`). Live Deity Online Kristina
+/// the treasury on top of `purchase_upkeep_floor`. Live Deity Online Kristina
 /// 2026-11-10 (six games with a Holy Site) held 120-290 Gold and earned +8 to
 /// +81 a turn when each Holy Site finished, yet waited 2-38 turns for the
 /// Shrine and 5-53 for the Temple (Online prices 140 and 240); a reserve that

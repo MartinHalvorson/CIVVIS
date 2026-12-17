@@ -38,11 +38,9 @@
 //!   camps are eligible; a named camp outside them is not chased.
 //! - **`quest-boost`** — a `trigger_tech_boost` or `trigger_civic_boost`
 //!   quest is paid by whatever completes that boost, so the Envoy rides on
-//!   the same trigger table `eureka-chasing-production` reads
-//!   (`advanced/deity_habits.rs`). ⚠ The two genes price *different things*
-//!   on the same items and compose: the eureka gene pays the RESEARCH the
-//!   boost grants, this one pays the ENVOY the city-state grants, and either
-//!   works with the other off.
+//!   the same trigger table `eureka-chasing-builder` reads
+//!   (`advanced/deity_habits.rs`). It pays the ENVOY the city-state grants,
+//!   not the research the boost grants.
 //!
 //! Two quests are deliberately left alone. `convert_capital_to_religion` and
 //! `recruit_great_person_class` are reachable only by redirecting a
@@ -234,9 +232,7 @@ impl AdvancedAi {
     /// `quest_boost`: the Envoy on an item that completes the boost a
     /// `trigger_tech_boost` or `trigger_civic_boost` quest names.
     ///
-    /// ⚠ This is the ENVOY, not the research. `eureka_chasing_production`
-    /// prices the same items by the research their boost grants; the two are
-    /// independent genes on one trigger table and compose additively.
+    /// ⚠ This is the ENVOY, not the research the boost grants.
     /// Off, or with no quest naming a node this item triggers, `0.0`.
     pub(super) fn quest_boost_premium(
         &self,

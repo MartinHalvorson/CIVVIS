@@ -2,7 +2,7 @@
 //! space racer past its Moon, as a Domination seat already does.
 //!
 //! The launcher war (`launcher-war-ignores-the-edge`, `war-raids-the-pads`,
-//! `launcher-war-skips-the-reserve`, `no-peace-with-a-launcher`; see
+//! `launcher-war-skips-the-reserve`; see
 //! `advanced/launcher_war.rs`) opens from the declaration step, and that step
 //! returns at once unless the plan is Conquest. On a Domination seat
 //! `domination_military_counter` hands the plan a Conquest counter against a

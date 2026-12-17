@@ -24,11 +24,10 @@
 //! [`MATCH_POINT_STAGES`] space projects, Disrupt Rocketry is withheld from
 //! that Spy: dropped from its legal missions in the spy pass, skipped by
 //! `science-denial-every-pad`, and not the reason `disrupt-before-the-sources`
-//! sends a recruit in. Where it is withheld, `spies-steal-the-lead`'s steal
-//! stands aside as well (steals in racers' cities lost 16 of 25 Spies), so
-//! the Spy runs the safe operation, Listening Post or Gain Sources, and lives
-//! to the match point; steals in other leaders' cities are untouched. From
-//! the match point on, every path is the old one.
+//! sends a recruit in. Where it is withheld, a steal stands aside as well
+//! (steals in racers' cities lost 16 of 25 Spies), so the Spy runs the safe
+//! operation, Listening Post or Gain Sources, and lives to the match point.
+//! From the match point on, every path is the old one.
 //! `Kind::OptIn`; off, nothing changes.
 //!
 //! The native source-preparation routine also has an independent, narrower

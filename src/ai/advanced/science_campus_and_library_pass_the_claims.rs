@@ -74,9 +74,7 @@
 //! claimed item then holds its queue against the Granary, backlog Builder,
 //! deterrent and siege writers and the governor's rescoring
 //! ([`AdvancedAi::campus_and_library_holds`]). A University the Domination
-//! rule would put first (within ten Online turns) passes those heads too,
-//! and `science-universities-pass-the-claims`'s own passes stay open beside
-//! it.
+//! rule would put first (within ten Online turns) passes those heads too.
 //!
 //! **What keeps its queue.** Every soldier, at peace or at war: the near-rival deterrent,
 //! a routine unit and a siege reservation's gun all stay first, and Walls,

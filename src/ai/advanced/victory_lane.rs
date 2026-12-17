@@ -77,11 +77,6 @@
 //! Person is a finite global race: the class the lane needs is gone by the
 //! time the plan says so.
 //!
-//! **`lane-policy-deck`.** `strategic_policies` picks the cards by the same
-//! argument. The Culture lane's completed games seat `heritage_tourism`,
-//! `satellite_broadcasts` and `sports_media`; an expansion deck seats none
-//! of them.
-//!
 //! **`lane-culture-spending`.** `culture_spending` — the Naturalist that
 //! founds a National Park, the Rock Bands that tour — runs on a named Culture
 //! plan or when an adaptive seat's public focus selects Culture, and the Faith
@@ -184,7 +179,7 @@ impl AdvancedAi {
         }
     }
 
-    /// `lane-policy-deck`: the lane the policy cards are chosen for.
+    /// The lane the policy cards are chosen for.
     pub(super) fn policy_lane(&self, plan: &StrategicPlan) -> GrandStrategy {
         if self.victory_portfolio {
             return self.portfolio_objective(plan.strategy);

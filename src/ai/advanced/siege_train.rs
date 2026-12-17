@@ -214,9 +214,8 @@ pub(super) const ASSAULT_SURVIVOR_HP: i32 = 25;
 pub(super) const ASSAULT_TURNS: f64 = 2.0;
 /// ... counting one turn of the city's heal.
 pub(super) const ASSAULT_HEAL: f64 = 20.0;
-/// `melee-storms-an-open-city`: against a city with no standing walls the
-/// assault opens when the force's blows, past the city's heal, take it within
-/// this many turns.
+/// `tower-assault`: the assault through a Siege Tower also opens when the
+/// force's blows, past the city's heal, take it within this many turns.
 pub(super) const STORM_TURNS: f64 = 3.0;
 /// ... and the reserved taker joins only while it keeps this much after the
 /// city's reply, enough to still take the city when it falls.
@@ -234,12 +233,10 @@ const SIEGE_MEMORY: u32 = 3;
 /// The approach's margin over the expected reply on a post inside the
 /// city's strike ring.
 pub(super) const ENTRY_HP_MARGIN: f64 = 20.0;
-/// `stage-musters-out-of-reach`: members within this many tiles of the city
-/// count as gathered for the advance.
+/// Aircraft within this many tiles of the city count with the gathered force.
 pub(super) const MUSTER_FAR: i32 = STAGING_FAR + 3;
-/// `stage-musters-out-of-reach`: the readiness test reads the breakers and
-/// the damage budget over members this far out, since a staging gun holds
-/// on its own danger line, often behind the muster.
+/// A breaker this near the city counts as with the siege, since a staging gun
+/// holds on its own danger line, often behind the ring.
 pub(super) const MUSTER_BREACH_FAR: i32 = STAGING_FAR + 5;
 
 /// `wall-sortie-skips-the-encampment`: whether a hostile military land or sea
@@ -428,8 +425,6 @@ impl CityView {
     }
 }
 
-/// `siege-needs-a-breaker`: walls a melee blow opens — none at all, or at or
-/// under [`MELEE_WALL_FRACTION`] of the pool.
 /// `tower-assault`: the assault through a Siege Tower opens when the force's
 /// blows take the city's health alone within [`ASSAULT_TURNS`] counting one
 /// turn of heal, or past the heal within [`STORM_TURNS`].
@@ -439,6 +434,8 @@ fn tower_assault_pays(volley: f64, city: &CityView) -> bool {
         || (volley > ASSAULT_HEAL && f64::from(city.hp) / (volley - ASSAULT_HEAL) <= STORM_TURNS)
 }
 
+/// `siege-needs-a-breaker`: walls a melee blow opens — none at all, or at or
+/// under [`MELEE_WALL_FRACTION`] of the pool.
 fn walls_open_to_melee(city: &CityView) -> bool {
     city.wall_hp <= 0 || city.wall_max <= 0 || city.wall_fraction() <= MELEE_WALL_FRACTION
 }
@@ -2643,8 +2640,6 @@ impl AdvancedAi {
     }
 
     /// [`Self::breach_reading`] over the members within `radius` of the city.
-    /// `stage-musters-out-of-reach` reads it at [`MUSTER_BREACH_FAR`]: the
-    /// breakers a mustered train would bring onto its staging ring.
     fn breach_reading_within(
         &self,
         g: &Game,
@@ -3424,7 +3419,6 @@ impl AdvancedAi {
         // `breach-assault` runs before the Stage return: a siege whose counted
         // members are still far off reads Stage however low the city is, and
         // a unit already beside a breached city must not walk away from it.
-        // `melee-storms-an-open-city`: the taker joins an open city's assault.
         // `tower-assault`: and through a Siege Tower beside a walled one.
         let taker_storms = self.tower_bypasses(g, pid, uid, &city);
         if self.breach_assault
@@ -4400,7 +4394,7 @@ impl AdvancedAi {
                 return None;
             }
             let volley = self.assault_volley(g, pid, city, plan, group);
-            if !self.assault_pays(volley, city) {
+            if !Self::assault_pays(volley, city) {
                 return None;
             }
             let next = march_step(g, uid, city.pos, 1).filter(|pos| g.can_move(uid, *pos))?;
@@ -4425,7 +4419,7 @@ impl AdvancedAi {
         let volley = self.assault_volley(g, pid, city, plan, group);
         // `tower-assault`: see `tower_bypasses`.
         let through = self.tower_bypasses(g, pid, uid, city);
-        if !self.assault_pays(volley, city) && !(through && tower_assault_pays(volley, city)) {
+        if !Self::assault_pays(volley, city) && !(through && tower_assault_pays(volley, city)) {
             return None;
         }
         let action = Action::Attack {
@@ -4434,7 +4428,7 @@ impl AdvancedAi {
         };
         let mut after = g.speculative_clone();
         after.apply(pid, &action).ok()?;
-        // `melee-storms-an-open-city`: the reserved taker keeps enough to
+        // The reserved taker keeps enough to
         // take the city when it falls (or takes it with this blow).
         let taker = self
             .sieges
@@ -4490,19 +4484,9 @@ impl AdvancedAi {
 
     /// `breach-assault`: whether the force's blows a turn (`assault_volley`)
     /// open the assault: they take the walls and the city within
-    /// [`ASSAULT_TURNS`] counting one turn of heal. Under
-    /// `melee-storms-an-open-city`, against a city with no standing walls,
-    /// also when the blows past the city's heal take it within
-    /// [`STORM_TURNS`]. Live King civvis-20261005T074521Z (game 110): Tarsus
-    /// stood without walls from turn 67 to 73 with the siege reading
-    /// "damage ready" in about two turns; the only melee beside it was the
-    /// reserved taker, the city went 200 -> 191, and it built walls at 74.
-    fn assault_pays(&self, volley: f64, city: &CityView) -> bool {
-        let to_take = f64::from(city.hp + city.wall_hp.max(0)) + ASSAULT_HEAL;
-        if volley * ASSAULT_TURNS >= to_take {
-            return true;
-        }
-        false
+    /// [`ASSAULT_TURNS`] counting one turn of heal.
+    fn assault_pays(volley: f64, city: &CityView) -> bool {
+        volley * ASSAULT_TURNS >= f64::from(city.hp + city.wall_hp.max(0)) + ASSAULT_HEAL
     }
 
     /// `tower-assault`: whether the melee member `uid` strikes the walled
@@ -4698,7 +4682,6 @@ impl AdvancedAi {
         let mut moved = false;
         // Why the approach stops short of `goal`, journaled for a gun below.
         let mut short: Option<String> = None;
-        let entering = 0.max(0);
         for _ in 0..4 {
             let unit = g.units.get(&uid)?;
             if unit.pos == goal {
@@ -4759,7 +4742,7 @@ impl AdvancedAi {
                         format!("the pass-through stand {dest:?} is not dry ground")
                     }
                     Some(dest) => {
-                        let (refused, danger) = self.entry_refused(g, pid, uid, dest, entering);
+                        let (refused, danger) = self.entry_refused(g, pid, uid, dest);
                         if g.wdist(dest, city_pos) <= CITY_STRIKE_RANGE && refused {
                             format!(
                                 "the pass-through stand {dest:?} is refused at {danger:.0} danger"
@@ -4788,7 +4771,7 @@ impl AdvancedAi {
                 if let Some(dest) = through.filter(|dest| {
                     dry_stand(g, uid, *dest)
                         && (g.wdist(*dest, city_pos) > CITY_STRIKE_RANGE
-                            || !self.entry_refused(g, pid, uid, *dest, entering).0)
+                            || !self.entry_refused(g, pid, uid, *dest).0)
                 }) {
                     moved = self.base.path_walk_to(g, pid, uid, dest);
                     if !moved {
@@ -4802,7 +4785,7 @@ impl AdvancedAi {
             // where the forward model expects the next volley to finish it.
             let inside = g.wdist(next, city_pos) <= CITY_STRIKE_RANGE;
             if inside {
-                let (refused, danger) = self.entry_refused(g, pid, uid, next, entering);
+                let (refused, danger) = self.entry_refused(g, pid, uid, next);
                 if refused {
                     short = Some(format!(
                         "the step to {next:?} inside the city's reach is refused at {danger:.0} danger"
@@ -4927,33 +4910,12 @@ impl AdvancedAi {
         field.rotation_danger(tile, uid)
     }
 
-    /// The approach's danger reading for `uid` stepping onto `tile`, as one
-    /// of `entering` guns entering together (`entry_group`); below two it is
-    /// `approach_danger`'s.
-    fn entry_danger(&self, g: &Game, pid: usize, tile: Pos, uid: u32, entering: usize) -> f64 {
-        if entering < 2 {
-            return self.approach_danger(g, pid, tile, uid);
-        }
-        let mut field = super::battle_planner::DangerField::with_reach(g, pid, true);
-        if self.shared_danger {
-            field.share(g);
-        }
-        field.group_entry_danger(tile, uid, entering)
-    }
-
     /// Whether the approach refuses `uid` the stand `tile` inside a city's
     /// strike ring, and the reply it reads there. The gun keeps
     /// [`ENTRY_HP_MARGIN`] over the expected reply.
-    fn entry_refused(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        tile: Pos,
-        entering: usize,
-    ) -> (bool, f64) {
+    fn entry_refused(&self, g: &Game, pid: usize, uid: u32, tile: Pos) -> (bool, f64) {
         let hp = g.units.get(&uid).map_or(0.0, |unit| f64::from(unit.hp));
-        let danger = self.entry_danger(g, pid, tile, uid, entering);
+        let danger = self.approach_danger(g, pid, tile, uid);
         let refused = hp <= danger + ENTRY_HP_MARGIN;
         (refused, danger)
     }

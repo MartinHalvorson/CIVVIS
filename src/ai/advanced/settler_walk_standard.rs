@@ -51,19 +51,15 @@
 //!   that share of the standard, never less than the same share of the plan
 //!   the Settler holds, which is what it was before. With one plan and no
 //!   hostile on it the floor is unchanged.
-//! - **The threat detour.** Under `detour-keeps-the-site-worth` the detour
-//!   already refuses an alternate worth under 60% of the site it leaves.
-//!   That site is one link of the walk, priced with today's hostiles on it:
-//!   the gene was on in the game above and every link passed. The alternate
-//!   must now also clear that share of the standard, or the threatened site
-//!   is kept, exactly as when no safe alternate exists.
+//! - **The threat detour.** The alternate must clear that share of the
+//!   standard, or the threatened site is kept, exactly as when no safe
+//!   alternate exists.
 //!
 //! `overdue-settler-founds-what-it-reaches` is untouched: half again past
 //! the deadline it takes the best legal site with no floor, by design.
 //!
-//! All four genes are in the deployment genome, so the live seat plays
-//! this with nothing new to arm. Nothing is remembered and nothing is
-//! refused with all four off, so every such arm is byte-identical. Grep
+//! All three fast foundings are in the deployment genome. Nothing is
+//! remembered and nothing is refused with all three off. Grep
 //! the journal for `walk standard`.
 
 use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_VALUE_SHARE;
@@ -73,8 +69,7 @@ use crate::think;
 use crate::Pos;
 
 impl AdvancedAi {
-    /// Whether anything reads the standard: one of the three fast foundings
-    /// or `detour-keeps-the-site-worth` is on.
+    /// Whether anything reads the standard: one of the three fast foundings is on.
     pub(super) fn settler_walk_standard_on(&self) -> bool {
         self.score_seat_founds_early
             || self.stalled_settler_takes_a_safe_site

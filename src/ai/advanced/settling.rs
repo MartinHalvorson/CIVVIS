@@ -2842,7 +2842,7 @@ impl AdvancedAi {
                     // `settler-keeps-its-named-site`: an unseen plot, or one
                     // a sibling's site already spaces out, is not named.
                     && !self.named_site_is_unkeepable(g, pid, uid, *position)
-                    // `settler-target-floor`: not worth the walk is not a target.
+                    // Not worth the walk is not a target.
                     && self.settler_target_clears_floor(g, from, *position, *value)
             })
             .collect::<Vec<_>>();
@@ -3843,7 +3843,7 @@ impl AdvancedAi {
 
     /// The cached site can remain legal and well-scored while a visible enemy
     /// makes its NEXT route step unsafe. That is a different failure from
-    /// `settler_target_hysteresis`, whose target validation only sees the site
+    /// `settler_target_hysteresis_on`, whose target validation only sees the site
     /// itself. A civilian already stopped in a visible zone of control is the
     /// other concrete route-block shape: `route_step` correctly returns no
     /// path then, but the own unit's stop plus the visible risk is enough to
@@ -5402,7 +5402,7 @@ impl AdvancedAi {
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
         let loyalty_guard_active =
             self.base.loyalty_rate_alarm || self.frontier_loyalty || science_targeted;
-        // See `settler_target_hysteresis`: a cached site the validation just
+        // See `settler_target_hysteresis_on`: a cached site the validation just
         // dropped stays out of the next picks, so a threat flickering at the
         // edge of sight cannot flip the settler between two sites every frame.
         if self.settler_target_hysteresis_on() && valid_target.is_none() {

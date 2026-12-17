@@ -1895,8 +1895,7 @@ pub struct BasicAi {
     /// Set from `AdvancedAi` by the opt-in gene `front-weighted-floor`.
     pub(crate) front_weighted_floor: bool,
     /// The campaign's target city, set by `AdvancedAi` for
-    /// `front_weighted_floor` and `front_weighted_floor_2`; `None` with both
-    /// off or no target.
+    /// `front_weighted_floor`; `None` with it off or no target.
     pub(crate) front_objective: Option<Pos>,
     /// `live_great_person_activation_resume_item` does not take a city whose
     /// queue head is a district already holding production: the district

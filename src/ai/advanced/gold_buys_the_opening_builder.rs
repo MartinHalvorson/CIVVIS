@@ -151,9 +151,8 @@ impl AdvancedAi {
         if !self.opening_builder_purchase_open(g, pid, plan) {
             return false;
         }
-        let above_floor = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
-        let budget = above_floor;
-        if above_floor <= 0.0 {
+        let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
+        if budget <= 0.0 {
             return false;
         }
         let builder = Item::Unit {

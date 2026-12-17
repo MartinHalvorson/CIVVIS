@@ -2252,8 +2252,7 @@ impl AdvancedAi {
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
         {
-            // `purchases-keep-the-upkeep-reserve`: the levy leaves the
-            // army's bill behind; zero, the shipped levy, while it is off.
+            // The levy leaves the held upgrade bills behind.
             let floor = self.purchase_upkeep_floor(g, pid, 0.0);
             self.base.levy_city_state_military(g, pid, true, floor);
         }
@@ -3777,8 +3776,6 @@ impl AdvancedAi {
                         // `racer-keeps-the-spies`: no capture-risk operation
                         // outside every racer's cities while a racer exists.
                         // Never taken with the gene off.
-                        // `spies-steal-the-lead`: …except Steal Tech Boost on
-                        // a Science aim. Unchanged with that gene off.
                         if !racer_spy_racers.is_empty()
                             && !racer_spy_racers.contains(&defender)
                             && Self::racer_spy_risky(mission)

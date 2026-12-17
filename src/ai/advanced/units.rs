@@ -136,10 +136,6 @@ impl AdvancedAi {
         // adopted majority faith to repel a competing conversion. That unit
         // has no player-owned religion to read, so its own faith is the
         // authority for both its defensive target and its Spread action.
-        // `religious_units_heal_first`: a charge spent at 40 hit points buys
-        // 40% of a charge's pressure. Standing in an own Holy Site's ring is
-        // the only recovery a Missionary has, and taking no action is the only
-        // way to collect it.
         // `missionary_evades_raiders`: a spreader inside a visible raider's
         // reach leaves it before anything else, the heal included — a
         // condemned unit heals nothing.

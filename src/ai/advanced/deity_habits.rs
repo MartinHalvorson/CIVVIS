@@ -16,13 +16,8 @@
 //!   sixth farm for Feudalism. `improvement_value_with_appeal` now adds the
 //!   research a boost would grant, spread over the steps the trigger still
 //!   needs, wherever this improvement on this tile is one of them.
-//! - **`eureka-chasing-production`.** The same table read by the production
-//!   queue: two Galleys for Shipbuilding, three Archers for Machinery, Walls
-//!   for Engineering, a Water Mill for Construction, an Aqueduct for Military
-//!   Engineering, two Markets for Guilds. `production_value` adds the boost's
-//!   research to the item's raw value, spread the same way.
 //!
-//! Both read the shipped `BoostSpec` rows (`data/techs.json`,
+//! It reads the shipped `BoostSpec` rows (`data/techs.json`,
 //! `data/civics.json`) through the same trigger vocabulary
 //! `Game::boost_met` checks, so a trigger the engine cannot detect is never
 //! chased. Off, every path is byte-identical to before.

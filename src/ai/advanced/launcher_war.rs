@@ -22,11 +22,6 @@
 //!   leaves the raider in reach of half its health in blows. A raider that
 //!   reaches the pad with moves left pillages it; one whose route to the pad
 //!   is refused (a unit standing on it) closes on the tile beside it.
-//! - `no-peace-with-a-launcher`: no peace is offered to, or accepted from, a
-//!   rival with the Mars base landed and the Exoplanet not yet launched while
-//!   a pad of theirs we have seen stands — unless our own cities are falling
-//!   (one hit within [`FALLING_CITY_TURNS`] turns and at half health or
-//!   less), the exit a besieged empire still needs.
 
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;

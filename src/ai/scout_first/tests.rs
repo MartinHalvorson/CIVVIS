@@ -135,5 +135,3 @@ fn scout_first_opening_is_bounded_and_does_not_duplicate_or_preempt() {
         assert_eq!(g.cities[&capital].queue, before, "case {case}");
     }
 }
-
-// ------------------------------------------------ opening-scout-comes-back

@@ -1649,8 +1649,7 @@ impl AdvancedAi {
         /// Prices the Envoy on whatever completes the Eureka or Inspiration a city-state asked for.
         /// A `trigger_tech_boost` or `trigger_civic_boost` quest is paid by the
         /// trigger, so the Envoy rides on the same boost table
-        /// `eureka-chasing-production` reads — as the Envoy, beside that gene's
-        /// research and independent of it. Opt-in gene `quest-boost`; see
+        /// `eureka-chasing-builder` reads, as the Envoy. Opt-in gene `quest-boost`; see
         /// `advanced/city_state_quests.rs`. Operator request, 2026-08-26.
         quest_boost => enable_quest_boost, disable_quest_boost;
         /// Buy the plot a Barbarian Outpost stands on for the city inside whose

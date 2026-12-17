@@ -575,7 +575,7 @@ const RECOVERY_THREAT_POWER_RATIO: f64 = 2.0;
 /// `campaign-weighs-the-tourism-leader`: the march, in tiles, a campaign
 /// gives up to fight the rival leading the board's tourism.
 const TOURISM_LEADER_TILES: f64 = 8.0;
-/// `science-ladder-reads-the-clock`: the median turns from each launch to
+/// The median turns from each launch to
 /// the rival's Science victory over the 11 Science losses of October 4-5 with
 /// the launches on record (Earth Satellite 50, Moon Landing 40, Mars Base 19,
 /// Exoplanet Expedition 7).
@@ -9367,7 +9367,7 @@ pub struct AdvancedAi {
     /// Every site each Settler has been sent to: the plan it held as a turn
     /// began and the plan a threat detour replaced. The walk standard reads
     /// the best of them that can still take a city. Empty unless a fast
-    /// founding or `detour-keeps-the-site-worth` is on. See
+    /// founding is on. See
     /// `advanced/settler_walk_standard.rs`.
     settler_walk_plans: BTreeMap<u32, BTreeSet<Pos>>,
     /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
@@ -9618,8 +9618,7 @@ pub struct AdvancedAi {
     /// is kept and the deferral rolled back, exactly as the no-safe-alternate
     /// path already does: the Settler holds with its guard for the blocker's
     /// short clock instead of walking to the far side of the empire, where
-    /// the proxy shows it meets the next blocker and detours again. The value
-    /// floor stays with `detour-keeps-the-site-worth`, which stacks. Off by
+    /// the proxy shows it meets the next blocker and detours again. Off by
     /// default; see `SETTLER_DETOUR_NEAR_SLACK`.
     settler_detour_stays_near: bool,
     /// Independently screenable victory conversion heuristic; see `victory_conversion`.
@@ -11077,7 +11076,6 @@ mod phantom_capture;
 /// `holdout-keeps-the-faith-war`: see `advanced/holdout_faith_war.rs`.
 mod holdout_faith_war;
 
-/// `the-last-two-capitals-come-first`: see `advanced/last_two_capitals.rs`.
 mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
@@ -11380,8 +11378,6 @@ mod score_expands_hard;
 mod score_fills_its_slots;
 /// `score-seat-keeps-friends`: see `advanced/score_keeps_friends.rs`.
 mod score_keeps_friends;
-/// `score-seat-plays-for-points`: a Score-target seat's production buys
-/// points. See `advanced/score_seat.rs`.
 /// `score-seat-founds-early`: see `advanced/score_seat_founds_early.rs`.
 mod score_seat_founds_early;
 /// `score-seat-holds-its-faith-strikes`: see
@@ -11786,8 +11782,6 @@ mod amphibious_siege_train;
 /// inland overseas capitals and owned coastal shores. See
 /// `advanced/amphibious_siege_train_3.rs`.
 mod amphibious_siege_train_3;
-/// `anvil-garrisons-its-melee`: an unwalled city's Anvil garrisons its
-/// strongest melee soldier. See `advanced/anvil_garrisons_its_melee.rs`.
 /// `anvil-spares-the-one-blow`: the Anvil keeps the city tile and spares its
 /// soldiers posts where one blow removes them. See
 /// `advanced/anvil_spares_the_one_blow.rs`.
@@ -11813,8 +11807,7 @@ mod band_plays_the_stage_at_hand;
 /// stage it can really reach; a refused trip turns it to another host. See
 /// `advanced/band_plays_what_it_can_reach.rs`.
 mod band_plays_what_it_can_reach;
-/// `band-buys-near-the-stage`: a Rock Band is bought in the city nearest a
-/// stage it can play. See `advanced/band_buys_near_the_stage.rs`.
+/// The stages a Rock Band can play near a city; see `advanced/band_stages.rs`.
 mod band_stages;
 /// `band-stall-bars-no-host`: a Rock Band trip the host walked nowhere bars
 /// its host only on the second turn running. See
@@ -12011,7 +12004,6 @@ mod spaceports;
 mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;
-/// `spies-steal-the-lead`: see `advanced/spies_steal_the_lead.rs`.
 /// `spreaders-spread-before-they-chart`: see
 /// `advanced/spreaders_spread_before_they_chart.rs`.
 mod spreaders_spread_before_they_chart;
@@ -12231,8 +12223,8 @@ mod settler_site_gate;
 /// A Settler's stall limit counts game turns, not decision frames. One
 /// opt-in gene; see `advanced/settler_stall_counts_turns.rs`.
 mod settler_stall_counts_turns;
-/// A Settler is never sent to a site not worth the walk. One opt-in gene;
-/// see `advanced/settler_target_floor.rs`.
+/// A Settler is never sent to a site not worth the walk, under
+/// `rapid-city-expansion-2`; see `advanced/settler_target_floor.rs`.
 mod settler_target_floor;
 /// An opening Settler that has walked too long founds within reach. One
 /// opt-in gene; see `advanced/settler_walk_deadline.rs`.
@@ -13247,8 +13239,7 @@ impl AdvancedAi {
     }
 
     /// The treasury a discretionary purchase leaves
-    /// (`purchases-keep-the-upkeep-reserve`), for the live bridge: zero
-    /// while that gene is off.
+    /// (`purchase_upkeep_floor`), for the live bridge.
     pub fn purchase_upkeep_floor_reading(&self, g: &Game, pid: usize) -> f64 {
         self.purchase_upkeep_floor(g, pid, 0.0)
     }
@@ -15751,10 +15742,8 @@ impl AdvancedAi {
         // `culture-digs-every-site`: lent the same way; zero with it off.
         let restore_dig_museums_wanted = self.base.dig_museums_wanted;
         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
-        // `purchases-keep-the-upkeep-reserve`: the delegated governor's own
-        // Gold pass bought the Lighthouse that, with a Shrine, took
-        // civvis-20261013T220550Z to 17 Gold at turn 199. Lent for the call;
-        // unchanged while the gene is off.
+        // The delegated governor's own Gold pass keeps the upgrade bills
+        // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;
         self.base.reserve_floor = self.purchase_upkeep_floor(g, pid, restore_reserve_floor);
         // `endgame-army-takes-the-queue`: inside the endgame window, three
@@ -16479,7 +16468,7 @@ impl AdvancedAi {
     /// ever got it, and why the two rungs may not want the same window.
     /// The cheapest Campus-family building this city owes: it holds a Campus
     /// and does not hold this building. `None` when the city has no Campus or
-    /// owes nothing. See `first_research_building_reserve`.
+    /// owes nothing.
     fn first_owed_campus_building(g: &Game, pid: usize, cid: u32) -> Option<Name> {
         let city = g.cities.get(&cid).filter(|city| city.owner == pid)?;
         let campus = crate::name!("campus");
@@ -18058,9 +18047,8 @@ impl AdvancedAi {
         // sum that grows with every city founded. `stock` comes back
         // unchanged while the gene is off. See `advanced/gold_and_cards.rs`.
         let reserve = self.working_treasury_reserve(g, pid, reserve);
-        // `purchases-keep-the-upkeep-reserve`: never below one and a half
-        // turns of the army's bill. `stock` comes back unchanged while the
-        // gene is off. See `advanced/gold_and_cards.rs`.
+        // Never below the upgrade bills `purchase_upkeep_floor` holds back.
+        // See `advanced/gold_and_cards.rs`.
         let reserve = self.purchase_upkeep_floor(g, pid, reserve);
         // `endgame-army-takes-the-queue`: inside the endgame window, three
         // turns of the unit bill. `stock` comes back unchanged with the gene
@@ -18842,7 +18830,6 @@ impl AdvancedAi {
                     return false;
                 }
             }
-            // `band-buys-near-the-stage`: see `advanced/band_buys_near_the_stage.rs`.
             let band_cities = g.player_city_ids(pid);
             for city in band_cities {
                 // Same correction as the religious units above: the shipped rules
@@ -20737,8 +20724,6 @@ impl AdvancedAi {
             let bound_granary_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.bound_granary_holds(g, pid, cid, plan, item));
-            // `capital-monument-after-the-second-city`: the claimed Monument
-            // finishes while the capital still wants it.
             // `monument-first`: so does the Monument a city opened on.
             let capital_monument_commitment = committed
                 .as_ref()
@@ -21014,16 +20999,15 @@ impl AdvancedAi {
                 && self
                     .base
                     .should_add_trader_in_city_for_controller(g, pid, cid, counts.traders);
-            // The same sentence for the other two assets the argmax
-            // chronically under-buys. See `first_builder_reserve` and
-            // `first_research_building_reserve`: `solvency_first_trade_slot`
+            // The same sentence for the Builder, which the argmax
+            // chronically under-buys. See `first_builder_reserve`:
+            // `solvency_first_trade_slot`
             // measured +4.04 pp wins by reserving ONE Trader ahead of ordinary
             // production, and its culled version two (the ranking's Removed
             // from the code table) measured WORSE by reserving every slot --
             // so the win is buying one compounding asset early, not buying
-            // more of it. A Builder is priced at 260 and a Library
-            // at about 960 against a Settler's 1,560 by the same argmax, for
-            // the same reason.
+            // more of it. A Builder is priced at 260 against a Settler's
+            // 1,560 by the same argmax, for the same reason.
             let reserve_first_builder = committed.is_none()
                 && counts.builders == 0
                 && (self.first_builder_reserve || first_builder_reserve_2_city == Some(cid));
@@ -23994,9 +23978,6 @@ impl AdvancedAi {
         if raw <= -9_999.0 {
             return raw;
         }
-        // `eureka_chasing_production`: the boost this item completes, on the
-        // raw scale. See `advanced/deity_habits.rs`.
-        //
         // `quest_production` / `quest_boost`: the Envoy a city-state pays for
         // this item — for being the unit or district it named, or for
         // completing the boost it named. A different price on the same items
@@ -27111,7 +27092,7 @@ impl AdvancedAi {
         if self.victory_planning && !emergency_city_defense && !surprise_defense_purchase {
             self.advanced_gold_spending(g, pid, &plan);
         }
-        // See `lane_policy_deck`: the cards a completed Culture game seats
+        // The cards a completed Culture game seats
         // (`heritage_tourism`, `satellite_broadcasts`, `sports_media`) are
         // not on an expansion deck.
         self.strategic_policies(g, pid, self.policy_lane(&plan));
@@ -27678,10 +27659,6 @@ impl AdvancedAi {
             // `threatened-city-reserve`: the baseline buyer is the one that
             // actually spends on the live seat (its wartime reserve is
             // 40 + 10 a city); hand it the same floor for this call only.
-            // `purchases-keep-the-upkeep-reserve` raises that floor to one
-            // and a half turns of the army's bill: this buyer bought the
-            // Arena and the Lighthouse that took civvis-20261013T220550Z to
-            // bankruptcy at turn 200. Unchanged while the gene is off.
             let floor = self.threatened_city_gold_floor(g, pid, &plan);
             self.base.reserve_floor = self.purchase_upkeep_floor(g, pid, floor);
             self.base.spend_gold(

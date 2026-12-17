@@ -1275,7 +1275,7 @@ impl AdvancedAi {
                 turn,
                 center: city.hp.max(0),
                 walls: city.wall_hp.max(0),
-                native_wall_capacity: None,
+                native_wall_capacity: g.observed_city_max_wall_hp.get(cid).copied(),
             };
             let health = sample.combined();
             let rate = self
@@ -1338,12 +1338,7 @@ impl AdvancedAi {
             };
             let deadline = match self.objective_board_state.damage_rate.get(cid) {
                 Some(rate) if *rate > 0.0 => {
-                    // `city-under-fire-ranks-first`: a city that falls before
-                    // our next turn is due in one turn, not two. Live Emperor
-                    // civvis-20261014T204453Z t51-52: Guayaquil at 32 and 20
-                    // of 200 read deadline 2, the same as Bogota untouched.
-                    let floor = DEFEND_DEADLINE_FLOOR;
-                    ((f64::from(health) / rate).ceil() as u32).max(floor)
+                    ((f64::from(health) / rate).ceil() as u32).max(DEFEND_DEADLINE_FLOOR)
                 }
                 _ => {
                     // Not yet hit: the turns the nearest hostile needs to

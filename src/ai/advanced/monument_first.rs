@@ -50,8 +50,7 @@
 //! raider in its home ring makes no claim and holds none. The claim stands
 //! aside with the capital's under the war's and the outgrown army's holds
 //! (`run_idle_queue_claims`). The capital is not claimed here: its Monument
-//! is the opening book's (`ai/monument_opens_the_city.rs`) and, past the
-//! book, `capital-monument-after-the-second-city`'s.
+//! is the opening book's (`ai/monument_opens_the_city.rs`).
 //!
 //! Off, nothing runs.
 

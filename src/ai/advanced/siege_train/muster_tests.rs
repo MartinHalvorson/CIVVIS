@@ -66,12 +66,8 @@ fn a_staging_gun_reads_the_shared_danger_only_under_the_gene() {
     );
 }
 
-/// The readiness test reads the mustered train as it would stand on the
-/// ring. Live King game 168 (civvis-20261005T222327Z) armed the gene with a
-/// test that counted the mustered bill but read the breakers and the damage
-/// budget within five tiles: with the whole train at the muster line
-/// neither saw anyone, `no_breaker` held, and the sieges sat in Stage 172
-/// siege-turns against 13 in Invest and Reduce.
+/// A siege in Stage with three Modern Armor (and a Catapult, `with_breaker`)
+/// seven tiles from a walled city.
 fn mustered_train(with_breaker: bool) -> (Game, u32, AdvancedAi, ForceGroup, StrategicPlan) {
     let (mut g, cid) = walled_city();
     let city = g.cities[&cid].pos;

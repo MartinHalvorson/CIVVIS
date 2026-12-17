@@ -113,7 +113,7 @@ pub(crate) const CAPITAL_PREY_POWER: f64 = 0.15;
 pub(crate) const CAPITAL_PREY_WALLS: i32 = 100;
 /// `capital-prey-scales-the-walls`: the most wall hit points a prey capital
 /// at peace may stand behind however far its army has collapsed: Medieval
-/// Walls, which `guns-enter-together` and the air breach open.
+/// Walls, which the guns and the air breach open.
 pub(crate) const CAPITAL_PREY_MAX_WALLS: i32 = 300;
 /// `prey-reads-a-steady-power`: the turns of rival military readings the prey
 /// gates take the largest of.
@@ -130,8 +130,8 @@ pub(crate) const FAVOR_SURPRISE_DVP: i64 = 9;
 /// `favor-spares-the-surprise-war`: a target's culture finish this many turns
 /// out or nearer still takes the surprise war.
 pub(crate) const FAVOR_SURPRISE_CLOCK_TURNS: f64 = 8.0;
-/// `declaration-needs-the-edge`: our military over the target's steady reading
-/// a plain staged declaration needs.
+/// Our military over a target's steady reading at which a war counts as ours
+/// to win.
 pub(crate) const DECLARATION_EDGE_RATIO: f64 = 1.5;
 /// `declaration-needs-the-edge-2`: our military over the target's peak
 /// reading of the last [`DECLARATION_PEAK_TURNS`] turns at which a staged
@@ -2081,14 +2081,12 @@ impl AdvancedAi {
     /// points with 6 cities at 6-8 times less military than ours; Byzantium
     /// took +5 to 19 at t221 and won on Diplomacy at 241.
     pub(crate) fn diplomatic_contender_to_eliminate(&self, g: &Game, pid: usize) -> Option<usize> {
-        // See `elimination_yields_to_a_shorter_clock` (`capital-taken-moves-on`)
-        // and `elimination_yields_to_a_launch` (`elimination-yields-to-a-launch`).
+        // See `elimination_yields_to_a_launch` (`elimination-yields-to-a-launch`).
         self.diplomatic_contender_base(g, pid)
             .filter(|rival| !self.elimination_yields_to_a_launch(g, pid, *rival))
     }
 
-    /// `diplomatic_contender_to_eliminate` before `capital-taken-moves-on`'s
-    /// yield to a shorter clock.
+    /// `diplomatic_contender_to_eliminate` before it yields to a launch.
     pub(crate) fn diplomatic_contender_base(&self, g: &Game, pid: usize) -> Option<usize> {
         if !self.diplomatic_contender_eliminated
             || self.forced_target_player.is_some()

@@ -30,22 +30,9 @@
 //!   exempt — a scout's job is to be ahead — and a unit already in contact
 //!   is left to the ordinary score, because the fight has started and the
 //!   body is wherever it is.
-//! - **`screen-the-shooters`** — the arena's own definition of *screened*
-//!   ("a friendly stands beside the shooter and closer to the nearest enemy
-//!   than it does"), paid to the shooter: a ranged or siege tile earns two
-//!   screen weights when a melee friend stands beside it and nearer the
-//!   enemy. The shipped `w.screen` term prices depth along the objective
-//!   axis and does not ask for adjacency or for the enemy's actual
-//!   direction, which is why a shooter can satisfy it and still stand alone
-//!   at the front. The melee half of the same idea — a melee tile paid for
-//!   standing in front of an unscreened shooter — was measured and dropped:
-//!   it cost −19 ± 12 a seed on the curriculum (`lake_trasimene` −99) and
-//!   added nothing to the skirmish, because a line that steps sideways to
-//!   cover its archers is a line that is not pressing.
 //!
-//! Off in `AdvancedAi::new()` and `legacy()`, `Kind::OptIn` rows in
-//! `genes.rs`, byte-identical when off: with both flags off neither helper
-//! runs and the score is the shipped score to the bit. Priced first on the
+//! Off in `AdvancedAi::new()` and `legacy()`, a `Kind::OptIn` row in
+//! `genes.rs`, byte-identical when off. Priced first on the
 //! arena (`doctrine_arena --a advanced+close-as-a-body`, the curriculum and a
 //! captured engagement file, healing off and on) and on `battle_bench`; the
 //! whole-game screen is the no-harm check afterwards. See

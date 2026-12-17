@@ -28,8 +28,7 @@
 //!   the treasury under 100 + 25 a city) sends the other queues to income
 //!   work, but its preemption spares every land soldier as a defender
 //!   (`science_recovery_preempts`).
-//! - `upkeep-reserve` and `purchases-keep-the-upkeep-reserve` are treasury
-//!   floors for upgrades and Gold purchases. `solvent-or-hold` holds the
+//! - `upkeep-reserve` is a treasury floor for upgrades. `solvent-or-hold` holds the
 //!   Domination modernizer and the amenity and upkeep cards.
 //! - `bankruptcy-exits-the-drain-2` acts afterwards: it sells and disbands
 //!   once the treasury is under five turns of the deficit.

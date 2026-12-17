@@ -77,9 +77,8 @@ fn contender_front() -> (Game, AdvancedAi) {
 }
 
 /// `elimination-yields-to-a-launch`: the contender front of
-/// `contender_front`, with the contender's capital NOT ours (the shipped
-/// capital-held yield cannot fire) and `capital-taken-moves-on` off, so only
-/// the new rule can release the front. Player 2 is the rival whose race is
+/// `contender_front`, with the contender's capital NOT ours, so only
+/// the launch rule can release the front. Player 2 is the rival whose race is
 /// read.
 fn launch_front() -> (Game, AdvancedAi) {
     let (mut g, ai) = contender_front();

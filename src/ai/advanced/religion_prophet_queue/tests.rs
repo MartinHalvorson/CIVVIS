@@ -105,40 +105,6 @@ fn the_full_turn_keeps_prayers_ahead_of_the_settler_handoff() {
 }
 
 #[test]
-fn the_full_race_keeps_prayers_ahead_of_the_later_shrine_writer() {
-    let (g, home) = opening();
-    let mut off = AdvancedAi::targeting(VictoryTarget::Religion);
-    off.enable_enter_the_prophet_race_2();
-    off.enable_prophet_race_earns_its_points();
-    off.plan_city_target = true;
-    off.skip_opening_book();
-    let mut baseline = g.clone();
-    off.take_turn(&mut baseline, 0);
-    assert_eq!(
-        baseline.cities[&home].queue.first(),
-        Some(&Item::Building {
-            building: crate::name!("shrine"),
-        }),
-        "the fixture reaches the later race Shrine writer"
-    );
-
-    let mut on = treatment();
-    on.enable_enter_the_prophet_race_2();
-    on.enable_prophet_race_earns_its_points();
-    on.plan_city_target = true;
-    on.skip_opening_book();
-    let mut candidate = g;
-    on.take_turn(&mut candidate, 0);
-    assert_eq!(
-        candidate.cities[&home].queue.first(),
-        Some(&Item::Project {
-            project: crate::name!("holy_site_prayers"),
-        }),
-        "the complete turn retains the committed Prophet project"
-    );
-}
-
-#[test]
 fn the_race_cannot_take_a_busy_or_threatened_queue() {
     let (g, home) = opening();
     let ai = treatment();

@@ -7,29 +7,9 @@
 //! or 2, 80 of 168 bands played once, and only 3 concerts used a two-level
 //! stage. The shipped chooser priced Goes To 11 above the two-level stages.
 //!
-//! ## `band-stage-needs-three-venues`
+//! ## What an ordinary stage needs
 //!
-//! **Why (live Deity Kristina and Pericles, 2026-11-10, 116 first promotions
-//! read from the host's offers).** `band-plays-at-level-three` takes any
-//! offered promotion that lifts one open stage to level 3, the most levels
-//! first, so a +2 promotion wins with a single stage. Entertainment Complexes
-//! and Water Parks are rare venues: our bands' own host highlights listed 1.5
-//! Entertainment Complexes and 1.1 Water Parks per band (0.61 and 0.44 of the
-//! district tiles of those types this chooser counts, since a district without
-//! its Arena or Ferris Wheel is no venue), against 10.6 wonders, 7.4 Campuses
-//! and 7.0 Theater Squares. Arena Rock or Reggae Rock was taken over Album
-//! Cover Art, Space Rock, Surf Rock or Glam Rock ten times (Reggae Rock over
-//! Glam Rock in 20261110T192354Z). An exact expected-career count of the
-//! Firaxis tables (`Unit_RockbandResults_XP2`, performance odds by level, a
-//! band never replaying a tile) over five concerts: one +2 stage then wonders
-//! 6.2k Tourism, two 8.0k, Album Cover Art over ten wonders 7.7k, seven Theater
-//! Squares 11.2k, no stage 5.2k.
-//!
-//! **What the gene does.** Under `band-plays-at-level-three`, a two-level
-//! promotion counts as reaching level 3 only where at least three of its
-//! stages are counted; a thinner one competes on levels times stages with
-//! the rest, so Album Cover Art over ten wonders (10) beats Arena Rock over
-//! one Entertainment Complex (2). On native boards the same treatment
+//! On native boards the gene
 //! corroborates Arena Rock and Reggae Rock venues with the host's concert
 //! highlights before either promotion scorer counts them. A district alone
 //! does not stand for its concert building. In native Arabia 165108Z t150,

@@ -1475,9 +1475,9 @@ impl AdvancedAi {
         const ARENA_ADVANCE_URGENCY: f64 = 3.0;
         const ARENA_THREAT_CAUTION: f64 = 0.35;
         let arena = g.is_arena();
-        // `close-as-a-body` and `screen-the-shooters` read the same hostile
-        // frame the threat term below reads. Nothing here runs with both
-        // genes off; see `advanced/close_as_a_body.rs`.
+        // `close-as-a-body` reads the same hostile frame the threat term below
+        // reads. Nothing here runs with it off; see
+        // `advanced/close_as_a_body.rs`.
         let field_enemies: Vec<Pos> = if self.close_as_a_body {
             let mut out = Vec::new();
             for &enemy in enemies {

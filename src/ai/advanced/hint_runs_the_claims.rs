@@ -81,10 +81,6 @@ impl AdvancedAi {
         // the gene is off. See
         // `advanced/the_worked_backlog_gets_its_builder_first.rs`.
         self.claim_worked_backlog_builder_first(g, pid, plan);
-        // `capital-monument-after-the-second-city`: the capital's Monument,
-        // once the second city stands, after the floor's Settler and ahead
-        // of the routine claims. Exact no-op while the gene is off. See
-        // `advanced/capital_monument.rs`.
 
         // `monument-first`: every other city with no Monument takes its idle
         // queue for one, after the floor's Settler and the backlog's first
@@ -166,8 +162,7 @@ impl AdvancedAi {
         // `campus-claims-the-free-slot`: a free district slot's first
         // Campus, after the Campus building claim and ahead of the Prophet
         // race and the routine claims. Exact no-op while the gene is off.
-        // See `advanced/campus_claims_the_free_slot.rs`. Under the war hold
-        // it runs for the rear cities alone (`rear-cities-grow-through-the-war-hold`).
+        // See `advanced/campus_claims_the_free_slot.rs`.
         self.claim_free_slot_campus(g, pid, plan);
         // `trade-district-follows-the-campus`: on a Science or Diplomatic
         // seat at peace, a standing Commercial Hub's or Harbor's Market or
@@ -183,15 +178,14 @@ impl AdvancedAi {
         self.claim_score_slots(g, pid, plan);
         // `domination-seat-raises-its-culture`: a Domination seat's Monuments,
         // after the Campus claims (whose heads they leave alone) and ahead of
-        // the Prophet race and the routine claims. Under the war's hold, the
-        // rear cities alone. Exact no-op while the gene is off. See
+        // the Prophet race and the routine claims. Exact no-op while the gene
+        // is off. See
         // `advanced/domination_culture.rs`.
         self.claim_domination_monuments(g, pid, plan);
         // `culture-seat-theater-first`: a Culture seat's first Theater
         // Squares, after the Campus claims (which yield those cities) and
-        // ahead of the Prophet race and the routine claims. Under the war's
-        // hold, the rear cities alone (`rear-cities-grow-through-the-war-hold`).
-        // Exact no-op while the gene is off. See `advanced/culture_theater_first.rs`.
+        // ahead of the Prophet race and the routine claims. Exact no-op while
+        // the gene is off. See `advanced/culture_theater_first.rs`.
         self.claim_culture_theaters(g, pid, plan);
         // `culture-road-takes-the-unique-first`: Builders for the seat's own
         // Culture improvement shortly before its civic lands. Exact no-op

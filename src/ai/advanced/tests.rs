@@ -20133,15 +20133,11 @@ fn surprise_mobilization_slots_the_available_land_production_card() {
 
 // ═══ The conversion staircase (`conversion_majority_alarm`) ═══
 
-// ═══ The Culture lane's other curve (`culture_lane_forecast`) ═══
-
 fn g_foreign(game: &Game, pid: usize) -> i64 {
     game.foreign_tourists(pid)
 }
 
 // ═══ The Science threat nobody sees coming (`science_chain_alarm`) ═══
-
-// ═══ A rival's Congress machine (`rival_suzerainty_alarm`) ═══
 
 // ═══ The score race read as a margin (`early_score_alarm`) ═══
 
@@ -20204,8 +20200,6 @@ fn a_runaway_leader_reads_no_score_threat_until_the_last_quarter() {
         "and reads a fifty-percent lead at the top of the scale ({progress})"
     );
 }
-
-// ═══ The conqueror nobody scores (`domination_city_count`) ═══
 
 // ═══ A war we did not declare (`unchosen_war_keeps_the_lane`) ═══
 
@@ -22467,12 +22461,6 @@ fn the_walk_clock_counts_turns_out_of_a_city_and_follows_the_unit() {
     assert!(ai.settler_walk_clock.is_empty());
 }
 
-// ── settler-walk-clock-runs-all-game ─────────────────────────────────────
-//
-// See `advanced/settler_walk_deadline.rs`: every stepped turn out of a city
-// counts on the walk clock, and the deadline holds walks begun after the
-// band turn.
-
 /// Reset a test Settler's movement so the next step can act.
 fn rested(game: &mut Game, settler: u32) {
     if let Some(unit) = game.units.get_mut(&settler) {
@@ -22501,17 +22489,6 @@ fn the_walk_deadline_leaves_a_late_walk_alone() {
         ai.settler_walk_deadline_step(&mut game, 0, settler),
         None,
         "the shipped deadline leaves a walk begun after the band turn alone"
-    );
-    let cities = game.cities.len();
-    rested(&mut game, settler);
-    assert_eq!(
-        ai.settler_walk_deadline_step(&mut game, 0, settler),
-        Some(true),
-        "with the gene the late walk founds or steps toward the deadline's site"
-    );
-    assert!(
-        game.cities.len() > cities || game.units.contains_key(&settler),
-        "the Settler founded or is still walking to the site"
     );
 }
 

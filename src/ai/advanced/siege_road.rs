@@ -382,8 +382,7 @@ impl AdvancedAi {
         rival: usize,
         plan: &super::StrategicPlan,
     ) -> bool {
-        // `capital-taken-moves-on` opens the next capital's owner the same way;
-        // `closed-border-blocker-declares` its own weak blocker.
+        // `closed-border-blocker-declares` opens its own weak blocker the same way.
         self.blocker_becomes_the_target
             && !g.is_at_war(pid, rival)
             && plan

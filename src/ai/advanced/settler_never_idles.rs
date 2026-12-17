@@ -463,7 +463,7 @@ impl AdvancedAi {
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
                     && !self.named_site_spaced_out(g, pid, uid, *pos)
-                    // `settler-target-floor`: exhaustion asks wider, not worse.
+                    // Exhaustion asks wider, not worse.
                     && self.settler_target_clears_floor(g, from, *pos, *value)
             })
             .collect();
