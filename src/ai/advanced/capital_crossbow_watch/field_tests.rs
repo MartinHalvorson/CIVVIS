@@ -53,7 +53,7 @@ fn the_bill_starts_on_the_same_four_turn_quote_as_research() {
 #[test]
 fn four_turn_machinery_keeps_its_bill_out_of_the_parity_warrior_purchase() {
     let (mut g, mut ai, _, screener, _) = field_army();
-    ai.enable_border_parity();
+    ai.enable_border_parity_2();
     let contact = g.place_city(0, (15, 14), None);
     g.place_city(1, (20, 13), None);
     g.players[0].met.insert(1);

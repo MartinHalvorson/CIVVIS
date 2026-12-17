@@ -163,46 +163,6 @@ fn the_capital_keeps_its_settler_its_defence_and_the_race() {
     );
 }
 
-/// With both genes on, the capital takes its Campus and the empire's first
-/// Plaza goes to another idle city the same turn; with this gene off the
-/// Plaza takes the capital, as before.
-#[test]
-fn the_plaza_goes_to_another_city_while_the_capital_builds_its_campus() {
-    let (g, capital, others, plan) = board();
-    let mut ai = AdvancedAi::new();
-    ai.base.w.city_target = 1.0;
-    ai.enable_plaza_in_the_district_list();
-
-    let mut before = g.clone();
-    ai.claim_capital_campus(&mut before, 0, &plan);
-    ai.reserve_government_plaza(&mut before, 0, &plan);
-    assert!(
-        leads_with(&before, capital, "government_plaza"),
-        "queue: {:?}",
-        before.cities[&capital].queue
-    );
-
-    ai.enable_capital_campus_before_the_plaza();
-    let mut after = g.clone();
-    ai.claim_capital_campus(&mut after, 0, &plan);
-    ai.reserve_government_plaza(&mut after, 0, &plan);
-    assert!(
-        leads_with(&after, capital, "campus"),
-        "capital: {:?}",
-        after.cities[&capital].queue
-    );
-    assert!(
-        others
-            .iter()
-            .any(|cid| leads_with(&after, *cid, "government_plaza")),
-        "others: {:?}",
-        others
-            .iter()
-            .map(|cid| after.cities[cid].queue.first().cloned())
-            .collect::<Vec<_>>()
-    );
-}
-
 fn banked_native_library() -> (Game, AdvancedAi, StrategicPlan, u32, Item, Item) {
     use crate::game::{HostMenuEntry, VictoryConditions};
     use crate::rules::Yields;

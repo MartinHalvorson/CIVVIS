@@ -5512,43 +5512,13 @@ impl AdvancedAi {
         } else {
             avoid
         };
-        // Preserve a colony already under way, but replace a merely cached
-        // home-island target once the overseas gene finds a discovered foreign
-        // landfall and the home landmass has genuinely run short of room.
-        let overseas_target = if self.overseas_settlement
-            && self.early_settler_home(uid).is_none()
-            && !(valid_target == Some(current) && g.can_found_city(uid))
-        {
-            let home_landmass = BasicAi::capital_landmass_bits(g, pid);
-            valid_target
-                .filter(|target| {
-                    !home_landmass.as_ref().is_some_and(|bits| {
-                        g.map
-                            .tiles
-                            .index_of(*target)
-                            .is_some_and(|index| bits.contains(index))
-                    })
-                })
-                .or_else(|| {
-                    home_landmass
-                        .as_ref()
-                        .and_then(|bits| self.overseas_settlement_target(g, pid, uid, avoid, bits))
-                })
-        } else {
-            None
-        };
-        if let Some(target) = overseas_target {
-            self.settler_targets.insert(uid, target);
-            self.settler_stalls.remove(&uid);
-            self.settler_closest.remove(&uid);
-        }
         // ★ One flood per radius and one decision cache for the whole step.
         // Every ranking below — the forecast retries, the local fallback and
         // the never-idles exhaustion target — reads the same unchanged board
         // from the same Settler.
         let mut walk_costs = SettlerWalkCosts::new();
         let mut decision_cache = SettlerDecisionCache::with_visible(Arc::clone(&visible));
-        let mut carried = overseas_target.or(valid_target);
+        let mut carried = valid_target;
         if let Some(site) = carried.and_then(|target| {
             self.revealed_alternative_to_fog(g, pid, uid, target, avoid, &mut decision_cache)
         }) {

@@ -15,7 +15,7 @@
 //! - 16 fell with the centre held and a comparable local force.
 //! - The Anvil forms only around the single `plan.threatened_city`. Its
 //!   spared posts lay 4+ tiles from the city on 357 of 446.
-//! - #5198 (`centre-keeps-its-garrison`) kept the centre but forbade its
+//! - #5198 (since removed) kept the centre but forbade its
 //!   melee every blow. Its paired 60-seed read was neutral (whole-game
 //!   cities lost 1.42 -> 1.80, z +1.2), and on posed boards enemy kills fell
 //!   65 -> 50.
@@ -66,18 +66,15 @@
 //! - A marching soldier strikes only a kill it survives.
 //!
 //! **Who wins where.**
-//! - A posted unit's step returns before `centre-keeps-its-garrison`, the
-//!   siege step (and the Anvil within it), the attack scan and the Engage
-//!   march. So the hold decides each posted unit once.
+//! - A posted unit's step returns before the siege step (and the Anvil within
+//!   it), the attack scan and the Engage march. So the hold decides each posted unit once.
 //! - The Anvil stands down at a held city (`anvil_defense_city` returns
 //!   `None`), and its add-ons (`anvil-spares-the-one-blow`,
 //!   `anvil-garrisons-its-melee`) with it.
 //! - The battle planner and the kill prepass run first. Their units are not
-//!   posted, and `centre-keeps-its-garrison`'s prepass veto on a centre's
-//!   melee still applies there. The hold's own step then grants the centre
-//!   the blows described above.
-//! - Unposted soldiers keep their ordinary step, including
-//!   `centre-keeps-its-garrison`'s fill.
+//!   posted. The hold's own step then grants the centre the blows described
+//!   above.
+//! - Unposted soldiers keep their ordinary step.
 //!
 //! One journal line a city a turn names the posts. Off, nothing changes: the
 //! plan is cleared and every reading returns before it looks at the board.
@@ -128,7 +125,7 @@
 //!    even when it has no land defence plan. This includes cities founded
 //!    later in the same turn. No other soldiers are drawn into the defence.
 
-use super::centre_keeps_its_garrison::CENTRE_THREAT_REACH;
+use super::city_centre::CENTRE_THREAT_REACH;
 use super::fight_model::host_enemy::{strike_probability, HostClass, Owner, StrikeFeatures};
 use super::objective_board::ObjectiveKey;
 use super::*;

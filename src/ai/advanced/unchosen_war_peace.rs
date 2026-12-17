@@ -87,6 +87,24 @@
 //! [`PEACE_HOST_MINIMUM_STANDARD`] standard turns of it. Off a live frame
 //! the simulator's record is exact and is read as before.
 //!
+//! **A Religion seat ends it too** (2026-12-17). A Culture seat's unchosen
+//! war is offered peace even when the empire holds its planned city count or
+//! a siege reads feasible on paper (#7528), because the war itself costs the
+//! lane. A Religion seat's lane pays the same way: its offensive spreaders
+//! skip every civilization at war with it (`religion_target_war_allowed`,
+//! which since #8165 lets them in only once no peaceful rival is left to
+//! convert), so a war a rival chose keeps that rival's cities out of the
+//! campaign for as long as it lasts.
+//! Hotseat rhai5-match-20261217T051110Z (three CIVVIS seats against three
+//! RHAI v5.2 rivals, Prince): America declared on HolyRoller at t89, the
+//! Religion seat. The gate read "the empire holds the planned city count"
+//! from t97 (12 of 12, then 14 of 14), so no offer went out while America's
+//! cities stayed out of reach of the corps. The war ended at t130, the first
+//! turn an offer went (by the Recovery clause, once America was no longer
+//! the plan's target), and America signed it that turn. Khmer's war on the
+//! same seat read the same gate from t126. Both exemptions still keep an
+//! explicit Conquest counter-war against the rival.
+//!
 //! **The offer.** It joins the peace gate's reasons, so every veto after it
 //! still holds (the launcher, the faith-war holdout, `faith-war-before-the-flip`,
 //! `prey-war-is-kept`), and it never asks a city: the point is to end the war.
@@ -205,9 +223,15 @@ impl AdvancedAi {
         // rival, every turn at war costs Open Borders, Trade Route Tourism,
         // Rock Band eligibility, and War Weariness Amenities; holding desired
         // city count or a paper-feasible roster must not block early peace.
-        let peaceful_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && (plan.strategy != GrandStrategy::Conquest || plan.target_player != Some(rival));
-        let stronger_front = if since.is_some() && !peaceful_culture && !outgunned {
+        // A Religion seat's spreaders do not enter a civilization at war with
+        // it, so the same war shuts that civilization out of the religious
+        // victory: see "A Religion seat ends it too" in the module.
+        let peaceful_lane = matches!(
+            self.active_victory_target(g),
+            Some(VictoryTarget::Culture | VictoryTarget::Religion)
+        ) && (plan.strategy != GrandStrategy::Conquest
+            || plan.target_player != Some(rival));
+        let stronger_front = if since.is_some() && !peaceful_lane && !outgunned {
             g.players.iter().find_map(|other| {
                 if other.id == pid
                     || other.id == rival
@@ -239,10 +263,10 @@ impl AdvancedAi {
             _ if !host_frame && g.peace_available_at(pid, rival).is_some() => {
                 Some("host minimum war duration has not passed")
             }
-            _ if !peaceful_culture && g.player_city_ids(pid).len() >= plan.desired_cities => {
+            _ if !peaceful_lane && g.player_city_ids(pid).len() >= plan.desired_cities => {
                 Some("the empire holds the planned city count")
             }
-            _ if !peaceful_culture
+            _ if !peaceful_lane
                 && !outgunned
                 && stronger_front.is_none()
                 && self.war_policy_siege_against(g, pid, rival).0 =>

@@ -68,7 +68,7 @@ fn both_military_prepasses_leave_the_reserved_guard_available() {
     assert!(ai.builder_support.contains_key(&builder));
     let start = game.units[&guard].pos;
     let moves = game.units[&guard].moves_left;
-    ai.prioritize_immediate_kills(&mut game, 0, &strategy(), &BTreeSet::new());
+    ai.prioritize_immediate_kills(&mut game, 0, &strategy());
     assert!(game.units.contains_key(&hostile));
     ai.fire_plan = true;
     ai.plan_fire(&game, 0);

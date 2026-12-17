@@ -468,41 +468,6 @@ impl Game {
         effective_strength(def_base, defender.hp)
     }
 
-    /// A memory-policy estimate using a full-health, unpromoted unit type,
-    /// not an unseen unit's actual combat state. Known defender bonuses use
-    /// the same arithmetic as a real shot. This is not a maximum-damage bound.
-    pub(crate) fn nominal_ranged_damage_from_kind(
-        &self,
-        kind: Name,
-        attacker_owner: usize,
-        did: u32,
-        target: Pos,
-    ) -> Option<f64> {
-        let spec = &self.rules.units[kind];
-        if !spec.has_ranged_attack() {
-            return None;
-        }
-        let mut defender = self.units.get(&did)?.clone();
-        if defender.pos != target {
-            defender.pos = target;
-            defender.fortify_turns = 0;
-        }
-        let defender_is_sea = self.rules.units[defender.kind].domain.as_deref() == Some("sea");
-        let mut attack = spec.ranged_strength.max(spec.bombard_strength)
-            + self.vs_bonus(attacker_owner, defender.owner);
-        if (spec.bombard_strength > 0.0 && !defender_is_sea)
-            || (spec.ranged_strength > 0.0
-                && spec.domain.as_deref() != Some("sea")
-                && defender_is_sea)
-        {
-            attack -= 17.0;
-        }
-        Some(expected_damage(
-            attack,
-            self.ranged_defender_strength(&defender, target, attacker_owner, kind),
-        ))
-    }
-
     /// A ranged target must be in current shared vision, and a stealthed unit
     /// on that tile must be detected by at least one of the direct viewers.
     /// Range-three indirect fire ignores terrain along the shooter's ray, but

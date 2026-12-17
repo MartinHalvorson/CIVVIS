@@ -1,65 +1,30 @@
-//! `lane-delegates-production`: until the development half ends, an assigned
-//! lane's cities take the unassigned seat's production dispatch.
+//! `lane-delegates-production-2`: an assigned lane's cities take the
+//! unassigned seat's production dispatch for the whole game.
 //!
-//! ★★★★ THE LANE CHANGES WHO BUILDS, NOT ONLY WHAT IS WANTED. The turn
-//! driver hands an assigned lane's every city to the strategic scorer
+//! The turn driver hands an assigned lane's every city to the strategic scorer
 //! (`advanced_production`). An unassigned seat runs that scorer only in
-//! Recovery, under `expansion_dispatch`, or for an appointed war, and then
-//! gives every remaining queue to `advanced_support_production` and the
-//! baseline city governor (`delegated_cities`), which also spends its Gold.
-//! Both seats spend the first half in the same posture — Expansion 91% of
-//! turns 1–125 for a Science seat and 86% for an unassigned one on the ladder
-//! proxy's King shape, both aiming at ten cities — so the difference is the
-//! manager, and the census reads it (turn 100, 32 paired King games):
+//! Recovery, under `expansion_dispatch`, or for an appointed war, and gives
+//! every remaining queue to `advanced_support_production` and the baseline
+//! city governor (`delegated_cities`), which also spends its Gold. On 32
+//! paired King games the Science lane put 32% of its Production into Settlers
+//! and soldiers by turn 100 against the unassigned seat's 21%, and stood at
+//! 1.8 trade routes against 3.0.
 //!
-//! | | Science lane | unassigned |
-//! |---|---:|---:|
-//! | Settlers / military, share of Production | 18% / 14% | 11% / 10% |
-//! | Granary | 3.4 | 4.2 |
-//! | Market / Commercial Hub | 0.6 / 1.3 | 1.4 / 2.3 |
-//! | trade route capacity | 1.8 | 3.0 |
-//! | Industrial Zone | 1.5 | 0.0 |
-//! | score share at the end | 14.9% | 17.7% |
+//! With this gene the Science lane gained +2.35 pp (z +4.78) of score share on
+//! the same seeds. Version one, which returned the cities to the scorer at the
+//! halfway mark, lost 1.42 pp of wins over thirty batches (z -23.8) and was
+//! removed on 2026-12-17.
 //!
-//! The lane target alone cost 2.3–3.0 points of score share (z −2.8 without
-//! the live seat's forced list, −4.1 with it); the forced list itself was
-//! neutral on both seats. With this gene the Science seat's first half takes
-//! the unassigned dispatch and it gained **+1.39 pp (z +2.86)** on the same
-//! seeds: Settlers 10% and military 9% of Production, Granary 5.1, Market
-//! 2.5, Commercial Hub 3.2, trade capacity 4.4.
-//!
-//! The lane keeps everything that is the lane's: the plan still follows it,
-//! its reservations and victory purchases still run ahead of the routine
-//! governors, and from the specialization clock on (`phase_specialization_
-//! active`, the halfway mark) its cities return to the strategic scorer that
-//! prices the victory's own districts and projects. An appointed war and
-//! Recovery keep the scorer throughout, exactly as they do for an unassigned
-//! seat. With the gene off the dispatch is unchanged, byte for byte.
-//!
-//! **Version two, `lane-delegates-production-2`, keeps the unassigned dispatch
-//! for the whole game.** The lane's endgame does not need the scorer on every
-//! city: its reservations and victory purchases run ahead of the routine
-//! governors either way. On the same 32 King seeds it beat version one by
-//! +0.96 pp on the Science lane (z +2.78) — +2.35 pp (z +4.78) over the lane
-//! without either, 0.49 pp short of an unassigned seat — and by +0.41 pp on the
-//! Domination lane (z +0.95); at Emperor the two versions tie (−0.03 pp, z
-//! −0.10). Technologies at turn 150 are unchanged (38.6 against 39.0 without
-//! either). The two versions are one family: enabling one turns the other
-//! off.
+//! The lane's reservations and victory purchases still run ahead of the
+//! routine governors. An appointed war and Recovery keep the scorer, as they
+//! do for an unassigned seat.
 use super::{AdvancedAi, VictoryTarget};
 
 impl AdvancedAi {
-    /// Whether this turn an assigned lane's cities take the unassigned seat's
-    /// production dispatch: the gene is on, a lane is assigned, and the
-    /// development half has not ended.
-    pub(super) fn lane_delegates_now(
-        &self,
-        active_victory_target: Option<VictoryTarget>,
-        specialization_active: bool,
-    ) -> bool {
-        active_victory_target.is_some()
-            && ((self.lane_delegates_production && !specialization_active)
-                || self.lane_delegates_production_2)
+    /// Whether an assigned lane's cities take the unassigned seat's production
+    /// dispatch: the gene is on and a lane is assigned.
+    pub(super) fn lane_delegates_now(&self, active_victory_target: Option<VictoryTarget>) -> bool {
+        active_victory_target.is_some() && self.lane_delegates_production_2
     }
 }
 
@@ -70,51 +35,21 @@ mod tests {
     use crate::game::{Game, GameOptions};
 
     #[test]
-    fn only_an_assigned_lane_delegates_and_only_before_specialization() {
+    fn only_an_assigned_lane_delegates() {
         let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
         assert!(
-            !ai.lane_delegates_now(Some(VictoryTarget::Science), false),
+            !ai.lane_delegates_now(Some(VictoryTarget::Science)),
             "off by default"
         );
-        ai.enable_lane_delegates_production();
-        assert!(ai.lane_delegates_now(Some(VictoryTarget::Science), false));
+        ai.enable_lane_delegates_production_2();
+        assert!(ai.lane_delegates_now(Some(VictoryTarget::Science)));
         assert!(
-            !ai.lane_delegates_now(Some(VictoryTarget::Science), true),
-            "the specialized half keeps the lane's own scorer"
-        );
-        assert!(
-            !ai.lane_delegates_now(None, false),
+            !ai.lane_delegates_now(None),
             "an unassigned seat already takes this dispatch"
         );
     }
 
-    #[test]
-    fn version_two_delegates_for_the_whole_game_and_replaces_version_one() {
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-        ai.enable_lane_delegates_production();
-        ai.enable_lane_delegates_production_2();
-        assert!(
-            !ai.lane_delegates_production,
-            "one version of the family at a time"
-        );
-        assert!(ai.lane_delegates_now(Some(VictoryTarget::Science), false));
-        assert!(
-            ai.lane_delegates_now(Some(VictoryTarget::Science), true),
-            "version two keeps the dispatch through the specialized half"
-        );
-        assert!(!ai.lane_delegates_now(None, true));
-        ai.enable_lane_delegates_production();
-        assert!(
-            !ai.lane_delegates_production_2,
-            "and version one turns two off"
-        );
-    }
-
     fn played(target: Option<VictoryTarget>, gene: bool) -> String {
-        played_with(target, if gene { Some(1) } else { None })
-    }
-
-    fn played_with(target: Option<VictoryTarget>, version: Option<u8>) -> String {
         let seed = crate::rng::fixture_seed("LANEDELEGATES", 92_416);
         // After hidden deposits stopped paying early, the first 20 turns
         // of this opening had identical queues under both managers. Give
@@ -128,10 +63,8 @@ mod tests {
                     Some(target) => AdvancedAi::targeting(target),
                     None => AdvancedAi::new(),
                 };
-                match version {
-                    Some(1) => ai.enable_lane_delegates_production(),
-                    Some(_) => ai.enable_lane_delegates_production_2(),
-                    None => {}
+                if gene {
+                    ai.enable_lane_delegates_production_2();
                 }
                 ai
             })
@@ -148,23 +81,12 @@ mod tests {
         assert_ne!(
             played(Some(VictoryTarget::Science), true),
             played(Some(VictoryTarget::Science), false),
-            "an assigned lane's first-half queues change hands"
+            "an assigned lane's queues change hands"
         );
         assert_eq!(
             played(None, true),
             played(None, false),
             "an unassigned seat already takes the dispatch"
         );
-    }
-
-    /// The 80-turn clock specializes at turn 40, where version one hands the
-    /// cities back and version two does not.
-    #[test]
-    fn version_two_keeps_delegating_after_the_clock() {
-        assert_ne!(
-            played_with(Some(VictoryTarget::Science), Some(2)),
-            played_with(Some(VictoryTarget::Science), Some(1)),
-        );
-        assert_eq!(played_with(None, Some(2)), played_with(None, None));
     }
 }

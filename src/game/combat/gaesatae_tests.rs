@@ -46,7 +46,7 @@ fn gaesatae_melee_exchange_uses_the_printed_unit_strength_not_health() {
 }
 
 #[test]
-fn gaesatae_defending_ranged_uses_the_same_matchup_in_known_and_nominal_quotes() {
+fn gaesatae_defending_ranged_uses_the_same_matchup_in_every_quote() {
     for (foe, expected) in [("crossbowman", 10.0), ("archer", 0.0)] {
         let (g, gaesatae, shooter) = unit_matchup(foe);
         let pos = g.units[&gaesatae].pos;
@@ -67,15 +67,6 @@ fn gaesatae_defending_ranged_uses_the_same_matchup_in_known_and_nominal_quotes()
             expected,
             "{foe}",
         );
-        let damage = |game: &Game| {
-            game.nominal_ranged_damage_from_kind(Name::new(foe), 1, gaesatae, pos)
-                .unwrap()
-        };
-        if expected > 0.0 {
-            assert!(damage(&g) < damage(&stock));
-        } else {
-            assert_eq!(damage(&g), damage(&stock));
-        }
     }
 }
 

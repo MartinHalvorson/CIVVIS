@@ -395,16 +395,7 @@ impl AdvancedAi {
             }
             let science_harbor_goal = self.science_harbor_research_goal(g, pid, objective);
             let luxury_goal = self.unconnected_luxury_tech(g, pid);
-            let bargain_goal = self.boosted_bargain_tech(g, pid, &available);
-            // `boosted-bargain-first-3`: the lane goals the bargain would
-            // displace, in the order the match below ranks them, so the
-            // veto can see whether the beeline is about to land its node.
-            let lane_target: Option<&str> = science_harbor_goal
-                .or(science_victory_goal)
-                .or(great_person_goal.as_deref());
             let unique_unit_age_goal = self.unique_unit_age_tech(g, pid);
-            let bargain_goal_3 =
-                self.boosted_bargain_tech_3(g, pid, plan, &available, lane_target, None);
             let barbarian_military_goal = if self.base.barbarian_tactics_enabled()
                 && (objective != GrandStrategy::Science
                     || self.barbarian_research_is_urgent(g, pid))
@@ -908,16 +899,6 @@ impl AdvancedAi {
                 // Religion or adaptive seat, which otherwise has no Writing
                 // goal at all. See `advanced/domination_research.rs`.
                 _ if every_lane_campus_goal.is_some() => every_lane_campus_goal,
-                // `boosted-bargain-first`: a Eureka in hand on a technology
-                // two turns from done is a tech for a fifth of its price, and
-                // the beeline walks past it every turn. Behind the luxury
-                // connection (an amenity for four cities), ahead of the lane.
-                _ if bargain_goal.is_some() => bargain_goal,
-                // `boosted-bargain-first-3`: the same slot as v1 — behind
-                // every war, barbarian, religion and luxury contract — but a
-                // one-turn finish only, on a peaceful seat whose lane is not
-                // about to land its target. See `boosted_bargain_tech_3`.
-                _ if bargain_goal_3.is_some() => bargain_goal_3.as_deref(),
                 _ if science_harbor_goal.is_some() => science_harbor_goal,
                 _ if chemistry_goal.is_some() => chemistry_goal,
                 _ if science_victory_goal.is_some() => science_victory_goal,
@@ -1231,10 +1212,9 @@ impl AdvancedAi {
                 .copied()
                 .max_by(by_value)
                 .map(|(t, _)| t);
-            // V1 above can replace a forced goal merely because a side node
-            // is cheap. V2 enters only here, after `goal_pick` is absent, and
-            // may replace the ordinary fallback only with a one-turn boosted
-            // node of nearly equal board value. `boost-first-research-2` sits
+            // `boosted-bargain-first-2` enters only here, after `goal_pick` is
+            // absent, and may replace the ordinary fallback only with a
+            // one-turn boosted node of nearly equal board value. `boost-first-research-2` sits
             // behind it at the same seam: the boost-in-hand scale as a
             // tie-break among comparable candidates, never over a forced
             // goal. See `advanced/boost_research.rs`.
@@ -1243,16 +1223,6 @@ impl AdvancedAi {
             } else {
                 fallback_pick.map(|ordinary| {
                     self.boosted_bargain_tech_2(g, pid, plan.strategy, &available, &ordinary)
-                        .or_else(|| {
-                            self.boosted_bargain_tech_3(
-                                g,
-                                pid,
-                                plan,
-                                &available,
-                                None,
-                                Some(&ordinary),
-                            )
-                        })
                         .or_else(|| {
                             self.boost_tiebreak_pick(
                                 g,
@@ -2065,48 +2035,6 @@ impl AdvancedAi {
         best.map(|(_, tech)| tech.as_str())
     }
 
-    /// `boosted-bargain-first`: the cheapest available technology whose
-    /// Eureka is in hand and whose remaining cost — the speed-scaled cost
-    /// less the boost's share — is at most `BOOSTED_BARGAIN_TURNS` of the
-    /// cities' science. `None` with the gene off or without such a bargain.
-    /// The science read here is the cities' own; empire-wide bonuses only
-    /// make the bargain cheaper than it reads.
-    pub(super) fn boosted_bargain_tech(
-        &self,
-        g: &Game,
-        pid: usize,
-        available: &[Name],
-    ) -> Option<&'static str> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        if !self.boosted_bargain_first {
-            return None;
-        }
-        let player = &g.players[pid];
-        let science: f64 = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.city_yields(cid).science)
-            .sum::<f64>()
-            .max(1.0);
-        available
-            .iter()
-            .copied()
-            .filter(|tech| player.boosted_techs.contains(tech))
-            .map(|tech| {
-                let percent = g.rules.techs[tech.as_str()]
-                    .boost
-                    .as_ref()
-                    .and_then(|boost| boost.percent)
-                    .unwrap_or(40.0);
-                let remaining = g.tech_cost(tech.as_str()) * (1.0 - percent / 100.0);
-                (remaining, tech)
-            })
-            .filter(|(remaining, _)| *remaining <= science * BOOSTED_BARGAIN_TURNS)
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-            .map(|(_, tech)| tech.as_str())
-    }
-
     /// `boosted-bargain-first-2`: the best already-boosted available node
     /// that finishes within one turn and retains at least
     /// `BOOSTED_BARGAIN_V2_VALUE_FLOOR` of the ordinary fallback winner's
@@ -2146,99 +2074,6 @@ impl AdvancedAi {
                 (remaining <= science * BOOSTED_BARGAIN_V2_TURNS
                     && self.tech_value(g, pid, &tech, strategy) + f64::EPSILON >= value_floor)
                     .then(|| (self.tech_value(g, pid, &tech, strategy), remaining, tech))
-            })
-            .max_by(|left, right| {
-                left.0
-                    .total_cmp(&right.0)
-                    .then_with(|| right.1.total_cmp(&left.1))
-                    .then_with(|| right.2.cmp(&left.2))
-            })
-            .map(|(_, _, tech)| tech)
-    }
-
-    /// `boosted-bargain-first-3`: the highest-value already-boosted available
-    /// technology that finishes within `BOOSTED_BARGAIN_V3_TURNS` of the
-    /// cities' science, or `None` — with the gene off, without such a
-    /// bargain, or under any of the vetoes below.
-    ///
-    /// Two callers. `advanced_research` asks first in v1's slot of the forced
-    /// goal ladder with `lane_target` set to the lane goal the bargain would
-    /// displace (`ordinary` unset): that is v1's source of research pace
-    /// (+0.33 techs at standard t150 on the 2026-09-08 screen), bought here
-    /// for exactly one turn of delay instead of v1's two. It asks again on
-    /// the fallback path with `ordinary` set to the plain `tech_value` winner
-    /// (`lane_target` unset), where the bargain must keep
-    /// `BOOSTED_BARGAIN_V3_VALUE_FLOOR` of that winner's value — v2's rule.
-    ///
-    /// The vetoes are v2's discipline (+0.47 pp wins where v1 lost −0.80 pp)
-    /// written as conditions instead of as a position: no interruption while
-    /// the seat is at war with a living major, holds a war plan, plans
-    /// `Recovery`, or names a threatened city; and none while `lane_target`
-    /// is itself legal and within `BOOSTED_BARGAIN_V3_LANE_NEAR_TURNS` of
-    /// done, because then the beeline is on its final step toward a
-    /// victory-chain, Harbor or Great Person node and the turn is the lane's.
-    /// Among bargains the pick is the highest `tech_value`, then the cheaper,
-    /// then the earlier name — not v1's cheapest, which bought whatever was
-    /// on sale.
-    pub(super) fn boosted_bargain_tech_3(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        available: &[Name],
-        lane_target: Option<&str>,
-        ordinary: Option<&Name>,
-    ) -> Option<Name> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        if !self.boosted_bargain_first_3 {
-            return None;
-        }
-        let player = &g.players[pid];
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
-        if at_war
-            || self.war_plan.is_some()
-            || plan.strategy == GrandStrategy::Recovery
-            || plan.threatened_city.is_some()
-        {
-            return None;
-        }
-        let science = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.city_yields(cid).science)
-            .sum::<f64>()
-            .max(1.0);
-        if let Some(target) = lane_target {
-            let landing = available.iter().any(|tech| tech.as_str() == target)
-                && self.beeline_step_cost(g, pid, target, true)
-                    <= science * BOOSTED_BARGAIN_V3_LANE_NEAR_TURNS;
-            if landing {
-                return None;
-            }
-        }
-        let value_floor = ordinary
-            .map(|ordinary| {
-                self.tech_value(g, pid, ordinary, plan.strategy) * BOOSTED_BARGAIN_V3_VALUE_FLOOR
-            })
-            .unwrap_or(f64::NEG_INFINITY);
-        available
-            .iter()
-            .cloned()
-            .filter(|tech| player.boosted_techs.contains(tech))
-            .filter_map(|tech| {
-                let remaining =
-                    g.tech_cost(tech.as_str()) * (1.0 - Self::boost_frac(g, &tech, true));
-                let value = self.tech_value(g, pid, &tech, plan.strategy);
-                (remaining <= science * BOOSTED_BARGAIN_V3_TURNS
-                    && value + f64::EPSILON >= value_floor)
-                    .then_some((value, remaining, tech))
             })
             .max_by(|left, right| {
                 left.0

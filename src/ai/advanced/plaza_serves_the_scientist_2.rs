@@ -5,9 +5,8 @@
 //! ## Why
 //!
 //! Version 1 (`plaza-serves-the-scientist`) chose WHICH tier buildings a
-//! Science seat's Plaza takes; nothing made it take them soon. The tier claim
-//! of `plaza-in-the-district-list` waits for the Plaza city's queue to stand
-//! empty, and on the live seat it rarely does: Builders for the backlog,
+//! Science seat's Plaza takes; nothing made it take them soon. The tier claim of
+//! the day (since removed) waited for the Plaza city's queue to stand empty, and on the live seat it rarely does: Builders for the backlog,
 //! Settlers and the production hints fill it first. The Intelligence Agency
 //! (+1 Spy slot, every offensive operation one level likelier; plaza
 //! buildings cannot be bought) stood buildable in the Plaza city and was never
@@ -33,7 +32,7 @@
 //!
 //! `plaza-serves-the-scientist-3` (carries versions 1 and 2) claims the
 //! Government Plaza district too. The district's own claim
-//! (`plaza-in-the-district-list`) likewise waits for an idle queue, and on the
+//! (since removed) likewise waited for an idle queue, and on the
 //! live Indonesia seat of 2026-11-05 none came: of seven full games from
 //! 15:19Z, the Plaza stood by turn 54 in two, at turn 177 in one, and never in
 //! four (civvis-20261105T165539Z: buildable from turn 37; the capital built

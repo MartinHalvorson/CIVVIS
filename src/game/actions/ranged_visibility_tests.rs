@@ -68,21 +68,6 @@ fn ranged_visibility_stacks_with_wounds_and_fortification_without_double_countin
 }
 
 #[test]
-fn ranged_visibility_nominal_forecast_counts_the_known_defenders_advantage() {
-    let (mut g, a, d, target) = fixture();
-    let baseline = g
-        .nominal_ranged_damage_from_kind(name!("archer"), 0, d, target)
-        .unwrap();
-    g.players[1].observed_visibility.insert(0, 2.0);
-    let pair = g.ranged_strike_strengths(a, d, target).unwrap();
-    let nominal = g
-        .nominal_ranged_damage_from_kind(name!("archer"), 0, d, target)
-        .unwrap();
-    assert_eq!(nominal, expected_damage(pair.0, pair.1));
-    assert!(nominal < baseline);
-}
-
-#[test]
 fn ranged_visibility_resolver_uses_the_forecast_and_preserves_the_random_roll() {
     let (mut g, a, d, target) = fixture();
     let mut no_advantage = g.clone();

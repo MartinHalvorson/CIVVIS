@@ -1532,27 +1532,6 @@ impl BasicAi {
         if let Some(monument) = Self::civ_building(g, pid, cid, "monument") {
             return Some(monument);
         }
-        // `plaza-in-the-district-list`: the standing Plaza's Warlord's Throne,
-        // then its Grand Master's Chapel, and the empire's first Plaza in the
-        // capital -- ahead of `district-buildings-first`, whose Library,
-        // Shrine and Temple otherwise hold the capital's queue every turn
-        // (live King civvis-20261005T161132Z, game 142: armed, buildable from
-        // turn 38, no Plaza by 81), and which would take any tier-one Plaza
-        // building. A Prophet race still open goes first. See
-        // `plaza_building_item` and `plaza_item`.
-        // `kristina-builds-the-bibliotheque`: Sweden's tiers, no Prophet-race
-        // hold, and a city other than a site-less capital; the stock lists
-        // otherwise. See `advanced/kristina_builds_the_bibliotheque.rs`.
-        if self.plaza_in_the_district_list && !self.minor && !self.barb {
-            if let Some(item) = self.plaza_tier_item(g, pid, cid) {
-                return Some(item);
-            }
-            if !self.plaza_waits_for_the_prophet(g, pid) {
-                if let Some(item) = self.plaza_item_for_seat(g, pid, cid) {
-                    return Some(item);
-                }
-            }
-        }
         // `campus-buildings-first`: the standing Campus's Library, University
         // or Research Lab before the city opens another district or takes an
         // ordinary building. See `campus_buildings.rs`.
@@ -1570,13 +1549,6 @@ impl BasicAi {
         // `campus-before-harbor`: the city's first Campus before its Harbor.
         if self.campus_before_harbor && !self.minor && !self.barb {
             if let Some(item) = Self::first_campus_item(g, pid, cid) {
-                return Some(self.race_takes_the_district_slot(g, pid, cid, item));
-            }
-        }
-        // `culture-defense-theater`: a Theater Square while the empire's
-        // Culture trails, ahead of the Harbor and the bred district order.
-        if self.culture_defense_theater && !self.minor && !self.barb {
-            if let Some(item) = Self::culture_defense_theater_item(g, pid, cid, n_cities) {
                 return Some(self.race_takes_the_district_slot(g, pid, cid, item));
             }
         }
@@ -1712,17 +1684,6 @@ impl BasicAi {
                 let depth = if self.district_coverage_2 { 0.75 } else { 0.5 };
                 *weight *= 1.0 - depth * (have / total);
             }
-        }
-        // `plaza-in-the-district-list`: the empire's first Government Plaza
-        // at the front of the capital's list. A live Prophet race below still
-        // goes ahead of it. See `plaza_wanted_here`.
-        if self.plaza_in_the_district_list
-            && !self.minor
-            && !self.barb
-            && Self::plaza_wanted_here(g, pid, cid)
-        {
-            let top = dpri.iter().map(|(_, w)| *w).fold(0.0_f64, f64::max);
-            dpri.push(("government_plaza", top + 1.0));
         }
         // `enter-the-prophet-race-2`: the empire's first Holy Site goes to the
         // front while the race is open. The reservation below still limits
@@ -2548,11 +2509,6 @@ impl BasicAi {
     /// and cities held at turn 60 drive the rest of the game.
     const MONUMENT_CAPITAL_MIN_CITIES: usize = 3;
 
-    /// `culture_defense_theater` answers while the empire's Culture a turn is
-    /// under this share of the strongest living rival major's — the bar the
-    /// Advanced governor's `culture-floor` uses (`CULTURE_FLOOR_RATIO`).
-    const CULTURE_DEFENSE_RATIO: f64 = 0.7;
-
     /// A seat's Culture a turn: what its cities make, plus the host's
     /// correction for that seat. On the live board a rival's cities are
     /// rebuilt from what the seat has seen and its public Culture figure
@@ -2568,22 +2524,6 @@ impl BasicAi {
             + g.observed_yield_adjustments
                 .get(&seat)
                 .map_or(0.0, |adjustment| adjustment.culture)
-    }
-
-    /// Whether the empire's Culture trails `CULTURE_DEFENSE_RATIO` of the
-    /// strongest living rival major's.
-    pub(crate) fn culture_trails_the_field(g: &Game, pid: usize) -> bool {
-        // One memo for every seat's sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        let best = g
-            .players
-            .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
-            .map(|player| Self::seat_culture_per_turn(g, player.id))
-            .fold(0.0_f64, f64::max);
-        best > 0.0 && Self::seat_culture_per_turn(g, pid) < Self::CULTURE_DEFENSE_RATIO * best
     }
 
     /// See `culture_defense_theater`: this city's Theater Square at its best
@@ -2654,57 +2594,6 @@ impl BasicAi {
             && Self::unit_build_turns(g, pid, cid, "builder")
                 <= g.standard_duration(LENT_FLOOR_MAX_BUILD_TURNS) as f64)
             .then_some(builder)
-    }
-
-    pub(crate) fn culture_defense_theater_item(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        n_cities: usize,
-    ) -> Option<Item> {
-        let city = &g.cities[&cid];
-        if g.city_has_district_family(city, crate::name!("theater_square")) {
-            return None;
-        }
-        // A ruined Campus is not a functioning research base. Qaraqorum's
-        // Campus was pillaged t69 while this reservation chose a Theater
-        // Square. The Theater stayed in front until t76. Let the normal
-        // defense and repair writers choose before adding another district.
-        if city.districts.iter().any(|(district, pos)| {
-            g.district_family(*district) == crate::name!("campus")
-                && g.map.get(*pos).is_some_and(|tile| tile.pillaged)
-        }) {
-            return None;
-        }
-        let held = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|other| {
-                let city = &g.cities[other];
-                g.city_has_district_family(city, crate::name!("theater_square"))
-                    || matches!(
-                        city.queue.first(),
-                        Some(Item::District { district, .. })
-                            if g.district_family(*district) == "theater_square"
-                    )
-            })
-            .count();
-        if 2 * held >= n_cities.max(1) || !Self::culture_trails_the_field(g, pid) {
-            return None;
-        }
-        let theater = Self::civ_district(g, pid, "theater_square");
-        let pos = g.district_sites(cid, theater).into_iter().max_by(|a, b| {
-            g.district_site_yields(theater, *a)
-                .total()
-                .partial_cmp(&g.district_site_yields(theater, *b).total())
-                .unwrap_or(Ordering::Equal)
-                .then(a.cmp(b))
-        })?;
-        let item = Item::District {
-            district: theater,
-            pos,
-        };
-        g.can_produce(pid, cid, &item).then_some(item)
     }
 
     /// District families whose first building `district_buildings_first`
@@ -3024,18 +2913,7 @@ impl BasicAi {
             .then_some(builder)
     }
 
-    /// `plaza-in-the-district-list`: whether `cid` is our own original
-    /// capital and no city of ours holds a Government Plaza or has one first
-    /// in its queue.
-    pub(crate) fn plaza_wanted_here(g: &Game, pid: usize, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        city.owner == pid
-            && city.is_capital
-            && city.original_owner == pid
-            && Self::plaza_absent(g, pid)
-    }
-
-    /// `plaza-in-the-district-list`: no city of ours holds a Government
+    /// Whether no city of ours holds a Government
     /// Plaza or has one first in its queue.
     pub(crate) fn plaza_absent(g: &Game, pid: usize) -> bool {
         !g.cities.values().any(|other| {
@@ -3049,8 +2927,8 @@ impl BasicAi {
         })
     }
 
-    /// `plaza-in-the-district-list`: a Prophet race the empire has entered
-    /// but not yet started a Holy Site for goes ahead of the Plaza.
+    /// Whether the empire has entered a Prophet race without starting a Holy
+    /// Site for it yet: that goes ahead of the Plaza.
     pub(crate) fn plaza_prophet_race_open(&self, g: &Game, pid: usize) -> bool {
         self.enter_prophet_race
             && !self.skip_prophet_race
@@ -3066,16 +2944,7 @@ impl BasicAi {
             })
     }
 
-    /// `plaza-in-the-district-list`: the empire's first Government Plaza for
-    /// `cid` when `plaza_wanted_here`, if the city can produce it there.
-    pub(crate) fn plaza_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        if !Self::plaza_wanted_here(g, pid, cid) {
-            return None;
-        }
-        Self::plaza_site_item(g, pid, cid)
-    }
-
-    /// `plaza-in-the-district-list`: the Plaza pays its neighboring districts.
+    /// The Plaza pays its neighboring districts.
     /// Use those yields and the land the city would lose to break site ties.
     pub(crate) fn plaza_site_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let plaza = Self::civ_district(g, pid, "government_plaza");
@@ -3096,7 +2965,7 @@ impl BasicAi {
         Some(item(pos))
     }
 
-    /// `plaza-in-the-district-list`: the next Government Plaza building for a
+    /// The next Government Plaza building for a
     /// city that holds the Plaza -- the Warlord's Throne (the conquest tier:
     /// production in captured cities), then the Grand Master's Chapel (Faith
     /// buys land units). A Plaza with another tier-one building goes straight

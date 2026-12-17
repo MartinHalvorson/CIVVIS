@@ -29,7 +29,7 @@ struct ZocDistrictBoardSlot {
     indices: Vec<usize>,
 }
 
-const ZOC_DISTRICT_BOARD_CACHE_CAP: usize = 32;
+const ZOC_DISTRICT_BOARD_CACHE_CAP: usize = 16;
 
 /// Pre-resolved per-flood ZOC context: hoists a 128-bit (`idx & 63` × `(idx >> 6) & 63`)
 /// register bloom filter of ZOC-exerting districts once per movement flood so
@@ -878,12 +878,142 @@ impl Game {
         if mover.religion.is_none() && mover.war_mask == Some(0) {
             return false;
         }
+        // Single-tile queries inspect at most 6 neighbors: reuse the 3-instruction
+        // last-hit bloom when warm, and otherwise read `tiles[n].district` directly
+        // rather than scanning 3,400 tiles to populate a whole-board bloom table.
         let (bloom_lo, bloom_hi) = if mover.enemy_has_cities {
-            self.zoc_district_bloom(tables)
+            let cur_state_id = self.map.tiles.state_id();
+            if cur_state_id == 0 {
+                (u64::MAX, u64::MAX)
+            } else {
+                let (last_state, last_tables, bloom_lo, bloom_hi) = ZOC_BLOOM_LAST.get();
+                if last_state == cur_state_id && last_tables == tables.id {
+                    (bloom_lo, bloom_hi)
+                } else {
+                    (u64::MAX, u64::MAX)
+                }
+            }
         } else {
             (0, 0)
         };
         self.in_enemy_zoc_at_resolved(mover, index, tables, names, bloom_lo, bloom_hi)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn enemy_city_or_district_zoc_at(
+        &self,
+        mover: ZocMover<'_>,
+        n: usize,
+        city_slot: Option<&u32>,
+        tiles: &[Tile],
+        tables: &ZocTables,
+    ) -> bool {
+        if pos_map::CityIndex::names_a_city(city_slot) {
+            let cid = *city_slot.unwrap();
+            return self
+                .cities
+                .owner_of(cid)
+                .is_some_and(|owner| match mover.war_mask {
+                    Some(mask) => (mask & (1u64 << owner)) != 0,
+                    None => owner != mover.owner && self.is_at_war(mover.owner, owner),
+                });
+        }
+        let tile = &tiles[n];
+        if let Some(district) = tile.district {
+            if tables
+                .district_zoc
+                .get(district.id() as usize)
+                .copied()
+                .unwrap_or(false)
+                && self.enemy_defensible_district_at(mover, district, tile, tables)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn in_enemy_zoc_at_unmasked(
+        &self,
+        mover: ZocMover<'_>,
+        index: usize,
+        neighbors: &[u32],
+        tiles: &[Tile],
+        city_slots: &[u32],
+        tables: &ZocTables,
+        gdr: Name,
+        district_bloom_lo: u64,
+        district_bloom_hi: u64,
+    ) -> bool {
+        let mut target_water: Option<bool> = None;
+        let check_districts = district_bloom_lo != 0;
+        for &n in neighbors {
+            let n = n as usize;
+            let occupants = self.occ.get_index(n);
+            if !occupants.is_empty() {
+                for oid in occupants {
+                    let other = &self.units[oid];
+                    if other.owner == mover.owner || !self.is_at_war(mover.owner, other.owner) {
+                        continue;
+                    }
+                    let uf = tables
+                        .unit_flags
+                        .get(other.kind.id() as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    if (uf & ZOC_U_EXERTS) == 0 && other.promotions.is_empty() {
+                        continue;
+                    }
+                    let water = *target_water.get_or_insert_with(|| {
+                        tables
+                            .terrain_water
+                            .get(tiles[index].terrain.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    });
+                    let other_water = uf & ZOC_U_SEA != 0;
+                    if other.kind != gdr && other_water != water {
+                        continue;
+                    }
+                    if (uf & ZOC_U_EXERTS) == 0
+                        && ZocTables::promo_sum(&tables.promo_zoc, &other.promotions) <= 0.0
+                    {
+                        continue;
+                    }
+                    let tile = &tiles[n];
+                    let crosses = tile.river_edges != [false; 6]
+                        && !water
+                        && !tables
+                            .terrain_water
+                            .get(tile.terrain.id() as usize)
+                            .copied()
+                            .unwrap_or(false)
+                        && self
+                            .map
+                            .direction_to(tile.pos, tiles[index].pos)
+                            .is_some_and(|d| tile.river_edges[d]);
+                    if !crosses {
+                        return true;
+                    }
+                }
+            }
+            if mover.enemy_has_cities {
+                let slot = city_slots.get(n);
+                if (pos_map::CityIndex::names_a_city(slot)
+                    || (check_districts
+                        && (district_bloom_lo & (1u64 << (n & 63))) != 0
+                        && (district_bloom_hi & (1u64 << ((n >> 6) & 63))) != 0))
+                    && self.enemy_city_or_district_zoc_at(mover, n, slot, tiles, tables)
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -911,32 +1041,18 @@ impl Game {
                 fallback_nbrs.as_slice()
             }
         };
+        let check_districts = district_bloom_lo != 0;
         let check_city_or_district = |n: usize| -> bool {
             let slot = city_slots.get(n);
-            if pos_map::CityIndex::names_a_city(slot) {
-                let cid = *slot.unwrap();
-                if self.cities.owner_of(cid).is_some_and(|owner| {
-                    owner != mover.owner && self.zoc_mover_is_at_war(mover, owner)
-                }) {
-                    return true;
-                }
-            } else if (district_bloom_lo & (1u64 << (n & 63))) != 0
-                && (district_bloom_hi & (1u64 << ((n >> 6) & 63))) != 0
+            if pos_map::CityIndex::names_a_city(slot)
+                || (check_districts
+                    && (district_bloom_lo & (1u64 << (n & 63))) != 0
+                    && (district_bloom_hi & (1u64 << ((n >> 6) & 63))) != 0)
             {
-                let tile = &tiles[n];
-                if let Some(district) = tile.district {
-                    if tables
-                        .district_zoc
-                        .get(district.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                        && self.enemy_defensible_district_at(mover, district, tile, tables)
-                    {
-                        return true;
-                    }
-                }
+                self.enemy_city_or_district_zoc_at(mover, n, slot, tiles, tables)
+            } else {
+                false
             }
-            false
         };
         if let Some(religion) = mover.religion {
             for &n in neighbors {
@@ -998,16 +1114,17 @@ impl Game {
                     return true;
                 }
             }
-        } else {
+        } else if let Some(war_mask) = mover.war_mask {
+            let enemy_has_cities = mover.enemy_has_cities;
             for &n in neighbors {
                 let n = n as usize;
                 let occupants = self.occ.get_index(n);
                 if !occupants.is_empty() {
                     for oid in occupants {
                         let other = &self.units[oid];
-                        if other.owner == mover.owner
-                            || !self.zoc_mover_is_at_war(mover, other.owner)
-                        {
+                        // `war_mask` always clears `mover.owner`'s own bit, so a
+                        // single bit-test rejects own units and non-hostiles alike.
+                        if (war_mask & (1u64 << other.owner)) == 0 {
                             continue;
                         }
                         let uf = tables
@@ -1051,10 +1168,22 @@ impl Game {
                         }
                     }
                 }
-                if mover.enemy_has_cities && check_city_or_district(n) {
+                if enemy_has_cities && check_city_or_district(n) {
                     return true;
                 }
             }
+        } else {
+            return self.in_enemy_zoc_at_unmasked(
+                mover,
+                index,
+                neighbors,
+                tiles,
+                city_slots,
+                tables,
+                gdr,
+                district_bloom_lo,
+                district_bloom_hi,
+            );
         }
         false
     }

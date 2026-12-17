@@ -8255,6 +8255,60 @@ CivvisHotseatSpyRefused = function(pid, verb, x, y)
 	end
 	return mine and theirs;
 end;
+-- ★★ HOTSEAT: A CIVVIS SEAT SPARES A FELLOW SEAT'S RELIGION. Hotseat
+-- rhai5-match-20261217T051110Z, turn 202: HolyRoller's Buddhism held the
+-- majority in every civilization but one, Phoenicia, America, Canada and
+-- Khmer among them. The one was MoonshotMaven, another CIVVIS seat: from
+-- turn 137 it built a Holy Site "for the counterweight", from turn 167 bought
+-- counterweight Missionaries because "Buddhism holds our majority, and 2 of
+-- our cities must leave it before that majority breaks", kept its war with
+-- HolyRoller because "a peace now lets its spreaders back in", and condemned
+-- HolyRoller's Apostles. Its cities stood at 4 Shinto, 4 Protestant and 2
+-- with none. A hotseat result is ours when any of our seats wins, so a seat
+-- that is not on the religious lane no longer spreads another faith into, or
+-- removes heresy from, a city whose majority follows a religion a fellow
+-- seat founded, and no seat condemns a fellow seat's unit. A seat on the
+-- religious lane (`VictoryLane`) spreads its own faith everywhere, as
+-- before. Off with `HotseatSparesSeatFaith = false`.
+CivvisHotseatFaithRefused = function(pid, unit, verb)
+	if cfg.Hotseat ~= true or cfg.HotseatSparesSeatFaith == false then return false; end
+	if verb ~= "SPREAD_RELIGION" and verb ~= "REMOVE_HERESY" and verb ~= "CONDEMN_HERETIC" then
+		return false;
+	end
+	pid = tonumber(pid);
+	local fellow, mine = {}, false;
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		seat = tonumber(seat);
+		if seat ~= nil and seat == pid then mine = true; elseif seat ~= nil then fellow[seat] = true; end
+	end
+	if not mine or next(fellow) == nil then return false; end
+	local x = tonumber(try(function() return unit:GetX(); end, nil));
+	local y = tonumber(try(function() return unit:GetY(); end, nil));
+	if x == nil or y == nil then return false; end
+	-- A condemn targets the units on the soldier's own tile.
+	if verb ~= "SPREAD_RELIGION" and verb ~= "REMOVE_HERESY" then
+		local units = try(function() return Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY); end, nil);
+		for _, other in ipairs(type(units) == "table" and units or {}) do
+			if fellow[tonumber(try(function() return other:GetOwner(); end, nil))] then return true; end
+		end
+		return false;
+	end
+	if cfg.VictoryLane == "religious" then return false; end
+	local faiths = {};
+	for seat in pairs(fellow) do
+		local created = tonumber(try(function()
+			return Players[seat]:GetReligion():GetReligionTypeCreated();
+		end, nil));
+		if created ~= nil and created >= 0 then faiths[created] = true; end
+	end
+	if next(faiths) == nil then return false; end
+	local carried = tonumber(try(function() return unit:GetReligionType(); end, nil));
+	if carried ~= nil and faiths[carried] then return false; end
+	local city = try(function() return Cities.GetPlotPurchaseCity(Map.GetPlot(x, y)); end, nil);
+	if city == nil then return false; end
+	local majority = tonumber(try(function() return city:GetReligion():GetMajorityReligion(); end, nil));
+	return majority ~= nil and faiths[majority] == true;
+end;
 
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
 -- purchase city even when a running Spy stands on its target district.
@@ -16450,7 +16504,8 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	if diplomacy == nil or try(function() return diplomacy:HasMet(other); end, false) ~= true then
 		return false, "deal_not_met";
 	end
-	if try(function() return diplomacy:IsAtWarWith(other); end, false) == true then
+	if try(function() return diplomacy:IsAtWarWith(other); end, false) == true
+			and not CivvisTrade.seatPeaceAnswer(pid, other, verb) then
 		return false, "deal_at_war";
 	end
 	local action, give, get = CivvisTrade.seatParse(verb);
@@ -16538,6 +16593,46 @@ CivvisTrade.seatApply = function(player, pid, other, verb, x, turn)
 			verb = string.match(tostring(verb or ""), "^(%u*)"), why = why });
 	end
 	return ok, why;
+end;
+-- ★★ HOTSEAT: A SEAT ACCEPTS THE PEACE IT IS ASKING FOR. Hotseat
+-- rhai5-match-20261217T051110Z: TouristTrap and MoonshotMaven declared on
+-- HolyRoller at turn 138, and from turn 149 the seats asked each other for
+-- peace: HolyRoller of MoonshotMaven at 149, 157, 165 and 188 and of
+-- TouristTrap at 160, 169, 183 and 188; MoonshotMaven of HolyRoller at 178
+-- and 183 with a sweetener. Every ask ended `no_peace_response`. Each
+-- proposal reached the other seat as a pending deal (`deal_incoming`, turn
+-- 188: mutual peace and 3 Gold a turn to us), but the trade decider prices
+-- no agreement but Open Borders (`own_price_deal=2:unpriced`, turn 189) and
+-- this arm refused any deal answer at war (`deal_at_war`), so no pending
+-- peace between two humans could ever be taken, and the war ran past turn
+-- 189. A pending deal from a human seat that is mutual peace, at a price the
+-- peace counter budget pays (`peacePrice`, `peaceAffordable`: our Gold and
+-- towns of ours they already hold, at most 300 Gold in all), may now be
+-- accepted at war, and the peace arm accepts one whenever our own plan asks
+-- for that peace, before it would send a proposal of its own. A Firaxis AI's
+-- package stays out: hotseat cannot answer it (`deal_not_human`). Off with
+-- `HotseatAcceptsPeace = false`.
+CivvisTrade.seatPeaceAnswer = function(pid, other, verb)
+	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false or tostring(verb) ~= "ACCEPT" then
+		return false;
+	end
+	local theirs, deal = CivvisTrade.seatTheirs(pid, other);
+	if theirs ~= true or deal == nil then return false; end
+	local price = try(function() return CivvisTrade.peacePrice(deal, pid, other); end, nil);
+	return price ~= nil and try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) == true;
+end;
+CivvisHotseatPeaceAccept = function(player, pid, subject, turn)
+	if cfg.Hotseat ~= true or cfg.HotseatAcceptsPeace == false then return false; end
+	if CivvisTrade.seatKind(subject) == "ai" or not CivvisTrade.seatPeaceAnswer(pid, subject, "ACCEPT") then
+		return false;
+	end
+	local _, deal = CivvisTrade.seatTheirs(pid, subject);
+	local price = try(function() return CivvisTrade.peacePrice(deal, pid, subject); end, nil) or {};
+	local ok, why = CivvisTrade.seatApply(player, pid, subject, "ACCEPT", nil, turn);
+	emit("peace_accept", { turn = turn, target = subject, kind = CivvisTrade.seatKind(subject),
+		gold = price.gold, gold_per_turn = price.gold_per_turn, towns = price.towns,
+		submitted = ok == true, why = why });
+	return ok == true;
 end;
 -- Inside the session (`CivvisOnDiplomacyStatement`, our own opening
 -- statement): send, record what the engine holds right after, close.
@@ -19110,6 +19205,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		if not try(function() return diplomacy:IsAtWarWith(subject); end, false) then
 			return false, "peace_not_at_war";
+		end
+		-- A human seat's pending peace is taken before we ask our own.
+		if cfg.Hotseat == true and CivvisHotseatPeaceAccept(player, pid, subject, turn) then
+			return true, "peace_accepted";
 		end
 		local asked = peaceAsked[subject];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
@@ -22605,6 +22704,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if verb == "CONDEMN_HERETIC" then
 			local hash = CMD["UNITCOMMAND_CONDEMN_HERETIC"];
 			if hash == nil then return false, "unknown_cmd_" .. verb; end
+			if CivvisHotseatFaithRefused(pid, unit, verb) then
+				emit("faith_refused", { turn = turn, unit = subject, verb = verb, teammate = true });
+				return false, "hotseat_teammate_faith";
+			end
 			if CivvisQueue.condemnWarPending(player, pid, row, turn) ~= nil then
 				return false, "condemn_war_pending";
 			end
@@ -22657,6 +22760,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local hash = OP["UNITOPERATION_" .. verb];
 		if hash == nil then return false, "unknown_op_" .. verb; end
+		if CivvisHotseatFaithRefused(pid, unit, verb) then
+			emit("faith_refused", { turn = turn, unit = subject, verb = verb, teammate = true });
+			return false, "hotseat_teammate_faith";
+		end
 		if verb == "REPAIR" then
 			-- The queue can walk before repairing. Only the native spot at
 			-- request time owns the pillage bit. Repair is charge-free, so a

@@ -580,20 +580,6 @@ impl AdvancedAi {
         self.raider_reach(g, pid, around, radius, true)
     }
 
-    /// Military units use terrain-aware reach for an observed raider. The
-    /// host's geometric capture fallback applies to civilian destinations;
-    /// borrowing it here makes shooters retreat through mountain barriers.
-    /// Unseen enemies still use the same last-sighting projection.
-    pub(super) fn military_raider_reach(
-        &self,
-        g: &Game,
-        pid: usize,
-        around: Pos,
-        radius: i32,
-    ) -> BarbarianReach {
-        self.raider_reach(g, pid, around, radius, false)
-    }
-
     fn raider_reach(
         &self,
         g: &Game,

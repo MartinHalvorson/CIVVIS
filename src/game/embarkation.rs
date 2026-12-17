@@ -51,6 +51,7 @@ pub(crate) struct EmbarkUnitTables {
     any_policy_friendly_combat: bool,
     any_policy_wounded_reduction: bool,
     pub(super) belief_combat_bonuses: Vec<(f64, f64)>,
+    combat_belief_cards: Box<[Name]>,
     building_levied_cs: Vec<f64>,
     any_levied_cs_building: bool,
     prince_cs: Option<(f64, f64)>,
@@ -60,12 +61,16 @@ pub(crate) struct EmbarkUnitTables {
     civ_combat_special: Box<[(Box<str>, u8, f64)]>,
     /// Bitmask over `(civ.as_bytes()[0] & 63)` for entries in `civ_combat_special`.
     civ_combat_first_mask: u64,
-    /// Only governments with non-zero `effects.combat_strength`.
-    gov_combat: Box<[(Box<str>, f64)]>,
+    /// Only governments with non-zero `effects.combat_strength`, plus `is_oligarchy`.
+    gov_combat: Box<[(Box<str>, f64, bool)]>,
     /// Bitmask over `(gov.as_bytes()[0] & 63)` for entries in `gov_combat`.
     gov_combat_first_mask: u64,
+    /// `(name, human_combat_strength, ai_combat_strength)` across all ruleset difficulties.
+    difficulty_cs: Box<[(Box<str>, f64, f64)]>,
     /// Unit promotion class (`Name`) indexed by unit `Name::id()`.
     unit_promo_class: Vec<Option<Name>>,
+    golden_gate_bridge: Name,
+    any_belief_combat_bonus: bool,
     any_adj_combat: bool,
     has_taxis_effect: bool,
     has_tlatoani_effect: bool,
@@ -221,7 +226,11 @@ impl EmbarkUnitTables {
                 if let Some(&b) = gov_name.as_bytes().first() {
                     gov_combat_first_mask |= 1u64 << (b & 63);
                 }
-                gov_combat.push((gov_name.as_str().into(), spec.effects.combat_strength));
+                gov_combat.push((
+                    gov_name.as_str().into(),
+                    spec.effects.combat_strength,
+                    gov_name.as_str() == "oligarchy",
+                ));
             }
         }
         let mut civ_combat_special = Vec::new();
@@ -300,6 +309,25 @@ impl EmbarkUnitTables {
                 any_levied_cs_building = true;
             }
         }
+        let mut combat_belief_cards = Vec::new();
+        for map in [
+            &rules.beliefs.worship,
+            &rules.beliefs.enhancer,
+            &rules.beliefs.follower,
+            &rules.beliefs.founder,
+        ] {
+            for &name in map.keys() {
+                let id = name.id() as usize;
+                if belief_combat_bonuses
+                    .get(id)
+                    .is_some_and(|&(fb, ob)| fb != 0.0 || ob != 0.0)
+                    && !combat_belief_cards.contains(&name)
+                {
+                    combat_belief_cards.push(name);
+                }
+            }
+        }
+        let any_belief_combat_bonus = !combat_belief_cards.is_empty();
         let prince_cs = rules
             .difficulties
             .get("prince")
@@ -308,6 +336,17 @@ impl EmbarkUnitTables {
             .difficulties
             .get("deity")
             .map(|spec| (spec.human_combat_strength, spec.ai_combat_strength));
+        let difficulty_cs: Box<[(Box<str>, f64, f64)]> = rules
+            .difficulties
+            .iter()
+            .map(|(name, spec)| {
+                (
+                    name.as_str().into(),
+                    spec.human_combat_strength,
+                    spec.ai_combat_strength,
+                )
+            })
+            .collect();
         let has_taxis_effect = rules.effect_index.any.contains_key("taxis");
         let has_tlatoani_effect = rules
             .effect_index
@@ -329,6 +368,7 @@ impl EmbarkUnitTables {
             any_policy_friendly_combat,
             any_policy_wounded_reduction,
             belief_combat_bonuses,
+            combat_belief_cards: combat_belief_cards.into_boxed_slice(),
             building_levied_cs,
             any_levied_cs_building,
             prince_cs,
@@ -337,7 +377,10 @@ impl EmbarkUnitTables {
             civ_combat_first_mask,
             gov_combat: gov_combat.into_boxed_slice(),
             gov_combat_first_mask,
+            difficulty_cs,
             unit_promo_class,
+            golden_gate_bridge: names.golden_gate_bridge,
+            any_belief_combat_bonus,
             any_adj_combat,
             has_taxis_effect,
             has_tlatoani_effect,
@@ -359,22 +402,40 @@ impl EmbarkUnitTables {
 
     #[inline]
     fn policy_sum(table: &[f64], cards: &[(Name, f64)], policies: &BTreeSet<Name>) -> f64 {
-        if cards.len() <= 2 && policies.len() > cards.len() * 4 {
-            let mut total = 0.0;
-            for &(card, val) in cards {
-                if policies.contains(&card) {
-                    total += val;
+        // Scanning `policies` compares interned `u16` IDs directly inside the
+        // small BTree leaf without calling `Name::cmp` (which reads global text
+        // slots) or indexing `table`.
+        match cards {
+            [(c0, v0)] => {
+                let mut total = 0.0;
+                for &card in policies {
+                    if card == *c0 {
+                        total += *v0;
+                    }
                 }
+                total
             }
-            return total;
-        }
-        let mut total = 0.0;
-        for &card in policies {
-            if let Some(&val) = table.get(card.id() as usize) {
-                total += val;
+            [(c0, v0), (c1, v1)] => {
+                let mut total = 0.0;
+                for &card in policies {
+                    if card == *c0 {
+                        total += *v0;
+                    } else if card == *c1 {
+                        total += *v1;
+                    }
+                }
+                total
+            }
+            _ => {
+                let mut total = 0.0;
+                for &card in policies {
+                    if let Some(&val) = table.get(card.id() as usize) {
+                        total += val;
+                    }
+                }
+                total
             }
         }
-        total
     }
 }
 
@@ -458,6 +519,16 @@ impl Game {
                     ai_cs
                 };
             }
+        } else if let Some(&(_, human_cs, ai_cs)) = tables
+            .difficulty_cs
+            .iter()
+            .find(|(name, _, _)| name.as_ref() == self.difficulty.as_str())
+        {
+            return if self.is_human_seat(pid) {
+                human_cs
+            } else {
+                ai_cs
+            };
         }
         let spec = self.difficulty_spec();
         if self.is_human_seat(pid) {
@@ -476,8 +547,34 @@ impl Game {
             .unwrap_or(0.0)
     }
 
+    #[cold]
+    #[inline(never)]
+    fn unit_embarks_fallback(&self, kind: Name) -> bool {
+        let domain = self.rules.units[kind].domain.as_deref();
+        !matches!(domain, Some("sea" | "air")) && kind != EmbarkationNames::get().giant_death_robot
+    }
+
+    #[inline]
     pub(super) fn unit_is_embarked_at(&self, unit: &Unit, pos: Pos) -> bool {
-        self.embarkation_test(unit)(pos, self.map.get(pos))
+        if let Some((observed_at, embarked)) = unit.host_embarked {
+            if observed_at == pos {
+                return embarked;
+            }
+        }
+        let tables = embark_unit_tables(&self.rules);
+        let embarks = match tables.unit_meta.get(unit.kind.id() as usize) {
+            Some(m) => (m.flags & EmbarkUnitMeta::EMBARKS_UNIT) != 0,
+            None => self.unit_embarks_fallback(unit.kind),
+        };
+        embarks
+            && self.map.get(pos).is_some_and(|tile| {
+                tables
+                    .terrain_water
+                    .get(tile.terrain.id() as usize)
+                    .copied()
+                    .unwrap_or(false)
+                    && tile.wonder != Some(tables.golden_gate_bridge)
+            })
     }
 
     /// A single unit can visit many tiles in one search. Its domain stays
@@ -486,7 +583,7 @@ impl Game {
     pub(super) fn embarkation_test(&self, unit: &Unit) -> impl Fn(Pos, Option<&Tile>) -> bool + '_ {
         let observed = unit.host_embarked;
         let tables = embark_unit_tables(&self.rules);
-        let ggb = EmbarkationNames::get().golden_gate_bridge;
+        let ggb = tables.golden_gate_bridge;
         let embarks = tables
             .unit_meta
             .get(unit.kind.id() as usize)
@@ -573,16 +670,16 @@ impl Game {
                     .first()
                     .is_some_and(|&b| (tables.gov_combat_first_mask & (1u64 << (b & 63))) != 0)
                 {
-                    let bonus = tables
+                    if let Some(&(_, bonus, is_oligarchy)) = tables
                         .gov_combat
                         .iter()
-                        .find(|(name, _)| name.as_ref() == gov)
-                        .map_or(0.0, |&(_, v)| v);
-                    if bonus != 0.0
-                        && (gov != "oligarchy"
-                            || (meta.flags & EmbarkUnitMeta::OLIGARCHY_APPLIES) != 0)
+                        .find(|(name, _, _)| name.len() == gov.len() && name.as_ref() == gov)
                     {
-                        bonus
+                        if !is_oligarchy || (meta.flags & EmbarkUnitMeta::OLIGARCHY_APPLIES) != 0 {
+                            bonus
+                        } else {
+                            0.0
+                        }
                     } else {
                         0.0
                     }
@@ -636,28 +733,40 @@ impl Game {
                     0.0
                 }
             }
-            + if let Some(rel) = owner.religion.as_deref() {
-                if (meta.flags & EmbarkUnitMeta::RELIGIOUS_EXEMPT) == 0 {
-                    let founder_has_belief = |founder: &Player| {
-                        !founder.religion_beliefs.is_empty()
-                            && founder.religion_beliefs.iter().any(|b| {
-                                tables
-                                    .belief_combat_bonuses
-                                    .get(b.id() as usize)
-                                    .is_some_and(|&(fb, ob)| fb != 0.0 || ob != 0.0)
-                            })
-                    };
-                    let has_combat_belief = if !owner.religion_beliefs.is_empty() {
-                        founder_has_belief(owner)
-                    } else {
-                        self.players
-                            .iter()
-                            .take(u.owner + 1)
-                            .find(|p| p.religion.as_deref() == Some(rel))
-                            .is_some_and(founder_has_belief)
-                    };
-                    if has_combat_belief {
-                        self.religious_combat_belief_bonus(u)
+            + if tables.any_belief_combat_bonus {
+                if let Some(rel) = owner.religion.as_deref() {
+                    if (meta.flags & EmbarkUnitMeta::RELIGIOUS_EXEMPT) == 0 {
+                        let combat_cards = tables.combat_belief_cards.as_ref();
+                        let founder_has_belief = |founder: &Player| {
+                            !founder.religion_beliefs.is_empty()
+                                && match combat_cards {
+                                    [b0, b1] => founder
+                                        .religion_beliefs
+                                        .iter()
+                                        .any(|&b| b == *b0 || b == *b1),
+                                    [b0] => founder.religion_beliefs.contains(b0),
+                                    _ => founder.religion_beliefs.iter().any(|b| {
+                                        tables
+                                            .belief_combat_bonuses
+                                            .get(b.id() as usize)
+                                            .is_some_and(|&(fb, ob)| fb != 0.0 || ob != 0.0)
+                                    }),
+                                }
+                        };
+                        let has_combat_belief = if !owner.religion_beliefs.is_empty() {
+                            founder_has_belief(owner)
+                        } else {
+                            self.players
+                                .iter()
+                                .take(u.owner + 1)
+                                .find(|p| p.religion.as_deref() == Some(rel))
+                                .is_some_and(founder_has_belief)
+                        };
+                        if has_combat_belief {
+                            self.religious_combat_belief_bonus(u)
+                        } else {
+                            0.0
+                        }
                     } else {
                         0.0
                     }
@@ -714,7 +823,7 @@ impl Game {
                 for index in std::iter::once(center).chain(nbr_slice.iter().map(|&n| n as usize)) {
                     if need_adj_scan {
                         let occupants = self.occ.get_index(index);
-                        if !(index == center && occupants.len() <= 1) {
+                        if !occupants.is_empty() && !(index == center && occupants.len() <= 1) {
                             for &other in occupants {
                                 if other == u.id {
                                     continue;
@@ -794,7 +903,7 @@ impl Game {
                 tables
                     .civ_combat_special
                     .iter()
-                    .find(|(name, _, _)| name.as_ref() == civ_str)
+                    .find(|(name, _, _)| name.len() == civ_str.len() && name.as_ref() == civ_str)
                     .map_or((0, 0.0), |&(_, flags, cs)| (flags, cs))
             } else {
                 (0, 0.0)
