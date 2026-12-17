@@ -2917,6 +2917,16 @@ class PublicationTiming(unittest.TestCase):
                     "completed_games": 3_000,
                 })
 
+    def test_a_report_puts_one_gene_on_a_line_and_loses_nothing(self):
+        report = {"kind": "gene_screen_analysis", "empty": [], "read": "a \u00b7 b",
+                  "profile": {"players": 6, "mix": ["science", "religion"]},
+                  "genes": [{"tag": "one", "win_z": -0.5}, {"tag": "two", "win_z": None}]}
+
+        text = scheduler.report_text(report)
+
+        self.assertEqual(json.loads(text), report)
+        self.assertIn('\n{"tag":"one","win_z":-0.5},\n{"tag":"two","win_z":null}\n]', text)
+
 
 class DeadlineRotation(unittest.TestCase):
     DEADLINE = scheduler.parse_utc_timestamp("2026-08-26T12:00:00Z", name="test deadline")
