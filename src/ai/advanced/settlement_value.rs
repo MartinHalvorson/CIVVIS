@@ -2444,10 +2444,6 @@ impl AdvancedAi {
         safety: f64,
         scan: Option<SettleValueScan<'_>>,
     ) -> f64 {
-        let flat_dist = match scan {
-            Some((_, _, _, fd, _)) => fd,
-            None => FlatDist::of(&g.map),
-        };
         value -= safety;
         // `early-cities-keep-their-distance`: zero with the gene off and from
         // the third city on. See `advanced/early_city_distance.rs`.

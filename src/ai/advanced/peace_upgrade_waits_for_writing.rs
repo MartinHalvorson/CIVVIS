@@ -39,7 +39,6 @@
 //! barbarian defender, launches and production. The gene also opens the
 //! arm itself, as version 2 does, so it screens alone. Off, nothing changes.
 
-use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
 use super::*;
 
 impl AdvancedAi {}

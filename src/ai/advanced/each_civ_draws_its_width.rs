@@ -74,49 +74,7 @@
 //! Off (the default) nothing here runs.
 use super::*;
 
-/// The widths a major may draw, one entry per equal share.
-pub(crate) const CITY_WIDTH_DRAW: [usize; 8] = [11, 12, 12, 13, 14, 15, 16, 18];
-
-/// How many cities ahead of what it holds the target may run.
-pub(crate) const CITY_WIDTH_STEP: usize = 2;
-
-impl AdvancedAi {
-    /// The width `pid` builds to in this game, from [`CITY_WIDTH_DRAW`].
-    pub(super) fn drawn_city_width(g: &Game, pid: usize) -> usize {
-        let civ = g.players.get(pid).map_or("", |player| player.civ.as_str());
-        CITY_WIDTH_DRAW[city_width_index(g.seed, pid, civ, CITY_WIDTH_DRAW.len())]
-    }
-}
-
-/// `wanted`, or `held` plus [`CITY_WIDTH_STEP`] capped at `width` when that
-/// is more and passes [`SHARED_CITY_TARGET_FLOOR`].
-pub(super) fn stepped_city_target(wanted: usize, held: usize, width: usize) -> usize {
-    let stepped = (held + CITY_WIDTH_STEP).min(width);
-    if stepped > SHARED_CITY_TARGET_FLOOR {
-        wanted.max(stepped)
-    } else {
-        wanted
-    }
-}
-
-/// A stable index below `len` for this seed, seat and civilization: FNV-1a
-/// over the three, finished with the SplitMix64 mixer.
-pub(super) fn city_width_index(seed: u64, pid: usize, civ: &str, len: usize) -> usize {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in seed
-        .to_le_bytes()
-        .into_iter()
-        .chain((pid as u64).to_le_bytes())
-        .chain(civ.bytes())
-    {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    hash ^= hash >> 31;
-    (hash % len.max(1) as u64) as usize
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

@@ -152,18 +152,6 @@ fn pool_member(g: &Game, pid: usize, uid: u32) -> bool {
             || SUPPORT_KINDS.contains(&unit.kind.as_str()))
 }
 
-/// Our pool members within [`POOL_TURNS`] turns of their moves of `pos`.
-fn pool_in_reach(g: &Game, pid: usize, pos: Pos) -> Vec<u32> {
-    g.player_unit_ids(pid)
-        .into_iter()
-        .filter(|uid| pool_member(g, pid, *uid))
-        .filter(|uid| {
-            let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
-            g.wdist(g.units[uid].pos, pos) <= reach
-        })
-        .collect()
-}
-
 /// Whether `uid` can open the walls of `cid`: a land siege gun, or a Ram or
 /// Tower the city's walls admit.
 fn opens_walls(g: &Game, uid: u32, cid: u32) -> bool {
@@ -415,16 +403,6 @@ impl AdvancedAi {
                    corps.members.len(), pool.len(); city.pos);
             chance >= DECLARE_P
         })
-    }
-
-    fn capture_reading(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        pool: &[u32],
-    ) -> Option<CaptureReading> {
-        self.capture_reading_inner(g, pid, cid, pool, true)
     }
 
     fn capture_reading_inner(

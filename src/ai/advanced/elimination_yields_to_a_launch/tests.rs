@@ -60,7 +60,7 @@ fn captured_front() -> (Game, AdvancedAi, StrategicPlan) {
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
     ai.coalition_before_war_2 = false;
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     (g, ai, plan)
 }
 
@@ -70,7 +70,7 @@ fn contender_front() -> (Game, AdvancedAi) {
     let (mut g, mut ai, _) = captured_front();
     g.players[1].dvp = 15;
     ai.enable_diplomatic_contender_eliminated();
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     (g, ai)
 }
 

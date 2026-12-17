@@ -715,12 +715,6 @@ impl AdvancedAi {
         }
         Some(acted)
     }
-
-    /// Whether this seat's founding should try the Faith beliefs first. Read
-    /// by `BasicAi`'s founding, which cannot see the lane.
-    pub(super) fn founder_takes_the_faith_beliefs(&self, g: &Game) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

@@ -27,7 +27,7 @@ fn fixture() -> (Game, AdvancedAi, StateSnapshot) {
     let mut ai = AdvancedAi::new();
     ai.enable_war_policy_via_board();
     ai.observe_confirmed_host_deaths(&g, &state);
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     ai.war_policy_observe(&g, 0);
     assert!(
         g.wars.is_empty(),
@@ -51,7 +51,7 @@ fn observe(g: &mut Game, ai: &mut AdvancedAi, state: &mut StateSnapshot) {
     g.turn = 101;
     state.turn = g.turn;
     ai.observe_confirmed_host_deaths(g, state);
-    ai.one_war_observe(g, 0);
+    ai.one_war_observe();
     ai.war_policy_observe(g, 0);
 }
 

@@ -4079,14 +4079,6 @@ impl BasicAi {
         self.retainers_prices_the_coming_garrisons = false;
     }
 
-    /// See `garrison_before_the_surprise`.
-    pub(crate) fn enable_garrison_before_the_surprise(&mut self) {}
-
-    /// The twin of `enable_garrison_before_the_surprise`.
-    pub(crate) fn disable_garrison_before_the_surprise(&mut self) {
-        self.garrison_call_cache = None;
-    }
-
     /// The cities of `pid` holding an Archaeological Museum, built or in any
     /// queue (`culture-digs-every-site`).
     pub(crate) fn dig_museums_owned(g: &Game, pid: usize) -> usize {
@@ -4144,12 +4136,6 @@ impl BasicAi {
         self.deck_follows_the_queue = false;
         self.deck_queue_signature.borrow_mut().clear();
     }
-
-    /// See `opening_builder_after_the_first_settler`.
-    pub(crate) fn enable_opening_builder_after_the_first_settler(&mut self) {}
-
-    /// The twin of `enable_opening_builder_after_the_first_settler`.
-    pub(crate) fn disable_opening_builder_after_the_first_settler(&mut self) {}
 
     /// Lead the pantheon prefix with the two that found a city (see
     /// `expansion_pantheon`). The Civilization VI bridge sets this through
@@ -5635,14 +5621,6 @@ impl BasicAi {
     /// The brake never touches the opening: below this many cities the first
     /// Settlers keep their pace whatever a walker is doing.
     pub(crate) const SETTLER_BACKLOG_MIN_CITIES: usize = 3;
-
-    /// V2 waits until the empire has a useful economic base before a parked
-    /// civilian may end the settlement wave. In the live King evidence behind
-    /// V1, the two low-city runs ended on five and six cities after contributing
-    /// six starts behind parked Settlers; the other concentrated-incident runs
-    /// ended with nine to fourteen cities. Six keeps the vulnerable growth wave
-    /// open while retaining the mature-empire brake.
-    pub(crate) const SETTLER_BACKLOG_V2_MIN_CITIES: usize = 6;
 
     fn cities(&mut self, g: &mut Game, pid: usize) {
         self.refresh_settler_idle(g, pid);

@@ -39,7 +39,7 @@ fn two_fronts() -> (Game, AdvancedAi) {
         assessed_turn: g.turn,
         rush: false,
     });
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     assert_eq!(ai.one_war_front(), Some(1));
     (g, ai)
 }
@@ -70,7 +70,7 @@ fn convert(g: &mut Game, owners: &[usize]) {
 #[test]
 fn the_front_reads_city_health_by_tile() {
     let (g, mut ai) = two_fronts();
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     let front = ai.one_war.as_ref().expect("a front");
     let city = &g.cities[&g.player_city_ids(front.target)[0]];
     assert_eq!(
@@ -516,7 +516,7 @@ fn a_faith_counter_waits_for_match_point_under_the_gene() {
     let (mut g, mut ai) = two_fronts();
     g.at_war.remove(&(0, 2));
     convert(&mut g, &[0, 2]);
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     assert!(ai.faith_counter_due(&g, 0, 2), "off");
     ai.enable_faith_counter_waits_for_match_point();
     assert!(!ai.faith_at_match_point(&g, 2));
@@ -633,7 +633,7 @@ fn a_faith_counter_needs_the_edge_under_the_gene() {
     g.found_city_for(0, (6, 18), None);
     g.at_war.remove(&(0, 2));
     convert(&mut g, &[0, 2]);
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     let ours = g.military_power(0);
     ai.enable_prey_reads_a_steady_power();
     set_power(&mut g, 2, ours / 1.4);
@@ -673,7 +673,7 @@ fn an_urgent_denial_needs_the_edge_under_the_gene() {
     let (mut g, mut ai) = two_fronts();
     g.found_city_for(0, (6, 18), None);
     g.at_war.remove(&(0, 2));
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     let ours = g.military_power(0);
     ai.enable_prey_reads_a_steady_power();
     set_power(&mut g, 2, ours / 1.4);

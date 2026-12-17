@@ -354,20 +354,6 @@ impl BarbarianReach {
             .count()
     }
 
-    /// A ship can move onto this water tile. Unlike civilian coastal capture,
-    /// this does not treat adjacent land as an embarked military position.
-    fn naval_covers(&self, g: &Game, pos: Pos) -> bool {
-        self.raiders
-            .iter()
-            .any(|raider| raider.sea && (raider.pos == pos || raider.reaches(g, pos)))
-    }
-
-    fn land_covers(&self, g: &Game, pos: Pos) -> bool {
-        self.raiders
-            .iter()
-            .any(|raider| !raider.sea && (raider.pos == pos || raider.reaches(g, pos)))
-    }
-
     /// Hex distance to the nearest raider, `i32::MAX` when there is none.
     pub(super) fn nearest(&self, g: &Game, pos: Pos) -> i32 {
         self.raiders
@@ -379,32 +365,6 @@ impl BarbarianReach {
 }
 
 impl AdvancedAi {
-    /// V3 revises the family's bounded forecast when its entire area is in
-    /// current sight and the unit has not been re-observed there. This is a
-    /// risk estimate, not an exhaustive path search: the family retains its
-    /// existing one-hex uncertainty growth per elapsed turn. Do not interpret
-    /// a simulated mid-turn kill as a fresh observation, or a visible tile as
-    /// proof that a unit capable of camouflage is absent.
-    pub(super) fn forget_cleared_hostile_sightings(
-        &mut self,
-        g: &Game,
-        visible: &crate::world::TileBits,
-    ) {
-        self.hostile_last_seen.retain(|_, record| {
-            let elapsed = g.turn.saturating_sub(record.when);
-            if elapsed == 0 {
-                return true;
-            }
-            let spec = &g.rules.units[record.kind];
-            if matches!(spec.promotion_class.as_str(), "recon" | "naval_raider") {
-                return true;
-            }
-            let radius = (spec.moves.ceil() as i32 + elapsed as i32).max(1);
-            g.map
-                .disk_any(record.pos, radius, |pos| !g.sees(visible, pos))
-        });
-    }
-
     /// The exact one-turn reach constraint is an opt-in on native boards,
     /// but the live bridge always carries the capture lessons.  Keeping that
     /// distinction here lets the host protect both civilian kinds without
@@ -1783,13 +1743,7 @@ impl AdvancedAi {
         let current = g.units[&uid].pos;
         let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS);
         if reach.is_empty() {
-            return self.builder_step_toward_barbarian_safe_with_routed(
-                g,
-                pid,
-                uid,
-                target,
-                precomputed_routed,
-            );
+            return self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target);
         }
         let routed = precomputed_routed.unwrap_or_else(|| g.route_step(uid, target, 0));
         let Some(next) = routed.filter(|next| g.can_move(uid, *next)) else {

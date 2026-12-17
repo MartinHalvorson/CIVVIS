@@ -69,9 +69,6 @@ use super::*;
 /// a smaller city's slot is its only one and its Campus its slowest.
 pub(super) const FREE_SLOT_CAMPUS_MIN_POP: i32 = 3;
 
-/// Version 2's floor: a two-citizen city's first slot goes to its Campus.
-pub(super) const FREE_SLOT_CAMPUS_MIN_POP_2: i32 = 2;
-
 impl AdvancedAi {
     /// The AdvancedAi claim owns the first two foundations. Do not let the
     /// delegated governor force a Campus again through a different opening.
@@ -298,8 +295,8 @@ impl AdvancedAi {
             // Settler at t46-49 while another Settler was already walking.
             // Let this first Campus briefly precede the repeated Settler;
             // keep the first expansion, emergencies and finishing queues.
-            let campus_before_settler = (floor_holds
-                && self.science_campus_precedes_repeat_settler(g, pid, cid, plan, &campus));
+            let campus_before_settler = floor_holds
+                && self.science_campus_precedes_repeat_settler(g, pid, cid, plan, &campus);
             // `first-campus-before-the-settler`: a Domination seat's first
             // Campus once two cities stand. See
             // `advanced/first_campus_before_the_settler.rs`.

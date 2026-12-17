@@ -106,11 +106,8 @@ use crate::shared_sort::SharedSort;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use super::opportunistic_war::RAID_PEACE_EARLIEST;
-use super::{AdvancedAi, StrategicPlan};
-use crate::game::{Action, ActionFamilies, Game, Item, QuickDeal};
-use crate::name::Name;
-use crate::think;
+use super::AdvancedAi;
+use crate::game::{Action, ActionFamilies, Game, QuickDeal};
 use crate::Pos;
 
 /// Technologies a rival must lead us by to be a threat on pace alone. The
@@ -146,32 +143,6 @@ pub(crate) const DENIAL_SPY_MISSION_PRIORITY: f64 = 700.0;
 /// of a few hundred. A thousand clears all of it, so the pad that is actually
 /// going to launch is the posting whatever the war plan says.
 pub(crate) const DENIAL_LEADER_SPY_ASSIGN_PRIORITY: i32 = 1_000;
-
-/// Soldiers sent at the pad. Two is a pillage party, not a campaign: the tile
-/// is taken by movement and one action, and a third body is better spent on
-/// the front the declaration opens at home.
-pub(crate) const DENIAL_RAID_SIZE: usize = 2;
-
-/// A soldier this far from the pad joins the raid party.
-pub(crate) const DENIAL_RAID_REACH: i32 = 8;
-
-/// A threat inside this many standard turns of finishing is worth a war. It
-/// is deliberately longer than the war itself: the declaration, the march and
-/// the pillage all have to land before the last project completes. The same
-/// horizon guards our own finish: a seat this close to launching keeps its
-/// production for the last project rather than a war.
-pub(crate) const DENIAL_WAR_LAUNCH_HORIZON: u32 = 40;
-
-/// Peace is offered once a denial war is this old however it has gone. A war
-/// that has not reached the pad in this many standard turns is not going to.
-pub(crate) const DENIAL_WAR_MAX_TURNS: u32 = 25;
-
-/// Of the [`DENIAL_WAR_MAX_TURNS`] a denial war lasts, this share is the
-/// march: the rest is the pillage itself and the peace the engine's minimum
-/// war length holds us to. A declaration whose objective cannot be walked to
-/// inside it buys the grievances and none of the denial — the first probe of
-/// this gene opened 13 wars and pillaged 2 pads without this gate.
-pub(crate) const DENIAL_MARCH_SHARE: f64 = 0.6;
 
 /// The projects the science victory is made of, in the order they are built.
 /// `Game::victory_races` counts exactly these four.
@@ -210,17 +181,6 @@ impl ScienceThreat {
             .then_with(|| other.tech_lead.cmp(&self.tech_lead))
             .then_with(|| self.rival.cmp(&other.rival))
     }
-}
-
-/// The denial war this controller opened and has not yet closed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DenialWar {
-    /// The rival it was declared on.
-    pub(crate) target: usize,
-    /// The turn of the declaration.
-    pub(crate) declared: u32,
-    /// The pad it was declared for.
-    pub(crate) pad: Pos,
 }
 
 impl AdvancedAi {
@@ -554,239 +514,7 @@ impl AdvancedAi {
 
     // ---- Rung 3: the raid -------------------------------------------------
 
-    /// The pad this seat is currently raiding: a threat we are at war with
-    /// whose Spaceport tile we have seen and which is not pillaged already.
-    /// The most pressing such threat, so two racing rivals do not split the
-    /// party.
-    fn science_denial_raid_pad(&self, g: &Game, pid: usize) -> Option<(usize, Pos)> {
-        self.science_threats(g, pid)
-            .into_iter()
-            .filter(|threat| g.is_at_war(pid, threat.rival))
-            .find_map(|threat| {
-                let (_, pad) = threat.pad?;
-                let standing = g.map.get(pad).is_some_and(|tile| !tile.pillaged);
-                standing.then_some((threat.rival, pad))
-            })
-    }
-
-    /// Whether `uid` passes [`Self::science_denial_raid_party`]'s own tests
-    /// for at least one pad the raid could be sent to: a land soldier, not
-    /// embarked, within [`DENIAL_RAID_REACH`] of some explored Spaceport of a
-    /// city whose owner we are at war with. A superset of the party for the
-    /// pad [`Self::science_denial_raid_pad`] chooses, and far cheaper to ask.
-    fn could_join_a_denial_raid(g: &Game, pid: usize, uid: u32) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        let spec = &g.rules.units[unit.kind];
-        if spec.class != "military"
-            || spec.domain.as_deref() == Some("air")
-            || spec.domain.as_deref() == Some("sea")
-            || g.is_embarked(unit)
-        {
-            return false;
-        }
-        let explored = &g.players[pid].explored;
-        g.cities.values().any(|city| {
-            city.owner != pid
-                && city.districts.iter().any(|(district, position)| {
-                    g.wdist(unit.pos, *position) <= DENIAL_RAID_REACH
-                        && g.district_family(*district) == "spaceport"
-                        && explored.contains(position)
-                })
-                && g.is_at_war(pid, city.owner)
-        })
-    }
-
-    /// Our mobile soldiers within [`DENIAL_RAID_REACH`] of `pad`, nearest
-    /// first, excluding the lone garrison of one of our cities: an empty city
-    /// is the answer to a raid, and the existing floor
-    /// ([`AdvancedAi::lone_garrison`]) is the one `opportunistic_war` already
-    /// keeps for the same question.
-    fn science_denial_raid_party(&self, g: &Game, pid: usize, pad: Pos) -> Vec<u32> {
-        let mut party: Vec<(i32, u32)> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| {
-                let unit = &g.units[&uid];
-                let spec = &g.rules.units[unit.kind];
-                if spec.class != "military"
-                    || spec.domain.as_deref() == Some("air")
-                    || spec.domain.as_deref() == Some("sea")
-                    || g.is_embarked(unit)
-                    || Self::lone_garrison(g, pid, uid)
-                {
-                    return None;
-                }
-                let distance = g.wdist(unit.pos, pad);
-                (distance <= DENIAL_RAID_REACH).then_some((distance, uid))
-            })
-            .collect();
-        party.sort_unstable();
-        party.truncate(DENIAL_RAID_SIZE);
-        party.into_iter().map(|(_, uid)| uid).collect()
-    }
-
-    /// Whether the raid this war is declared for could actually walk to
-    /// `pad` before the war is over.
-    ///
-    /// The route is read on a speculative board with the declaration already
-    /// applied, for the reason `opportunistic-war` version two reads it there:
-    /// before the war the target's closed borders make every route to its
-    /// interior look impassable, and a distance on the map is not a route
-    /// across an ocean at all. A soldier qualifies when its route to the pad
-    /// is inside what it can march in [`DENIAL_MARCH_SHARE`] of
-    /// [`DENIAL_WAR_MAX_TURNS`].
-    fn science_denial_raid_can_reach(
-        &self,
-        g: &Game,
-        pid: usize,
-        pad: Pos,
-        opening: &Action,
-    ) -> bool {
-        let mut board = g.speculative_clone();
-        if board.apply(pid, opening).is_err() {
-            return false;
-        }
-        let march =
-            (g.standard_duration(DENIAL_WAR_MAX_TURNS) as f64 * DENIAL_MARCH_SHARE) as usize;
-        g.player_unit_ids(pid).into_iter().any(|uid| {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
-            if spec.class != "military"
-                || spec.domain.as_deref() == Some("air")
-                || spec.domain.as_deref() == Some("sea")
-                || Self::lone_garrison(g, pid, uid)
-            {
-                return false;
-            }
-            let reach = (g.unit_max_moves(uid).floor().max(1.0) as usize) * march;
-            board
-                .route_distance(uid, pad, 0)
-                .is_some_and(|steps| steps <= reach)
-        })
-    }
-
     // ---- Rung 4: the war --------------------------------------------------
-
-    /// Turns we project `pid` needs to finish the science victory from
-    /// `launch`, its Spaceport city, `None` when it cannot be projected.
-    ///
-    /// The projects still to build are priced at `launch`'s own rate with
-    /// [`AdvancedAi::science_project_build_turns`], the helper the science
-    /// drive already uses to rank its own pads; the expedition's flight is
-    /// priced at the distance left over the speed the engine reports
-    /// ([`Game::exoplanet_speed`]).
-    ///
-    /// What this reads past the fog, stated rather than assumed: the landed
-    /// projects and the expedition's distance are the public victory screen,
-    /// the same shape `rival_victory_pressure` reads; the city's production
-    /// and its banked project progress are not — a real player learns them
-    /// from a spy posted there. The reach is confined to the one city whose
-    /// pad we have explored (the caller passes `ScienceThreat::pad`'s city
-    /// for a rival), and no other city of theirs is read. There is no
-    /// fog-honest production estimate in the controller to replace it with.
-    pub(crate) fn science_denial_turns_to_finish(g: &Game, pid: usize, launch: u32) -> Option<f64> {
-        if g.cities.get(&launch).is_none_or(|city| city.owner != pid) {
-            return None;
-        }
-        let completed = &g.players[pid].science_projects;
-        let mut turns = 0.0;
-        for project in SPACE_PROJECTS {
-            if completed.contains(project) {
-                continue;
-            }
-            turns += Self::science_project_build_turns(
-                g,
-                pid,
-                launch,
-                &Item::Project {
-                    project: Name::new(project),
-                },
-            );
-        }
-        if completed.contains("exoplanet_expedition") {
-            turns += Self::science_expedition_clock(g, pid)?;
-        }
-        turns.is_finite().then_some(turns)
-    }
-
-    /// Whether a war on `threat` is admissible this turn: it is not already
-    /// ours to fight, its explored pad projects a finish inside
-    /// [`DENIAL_WAR_LAUNCH_HORIZON`], our own finish is neither sooner than
-    /// theirs nor inside that same horizon, and the two existing war gates
-    /// admit it.
-    fn science_denial_war_admissible(&self, g: &Game, pid: usize, threat: &ScienceThreat) -> bool {
-        if g.is_at_war(pid, threat.rival) {
-            return false;
-        }
-        let Some((pad_city, _)) = threat.pad else {
-            return false;
-        };
-        let horizon = g.standard_duration(DENIAL_WAR_LAUNCH_HORIZON) as f64;
-        let Some(theirs) = Self::science_denial_turns_to_finish(g, threat.rival, pad_city) else {
-            return false;
-        };
-        if theirs > horizon {
-            return false;
-        }
-        // Our own finish first, and our own finish near: a war we would win
-        // the game before fighting, or one declared inside the horizon of our
-        // own launch, costs the production the last project needs.
-        let ours = Self::science_drive_pick_launch_city(g, pid)
-            .and_then(|launch| Self::science_denial_turns_to_finish(g, pid, launch));
-        if ours.is_some_and(|ours| ours < theirs || ours <= horizon) {
-            return false;
-        }
-        // `denial-war-needs-the-lane-edge` reads last, so its journal line
-        // marks only a war every other gate admits.
-        true
-    }
-
-    /// Offer peace once the pad is pillaged or gone, or once the war has run
-    /// [`DENIAL_WAR_MAX_TURNS`]. The engine's own minimum war length
-    /// ([`RAID_PEACE_EARLIEST`]) is respected: peace cannot be concluded
-    /// before it, so it is not proposed before it either.
-    fn close_denial_war_when_paid(&mut self, g: &mut Game, pid: usize, war: DenialWar) {
-        let age = g.turn.saturating_sub(war.declared);
-        if age < g.standard_duration(RAID_PEACE_EARLIEST) {
-            return;
-        }
-        let expired = age >= g.standard_duration(DENIAL_WAR_MAX_TURNS);
-        // The pad is paid for when it is pillaged, and equally when the tile
-        // has stopped being a Spaceport at all (razed with its city).
-        let pad_pillaged = g.map.get(war.pad).is_none_or(|tile| tile.pillaged);
-        if !expired && !pad_pillaged {
-            return;
-        }
-        let peace_pending = g.pending_deals.iter().any(|deal| {
-            deal.peace
-                && ((deal.from == pid && deal.to == war.target)
-                    || (deal.from == war.target && deal.to == pid))
-                && deal.expires >= g.turn
-        });
-        if peace_pending || self.peace_offers.contains(&war.target) {
-            return;
-        }
-        think!(self.journal(), Diplomacy, Decision,
-               "Offering peace to {}", g.players[war.target].civ;
-               "the denial war opened on turn {} has {}",
-               war.declared,
-               if pad_pillaged { "pillaged the pad" } else { "run its course" });
-        self.peace_offers.insert(war.target);
-        let _ = g.apply(
-            pid,
-            &Action::ProposeDeal {
-                player: war.target,
-                give_gold: 0.0,
-                request_gold: 0.0,
-                open_borders: false,
-                friendship: false,
-                peace: true,
-                alliance: None,
-            },
-        );
-    }
 }
 
 /// The shared denunciation primitive, used by `culture-threat-early` and

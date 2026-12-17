@@ -504,7 +504,7 @@ impl AdvancedAi {
         self.unit_orders.ladder = Some((uid, owner));
         // `one-owner-per-unit`: a pass that would cross the claim is refused
         // and the owner's step keeps the unit. See `advanced/unit_owner.rs`.
-        let mut already_credited = false;
+        let already_credited = false;
         let acted = self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
         if already_credited {
             self.unit_orders.naming = None;
@@ -516,29 +516,6 @@ impl AdvancedAi {
         acted
     }
 
-    /// `one-owner-per-unit`'s rehearsal hooks (`advanced/unit_owner.rs`).
-    pub(super) fn watch_crossings(&mut self) {
-        self.unit_orders.watching = true;
-        self.unit_orders.crossings.clear();
-    }
-
-    pub(super) fn has_unit_orders_seat(&self) -> bool {
-        self.unit_orders.seat.is_some()
-    }
-
-    pub(super) fn has_uncredited_orders(&self, g: &Game) -> bool {
-        self.unit_orders.seat.is_some() && self.unit_orders.cursor < g.log.len()
-    }
-
-    pub(super) fn watched_crossings(&self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {
-        self.unit_orders.crossings.clone()
-    }
-
-    pub(super) fn take_watched_crossings(&mut self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {
-        self.unit_orders.watching = false;
-        std::mem::take(&mut self.unit_orders.crossings)
-    }
-
     pub(super) fn note_crossing_for_the_gene(
         &mut self,
         uid: u32,
@@ -548,18 +525,6 @@ impl AdvancedAi {
         if self.unit_orders.watching {
             self.unit_orders.crossings.push((uid, owner, step));
         }
-    }
-
-    pub(super) fn unit_orders_ladder(&mut self, ladder: Option<(u32, Option<unit_owner::Owner>)>) {
-        self.unit_orders.ladder = ladder;
-    }
-
-    pub(super) fn unit_orders_name(&mut self, step: Option<OrderStep>) {
-        self.unit_orders.naming = step;
-    }
-
-    pub(super) fn unit_orders_named(&self) -> Option<OrderStep> {
-        self.unit_orders.naming
     }
 
     /// Whether `battle_planner_ordered` is this turn's plan rather than the

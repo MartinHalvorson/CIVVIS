@@ -67,7 +67,7 @@ fn launched() -> (Game, AdvancedAi, u32) {
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
     ai.coalition_before_war_2 = false;
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     (g, ai, racer_capital)
 }
 

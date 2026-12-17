@@ -74,7 +74,7 @@ fn taker_beside_a_kill(gene: bool) -> (Game, AdvancedAi, u32, u32) {
     if gene {}
     ai.open_unit_orders(&g, 0);
     let plan = plan();
-    ai.owned_pass(&mut g, 0, OrderStep::ImmediateKills, |ai, g| {
+    ai.owned_pass(&mut g, OrderStep::ImmediateKills, |ai, g| {
         ai.prioritize_immediate_kills(g, 0, &plan)
     });
     (g, ai, taker, victim)

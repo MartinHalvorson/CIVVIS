@@ -466,16 +466,13 @@ fn a_great_person_is_priced_with_its_moment() {
     let kind = one_great_person(&mut game);
     let ai = seat_two();
     let none = BTreeMap::new();
-    let over_half =
-        great_person_buy(&ai.score_sprint_menu(&game, 0, "gold", true, &none), &kind).clone();
+    let over_half = great_person_buy(&ai.score_sprint_menu(&game, 0, "gold"), &kind).clone();
     assert_eq!((over_half.points, over_half.era), (5.0 + 3.0, 3.0));
-    let faith =
-        great_person_buy(&ai.score_sprint_menu(&game, 0, "faith", true, &none), &kind).clone();
+    let faith = great_person_buy(&ai.score_sprint_menu(&game, 0, "faith"), &kind).clone();
     assert_eq!((faith.points, faith.era), (5.0 + 3.0, 3.0));
     let cost = game.gp_cost(0, &kind);
     game.players[0].gpp.insert(kind.clone(), 0.75 * cost);
-    let earned =
-        great_person_buy(&ai.score_sprint_menu(&game, 0, "gold", true, &none), &kind).clone();
+    let earned = great_person_buy(&ai.score_sprint_menu(&game, 0, "gold"), &kind).clone();
     assert_eq!((earned.points, earned.era), (5.0 + 1.0, 1.0));
     assert_eq!(ai.score_sprint_era_note(3.0), " (3.0 of them Era Score)");
 }

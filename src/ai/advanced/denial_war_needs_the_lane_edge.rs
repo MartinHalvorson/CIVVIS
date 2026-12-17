@@ -26,51 +26,9 @@
 //! `religion-denial-needs-the-edge` is the same edge on Religion seats only;
 //! the two can be armed together.
 
-use super::protective_friendship::FRIENDSHIP_RENEW_WINDOW;
 use super::*;
 
-impl AdvancedAi {
-    /// Why `rival` is spared as a friend, or `None`: a declared friend, an
-    /// ally, a friend the host still counts as one, or a friendship that
-    /// lapsed within [`FRIENDSHIP_RENEW_WINDOW`] turns, which
-    /// `friendship-keeps-the-peace` renews unless we denounce first.
-    fn denial_war_spares_the_friend(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-    ) -> Option<&'static str> {
-        if g.are_friends(pid, rival) {
-            return Some("they are a declared friend");
-        }
-        if g.alliance_with(pid, rival).is_some() {
-            return Some("they are an ally");
-        }
-        if g.players[rival]
-            .observed_diplomatic_state
-            .get(&pid)
-            .is_some_and(|state| matches!(state.as_str(), "DECLARED_FRIEND" | "ALLIED"))
-        {
-            return Some("the host still counts them a friend");
-        }
-        let lapsed = |until: u32| until <= g.turn && g.turn <= until + FRIENDSHIP_RENEW_WINDOW;
-        if g.players[pid]
-            .friends_until
-            .get(&rival)
-            .copied()
-            .is_some_and(lapsed)
-            || self
-                .friendship_expiry_seen
-                .borrow()
-                .get(&rival)
-                .copied()
-                .is_some_and(lapsed)
-        {
-            return Some("our friendship lapsed within 2 turns and is renewed, not denounced");
-        }
-        None
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

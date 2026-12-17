@@ -49,13 +49,6 @@
 use super::*;
 
 impl AdvancedAi {
-    /// `parity-upgrades-before-it-buys-2`: the base controller's wartime and
-    /// declaration-window defender purchases (`BasicAi::buy_gold_military`)
-    /// take the same `obsolete` bar. Set each turn before the base turn runs.
-    pub(super) fn obsolete_military_buys_barred(&self) -> bool {
-        false
-    }
-
     /// `parity-upgrades-before-it-buys-3`: the same two purchase paths, with
     /// a unit obsolete by our own technology rather than the world era's
     /// clock. Set each turn before the base turn runs.

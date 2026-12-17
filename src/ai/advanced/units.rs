@@ -2667,7 +2667,7 @@ impl AdvancedAi {
         // and credits its orders; with the gene off it is the pass and the
         // credit. See `advanced/unit_owner.rs`.
         let early_band_hunters = if self.war_kills_the_bands_2 && g.victory_conditions.culture {
-            self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
+            self.owned_pass(g, OrderStep::Hunts, |ai, g| {
                 ai.plan_band_hunt(g, pid, plan, &BTreeSet::new())
             })
         } else {
@@ -2681,7 +2681,7 @@ impl AdvancedAi {
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.
         let (_, breached_keepers) =
             if self.stacked_shooter_steps_out && !self.base.minor && !self.base.barb {
-                self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+                self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
                     ai.unstack_city_centres(g, pid)
                 })
             } else {
@@ -2702,7 +2702,7 @@ impl AdvancedAi {
         // stand). Nothing with the gene off. See
         // `advanced/shooters_man_the_capital.rs`.
         let manning = if self.shooters_man_the_capital && !self.base.minor && !self.base.barb {
-            self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
                 ai.plan_shooters_man_the_capital(g, pid)
             })
         } else {
@@ -2722,7 +2722,7 @@ impl AdvancedAi {
             && g.turn >= 16
             && (g.turn <= 44 || crate::mirror::modeled_major_player_count(g) == 2)
         {
-            self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
                 ai.stage_native_frontier_prewar(g, pid, &held_readiness)
             })
         } else {
@@ -2739,7 +2739,7 @@ impl AdvancedAi {
         // off. See `advanced/defend_force_holds_the_city.rs`.
         self.preview_hold_members(g, pid);
         if self.battle_planner_on() {
-            if self.owned_pass(g, pid, OrderStep::Positions, |ai, g| {
+            if self.owned_pass(g, OrderStep::Positions, |ai, g| {
                 ai.plan_battle(g, pid, plan)
             }) {
                 self.rebuild_force_groups(g, pid, plan);
@@ -2749,7 +2749,7 @@ impl AdvancedAi {
         } else {
             self.credit_orders(g, OrderStep::Withdraw);
             let killed = if self.victory_planning {
-                self.owned_pass(g, pid, OrderStep::ImmediateKills, |ai, g| {
+                self.owned_pass(g, OrderStep::ImmediateKills, |ai, g| {
                     ai.prioritize_immediate_kills(g, pid, plan) > 0
                 })
             } else {
@@ -2780,14 +2780,14 @@ impl AdvancedAi {
         if !self.base.gun_lethal_tiles.is_empty()
             || (self.risk_is_priced && !self.base.priced_risk.is_empty())
         {
-            self.owned_pass(g, pid, OrderStep::GunsOutOfReach, |ai, g| {
+            self.owned_pass(g, OrderStep::GunsOutOfReach, |ai, g| {
                 ai.guns_step_out_of_reach(g, pid);
                 ai.priced_risk_guns_step_out(g, pid);
             });
         } else {
             self.credit_orders(g, OrderStep::GunsOutOfReach);
         }
-        let mut air_assault_units = self.owned_pass(g, pid, OrderStep::Air, |ai, g| {
+        let mut air_assault_units = self.owned_pass(g, OrderStep::Air, |ai, g| {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
@@ -2809,7 +2809,7 @@ impl AdvancedAi {
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
         let falling_takers = if self.falling_city_calls_the_takers {
-            self.owned_pass(g, pid, OrderStep::FallingCity, |ai, g| {
+            self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
             })
         } else {
@@ -2826,7 +2826,7 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && !self.air_surge_status.denial_elsewhere
         {
-            self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
+            self.owned_pass(g, OrderStep::Raids, |ai, g| {
                 ai.plan_air_surge_raids(g, pid, plan, &air_assault_units)
             })
         } else {
@@ -2837,7 +2837,7 @@ impl AdvancedAi {
         // A faithless Domination seat condemns the spreaders converting it.
         // See `advanced/air_surge/heretic_hunt.rs`.
         let hunters = if g.victory_conditions.religious && self.heretic_hunt_runs(g) {
-            self.owned_pass(g, pid, OrderStep::Hunts, |ai, g| {
+            self.owned_pass(g, OrderStep::Hunts, |ai, g| {
                 ai.plan_heretic_hunt(g, pid, &air_assault_units)
             })
         } else {
@@ -2860,7 +2860,7 @@ impl AdvancedAi {
         // pillaged from the air or on foot. Nothing with the gene off. See
         // `advanced/launcher_war.rs`.
         let pad_raiders = if self.war_raids_the_pads {
-            self.owned_pass(g, pid, OrderStep::Raids, |ai, g| {
+            self.owned_pass(g, OrderStep::Raids, |ai, g| {
                 ai.plan_pad_raids(g, pid, plan, &air_assault_units)
             })
         } else {
@@ -2879,7 +2879,7 @@ impl AdvancedAi {
         if self.defend_hold_on() {
             let mut claimed: BTreeSet<u32> = air_assault_units.iter().copied().collect();
             claimed.extend(opening_recon_warrior);
-            self.owned_pass(g, pid, OrderStep::DefendHold, |ai, g| {
+            self.owned_pass(g, OrderStep::DefendHold, |ai, g| {
                 ai.hold_the_cities(g, pid, &claimed)
             });
         }

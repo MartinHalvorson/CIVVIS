@@ -320,21 +320,6 @@ enum HealingPriority {
 }
 
 impl BasicAi {
-    /// The largest single blow anything the controller can see would land on
-    /// `uid` at `position` next turn, at the top of the engine's damage roll
-    /// and under the engine's own ceiling on one blow. A unit whose hit points
-    /// do not exceed this is one attack from being removed from the board.
-    pub(super) fn killing_blow(
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        position: Pos,
-        envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
-    ) -> f64 {
-        (Self::incoming_damage(g, pid, uid, position, envelopes).worst * COMBAT_ROLL_MAX)
-            .min(MAX_SINGLE_BLOW)
-    }
-
     fn evacuation_tile(
         g: &Game,
         pid: usize,
@@ -1105,15 +1090,6 @@ impl BasicAi {
             }
         }
         moved
-    }
-
-    /// Honor a remembered retreat, or create one immediately when the enemy's
-    /// exact next-turn attacks are likely to kill this unit. A retreat selects
-    /// reachable recovery ground outside those envelopes whenever possible;
-    /// ordinary recovery then holds there until the unit is healthy enough to
-    /// resume its campaign objective.
-    pub(crate) fn retreat_step(&self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
-        self.retreat_step_with_killing_blow(g, pid, uid).0
     }
 
     fn retreat_step_with_killing_blow(
@@ -3936,58 +3912,6 @@ impl BasicAi {
         false
     }
 
-    /// Recovery ground an enemy can strike next turn is not recovery ground.
-    /// Score every tile this unit can reach the way an evacuation does and
-    /// take the best of them, so a unit healing under a shooter that has just
-    /// arrived steps out of its reach instead of fortifying beneath it.
-    ///
-    /// ★★ THE ROUTE STEP CANNOT OFFER THIS MOVE. `safe_healing_step` returns
-    /// the first hop of a route to distant healing ground, so the one step
-    /// sideways that leaves the envelope is invisible to it, and so is every
-    /// tile that is merely less exposed than this one. When it finds nothing,
-    /// the caller fortifies where it stands and heals under the axe.
-    /// See `one_shot_recovery`.
-    #[allow(clippy::too_many_arguments)]
-    fn step_out_of_reach_to_heal(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        holding: EvacuationTile,
-        reachable: &[Pos],
-        healing_step: Option<Pos>,
-        envelopes: &std::sync::Arc<AttackEnvelopes>,
-    ) -> bool {
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if unit.moves_left <= 0.0 {
-            return false;
-        }
-        // Nothing can reach this tile next turn, so healing on it is right.
-        if holding.incoming <= 1e-9 {
-            return false;
-        }
-        let mut candidates: Vec<EvacuationTile> = reachable
-            .iter()
-            .copied()
-            .filter_map(|position| Self::evacuation_tile(g, pid, uid, position, None, envelopes))
-            .collect();
-        if let Some(step) = healing_step {
-            candidates.extend(Self::evacuation_tile(g, pid, uid, step, None, envelopes));
-        }
-        // ⚠ NO DANGER ANCHOR, ON PURPOSE. With one, `evacuation_tile_cmp`
-        // depends on where the unit is standing, and a unit stepping to the
-        // best tile from A can find A the best tile again from B. Without one
-        // the order is fixed over tiles, this only ever moves to a strictly
-        // better tile, and a turn cannot be spent walking in a circle.
-        let Some(next) = candidates.into_iter().max_by(Self::evacuation_tile_cmp) else {
-            return false;
-        };
-        Self::evacuation_tile_is_better(next, holding)
-            && self.move_to_evacuation_tile(g, pid, uid, next.position)
-    }
-
     pub(super) fn healing_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
         // There is no recovery on a Tactics arena, because nothing heals
         // there. A unit that dropped below the withdrawal line would be put
@@ -4002,11 +3926,6 @@ impl BasicAi {
             self.recovering_units.remove(&uid);
             return None;
         }
-        // This is deliberately before the ordinary withdrawal threshold: a
-        // fresh-looking unit can still be dead to several exact enemy attack
-        // envelopes next turn, and needs to evacuate before it spends this
-        // turn on a low-value attack or march.
-        let mut cached_killing_blow = None;
         let mut cached_here_incoming = None;
         if self.precise_evacuation {
             let (acted, kb, here_inc) = self.retreat_step_with_killing_blow(g, pid, uid);

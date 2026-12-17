@@ -88,7 +88,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, [u32; 2], [Pos; 2]) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_diplomatic_contender_eliminated();
     ai.enable_elimination_yields_to_a_launch();
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
         target_player: Some(1),

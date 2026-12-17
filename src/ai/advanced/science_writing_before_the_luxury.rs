@@ -11,8 +11,7 @@
 //! native 090547 chose Sailing at 16/0, founded city two later in that decision,
 //! and did not finish Writing until 33. The earlier opening stays unchanged.
 
-use super::{AdvancedAi, VictoryTarget};
-use crate::game::Game;
+use super::AdvancedAi;
 
 impl AdvancedAi {}
 

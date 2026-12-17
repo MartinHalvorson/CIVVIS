@@ -51,29 +51,8 @@
 //! guards are the ones already used. With the gene off nothing changes.
 
 use super::*;
-use crate::think;
 
-/// Standard turns a stalled Settler holds one locked site before the lock is
-/// released and the site set aside: ten turns on Online speed, half the
-/// stalled rule's own allowance.
-pub(super) const STALLED_SETTLER_LOCK_STANDARD: u32 = 15;
-
-impl AdvancedAi {
-    /// Whether the locked `site` still passes the stalled pick's guards for
-    /// this Settler: every legality and Loyalty guard of the founding, and
-    /// the plan's frozen value floor. The hostile reach is deliberately not
-    /// read.
-    pub(super) fn stalled_settler_lock_holds(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        site: Pos,
-    ) -> bool {
-        !self.settler_legal_among(g, pid, uid, vec![site]).is_empty()
-            && self.stalled_settler_clears_floor(g, pid, uid, site)
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

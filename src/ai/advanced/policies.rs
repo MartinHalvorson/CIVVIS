@@ -925,7 +925,7 @@ impl AdvancedAi {
             desired.retain(|card| !matches!(*card, "aesthetics" | "natural_philosophy"));
             desired.insert(0, "aesthetics");
         }
-        let mut great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
+        let great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
         // `heritage-tourism-takes-the-held-art`: Heritage Tourism first while
         // our housed Art and Artifacts make it pay; it may take the seat of a
         // wanted card ranked after it (see below). `None` with the gene off.

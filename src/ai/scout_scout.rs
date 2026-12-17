@@ -25,38 +25,9 @@
 //! (the barbarian defence took its queue) leaves the gene silent, and the
 //! barbarian defence, which runs before it, still takes the queue under
 //! pressure.
-use super::{BasicAi, UnitDoctrine};
-use crate::game::{Action, Game, Item};
-use crate::think;
+use super::BasicAi;
 
-/// `scout-scout-opening`: no second Scout is started at or after this many
-/// standard turns (turn 25 at Online), the same bound as the opening Scout's
-/// replacement (`scout_first::OPENING_SCOUT_LOSS_TURNS`). Early Empire closes
-/// the city-states' borders at turns 23-30 of the deployment shape, so a
-/// second pair of eyes after that meets nobody a Scout could not.
-pub(crate) const SECOND_SCOUT_BY_TURNS: u32 = 37;
-
-impl BasicAi {
-    /// Recon units of ours on the board, and whether any city has one queued.
-    fn scout_scout_recon(g: &Game, pid: usize) -> (usize, bool) {
-        let fielded = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| Self::unit_doctrine(g, *uid) == UnitDoctrine::Recon)
-            .count();
-        let queued = g.player_city_ids(pid).into_iter().any(|cid| {
-            g.cities[&cid].queue.iter().any(|item| match item {
-                Item::Unit { unit } | Item::Formation { unit, .. } => g
-                    .rules
-                    .units
-                    .get(unit)
-                    .is_some_and(|spec| spec.promotion_class == "recon"),
-                _ => false,
-            })
-        });
-        (fielded, queued)
-    }
-}
+impl BasicAi {}
 
 #[cfg(test)]
 mod tests;

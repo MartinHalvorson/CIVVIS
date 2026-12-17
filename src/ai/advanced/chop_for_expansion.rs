@@ -95,24 +95,7 @@
 //! the flag clear [`AdvancedAi::chop_for_expansion_step`] returns `None`
 //! before reading anything, so a game plays byte-identically.
 
-use super::{Action, AdvancedAi, Game, GrandStrategy, Item, Pos};
-use crate::name::Name;
-use crate::reasoning::plain;
-use crate::think;
-
-/// A chop must cover at least this share of what the Settler still owes.
-///
-/// An Ancient-era Forest pays 20 Production and a Settler's shipped cost is
-/// 80, so the first chop of a game clears this bar with room to spare while a
-/// Jungle's 10 Production against a nearly-finished Settler does not.
-pub(super) const CHOP_MIN_SHARE: f64 = 0.20;
-
-/// How far a Builder will walk to run this errand, in tiles.
-///
-/// A Settler is a short deadline, and a Builder that crosses the empire for a
-/// chop arrives after the Settler has already been paid for. Three rings is
-/// about two turns for a Builder with two movement.
-pub(super) const CHOP_ERRAND_RADIUS: i32 = 3;
+use super::{AdvancedAi, Game, Pos};
 
 /// The builder operations this errand will run: feature removal and harvest.
 ///
@@ -123,17 +106,6 @@ pub(super) const CHOP_OPERATIONS: [&str; 4] = [
     "clear_marsh",
     "harvest_resource",
 ];
-
-/// One qualifying tile, ranked.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct ChopCandidate {
-    pub(super) pos: Pos,
-    pub(super) payout: f64,
-    /// What the ordinary Builder ranking thinks this tile is worth improved.
-    /// Lower is a cheaper tile to spend, and breaks a tie on payout.
-    pub(super) improvement_value: f64,
-    pub(super) distance: i32,
-}
 
 impl AdvancedAi {
     /// The Production a builder operation on `pos` would pay, or zero.
@@ -185,103 +157,6 @@ impl AdvancedAi {
                 .get(pos)
                 .and_then(|tile| tile.owner_city)
                 .is_some_and(|cid| g.city_citizen_plan(cid).worked_tiles.contains(&pos))
-    }
-
-    /// What the Settler in this city still owes, or `None` when the city is
-    /// not building one, or would finish it this turn regardless.
-    ///
-    /// The whole payout of a chop is wasted on a Settler that completes
-    /// anyway, so that case is not a weak candidate — it is not a candidate.
-    pub(super) fn chop_settler_shortfall(&self, g: &Game, pid: usize, cid: u32) -> Option<f64> {
-        let city = g.cities.get(&cid)?;
-        if city.owner != pid {
-            return None;
-        }
-        let item = city.queue.first()?;
-        match item {
-            Item::Unit { unit } if unit == "settler" => {}
-            _ => return None,
-        }
-        let cost = g.item_cost_for_city(pid, cid, item);
-        let remaining = cost - city.production;
-        (remaining > g.city_yields(cid).production).then_some(remaining)
-    }
-
-    /// Every tile this errand would accept, unranked.
-    ///
-    /// Legality is never decided here: each candidate is an operation
-    /// `Game::builder_operations` already offered for this seat on that tile.
-    pub(super) fn chop_candidates(
-        &self,
-        g: &Game,
-        pid: usize,
-        from: Pos,
-        strategy: GrandStrategy,
-    ) -> Vec<ChopCandidate> {
-        let mut found: Vec<ChopCandidate> = Vec::new();
-        for cid in g.player_city_ids(pid) {
-            let Some(remaining) = self.chop_settler_shortfall(g, pid, cid) else {
-                continue;
-            };
-            for pos in &g.cities[&cid].owned_tiles {
-                let distance = g.wdist(from, *pos);
-                if distance > CHOP_ERRAND_RADIUS || self.conversion_preserves_woods(g, *pos) {
-                    continue;
-                }
-                let payout = g
-                    .builder_operations(pid, *pos)
-                    .into_iter()
-                    .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
-                    .map(|operation| self.chop_production_payout(g, pid, *pos, &operation))
-                    .fold(0.0_f64, f64::max);
-                if payout <= 0.0 || payout < remaining * CHOP_MIN_SHARE {
-                    continue;
-                }
-                let improvement_value = self
-                    .worthwhile_improvements(g, pid, *pos, strategy)
-                    .into_iter()
-                    .map(|improvement| {
-                        self.production_foundation_improvement_value(
-                            g,
-                            pid,
-                            *pos,
-                            &improvement,
-                            strategy,
-                            0.0,
-                        )
-                    })
-                    .fold(0.0_f64, f64::max);
-                found.push(ChopCandidate {
-                    pos: *pos,
-                    payout,
-                    improvement_value,
-                    distance,
-                });
-            }
-        }
-        found
-    }
-
-    /// The candidate this errand takes: biggest payout, then the tile the
-    /// empire can most afford to spend, then the nearest, then the lowest
-    /// position so two identical boards choose identically.
-    pub(super) fn best_chop_candidate(
-        &self,
-        g: &Game,
-        pid: usize,
-        from: Pos,
-        strategy: GrandStrategy,
-    ) -> Option<ChopCandidate> {
-        self.chop_candidates(g, pid, from, strategy)
-            .into_iter()
-            .min_by(|left, right| {
-                right
-                    .payout
-                    .total_cmp(&left.payout)
-                    .then(left.improvement_value.total_cmp(&right.improvement_value))
-                    .then(left.distance.cmp(&right.distance))
-                    .then(left.pos.cmp(&right.pos))
-            })
     }
 }
 

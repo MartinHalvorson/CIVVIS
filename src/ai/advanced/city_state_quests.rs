@@ -65,7 +65,6 @@
 
 use super::{AdvancedAi, GrandStrategy};
 use crate::game::{Game, Item};
-use crate::name::Name;
 use crate::Pos;
 
 /// `quest_*`: a city-state one Envoy short of a suzerainty is the one whose
@@ -227,49 +226,6 @@ impl AdvancedAi {
             return 0.0;
         }
         self.quest_envoy_production_value(g, pid, owner, strategy) * QUEST_TRADE_ROUTE_SCALE
-    }
-
-    /// The city-states asking for a Eureka or an Inspiration, and the node
-    /// each one named.
-    fn quest_boost_nodes(g: &Game, pid: usize) -> Vec<(usize, Name)> {
-        ["trigger_tech_boost", "trigger_civic_boost"]
-            .into_iter()
-            .flat_map(|kind| quests_of_kind(g, pid, kind))
-            .map(|(minor, quest)| (minor, Name::new(&quest.target)))
-            .collect()
-    }
-
-    /// The shared half of the item-side `quest_boost`: the Envoys owed by
-    /// city-states whose named node this trigger still completes, each spread
-    /// over the steps the trigger has left.
-    fn quest_boost_premium_for_trigger(
-        &self,
-        g: &Game,
-        pid: usize,
-        trigger: &str,
-        strategy: GrandStrategy,
-    ) -> f64 {
-        let asked = Self::quest_boost_nodes(g, pid);
-        if asked.is_empty() {
-            return 0.0;
-        }
-        let chases = self.eureka_chases(g, pid);
-        asked
-            .into_iter()
-            .filter_map(|(minor, node)| {
-                let chase = chases
-                    .iter()
-                    .find(|chase| chase.node == node && chase.trigger == trigger)?;
-                // One step of several earns a fraction of the Envoy: three
-                // Archers for Machinery are one Envoy for the third, not one
-                // apiece.
-                Some(
-                    self.quest_envoy_production_value(g, pid, minor, strategy)
-                        / chase.remaining.max(1) as f64,
-                )
-            })
-            .sum::<f64>()
-            .min(QUEST_PRODUCTION_CAP)
     }
 }
 

@@ -66,13 +66,6 @@ pub(super) const FRIENDSHIP_RENEW_WINDOW: u32 = 2;
 /// Conquest counter is barred: we are declared friends".
 pub(super) const FRIENDSHIP_RACE_CEILING: i32 = 45;
 
-/// `friendship-refuses-the-racer`: a rival whose culture race is projected to
-/// finish within this many turns reads as racing. A declared friendship lasts
-/// thirty standard turns and the Conquest counter needs about fifteen more to
-/// stage and march, so a race finishing inside both is one the friendship
-/// would bar.
-pub(super) const FRIENDSHIP_CULTURE_HORIZON: f64 = 45.0;
-
 // `friendship-only-with-the-stronger`: a friendship is offered (and renewed)
 // only to a rival whose military power is at least ours. Live Emperor, the
 // four games after `befriend-the-strongest` was armed (2026-10-18): of 1,483
@@ -80,16 +73,6 @@ pub(super) const FRIENDSHIP_CULTURE_HORIZON: f64 = 45.0;
 // weaker than us; civvis-20261018T084359Z kept Greece and France, two cities
 // each at turn 120, friends from turn 105 to the end and lost a Technology
 // race at 240 holding no rival capital.
-
-/// `friendship-spares-the-prey`: a rival whose military power is below this
-/// share of ours is not offered (or re-offered) a friendship. Live Emperor,
-/// 2026-10-18 (44 pin-era games): at turn 100, 20 games held a rival under 0.4
-/// times our power, and in 11 of them that rival was our declared friend, out
-/// of reach (China at 0.01 in civvis-20261018T125943Z, Kongo at 0.10, France at
-/// 0.27, Poland at 0.28). Of the 9 we were at war with, 3 lost a city to us.
-/// Half, not the parity of `friendship-only-with-the-stronger`: the domination
-/// win 090059Z kept India at 0.87 a friend while it took America.
-pub(super) const FRIENDSHIP_PREY_RATIO: f64 = 0.5;
 
 // `friendship-spares-the-converter`: no friendship is offered (or renewed) to
 // a rival whose founded faith leads the religion race (the most cities

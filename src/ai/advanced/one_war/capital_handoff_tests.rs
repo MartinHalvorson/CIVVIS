@@ -56,7 +56,7 @@ fn captured_front() -> (Game, AdvancedAi, StrategicPlan, u32) {
     };
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     (g, ai, plan, capital)
 }
 
@@ -64,7 +64,7 @@ fn captured_front() -> (Game, AdvancedAi, StrategicPlan, u32) {
 fn the_next_capital_owner_precedes_mopping_up_the_finished_rival() {
     let (mut g, mut ai, _, _) = captured_front();
     g.apply(0, &Action::MakePeace { player: 1 }).unwrap();
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     let next = g
         .cities
         .values()

@@ -35,7 +35,7 @@
 //! the front turned away from is not turned back to for
 //! [`OPEN_CITY_COOLDOWN_TURNS`].
 
-use super::{AdvancedAi, CITY_MAX_HP};
+use super::AdvancedAi;
 use crate::game::{City, Game};
 use crate::think;
 use crate::Pos;
@@ -64,34 +64,8 @@ pub(super) const OPEN_CITY_ROAD_STEPS: i32 = 10;
 /// of 0-10 dealt a median 21-24 for 38 taken, 10-15 dealt 15 for 52, 15-20
 /// dealt 11 for 56, 20-30 dealt 11-14 for 74-95.
 pub(super) const OPEN_CITY_TIER_MARGIN: f64 = 15.0;
-/// Standard turns an open city may stand at the front without a new low of
-/// health before the front gives it up.
-pub(super) const OPEN_CITY_STALL_TURNS: u32 = 8;
-/// Standard turns a city the front turned away from (or gave up) stays out
-/// of the open-city turn.
-pub(super) const OPEN_CITY_COOLDOWN_TURNS: u32 = 20;
-
-/// The open city the front turned to, and its progress.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct OpenCityHold {
-    /// The open city the front holds.
-    pub(crate) city: u32,
-    /// The walled objective it turned away from.
-    pub(crate) from: u32,
-    /// The lowest health the open city has shown since the turn.
-    pub(crate) best_hp: i32,
-    /// The turn of that low.
-    pub(crate) best_turn: u32,
-}
 
 impl AdvancedAi {
-    /// `open-city-draws-the-front` (c): a prior objective still yields while
-    /// at full health with at least three quarters of its walls standing.
-    pub(super) fn open_city_prior_yields(g: &Game, prior: &City) -> bool {
-        let max = g.city_max_wall_hp(prior);
-        prior.hp >= CITY_MAX_HP && max > 0 && prior.wall_hp > 0 && 4 * prior.wall_hp >= 3 * max
-    }
-
     /// Land steps from `from` to each tile index in `sorted_unique_targets`
     /// within `reach` steps, ignoring units and borders. Stops early once every
     /// requested target is reached and returns `i32::MAX` for unreachable ones.
@@ -292,31 +266,6 @@ impl AdvancedAi {
             }
         });
         best
-    }
-
-    /// Our best field melee strength, attacking: the yardstick of the tier
-    /// floor.
-    pub(super) fn open_city_best_melee(&self, g: &Game, pid: usize) -> f64 {
-        self.campaign_field_army(g, pid)
-            .into_iter()
-            .filter_map(|uid| g.units.get(&uid))
-            .filter(|unit| {
-                let spec = &g.rules.units[unit.kind];
-                spec.is_melee_capable() && !spec.has_ranged_attack()
-            })
-            .map(|unit| g.unit_strength(unit, false))
-            .fold(0.0, f64::max)
-    }
-
-    /// `open-city-draws-the-front` tier floor: the open city's defence is at
-    /// most [`OPEN_CITY_TIER_MARGIN`] above our best field melee.
-    pub(super) fn open_city_within_reach_of_our_tier(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: &City,
-    ) -> bool {
-        g.city_strength(city.id) <= self.open_city_best_melee(g, pid) + OPEN_CITY_TIER_MARGIN
     }
 
     /// `open-city-draws-the-front`: the journal line of a turn to an open

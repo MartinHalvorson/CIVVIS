@@ -31,15 +31,6 @@ use super::*;
 /// The cities the restart rule protects: the capital and the next two.
 pub(crate) const EARLY_CITY_COUNT: usize = 3;
 
-/// A charted rival city this many tiles or more from the site costs nothing.
-/// The census's lost share falls to 8% from twelve tiles and 23% at nine to
-/// eleven.
-pub(crate) const EARLY_CITY_RIVAL_BUFFER: i32 = 10;
-
-/// Settle value lost per tile inside the buffer. Live sites are worth about
-/// 100-150, so a site five tiles from a rival city gives up 40.
-pub(crate) const EARLY_CITY_TILE_PENALTY: f64 = 8.0;
-
 impl AdvancedAi {}
 
 #[cfg(test)]

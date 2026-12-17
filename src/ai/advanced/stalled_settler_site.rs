@@ -66,14 +66,8 @@
 
 use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_STEP_MARGIN;
 use super::{AdvancedAi, SETTLER_STEP_RISK_LIMIT};
-use crate::game::{Action, Game};
-use crate::think;
+use crate::game::Game;
 use crate::Pos;
-
-/// Standard turns out of a city before a stalled Settler stops chasing its
-/// ranked site: fifteen on Online speed, three past `settler-walk-deadline`
-/// so the deadline's nearer founding is asked first.
-pub const STALLED_SETTLER_WALK_STANDARD: u32 = 30;
 
 /// How far a stalled Settler looks: two turns of a Settler's walk on open
 /// ground, far enough to clear the three-tile spacing around the cities it
@@ -169,42 +163,5 @@ impl AdvancedAi {
                 ))
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-    }
-
-    /// Found underfoot once the walk has stalled. A Decision line asserts an
-    /// applied action, never an intention, so it is journaled after the
-    /// engine answers; the site is priced before.
-    pub(super) fn found_stalled_settler(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        out: u32,
-        allowance: u32,
-        worth: f64,
-    ) -> bool {
-        let here = g.units[&uid].pos;
-        if !g.can_found_city(uid) {
-            return false;
-        }
-        self.settler_targets.remove(&uid);
-        self.settler_relaxed_targets.remove(&uid);
-        self.settler_stalls.remove(&uid);
-        self.settler_blocked_turns.remove(&uid);
-        self.settler_closest.remove(&uid);
-        self.stalled_settler_floor.remove(&uid);
-        self.stalled_settler_locks.remove(&uid);
-        let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
-        if founded {
-            think!(self.journal(), Expansion, Decision,
-                   "Founding a city at {here:?} after a stalled walk";
-                   "{out} turns out of a city against an allowance of {allowance}; the site is \
-                    worth {worth:.1}, out of every visible hostile's reach"; here);
-        } else {
-            think!(self.journal(), Expansion, Detail,
-                   "Founding refused at {here:?} after a stalled walk";
-                   "the engine would not take the city; the settler will re-plan"; here);
-        }
-        founded
     }
 }

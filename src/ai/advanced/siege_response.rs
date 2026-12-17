@@ -88,18 +88,11 @@
 //! Off (the defaults) nothing here runs.
 use super::civilian_safety::REACH_SCAN_RADIUS;
 use super::AdvancedAi;
-use crate::ai::BasicAi;
-use crate::game::{expected_damage, Action, Game, Item};
+use crate::game::{expected_damage, Action, Game};
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
 
-/// A raider this close to a city centre is a siege, not the distant alarm
-/// `HOME_THREAT_RADIUS` (6) raises. Three is `BARBARIAN_LOCAL_DEFENDER_RADIUS`:
-/// the ground a local defender is counted on is the ground a raider is
-/// answered on. In the run above the Slinger stood at one and the Warriors at
-/// two and three.
-pub(super) const SIEGE_RADIUS: i32 = 3;
 /// The guard swings only while it keeps this much health after the reply: a
 /// guard at 40 is still a body a raider must break before the Settler is
 /// exposed, and a fresh Warrior taking a Slinger's reply (about 16) stays
@@ -111,16 +104,6 @@ pub(super) const GUARD_STRIKE_MIN_HP_AFTER: f64 = 40.0;
 pub(super) const GUARD_STRIKE_TRADE_RATIO: f64 = 1.5;
 
 impl AdvancedAi {
-    /// Barbarian raiders within [`SIEGE_RADIUS`] of `city_pos`.
-    pub(super) fn siege_raiders_near(&self, g: &Game, city_pos: Pos) -> usize {
-        g.units
-            .values()
-            .filter(|unit| {
-                BasicAi::is_barbarian_raider(g, unit) && g.wdist(unit.pos, city_pos) <= SIEGE_RADIUS
-            })
-            .count()
-    }
-
     /// `guard-breaks-the-pin`: the guard standing on its Settler's tile
     /// strikes a Barbarian, or shoots another wartime military unit, when
     /// the exchange is worth it. A ranged shot keeps the pair stacked.

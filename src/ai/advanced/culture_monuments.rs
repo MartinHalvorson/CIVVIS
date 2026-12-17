@@ -103,11 +103,6 @@ pub(crate) const MONUMENT_MIN_CITIES: usize = 2;
 /// Monument claim.
 pub(crate) const MONUMENT_THREAT_RADIUS: i32 = 6;
 
-/// Version two: a Monument this many standard turns from done (three Online
-/// turns: Online durations are 66% of Standard, rounded up) is finished
-/// before the city's other heads.
-pub(crate) const MONUMENT_FINISH_STANDARD: u32 = 4;
-
 /// `science-seat-monuments`: the city count from which a Science seat claims.
 /// The early Settler floor and the first Campus come first in the opening.
 pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
@@ -213,50 +208,6 @@ impl AdvancedAi {
                 })
                 && g.wdist(pos, unit.pos) <= MONUMENT_THREAT_RADIUS
         })
-    }
-
-    /// Version two: whether a Monument this city may claim is near done:
-    /// within [`MONUMENT_FINISH_STANDARD`] standard turns, or with half its
-    /// cost invested.
-    fn culture_monument_near_done(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        monument: &Item,
-        turns: f64,
-    ) -> bool {
-        let invested = g.item_invested_production(cid, monument);
-        turns <= g.standard_duration(MONUMENT_FINISH_STANDARD) as f64
-            || (invested > 0.0 && invested * 2.0 >= g.item_cost_for_city(pid, cid, monument))
-    }
-
-    /// Version two: whether the head `item` keeps its place ahead of a
-    /// near-done Monument `monument_turns` from done: a Settler under the
-    /// early floor, Walls, a live Great Person commitment, or anything
-    /// finishing this turn or no later than the Monument (a paused district
-    /// two turns from done is put back by `paused-district-finishes`).
-    fn culture_monument_near_done_yields_to(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        item: &Item,
-        monument_turns: f64,
-    ) -> bool {
-        let production = g.city_yields(cid).production;
-        let remaining =
-            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
-        let turns = g
-            .host_production_turns(cid, item)
-            .filter(|turns| turns.is_finite() && *turns > 0.0)
-            .unwrap_or_else(|| remaining.max(0.0) / production.max(0.5));
-        self.early_settler_floor_holds(g, pid, cid, plan)
-            || matches!(item, Item::Building { building } if matches!(
-                building.as_str(), "walls" | "medieval_walls" | "renaissance_walls"))
-            || Self::live_gp_cultural_building_commitment(g, pid, cid, item)
-            || remaining <= production
-            || turns <= monument_turns
     }
 
     /// See the module: every eligible city of a Culture seat (or, with

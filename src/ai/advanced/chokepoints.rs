@@ -162,22 +162,6 @@ const MIN_BODY: usize = 8;
 
 /// Rings of a candidate site the siting gene reads for gates.
 const SITE_RINGS: i32 = 3;
-/// How much of a gate's worth a site collects, by the ring it sits in.
-/// Foundation grants ring 1; rings 2 and 3 are what `BuyPlot` can still
-/// reach (`Game::plot_purchase_cost`), so they are discounted rather than
-/// refused.
-const SITE_RING_WEIGHT: [f64; 4] = [1.0, 1.0, 0.6, 0.35];
-/// A land pass fully inside the new city's own ground, in site value.
-const SITE_LAND_GATE: f64 = 6.0;
-/// The same for a strait: worth less because closing it needs the water tile
-/// itself to be bought, and because a hull has more ways round than a column.
-const SITE_SEA_GATE: f64 = 4.0;
-/// How many gates one site may collect. Two, so a genuinely commanding neck
-/// scores above a single pass without the disk's every narrow tile adding up.
-const SITE_TILES: usize = 2;
-/// The most the siting gene may add. The scan admits a site at 12 and a good
-/// one runs 30–60, so a gate is a strong tiebreak and never a site on its own.
-const SITE_MAX: f64 = 10.0;
 
 /// A passage nobody else can reach is scenery. Somebody else's city or camp
 /// has to be within this many tiles of the tile before its closure is worth
@@ -562,123 +546,6 @@ impl NarrowsAtlas {
         self.overflow_sites.clear();
     }
 
-    /// Keep site bonuses across writes that do not touch `owner_city` (or
-    /// terrain passability/water) when the seat's explored set is unchanged.
-    fn sync_ground(&mut self, g: &Game, pid: usize, pass_tbl: &RulesPassableTable) {
-        if self
-            .ground
-            .as_ref()
-            .is_some_and(|ground| ground.matches(&g.map.tiles))
-        {
-            return;
-        }
-        let cur_wc = g.map.tiles.write_chain();
-        let tiles_slice = g.map.tiles.values().as_slice();
-        if !self.explored.matches(&g.players[pid].explored) {
-            self.sites.fill(None);
-            self.overflow_sites.clear();
-            for (idx, t) in tiles_slice.iter().enumerate() {
-                if t.owner_city.is_some() {
-                    self.tile_flags[idx] |= FLAG_OWNED;
-                } else {
-                    self.tile_flags[idx] &= !FLAG_OWNED;
-                }
-            }
-            self.ground_write_chain = cur_wc;
-            self.ground = Some(g.map.tiles.weak_token());
-            return;
-        }
-        if let Some(written) = g.map.tiles.writes_since(self.ground_write_chain) {
-            let mut full_clear = false;
-            let mut any_own_changed = false;
-            for wpos in written {
-                let Some(widx) = g.map.tiles.index_of(wpos) else {
-                    full_clear = true;
-                    break;
-                };
-                let t = &tiles_slice[widx];
-                let old = self.tile_flags[widx];
-                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
-                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                    full_clear = true;
-                    break;
-                }
-                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
-                if (old & FLAG_OWNED) != new_own {
-                    self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
-                    any_own_changed = true;
-                    g.map.for_each_disk(wpos, SITE_RINGS, |p| {
-                        if let Some(i) = g.map.tiles.index_of(p) {
-                            self.sites[i] = None;
-                        }
-                    });
-                }
-            }
-            if full_clear {
-                self.sites.fill(None);
-                self.overflow_sites.clear();
-                for (idx, t) in tiles_slice.iter().enumerate() {
-                    if t.owner_city.is_some() {
-                        self.tile_flags[idx] |= FLAG_OWNED;
-                    } else {
-                        self.tile_flags[idx] &= !FLAG_OWNED;
-                    }
-                }
-            } else if any_own_changed {
-                self.overflow_sites.clear();
-            }
-        } else {
-            // Different decision view within the same turn: keep cached site
-            // bonuses where `owner_city` and passability/water still match.
-            let mut full_clear = false;
-            let mut changed_owned: Vec<Pos> = Vec::new();
-            let mut too_many_owned = false;
-            for (idx, t) in tiles_slice.iter().enumerate() {
-                let old = self.tile_flags[idx];
-                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
-                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                    full_clear = true;
-                    break;
-                }
-                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
-                if (old & FLAG_OWNED) != new_own {
-                    self.tile_flags[idx] = (old & !FLAG_OWNED) | new_own;
-                    if !too_many_owned {
-                        if changed_owned.len() < 64 {
-                            changed_owned.push(t.pos);
-                        } else {
-                            too_many_owned = true;
-                        }
-                    }
-                }
-            }
-            if full_clear || too_many_owned {
-                self.sites.fill(None);
-                self.overflow_sites.clear();
-                for (idx, t) in tiles_slice.iter().enumerate() {
-                    if t.owner_city.is_some() {
-                        self.tile_flags[idx] |= FLAG_OWNED;
-                    } else {
-                        self.tile_flags[idx] &= !FLAG_OWNED;
-                    }
-                }
-            } else if !changed_owned.is_empty() {
-                for opos in &changed_owned {
-                    g.map.for_each_disk(*opos, SITE_RINGS, |p| {
-                        if let Some(i) = g.map.tiles.index_of(p) {
-                            self.sites[i] = None;
-                        }
-                    });
-                }
-                self.overflow_sites.clear();
-            }
-        }
-        self.ground_write_chain = cur_wc;
-        self.ground = Some(g.map.tiles.weak_token());
-    }
-
     #[inline]
     fn get_or_read_land_sea(
         &mut self,
@@ -929,49 +796,6 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // chokepoint-siting
     // ------------------------------------------------------------------
-
-    fn chokepoint_site_bonus_in_atlas(
-        atlas: &mut NarrowsAtlas,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        debug_assert_eq!(SITE_TILES, 2);
-        let tiles_slice = g.map.tiles.values().as_slice();
-        let mut top1 = 0.0f64;
-        let mut top2 = 0.0f64;
-        let mut visit = |tile_pos: Pos| {
-            let Some(tidx) = g.map.tiles.index_of(tile_pos) else {
-                return;
-            };
-            if tiles_slice[tidx].owner_city.is_some() {
-                return;
-            }
-            let ring = g.wdist(pos, tile_pos).clamp(0, SITE_RINGS) as usize;
-            let (land, sea) = atlas.get_or_read_land_sea(g, pid, tile_pos, pass_tbl);
-            let value = (land / CUT_DETOUR * SITE_LAND_GATE + sea / CUT_DETOUR * SITE_SEA_GATE)
-                * SITE_RING_WEIGHT[ring];
-            if value > top1 {
-                top2 = top1;
-                top1 = value;
-            } else if value > top2 {
-                top2 = value;
-            }
-        };
-        let direct_disk = g.map.sphere().is_some()
-            || (!g.map.topology.wraps_east_west()
-                && g.map.topology != crate::world::Topology::Mobius)
-            || g.map.width > 2 * SITE_RINGS;
-        if direct_disk {
-            g.map.for_each_disk(pos, SITE_RINGS, visit);
-        } else {
-            for tile_pos in g.wdisk(pos, SITE_RINGS) {
-                visit(tile_pos);
-            }
-        }
-        (top1 + top2).min(SITE_MAX)
-    }
 
     // ------------------------------------------------------------------
     // canal-city

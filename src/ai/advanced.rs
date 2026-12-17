@@ -143,24 +143,6 @@ const SIEGE_COMMITMENT_REACH: i32 = 6;
 /// Healing preference retained for the `promote-when-wounded` treatment.
 /// Pending promotions bypass it because they block further XP awards.
 const PROMOTE_HEAL_HP_CEILING: i32 = 75;
-/// A normal tactical candidate already spends two cloned worlds on its exact
-/// exchange and its forcing reply. The friendly-volley extension below is a
-/// deliberately smaller coordinated check: inspect only the three best
-/// immediate attacks for a setup that a teammate can finish right now.
-const TACTICAL_VOLLEY_CANDIDATE_LIMIT: usize = 3;
-/// A force can be large late in the game.  Once eight direct finishers have
-/// been checked in deterministic unit order, more choices buy little tactical
-/// signal while multiplying the clone-heavy hot path.
-const TACTICAL_VOLLEY_FINISHER_LIMIT: usize = 8;
-/// Second finishers tried per middle blow when no lone teammate can complete
-/// the kill.  The chain only runs in that no-single-finisher case, so this
-/// bounds a branch that is idle in the common two-blow engagement.
-const TACTICAL_VOLLEY_SECOND_FINISHER_LIMIT: usize = 4;
-/// The opening shot earns one and a half ordinary kill bonuses when it lets a
-/// teammate finish the same defender.  The actual kill remains priced by the
-/// finisher's exact exchange; this bonus only corrects the first unit's
-/// otherwise myopic ordering.
-const TACTICAL_VOLLEY_KILL_BONUS_SCALE: f64 = 1.5;
 /// Most the wartime army target may be multiplied by when the enemy outweighs
 /// us, used by [`AdvancedAi::enemy_weighted_army_target`]. Two doublings would be an
 /// empire of nothing but soldiers; 2.0 asks a six-city empire at war to want
@@ -454,27 +436,6 @@ const CHEAPEST_WONDER_CITY_SHARE: f64 = 0.8;
 /// tiles of the declarer's; eight is the reach a Warrior stack covers in
 /// three turns.
 const BORDER_PARITY_CONTACT_RADIUS: i32 = 8;
-/// Gold kept back from a parity purchase, so the buy never empties the
-/// treasury the way a bankruptcy would.
-const BORDER_PARITY_RESERVE: f64 = 100.0;
-/// `border-parity-3`: two visible non-recon land bodies this close to an
-/// ungarrisoned city are a concrete local staging threat, rather than the
-/// whole-empire power comparison versions one and two used.
-const BORDER_PARITY_LOCAL_THREAT_RADIUS: i32 = 5;
-/// A body within this ring already answers the local garrison debt. Version
-/// three buys or queues at most one answer per exposed city.
-const BORDER_PARITY_LOCAL_GARRISON_RADIUS: i32 = 2;
-/// One passing body is contact, not an army. Requiring a pair keeps version
-/// three out of the ordinary peacetime economy until a rival visibly stages.
-const BORDER_PARITY_LOCAL_THREAT_BODIES: usize = 2;
-/// `age-closer`: the era-point shortfall from a Normal Age at which the seat
-/// spends its bank on a guaranteed Historic Moment. Nine live King games
-/// fell into 15 Dark Ages; ten of the fifteen shortfalls were five points or
-/// fewer (Ancient 4, 4, 2; Classical 3, 1; Medieval 3; Industrial 2, 7, 2, 5),
-/// and a recruited Great Person is one point (three when Faith pays more
-/// than half). A Dark Age halves the seat's own Loyalty pressure and costs
-/// the Golden Age's dedication.
-const AGE_CLOSER_MARGIN: i64 = 4;
 /// Preferred new-target picks re-asked after a doomed forecast. If they all
 /// fail, the live controller probes one nearby alternative with the same
 /// safety guards; remaining exhaustion holds rather than routing the Settler
@@ -913,12 +874,6 @@ const PRODUCTION_CITY_FOUNDATION_FLOOR: f64 = 8.0;
 /// controllers retain their evaluated ranking.
 const PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER: f64 = 6.0;
 
-/// A direct Barbarian-capture envelope starts at the same price the Settler
-/// route guard treats as unsafe. A Builder has no reason to spend a finite
-/// charge where a visible raider can take it next turn, even when a nearby
-/// friendly unit would make the generic settlement scorer discount that
-/// danger.
-const BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT: f64 = SETTLER_STEP_RISK_LIMIT;
 /// What crossing into a suzerainty is worth to the envoy scorer, before it is
 /// amortised over the envoys still needed to reach it.
 ///
@@ -9676,13 +9631,6 @@ pub(crate) const PROPHET_RACE_OPENING_TECHS: usize = 2;
 /// city for the research fee alone.
 pub(crate) const RELIGIOUS_OPENING_CITIES: usize = 2;
 
-/// The short forecast horizon for `skip-the-prophet-race-2`.
-///
-/// The v2 gate is deliberately a late-race decision: it fires only when a
-/// distinct active rival is inside this window for every remaining religion
-/// slot. The regression test pins both this boundary and the open-slot case.
-pub(crate) const PROPHET_RACE_LAST_CALL_TURNS: f64 = 12.0;
-
 /// What an open Diplomacy lane is worth before it has produced anything.
 ///
 /// Religion's own opening figure, copied rather than chosen: see
@@ -9831,11 +9779,6 @@ const RESEARCH_BUILDING_DEBT: f64 = 240.0;
 /// REQUIREMENT_CITY_HAS_HIGH_ADJACENCY_DISTRICT Amount=4 and pinned to the
 /// engine by a test. See `campus_adjacency_threshold`.
 const CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD: f64 = 4.0;
-const RESEARCH_CHAIN_FIRST_RUNG_SCIENCE: f64 = 2.0;
-/// The most any one rung may be owed against the first, so a modded or
-/// runaway yield cannot take over the queue. The shipped ceiling is the
-/// powered Research Lab at exactly 4.0. See `research_tier_premium`.
-const RESEARCH_TIER_PREMIUM_CAP: f64 = 4.0;
 /// A Theater Square standing without the building that pays for it.
 const CULTURE_BUILDING_DEBT: f64 = 190.0;
 /// What the land grab pays, raw, for a building that gives every newly
@@ -12674,7 +12617,7 @@ impl AdvancedAi {
         self.record_rival_power(g, pid);
         // The front and its tide clock; exact no-op with the gene off. See
         // `advanced/one_war.rs`.
-        self.one_war_observe(g, pid);
+        self.one_war_observe();
         // `score-seat-takes-what-pays`: the paying city the plan names, the
         // board line and a capture; exact no-op with the gene off. See
         // `advanced/score_takes_what_pays.rs`.
@@ -16547,7 +16490,7 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                let ordinary_limit = if (currency == "faith" && idle_faith) {
+                let ordinary_limit = if currency == "faith" && idle_faith {
                     1.0
                 } else {
                     limit
@@ -16571,14 +16514,8 @@ impl AdvancedAi {
                     kind: kind.to_string(),
                     currency: currency.to_string(),
                 };
-                let mut verified_closer = None;
+                let verified_closer = None;
                 if bank + f64::EPSILON < price + reserve {
-                    // `age-closer-spends-the-reserve`: inside the deadline
-                    // window a purchase the lookahead verifies closes the
-                    // Dark Age may spend the gold reserve down to a deficit
-                    // floor. A Dark Age's loyalty losses cost cities; the
-                    // reserve is a few turns of thin books.
-                    let floor = (-5.0 * g.players[pid].gold_per_turn).max(0.0);
                     continue;
                 }
                 let closes_age = verified_closer.unwrap_or_else(|| {
@@ -16715,12 +16652,6 @@ impl AdvancedAi {
                 .flat_map(|(_, empire)| empire.into_iter()),
         );
         actions
-    }
-
-    fn border_parity_3_defender(&self, g: &Game, pid: usize, city: u32) -> Option<String> {
-        self.base
-            .best_military(g, pid, city, Some(true))
-            .or_else(|| self.base.best_military(g, pid, city, Some(false)))
     }
 
     fn advanced_gold_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
@@ -23150,25 +23081,6 @@ impl AdvancedAi {
         self.builder_barbarian_capture_risk_with_threats(g, pid, uid, pos, visible, &threats)
     }
 
-    /// The same risk query over a Builder decision's frozen Barbarian
-    /// envelopes. This keeps route and retreat checks linear in visible
-    /// raiders rather than repeatedly scanning the entire unit list.
-    fn builder_barbarian_capture_risk_with_threats(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        pos: Pos,
-        visible: &TileBits,
-        threats: &[BarbarianCaptureThreat],
-    ) -> f64 {
-        if !Self::barbarian_capture_reaches(g, pos, threats) {
-            0.0
-        } else {
-            self.settlement_tile_risk_with_support(g, pid, Some(uid), pos, visible, false)
-        }
-    }
-
     fn best_trade_route_destination(
         &self,
         g: &Game,
@@ -23639,16 +23551,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> ExactAttackResult {
         Self::tactical_attack_result_in(&mut after, pid, uid, action, plan).0
-    }
-
-    fn tactical_attack_value_owned(
-        after: Game,
-        pid: usize,
-        uid: u32,
-        action: &Action,
-        plan: &StrategicPlan,
-    ) -> f64 {
-        Self::tactical_attack_result_owned(after, pid, uid, action, plan).value
     }
 
     #[cfg(test)]

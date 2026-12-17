@@ -2369,35 +2369,6 @@ impl BasicAi {
         Some(builder)
     }
 
-    /// See `builder_before_the_army_3`: a Builder while the empire holds (or
-    /// has queued) fewer than one per three unimproved worked tiles, at most
-    /// one per two cities, and this city finishes one within
-    /// `LENT_FLOOR_MAX_BUILD_TURNS`.
-    pub(crate) fn builder_backlog_item(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        n_cities: usize,
-        builders: usize,
-    ) -> Option<Item> {
-        if n_cities < 2 || builders >= n_cities.div_ceil(2) {
-            return None;
-        }
-        let quota = Self::unimproved_worked_tiles(g, pid)
-            .div_ceil(3)
-            .min(n_cities.div_ceil(2));
-        if builders >= quota {
-            return None;
-        }
-        let builder = Item::Unit {
-            unit: crate::name!("builder"),
-        };
-        (g.can_produce(pid, cid, &builder)
-            && Self::unit_build_turns(g, pid, cid, "builder")
-                <= g.standard_duration(LENT_FLOOR_MAX_BUILD_TURNS) as f64)
-            .then_some(builder)
-    }
-
     /// District families whose first building `district_buildings_first`
     /// raises ahead of a new district, in the order it takes them. Science
     /// first; the Arena before the Theater because a city short of Amenities

@@ -120,18 +120,6 @@ use std::collections::BTreeSet;
 /// at Online (`GameSpeed::scale_turns`), turn 160 of a 180-turn game.
 pub(crate) const TALLY_SPRINT_STANDARD_TURNS: u32 = 30;
 
-/// `score-seat-sprints-to-the-tally-2`: the Great Person purchases open this
-/// many standard turns before the turn limit, 30 at Online (turn 150 of 180).
-pub(crate) const TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS: u32 = 45;
-
-/// Historic Moments a patronized Great Person pays (`Expansion1_Moments.xml`).
-const MOMENT_PATRONAGE_GOLD_OVER_HALF: &str =
-    "MOMENT_GREAT_PERSON_CREATED_PATRONAGE_GOLD_OVER_HALF";
-const MOMENT_PATRONAGE_FAITH_OVER_HALF: &str =
-    "MOMENT_GREAT_PERSON_CREATED_PATRONAGE_FAITH_OVER_HALF";
-const MOMENT_GREAT_PERSON_GAME_ERA: &str = "MOMENT_GREAT_PERSON_CREATED_GAME_ERA";
-const MOMENT_GREAT_PERSON_PAST_ERA: &str = "MOMENT_GREAT_PERSON_CREATED_PAST_ERA";
-
 /// Gold the purchase pass leaves in the bank: one emergency defender's
 /// worth of the 2026-11-16 game's late prices was 330-540.
 pub(crate) const TALLY_SPRINT_GOLD_RESERVE: f64 = 150.0;
@@ -215,7 +203,7 @@ impl AdvancedAi {
     }
 
     /// Version 2 names the Era Score part of a price; version 1 says nothing.
-    fn score_sprint_era_note(&self, era: f64) -> String {
+    fn score_sprint_era_note(&self) -> String {
         String::new()
     }
 
@@ -236,50 +224,6 @@ impl AdvancedAi {
         let own = *g.observed_score.get(&pid)?;
         let other = *g.observed_score.get(&rival.id)?;
         (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
-    }
-
-    /// Era Score a Historic Moment pays in the world's era: its catalogue
-    /// value, nothing outside its era window.
-    fn score_sprint_moment(g: &Game, moment: &str) -> f64 {
-        g.rules
-            .historic_moments
-            .get(moment)
-            .filter(|spec| {
-                spec.minimum_game_era.is_none_or(|era| g.world_era >= era)
-                    && spec.maximum_game_era.is_none_or(|era| g.world_era <= era)
-                    && spec.obsolete_era.is_none_or(|era| g.world_era < era)
-            })
-            .map_or(0.0, |spec| spec.era_score.max(0) as f64)
-    }
-
-    /// `score-seat-sprints-to-the-tally-2`: the Era Score `pid` gains when it
-    /// patronizes the Great `kind` with `currency` now. The host pays one
-    /// Historic Moment a recruitment: the patronage row (3) when the coins
-    /// cover more than half the person's points (`claim_great_person`:
-    /// missing points above half the cost), else the era row (1).
-    pub(crate) fn score_sprint_patronage_era(
-        g: &Game,
-        pid: usize,
-        kind: &str,
-        currency: &str,
-    ) -> f64 {
-        let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
-        let cost = g.gp_cost(pid, kind);
-        let moment = if (cost - points).max(0.0) > cost / 2.0 {
-            if currency == "faith" {
-                MOMENT_PATRONAGE_FAITH_OVER_HALF
-            } else {
-                MOMENT_PATRONAGE_GOLD_OVER_HALF
-            }
-        } else if g
-            .current_great_person(kind)
-            .is_some_and(|(_, spec)| spec.era < g.world_era)
-        {
-            MOMENT_GREAT_PERSON_PAST_ERA
-        } else {
-            MOMENT_GREAT_PERSON_GAME_ERA
-        };
-        Self::score_sprint_moment(g, moment)
     }
 
     /// Whether a major is at war with `pid`.
@@ -615,7 +559,7 @@ impl AdvancedAi {
                 } else {
                     self.score_sprint_tag()
                 };
-                let era = self.score_sprint_era_note(best.era);
+                let era = self.score_sprint_era_note();
                 think!(self.journal(), Economy, Decision,
                     "{name} sprints to the tally with {label}";
                     "{tag}: {:.1} points{era} for {:.0} Production in {:.0} turns ({:.1} a \
@@ -757,15 +701,8 @@ impl AdvancedAi {
     /// Historic Moment to its points, leaves a class to the currency
     /// `patrons` names, and before version 1's window (`full` false) offers
     /// Great People only.
-    fn score_sprint_menu(
-        &self,
-        g: &Game,
-        pid: usize,
-        currency: &str,
-        full: bool,
-        patrons: &BTreeMap<String, &'static str>,
-    ) -> Vec<SprintBuy> {
-        let mut buys = Self::score_sprint_buys(g, pid, currency);
+    fn score_sprint_menu(&self, g: &Game, pid: usize, currency: &str) -> Vec<SprintBuy> {
+        let buys = Self::score_sprint_buys(g, pid, currency);
         buys
     }
 
@@ -776,8 +713,6 @@ impl AdvancedAi {
         let Some(left) = native else {
             return;
         };
-        // Version 2 opens for Great People only before version 1's window.
-        let full = native.is_some();
         let tag = if native.is_some() {
             "native-close-score-tally"
         } else {
@@ -794,7 +729,7 @@ impl AdvancedAi {
             let coming = income * left.saturating_sub(1) as f64;
             for _ in 0..TALLY_SPRINT_MAX_BUYS {
                 let bank = Self::score_sprint_bank(g, pid, currency);
-                let mut buys = self.score_sprint_menu(g, pid, currency, full, &BTreeMap::new());
+                let mut buys = self.score_sprint_menu(g, pid, currency);
                 buys.sort_by_shared(|a, b| a.per_point().total_cmp(&b.per_point()));
                 // The best offer the bank can still reach before the tally.
                 let saving = buys
@@ -811,7 +746,7 @@ impl AdvancedAi {
                             || after + coming + f64::EPSILON >= saving.price + reserve)
                 });
                 let Some(pick) = pick else {
-                    let era = self.score_sprint_era_note(saving.era);
+                    let era = self.score_sprint_era_note();
                     think!(self.journal(), Economy, Detail,
                         "The bank saves for {}", saving.label;
                         "{tag}: {:.0} points{era} for {:.0} {currency} ({:.0} a point); \
@@ -823,7 +758,7 @@ impl AdvancedAi {
                 if g.apply(pid, &pick.action).is_err() {
                     break;
                 }
-                let era = self.score_sprint_era_note(pick.era);
+                let era = self.score_sprint_era_note();
                 think!(self.journal(), Economy, Decision,
                     "Buying {} for the tally", pick.label;
                     "{tag}: {:.0} points{era} for {:.0} {currency} ({:.0} a point), {left} turns \

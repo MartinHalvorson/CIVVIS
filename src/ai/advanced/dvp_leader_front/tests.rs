@@ -49,7 +49,7 @@ fn fronts() -> (Game, AdvancedAi) {
         assessed_turn: g.turn,
         rush: false,
     });
-    ai.one_war_observe(&g, 0);
+    ai.one_war_observe();
     assert_eq!(ai.one_war_front(), Some(1));
     (g, ai)
 }

@@ -27,28 +27,9 @@
 //! beeline, and only when no war already names the upgrade. Off, nothing
 //! changes.
 
-use super::near_rival_deterrence::DETERRENCE_NEAR_TILES;
 use super::*;
 
-/// The neighbour's power, as a multiple of ours, that arms the upgrade.
-pub(crate) const OUTGUNNED_UPGRADE_RATIO: f64 = 2.0;
-
-/// The standard turn from which the arm reads; the opening's power ratios
-/// swing on a single Warrior.
-pub(crate) const OUTGUNNED_UPGRADE_FROM: u32 = 45;
-
-impl AdvancedAi {
-    /// Whether one of `rival`'s cities stands within
-    /// [`DETERRENCE_NEAR_TILES`] of one of `ours`.
-    fn outgunned_city_near(g: &Game, ours: &[Pos], rival: usize) -> bool {
-        g.cities.values().any(|city| {
-            city.owner == rival
-                && ours
-                    .iter()
-                    .any(|home| g.wdist(*home, city.pos) <= DETERRENCE_NEAR_TILES)
-        })
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

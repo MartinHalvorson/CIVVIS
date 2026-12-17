@@ -65,29 +65,8 @@ use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::Pos;
 
-/// A met major with a city within this of one of ours is a neighbour — the
-/// campaign planner's own reach (`city_campaign::CAMPAIGN_REACH`).
-pub(crate) const CONTESTED_LAND_REACH: i32 = super::city_campaign::CAMPAIGN_REACH;
-/// Ground within this of a neighbour's city is contested: the ring the
-/// neighbour's next Settler reaches.
-pub(crate) const CONTESTED_LAND_RADIUS: i32 = 8;
-/// Site credit for any contested site.
-pub(crate) const CONTESTED_LAND_BASE: f64 = 10.0;
-/// Credit per tile of the gap to the neighbour the site closes.
-pub(crate) const CONTESTED_LAND_PER_TILE: f64 = 3.0;
-/// The most the credit may add to a site.
-pub(crate) const CONTESTED_LAND_CAP: f64 = 28.0;
-/// "Decent": our military power is at least this share of the strongest
-/// neighbour's.
-pub(crate) const CONTESTED_LAND_POWER_RATIO: f64 = 0.8;
-/// ...and at least this many land combat units stand, however small the
-/// neighbour is.
-pub(crate) const CONTESTED_LAND_MIN_DEFENDERS: usize = 2;
 /// An own city within this of a met major's city is a frontier city.
 pub(crate) const CONTESTED_LAND_FRONTIER_RADIUS: i32 = 8;
-/// What a frontier city's first Walls are worth on top of the ordinary
-/// building value; the threatened-city Walls bonus is 320.
-pub(crate) const CONTESTED_LAND_FRONTIER_WALLS: f64 = 240.0;
 
 /// One front: a neighbour's city, our city nearest it, and the gap between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,151 +95,9 @@ pub(crate) struct ContestedLandFrame {
     by_tile: Vec<Option<(u32, f64)>>,
 }
 
-impl ContestedLandFrame {
-    fn matches(&self, g: &Game, pid: usize) -> bool {
-        self.turn == Some(g.turn)
-            && self.pid == pid
-            && self.cities == g.cities.len()
-            && self.units == g.units.len()
-    }
+impl ContestedLandFrame {}
 
-    fn build(g: &Game, pid: usize) -> Self {
-        let fronts = Self::fronts(g, pid);
-        let posture = Self::posture(g, pid, &fronts);
-        let by_tile = if posture && !fronts.is_empty() {
-            let mut grid: Vec<Option<(u32, f64)>> = vec![None; g.map.tiles.len()];
-            for (fi, front) in fronts.iter().enumerate() {
-                let radius = CONTESTED_LAND_RADIUS.min(front.gap.saturating_sub(1));
-                if radius < 0 {
-                    continue;
-                }
-                for pos in g.wdisk(front.their_city, radius) {
-                    let Some(idx) = g.map.tiles.index_of(pos) else {
-                        continue;
-                    };
-                    let to_rival = g.wdist(pos, front.their_city);
-                    let to_us = g.wdist(pos, front.our_city);
-                    if to_rival > CONTESTED_LAND_RADIUS
-                        || to_rival >= front.gap
-                        || to_us >= front.gap
-                    {
-                        continue;
-                    }
-                    let closed = f64::from(front.gap - to_rival);
-                    let credit = (CONTESTED_LAND_BASE + closed * CONTESTED_LAND_PER_TILE)
-                        .min(CONTESTED_LAND_CAP);
-                    let replace = match grid[idx] {
-                        None => true,
-                        Some((best_fi, best_credit)) => {
-                            let best_city = fronts[best_fi as usize].their_city;
-                            credit
-                                .total_cmp(&best_credit)
-                                .then(best_city.cmp(&front.their_city))
-                                .is_gt()
-                        }
-                    };
-                    if replace {
-                        grid[idx] = Some((fi as u32, credit));
-                    }
-                }
-            }
-            grid
-        } else {
-            Vec::new()
-        };
-        Self {
-            turn: Some(g.turn),
-            pid,
-            cities: g.cities.len(),
-            units: g.units.len(),
-            fronts,
-            posture,
-            by_tile,
-        }
-    }
-
-    /// Every neighbour's city within [`CONTESTED_LAND_REACH`] of one of
-    /// ours, with our nearest city and the gap. Deterministic: cities are
-    /// visited in id order.
-    fn fronts(g: &Game, pid: usize) -> Vec<ContestedFront> {
-        let ours: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
-            .collect();
-        if ours.is_empty() {
-            return Vec::new();
-        }
-        g.cities
-            .values()
-            .filter(|city| city.owner != pid)
-            .filter(|city| {
-                let owner = &g.players[city.owner];
-                owner.alive
-                    && !owner.is_minor
-                    && !owner.is_barbarian
-                    && g.has_met(pid, city.owner)
-                    && !g.same_team(pid, city.owner)
-                    && !g.is_at_war(pid, city.owner)
-            })
-            .filter_map(|city| {
-                let (gap, our_city) = ours
-                    .iter()
-                    .map(|our| (g.wdist(*our, city.pos), *our))
-                    .min()?;
-                (gap <= CONTESTED_LAND_REACH).then_some(ContestedFront {
-                    rival: city.owner,
-                    their_city: city.pos,
-                    our_city,
-                    gap,
-                })
-            })
-            .collect()
-    }
-
-    /// "A decent military": see the module doc, item 2.
-    fn posture(g: &Game, pid: usize, fronts: &[ContestedFront]) -> bool {
-        if fronts.is_empty() {
-            return false;
-        }
-        let defenders = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid)
-            .filter(|unit| g.rules.units[unit.kind].class == "military")
-            .filter(|unit| {
-                matches!(
-                    g.rules.units[unit.kind].domain.as_deref(),
-                    None | Some("land")
-                )
-            })
-            .count();
-        if defenders < CONTESTED_LAND_MIN_DEFENDERS {
-            return false;
-        }
-        let strongest = fronts
-            .iter()
-            .map(|front| g.military_power(front.rival))
-            .fold(0.0_f64, f64::max);
-        g.military_power(pid) >= CONTESTED_LAND_POWER_RATIO * strongest
-    }
-}
-
-impl AdvancedAi {
-    /// This turn's fronts and posture, built on first use. See
-    /// [`ContestedLandFrame`].
-    pub(crate) fn contested_land_frame(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> std::cell::Ref<'_, ContestedLandFrame> {
-        if !self.contested_land_frame.borrow().matches(g, pid) {
-            let rebuilt = ContestedLandFrame::build(g, pid);
-            *self.contested_land_frame.borrow_mut() = rebuilt;
-        }
-        self.contested_land_frame.borrow()
-    }
-}
+impl AdvancedAi {}
 
 impl BasicAi {
     /// The geometry of `contested_frontier_city`, without the flag: the

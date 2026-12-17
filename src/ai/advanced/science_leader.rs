@@ -46,22 +46,8 @@
 //! peace with no counter standing in 15 of 90, and re-aims the campaign in
 //! 7 of those.
 
-use super::one_war::DECLARATION_EDGE_RATIO;
-use super::{AdvancedAi, GrandStrategy, VictoryTarget};
+use super::AdvancedAi;
 use crate::game::Game;
-use crate::shared_sort::SharedSort;
-
-/// Standard turn from which the Science leader is read: turn 109 at the
-/// live seat's Online speed. The census turns above are Online turns; the
-/// Science-a-turn leader is as predictive at 110 as at 120 (15 of 23
-/// Science losses at both), and a war opened then has 60-90 turns before
-/// the first launch of those games (turns 174-190).
-pub(crate) const SCIENCE_LEADER_TURN: u32 = 165;
-
-/// Science a turn the leader must make over every other major we have met,
-/// ourselves included, to count as a clear lead. At 1.15 the 10-turn mean
-/// reading named a leader in 21 of the 23 Science losses at turn 120.
-pub(crate) const SCIENCE_LEADER_MARGIN: f64 = 1.15;
 
 impl AdvancedAi {
     /// A seat's Science a turn: its cities, its player-level extras, and the
@@ -80,32 +66,6 @@ impl AdvancedAi {
             + g.observed_yield_adjustments
                 .get(&seat)
                 .map_or(0.0, |adjustment| adjustment.science)
-    }
-
-    /// The met rival major whose Science a turn is at least `margin` times
-    /// every other met major's, ours included, with its reading and the
-    /// runner-up's. `None` when we lead, or nobody leads by the margin.
-    pub(crate) fn science_leader_by(
-        g: &Game,
-        pid: usize,
-        margin: f64,
-    ) -> Option<(usize, f64, f64)> {
-        let mut readings: Vec<(f64, usize)> = g
-            .players
-            .iter()
-            .filter(|other| {
-                other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && (other.id == pid || g.has_met(pid, other.id))
-            })
-            .map(|other| (Self::seat_science_per_turn(g, other.id), other.id))
-            .collect();
-        readings.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let (best, leader) = *readings.first()?;
-        let runner_up = readings.get(1).map_or(0.0, |(science, _)| *science);
-        (leader != pid && best > 0.0 && best >= margin * runner_up.max(0.0))
-            .then_some((leader, best, runner_up))
     }
 }
 

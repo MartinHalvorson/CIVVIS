@@ -2039,9 +2039,7 @@ impl AdvancedAi {
                 // (which `outmatched` reads under `war-policy-via-board`) is
                 // the stall the gene keeps. `false` with the gene off. See
                 // `advanced/prey_war_is_kept.rs`.
-                if !science_defensive_peace
-                    && self.prey_war_is_kept_with(g, pid, *other)
-                {
+                if !science_defensive_peace && self.prey_war_is_kept_with(g, pid, *other) {
                     self.journal_prey_war_is_kept(g, pid, *other);
                     continue;
                 }
@@ -2052,9 +2050,7 @@ impl AdvancedAi {
                 // Tribute needs a rout or a breached home city with an
                 // observed taker. Other reasons still give white peace,
                 // including the ordinary board policy. See the report flag.
-                if (!self.war_policy_via_board && outmatched)
-                    || home_front_truce.is_some()
-                {
+                if (!self.war_policy_via_board && outmatched) || home_front_truce.is_some() {
                     self.peace_routed.insert(*other);
                 }
                 // `peace-asks-a-city`: a white offer made from strength asks

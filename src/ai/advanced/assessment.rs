@@ -12,7 +12,6 @@
 //! the code is otherwise unchanged.
 
 use super::*;
-use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
@@ -155,37 +154,6 @@ impl AdvancedAi {
             LAND_GRAB_CITY_CEILING
         };
         (2 + land / LAND_GRAB_TILES_PER_CITY).clamp(LAND_GRAB_CITY_FLOOR, ceiling)
-    }
-
-    /// Whether every live major war against `pid` was opened by the other
-    /// side.
-    ///
-    /// A war we declared is one we chose and must pay for. A war declared on
-    /// us is a rival's move, and `WarRecord::declarer` is the engine's own
-    /// record of which is which — the same field the warmonger and grievance
-    /// accounting reads, so this cannot disagree with the rest of the game
-    /// about who started it. False when we are not at war with a major at all,
-    /// so the caller can use it as the whole condition.
-    pub(super) fn every_major_war_was_declared_on_us(&self, g: &Game, pid: usize) -> bool {
-        let mut any = false;
-        for other in g.players.iter().filter(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        }) {
-            any = true;
-            let key = (pid.min(other.id), pid.max(other.id));
-            match g.wars.get(&key) {
-                // No record is no evidence, and this gene only stands down on
-                // evidence: an unrecorded front counts as ours.
-                None => return false,
-                Some(war) if war.declarer == pid => return false,
-                Some(_) => {}
-            }
-        }
-        any
     }
 
     /// Whether a war nobody here chose should keep the empire's own victory
@@ -639,7 +607,6 @@ impl AdvancedAi {
         }
         let has_shipbuilding = g.players[pid].techs.contains(&crate::name!("shipbuilding"));
         let share_exclusions = has_shipbuilding || expansion_origins.len() > 1;
-        let mut room_score_cache = SettlementScores::default();
         let mut room_shared = SettlementScanShared::default();
         let has_site = if share_exclusions {
             expansion_origins.iter().any(|pos| {
@@ -1911,36 +1878,6 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Domination))
     }
 
-    /// The map-room census is allowed to count the scanner's emergency-grade
-    /// sites for a shared production profile. The ordinary Settler picker
-    /// still ranks normal sites first and reaches these only after those sites
-    /// have gone, so this raises the long-term plan without making a marginal
-    /// site outrank a good nearby one.
-    #[allow(clippy::too_many_arguments)]
-    fn settle_sites_for_room(
-        &self,
-        g: &Game,
-        pid: usize,
-        from: Pos,
-        radius: i32,
-        prefilter_limit: Option<usize>,
-        include_emergency: bool,
-        score_cache: &mut SettlementScores,
-        shared: &mut SettlementScanShared,
-    ) -> Vec<(Pos, f64)> {
-        self.settle_sites_scanning_shared(
-            g,
-            pid,
-            from,
-            radius,
-            prefilter_limit,
-            Some(score_cache),
-            false,
-            include_emergency,
-            Some(shared),
-        )
-    }
-
     /// How many more cities the map can actually seat, counted rather than
     /// assumed. See `city_target_meets_the_map`.
     ///
@@ -1968,75 +1905,5 @@ impl AdvancedAi {
         let mut score_cache = SettlementScores::default();
         let mut shared = SettlementScanShared::default();
         self.map_settlement_room_with_shared(g, pid, origins, wanted, &mut score_cache, &mut shared)
-    }
-
-    fn map_settlement_room_with_shared(
-        &self,
-        g: &Game,
-        pid: usize,
-        origins: &[Pos],
-        wanted: usize,
-        score_cache: &mut SettlementScores,
-        shared: &mut SettlementScanShared,
-    ) -> usize {
-        if wanted == 0 || origins.is_empty() {
-            return 0;
-        }
-        let radius = if g.players[pid].techs.contains(&crate::name!("shipbuilding")) {
-            g.map.width + g.map.height
-        } else {
-            10
-        };
-        let mut sites: Vec<(Pos, f64)> = if g.map.sphere().is_none()
-            && radius >= g.map.width.saturating_add(g.map.height)
-            && origins.len() > 1
-            && origins.iter().all(|&o| g.map.tiles.index_of(o).is_some())
-        {
-            self.settle_sites_for_origins_full_map(
-                g,
-                pid,
-                origins,
-                radius,
-                Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
-                self.shared_city_target,
-                score_cache,
-                shared,
-            )
-        } else {
-            let mut sites: Vec<(Pos, f64)> = Vec::new();
-            for origin in origins {
-                sites.extend(self.settle_sites_for_room(
-                    g,
-                    pid,
-                    *origin,
-                    radius,
-                    Some(SETTLEMENT_GLOBAL_PREFILTER_LIMIT),
-                    self.shared_city_target,
-                    score_cache,
-                    shared,
-                ));
-            }
-            sites
-        };
-        if sites.len() > 1 {
-            sites.sort_unstable_by_shared(|a, b| {
-                b.1.partial_cmp(&a.1)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.0.cmp(&b.0))
-            });
-        }
-        let mut seated: Vec<Pos> = Vec::new();
-        for (pos, _) in sites {
-            if seated
-                .iter()
-                .all(|taken| g.wdist(*taken, pos) >= SETTLEMENT_SPACING)
-            {
-                seated.push(pos);
-                if seated.len() >= wanted {
-                    break;
-                }
-            }
-        }
-        seated.len()
     }
 }

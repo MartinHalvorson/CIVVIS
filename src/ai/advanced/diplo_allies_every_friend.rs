@@ -77,58 +77,7 @@
 
 use super::*;
 
-/// The kinds asked, in order: by how often a declared friend accepted each
-/// on the live seat (Research 9 of 13, Economic 29 of 53, Cultural 8 of 21,
-/// Religious 2 of 6, Military 8 of 104).
-pub(super) const DIPLO_ALLY_KINDS: [&str; 5] =
-    ["research", "economic", "cultural", "religious", "military"];
-
-/// Turns before this desk asks one partner again, whatever the kind. Three
-/// times the agent's own retry floor (`AllianceRetryTurns`, 5): with four
-/// friends that all refuse, about one ask every four turns.
-pub(super) const DIPLO_ALLY_PARTNER_TURNS: u32 = 15;
-
-/// Grievances against a partner at or over this are a quarrel, not a
-/// friendship about to be deepened: the stock desk's own ceiling.
-pub(super) const DIPLO_ALLY_GRIEVANCE_CEILING: f64 = 75.0;
-
-impl AdvancedAi {
-    /// Whether `other` is a declared friend of `pid`: the host's own reading
-    /// of the leader's standing where the board carries one, the friendship
-    /// itself on a native board.
-    pub(super) fn diplo_ally_declared_friend(g: &Game, pid: usize, other: usize) -> bool {
-        match g.players[other].observed_diplomatic_state.get(&pid) {
-            Some(state) => state == "DECLARED_FRIEND",
-            None => g.are_friends(pid, other),
-        }
-    }
-
-    /// The last turn any desk asked `partner` for an alliance: this desk's
-    /// own asks and the shared memory the stock desk and the coalition write.
-    fn diplo_ally_last_ask(&self, partner: usize) -> Option<u32> {
-        std::iter::empty()
-            .chain(
-                self.alliance_ask_turns
-                    .get(&partner)
-                    .map(|(asked, _)| *asked),
-            )
-            .max()
-    }
-
-    /// Whether `kind` was asked of `partner` inside the refusal bar: by this
-    /// desk, or, for Research, by `research-alliance-first`.
-    fn diplo_ally_kind_barred(&self, g: &Game, partner: usize, kind: &str) -> bool {
-        let bar = super::alliance_remembers_the_refusal::ALLIANCE_REFUSAL_TURNS;
-        let research = if kind == "research" {
-            self.research_alliance_asked.get(&partner).copied()
-        } else {
-            None
-        };
-        std::iter::empty()
-            .chain(research)
-            .any(|asked| g.turn < asked.saturating_add(bar))
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

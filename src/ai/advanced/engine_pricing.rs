@@ -55,7 +55,7 @@
 use super::AdvancedAi;
 #[cfg(test)]
 use crate::game::effective_strength;
-use crate::game::{expected_damage, Game};
+use crate::game::Game;
 use crate::{ai::BasicAi, Pos};
 
 impl BasicAi {

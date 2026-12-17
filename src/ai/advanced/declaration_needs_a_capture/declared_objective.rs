@@ -39,12 +39,10 @@
 //! gate, so neither latches. Off, nothing reads the memo's readings and every
 //! plan is what it was.
 
-use super::{CaptureReading, CaptureVerdict, DECLARE_P};
+use super::CaptureVerdict;
 #[cfg(doc)]
 use super::{OPEN_WINDOW, WALLED_WINDOW};
 use crate::ai::advanced::AdvancedAi;
-use crate::game::Game;
-use crate::think;
 
 /// The latched city and its window.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,118 +59,7 @@ pub(crate) struct DeclaredCapture {
     journaled: Option<u32>,
 }
 
-impl AdvancedAi {
-    /// A gate Go this turn on a major we are now at war with: our own
-    /// declaration. Latched only while the plan aims at that major and its
-    /// first objective is another city.
-    fn latch_declared_capture(&mut self, g: &Game, pid: usize) {
-        let fresh: Vec<(usize, CaptureReading)> = {
-            let memo = self.declaration_capture_memo.borrow();
-            if memo.turn != g.turn {
-                return;
-            }
-            memo.go
-                .iter()
-                .filter(|(target, _)| g.is_at_war(pid, **target))
-                .map(|(target, reading)| (*target, reading.clone()))
-                .collect()
-        };
-        for (target, reading) in fresh {
-            if self
-                .declared_capture
-                .as_ref()
-                .is_some_and(|held| held.target == target && held.declared == g.turn)
-            {
-                continue;
-            }
-            let Some(plan) = self.plan.as_ref() else {
-                return;
-            };
-            if plan.target_player != Some(target) || plan.target_city == Some(reading.city) {
-                continue;
-            }
-            let displaced = plan.target_city;
-            self.declared_capture = Some(DeclaredCapture {
-                target,
-                city: reading.city,
-                displaced,
-                declared: g.turn,
-                until: g.turn + reading.window as u32,
-                read: Some((g.turn, Ok(reading.chance))),
-                journaled: None,
-            });
-            return;
-        }
-    }
-
-    /// Why the hold ends this turn, or `None` while it stands.
-    fn declared_capture_release(
-        &self,
-        g: &Game,
-        pid: usize,
-        hold: &mut DeclaredCapture,
-    ) -> Option<String> {
-        if g.turn > hold.until {
-            return Some(format!("the window closed at t{}", hold.until));
-        }
-        if !g.is_at_war(pid, hold.target) {
-            return Some("the war ended".to_string());
-        }
-        let Some(city) = g.cities.get(&hold.city) else {
-            return Some("the city is gone".to_string());
-        };
-        if city.owner != hold.target {
-            return Some(if city.owner == pid {
-                "the city is ours".to_string()
-            } else {
-                "the city changed hands".to_string()
-            });
-        }
-        let plan = self.plan.as_ref()?;
-        if plan.target_player != Some(hold.target) {
-            return Some("the campaign aims at another rival".to_string());
-        }
-        if plan
-            .target_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|c| c.owner != hold.target)
-        {
-            return Some("the campaign holds a city that is not theirs".to_string());
-        }
-        let stale = hold.read.as_ref().is_none_or(|(turn, _)| *turn != g.turn);
-        if stale {
-            let read = match self.declared_capture_reading(g, pid, hold.city) {
-                None => Err("no soldier of ours stands in reach of it".to_string()),
-                Some(reading) if reading.needs_breaker => Err(format!(
-                    "walls {} stand and nothing in the corps opens them",
-                    city.wall_hp.max(0)
-                )),
-                Some(reading) if reading.chance < DECLARE_P => Err(format!(
-                    "the forecast fell to {:.0}% within {} turns, under the gate's {:.0}%",
-                    reading.chance * 100.0,
-                    reading.window,
-                    DECLARE_P * 100.0
-                )),
-                Some(reading) => Ok(reading.chance),
-            };
-            hold.read = Some((g.turn, read));
-        }
-        match &hold.read {
-            Some((_, Err(why))) => Some(why.clone()),
-            _ => None,
-        }
-    }
-
-    /// The gate's own reading of `cid` with this turn's pool in reach.
-    fn declared_capture_reading(&self, g: &Game, pid: usize, cid: u32) -> Option<CaptureReading> {
-        let pos = g.cities.get(&cid)?.pos;
-        let pool = super::pool_in_reach(g, pid, pos);
-        if pool.is_empty() {
-            return None;
-        }
-        self.capture_reading(g, pid, cid, &pool)
-    }
-}
+impl AdvancedAi {}
 
 /// Record a Go reading for the latch. Read only with the gene on.
 pub(super) fn remember_go(memo: &mut super::CaptureMemo, target: usize, verdict: &CaptureVerdict) {

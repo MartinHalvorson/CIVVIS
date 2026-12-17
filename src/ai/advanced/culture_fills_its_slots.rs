@@ -66,63 +66,7 @@
 
 use super::*;
 
-/// The standard turn the claim opens at (60 at Online), the Score claim's.
-pub(crate) const CULTURE_SLOT_START_STANDARD: u32 = 90;
-
-/// The longest the claimed district may take, in standard turns (12 at
-/// Online).
-pub(crate) const CULTURE_SLOT_MAX_STANDARD: u32 = 18;
-
-/// The smallest city that claims: its second slot opens at four citizens.
-pub(crate) const CULTURE_SLOT_MIN_POP: i32 = 4;
-
-/// The most of the head item's cost that may already be paid.
-pub(crate) const CULTURE_SLOT_HEAD_PAID_SHARE: f64 = 0.25;
-
-/// The district families the claim places, in order: Science for Radio and
-/// Computers, then the trade routes.
-pub(crate) const CULTURE_SLOT_FAMILIES: [&str; 3] = ["campus", "commercial_hub", "harbor"];
-
-/// A city attacked within this many turns keeps its queue.
-const CULTURE_SLOT_ATTACK_MEMORY: u32 = 4;
-
-impl AdvancedAi {
-    /// The gene is on and the seat aims at Culture.
-    pub(super) fn culture_fills_its_slots(&self) -> bool {
-        false
-    }
-
-    /// Whether the queue head `item` may wait for a district that costs
-    /// `district_cost`. See the module.
-    pub(super) fn culture_slot_may_defer(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: &Item,
-        district_cost: f64,
-    ) -> bool {
-        let yields = match item {
-            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-                    && spec
-                        .district
-                        .is_none_or(|district| g.district_family(district) != "theater_square")
-            }),
-            Item::District { district, .. } => g.district_family(*district) == "neighborhood",
-            Item::Unit { unit } => unit == "spy",
-            _ => false,
-        };
-        let cost = g.item_cost_for_city(pid, cid, item);
-        let invested = g.item_invested_production(cid, item);
-        yields
-            && invested <= CULTURE_SLOT_HEAD_PAID_SHARE * cost
-            && cost - invested >= district_cost
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

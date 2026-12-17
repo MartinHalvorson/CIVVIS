@@ -55,51 +55,7 @@
 
 use super::*;
 
-impl AdvancedAi {
-    /// The Great Person cards a Culture seat wants, in the order it wants
-    /// them. Empty with the gene off, off the Culture lane or once it is lost.
-    pub(super) fn culture_great_person_cards(
-        &self,
-        g: &Game,
-        pid: usize,
-        city_ids: &[u32],
-    ) -> Vec<&'static str> {
-        Vec::new()
-    }
-
-    fn creator_card_can_help(g: &Game, pid: usize, kind: &str) -> bool {
-        let player = &g.players[pid];
-        if let Some(exhausted) = &player.live_great_person_exhausted {
-            return !exhausted.contains(kind);
-        }
-        if player.live_great_person_offers.is_some() || player.live_open_great_work_slots.is_some()
-        {
-            // An older host may omit exhaustion. A gap between offers does
-            // not end a class, and CIVVIS's local offer can be a different one.
-            return true;
-        }
-        g.great_person_class_earnable(pid, kind)
-            && (player.gpp.get(kind).copied().unwrap_or_default() < g.gp_cost(pid, kind)
-                || g.can_activate_current_great_person(pid, kind))
-    }
-
-    /// Art Museums (or a civilization's replacement) standing in our cities.
-    fn art_museums(g: &Game, city_ids: &[u32]) -> usize {
-        city_ids
-            .iter()
-            .filter_map(|city| g.cities.get(city))
-            .map(|city| {
-                city.buildings
-                    .iter()
-                    .filter(|building| {
-                        g.building_is_family(*building, crate::name!("art_museum"))
-                            && !city.pillaged_buildings.contains(*building)
-                    })
-                    .count()
-            })
-            .sum()
-    }
-}
+impl AdvancedAi {}
 
 #[cfg(test)]
 mod tests;

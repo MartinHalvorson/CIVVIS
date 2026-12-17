@@ -279,16 +279,6 @@ pub const DEFEND_MARGIN: f64 = 1.2;
 pub const BREAKER_GUNS_MAX: usize = 3;
 /// A Siege row's requirement is the campaign bill times this.
 pub const SIEGE_MARGIN: f64 = 1.25;
-/// `siege-ranged-floor`: the ranged bodies a Siege row asks for whatever its
-/// bill. The bill prices the defenders, not the city: live King
-/// 2026-10-03T115745Z sieged unwalled Pest on a bill of 31-79 with two to
-/// four bodies while ten held in reserve at home, landed one Archer shot a
-/// turn (11-14 damage, below the city's heal), and Pest walled at turn 78
-/// with the city at 183 of 200. Three shooters out-damage the heal.
-pub const SIEGE_RANGED_FLOOR: usize = 3;
-/// `siege-ranged-floor`: the field bodies a Siege row asks for, the shooters
-/// and a melee taker with a spare.
-pub const SIEGE_BODY_FLOOR: usize = 5;
 
 /// A camp's requirement is its guard's strength times this.
 pub const CAMP_MARGIN: f64 = 1.5;
@@ -3114,7 +3104,7 @@ impl AdvancedAi {
                 hostile_seats.push(barb);
             }
         }
-        let objective_enemies = self.one_war_objective_enemies(g, plan.threatened_city, &enemies);
+        let objective_enemies = self.one_war_objective_enemies(&enemies);
         let arena = g.is_arena();
         let muster_radius = self.base.w.muster_radius.round().max(1.0) as i32;
         // Pre-filter observed hostile military units once outside the per-force

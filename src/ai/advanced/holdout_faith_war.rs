@@ -52,12 +52,6 @@ use super::*;
 
 /// A faith at this share of a city's strongest pressure is converting it.
 const CONVERTING_SHARE: f64 = 0.6;
-/// `holdout-keeps-the-faith-war-2`: the founder's race reading (living
-/// majors following its faith, as a percentage) at which its last holdout
-/// keeps the war whatever its own cities' conversion.
-pub(crate) const MATCH_POINT_RACE: usize = 75;
-/// A city hit within this many turns is under attack.
-const RECENTLY_HIT_TURNS: u32 = 2;
 
 impl AdvancedAi {
     /// Our cities following `faith` or being converted to it.
@@ -77,43 +71,6 @@ impl AdvancedAi {
                         .is_some_and(|pressure| *pressure + 1e-9 >= top * CONVERTING_SHARE)
             })
             .count()
-    }
-
-    /// Our capital hit within [`RECENTLY_HIT_TURNS`] turns, or under fire on
-    /// the board: the war that threatens elimination.
-    fn our_capital_besieged(&self, g: &Game, pid: usize) -> bool {
-        g.player_city_ids(pid).into_iter().any(|cid| {
-            g.cities.get(&cid).is_some_and(|city| {
-                city.is_capital
-                    && (city.last_attacked > 0
-                        && g.turn.saturating_sub(city.last_attacked) <= RECENTLY_HIT_TURNS)
-            })
-        })
-    }
-
-    /// The journal line for a withheld offer or a refused one.
-    pub(crate) fn journal_holdout_keeps_the_faith_war(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        refused: bool,
-    ) {
-        if !self.journal().wants(crate::reasoning::Level::Decision) {
-            return;
-        }
-        let faith = g.players[rival].religion.clone().unwrap_or_default();
-        let on_it = Self::our_cities_on_the_faith(g, pid, &faith);
-        let cities = g.player_city_ids(pid).len();
-        let what = if refused {
-            "Refusing peace with"
-        } else {
-            "Keeping the war with"
-        };
-        think!(self.journal(), Diplomacy, Decision,
-               "{what} {}", g.players[rival].civ;
-               "holdout-keeps-the-faith-war: we are {}'s last holdout and {on_it} of our {cities} cities follow it or are converting; at war our soldiers condemn its spreaders",
-               faith);
     }
 }
 

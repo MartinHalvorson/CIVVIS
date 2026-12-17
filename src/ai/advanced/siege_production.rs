@@ -21,7 +21,6 @@ pub(super) const SHORTFALL_SIEGE_CAP: usize = 3;
 /// to breach against 5.2 turns of endurance. Its reservation had stopped at
 /// three guns.
 pub(super) const HEAVY_WALL_HP: i32 = 300;
-pub(super) const HEAVY_WALL_SIEGE_CAP: usize = 5;
 
 /// `breaker-supply-scales`: a target whose full walls reach this many hit
 /// points (Medieval Walls or better) is supplied with guns in parallel.

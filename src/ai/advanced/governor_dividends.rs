@@ -81,25 +81,6 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether a relocation of `governor` was already requested this turn: an
-    /// asynchronous host assignment can still show the old post on another
-    /// frame of the same turn.
-    pub(super) fn governor_requested_this_turn(&self, g: &Game, governor: &str) -> bool {
-        self.live_governor_assignment_adapter
-            && self
-                .remembered_governor_posts
-                .get(governor)
-                .is_some_and(|post| post.last_request == Some(g.turn))
-    }
-
-    /// Record a relocation request of `governor` this turn; see
-    /// [`Self::governor_requested_this_turn`].
-    pub(super) fn note_governor_request(&mut self, g: &Game, governor: &str) {
-        if let Some(post) = self.remembered_governor_posts.get_mut(governor) {
-            post.last_request = Some(g.turn);
-        }
-    }
-
     /// Enable this independently screenable governor relocation.
     pub fn enable_amani_follows_suzerainty(&mut self) {
         self.amani_follows_suzerainty = true;

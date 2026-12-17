@@ -515,29 +515,6 @@ impl AdvancedAi {
         }
         false
     }
-
-    /// Locality is the city's owned tiles, not a forecast of a future route.
-    /// Repairs count even when no new improvement can be built. A recent
-    /// attack or current barbarian alarm keeps this civilian purchase away.
-    fn treasury_builder_city_has_work(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        if (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || self.base.barbarian_local_alarm_for_controller(g, pid, cid)
-        {
-            return false;
-        }
-        let _memo = g.query_memo();
-        city.owned_tiles.iter().any(|pos| {
-            let Some(tile) = g.map.get(*pos) else {
-                return false;
-            };
-            tile.owner_city == Some(cid)
-                && ((tile.pillaged && tile.improvement.is_some())
-                    || g.valid_improvements(pid, *pos)
-                        .iter()
-                        .any(|name| g.rules.improvements[name].builder_buildable))
-        })
-    }
 }
 
 #[cfg(test)]

@@ -772,7 +772,7 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> bool {
-        self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target, None)
+        self.builder_step_toward_barbarian_safe_with_routed(g, pid, uid, target)
     }
 
     pub(super) fn builder_step_toward_barbarian_safe_with_routed(
@@ -781,7 +781,6 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         target: Pos,
-        precomputed_routed: Option<Option<Pos>>,
     ) -> bool {
         self.base.step_toward(g, pid, uid, target)
     }
@@ -1184,13 +1183,7 @@ impl AdvancedAi {
         let stepped = if self.builder_reach_safety_on() {
             self.builder_step_out_of_reach_with_routed(game, pid, uid, target, precomputed_routed)
         } else {
-            self.builder_step_toward_barbarian_safe_with_routed(
-                game,
-                pid,
-                uid,
-                target,
-                precomputed_routed,
-            )
+            self.builder_step_toward_barbarian_safe_with_routed(game, pid, uid, target)
         };
         if stepped {
             let after = game.units[&uid].pos;

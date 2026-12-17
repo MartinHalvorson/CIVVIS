@@ -17,21 +17,6 @@ impl AdvancedAi {
                     .is_some_and(|foundation| foundation.district == *district)
             })
     }
-
-    pub(super) fn campus_research_building(g: &Game, item: &Item) -> bool {
-        let Item::Building { building } = item else {
-            // This predicate protects the catch-up pass's fresh reservation
-            // before it has invested its first hammer, including completion
-            // of the district that makes those buildings possible.
-            return Self::placed_campus_research_item(g, item);
-        };
-        let spec = &g.rules.buildings[building];
-        !spec.wonder
-            && spec.yields.science > 0.0
-            && spec
-                .district
-                .is_some_and(|district| g.district_family(district) == "campus")
-    }
 }
 
 #[cfg(test)]

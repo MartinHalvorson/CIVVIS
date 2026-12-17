@@ -371,40 +371,6 @@ impl AdvancedAi {
         self.open_city_take_of(g, pid, rival).is_some()
     }
 
-    /// `one_war_choose_front`: the enemy whose open city our takers can
-    /// take, while `current` offers none. `None` with the gene off.
-    pub(crate) fn open_city_front_swap(
-        &self,
-        g: &Game,
-        pid: usize,
-        current: Option<usize>,
-        enemies: &[usize],
-    ) -> Option<usize> {
-        if !self.open_city_objective_on(g)
-            || Self::our_cities_falling(g, pid)
-            || current.is_some_and(|front| self.open_city_take_of(g, pid, front).is_some())
-        {
-            return None;
-        }
-        let take = enemies
-            .iter()
-            .filter_map(|rival| self.open_city_take_of(g, pid, *rival))
-            .min_by_key(|take| (take.turns, take.city))?;
-        if current != Some(take.rival) {
-            if let Some(city) = g.cities.get(&take.city) {
-                think!(self.journal(), Strategy, Strategy,
-                       "Front turns to {}", g.players[take.rival].civ;
-                       "open-city-is-the-objective: {} has no walls and {} taker(s) take it in {} turn(s); {}",
-                       city.name, take.takers, take.turns,
-                       current.map_or_else(
-                           || "no front was chosen".to_string(),
-                           |front| format!("{} offers no open city in reach", g.players[front].civ));
-                       city.pos);
-            }
-        }
-        Some(take.rival)
-    }
-
     /// The peace desk: whether the war with `rival` is kept for its open
     /// city — the capture stands, no city of ours is falling and our power
     /// is at least [`OPEN_CITY_PEACE_POWER`] times theirs. `false` with the
