@@ -550,8 +550,6 @@ impl AdvancedAi {
         /// Opt-in `faith-strike-at-a-quiet-parity`; see
         /// `AdvancedAi::faith_strike_at_a_quiet_parity`.
         faith_strike_at_a_quiet_parity => enable_faith_strike_at_a_quiet_parity, disable_faith_strike_at_a_quiet_parity;
-        /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
-        flower_power_in_the_dark => enable_flower_power_in_the_dark, disable_flower_power_in_the_dark;
         /// `first-capital-before-the-walls`: see
         /// `advanced/first_capital_before_the_walls.rs`.
         first_capital_before_the_walls => enable_first_capital_before_the_walls, disable_first_capital_before_the_walls;
@@ -745,8 +743,6 @@ impl AdvancedAi {
         /// Opt-in gene `last-charge-joins-the-army`; see
         /// `advanced/apostle_army.rs`.
         last_charge_joins_the_army => enable_last_charge_joins_the_army, disable_last_charge_joins_the_army;
-        /// Opt-in `modernization-prices-the-path`; see `modernization_prices_the_path`.
-        modernization_prices_the_path => enable_modernization_prices_the_path, disable_modernization_prices_the_path;
         /// Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
         no_city_limit => enable_no_city_limit, disable_no_city_limit;
         /// `land-recon-before-the-first-capital`: the missing land recon arm
@@ -1057,10 +1053,6 @@ impl AdvancedAi {
         /// whose cities we cannot see enough of has a spreader looking for
         /// them; see `advanced/religion_seat_seeks_the_unseen_rival.rs`.
         religion_seat_seeks_the_unseen_rival => enable_religion_seat_seeks_the_unseen_rival, disable_religion_seat_seeks_the_unseen_rival;
-        /// Opt-in gene `religion-seat-spends-the-whole-bank`: the Faith the
-        /// corps caps leave banked buys spreaders in every city that sells
-        /// one; see `advanced/religion_seat_spends_the_whole_bank.rs`.
-        religion_seat_spends_the_whole_bank => enable_religion_seat_spends_the_whole_bank, disable_religion_seat_spends_the_whole_bank;
         /// Opt-in gene `religion-seat-second-city-first`: a one-city Religion
         /// seat's first Settler before the Holy Site chain; see
         /// `advanced/religion_seat_second_city_first.rs`.
@@ -1497,12 +1489,6 @@ impl AdvancedAi {
         /// Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see
         /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
         unfriendly_soldiers_make_a_neighbour => enable_unfriendly_soldiers_make_a_neighbour, disable_unfriendly_soldiers_make_a_neighbour;
-        /// Opt-in gene `walls-down-stack-keeps-the-melee`; see
-        /// `advanced/walls_down_stack_keeps_the_melee.rs`.
-        walls_down_stack_keeps_the_melee => enable_walls_down_stack_keeps_the_melee, disable_walls_down_stack_keeps_the_melee;
-        /// Opt-in gene `war-upgrade-outranks-the-far-rocket`; see
-        /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
-        war_upgrade_outranks_the_far_rocket => enable_war_upgrade_outranks_the_far_rocket, disable_war_upgrade_outranks_the_far_rocket;
         /// Opt-in gene `wounded-walks-home-to-heal`; see
         /// `advanced/wounded_walks_home_to_heal.rs`.
         wounded_walks_home_to_heal => enable_wounded_walks_home_to_heal, disable_wounded_walks_home_to_heal;
@@ -3186,8 +3172,6 @@ impl AdvancedAi {
         /// Opt-in gene `industrial-zone-claims-the-producer-queue`; see
         /// `AdvancedAi::claim_producer_zone`.
         industrial_zone_claims_the_producer_queue => enable_industrial_zone_claims_the_producer_queue, disable_industrial_zone_claims_the_producer_queue;
-        /// Opt-in Science University priority before industrial claims.
-        universities_before_the_forge => enable_universities_before_the_forge, disable_universities_before_the_forge;
         /// Move a one-war front cut off from every land road to an enemy the
         /// army can walk to. Opt-in gene `sea-locked-front-moves-on`; see
         /// `advanced/sea_locked_front.rs`.
@@ -3298,9 +3282,6 @@ impl AdvancedAi {
         solvent_or_hold => enable_solvent_or_hold, disable_solvent_or_hold;
         /// Opt-in gene `bankruptcy-exits-the-drain`; see `advanced/solvency.rs`.
         bankruptcy_exits_the_drain => enable_bankruptcy_exits_the_drain, disable_bankruptcy_exits_the_drain;
-        /// Opt-in gene `neighborhood-houses-the-capped-city`; see
-        /// `advanced/neighborhood_houses_the_capped_city.rs`.
-        neighborhood_houses_the_capped_city => enable_neighborhood_houses_the_capped_city, disable_neighborhood_houses_the_capped_city;
         /// Prepare a watched frontier city's first fortifications before war.
         frontier_walls_before_the_surprise => enable_frontier_walls_before_the_surprise, disable_frontier_walls_before_the_surprise;
         /// Prefer the wall branch for siege guns in a walled major-war campaign.

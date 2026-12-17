@@ -275,11 +275,7 @@ impl AdvancedAi {
             .into_iter()
             // One obsolete scout must not displace the empire's victory lane.
             .filter(|(_, (count, _))| *count >= 2)
-            .max_by(|(a, (_, av)), (b, (_, bv))| {
-                self.modernization_research_value(g, pid, *a, *av)
-                    .total_cmp(&self.modernization_research_value(g, pid, *b, *bv))
-                    .then_with(|| b.cmp(a))
-            })
+            .max_by(|(a, (_, av)), (b, (_, bv))| av.total_cmp(bv).then_with(|| b.cmp(a)))
             .map(|(tech, _)| tech)
     }
 
@@ -480,17 +476,6 @@ impl AdvancedAi {
                 }
                 _ => rival_launch_goal,
             };
-            // `war-upgrade-outranks-the-far-rocket`: the wartime army upgrade a
-            // few turns of research away takes a far Rocketry goal's slot while
-            // a city of ours is under attack. `None` with the gene off. See
-            // `advanced/war_upgrade_outranks_the_far_rocket.rs`.
-            let far_rocket_upgrade = self.war_upgrade_before_the_far_rocket(
-                g,
-                pid,
-                plan,
-                rival_launch_goal,
-                wartime_modernization_goal,
-            );
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
             let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
@@ -836,12 +821,6 @@ impl AdvancedAi {
                 _ if first_launch_goal.is_some() => first_launch_goal,
                 // `rival-launch-outranks-the-army-upgrade`: a rival's landed
                 // launch puts Rocketry ahead of the modernization chain.
-                // `war-upgrade-outranks-the-far-rocket`: a cheap army upgrade
-                // at war ahead of a far Rocketry goal. See
-                // `advanced/war_upgrade_outranks_the_far_rocket.rs`.
-                _ if far_rocket_upgrade.is_some() => {
-                    far_rocket_upgrade.map(|pick| pick.tech.as_str())
-                }
                 _ if urgent_rocket_path.is_some() => urgent_rocket_path,
                 // `education-follows-the-library`: Education (or a step at
                 // most two short of it) takes the modernization's slot, behind
@@ -1408,11 +1387,6 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
-                            } else if let Some(pick) = far_rocket_upgrade
-                                .as_ref()
-                                .filter(|pick| pick.tech.as_str() == goal)
-                            {
-                                Self::war_upgrade_far_rocket_reason(g, pick, step)
                             } else if rival_launch_goal == Some(goal)
                                 && self.rival_launch_rocketry_goal(g, pid).is_none()
                             {
