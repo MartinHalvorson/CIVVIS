@@ -295,10 +295,6 @@ pub(super) struct UnitOrderBook {
     /// The unit of the ladder pass in progress and its owner read before the
     /// pass (`advanced/unit_owner.rs`).
     ladder: Option<(u32, Option<unit_owner::Owner>)>,
-    /// `one-owner-per-unit`'s rehearsal: the crossings it would refuse.
-    /// Only a rehearsal clone watches.
-    watching: bool,
-    crossings: Vec<(u32, unit_owner::Owner, OrderStep)>,
     /// The last turn the battle plan credited an order: its claim set holds
     /// the previous turn's units until the plan runs again.
     plan_turn: Option<u32>,
@@ -507,17 +503,6 @@ impl AdvancedAi {
         self.credit_orders(g, step);
         self.unit_orders.ladder = None;
         acted
-    }
-
-    pub(super) fn note_crossing_for_the_gene(
-        &mut self,
-        uid: u32,
-        owner: unit_owner::Owner,
-        step: OrderStep,
-    ) {
-        if self.unit_orders.watching {
-            self.unit_orders.crossings.push((uid, owner, step));
-        }
     }
 
     /// Whether `battle_planner_ordered` is this turn's plan rather than the

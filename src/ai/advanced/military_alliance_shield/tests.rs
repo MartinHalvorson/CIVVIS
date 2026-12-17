@@ -66,10 +66,6 @@ fn asks(game: &Game) -> Vec<(usize, Option<String>, bool)> {
         .collect()
 }
 
-fn counter(game: &Game, key: &str) -> Option<i64> {
-    game.players[0].counters.get(key).copied()
-}
-
 #[test]
 fn military_alliance_shield_is_opt_in() {
     opt_in_off_in_both_controllers("military-alliance-shield-2", |ai| {

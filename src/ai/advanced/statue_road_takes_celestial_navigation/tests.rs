@@ -47,11 +47,68 @@ fn coast() -> Game {
 /// and this gene when `gene`.
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
-    ai.enable_diplo_seat_statue_harbor_2();
     ai.enable_science_seat_builds_the_statue();
     ai.enable_culture_and_religion_build_the_statue();
     if gene {
         ai.enable_statue_road_takes_celestial_navigation();
     }
     ai
+}
+
+/// See the module: the road to Celestial Navigation is credited for a
+/// coastal seat that will reach for the Statue, and nothing else is.
+#[test]
+fn the_statue_seat_takes_the_road_to_the_harbor() {
+    let mut game = coast();
+    assert!(
+        AdvancedAi::statue_still_open(&game),
+        "fixture: the Statue is open"
+    );
+    for target in [
+        VictoryTarget::Religion,
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Diplomacy,
+    ] {
+        let on = seat(target, true);
+        let off = seat(target, false);
+        for tech in ["sailing", "astrology", "celestial_navigation"] {
+            assert_eq!(
+                on.statue_road_research_value(&game, 0, tech),
+                STATUE_ROAD_VALUE,
+                "{target:?} {tech}"
+            );
+            assert_eq!(off.statue_road_research_value(&game, 0, tech), 0.0);
+        }
+        assert_eq!(on.statue_road_research_value(&game, 0, "shipbuilding"), 0.0);
+        assert_eq!(on.statue_road_research_value(&game, 0, "writing"), 0.0);
+    }
+    let on = seat(VictoryTarget::Religion, true);
+
+    // A seat without the Statue's Harbor claim does not reach for it.
+    let mut bare = AdvancedAi::targeting(VictoryTarget::Religion);
+    bare.enable_statue_road_takes_celestial_navigation();
+    assert_eq!(
+        bare.statue_road_research_value(&game, 0, "celestial_navigation"),
+        0.0
+    );
+
+    // Before turn 60 Online: nothing.
+    game.turn -= 1;
+    assert_eq!(on.statue_road_research_value(&game, 0, "sailing"), 0.0);
+    game.turn += 1;
+
+    // The Diplomatic victory off: the Statue's points count for nothing.
+    game.victory_conditions.diplomatic = false;
+    assert_eq!(on.statue_road_research_value(&game, 0, "sailing"), 0.0);
+    game.victory_conditions.diplomatic = true;
+
+    // Known: nothing left to credit.
+    game.players[0]
+        .techs
+        .insert(Name::new("celestial_navigation"));
+    assert_eq!(
+        on.statue_road_research_value(&game, 0, "celestial_navigation"),
+        0.0
+    );
 }

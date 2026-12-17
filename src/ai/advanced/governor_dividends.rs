@@ -1,5 +1,5 @@
 //! Revisit governor posts when the original city's job has moved elsewhere.
-//! Five independent opt-ins; existing appointments and title spending are intact.
+//! Three independent opt-ins; existing appointments and title spending are intact.
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
@@ -142,17 +142,13 @@ impl AdvancedAi {
         probe
     }
 
-    fn governor_dividend_reading(g: &Game, pid: usize, governor: &str) -> f64 {
+    fn governor_dividend_reading(g: &Game, pid: usize) -> f64 {
         let _memo = g.query_memo();
         g.player_city_ids(pid)
             .into_iter()
             .map(|cid| {
                 let y = g.city_yields(cid);
-                if governor == "pingala" {
-                    y.science + 0.5 * y.culture
-                } else {
-                    y.gold
-                }
+                y.science + 0.5 * y.culture
             })
             .sum()
     }
@@ -202,17 +198,10 @@ impl AdvancedAi {
                 && (!state.promotions.contains("provision")
                     || state.promotions.contains("vertical_integration")
                     || state.promotions.contains("industrialist")))
-            || (governor == "liang"
-                && (state.promotions.contains("reinforced_materials")
-                    || state.promotions.contains("water_works")))
         {
             return None;
         }
-        let job = match governor {
-            "magnus" => Some("settler"),
-            "liang" => Some("builder"),
-            _ => None,
-        };
+        let job = (governor == "magnus").then_some("settler");
         if let Some(job) = job {
             // Do not abandon an existing unit or district-production job.
             if old_city.queue.first().is_some_and(|item| {
@@ -223,16 +212,15 @@ impl AdvancedAi {
                 return None;
             }
         }
-        let economic = matches!(governor, "pingala" | "reyna");
+        let economic = governor == "pingala";
         let baseline = economic.then(|| {
             Self::governor_dividend_reading(
                 &Self::governor_dividend_world(g, pid, governor, None),
                 pid,
-                governor,
             )
         });
-        let old_gain = baseline
-            .map(|base| (Self::governor_dividend_reading(g, pid, governor) - base).max(0.0));
+        let old_gain =
+            baseline.map(|base| (Self::governor_dividend_reading(g, pid) - base).max(0.0));
         let mut best: Option<(f64, u32)> = None;
         for cid in g.cities.keys().copied() {
             let city = &g.cities[&cid];
@@ -276,8 +264,7 @@ impl AdvancedAi {
                 1.0 / turns
             } else if economic {
                 let probe = Self::governor_dividend_world(g, pid, governor, Some(cid));
-                let gain =
-                    Self::governor_dividend_reading(&probe, pid, governor) - baseline.unwrap();
+                let gain = Self::governor_dividend_reading(&probe, pid) - baseline.unwrap();
                 let old = old_gain.unwrap();
                 if gain <= old * 1.25 + 1.0 {
                     continue;

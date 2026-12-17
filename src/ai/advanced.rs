@@ -9826,11 +9826,6 @@ const INDUSTRIAL_BUILDINGS_BEFORE_PROJECTS: [&str; 5] = [
 /// See `campus_through_expansion`: the Science lane's Campus arm, paid to a
 /// Science seat's Campus while its plan still reads Expansion.
 const CAMPUS_THROUGH_EXPANSION_DISTRICT: f64 = 170.0;
-/// See `campus_before_halfway`: the population at which a city can staff a
-/// Library, and from which the Campus keeps asking past the half-empire
-/// coverage cliff. Named by the 2026-08-19 repair note above
-/// `campus_keeps_asking` and never wired until the gene.
-const CAMPUS_EVERY_CITY_POP_FLOOR: i32 = 4;
 /// See `trade_route_network`: a Commercial Hub, or a Harbor where no Hub
 /// stands, beside a standing Campus — below the Campus's own 170 so the
 /// research district keeps first claim on a city.

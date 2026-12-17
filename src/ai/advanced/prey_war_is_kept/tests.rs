@@ -59,3 +59,27 @@ fn a_rival_near_our_power_or_at_peace_is_not_kept() {
     }
     assert!(!ai.prey_war_is_kept_with(&game, 0, 1), "not prey");
 }
+
+#[test]
+fn a_faith_war_on_prey_stays_a_front() {
+    let mut game = prey_at_war();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_faith_strike_wipes_the_spreaders();
+    ai.faith_war_before_the_flip_war = Some(super::super::faith_war_before_the_flip::FaithWar {
+        rival: 1,
+        opened: 88,
+        spreader_seen: 88,
+    });
+    assert_eq!(ai.no_front_rivals(&game, 0), vec![1], "gene off: no front");
+
+    ai.enable_prey_war_is_kept();
+    assert!(ai.no_front_rivals(&game, 0).is_empty());
+    assert_eq!(ai.without_faith_war(&game, 0, vec![1]), vec![1]);
+
+    // A rival grown back to our power is exempt again.
+    let capital = game.cities[&game.player_city_ids(1)[0]].pos;
+    for _ in 0..5 {
+        game.spawn_test_unit("swordsman", 1, capital);
+    }
+    assert_eq!(ai.no_front_rivals(&game, 0), vec![1], "not prey");
+}

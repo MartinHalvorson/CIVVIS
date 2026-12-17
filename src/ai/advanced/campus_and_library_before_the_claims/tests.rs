@@ -1,18 +1,7 @@
 use super::*;
 use crate::ai::industrial_zones::tests::producer_empire;
 use crate::rules::Yields;
-use crate::setup::GameSpeed;
 use std::sync::Arc;
-
-fn granary() -> Item {
-    Item::Building {
-        building: crate::name!("granary"),
-    }
-}
-
-fn head(g: &Game, cid: u32) -> Option<Item> {
-    g.cities[&cid].queue.first().cloned()
-}
 
 fn calm_plan(g: &Game) -> StrategicPlan {
     StrategicPlan {
@@ -24,105 +13,6 @@ fn calm_plan(g: &Game) -> StrategicPlan {
         assessed_turn: g.turn,
         rush: false,
     }
-}
-
-fn quote(g: &mut Game, cid: u32, item: &Item, turns: f64, cost: f64) {
-    Arc::make_mut(&mut g.host_buildable)
-        .entry(cid)
-        .or_default()
-        .insert(
-            Game::production_block_key(item),
-            crate::game::HostMenuEntry {
-                cost: Some(cost),
-                turns: Some(turns),
-            },
-        );
-}
-
-/// A model of the live Gran Colombia seat at Online t45, not a native
-/// replay: three cities on flat grassland hills, the capital (5 citizens,
-/// 11 Production) building a Granary with 5 paid and a five-turn first
-/// Campus quoted there, the other two at one citizen. The gene is armed;
-/// `near-done-work-finishes` is off so only this gene decides.
-fn campus_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    campus_board_with(3)
-}
-
-/// [`campus_board`] with `cities` founded cities (three to six).
-fn campus_board_with(cities: usize) -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    let mut g = Game::new_full(2, 36, 20, 95_345, 250, 0, false);
-    g.units.clear();
-    for tile in g.map.tiles.values_mut() {
-        tile.terrain = crate::name!("grassland");
-        tile.hills = true;
-        tile.feature = None;
-        tile.resource = None;
-    }
-    g.players[0].civ = "Gran Colombia".to_string();
-    for tech in ["pottery", "writing", "mining", "masonry", "bronze_working"] {
-        g.players[0].techs.insert(Name::new(tech));
-    }
-    let ids: Vec<_> = [(5, 5), (15, 5), (25, 5), (15, 14), (5, 14), (25, 14)]
-        .into_iter()
-        .take(cities)
-        .map(|pos| g.found_city_for(0, pos, None))
-        .collect();
-    g.game_speed = GameSpeed::Online;
-    g.turn = 45;
-    for &id in &ids {
-        let city = g.cities.get_mut(&id).unwrap();
-        city.pop = 1;
-        city.production = 0.0;
-        city.queue = vec![Item::Building {
-            building: crate::name!("walls"),
-        }];
-        let production = g.city_yields(id).production;
-        Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
-            id,
-            Yields {
-                production: 11.0 - production,
-                ..Default::default()
-            },
-        );
-    }
-    let cid = ids[0];
-    let capital = g.cities.get_mut(&cid).unwrap();
-    capital.pop = 5;
-    capital.queue = vec![granary()];
-    capital.production = 5.0;
-    let campus = BasicAi::first_campus_item(&g, 0, cid).unwrap();
-    quote(&mut g, cid, &campus, 5.0, 56.0);
-    // The host's quote: a Granary is 65 Production at Online.
-    quote(&mut g, cid, &granary(), 6.0, 65.0);
-    assert!(
-        g.item_cost_for_city(0, cid, &granary()) - 5.0 > 2.0 * g.city_yields(cid).production,
-        "fixture: the Granary is turns from done"
-    );
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_science_campus_and_library_pass_the_claims();
-    ai.disable_near_done_work_finishes();
-    let plan = calm_plan(&g);
-    assert!(ai
-        .free_slot_campus_item(&g, 0, cid, &plan)
-        .is_some_and(|(item, turns)| item == campus && turns == 5.0));
-    (g, ai, cid, plan, campus)
-}
-
-/// [`campus_board_with`]'s capital training the early floor's Settler, `paid`
-/// of 85 Production in, with `no-city-limit` armed as on the live seat (the
-/// floor reads the plan's nine cities) and `first-campus-before-the-settler`
-/// off.
-fn floor_settler_board(cities: usize, paid: f64) -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    let (mut g, mut ai, cid, plan, campus) = campus_board_with(cities);
-    let settler = AdvancedAi::early_settler_item();
-    quote(&mut g, cid, &settler, 8.0, 85.0);
-    let capital = g.cities.get_mut(&cid).unwrap();
-    capital.queue = vec![settler];
-    capital.production = paid;
-    ai.enable_early_settler_floor();
-    ai.enable_no_city_limit();
-    assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
-    (g, ai, cid, plan, campus)
 }
 
 fn university() -> Item {

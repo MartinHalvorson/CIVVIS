@@ -1,5 +1,5 @@
 use super::*;
-use crate::ai::advanced::{genes, GrandStrategy};
+use crate::ai::advanced::GrandStrategy;
 use crate::name::Name;
 use crate::setup::GameSpeed;
 use std::collections::BTreeSet;

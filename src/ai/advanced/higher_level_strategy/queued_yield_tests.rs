@@ -3,22 +3,7 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
-fn add_district(g: &mut Game, cid: u32, kind: &str) {
-    let pos = g.cities[&cid]
-        .owned_tiles
-        .iter()
-        .copied()
-        .find(|pos| *pos != g.cities[&cid].pos && g.map.get(*pos).unwrap().district.is_none())
-        .unwrap();
-    g.map.tiles.get_mut(&pos).unwrap().district = Some(kind.into());
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .districts
-        .insert(kind.into(), pos);
-}
-
-fn board(debt: Debt, gap: f64) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], Item) {
+fn board(gap: f64) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], Item) {
     let mut g = Game::new(2, 32, 22, 914_357_002, 250, 0);
     g.game_speed = GameSpeed::Online;
     g.units.clear();
@@ -39,23 +24,9 @@ fn board(debt: Debt, gap: f64) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], It
         city.production = 0.0;
     }
     let mut ai = AdvancedAi::new();
-    let item = match debt {
-        Debt::Culture => {
-            ai.enable_culture_building_catchup_3();
-            Item::Building {
-                building: crate::name!("monument"),
-            }
-        }
-        Debt::Research => {
-            g.players[0].techs.insert(crate::name!("writing"));
-            for cid in cities {
-                add_district(&mut g, cid, "campus");
-            }
-            Item::Building {
-                building: crate::name!("library"),
-            }
-        }
-        _ => unreachable!(),
+    ai.enable_culture_building_catchup_3();
+    let item = Item::Building {
+        building: crate::name!("monument"),
     };
     g.turn = 40;
     g.record_contact(0, 1);
@@ -70,29 +41,12 @@ fn board(debt: Debt, gap: f64) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], It
             },
         );
     }
-    let ours: f64 = cities
-        .iter()
-        .map(|cid| {
-            let y = g.city_yields(*cid);
-            if debt == Debt::Culture {
-                y.culture
-            } else {
-                y.science
-            }
-        })
-        .sum();
+    let ours: f64 = cities.iter().map(|cid| g.city_yields(*cid).culture).sum();
     Arc::make_mut(&mut g.observed_yield_adjustments).insert(
         1,
-        if debt == Debt::Culture {
-            Yields {
-                culture: (ours + gap) / 0.7,
-                ..Default::default()
-            }
-        } else {
-            Yields {
-                science: (ours + gap) / 0.7,
-                ..Default::default()
-            }
+        Yields {
+            culture: (ours + gap) / 0.7,
+            ..Default::default()
         },
     );
     let plan = StrategicPlan {
@@ -116,8 +70,8 @@ fn queue_due_next_turn(g: &mut Game, cid: u32, item: &Item) {
 
 #[test]
 fn catchup_v3_waits_for_a_nearly_complete_sufficient_answer() {
-    for debt in [Debt::Culture, Debt::Research] {
-        let (mut g, ai, plan, cities, item) = board(debt, 1.0);
+    {
+        let (mut g, ai, plan, cities, item) = board(1.0);
         queue_due_next_turn(&mut g, cities[0], &item);
         assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
     }
@@ -125,8 +79,8 @@ fn catchup_v3_waits_for_a_nearly_complete_sufficient_answer() {
 
 #[test]
 fn catchup_v3_preserves_recovery_threat_and_spaceport_reservations() {
-    for debt in [Debt::Culture, Debt::Research] {
-        let (mut g, ai, mut plan, cities, item) = board(debt, 100.0);
+    {
+        let (mut g, ai, mut plan, cities, item) = board(100.0);
         g.cities.get_mut(&cities[0]).unwrap().queue = vec![item];
         plan.strategy = GrandStrategy::Recovery;
         assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
@@ -136,12 +90,6 @@ fn catchup_v3_preserves_recovery_threat_and_spaceport_reservations() {
         assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
         g.cities.get_mut(&cities[1]).unwrap().last_attacked = 0;
         plan.threatened_city = None;
-        if debt == Debt::Research {
-            for cid in &cities[1..] {
-                add_district(&mut g, *cid, "spaceport");
-            }
-            assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        }
         g.turn = 249;
         assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
     }

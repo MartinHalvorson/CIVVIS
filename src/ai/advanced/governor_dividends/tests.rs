@@ -53,19 +53,6 @@ fn board(governor: &str, promotions: &[&str]) -> (Game, AdvancedAi, StrategicPla
     (g, AdvancedAi::new(), plan, old, new)
 }
 
-fn queue_job(g: &mut Game, cid: u32, kind: &str, turns: f64) {
-    let item = Item::Unit {
-        unit: Name::new(kind),
-    };
-    g.cities.get_mut(&cid).unwrap().queue = vec![item.clone()];
-    let production = g.item_remaining_cost_for_city(0, cid, &item) / turns;
-    let old = g.city_yields(cid).production;
-    let adjustment = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
-        .entry(cid)
-        .or_default();
-    adjustment.production += production - old;
-}
-
 #[test]
 fn moves_respect_residency_clock_threats_loyalty_and_other_governors() {
     let (mut g, mut ai, mut plan, old, new) = board("pingala", &["researcher", "connoisseur"]);
@@ -167,7 +154,7 @@ fn amani_gains_a_new_suzerainty_without_trading_away_the_old_one() {
 fn counterfactuals_leave_the_real_governor_and_yields_unchanged() {
     let (g, ai, plan, old, _) = board("pingala", &["researcher", "connoisseur"]);
     let roster = g.players[0].governor_roster.clone();
-    let reading = AdvancedAi::governor_dividend_reading(&g, 0, "pingala");
+    let reading = AdvancedAi::governor_dividend_reading(&g, 0);
     // Also test inside a caller-owned memo, the shape of the real turn.
     let _memo = g.query_memo();
     assert!(ai
@@ -175,10 +162,7 @@ fn counterfactuals_leave_the_real_governor_and_yields_unchanged() {
         .is_some());
     assert!(g.players[0].governor_roster == roster);
     assert_eq!(g.players[0].governors, vec![old]);
-    assert_eq!(
-        AdvancedAi::governor_dividend_reading(&g, 0, "pingala"),
-        reading
-    );
+    assert_eq!(AdvancedAi::governor_dividend_reading(&g, 0), reading);
 }
 
 fn clipped_native_post(template: &Game, turn: u32, governor: &str) -> Game {
@@ -352,44 +336,6 @@ fn ordinary_governor_cooldowns_ignore_native_observation_memory() {
     ai.relocate_governors_for_dividends(&mut g, 0, &plan);
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(old));
     assert!(ai.remembered_governor_posts.is_empty());
-}
-
-fn launch_board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
-    let (mut g, mut ai, plan, old, new) = board(
-        "pingala",
-        &["researcher", "connoisseur", "space_initiative", "curator"],
-    );
-    ai.enable_pingala_follows_research();
-    g.players[0].governor_roster.insert(
-        "magnus".into(),
-        crate::game::GovernorState {
-            city: Some(new),
-            assigned_turn: 0,
-            disabled_until: 0,
-            promotions: ["provision".into(), "surplus_logistics".into()]
-                .into_iter()
-                .collect(),
-        },
-    );
-    g.players[0].governors.push(new);
-    let pos = g.cities[&new].pos;
-    g.cities
-        .get_mut(&new)
-        .unwrap()
-        .districts
-        .insert(Name::new("spaceport"), pos);
-    let item = Item::Project {
-        project: Name::new("launch_earth_satellite"),
-    };
-    g.cities.get_mut(&new).unwrap().queue = vec![item.clone()];
-    let production = g.item_remaining_cost_for_city(0, new, &item)
-        / (20.0 * g.item_prod_mult(0, new, Some(&item)));
-    let before = g.city_yields(new).production;
-    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
-        .entry(new)
-        .or_default()
-        .production += production - before;
-    (g, ai, plan, old, new)
 }
 
 #[test]

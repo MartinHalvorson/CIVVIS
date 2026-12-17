@@ -748,7 +748,6 @@ const CONTESTED_FIELD: &[&str] = &["diplomatic", "culture"];
 /// them.
 const CONTESTED_FIELD_GENES: &[&str] = &[
     "lane-great-people",
-    "lane-culture-spending",
     "lane-space-race",
     "competition-victory-points",
 ];
@@ -7445,12 +7444,10 @@ fn mask_line(header: &Header) -> String {
 /// ⭐ WHICH LANE A LANE GENE IS FOR, so the mask can read it with that lane
 /// open against closed. The registry's own words (`src/ai/advanced/genes.rs`):
 /// `competition-victory-points` prices the points a scored competition pays,
-/// the culture spending pass and the space race are their lanes by name. The
-/// remaining `lane-*` genes substitute WHICHEVER lane the seat is racing at one
+/// and the space race is its lane by name. The remaining `lane-*` genes substitute WHICHEVER lane the seat is racing at one
 /// decider, so they belong to no single lane and are read on all five.
-const LANE_GENE_LANES: [(&str, &str); 3] = [
+const LANE_GENE_LANES: [(&str, &str); 2] = [
     ("competition-victory-points", "diplomatic"),
-    ("lane-culture-spending", "culture"),
     ("lane-space-race", "science"),
 ];
 
@@ -14079,10 +14076,7 @@ mod tests {
     #[test]
     fn lane_genes_map_to_their_lanes() {
         assert_eq!(lane_gene_lanes("lane-space-race"), Some(vec!["science"]));
-        assert_eq!(
-            lane_gene_lanes("lane-culture-spending-2"),
-            Some(vec!["culture"])
-        );
+        assert_eq!(lane_gene_lanes("lane-space-race-2"), Some(vec!["science"]));
         assert_eq!(
             lane_gene_lanes("competition-victory-points"),
             Some(vec!["diplomatic"])

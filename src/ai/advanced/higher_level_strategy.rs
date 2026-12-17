@@ -1,4 +1,4 @@
-//! Five independently screenable responses to development bottlenecks.
+//! Four independently screenable responses to development bottlenecks.
 //! See docs/eval/2026-09-08-higher-level-strategy.md for evidence and limits.
 //! Reserve at most one idle queue per call, after victory-project reservations
 //! and before either generic governor. Never replace work already under way.
@@ -13,7 +13,6 @@ enum Debt {
     Trade,
     Expansion,
     Culture,
-    Research,
     Builder,
 }
 
@@ -28,19 +27,14 @@ impl Debt {
             Self::Expansion => "expansion-scales-with-difficulty",
             Self::Culture if ai.culture_building_catchup_3 => "culture-building-catchup-3",
             Self::Culture => "culture-building-catchup",
-            Self::Research => "research-building-catchup",
             Self::Builder => "builder-workforce-recovery",
         }
     }
 
-    fn matches(self, ai: &AdvancedAi, g: &Game, item: &Item) -> bool {
+    fn matches(self, g: &Game, item: &Item) -> bool {
         match (self, item) {
             (Self::Expansion, Item::Unit { unit }) => unit == "settler",
             (Self::Builder, Item::Unit { unit }) => unit == "builder",
-            (Self::Research, Item::District { district, .. }) => {
-                ai.active_victory_target(g) == Some(super::VictoryTarget::Domination)
-                    && g.district_family(*district) == "campus"
-            }
             (_, Item::Building { building }) => {
                 let spec = &g.rules.buildings[building];
                 if spec.wonder {
@@ -52,12 +46,6 @@ impl Debt {
                             || g.building_is_family(*building, crate::name!("lighthouse"))
                     }
                     Self::Culture => spec.yields.culture > 0.0,
-                    Self::Research => {
-                        spec.yields.science > 0.0
-                            && spec
-                                .district
-                                .is_some_and(|d| g.district_family(d) == "campus")
-                    }
                     _ => false,
                 }
             }
@@ -65,18 +53,9 @@ impl Debt {
         }
     }
 
-    /// A foundation is eligible work, but does not replace a building that
-    /// an already completed Campus can start now. Otherwise finishing one
-    /// district suppresses Libraries elsewhere for its whole build time.
-    fn queued_answer(self, ai: &AdvancedAi, g: &Game, item: &Item) -> bool {
-        self.matches(ai, g, item)
-            && !matches!((self, item), (Self::Research, Item::District { .. }))
-    }
-
     fn prices_queued_yield(self, ai: &AdvancedAi) -> bool {
         match self {
             Self::Culture => ai.culture_building_catchup_3,
-            Self::Research => false,
             _ => false,
         }
     }
@@ -85,14 +64,6 @@ impl Debt {
         match (self, item) {
             (Self::Culture, Item::Building { building }) => {
                 g.rules.buildings[building].yields.culture
-            }
-            (Self::Research, Item::Building { building }) => {
-                g.rules.buildings[building].yields.science
-            }
-            (Self::Research, Item::District { district, pos }) => {
-                // Credit only the district's own yield. The future Library
-                // still needs its own construction and catch-up reservation.
-                g.district_site_yields(*district, *pos).science.max(0.0)
             }
             _ => 1.0,
         }
@@ -361,7 +332,6 @@ impl AdvancedAi {
         let ours = yields(pid);
         let mut best_culture = 0.0_f64;
         let mut rival_cultures = Vec::new();
-        let mut best_science = 0.0_f64;
         if self.culture_building_catchup_3 {
             for p in &g.players {
                 if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.has_met(pid, p.id)
@@ -369,7 +339,6 @@ impl AdvancedAi {
                     let y = yields(p.id);
                     best_culture = best_culture.max(y.culture);
                     rival_cultures.push(y.culture.max(0.0));
-                    best_science = best_science.max(y.science);
                 }
             }
         }
@@ -427,10 +396,7 @@ impl AdvancedAi {
                             {
                                 return false;
                             }
-                            g.cities[cid]
-                                .queue
-                                .iter()
-                                .any(|item| debt.queued_answer(self, g, item))
+                            g.cities[cid].queue.iter().any(|item| debt.matches(g, item))
                         }))
             })
             .map(|(debt, _)| debt)
@@ -448,7 +414,7 @@ impl AdvancedAi {
                 let debt = debts
                     .iter()
                     .copied()
-                    .find(|debt| debt.prices_queued_yield(self) && debt.matches(self, g, item))?;
+                    .find(|debt| debt.prices_queued_yield(self) && debt.matches(g, item))?;
                 if g.city_yields(*cid).production <= 0.0 {
                     return None;
                 }
@@ -461,16 +427,7 @@ impl AdvancedAi {
                 ))
             })
             .collect();
-        // Research catch-up may open its missing foundation, but only one
-        // new Campus at a time. Libraries in completed districts still have
-        // their own queue and retain priority over another new foundation.
-        let campus_committed = cities.iter().any(|cid| {
-            g.cities[cid].queue.iter().any(|item| {
-                matches!(item, Item::District { district, .. }
-                    if g.district_family(*district) == "campus")
-            })
-        });
-        let mut best: Option<(Debt, bool, f64, u32, String, Item)> = None;
+        let mut best: Option<(Debt, f64, u32, String, Item)> = None;
         for cid in cities {
             let city = &g.cities[&cid];
             if !city.queue.is_empty()
@@ -489,21 +446,9 @@ impl AdvancedAi {
                 continue;
             }
             for item in g.producible_items(pid, cid) {
-                let Some(debt) = debts
-                    .iter()
-                    .copied()
-                    .find(|debt| debt.matches(self, g, &item))
-                else {
+                let Some(debt) = debts.iter().copied().find(|debt| debt.matches(g, &item)) else {
                     continue;
                 };
-                let new_research_foundation = debt == Debt::Research
-                    && matches!(&item, Item::District { .. })
-                    && !Self::placed_campus_research_item(g, &item);
-                if new_research_foundation
-                    && (city.pop < super::CAMPUS_EVERY_CITY_POP_FLOOR || campus_committed)
-                {
-                    continue;
-                }
                 // Market and Lighthouse share one capacity tier in a city.
                 if debt == Debt::Trade
                     && (city
@@ -561,11 +506,7 @@ impl AdvancedAi {
                 }
                 let mut gain = debt.building_gain(g, &item);
                 let cost_per_gain = if debt.prices_queued_yield(self) {
-                    let shortfall = match debt {
-                        Debt::Culture => 0.7 * best_culture - ours.culture,
-                        Debt::Research => 0.7 * best_science - ours.science,
-                        _ => unreachable!("only culture and research price queued yield"),
-                    };
+                    let shortfall = 0.7 * best_culture - ours.culture;
                     // Wait for enough queued yield that arrives within the
                     // same twenty-standard-turn payoff window required of
                     // this new investment. Otherwise credit only its unmet
@@ -585,22 +526,21 @@ impl AdvancedAi {
                     turns / gain.max(1.0)
                 };
                 let key = format!("{item:?}");
-                let replace = best.as_ref().is_none_or(
-                    |(old_debt, old_foundation, old_cost, old_city, old_key, _)| {
-                        debt.cmp(old_debt)
-                            .then_with(|| new_research_foundation.cmp(old_foundation))
-                            .then_with(|| cost_per_gain.total_cmp(old_cost))
-                            .then_with(|| cid.cmp(old_city))
-                            .then_with(|| key.cmp(old_key))
-                            .is_lt()
-                    },
-                );
+                let replace =
+                    best.as_ref()
+                        .is_none_or(|(old_debt, old_cost, old_city, old_key, _)| {
+                            debt.cmp(old_debt)
+                                .then_with(|| cost_per_gain.total_cmp(old_cost))
+                                .then_with(|| cid.cmp(old_city))
+                                .then_with(|| key.cmp(old_key))
+                                .is_lt()
+                        });
                 if replace {
-                    best = Some((debt, new_research_foundation, cost_per_gain, cid, key, item));
+                    best = Some((debt, cost_per_gain, cid, key, item));
                 }
             }
         }
-        best.map(|(debt, _, _, cid, _, item)| (cid, item, debt))
+        best.map(|(debt, _, cid, _, item)| (cid, item, debt))
     }
 
     /// Additional admission tests belong to the new versions only. The old

@@ -139,12 +139,6 @@ fn a_built_monument_is_not_claimed_again() {
         .is_some());
 }
 
-fn seat_v2() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_culture_seat_monuments();
-    ai
-}
-
 #[test]
 fn culture_seat_monuments_2_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("culture-seat-monuments", |ai| {

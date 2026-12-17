@@ -1,6 +1,5 @@
-//! One owner per unit: which claim owns each of our military units, how often
-//! a step orders a unit another claim owns, and the opt-in gene
-//! `one-owner-per-unit` that refuses those orders.
+//! One owner per unit: which claim owns each of our military units, and how
+//! often a step orders a unit another claim owns.
 //!
 //! **Why.** The design says each unit has one owner per turn. The controller
 //! keeps a dozen claim sets instead, and not every step reads every set:
@@ -60,12 +59,10 @@
 //! - `camp_bounty` is ordered by the camp errand. `retainers_garrison` is
 //!   ordered by the peacetime step that runs it and by garrisons.
 //!
-//! Two steps act for every owner: `stand_down` holds a unit every step
-//! declined, and `kept` is this gene's own hold. Any other step ordering an
-//! owned unit is a **crossing**.
+//! `stand_down` acts for every owner: it holds a unit every step declined. Any
+//! other step ordering an owned unit is a **crossing**.
 //!
-//! **Deliberate crossings** ([`deliberate_crossing`]), counted apart and never
-//! refused:
+//! **Deliberate crossings** ([`deliberate_crossing`]), counted apart:
 //! - *A shot from its post.* A ranged blow does not move the unit, so the
 //!   tile its claim holds is still held. This covers recovering units,
 //!   guards and posted defenders: `ranged-kills-are-free` lets a recovering
@@ -91,35 +88,6 @@
 //! an order. The objective board taking a member off a siege row changes the
 //! unit's force group before anything orders it, so the order that follows
 //! is no longer a crossing.
-//!
-//! **The gene** `one-owner-per-unit` (opt-in): a step that would cross a claim
-//! does not order the unit.
-//! - A pre-pass is first played on a clone of the controller and the board.
-//!   If the clone crossed a claim, the real pass runs with those units held
-//!   (no movement, no attack, restored afterwards).
-//! - A ladder pass for an owned unit is played on a clone the same way. If
-//!   it would cross, the unit is handed to its owner's own step, or is held
-//!   (`kept`) when that step has nothing for it.
-//! - Each refusal writes one journal line and is counted as `refused`.
-//! - With the gene off nothing is cloned and nothing is held. With it on,
-//!   every pre-pass runs twice (the rehearsal, then the real pass), and so
-//!   does every ladder pass of an owned unit; that cost is unmeasured.
-//!
-//! **What it found** (CI driver `one_owner_per_unit_paired_evidence` in
-//! `src/bin/victory_eval/domination_pair_tests.rs`: six paired Domination
-//! games, the live bundle's Gran Colombia on 4-player Pangaea, King, 200
-//! turns at most):
-//! - With the gene off there were 632 crossings in 40,765 unit-turns, 1.55
-//!   per 100.
-//! - They are concentrated: the battle planner and the coordinated step
-//!   ordered siege members 274 times, and the healing step ordered the
-//!   siege's taker 30 times.
-//! - On 21.9% of unit-turns no step ordered the unit.
-//! - The six paired seeds moved both ways. Summed, units killed went 384 to
-//!   259, units lost 214 to 138, cities taken 11 to 7 and cities lost 14 to
-//!   17. Three games ended earlier with the gene on, and one seed's losses
-//!   went from 6 to 42.
-//! - That is a finding, not a lever: the gene is a guard and ships unarmed.
 
 use super::last_orders::OrderStep;
 use super::*;
@@ -408,8 +376,7 @@ impl AdvancedAi {
     }
 
     /// Count one order of `step` on `uid`, whose owner was `owner`: a
-    /// crossing, a deliberate one, or nothing. Returns the crossing when it
-    /// is one the gene would refuse.
+    /// crossing, a deliberate one, or nothing.
     pub(super) fn note_claimed_order(
         &mut self,
         g: &Game,
@@ -426,27 +393,20 @@ impl AdvancedAi {
         }
         let deliberate = deliberate_crossing(g, uid, owner, step, shot).is_some();
         self.census.claims.count_crossing(owner, step, deliberate);
-        if !deliberate {
-            self.note_crossing_for_the_gene(uid, owner, step);
-        }
     }
 }
 
 impl AdvancedAi {
-    /// `one-owner-per-unit`: a pre-pass of the unit pass, played under the
-    /// one-owner rule, then credited to `step`. With the gene off this is the
-    /// pass and its credit line, nothing else.
+    /// Run one pre-pass of the unit pass and credit its orders to `step`.
     pub(super) fn owned_pass<R>(
         &mut self,
         g: &mut Game,
         step: OrderStep,
         mut pass: impl FnMut(&mut Self, &mut Game) -> R,
     ) -> R {
-        {
-            let out = pass(self, g);
-            self.credit_orders(g, step);
-            return out;
-        }
+        let out = pass(self, g);
+        self.credit_orders(g, step);
+        out
     }
 }
 

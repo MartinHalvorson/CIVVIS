@@ -1,95 +1,7 @@
 use super::*;
-use crate::game::install_test_district;
 use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
-
-fn culture_with_two_campus_foundations(
-    queued: bool,
-) -> (Game, AdvancedAi, u32, u32, StrategicPlan, Item) {
-    let (mut game, mut ai, cid, plan, campus) = one_citizen_native_korean_city();
-    game.cities.get_mut(&cid).unwrap().pop = 4;
-    let other = game.found_city_for(0, (25, 5), None);
-    game.cities.get_mut(&other).unwrap().pop = 4;
-    let quotes = game.host_buildable[&cid].clone();
-    Arc::make_mut(&mut game.host_buildable).insert(other, quotes);
-    if queued {
-        let item = BasicAi::first_campus_item(&game, 0, other).unwrap();
-        game.cities.get_mut(&other).unwrap().queue = vec![item];
-    } else {
-        install_test_district(&mut game, other, "seowon");
-    }
-    ai.victory_target = Some(VictoryTarget::Culture);
-    (game, ai, cid, other, plan, campus)
-}
-
-fn one_citizen_native_korean_city() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    let mut game = Game::new_full(2, 32, 20, 95_301, 250, 0, false);
-    game.units.clear();
-    for tile in game.map.tiles.values_mut() {
-        tile.terrain = crate::name!("grassland");
-        tile.hills = true;
-        tile.feature = None;
-        tile.resource = None;
-    }
-    game.players[0].civ = "Korea".to_string();
-    for tech in ["pottery", "writing", "mining", "bronze_working"] {
-        game.players[0].techs.insert(Name::new(tech));
-    }
-    game.game_speed = GameSpeed::Online;
-    game.turn = 43;
-    let capital = game.found_city_for(0, (5, 5), None);
-    let cid = game.found_city_for(0, (15, 5), None);
-    game.cities.get_mut(&capital).unwrap().pop = 4;
-    install_test_district(&mut game, capital, "seowon");
-    game.cities.get_mut(&cid).unwrap().pop = 1;
-    game.cities.get_mut(&cid).unwrap().queue.clear();
-    game.cities.get_mut(&cid).unwrap().production = 0.0;
-    let production = game.city_yields(cid).production;
-    Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
-        cid,
-        Yields {
-            production: 5.0 - production,
-            ..Default::default()
-        },
-    );
-    let quote_item = Item::District {
-        district: crate::name!("seowon"),
-        pos: game.cities[&cid].pos,
-    };
-    for item in [
-        quote_item,
-        Item::District {
-            district: crate::name!("campus"),
-            pos: game.cities[&cid].pos,
-        },
-    ] {
-        Arc::make_mut(&mut game.host_buildable)
-            .entry(cid)
-            .or_default()
-            .insert(
-                Game::production_block_key(&item),
-                crate::game::HostMenuEntry {
-                    cost: Some(26.0),
-                    turns: Some(8.0),
-                },
-            );
-    }
-    let campus = BasicAi::first_campus_item(&game, 0, cid).expect("native first Seowon is legal");
-    let mut ai = AdvancedAi::new();
-    ai.enable_science_campus_and_library_pass_the_claims();
-    ai.victory_target = Some(VictoryTarget::Science);
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 6,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    (game, ai, cid, plan, campus)
-}
 
 #[test]
 fn culture_releases_first_campus_claims_after_its_tourism_technologies() {
@@ -141,11 +53,6 @@ fn building(name: &str) -> Item {
     Item::Building {
         building: Name::new(name),
     }
-}
-
-fn is_campus(game: &Game, item: &Option<Item>) -> bool {
-    matches!(item, Some(Item::District { district, .. })
-        if game.district_family(*district) == "campus")
 }
 
 /// Six Emperor cities of four citizens with Writing in hand, production 40
@@ -290,12 +197,6 @@ fn at_war_a_unit_keeps_its_queue() {
     assert!(ranked
         .iter()
         .all(|cid| head(&game, *cid) == Some(unit("knight"))));
-}
-
-/// The live shape: a long repeated Settler, another walking, and a legal
-/// first Seowon quoted at three turns. Other cities' Walls keep their queues.
-fn korean_settler_and_short_campus() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    korean_settler_and_short_campus_with_cities(3)
 }
 
 fn korean_settler_and_short_campus_with_cities(

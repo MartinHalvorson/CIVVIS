@@ -106,11 +106,6 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     ai
 }
 
-fn is_harbor(game: &Game, item: Option<&Item>) -> bool {
-    matches!(item, Some(Item::District { district, .. })
-        if game.district_family(*district) == "harbor")
-}
-
 fn claim(ai: &AdvancedAi, game: &mut Game) {
     let plan = ai.assess(game, 0);
     ai.claim_statue_harbor(game, 0, &plan);
