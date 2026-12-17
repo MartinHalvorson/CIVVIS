@@ -2218,9 +2218,6 @@ impl AdvancedAi {
                 self.settler_vanished.push(pos);
             }
         }
-        // `capture-scar-reads-the-new-city`: only a city new since the last
-        // resolve is the founding; one that already stood there is where the
-        // Settler was taken. With no record yet, any city answers as before.
         let ours: BTreeSet<Pos> = g
             .player_city_ids(pid)
             .into_iter()

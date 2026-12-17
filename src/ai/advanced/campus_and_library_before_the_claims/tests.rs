@@ -243,9 +243,8 @@ fn a_score_seat_keeps_its_wonder_ahead_of_the_university() {
         wonder: crate::name!("pyramids"),
         pos: g.cities[&cid].pos,
     };
-    let reach = ScienceFirstReach::EconomyAndArmy;
     let passes = |ai: &AdvancedAi, g: &Game| {
-        ai.campus_and_library_passes(g, 0, cid, &wonder, reach, ScienceFirstItem::University)
+        ai.campus_and_library_passes(g, 0, cid, &wonder, ScienceFirstItem::University)
     };
     let mut domination = armed.clone();
     domination.victory_target = Some(VictoryTarget::Domination);

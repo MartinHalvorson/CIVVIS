@@ -270,8 +270,6 @@ impl AdvancedAi {
         // not while `denial-war-needs-the-lane-edge` would refuse that war.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
-        // `racer-friend-lapses-at-the-edge`: on that seat too, once our army
-        // clears the denial war's edge against the racer.
         if self.friendship_ends_at_the_race
             && !self.score_keeps_friends_on(g)
             && self.friend_is_racing(g, other)

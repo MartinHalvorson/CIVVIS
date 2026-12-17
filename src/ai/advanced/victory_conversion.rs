@@ -904,9 +904,6 @@ impl AdvancedAi {
         };
         let mut tower_city_dps = 0.0;
         let mut tower_swingers = false;
-        // The fit melee that swarm the city once a Ram has opened its walls
-        // (`unwalled-city-takes-the-swarm`, `siege_train::swarm_blow`).
-        let ram_swarm_dps = 0.0;
         for uid in force {
             let Some(unit) = g
                 .units
@@ -1063,9 +1060,9 @@ impl AdvancedAi {
         } else {
             f64::INFINITY
         };
-        let rammed = if ram_at_hand && taker && wall_dps > 0.0 && city_dps + ram_swarm_dps > heal {
+        let rammed = if ram_at_hand && taker && wall_dps > 0.0 && city_dps > heal {
             f64::from(wall_hp.max(0)) / wall_dps.max(1.0)
-                + f64::from(city_hp.max(0)) / (city_dps + ram_swarm_dps - heal)
+                + f64::from(city_hp.max(0)) / (city_dps - heal)
                 + 1.0
         } else {
             f64::INFINITY

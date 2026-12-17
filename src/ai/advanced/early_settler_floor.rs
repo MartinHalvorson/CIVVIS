@@ -86,9 +86,6 @@ impl AdvancedAi {
     /// above the plan's own target. Zero with the gene off and past the band
     /// turn.
     pub(super) fn early_settler_floor(&self, g: &Game, plan: &StrategicPlan) -> usize {
-        // `score-seat-expands-hard`: the floor stays open past the band turn
-        // for as long as a new city still pays. See
-        // `advanced/score_expands_hard.rs`.
         if !(self.early_settler_floor || self.no_city_limit)
             || (g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN))
         {

@@ -164,43 +164,35 @@ pub(super) enum ScienceFirstItem {
     University,
 }
 
-/// How far the gene may reach into a city's queue this turn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ScienceFirstReach {
-    /// The economy's heads only: a Builder, a Granary, an Aqueduct, an
-    /// Industrial Zone, a Commercial Hub or its Market, the faith defence's
-    /// Holy Site and Shrine, and a Settler (see
-    /// [`AdvancedAi::campus_and_library_passes`]).
-    Economy,
-    /// Those and a soldier too: at peace, with no hostile pressing the city.
-    EconomyAndArmy,
-}
-
 impl AdvancedAi {
-    /// Whether the gene opens `cid` this turn, and how far. `None` with the
-    /// gene off, for another victory target, for a city not ours, for the
+    /// Whether the gene may go ahead of the economy's heads in `cid` this turn
+    /// (see [`Self::campus_and_library_passes`]). `false` with the gene off, for another victory target, for a city not ours, for the
     /// plan's threatened city or one attacked within
     /// [`super::hint_runs_the_claims::HINT_ATTACK_MEMORY`] turns, and for a
     /// front city while a major is at war with us.
-    pub(super) fn campus_and_library_reach(
+    pub(super) fn campus_and_library_opens(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         plan: &StrategicPlan,
-    ) -> Option<ScienceFirstReach> {
+    ) -> bool {
         // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
         // `science-campus-and-library-pass-the-claims`: a Science seat too,
         // the economy's heads only. See
         // `advanced/science_campus_and_library_pass_the_claims.rs`.
-        let ceiling = self.campus_and_library_seat_reach(g)?;
-        let city = g.cities.get(&cid)?;
+        if !self.campus_and_library_seat(g) {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
         let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
         {
-            return None;
+            return false;
         }
         let at_major_war = g.players.iter().any(|other| {
             other.id != pid
@@ -211,12 +203,7 @@ impl AdvancedAi {
         });
         // The rear-city test: hit within the memory or pressed by a visible
         // or remembered hostile.
-        let pressed = self.hint_city_in_reach_of_war(g, pid, cid);
-        match (at_major_war, pressed) {
-            (true, true) => None,
-            (true, false) | (false, true) => Some(ScienceFirstReach::Economy),
-            (false, false) => Some(ceiling),
-        }
+        !(at_major_war && self.hint_city_in_reach_of_war(g, pid, cid))
     }
 
     /// [`CAMPUS_AND_LIBRARY_UNIVERSITY_ONLINE_TURNS`] at this game's speed:
@@ -255,8 +242,8 @@ impl AdvancedAi {
     }
 
     /// The head `item` of `cid` that the gene's `what` goes ahead of, as the
-    /// journal names it; `None` when the head keeps its queue. `reach` is
-    /// [`Self::campus_and_library_reach`] for the city.
+    /// journal names it; `None` when the head keeps its queue. Asked only of a
+    /// city [`Self::campus_and_library_opens`] names.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn campus_and_library_passes(
         &self,
@@ -264,7 +251,6 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
         item: &Item,
-        reach: ScienceFirstReach,
         what: ScienceFirstItem,
     ) -> Option<String> {
         let library = what != ScienceFirstItem::FirstCampus;
@@ -286,7 +272,6 @@ impl AdvancedAi {
             return None;
         }
         let invested = g.item_invested_production(cid, item);
-        let army = reach == ScienceFirstReach::EconomyAndArmy;
         // The University passes a wonder with nothing paid, but not on a
         // Score seat: a wonder is fifteen score, the most any one item buys.
         let wonder_waits = what == ScienceFirstItem::University
@@ -315,22 +300,8 @@ impl AdvancedAi {
                             format!("the Settler ({invested:.0} of {cost:.0} Production paid)")
                         });
                 }
-                let spec = g.rules.units.get(unit)?;
-                if !army
-                    || spec.class != "military"
-                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    || self.first_capital_training_holds(g, pid, cid, item)
-                {
-                    return None;
-                }
-                let name = Self::plain_item(item);
-                if self.deterrence_unit_holds(g, pid, item) {
-                    Some(format!("the near-rival deterrent ({name})"))
-                } else if Self::queued_wall_breaker(g, item) {
-                    library.then(|| format!("the siege reservation's {name}"))
-                } else {
-                    Some(format!("a routine {name}"))
-                }
+                // A soldier keeps its queue.
+                None
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
@@ -338,8 +309,6 @@ impl AdvancedAi {
                     return wonder_waits.then(|| format!("the {}", Self::plain_item(item)));
                 }
                 match spec.replaces.unwrap_or(*building).as_str() {
-                    // `claimed-granary-keeps-the-queue`: the bound claim's
-                    // Granary keeps the head. Always false with that gene off.
                     "granary" if economy => Some("the Granary".to_string()),
                     "market" => Some("the Market".to_string()),
                     // A Campus passes only a Shrine with nothing paid.
@@ -376,8 +345,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> Option<String> {
-        let reach = self.campus_and_library_reach(g, pid, cid, plan)?;
-        self.campus_and_library_passes(g, pid, cid, item, reach, ScienceFirstItem::FirstCampus)
+        if !self.campus_and_library_opens(g, pid, cid, plan) {
+            return None;
+        }
+        self.campus_and_library_passes(g, pid, cid, item, ScienceFirstItem::FirstCampus)
     }
 
     /// Whether `item` at the head of `cid` is the first Campus, Library or
@@ -403,7 +374,7 @@ impl AdvancedAi {
         match item {
             Item::District { district, .. } => {
                 g.district_family(*district) == "campus"
-                    && self.campus_and_library_reach(g, pid, cid, plan).is_some()
+                    && self.campus_and_library_opens(g, pid, cid, plan)
                     && self.free_slot_campus_holds(g, pid, cid, plan, item)
             }
             Item::Building { .. } => self
@@ -411,7 +382,7 @@ impl AdvancedAi {
                 .is_some_and(|(building, rank, turns)| {
                     building == *item
                         && Self::campus_and_library_building(g, rank, turns)
-                        && self.campus_and_library_reach(g, pid, cid, plan).is_some()
+                        && self.campus_and_library_opens(g, pid, cid, plan)
                 }),
             _ => false,
         }

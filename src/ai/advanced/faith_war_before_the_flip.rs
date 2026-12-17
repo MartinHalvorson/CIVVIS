@@ -103,13 +103,6 @@
 //! but legality and version 2's cooldown, and keeps it while that holds; see
 //! `advanced/faith_war_at_match_point.rs`.
 //!
-//! ## `own-flip-faith-war-asks-no-power`
-//!
-//! Riding `faith-war-on-a-small-world`, the own-flip reading no longer asks
-//! [`SMALL_WORLD_OWN_POWER`]; the war that reading alone opens skips version
-//! 2's power floor, the edge and the rout ratio and keeps every other hold;
-//! see `advanced/own_flip_faith_war.rs`.
-//!
 //! Off: unchanged.
 
 use super::*;
@@ -265,8 +258,7 @@ impl AdvancedAi {
     /// our own cities follow or are converting to it (of at least
     /// [`SMALL_WORLD_OWN_CITIES`] cities, at least
     /// [`SMALL_WORLD_OWN_LEANING`] of them, and at
-    /// [`SMALL_WORLD_OWN_POWER`] of its steady power or more, a floor
-    /// `own-flip-faith-war-asks-no-power` lifts). `None` on a larger world,
+    /// [`SMALL_WORLD_OWN_POWER`] of its steady power or more). `None` on a larger world,
     /// and always with the gene or version 2 off.
     pub(crate) fn faith_war_small_world(
         &self,
@@ -274,22 +266,6 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> Option<SmallWorldRace> {
-        self.faith_war_small_world_race(g, pid, rival, false)
-            .map(|(race, _)| race)
-    }
-
-    /// [`Self::faith_war_small_world`], with the own-flip reading's power
-    /// floor asked and its shipped city thresholds unless
-    /// `own_flip_asks_no_power` (the gene's reading: no floor, and
-    /// `own_flip_thresholds`), and whether our own flip is next by those
-    /// city thresholds alone, whatever our power.
-    pub(crate) fn faith_war_small_world_race(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        own_flip_asks_no_power: bool,
-    ) -> Option<(SmallWorldRace, bool)> {
         if !self.faith_war_on_a_small_world || !self.faith_war_before_the_flip_2 {
             return None;
         }
@@ -315,30 +291,18 @@ impl AdvancedAi {
         // We are the next major to flip: half our cities are on the faith.
         // That reading asks for an empire that can fight the war: see
         // `SMALL_WORLD_OWN_CITIES` and `SMALL_WORLD_OWN_POWER`.
-        // `own-flip-faith-war-asks-no-power` lifts the power floor.
         let cities = g.player_city_ids(pid).len();
         let leaning = Self::our_cities_on_the_faith(g, pid, faith);
-        let own_flip = if own_flip_asks_no_power {
-            // `own-flip-faith-war-asks-no-power`: from two cities, and from
-            // one leaning city with a spreader of the faith at ours.
-            Self::own_flip_thresholds(g, pid, rival, faith, cities, leaning)
-        } else {
-            cities >= SMALL_WORLD_OWN_CITIES
-                && leaning >= SMALL_WORLD_OWN_LEANING
-                && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities
-        };
-        let next = own_flip
-            && (own_flip_asks_no_power
-                || g.military_power(pid)
-                    >= SMALL_WORLD_OWN_POWER * self.steady_rival_power(g, rival).max(1.0));
-        (others > 0 || race >= SMALL_WORLD_RACE || next).then_some((
-            SmallWorldRace {
-                majors,
-                race,
-                others,
-            },
-            own_flip,
-        ))
+        let next = cities >= SMALL_WORLD_OWN_CITIES
+            && leaning >= SMALL_WORLD_OWN_LEANING
+            && 100 * leaning >= SMALL_WORLD_OWN_SHARE * cities
+            && g.military_power(pid)
+                >= SMALL_WORLD_OWN_POWER * self.steady_rival_power(g, rival).max(1.0);
+        (others > 0 || race >= SMALL_WORLD_RACE || next).then_some(SmallWorldRace {
+            majors,
+            race,
+            others,
+        })
     }
 
     /// `faith-war-on-a-small-world`: the race reading that keeps the faith war
@@ -645,7 +609,6 @@ impl AdvancedAi {
         if self.faith_war_at_match_point_opening(g, pid) {
             return true;
         }
-        // `faith-war-defends-the-diplomat` opens the Diplomacy lane.
         if !self.faith_war_lane(g) {
             return false;
         }

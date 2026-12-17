@@ -2297,7 +2297,6 @@ impl Clone for SettlementPrefilterMemo {
 struct CowArc<T>(Arc<T>);
 
 type CultureCurveHistory = BTreeMap<usize, Vec<(u32, i64, i64)>>;
-type DeterrencePowerHistory = BTreeMap<usize, Vec<(u32, f64, f64)>>;
 
 impl<T> Clone for CowArc<T> {
     #[inline]
@@ -3762,10 +3761,6 @@ pub struct AdvancedAi {
     /// `prey-reads-a-steady-power`: each rival's recent military readings.
     /// See `one_war::steady_rival_power`.
     rival_power_seen: CowArc<BTreeMap<usize, Vec<(u32, f64)>>>,
-    /// `near-rival-deterrence-holds-late-2`: each rival's recent (turn, its
-    /// power, ours) readings. See
-    /// `near_rival_deterrence_holds_late_2::record_deterrence_buildup`.
-    deterrence_power_seen: CowArc<DeterrencePowerHistory>,
     /// `second-front-keeps-its-war`: the last turn the plan named each rival
     /// its second front. See `one_war::second_front_recently_named`.
     second_front_named: CowArc<BTreeMap<usize, u32>>,
@@ -5762,11 +5757,6 @@ pub struct AdvancedAi {
     /// least three such stages are open; a thinner one is ranked by levels
     /// times stages. See `advanced/band_plays_its_stage.rs`. Off by default.
     band_stage_needs_three_venues: bool,
-    /// `breaker-walks-under-a-shield`: the early conquest opening's breaker
-    /// rides stacked with a melee body of its force, and the force strikes
-    /// the walls only once it stands beside them. See
-    /// `advanced/breaker_walks_under_a_shield.rs`. Off by default.
-    breaker_walks_under_a_shield: bool,
     /// `asks-go-once-a-turn`: the live bridge sends a delegation, friendship,
     /// denouncement, alliance, deal or Trader route at most once in a host
     /// turn, however many frames the turn has. See
@@ -11917,8 +11907,6 @@ mod faith_war_at_match_point_2;
 mod faith_war_before_the_flip;
 /// `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
 mod faith_war_is_no_front;
-/// `own-flip-faith-war-asks-no-power`: see `advanced/own_flip_faith_war.rs`.
-mod own_flip_faith_war;
 /// `own-price-answers-the-deal`: see `advanced/own_price_answers_the_deal.rs`.
 mod own_price_answers_the_deal;
 /// `own-price-proposes-the-deal`: see `advanced/own_price_proposes_the_deal.rs`.
@@ -12538,14 +12526,6 @@ mod near_done_work_finishes;
 /// out-guns us in the opening. One opt-in gene; see
 /// `advanced/near_rival_deterrence.rs`.
 mod near_rival_deterrence;
-/// `near-rival-deterrence-holds-late`: the deterrent, Gold upgrades and the
-/// next tier of Walls past the opening window. One opt-in gene; see
-/// `advanced/near_rival_deterrence_holds_late.rs`.
-mod near_rival_deterrence_holds_late;
-/// `near-rival-deterrence-holds-late-2`: the late deterrent against a
-/// neighbour outgrowing our army only. One opt-in gene; see
-/// `advanced/near_rival_deterrence_holds_late_2.rs`.
-mod near_rival_deterrence_holds_late_2;
 /// `near-rival-deterrence-opens-early`: the opening deterrent from live turn
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
@@ -13175,19 +13155,10 @@ mod unfriendly_soldiers_make_a_neighbour_tests;
 #[cfg(test)]
 mod war_upgrade_outranks_the_far_rocket_tests;
 
-/// `breaker-walks-under-a-shield`: the early conquest opening's breaker walks
-/// stacked with a melee body of its force, and the force strikes the walls
-/// only from beside it. One opt-in gene; see
-/// `advanced/breaker_walks_under_a_shield.rs`.
-mod breaker_walks_under_a_shield;
 /// `first-capital-before-the-walls`: a Domination seat's early conquest on
 /// the nearest walkable rival capital before its walls pass Ancient. One
 /// opt-in gene; see `advanced/first_capital_before_the_walls.rs`.
 mod first_capital_before_the_walls;
-/// `first-capital-strikes-the-open-window`: the first-capital opening keeps
-/// its window and strikes through it. One opt-in gene; see
-/// `advanced/first_capital_strikes_the_open_window.rs`.
-mod first_capital_strikes_the_open_window;
 /// `first-luxury-first`: the Builder opens the empire's FIRST copy of a
 /// luxury ahead of an ordinary tile, priced by the Amenities the empire is
 /// short. One opt-in gene; see `advanced/first_luxury.rs`.
@@ -14549,9 +14520,6 @@ impl AdvancedAi {
         // `prey-reads-a-steady-power`: before the front is chosen. See
         // `one_war::steady_rival_power`.
         self.record_rival_power(g, pid);
-        // `near-rival-deterrence-holds-late-2`: exact no-op with the gene
-        // off. See `advanced/near_rival_deterrence_holds_late_2.rs`.
-        self.record_deterrence_buildup();
         // The front and its tide clock; exact no-op with the gene off. See
         // `advanced/one_war.rs`.
         self.one_war_observe(g, pid);
@@ -16742,9 +16710,6 @@ impl AdvancedAi {
                 })
         })
         .flatten();
-        // `domination-spends-the-stock`: lent for the call; see the field.
-        let restore_priced_melee = self.base.prefers_priced_melee;
-        self.base.prefers_priced_melee = false;
         let restore_space_race = self.base.exclude_space_race;
         self.base.exclude_space_race = self.space_race_unavailable(g);
         // `culture-digs-one-museum`: the delegated governor picks this seat's
@@ -16788,7 +16753,6 @@ impl AdvancedAi {
             self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
-            self.base.prefers_priced_melee = restore_priced_melee;
             self.base.exclude_space_race = restore_space_race;
             self.base.digs_one_museum = restore_dig_museum;
             self.base.dig_museums_wanted = restore_dig_museums_wanted;
@@ -16833,7 +16797,6 @@ impl AdvancedAi {
         self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
-        self.base.prefers_priced_melee = restore_priced_melee;
         self.base.exclude_space_race = restore_space_race;
         self.base.digs_one_museum = restore_dig_museum;
         self.base.dig_museums_wanted = restore_dig_museums_wanted;
@@ -16869,9 +16832,6 @@ impl AdvancedAi {
                 && !other.is_barbarian
                 && g.is_at_war(pid, other.id)
         });
-        // `threatened-lane-lends-the-army`: every other lane borrows the same
-        // target while a home city is threatened. See
-        // `advanced/threatened_lane_lends_the_army.rs`.
         if self.active_victory_target(g) != Some(VictoryTarget::Domination) {
             return None;
         }
@@ -18185,16 +18145,6 @@ impl AdvancedAi {
                 .find(|government| unlocked(government))
                 .map(str::to_string)
         });
-        // `priorities` is a hand-written list per lane, and a government
-        // missing from it is invisible even when its civic is already owned.
-        // The live King seat held Corporate Libertarianism -- ten policy slots
-        // -- from turn 222 and stayed in Classical Republic's four to the end,
-        // because no lane list names it. Nothing about the lane makes five
-        // fewer slots correct; the list is a preference order, not a
-        // whitelist. So when the empire owns an unlocked government with
-        // strictly more policy capacity than the listed pick, take the
-        // capacity. The Anarchy guard below still has the last word.
-        let choice = choice;
         // `peacetime-classical-republic`: the lane's Oligarchy becomes the
         // Republic while no major is at war with us. See
         // `advanced/peacetime_republic.rs`.
@@ -19088,12 +19038,6 @@ impl AdvancedAi {
         // while a city of ours is threatened or bleeding. `stock` comes back
         // unchanged while the gene is off. See `advanced/gold_and_cards.rs`.
         let reserve = self.reserve_for_the_threatened_city(g, pid, plan, reserve);
-        // `gold-buys-the-settler`: in the expansion window the bank buys a
-        // Settler the turn it can, and while one is within reach of the
-        // income every discretionary purchase below must leave its price
-        // behind. Emergency, border and siege buys ran above. `Off` with the
-        // gene off. See `advanced/gold_buys_the_settler.rs`.
-        let reserve = reserve;
         // `culture-gold-buys-the-shrines`: a wanted Shrine or Temple keeps its
         // price from the discretionary purchases below. See
         // `advanced/culture_faith_sources.rs`.
@@ -21865,11 +21809,9 @@ impl AdvancedAi {
                 && self.early_settler_floor_holds(g, pid, cid, plan);
             // `near-rival-deterrence`: the deterrent finishes while a
             // neighbour still out-guns us.
-            // `near-rival-deterrence-holds-late`: its Walls likewise.
-            let deterrence_commitment = committed.as_ref().is_some_and(|(_, item)| {
-                self.deterrence_unit_holds(g, pid, item)
-                    || self.late_deterrence_walls_hold(g, pid, cid, item)
-            });
+            let deterrence_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.deterrence_unit_holds(g, pid, item));
             // `capital-walls-before-the-surprise`: the capital's claimed
             // Walls finish while they are armed.
             // `capital-archers-before-the-surprise`: its shooter likewise.
@@ -28128,10 +28070,6 @@ impl AdvancedAi {
             // `domination-target-gets-its-breaker`: the Domination target's
             // breaker, when the war or the declaration waits on it. Exact
             // no-op while the gene is off.
-            // `city-state-before-the-first-capital`: the stepping stone's Ram
-            // under `breaker-bought-for-the-siege`. `false` with it off.
-            // The stepping stone's missing melee bodies after its Ram. `false`
-            // with `city-state-before-the-first-capital` off.
             if !bought_condemner {
                 self.buy_domination_breaker(g, pid, &plan);
             }
@@ -28212,13 +28150,6 @@ impl AdvancedAi {
         // appointed package has its own bill and runs its own pass, so this
         // stands down for it; the late generic pass below is then a no-op
         // because the upgrades have already been consumed.
-        // `near-rival-deterrence-holds-late`: a near neighbour at peace out-guns
-        // us past the opening; the upgrade budget goes down to the wartime
-        // reserve before the purchase portfolio. Exact no-op while the gene is
-        // off. See `advanced/near_rival_deterrence_holds_late.rs`.
-        if self.war_plan.is_none() {
-            self.late_deterrence_upgrades(g, pid);
-        }
         if self.victory_planning {
             let denied_rival = plan
                 .target_player

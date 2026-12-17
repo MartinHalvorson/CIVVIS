@@ -145,9 +145,6 @@ impl AdvancedAi {
         /// Opt-in gene `band-stall-bars-no-host`; see
         /// `advanced/band_stall_bars_no_host.rs`.
         base.band_stall_bars_no_host => enable_band_stall_bars_no_host, disable_band_stall_bars_no_host;
-        /// Opt-in gene `breaker-walks-under-a-shield`; see
-        /// `advanced/breaker_walks_under_a_shield.rs`.
-        breaker_walks_under_a_shield => enable_breaker_walks_under_a_shield, disable_breaker_walks_under_a_shield;
         /// `opening-scout-comes-back`: the opening Scout the barbarian defence
         /// displaced is that city's next build, and a Scout lost early while no
         /// rival capital is charted is replaced at once. See `ai/scout_first.rs`.

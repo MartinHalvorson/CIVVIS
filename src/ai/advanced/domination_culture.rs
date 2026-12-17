@@ -215,8 +215,6 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                // `claimed-granary-keeps-the-queue`: the bound claim's Granary
-                // keeps the head. Always false with that gene off.
                 (!spec.wonder && spec.replaces.unwrap_or(*building) == "granary")
                     .then(|| "the Granary".to_string())
             }

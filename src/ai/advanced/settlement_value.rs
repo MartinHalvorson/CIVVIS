@@ -2515,16 +2515,12 @@ impl AdvancedAi {
             Some((_, _, credit, _, _)) => credit,
             None => self.contested_land_credit(g, pid, pos),
         };
-        // `chokepoint-siting` / `canal-city`: the gates this city's own
-        // ground would hold, and the two seas its center would join. Both
-        // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
+        // `chokepoint-siting`: the gates this city's own ground would hold.
+        // 0.0 with the gene off. See `advanced/chokepoints.rs`.
         match scan {
             Some((threats, _, _, _, pos_idx)) => {
                 if let Some(pass_tbl) = threats.narrows_pass_tbl.as_deref() {
-                    let (choke, canal) =
-                        self.chokepoint_and_canal_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
-                    value += choke;
-                    value += canal;
+                    value += self.chokepoint_site_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
                 }
             }
             None => {

@@ -1338,16 +1338,11 @@ impl AdvancedAi {
             // `under_fire` reads false.
             let under_fire = self.city_under_fire(g, pid, *cid, visible);
             let breached_capital = Self::native_breached_capital_has_taker(g, pid, *cid);
-            // `capital-keeps-its-defender-3`: a stronger major's soldier
-            // parked within SURPRISE_TILES of an early city at peace.
-            let surprise = (0.0, 0.0);
-            let early_threat = surprise.0 > 0.0;
             let capital_screen = screened_capital == Some(*cid);
             let guarded = duel_guard == Some(*cid);
             if danger < BASTION_PRESSURE
                 && !(contact && damaged)
                 && !under_fire
-                && !early_threat
                 && !capital_screen
                 && !breached_capital
                 && !guarded
@@ -1357,9 +1352,7 @@ impl AdvancedAi {
             let capital_under_attack =
                 city.is_capital && contact && (damaged || danger >= BASTION_PRESSURE);
             defended.insert(*cid);
-            // `capital-keeps-its-defender-3`: the parked strength counts.
-            let hostile = self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible)
-                + surprise.1;
+            let hostile = self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible);
             // `capital-defense-holds`: a damaged city answers for only the
             // share of its strength its hit points still hold. Bogota at 20
             // of 200 subtracted its full strength and asked for 24, two
@@ -2382,13 +2375,6 @@ impl AdvancedAi {
                         {
                             continue;
                         }
-                        // `opening-force-keeps-its-members`: the same rule for
-                        // the undeclared opening's strike force, which has no
-                        // row of its own and gathers as the Reserve. Live King
-                        // civvis-20261004T070716Z (game 49) had all six bodies
-                        // by turn 30; a ClearCamp row and Destroy rows against
-                        // raiders kept four at home, and Kyoto's opening
-                        // released at turn 40 with two at the rally.
                         if !row.urgent
                             && matches!(
                                 row.kind,

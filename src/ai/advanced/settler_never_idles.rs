@@ -752,11 +752,10 @@ impl AdvancedAi {
                 }
             }
             if defer_loyalty {
-                let check_sphere = science_targeted;
                 risk_passed.retain(|&pos| {
                     self.exhaustion_site_unpriceable_cached(g, pid, cache, pos)
                         .is_none()
-                        && !(check_sphere && cache.inside_rival_sphere(g, pid, pos))
+                        && !(science_targeted && cache.inside_rival_sphere(g, pid, pos))
                 });
             } else if live_fallback_loyalty {
                 risk_passed.retain(|&pos| {

@@ -508,8 +508,6 @@ impl AdvancedAi {
                 && self.religion_target_war_allowed(g, pid, rival.id, religion)
                 // The target loop cannot use these scores. In the winning
                 // Saladin t167 board, this skips 14 of 17 city forecasts.
-                // `thin-majority-keeps-the-corps`: a majority no more than
-                // half plus one keeps its forecasts. Version one's verdict off.
                 && !(self.religion_finishes_majorities
                     && self.religion_campaign_releases_civ(g, rival.id, religion))
         }) {

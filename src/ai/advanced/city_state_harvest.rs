@@ -400,8 +400,6 @@ impl AdvancedAi {
             }
             return;
         }
-        // `city-state-before-the-first-capital`: no second city-state name
-        // while the opening stands on one. `false` with that gene off.
         if g.turn < harvest_floor(g, HARVEST_FROM_TURN)
             || g.turn < self.city_state_harvest_cooldown
             || self.war_plan.is_some()

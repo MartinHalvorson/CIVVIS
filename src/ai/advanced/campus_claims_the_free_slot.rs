@@ -237,7 +237,7 @@ impl AdvancedAi {
     /// opens the free-slot Campus claim even when `campus-claims-the-free-slot`
     /// and `-2` are both off — matching `campus_building_claims_the_queue`.
     fn campus_and_library_opens_free_slot(&self, g: &Game) -> bool {
-        self.campus_and_library_seat_reach(g).is_some()
+        self.campus_and_library_seat(g)
     }
 
     /// The Campus `cid` would claim and how long it takes: the first Campus

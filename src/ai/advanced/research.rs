@@ -426,9 +426,6 @@ impl AdvancedAi {
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
-            // `outgunned-peace-learns-the-upgrade`: at peace, the same upgrade
-            // while a neighbour fields twice our power. `None` with the gene
-            // off. See `advanced/outgunned_peace_learns_the_upgrade.rs`.
             let wartime_modernization_goal = self
                 .wartime_modernization_tech(g, pid)
                 .or_else(|| self.outgunned_peace_upgrade_tech(g, pid))

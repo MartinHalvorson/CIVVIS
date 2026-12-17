@@ -32,16 +32,12 @@
 //! early city floor's Settler and before the Prophet race and the routine
 //! claims; the end-of-turn defence redirects keep the last word.
 //!
-//! `near-rival-deterrence-holds-late` carries the same claim, its holds and
-//! its exemptions past the window at a lower target; see
-//! `advanced/near_rival_deterrence_holds_late.rs`.
 //! `near-rival-deterrence-opens-early` opens the window at live turn 10 and
 //! counts a soldier at the capital's door as a neighbour; see
 //! `advanced/near_rival_deterrence_opens_early.rs`.
 //! `deterrence-waits-for-the-income` passes over a unit whose upkeep the
 //! income cannot pay; see `advanced/deterrence_waits_for_the_income.rs`.
 
-use super::near_rival_deterrence_holds_late::DeterrencePhase;
 use super::*;
 
 #[path = "native_duel_deterrence_first_campus.rs"]
@@ -66,14 +62,20 @@ pub(crate) const DETERRENCE_MAX_QUEUED: usize = 2;
 pub(crate) const DETERRENCE_MAX_BUILD: u32 = 18;
 
 impl AdvancedAi {
+    /// Whether the gene is on and the game is inside its opening window.
+    pub(super) fn deterrence_window_open(&self, g: &Game) -> bool {
+        self.near_rival_deterrence
+            && g.turn >= self.deterrence_window_start(g)
+            && g.turn < g.standard_duration(DETERRENCE_END_STANDARD)
+    }
+
     /// The strongest met major at peace with a known city within
     /// [`DETERRENCE_NEAR_TILES`] of ours, and its power. `None` with the
     /// gene off, outside the window, and with no such neighbour.
     pub(super) fn deterrence_threat(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
-        // `near-rival-deterrence-holds-late`: past the window the late gene
-        // answers the same neighbour. See
-        // `advanced/near_rival_deterrence_holds_late.rs`.
-        let phase = self.deterrence_phase(g)?;
+        if !self.deterrence_window_open(g) {
+            return None;
+        }
         let ours: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
@@ -104,8 +106,7 @@ impl AdvancedAi {
                     // `near-rival-deterrence-opens-early`: in the opening, a
                     // soldier at the capital's door makes a neighbour too. See
                     // `advanced/near_rival_deterrence_opens_early.rs`.
-                    || (phase == DeterrencePhase::Opening
-                        && self.deterrence_door_neighbour(g, other.id))
+                    || self.deterrence_door_neighbour(g, other.id)
                     // `unfriendly-soldiers-make-a-neighbour`: an unfriendly
                     // major's soldier near one of our cities makes one too.
                     // See `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
@@ -125,7 +126,7 @@ impl AdvancedAi {
             return false;
         }
         self.deterrence_threat(g, pid)
-            .is_some_and(|(_, theirs)| g.military_power(pid) < self.deterrence_ratio(g) * theirs)
+            .is_some_and(|(_, theirs)| g.military_power(pid) < DETERRENCE_RATIO * theirs)
     }
 
     /// A land unit that can fight and is not a siege gun: a siege unit is a
@@ -355,24 +356,13 @@ impl AdvancedAi {
     }
 
     /// See the module: one land unit in the city that trains it soonest while
-    /// a neighbour out-guns us, then (`near-rival-deterrence-holds-late`
-    /// only) the next tier of Walls. Exact no-op with both genes off.
+    /// a neighbour out-guns us. Exact no-op with the gene off.
     pub(super) fn claim_deterrence_unit(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        self.train_deterrence_unit(g, pid, plan);
-        self.claim_late_deterrence_walls(g, pid, plan);
-    }
-
-    /// The unit leg of [`Self::claim_deterrence_unit`].
-    fn train_deterrence_unit(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some(phase) = self.deterrence_phase(g) else {
-            return;
-        };
         let Some((rival, theirs)) = self.deterrence_threat(g, pid) else {
             return;
         };
         let ours = g.military_power(pid);
-        let ratio = self.deterrence_ratio(g);
-        if ours >= ratio * theirs {
+        if ours >= DETERRENCE_RATIO * theirs {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -385,7 +375,6 @@ impl AdvancedAi {
                 )
             })
             .count();
-        // `outgrown-army-holds-the-claims`: more at once under its alarm.
         if queued >= DETERRENCE_MAX_QUEUED {
             return;
         }
@@ -402,11 +391,7 @@ impl AdvancedAi {
         let mut unpaid = None;
         let mut best: Option<(f64, i32, u32, String)> = None;
         for &cid in &city_ids {
-            if self.deterrence_spares_the_city(g, pid, cid, plan)
-                // `near-rival-deterrence-holds-late`: a Culture seat's Theater
-                // Square work keeps its queue past the window.
-                || (phase == DeterrencePhase::Late && self.late_deterrent_spares_the_theater(g, cid))
-            {
+            if self.deterrence_spares_the_city(g, pid, cid, plan) {
                 continue;
             }
             let pick = {
@@ -485,9 +470,7 @@ impl AdvancedAi {
         let displaced = g.cities[&cid].queue.first().cloned();
         // `near-rival-deterrence-opens-early`: why this gene, not the opening
         // gene alone, armed the claim. `None` with the gene off.
-        let early = (phase == DeterrencePhase::Opening)
-            .then(|| self.deterrence_opens_early_reason(g, pid, rival))
-            .flatten();
+        let early = self.deterrence_opens_early_reason(g, pid, rival);
         // `unfriendly-soldiers-make-a-neighbour`: why this gene armed the
         // claim. `None` with the gene off.
         let door = self.unfriendly_door_reason(g, pid, rival);
@@ -511,18 +494,6 @@ impl AdvancedAi {
                 displaced.map_or(String::new(), |item| format!(
                     "; {} keeps its progress", Self::plain_item(&item))),
                 "");
-                return;
-            }
-            if phase == DeterrencePhase::Late {
-                think!(self.journal(), Military, Decision,
-                "{} trains a deterrent against {}", g.cities[&cid].name, g.players[rival].civ;
-                "near-rival-deterrence-holds-late: {} for {ours:.0} power against their \
-                 {theirs:.0}, target {:.0} ({ratio:.1} of theirs), a city within \
-                 {DETERRENCE_NEAR_TILES} tiles; {turns:.1} turns{}",
-                unit.replace('_', " "),
-                ratio * theirs,
-                displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))));
                 return;
             }
             think!(self.journal(), Military, Decision,

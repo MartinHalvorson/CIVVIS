@@ -607,12 +607,7 @@ impl AdvancedAi {
         let mut seat_miss: Option<String> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
-            let skip = if wide.is_some()
-                // `barbarian-front-keeps-the-settlers`: at peace with every
-                // major, only the threatened city itself. See
-                // `advanced/barbarian_front_keeps_the_settlers.rs`.
-                && self.no_city_limit_front_holds(g, plan, cid)
-            {
+            let skip = if wide.is_some() && self.no_city_limit_front_holds(g, plan, cid) {
                 Some("at the threatened city")
             } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
                 Some("the war is at its gates")

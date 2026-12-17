@@ -2422,10 +2422,6 @@ impl BeamState {
         if !self.survives || self.city_trade_kill_on & !self.killed != 0 {
             return f64::NEG_INFINITY;
         }
-        // `ranged-kills-are-free`: a kill-only blow on a target that lives
-        // is no part of a plan. Its shooters take no return and no new
-        // exposure, so the centre of the roll is the bar, not KILL_MARGIN:
-        // a near miss still leaves the attacker all but dead.
         for (index, target) in targets.iter().enumerate() {
             let bit = 1u32 << index;
             if self.kill_only_on & bit != 0

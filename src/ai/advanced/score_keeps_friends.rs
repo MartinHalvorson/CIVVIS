@@ -162,8 +162,6 @@ impl AdvancedAi {
                 // `edge-unit-rushes-from-the-capital`: the rush's target (every
                 // major before one is named) keeps the refusal too. `false`
                 // off the rush.
-                // `racer-friend-lapses-at-the-edge`: a racer our army clears
-                // the denial edge against keeps the refusal. `false` off.
                 .filter(|other| {
                     self.score_friends_spare_the_converter(g, pid, other.id)
                         || self.faith_war_v2_bars_pact(g, pid, other.id)

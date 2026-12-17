@@ -892,8 +892,6 @@ impl AdvancedAi {
                     .values()
                     .filter(|city| plan.target_city != Some(city.id)),
             )
-            // `early-conquest-opening`: the opening's walled target is one
-            // before the war it is being prepared for.
             .filter(|city| city.wall_hp > 0 && g.is_at_war(pid, city.owner))
             .collect();
         let useful_breach = |kind: &str| {

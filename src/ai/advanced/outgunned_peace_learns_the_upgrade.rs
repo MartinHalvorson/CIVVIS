@@ -42,9 +42,6 @@ impl AdvancedAi {
     /// when that multiple is at least [`OUTGUNNED_UPGRADE_RATIO`]. `None`
     /// with the gene off, before the window and at war with any major.
     pub(super) fn outgunned_peace_rival(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
-        // `outgunned-peace-learns-the-upgrade-2`: the same arm, yielding to a
-        // rival's landed launch on a Science seat. See
-        // `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         // `peace-upgrade-waits-for-writing` opens the same arm. See
         // `advanced/peace_upgrade_waits_for_writing.rs`.
         if !self.peace_upgrade_waits_for_writing

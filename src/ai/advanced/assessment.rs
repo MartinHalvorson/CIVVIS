@@ -1212,9 +1212,6 @@ impl AdvancedAi {
         // `advanced/faith_war_is_no_front.rs`.
         let wartime_rivals = self.without_faith_war(g, pid, wartime_rivals);
         let wartime_majors = self.without_faith_war(g, pid, wartime_majors);
-        // `city-state-war-is-no-front`: see
-        // `advanced/city_state_war_is_no_front.rs`.
-        let wartime_rivals = wartime_rivals;
         let finishing_front = domination_finish.filter(|(rival, _)| {
             strategy == GrandStrategy::Conquest
                 && rush_victim.is_none()
@@ -1863,19 +1860,6 @@ impl AdvancedAi {
             Some(take) => (Some(take.rival), Some(take.city)),
             None => (target_player, target_city),
         };
-        // `first-capital-strikes-the-open-window`: while the first capital's
-        // window stands, the campaign stays on its city. `None` with the gene
-        // off. See `advanced/first_capital_strikes_the_open_window.rs`.
-        let (target_player, target_city) = match self
-            .first_capital_keeps_the_campaign(&wartime_rivals, emergency_objective.is_some())
-        {
-            Some((rival, city)) => (Some(rival), Some(city)),
-            None => (target_player, target_city),
-        };
-        // `first-capital-strikes-the-open-window`: once the opening has
-        // declared, its city stays the campaign's over a siege committed
-        // elsewhere. `None` with the gene off.
-        let (target_player, target_city) = (target_player, target_city);
         // A final war aims at the nearest rival city, whichever race the
         // ranking above would still be countering. See `last_civ_standing`.
         let (target_player, target_city) = match self.final_war_objective(g, pid) {

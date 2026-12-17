@@ -525,10 +525,7 @@ impl AdvancedAi {
                             (_, "holy_order" | "mosque" | "wat" | "pagoda") => 180,
                             _ => 100,
                         };
-                        // `enhancer_for_the_corps` answers first when the corps
-                        // has work; `None` leaves the lane table untouched.
-                        let score = lane;
-                        Some((score, std::cmp::Reverse(*belief), action.clone()))
+                        Some((lane, std::cmp::Reverse(*belief), action.clone()))
                     }
                     _ => None,
                 })
@@ -3367,9 +3364,6 @@ impl AdvancedAi {
         // Nothing with the gene off. See
         // `advanced/stacked_soldiers_step_apart.rs`.
         self.step_stacked_soldiers_apart(g, pid);
-        // `breaker-walks-under-a-shield`: where the breaker ends our turn,
-        // and this turn's strikes beside it. Nothing with the gene off.
-        self.breaker_shield_note();
         self.settler_targets
             .retain(|uid, _| g.units.contains_key(uid));
         self.settler_guards

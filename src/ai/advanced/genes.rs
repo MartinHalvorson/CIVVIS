@@ -4732,13 +4732,6 @@ pub const GENES: &[Gene] = &[
     // second turn running: a turn the host moved nobody bars nobody. Opt-in;
     // see `advanced/band_stall_bars_no_host.rs`.
     Gene { tag: "band-stall-bars-no-host", field: "band_stall_bars_no_host", kind: Kind::OptIn, enable: AdvancedAi::enable_band_stall_bars_no_host, disable: AdvancedAi::disable_band_stall_bars_no_host },
-    // Live Deity Macedon (#5058's replay of 040704Z): the opening's Ram walked
-    // alone to 5 tiles from Mikisiw-Wacîhk and died on the first turn of the
-    // war; the city kept 200 health. The early conquest opening's breaker
-    // rides stacked with a melee body of its force, and the force strikes the
-    // walls only once it stands beside them. Opt-in; see
-    // `advanced/breaker_walks_under_a_shield.rs`.
-    Gene { tag: "breaker-walks-under-a-shield", field: "breaker_walks_under_a_shield", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_walks_under_a_shield, disable: AdvancedAi::disable_breaker_walks_under_a_shield },
     // Live Deity 11-12, 62 games: 795 of 873 siege decisions were `stage`
     // (631 "nothing to open the walls"), and no bill is a probability. Each
     // assessed siege gets a capture forecast on `fight_model`'s board and
@@ -6983,7 +6976,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "breaker-before-the-war",
     "breaker-spares-the-backlog-builder",
     "breaker-supply-scales-2",
-    "breaker-walks-under-a-shield",
     "breakers-match-the-walls",
     "build-what-cards-boost",
     "builder-before-the-army",
@@ -7694,7 +7686,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("breaker-supply-scales", [Some(1), Some(5), Some(-10)]),
     ("breaker-supply-scales-2", [Some(3), Some(-8), Some(1)]),
     ("breaker-to-the-fastest", [Some(1), Some(1), Some(5)]),
-    ("breaker-walks-under-a-shield", [Some(0), Some(4), Some(-7)]),
     ("breakers-match-the-walls", [Some(4), Some(-2), Some(-15)]),
     ("breakers-stay-with-the-siege", [Some(-4), Some(8), Some(-4)]),
     ("build-what-cards-boost", [Some(0), Some(12), Some(4)]),

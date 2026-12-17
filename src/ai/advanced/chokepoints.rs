@@ -952,51 +952,37 @@ impl AdvancedAi {
 
     /// Read both `chokepoint_site_bonus` and `canal_city_bonus` against an
     /// already-synced `narrows_atlas` (prepared by `prepare_narrows_for_scan`).
-    /// Returned separately so callers preserve exact floating-point addition order.
+    /// [`Self::chokepoint_site_bonus`] for a site scan whose atlas is already
+    /// in step with the board.
     #[inline]
-    pub(super) fn chokepoint_and_canal_bonus_synced(
+    pub(super) fn chokepoint_site_bonus_synced(
         &self,
         g: &Game,
         pid: usize,
         pos: Pos,
         pos_idx: Option<usize>,
         pass_tbl: &RulesPassableTable,
-    ) -> (f64, f64) {
-        if let Some(idx) = pos_idx {
-            let atlas = self.narrows_atlas.borrow();
-            let choke_hit = if self.chokepoint_siting {
-                atlas.sites[idx]
-            } else {
-                Some(0.0)
-            };
-            let canal_hit = Some(0.0);
-            if let (Some(choke), Some(canal)) = (choke_hit, canal_hit) {
-                return (choke, canal);
-            }
+    ) -> f64 {
+        if !self.chokepoint_siting {
+            return 0.0;
+        }
+        if let Some(bonus) = pos_idx.and_then(|idx| self.narrows_atlas.borrow().sites[idx]) {
+            return bonus;
         }
         let mut atlas = self.narrows_atlas.borrow_mut();
-        let choke = if self.chokepoint_siting {
-            if let Some(idx) = pos_idx {
-                if let Some(bonus) = atlas.sites[idx] {
-                    bonus
-                } else {
-                    let bonus =
-                        Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-                    atlas.sites[idx] = Some(bonus);
-                    bonus
-                }
-            } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-                bonus
-            } else {
-                let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-                atlas.overflow_sites.insert(pos, bonus);
-                bonus
+        if pos_idx.is_none() {
+            if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
+                return bonus;
             }
-        } else {
-            0.0
-        };
-        let canal = 0.0;
-        (choke, canal)
+        }
+        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
+        match pos_idx {
+            Some(idx) => atlas.sites[idx] = Some(bonus),
+            None => {
+                atlas.overflow_sites.insert(pos, bonus);
+            }
+        }
+        bonus
     }
 
     /// What the gates inside a candidate city's own ground are worth to its

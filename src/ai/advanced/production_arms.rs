@@ -804,11 +804,6 @@ impl AdvancedAi {
                     && matches!(other.queue.first(), Some(Item::Wonder { .. }))
             })
             .count();
-        // `cheapest-wonder-first`: a wonder twelve turns from done
-        // in one of the empire's strongest cities is the densest
-        // score production buys — fifteen points and an era-score
-        // moment — and the guards below were written for the
-        // ordinary race, not for a bargain.
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace takes the same bargain, and only the
         // bargain, with or without `cheapest-wonder-first`, and an older

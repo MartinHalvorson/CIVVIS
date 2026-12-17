@@ -186,9 +186,6 @@ impl AdvancedAi {
             .iter()
             .filter_map(|cid| g.cities.get(cid))
             .any(|city| Self::has_statue_harbor(g, city));
-        // `statue-civic-beside-the-harbor`: a Diplomatic seat does not wait
-        // for the Harbor to be queued; one buildable in time is enough.
-        let harbor = harbor;
         harbor.then_some("civil_engineering")
     }
 
