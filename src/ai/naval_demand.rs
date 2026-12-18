@@ -34,6 +34,17 @@ impl BasicAi {
         {
             desired = desired.max(2);
         }
+        // A fog-honest seat (`fog_honest_targets`) counts only the enemy ships
+        // it can see and the enemy ports on ground it has explored; the live
+        // board holds no other. The frozen anchor reads them all.
+        let visible = self.fog_honest_targets.then(|| g.player_vision_frame(pid));
+        let seen = |unit: &crate::game::Unit| {
+            visible
+                .as_ref()
+                .is_none_or(|visible| g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid))
+        };
+        let explored = &g.players[pid].explored;
+        let known = |cid: &u32| !self.fog_honest_targets || explored.contains(&g.cities[cid].pos);
         let naval_war = g.players.iter().any(|enemy| {
             enemy.id != pid
                 && enemy.alive
@@ -44,10 +55,11 @@ impl BasicAi {
                         && g.map
                             .get(unit.pos)
                             .is_some_and(|tile| g.rules.is_water(tile))
+                        && seen(unit)
                 }) || g
                     .player_city_ids(enemy.id)
                     .into_iter()
-                    .any(|cid| self.naval_city_can_launch(g, cid)))
+                    .any(|cid| known(&cid) && self.naval_city_can_launch(g, cid)))
         });
         if naval_war {
             desired = desired.max(coastal_cities.len().saturating_add(1).max(2));
@@ -68,6 +80,7 @@ impl BasicAi {
                         && g.map
                             .get(unit.pos)
                             .is_some_and(|tile| g.rules.is_water(tile))
+                        && seen(unit)
                 })
                 .map(|unit| unit.pos)
                 .collect();
