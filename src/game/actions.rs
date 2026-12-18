@@ -560,7 +560,9 @@ impl Game {
         //   and, belt and braces, a city changing hands: either drops
         //   everything.
         //
-        // `OrdinaryMoveWatch` reads those three before and after; anything
+        // The unit roster's epoch, the city roster's generation and the seats'
+        // epoch beyond sight are read before and after for those three, with
+        // the city centre at both ends; anything
         // else a move writes (the unit itself, sight, trails, zone-of-control
         // flags) no city yield reads. `Fortify` writes only the unit.
         // Fast single dispatch over `action` instead of repeated `matches!` checks.
@@ -1223,67 +1225,6 @@ impl Game {
             mix(stockpile, seat.counters.len() as u64),
             seat.era_score as u64,
         )
-    }
-
-    #[cfg(test)]
-    pub(super) fn ordinary_move_watch(&self, uid: u32) -> OrdinaryMoveWatch {
-        self.ordinary_move_watch_pair(uid, None)
-    }
-
-    /// What an ordinary move must leave alone for the yields kept for every
-    /// city to stand. See the note in [`Game::apply`].
-    #[allow(dead_code)]
-    pub(super) fn ordinary_move_watch_pair(
-        &self,
-        uid: u32,
-        other: Option<u32>,
-    ) -> OrdinaryMoveWatch {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        let mix = |hash: u64, value: u64| {
-            let state = (hash ^ value).wrapping_mul(SEED);
-            state ^ (state >> 29)
-        };
-        // Each fold is kept with the stamp it was taken at: every structural or
-        // ownership write to the unit roster moves `Units::roster_epoch` and
-        // every write to the city roster moves `Cities::generation`, so an
-        // equal stamp is the same roster and the same fold.
-        let units = kept_fold(
-            &self.query_memo.move_watch_units,
-            self.units.roster_epoch(),
-            || {
-                self.units
-                    .values()
-                    .fold(self.units.len() as u64, |hash, unit| {
-                        mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
-                    })
-            },
-        );
-        let cities = kept_fold(
-            &self.query_memo.move_watch_cities,
-            self.cities.generation(),
-            || {
-                self.cities
-                    .values()
-                    .fold(self.cities.len() as u64, |hash, city| {
-                        mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
-                    })
-            },
-        );
-        let on_a_city_centre = self
-            .units
-            .get(&uid)
-            .is_some_and(|unit| self.city_at(unit.pos).is_some())
-            || other.is_some_and(|oid| {
-                self.units
-                    .get(&oid)
-                    .is_some_and(|unit| self.city_at(unit.pos).is_some())
-            });
-        OrdinaryMoveWatch {
-            on_a_city_centre,
-            contacts: self.players.iter().map(|player| player.met.len()).sum(),
-            units,
-            cities,
-        }
     }
 
     fn apply_unbracketed(&mut self, pid: usize, action: &Action) -> Result<(), String> {
@@ -8621,20 +8562,3 @@ mod building_district_tests;
 
 #[cfg(test)]
 mod ordinary_concert_tests;
-
-/// The fold kept in `cell` when it was taken at `stamp`, else `fold()`, kept
-/// at `stamp` for the next ask (see [`Game::ordinary_move_watch`]).
-fn kept_fold(
-    cell: &std::cell::Cell<Option<(u64, u64)>>,
-    stamp: u64,
-    fold: impl FnOnce() -> u64,
-) -> u64 {
-    match cell.get() {
-        Some((at, folded)) if at == stamp => folded,
-        _ => {
-            let folded = fold();
-            cell.set(Some((stamp, folded)));
-            folded
-        }
-    }
-}
