@@ -189,7 +189,6 @@ impl Game {
     /// The housing a city centre carries before any building, improvement or
     /// district adds to it: fresh water 5, coastal 3, otherwise 2, and an
     /// Aqueduct raises the floor to 7 on fresh water or 6 without it (Civ 6).
-
     pub(crate) fn city_housing_floor(fresh: bool, coastal: bool, has_aqueduct: bool) -> f64 {
         if has_aqueduct {
             if fresh {
