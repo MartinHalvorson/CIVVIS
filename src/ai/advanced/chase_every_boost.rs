@@ -24,8 +24,8 @@
 //! research-pace lever the size of the whole late-game deficit.
 //!
 //! Why the six existing boost genes did not close it: three of them only
-//! re-order research (`boost-first-research`, `boost-wait-research-2`,
-//! `boost-unlock-research`), two chase a trigger by building the thing it
+//! re-order research (`boost-first-research`, `boost-wait-research-2`, and
+//! `boost-unlock-research`, since removed), two chase a trigger by building the thing it
 //! names (`eureka-chasing-builder`, `eureka-chasing-production`), and all
 //! five read [`AdvancedAi::eureka_chases`], whose progress reader knew **six
 //! buildable trigger prefixes** and returned `None` for every other one —
@@ -72,11 +72,6 @@ use super::AdvancedAi;
 use crate::game::{Game, Item};
 use crate::Pos;
 
-/// The cap, in turns of research, on the unlock credit under this gene.
-/// `boost-unlock-research` capped at six turns (132 on the value scale
-/// against a flat 28 for a boost in hand) and measured slightly negative;
-/// two turns keeps the permission worth less than the boost it opens.
-pub(super) const CHASE_UNLOCK_TURNS_CAP: f64 = 2.0;
 /// `chase-every-boost-2`: a cashable final trigger is a production tiebreak,
 /// not a second strategic objective. The raw queue scale is hundreds to low
 /// thousands, so half a raw point per granted research point is enough to

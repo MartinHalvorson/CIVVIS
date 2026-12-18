@@ -847,11 +847,6 @@
         3,
         -12
       ],
-      "amani-follows-suzerainty": [
-        -6,
-        -12,
-        -8
-      ],
       "amenity-district-path": [
         0,
         -3,
@@ -1096,11 +1091,6 @@
         3,
         6,
         -5
-      ],
-      "boost-unlock-research": [
-        -14,
-        -6,
-        -7
       ],
       "boost-wait-research-2": [
         -1,
@@ -2612,11 +2602,6 @@
         40,
         31
       ],
-      "gold-income-floor": [
-        -13,
-        3,
-        -8
-      ],
       "gold-unit-buys-read-the-host-quote": [
         -1,
         -1,
@@ -2631,11 +2616,6 @@
         -2,
         3,
         -5
-      ],
-      "government-ladder": [
-        -18,
-        -4,
-        4
       ],
       "government-ladder-2": [
         36,
@@ -2776,11 +2756,6 @@
         2,
         -3,
         -1
-      ],
-      "industrial-chain-debt": [
-        7,
-        -18,
-        -7
       ],
       "industrial-hub": [
         0,
@@ -4242,11 +4217,6 @@
         5,
         0
       ],
-      "settler-threat-detour": [
-        -2,
-        -5,
-        -17
-      ],
       "settler-walk-deadline": [
         -16,
         -4,
@@ -4581,11 +4551,6 @@
         6,
         -4,
         -2
-      ],
-      "stranded-scientist-passes-the-claim": [
-        -9,
-        -1,
-        -10
       ],
       "stranded-scientist-passes-the-claim-2": [
         -5,
@@ -5007,7 +4972,6 @@
       "air-wing-grows-with-the-aluminum": "off",
       "alliance-remembers-the-refusal": "off",
       "aluminum-ask-tops-up-gold": "off",
-      "amani-follows-suzerainty": "off",
       "amenity-district-path": "off",
       "amenity-project-preemption": "on",
       "amenity-project-preemption-2": "off",
@@ -5057,7 +5021,6 @@
       "bombers-fly-on-a-small-stock": "off",
       "bombers-open-the-siege-walls": "off",
       "boost-first-research": "off",
-      "boost-unlock-research": "off",
       "boost-wait-research-2": "off",
       "boosted-bargain-first-2": "off",
       "border-cities-wall-against-the-stronger": "off",
@@ -5360,11 +5323,9 @@
       "gold-buys-the-idle-trader": "on",
       "gold-buys-the-opening-builder": "off",
       "gold-buys-the-production-tile": "on",
-      "gold-income-floor": "off",
       "gold-unit-buys-read-the-host-quote": "off",
       "golden-dedication-serves-the-conquest": "off",
       "good-land-lifts-the-city-target": "off",
-      "government-ladder": "off",
       "government-ladder-2": "on",
       "government-ladder-3": "on",
       "granary-before-the-army-2": "off",
@@ -5393,7 +5354,6 @@
       "idle-sea-scout-within-reach": "on",
       "immortal-skips-the-prophet-race": "off",
       "improvement-upgrades-count": "off",
-      "industrial-chain-debt": "off",
       "industrial-hub": "off",
       "industrial-zone-claims-the-factory": "off",
       "industrial-zone-claims-the-producer-queue": "on",
@@ -5686,7 +5646,6 @@
       "settler-shelters-from-the-war-2": "off",
       "settler-shelters-from-the-war-3": "off",
       "settler-stall-counts-turns": "off",
-      "settler-threat-detour": "off",
       "settler-walk-deadline": "off",
       "settler-walks-to-the-better-site": "off",
       "shared-danger": "off",
@@ -5754,7 +5713,6 @@
       "statue-outranks-the-lost-race": "on",
       "statue-road-takes-celestial-navigation": "off",
       "stranded-scientist-frees-the-queue": "off",
-      "stranded-scientist-passes-the-claim": "off",
       "stranded-scientist-passes-the-claim-2": "off",
       "stranded-settler-discount": "off",
       "stranded-settler-leaves-the-corridor": "off",
@@ -6563,18 +6521,6 @@
           "fog-yields-to-a-stranded-settler-2": null
         }
       },
-      "government-ladder": {
-        "rule_on": [
-          "government-ladder-2"
-        ],
-        "head": null,
-        "ships": "government-ladder-2",
-        "versions": {
-          "government-ladder": null,
-          "government-ladder-2": null,
-          "government-ladder-3": null
-        }
-      },
       "industry-before-the-army": {
         "rule_on": [
           "industry-before-the-army-3"
@@ -6713,17 +6659,6 @@
         "versions": {
           "staging-gun-trusts-its-escort": null,
           "staging-gun-trusts-its-escort-2": null
-        }
-      },
-      "stranded-scientist-passes-the-claim": {
-        "rule_on": [
-          "stranded-scientist-passes-the-claim-2"
-        ],
-        "head": null,
-        "ships": "stranded-scientist-passes-the-claim-2",
-        "versions": {
-          "stranded-scientist-passes-the-claim": null,
-          "stranded-scientist-passes-the-claim-2": null
         }
       },
       "tribute-buys-the-friendship": {
@@ -7128,7 +7063,7 @@
   "counts": {
     "helps": 15,
     "hurts": 0,
-    "unresolved": 38,
+    "unresolved": 37,
     "default_on": 462
   },
   "genes": [
@@ -9063,51 +8998,6 @@
             "win_delta_pp": 0.878,
             "win_z": 1.591,
             "win_se_pp": 0.551
-          }
-        ]
-      }
-    },
-    {
-      "tag": "settler-threat-detour",
-      "verdict": "unresolved",
-      "default_on": false,
-      "wins_last_10k": 1,
-      "wins_prior_10k": 18,
-      "wins_third_10k": 50,
-      "win_diff_pp": 0.450991,
-      "posterior_pp": 24.316588,
-      "posterior_se_pp": 13.516949,
-      "posterior_screens": 3,
-      "posterior_tau_pp": 14.312375,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 28641,
-        "n_off": 9519,
-        "win_delta_pp": 0.021,
-        "win_z": 0.047,
-        "share_delta_pp": 0.044,
-        "share_z": 0.493,
-        "read": "~",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": -0.049,
-            "win_z": -0.079,
-            "win_se_pp": 0.618
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.099,
-            "win_z": 0.155,
-            "win_se_pp": 0.637
           }
         ]
       }

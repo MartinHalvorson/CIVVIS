@@ -603,13 +603,10 @@ impl AdvancedAi {
         let research_project_guard = self.buildings_before_projects
             || (self.phase_specialization_active(g)
                 && self.active_victory_target(g) == Some(VictoryTarget::Science));
-        // `industrial-chain-debt` historically joined this guard only when
-        // `buildings-before-projects` had opened it, so retain that adaptive
-        // experiment unchanged. A named victory target is different: its
-        // Workshop/Factory/power chain is a production contract in its own
-        // right, even in Culture, Religion, Diplomacy, Domination, or Score.
-        let industrial_project_guard = self.active_victory_target(g).is_some()
-            || (self.industrial_chain_debt && research_project_guard);
+        // A named victory target's Workshop/Factory/power chain is a
+        // production contract in its own right, even in Culture, Religion,
+        // Diplomacy, Domination, or Score.
+        let industrial_project_guard = self.active_victory_target(g).is_some();
         if (research_project_guard || industrial_project_guard) && spec.repeatable {
             let waiting_for = BUILDINGS_BEFORE_PROJECTS
                 .iter()
@@ -625,7 +622,7 @@ impl AdvancedAi {
                         0
                     },
                 ))
-                // See `industrial_chain_debt`: the Factory and the plant wait
+                // See `industrial_production_foundation`: the Factory and the plant wait
                 // in the same line as the Workshop. Every named lane has the
                 // production-foundation contract even if the ledger withholds
                 // the adaptive opt-in.

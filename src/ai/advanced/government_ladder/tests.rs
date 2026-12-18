@@ -61,23 +61,19 @@ fn goal(ai: &AdvancedAi, g: &Game) -> Option<&'static str> {
 }
 
 #[test]
-fn the_third_version_is_independent_and_older_toggles_release_it() {
+fn the_third_version_is_independent_and_version_two_releases_it() {
     let gene = genes::gene("government-ladder-3").unwrap();
     assert!(gene.screenable() && gene.opt_in());
     let mut ai = AdvancedAi::new();
     assert!(!ai.government_ladder_3 && !AdvancedAi::legacy().government_ladder_3);
-    ai.enable_government_ladder();
     ai.enable_government_ladder_2();
     (gene.enable)(&mut ai);
-    assert!(!ai.government_ladder && !ai.government_ladder_2 && ai.government_ladder_3);
-    ai.enable_government_ladder();
-    assert!(!ai.government_ladder_3);
-    (gene.enable)(&mut ai);
+    assert!(!ai.government_ladder_2 && ai.government_ladder_3);
     ai.enable_government_ladder_2();
     assert!(!ai.government_ladder_3);
     (gene.enable)(&mut ai);
     (gene.disable)(&mut ai);
-    assert!(!ai.government_ladder && !ai.government_ladder_2 && !ai.government_ladder_3);
+    assert!(!ai.government_ladder_2 && !ai.government_ladder_3);
 }
 
 #[test]

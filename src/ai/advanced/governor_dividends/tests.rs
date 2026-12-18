@@ -115,42 +115,6 @@ fn moves_respect_residency_clock_threats_loyalty_and_other_governors() {
 }
 
 #[test]
-fn amani_gains_a_new_suzerainty_without_trading_away_the_old_one() {
-    let (mut g, mut ai, plan, _, _) = board("amani", &[]);
-    let first = g.found_city_for(1, (20, 10), None);
-    let second_pos = *g
-        .map
-        .tiles
-        .keys()
-        .find(|p| g.city_at(**p).is_none() && **p != (20, 10))
-        .unwrap();
-    let second = g.found_city_for(2, second_pos, None);
-    for pid in [1, 2] {
-        g.players[pid].is_minor = true;
-        g.record_contact(0, pid);
-    }
-    g.players[0].envoys = vec![(1, 1), (2, 1)];
-    g.players[0].governor_roster.get_mut("amani").unwrap().city = Some(first);
-    g.players[0].governors.clear();
-    ai.enable_amani_follows_suzerainty();
-    assert_eq!(g.suzerain_of(1), Some(0));
-    assert!(ai
-        .governor_dividend_destination(&g, 0, "amani", &plan)
-        .is_none());
-    g.players[0].envoys[0].1 = 3;
-    assert_eq!(
-        ai.governor_dividend_destination(&g, 0, "amani", &plan),
-        Some(second)
-    );
-    ai.relocate_governors_for_dividends(&mut g, 0, &plan);
-    assert_eq!(g.players[0].governor_roster["amani"].city, Some(second));
-    assert_eq!(g.suzerain_of(1), Some(0));
-    assert_ne!(g.suzerain_of(2), Some(0), "establishment still takes time");
-    g.turn += g.standard_duration(g.rules.governors["amani"].establish_turns);
-    assert_eq!(g.suzerain_of(2), Some(0));
-}
-
-#[test]
 fn counterfactuals_leave_the_real_governor_and_yields_unchanged() {
     let (g, ai, plan, old, _) = board("pingala", &["researcher", "connoisseur"]);
     let roster = g.players[0].governor_roster.clone();

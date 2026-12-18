@@ -668,7 +668,6 @@ impl AdvancedAi {
             + development_penalty
             + research_coverage
             + self.culture_floor_district_bonus(g, pid, family)
-            + self.gold_floor_district_bonus(g, pid, family, district_count, city_count)
             + self.science_drive_production_bonus(g, pid, cid, item)
             // `encampment-seals-the-pass`: 0.0 with the gene off and
             // for every other family. See `advanced/chokepoints.rs`.
