@@ -1359,6 +1359,8 @@ impl ProductionNames {
 }
 
 #[cfg(test)]
+mod dam_river_tests;
+#[cfg(test)]
 mod progress_cost_tests;
 #[cfg(test)]
 mod urban_defense_tests;
@@ -4746,12 +4748,43 @@ impl Game {
                             let r = i32::from(entry.inv_radius);
                             let cpos = entry.city_pos;
                             let tables = ProductionRuleTables::get(&self.rules);
+                            // ★ A Dam is one per river, whoever owns the river:
+                            // a Dam or its foundation placed or cleared anywhere
+                            // on it opens or closes this city's Dam
+                            // (`dam_has_available_river`). A written tile far
+                            // away is read as it stands after the write, so a
+                            // cleared foundation looked like nothing at all and
+                            // the list kept no Dam (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`,
+                            // pangaea, turn 106). While the city can still take
+                            // a Dam, a write on any tile a Dam can stand on
+                            // (floodplains with two river edges; a district
+                            // keeps the floodplains) is not far enough.
+                            let names = ProductionNames::get();
+                            let watches_river_dams = self
+                                .cities
+                                .get(&cid)
+                                .is_some_and(|city| !city.districts.contains_key(names.dam))
+                                && self.has_tech_with_bits(
+                                    pid,
+                                    self.player_tech_civic_bits(pid),
+                                    names.buttress,
+                                );
                             let safe = written.iter().all(|&(_, _, pos_opt)| {
                                 let Some(wp) = pos_opt else {
                                     return false;
                                 };
                                 if let Some(wi) = self.map.tiles.index_of(wp) {
                                     let t = &tiles[wi];
+                                    if watches_river_dams
+                                        && t.feature.is_some_and(|f| {
+                                            f == names.floodplains
+                                                || f == names.grassland_floodplains
+                                                || f == names.plains_floodplains
+                                        })
+                                        && t.river_edges.iter().filter(|&&edge| edge).count() >= 2
+                                    {
+                                        return false;
+                                    }
                                     if t.wonder.is_some()
                                         || t.district_foundation.as_ref().is_some_and(|f| {
                                             tables.is_empire_limited_district(f.district)
