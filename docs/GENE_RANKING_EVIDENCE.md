@@ -151,7 +151,6 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-great-people` | off | +33 | +0.10 (z +1.26) ~ | +13 [-22, +48] | unresolved |
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
-| `victory-portfolio` | off | – | – | – | awaiting its first screen |
 
 ## Removed from the code
 
@@ -430,6 +429,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `faith-war-is-no-front` | -61 | 16.06% | 16.87% | `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` |
 | `builder-barbarian-safety` | -64 | 16.03% | 16.88% | `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` |
 | `coastal-city-sites` | -73 | 15.94% | 16.77% | `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` |
+| `victory-portfolio` | -78 | 15.89% | 16.93% | `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` |
 | `housing-research-2` | -85 | 15.82% | 16.76% | `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` |
 | `campus-every-city` | -94 | 15.73% | 17.60% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `stacked-escort` | -104 | 15.63% | 17.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |

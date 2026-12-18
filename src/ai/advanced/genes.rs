@@ -1582,9 +1582,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "trade-growth-to-district", field: "trade_growth_to_district", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_growth_to_district, disable: AdvancedAi::disable_trade_growth_to_district },
     Gene { tag: "trade-production-to-launch", field: "trade_production_to_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_production_to_launch, disable: AdvancedAi::disable_trade_production_to_launch },
     Gene { tag: "connect-the-luxury-2", field: "connect_the_luxury_2", kind: Kind::OptIn, enable: AdvancedAi::enable_connect_the_luxury_2, disable: AdvancedAi::disable_connect_the_luxury_2 },
-    // Persistent primary/secondary objectives, feasibility clocks and phased
-    // investment. Independently measured; no deployment promotion is assumed.
-    Gene { tag: "victory-portfolio", field: "victory_portfolio", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_portfolio, disable: AdvancedAi::disable_victory_portfolio },
     Gene { tag: "government-ladder-3", field: "government_ladder_3", kind: Kind::OptIn, enable: AdvancedAi::enable_government_ladder_3, disable: AdvancedAi::disable_government_ladder_3 },
     // A queued building services only the yield it can deliver soon enough;
     // a slow or undersized answer does not close the whole empire's deficit.
@@ -7071,7 +7068,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("urban-planning-fills-the-slot", [Some(15), Some(4), Some(17)]),
     ("urgent-denial-needs-the-edge", [Some(-6), Some(-5), Some(4)]),
     ("veterans-withdraw-early", [Some(-6), Some(-9), Some(2)]),
-    ("victory-portfolio", [Some(-20), Some(-12), Some(-26)]),
     ("wall-sortie-skips-the-encampment", [Some(1), Some(4), Some(1)]),
     ("walls-after-districts", [Some(-2), Some(2), Some(-3)]),
     ("walls-for-the-war-front", [Some(8), Some(1), Some(15)]),
