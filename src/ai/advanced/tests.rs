@@ -22153,6 +22153,106 @@ fn dialogue_never_declares_war_is_a_native_opt_in_off_in_both_controllers() {
 // takes the best legal site within four tiles whose ground and first step
 // are out of every visible hostile's reach.
 
+use super::stalled_settler_site::{
+    STALLED_SETTLER_RADIUS, STALLED_SETTLER_TILE_PRICE, STALLED_SETTLER_WALK_STANDARD,
+};
+
+fn stalled_allowance(game: &Game) -> u32 {
+    game.standard_duration(STALLED_SETTLER_WALK_STANDARD).max(1)
+}
+
+/// A site in a visible hostile's reach — what the ordinary target kept
+/// cycling to in game 355 — is never the stalled Settler's pick.
+#[test]
+fn a_stalled_settler_never_picks_a_site_in_a_hostiles_reach() {
+    let (mut game, settler) = walk_deadline_board(93_403);
+    let mut ai = AdvancedAi::new();
+    ai.enable_stalled_settler_takes_a_safe_site();
+    game.turn += 1;
+    walk_out(&mut ai, &game, settler, stalled_allowance(&game) + 1);
+    let (first, _) = ai
+        .stalled_settler_site(&game, 0, settler)
+        .expect("open ground has a legal site within four");
+    // Raiders beside the first pick: it is now inside their reach.
+    let barb = 1;
+    game.players[barb].is_barbarian = true;
+    game.barb_pid = Some(barb);
+    let mut placed = 0;
+    for pos in game.wdisk(first, 1) {
+        if pos == first || placed >= 2 {
+            continue;
+        }
+        let open = game
+            .map
+            .get(pos)
+            .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+            && game.city_at(pos).is_none()
+            && game.unit_ids_at(pos).is_empty();
+        if open {
+            game.spawn_test_unit("warrior", barb, pos);
+            placed += 1;
+        }
+    }
+    assert!(placed > 0, "room for a raider beside the site");
+    let visible = ai.battlefront_visibility(&game, 0);
+    let threatened =
+        ai.settlement_tile_risk(&game, 0, Some(settler), first, &visible) > SETTLER_STEP_RISK_LIMIT;
+    let again = ai.stalled_settler_site(&game, 0, settler);
+    if threatened {
+        assert_ne!(
+            again.map(|(pos, _)| pos),
+            Some(first),
+            "a site in the raiders' reach is skipped"
+        );
+    }
+    if let Some((pos, _)) = again {
+        assert!(
+            ai.settlement_tile_risk(&game, 0, Some(settler), pos, &visible)
+                <= SETTLER_STEP_RISK_LIMIT,
+            "every pick is under the step-risk limit"
+        );
+    }
+}
+
+/// `counter-out-of-reach-takes-the-weak`: a denial counter on a rival
+/// stronger than us yields the campaign target when another major stands at
+/// a third of our power or less; not when we out-power the counter rival,
+/// and not without such a neighbour.
+#[test]
+fn an_out_of_reach_counter_yields_to_a_weak_neighbour_only_under_the_gene() {
+    let mut g = Game::new_full(3, 40, 30, 403_134_147, 300, 0, false);
+    for pid in 0..3 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|id| g.units[id].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+    }
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 700.0);
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, 880.0);
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(2, 130.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.battlefront_observation = false;
+    assert!(!ai.counter_out_of_reach(&g, 0, 1), "off");
+    ai.enable_counter_out_of_reach_takes_the_weak();
+    assert!(
+        ai.counter_out_of_reach(&g, 0, 1),
+        "weaker than the counter rival, a weak neighbour by"
+    );
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 900.0);
+    assert!(
+        !ai.counter_out_of_reach(&g, 0, 1),
+        "we out-power the counter rival"
+    );
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 700.0);
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(2, 400.0);
+    assert!(
+        !ai.counter_out_of_reach(&g, 0, 1),
+        "no neighbour at a third of our power"
+    );
+}
+
 /// `falling-city-outranks-the-heal`: a recovering melee unit fit to fight
 /// (50 hp or more) near a hostile city with no walls at 50 health or less
 /// stays in the fight under the gene; not when the city still stands, nor

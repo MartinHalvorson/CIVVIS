@@ -2911,6 +2911,11 @@ pub struct BasicAi {
     /// recent Spy losses pause training; the production fallback then offers
     /// no Spy. False otherwise and on a bare `BasicAi`.
     pub(crate) spy_training_paused: bool,
+    /// `parity-upgrades-before-it-buys-2`: set by `AdvancedAi` each turn
+    /// while the gene is on. `buy_gold_military` then buys no unit
+    /// [`OBSOLETE_BUY_ERAS_BEHIND`] or more eras behind the world. False
+    /// otherwise and on a bare `BasicAi`.
+    pub(crate) obsolete_military_buys_barred: bool,
     /// `parity-upgrades-before-it-buys-3`: set by `AdvancedAi` each turn
     /// while the gene is on. `buy_gold_military` then buys no unit
     /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind our newest

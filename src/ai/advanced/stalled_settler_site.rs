@@ -164,4 +164,97 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
+
+    /// The stalled walk's turn, when it has come: `Some(acted)` when the
+    /// Settler founded or stepped toward a safe site within reach, `None`
+    /// when it is still inside its walk allowance, embarked, or nothing
+    /// within reach qualifies — the ordinary step then runs untouched.
+    pub(super) fn stalled_settler_step(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !self.stalled_settler_takes_a_safe_site {
+            return None;
+        }
+        let (_, out) = self.note_settler_walk(g, pid, uid);
+        let allowance = g.standard_duration(STALLED_SETTLER_WALK_STANDARD).max(1);
+        if out < allowance || g.is_embarked(&g.units[&uid]) {
+            return None;
+        }
+        // The takeover: freeze the plan's floor before any pick of ours
+        // replaces the plan.
+        if !self.stalled_settler_floor.contains_key(&uid) {
+            let floor = self.stalled_settler_plan_floor(g, pid, uid);
+            self.stalled_settler_floor.insert(uid, floor);
+            self.journal_walk_standard_floor(g, pid, uid, "stalled-settler-takes-a-safe-site");
+        }
+        // `stalled-settler-keeps-its-safe-site`: the site named at an earlier
+        // turn is kept while it stays legal. See `advanced/stalled_settler_lock.rs`.
+        if let Some(acted) = self.stalled_settler_locked_step(g, pid, uid, out, allowance) {
+            return Some(acted);
+        }
+        let here = g.units[&uid].pos;
+        let (site, worth) = self.stalled_settler_site(g, pid, uid)?;
+        if self.stalled_settler_keeps_its_safe_site && site != here {
+            self.stalled_settler_locks.insert(uid, (site, g.turn));
+        }
+        if site == here {
+            return Some(self.found_stalled_settler(g, pid, uid, out, allowance, worth));
+        }
+        if self.settler_targets.get(&uid) != Some(&site) {
+            think!(self.journal(), Expansion, Detail,
+                   "Stalled settler takes the safe site at {site:?}";
+                   "{out} turns out of a city against an allowance of {allowance}; the best \
+                    legal site within {STALLED_SETTLER_RADIUS} tiles whose ground and first \
+                    step are out of every visible hostile's reach is worth {worth:.1} net of \
+                    the walk"; site);
+        }
+        self.settler_targets.insert(uid, site);
+        self.settler_relaxed_targets.insert(uid, site);
+        self.settler_stalls.remove(&uid);
+        self.settler_closest.remove(&uid);
+        if self.settler_step_toward_safe(g, pid, uid, site) {
+            return Some(true);
+        }
+        None
+    }
+
+    /// Found underfoot once the walk has stalled. A Decision line asserts an
+    /// applied action, never an intention, so it is journaled after the
+    /// engine answers; the site is priced before.
+    pub(super) fn found_stalled_settler(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        out: u32,
+        allowance: u32,
+        worth: f64,
+    ) -> bool {
+        let here = g.units[&uid].pos;
+        if !g.can_found_city(uid) {
+            return false;
+        }
+        self.settler_targets.remove(&uid);
+        self.settler_relaxed_targets.remove(&uid);
+        self.settler_stalls.remove(&uid);
+        self.settler_blocked_turns.remove(&uid);
+        self.settler_closest.remove(&uid);
+        self.stalled_settler_floor.remove(&uid);
+        self.stalled_settler_locks.remove(&uid);
+        let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
+        if founded {
+            think!(self.journal(), Expansion, Decision,
+                   "Founding a city at {here:?} after a stalled walk";
+                   "{out} turns out of a city against an allowance of {allowance}; the site is \
+                    worth {worth:.1}, out of every visible hostile's reach"; here);
+        } else {
+            think!(self.journal(), Expansion, Detail,
+                   "Founding refused at {here:?} after a stalled walk";
+                   "the engine would not take the city; the settler will re-plan"; here);
+        }
+        founded
+    }
 }

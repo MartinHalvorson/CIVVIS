@@ -837,6 +837,10 @@ pub const GENES: &[Gene] = &[
     // family draw is biased toward the best version and the ledger ships the
     // best by pooled Diff. See `AdvancedAi::enable_power_the_laboratory_2`.
     Gene { tag: "power-the-laboratory-2", field: "power_the_laboratory_2", kind: Kind::OptIn, enable: AdvancedAi::enable_power_the_laboratory_2, disable: AdvancedAi::disable_power_the_laboratory_2 },
+    // The first land unit within two tiles of an at-war city resets the
+    // fatigue clock once, so a campaign still walking to its target is not
+    // offered away as stalled. See `AdvancedAi::enable_siege_is_progress_2`.
+    Gene { tag: "siege-is-progress-2", field: "siege_is_progress_2", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_is_progress_2, disable: AdvancedAi::disable_siege_is_progress_2 },
     // Every tier-2 government is gated on one civic and `strategic_government`
     // already ranks all three above `classical_republic` in every lane. The
     // civic never arrives: past `political_philosophy` the `forced_goal` match
@@ -2271,6 +2275,13 @@ pub const GENES: &[Gene] = &[
     // purchase and the road stand-down act on. See
     // `AdvancedAi::long_road_holds`.
     Gene { tag: "long-road-names-the-blocker", field: "long_road_names_the_blocker", kind: Kind::OptIn, enable: AdvancedAi::enable_long_road_names_the_blocker, disable: AdvancedAi::disable_long_road_names_the_blocker },
+    // Live Emperor 10-06/07: 15 finished runs held two or more Settlers at
+    // turns 80 and 100, and in 8 the still turns were safe-step holds — a
+    // Settler cycling threatened sites 7-10 tiles out within four tiles of
+    // its own cities (game 355: one walked turns 51-130). Past its walk
+    // allowance it takes the best legal site within four tiles whose ground
+    // and first step are safe. See `advanced/stalled_settler_site.rs`.
+    Gene { tag: "stalled-settler-takes-a-safe-site", field: "stalled_settler_takes_a_safe_site", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_settler_takes_a_safe_site, disable: AdvancedAi::disable_stalled_settler_takes_a_safe_site },
     // 283 of 634 gun approaches that ended short of the post on 10-07/08
     // read "no route step and no pass-through destination": the train's
     // router treats our units as walls and the crossing looks only beside
@@ -2741,6 +2752,18 @@ pub const GENES: &[Gene] = &[
     // our faith one city from losing its majority, open it); otherwise
     // version 1. See `advanced/faith_war_before_the_flip.rs`.
     Gene { tag: "faith-war-before-the-flip-2", field: "faith_war_before_the_flip_2", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_before_the_flip_2, disable: AdvancedAi::disable_faith_war_before_the_flip_2 },
+    // Version two of `holdout-keeps-the-faith-war`: the last holdout also
+    // keeps the war at match point (the founder's race at 75% or more),
+    // whatever its own cities' conversion, unless a city of ours is falling
+    // or our capital is under siege. See `advanced/holdout_faith_war.rs`.
+    Gene { tag: "holdout-keeps-the-faith-war-2", field: "holdout_keeps_the_faith_war_2", kind: Kind::OptIn, enable: AdvancedAi::enable_holdout_keeps_the_faith_war_2, disable: AdvancedAi::disable_holdout_keeps_the_faith_war_2 },
+    // Medina Quarter (+2 Housing in every city with three specialty
+    // districts) joins the policy portfolio, ahead of the plan's ordinary
+    // cards, while two or more of our cities are housing-limited with three
+    // specialty districts, and displaces the weakest Economic card the plan
+    // wants least (never a production, Builder or Settler card). See
+    // `advanced/medina_quarter.rs`.
+    Gene { tag: "medina-quarter-houses-the-districts", field: "medina_quarter_houses_the_districts", kind: Kind::OptIn, enable: AdvancedAi::enable_medina_quarter_houses_the_districts, disable: AdvancedAi::disable_medina_quarter_houses_the_districts },
     // `solvent-or-hold`: while income is not positive, no Domination upgrade
     // whose added upkeep takes income below zero (upkeep-reserve floor), and
     // no amenity or upkeep card traded for another kind. 10-14 083713Z: unit
@@ -3474,6 +3497,13 @@ pub const GENES: &[Gene] = &[
     // in t40-59 to 8 in t60-79 across ~39 games while the plan still wanted
     // ~9 cities against our 5-6. See `holdable_land_keeps_settling.rs`.
     Gene { tag: "holdable-land-keeps-settling", field: "holdable_land_keeps_settling", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_keeps_settling, disable: AdvancedAi::disable_holdable_land_keeps_settling },
+    // `medina-yields-to-the-amenities`: live Lv 8 Deity Korea Online,
+    // 11-04/05: Medina Quarter held a slot 243 late turns, 159 with two or
+    // more cities short of Amenities and 170 without Rationalism; in 041217Z
+    // it displaced Liberalism and civics Amenities fell 11 -> 0, the host's
+    // Amenities line reaching 10-15% of Science. The housing card is not
+    // wanted while two or more cities are short. See `advanced/medina_quarter.rs`.
+    Gene { tag: "medina-yields-to-the-amenities", field: "medina_yields_to_the_amenities", kind: Kind::OptIn, enable: AdvancedAi::enable_medina_yields_to_the_amenities, disable: AdvancedAi::disable_medina_yields_to_the_amenities },
     // `medina-spares-the-lane-multipliers`: live T12 ladder (52 games with
     // `medina-yields-to-the-amenities` armed, 2026-12-08..14): Medina Quarter
     // still evicted Natural Philosophy (76x), Scripture (65x), Civil Prestige
@@ -3489,6 +3519,21 @@ pub const GENES: &[Gene] = &[
     // a major fielding 1.5x our power keeps its queues while the treasury
     // covers the deficit for 15 turns. See `war_defense_spends_the_runway.rs`.
     Gene { tag: "war-defense-spends-the-runway", field: "war_defense_spends_the_runway", kind: Kind::OptIn, enable: AdvancedAi::enable_war_defense_spends_the_runway, disable: AdvancedAi::disable_war_defense_spends_the_runway },
+    // A Science seat's Government Plaza takes the Ancestral Hall (+50% Settler
+    // Production in its city, a free Builder per new city) and the
+    // Intelligence Agency (a Spy, a Spy slot, likelier operations) instead of
+    // the Warlord's Throne (pays only on captures) and the Grand Master's
+    // Chapel. Live Deity: 9 of 17 Science games built Throne + Chapel, none the
+    // Agency. See `BasicAi::plaza_building_item_for`.
+    Gene { tag: "plaza-serves-the-scientist", field: "plaza_serves_the_scientist", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_serves_the_scientist, disable: AdvancedAi::disable_plaza_serves_the_scientist },
+    // Version two of `parity-upgrades-before-it-buys`: the base controller's
+    // wartime and declaration-window defender purchases bought Ancient
+    // bodies late (46 Heavy Chariots in 33 live Deity games, 34 after turn
+    // 100; 095229Z bought 16 from turn 142 to 174 against an Industrial
+    // army), each into a city with no military unit on its tile. No unit two
+    // or more eras behind the world is bought there. See
+    // `advanced/parity_upgrades_before_it_buys.rs`.
+    Gene { tag: "parity-upgrades-before-it-buys-2", field: "parity_upgrades_before_it_buys_2", kind: Kind::OptIn, enable: AdvancedAi::enable_parity_upgrades_before_it_buys_2, disable: AdvancedAi::disable_parity_upgrades_before_it_buys_2 },
     // Live Lv 8 Deity Korea 11-05: of 824 units killed in an enemy phase
     // across 89 games, 135 had started that turn inside one of our cities
     // and stepped out, 42 under an Anvil at that city (15 "nobody in the
@@ -5284,6 +5329,13 @@ pub const GENES: &[Gene] = &[
     // takes a Spy, which disrupts it ahead of training and stealing. Opt-in;
     // see `advanced/seen_pad_starts_the_denial.rs`.
     Gene { tag: "seen-pad-starts-the-denial", field: "seen_pad_starts_the_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_seen_pad_starts_the_denial, disable: AdvancedAi::disable_seen_pad_starts_the_denial },
+    // Religion seats' spreaders charted while known cities were still owed in
+    // 13 of 40 reviewed Lv 8 tourney games (2026-11-26): a spreader held
+    // outside a rival Apostle's reach fell through to charting, and the
+    // seekers and the scouts took a quarter of the corps each for the same
+    // rivals. The held spreader waits; the scouts leave those rivals to the
+    // seekers. Opt-in; see `advanced/spreaders_spread_before_they_chart.rs`.
+    Gene { tag: "spreaders-spread-before-they-chart", field: "spreaders_spread_before_they_chart", kind: Kind::OptIn, enable: AdvancedAi::enable_spreaders_spread_before_they_chart, disable: AdvancedAi::disable_spreaders_spread_before_they_chart },
     // In the 28 live Deity eliminations of 2026-11-22..27 a shooter stacked
     // on one of our City Centers with another soldier of ours, an enemy in
     // its range, fired on 17% of turns (68 of 408) against 84% alone on a
@@ -5351,6 +5403,14 @@ pub const GENES: &[Gene] = &[
     // city) is above the Gold the seat holds before t150. Opt-in; see
     // `advanced/science_gold_buys_the_library.rs`.
     Gene { tag: "science-gold-buys-the-library", field: "science_gold_buys_the_library", kind: Kind::OptIn, enable: AdvancedAi::enable_science_gold_buys_the_library, disable: AdvancedAi::disable_science_gold_buys_the_library },
+    // Indefinite Benchmarking Tourney 11-28/29, 8 of 40 games: with
+    // `stalled-settler-takes-a-safe-site` armed, stalled Settlers still
+    // founded 1-30 turns after its takeover (22-47 turns out), re-picking a
+    // new near site most turns and stepped off a site a tile away by the
+    // threatened-tile retreat. The takeover's site is kept while legal, and
+    // a legal tile underfoot is founded when the city outlasts the raiders.
+    // Opt-in; see `advanced/stalled_settler_lock.rs`.
+    Gene { tag: "stalled-settler-keeps-its-safe-site", field: "stalled_settler_keeps_its_safe_site", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_settler_keeps_its_safe_site, disable: AdvancedAi::disable_stalled_settler_keeps_its_safe_site },
     // T7 benchmark 12-04, six of 40 reviewed games: trade capacity stood at
     // 1 at t50, t75 and t100 with 6-10 cities. Finished Commercial Hubs and
     // Harbors waited 20-60 turns for the 60-Production Market or Lighthouse
@@ -5916,7 +5976,9 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "maintenance-aware-deck",
     "march-uses-its-moves",
     "match-point-interception-ignores-power",
+    "medina-quarter-houses-the-districts",
     "medina-spares-the-lane-multipliers",
+    "medina-yields-to-the-amenities",
     "merchant-confederation-earns-its-slot",
     "military-alliance-shield-2",
     "missionary-evades-raiders",
@@ -5950,6 +6012,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "own-column-is-not-a-refusal",
     "palace-makes-room-for-the-music",
     "pantheon-board",
+    "parity-upgrades-before-it-buys-2",
     "passage-waits-past-the-opening",
     "paused-district-finishes",
     "peace-asks-a-city",
@@ -6046,6 +6109,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "siege-goes-on-the-forecast",
     "siege-guns-take-a-reachable-post",
     "siege-holds-a-breach",
+    "siege-is-progress-2",
     "siege-members-use-their-moves",
     "siege-positive-damage-budget",
     "siege-promotions-open-the-walls",
@@ -6060,12 +6124,15 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "spears-answer-the-horse",
     "spies-price-the-science-head",
     "spreader-steps-out-of-the-apostle",
+    "spreaders-spread-before-they-chart",
     "stacked-shooter-steps-out",
     "stacked-soldiers-step-apart",
     "stage-march-keeps-to-land",
     "staging-gun-reads-the-shared-danger",
     "stalled-conquest-takes-science",
     "stalled-peace-spares-the-counter",
+    "stalled-settler-keeps-its-safe-site",
+    "stalled-settler-takes-a-safe-site",
     "stalled-surge-takes-the-peace",
     "standing-still-is-a-risk",
     "statue-civic-before-the-match-point",
@@ -6639,7 +6706,9 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("maintenance-aware-deck", [Some(5), Some(17), Some(8)]),
     ("march-uses-its-moves", [Some(1), Some(-1), Some(6)]),
     ("match-point-interception-ignores-power", [Some(0), Some(5), Some(3)]),
+    ("medina-quarter-houses-the-districts", [Some(3), Some(4), Some(16)]),
     ("medina-spares-the-lane-multipliers", [Some(18), Some(-19), Some(0)]),
+    ("medina-yields-to-the-amenities", [Some(-5), Some(-2), Some(-9)]),
     ("merchant-confederation-earns-its-slot", [Some(-2), Some(11), Some(3)]),
     ("merchant-confederation-earns-its-slot-2", [Some(-2), Some(-2), Some(3)]),
     ("military-alliance-shield-2", [Some(-2), Some(6), Some(10)]),
@@ -6717,6 +6786,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("palace-makes-room-for-the-music", [Some(-6), Some(13), Some(-1)]),
     ("pantheon-board", [Some(1), Some(5), Some(2)]),
     ("parity-reads-the-front", [Some(-6), Some(-6), Some(2)]),
+    ("parity-upgrades-before-it-buys-2", [Some(6), Some(1), Some(18)]),
     ("parity-upgrades-before-it-buys-3", [Some(-9), Some(-9), Some(-8)]),
     ("pass-picket-2", [Some(-3), Some(-1), Some(-5)]),
     ("passage-waits-past-the-opening", [Some(7), Some(-1), Some(0)]),
@@ -6907,6 +6977,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("siege-goes-on-the-forecast", [Some(3), Some(1), Some(5)]),
     ("siege-guns-take-a-reachable-post", [Some(-1), Some(-6), Some(5)]),
     ("siege-holds-a-breach", [Some(5), Some(-9), Some(1)]),
+    ("siege-is-progress-2", [Some(15), Some(9), Some(4)]),
     ("siege-is-progress-3", [Some(9), Some(0), Some(-10)]),
     ("siege-members-use-their-moves", [Some(-5), Some(1), Some(2)]),
     ("siege-needs-a-breaker", [Some(5), Some(2), Some(-6)]),
@@ -6931,6 +7002,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("spies-mass-on-the-leading-racer", [Some(7), None, None]),
     ("spies-price-the-science-head", [Some(-6), Some(1), Some(-2)]),
     ("spreader-steps-out-of-the-apostle", [Some(7), Some(4), Some(-3)]),
+    ("spreaders-spread-before-they-chart", [Some(12), Some(6), Some(7)]),
     ("stacked-great-people-step-apart", [Some(-3), Some(-12), Some(5)]),
     ("stacked-shooter-steps-out", [Some(-10), Some(-4), Some(-3)]),
     ("stacked-soldiers-step-apart", [Some(-3), Some(-9), Some(-2)]),
@@ -6948,6 +7020,8 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("stalled-conquest-takes-science", [Some(58), Some(44), Some(42)]),
     ("stalled-expansion-hands-over-the-lane", [Some(10), Some(3), Some(-4)]),
     ("stalled-peace-spares-the-counter", [Some(1), Some(8), Some(12)]),
+    ("stalled-settler-keeps-its-safe-site", [Some(-7), Some(5), Some(2)]),
+    ("stalled-settler-takes-a-safe-site", [Some(7), Some(13), Some(8)]),
     ("stalled-spreader-braves-the-march", [Some(-7), Some(8), Some(2)]),
     ("stalled-surge-takes-the-peace", [Some(-4), Some(-7), Some(-3)]),
     ("standing-still-is-a-risk", [Some(-9), Some(7), Some(-5)]),

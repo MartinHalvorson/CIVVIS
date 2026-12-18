@@ -5002,6 +5002,12 @@ impl AdvancedAi {
                 return acted;
             }
         }
+        // See `stalled_settler_takes_a_safe_site`: past its walk allowance a
+        // Settler takes a safe site within a few tiles before the target
+        // search hands it another exposed one.
+        if let Some(acted) = self.stalled_settler_step(g, pid, uid) {
+            return acted;
+        }
         let visible = self.battlefront_visibility(g, pid);
         // The checks in dropping order, each with a name. Run 212725Z spent
         // t224-t248 with FOUR settlers orbiting one site — "sets (22, 21)

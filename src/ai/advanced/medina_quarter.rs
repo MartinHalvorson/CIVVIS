@@ -55,6 +55,45 @@
 //! slot occupied by Medina Quarter. Exact no-op while the gene is off.
 
 use super::AdvancedAi;
+use crate::game::Game;
+use crate::name::Name;
+use crate::shared_sort::SharedSort;
+use crate::think;
+
+/// Housing-limited cities with three specialty districts that bring the card
+/// onto the deck.
+pub(super) const MEDINA_QUARTER_ENTER_CITIES: usize = 2;
+
+/// `medina-yields-to-the-amenities`: this many cities of ours short of
+/// Amenities (surplus below zero) and the housing card is not wanted.
+pub(super) const MEDINA_YIELDS_SHORT_CITIES: usize = 2;
+
+/// A slotted card stays wanted while at least this many cities qualify.
+pub(super) const MEDINA_QUARTER_STAY_CITIES: usize = 1;
+
+/// The card's Housing in a city with three specialty districts
+/// (`data/policies.json`, `housing_at_3_districts`).
+const MEDINA_QUARTER_HOUSING: f64 = 2.0;
+
+/// Housing minus Population below this throttles growth
+/// (`CITY_HOUSING_LEFT_50PCT_GROWTH` is 1; see `Game::housing_growth_mult`).
+const MEDINA_QUARTER_HEADROOM: f64 = 2.0;
+
+/// Production, Builder and Settler Economic cards: another lane's levers,
+/// never evicted for the housing card.
+pub(super) const MEDINA_QUARTER_SPARES: [&str; 11] = [
+    "urban_planning",
+    "serfdom",
+    "public_works",
+    "ilkum",
+    "colonization",
+    "corvee",
+    "gothic_architecture",
+    "five_year_plan",
+    "collectivization",
+    "economic_union",
+    "expropriation",
+];
 
 /// `medina-spares-the-lane-multipliers`: core victory-lane Economic yield
 /// multipliers and Amenity/Housing cards that Medina Quarter must never evict
@@ -76,6 +115,89 @@ pub(super) const MEDINA_QUARTER_LANE_SPARES: [&str; 13] = [
 ];
 
 impl AdvancedAi {
+    /// Our cities with three working specialty districts and limited housing
+    /// without the card's own +2.
+    pub(super) fn medina_quarter_qualifying_cities(g: &Game, pid: usize) -> usize {
+        let held = g.players[pid]
+            .policies
+            .contains(&crate::name!("medina_quarter"));
+        let own = if held { MEDINA_QUARTER_HOUSING } else { 0.0 };
+        g.player_city_ids(pid)
+            .iter()
+            .filter(|cid| {
+                let city = &g.cities[*cid];
+                g.city_has_active_specialty_districts(city, 3)
+                    && g.city_housing(city) - own - (city.pop as f64) < MEDINA_QUARTER_HEADROOM
+            })
+            .count()
+    }
+
+    /// `Some(qualifying cities)` when the gene wants the card this review.
+    /// `medina-yields-to-the-amenities`: how many of our cities are short of
+    /// Amenities (surplus below zero).
+    pub(super) fn medina_amenity_short_cities(g: &Game, pid: usize) -> usize {
+        // Luxury allocation is empire-wide: one memo scope for the sweep.
+        let _memo = g.query_memo();
+        g.player_city_ids(pid)
+            .iter()
+            .filter(|cid| g.city_amenity_surplus(&g.cities[*cid]) < 0)
+            .count()
+    }
+
+    pub(super) fn medina_quarter_wanted(&self, g: &Game, pid: usize) -> Option<usize> {
+        if !self.medina_quarter_houses_the_districts {
+            return None;
+        }
+        // `medina-yields-to-the-amenities`: Housing grows cities the empire
+        // cannot keep content, and the card's slot is the one Liberalism or
+        // Rationalism would take. While two or more cities are short of
+        // Amenities, the housing card is not wanted (held, it makes way).
+        if self.medina_yields_to_the_amenities {
+            let short = Self::medina_amenity_short_cities(g, pid);
+            if short >= MEDINA_YIELDS_SHORT_CITIES {
+                think!(self.journal(), Policies, Detail,
+                       "Medina Quarter yields to the Amenities";
+                       "medina-yields-to-the-amenities: {short} cities are short of Amenities; \
+                        the slot goes back to the plan's own cards");
+                return None;
+            }
+        }
+        let card = crate::name!("medina_quarter");
+        let held = g.players[pid].policies.contains(&card);
+        if !held && !g.available_policies(pid).contains(&card) {
+            return None;
+        }
+        let qualifying = Self::medina_quarter_qualifying_cities(g, pid);
+        let bar = if held {
+            MEDINA_QUARTER_STAY_CITIES
+        } else {
+            MEDINA_QUARTER_ENTER_CITIES
+        };
+        (qualifying >= bar).then_some(qualifying)
+    }
+
+    /// Whether the housing card may take `current`'s slot: an Economic card
+    /// outside the spares. The deck's own protections (culture defence, the
+    /// timed and window cards, wartime Economic Union) are applied by the
+    /// caller beside it.
+    pub(super) fn medina_quarter_may_displace(g: &Game, current: &str) -> bool {
+        current != "medina_quarter"
+            && g.rules
+                .policies
+                .get(current)
+                .is_some_and(|spec| spec.slot == "economic")
+            && !MEDINA_QUARTER_SPARES.contains(&current)
+    }
+
+    /// `medina-spares-the-lane-multipliers`: variant of
+    /// [`Self::medina_quarter_may_displace`] that also protects core
+    /// victory-lane multipliers and Amenity cards while the gene is on.
+    pub(super) fn medina_quarter_may_displace_for(&self, g: &Game, current: &str) -> bool {
+        Self::medina_quarter_may_displace(g, current)
+            && !(self.medina_spares_the_lane_multipliers
+                && MEDINA_QUARTER_LANE_SPARES.contains(&current))
+    }
+
     /// `medina-spares-the-lane-multipliers`: whether a desired core lane
     /// multiplier or Amenity card may reclaim an Economic slot currently held
     /// by `medina_quarter`. Always false while the gene is off.
@@ -87,6 +209,32 @@ impl AdvancedAi {
         self.medina_spares_the_lane_multipliers
             && current == "medina_quarter"
             && MEDINA_QUARTER_LANE_SPARES.contains(&card)
+    }
+
+    /// Orders displaceable cards weakest first: the lowest-ranked in
+    /// `desired` (an unwanted card before any wanted one), then the older
+    /// civic, then the name.
+    pub(super) fn medina_quarter_weakest_first(g: &Game, desired: &[&str], cards: &mut [Name]) {
+        let rank = |card: &str| {
+            desired
+                .iter()
+                .position(|wanted| *wanted == card)
+                .unwrap_or(usize::MAX)
+        };
+        let era = |card: &str| {
+            g.rules
+                .policies
+                .get(card)
+                .and_then(|policy| policy.civic.as_ref())
+                .and_then(|civic| g.rules.civics.get(civic))
+                .map_or(0, |civic| civic.era)
+        };
+        cards.sort_by_shared(|first, second| {
+            rank(second.as_str())
+                .cmp(&rank(first.as_str()))
+                .then(era(first.as_str()).cmp(&era(second.as_str())))
+                .then(first.cmp(second))
+        });
     }
 }
 

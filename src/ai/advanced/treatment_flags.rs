@@ -951,6 +951,9 @@ impl AdvancedAi {
         /// takes a Spy that disrupts it before the first launch; see
         /// `advanced/seen_pad_starts_the_denial.rs`.
         seen_pad_starts_the_denial => enable_seen_pad_starts_the_denial, disable_seen_pad_starts_the_denial;
+        /// Opt-in gene `spreaders-spread-before-they-chart`; see
+        /// `advanced/spreaders_spread_before_they_chart.rs`.
+        spreaders_spread_before_they_chart => enable_spreaders_spread_before_they_chart, disable_spreaders_spread_before_they_chart;
         /// Opt-in gene `stacked-shooter-steps-out`: a crowded City Center keeps
         /// one shooter and steps our other soldiers beside it, so the shooters
         /// can fire; see `advanced/stacked_shooter_steps_out.rs`.
@@ -993,6 +996,10 @@ impl AdvancedAi {
         /// buys a standing Campus's next building above a defence floor; see
         /// `advanced/science_gold_buys_the_library.rs`.
         science_gold_buys_the_library => enable_science_gold_buys_the_library, disable_science_gold_buys_the_library;
+        /// Opt-in gene `stalled-settler-keeps-its-safe-site`: a stalled Settler
+        /// keeps the near site it named while that site stays legal, instead of
+        /// re-picking every turn; see `advanced/stalled_settler_lock.rs`.
+        stalled_settler_keeps_its_safe_site => enable_stalled_settler_keeps_its_safe_site, disable_stalled_settler_keeps_its_safe_site;
         /// Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade
         /// capacity stands below one slot per three cities, a standing Hub's
         /// Market or Harbor's Lighthouse takes its queue back after the
@@ -2123,6 +2130,9 @@ impl AdvancedAi {
         /// Opt-in gene `long-road-names-the-blocker`; see
         /// [`Self::long_road_names_the_blocker`].
         long_road_names_the_blocker => enable_long_road_names_the_blocker, disable_long_road_names_the_blocker;
+        /// Opt-in gene `stalled-settler-takes-a-safe-site`; see
+        /// `advanced/stalled_settler_site.rs`.
+        stalled_settler_takes_a_safe_site => enable_stalled_settler_takes_a_safe_site, disable_stalled_settler_takes_a_safe_site;
         /// Opt-in gene `gun-queues-behind-the-column`; see
         /// [`Self::gun_queues_behind_the_column`].
         gun_queues_behind_the_column => enable_gun_queues_behind_the_column, disable_gun_queues_behind_the_column;
@@ -2303,6 +2313,9 @@ impl AdvancedAi {
         /// Opt-in gene `faith-war-before-the-flip-2`; see
         /// `advanced/faith_war_before_the_flip.rs`.
         faith_war_before_the_flip_2 => enable_faith_war_before_the_flip_2, disable_faith_war_before_the_flip_2;
+        /// Opt-in gene `medina-quarter-houses-the-districts`; see
+        /// `advanced/medina_quarter.rs`.
+        medina_quarter_houses_the_districts => enable_medina_quarter_houses_the_districts, disable_medina_quarter_houses_the_districts;
         /// Opt-in gene `solvent-or-hold`; see `advanced/solvency.rs`.
         solvent_or_hold => enable_solvent_or_hold, disable_solvent_or_hold;
         /// Opt-in gene `bankruptcy-exits-the-drain`; see `advanced/solvency.rs`.
@@ -2564,9 +2577,18 @@ impl AdvancedAi {
         /// Opt-in gene `holdable-land-keeps-settling`; see
         /// `advanced/holdable_land_keeps_settling.rs`.
         holdable_land_keeps_settling => enable_holdable_land_keeps_settling, disable_holdable_land_keeps_settling;
+        /// Opt-in gene `medina-yields-to-the-amenities`; see
+        /// `advanced/medina_quarter.rs`.
+        medina_yields_to_the_amenities => enable_medina_yields_to_the_amenities, disable_medina_yields_to_the_amenities;
         /// Opt-in gene `war-defense-spends-the-runway`; see
         /// `advanced/war_defense_spends_the_runway.rs`.
         war_defense_spends_the_runway => enable_war_defense_spends_the_runway, disable_war_defense_spends_the_runway;
+        /// Opt-in gene `plaza-serves-the-scientist`; see
+        /// `BasicAi::plaza_building_item_for`.
+        plaza_serves_the_scientist => enable_plaza_serves_the_scientist, disable_plaza_serves_the_scientist;
+        /// Opt-in gene `parity-upgrades-before-it-buys-2`; see
+        /// `advanced/parity_upgrades_before_it_buys.rs`.
+        parity_upgrades_before_it_buys_2 => enable_parity_upgrades_before_it_buys_2, disable_parity_upgrades_before_it_buys_2;
         /// Opt-in gene `parity-upgrades-before-it-buys-3`; see
         /// `advanced/parity_upgrades_before_it_buys.rs`.
         parity_upgrades_before_it_buys_3 => enable_parity_upgrades_before_it_buys_3, disable_parity_upgrades_before_it_buys_3;
@@ -2876,10 +2898,25 @@ impl AdvancedAi {
         self.power_the_laboratory_2 = false;
     }
 
+    /// The first turn an own land unit stands within two tiles of an at-war
+    /// city resets the war-fatigue clock once for that city, so a campaign
+    /// still walking to its target is not offered away as stalled.
+    ///
+    /// Opt-in gene `siege-is-progress-2`. See `AdvancedAi::siege_is_progress_2`.
+    pub fn enable_siege_is_progress_2(&mut self) {
+        self.siege_is_progress_3 = false;
+        self.siege_is_progress_2 = true;
+    }
+
+    pub fn disable_siege_is_progress_2(&mut self) {
+        self.siege_is_progress_2 = false;
+    }
+
     /// Reset war fatigue once per enemy city only after a nearby own land
     /// force is observed reducing its wall or city health. Version 3 replaces
     /// v2's proximity-only reset and remains independently reversible.
     pub fn enable_siege_is_progress_3(&mut self) {
+        self.siege_is_progress_2 = false;
         self.siege_is_progress_3 = true;
     }
 

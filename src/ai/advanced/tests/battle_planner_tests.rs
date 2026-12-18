@@ -8402,6 +8402,253 @@ fn battle_recovery_follows_surviving_units_across_a_live_id_rebuild() {
     assert_eq!(ai.battle_planner_recovering, BTreeSet::from([12]));
 }
 
+/// ★★★★ THE PLAZA IS BUILT AT TURN 112 AND THE OPENING NEEDED IT AT 40.
+///
+/// Over the 38 recorded live runs of 2026-09-10/11 a `DISTRICT_GOVERNMENT`
+/// stands in 25 at a median turn 112 and the Ancestral Hall in 8 at a median
+/// turn 119, while the fourth city the opening band needs by turn 60 arrives at
+/// a median turn 77. `expansion_hall` prices the Hall and says in its own note
+/// that the plaza's placement keeps its price, so the plot the Hall stands on
+/// scores like an empty one. See `expansion_hall_district`.
+#[test]
+fn an_expansion_district_is_worth_the_hall_it_hosts() {
+    let (game, capital, _home) = empire_with_a_capital(71_117);
+    let hall = &game.rules.buildings["ancestral_hall"];
+    let expected = (hall.effects["free_builder_new_city"] * EXPANSION_HALL_BUILDER_VALUE
+        + (hall.effects["settler_production_pct"] / 50.0) * EXPANSION_HALL_SETTLER_VALUE)
+        * HOSTED_EXPANSION_DISCOUNT;
+
+    assert_eq!(
+        AdvancedAi::hosted_expansion_path(&game, 0, &crate::name!("government_plaza")),
+        expected,
+        "the Ancestral Hall is the land-grab building the plaza hosts"
+    );
+    assert_eq!(
+        AdvancedAi::hosted_expansion_path(&game, 0, &crate::name!("campus")),
+        0.0,
+        "a Campus hosts nothing that pays the land grab"
+    );
+
+    let site = game
+        .district_sites(capital, crate::name!("government_plaza"))
+        .into_iter()
+        .next()
+        .expect("the capital has a plot for a Government Plaza");
+    let plaza = Item::District {
+        district: crate::name!("government_plaza"),
+        pos: site,
+    };
+    let short = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 9,
+        assessed_turn: game.turn,
+        rush: false,
+    };
+    let counts = EmpireCounts::default();
+
+    let ordinary = AdvancedAi::new();
+    assert!(!ordinary.expansion_hall_district, "the gene ships off");
+    let frozen = AdvancedAi::legacy();
+    assert!(!frozen.expansion_hall_district);
+    let stock = ordinary.production_value(&game, 0, capital, &plaza, &short, &counts);
+    assert_eq!(
+        frozen.production_value(&game, 0, capital, &plaza, &short, &counts),
+        stock,
+        "the frozen anchor prices the plaza exactly as the ordinary controller"
+    );
+
+    let mut treated = AdvancedAi::new();
+    treated.enable_expansion_hall_district();
+    let paid = treated.production_value(&game, 0, capital, &plaza, &short, &counts);
+    assert!(
+        paid > stock,
+        "a plaza worth nothing on its own is worth the Hall it will host: \
+         {paid} against {stock}"
+    );
+
+    // ⭐ AND THE CREDIT FADES WITH THE SHORTFALL, on the building arm's own
+    // scale, so the district's term reaches zero on the turn the Hall's does.
+    let met = StrategicPlan {
+        desired_cities: 0,
+        ..short.clone()
+    };
+    assert_eq!(
+        treated.production_value(&game, 0, capital, &plaza, &met, &counts),
+        ordinary.production_value(&game, 0, capital, &plaza, &met, &counts),
+        "an empire no longer short of seats prices the plaza as stock does"
+    );
+
+    // And nothing else moves: a district that hosts no land-grab building is
+    // priced identically with the gene on.
+    if let Some(campus_site) = game
+        .district_sites(capital, crate::name!("campus"))
+        .into_iter()
+        .next()
+    {
+        let campus = Item::District {
+            district: crate::name!("campus"),
+            pos: campus_site,
+        };
+        assert_eq!(
+            treated.production_value(&game, 0, capital, &campus, &short, &counts),
+            ordinary.production_value(&game, 0, capital, &campus, &short, &counts),
+            "a Campus is priced the same with the gene on"
+        );
+    }
+}
+
+/// See `AdvancedAi::breaker_commitment_holds`: a queued siege gun with
+/// production in it keeps its city's queue against the strategic scorer,
+/// unless the city is threatened or nothing is invested yet.
+#[test]
+fn a_reserved_gun_keeps_its_queue_against_the_scorer() {
+    let mut game = Game::new(2, 24, 16, 61_501, 200, 0);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let city = game.player_city_ids(0)[0];
+    let gun = Item::Unit {
+        unit: crate::name!("catapult"),
+    };
+    assert!(game.rules.units[&crate::name!("catapult")].siege);
+    {
+        let c = game.cities.get_mut(&city).unwrap();
+        c.queue = vec![gun.clone()];
+        c.production = 20.0;
+    }
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: game.turn,
+        rush: false,
+    };
+    let mut ai = AdvancedAi::new();
+    assert!(
+        !ai.breaker_commitment_holds(&game, city, &gun, &plan),
+        "off by default"
+    );
+    ai.enable_breaker_keeps_its_queue();
+    assert!(ai.breaker_commitment_holds(&game, city, &gun, &plan));
+    let threatened = StrategicPlan {
+        threatened_city: Some(city),
+        ..plan.clone()
+    };
+    assert!(
+        !ai.breaker_commitment_holds(&game, city, &gun, &threatened),
+        "a threatened city gives it up"
+    );
+    game.cities.get_mut(&city).unwrap().production = 0.0;
+    assert!(
+        !ai.breaker_commitment_holds(&game, city, &gun, &plan),
+        "nothing invested yet"
+    );
+    let horse = Item::Unit {
+        unit: crate::name!("horseman"),
+    };
+    assert!(
+        !ai.breaker_commitment_holds(&game, city, &horse, &plan),
+        "not a gun"
+    );
+}
+
+#[test]
+fn stalled_settler_takes_a_safe_site_is_off_by_default_and_toggles() {
+    super::super::test_support::opt_in_off_in_both_controllers(
+        "stalled-settler-takes-a-safe-site",
+        |ai| ai.stalled_settler_takes_a_safe_site,
+    );
+    let mut ai = AdvancedAi::new();
+    ai.enable_stalled_settler_takes_a_safe_site();
+    assert!(ai.stalled_settler_takes_a_safe_site);
+    ai.disable_stalled_settler_takes_a_safe_site();
+    assert!(!ai.stalled_settler_takes_a_safe_site);
+}
+
+#[test]
+fn a_settler_inside_its_walk_allowance_or_with_the_gene_off_is_left_alone() {
+    let (mut game, settler) = walk_deadline_board(93_401);
+    let cities = game.cities.len();
+    let allowance = stalled_allowance(&game);
+    assert!(allowance >= 2, "the allowance is turns: {allowance}");
+    game.turn += 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_stalled_settler_takes_a_safe_site();
+    walk_out(&mut ai, &game, settler, allowance - 1);
+    assert_eq!(ai.stalled_settler_step(&mut game, 0, settler), None);
+    // Off: never acts, however long the walk.
+    let mut off = AdvancedAi::new();
+    walk_out(&mut off, &game, settler, allowance + 20);
+    assert_eq!(off.stalled_settler_step(&mut game, 0, settler), None);
+    assert_eq!(game.cities.len(), cities);
+    assert!(!off.settler_targets.contains_key(&settler));
+}
+
+/// Game 355's shape: a Settler hovering beside its capital, where every tile
+/// within two is too near a city for `settler-walk-deadline` to found, still
+/// finds a legal site a few tiles out and walks to it.
+#[test]
+fn a_stalled_settler_beside_its_city_takes_a_site_the_deadline_cannot_reach() {
+    let (mut game, home) = camp_bounty_board(93_402);
+    let near = open_ground_at(&game, home, 1);
+    let settler = game.spawn_test_unit("settler", 0, near);
+    let mut ai = AdvancedAi::new();
+    ai.enable_settler_walk_deadline();
+    ai.enable_stalled_settler_takes_a_safe_site();
+    let journal = crate::reasoning::Journal::recording();
+    ai.attach_journal(journal.handle());
+    game.turn += 1;
+    let allowance = stalled_allowance(&game);
+    walk_out(&mut ai, &game, settler, allowance + 1);
+    assert_eq!(
+        ai.settler_walk_deadline_site(&game, 0, settler),
+        None,
+        "every tile within two of a Settler beside its capital is too near the city"
+    );
+    let (site, _) = ai
+        .stalled_settler_site(&game, 0, settler)
+        .expect("a legal, safe site within four tiles of the capital's doorstep");
+    assert!(game.wdist(site, near) <= STALLED_SETTLER_RADIUS);
+    assert!(
+        ai.base.valid_settle_site(&game, 0, site),
+        "the pick is a legal city site"
+    );
+    let cities = game.cities.len();
+    let acted = ai.stalled_settler_step(&mut game, 0, settler);
+    assert_eq!(
+        acted,
+        Some(true),
+        "the stalled Settler walks to its new site"
+    );
+    assert_eq!(game.cities.len(), cities, "nothing founded on the doorstep");
+    assert_eq!(ai.settler_targets.get(&settler), Some(&site));
+    assert!(
+        game.wdist(game.units[&settler].pos, site) < game.wdist(near, site),
+        "the step makes progress"
+    );
+    let lines: Vec<String> = journal
+        .since(0)
+        .thoughts
+        .iter()
+        .map(|thought| format!("{} | {}", thought.headline, thought.detail))
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Stalled settler takes the safe site")),
+        "the pick is journaled; journal:\n{}",
+        lines.join("\n")
+    );
+}
+
 /// `staging-reaches-the-border`: a target whose closed territory runs five
 /// tiles out from its city leaves the 3-5 staging band no stand at peace.
 /// With the gene the band widens until it holds six stands our army can
