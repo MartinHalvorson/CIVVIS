@@ -1927,9 +1927,6 @@ impl AdvancedAi {
         /// Opt-in gene `culture-finish-at-the-observed-bar`; see
         /// [`Self::culture_finish_at_the_observed_bar`].
         culture_finish_at_the_observed_bar => enable_culture_finish_at_the_observed_bar, disable_culture_finish_at_the_observed_bar;
-        /// Opt-in gene `stage-march-keeps-to-land`; see
-        /// [`Self::stage_march_keeps_to_land`].
-        stage_march_keeps_to_land => enable_stage_march_keeps_to_land, disable_stage_march_keeps_to_land;
         /// Opt-in gene `breach-counts-nearby-guns`; see
         /// [`Self::breach_counts_nearby_guns`].
         breach_counts_nearby_guns => enable_breach_counts_nearby_guns, disable_breach_counts_nearby_guns;
@@ -2048,14 +2045,11 @@ impl AdvancedAi {
         /// [`Self::flipped_capital_finishes`].
         flipped_capital_finishes => enable_flipped_capital_finishes, disable_flipped_capital_finishes;
         /// Opt-in gene `siege-target-needs-a-road`; see
-        /// [`Self::reconcile_siege_roads`].
+        /// [`Self::capture_stand_down_on`].
         siege_target_needs_a_road => enable_siege_target_needs_a_road, disable_siege_target_needs_a_road;
         /// Opt-in gene `stranded-settler-leaves-the-corridor`; see
         /// [`Self::stranded_settler_leaves_the_corridor`].
         stranded_settler_leaves_the_corridor => enable_stranded_settler_leaves_the_corridor, disable_stranded_settler_leaves_the_corridor;
-        /// Opt-in gene `blocker-becomes-the-target`; see
-        /// [`Self::road_blocker_front`].
-        blocker_becomes_the_target => enable_blocker_becomes_the_target, disable_blocker_becomes_the_target;
         /// Opt-in gene `staging-gun-reads-the-shared-danger`; see
         /// [`Self::staging_gun_reads_the_shared_danger`].
         staging_gun_reads_the_shared_danger => enable_staging_gun_reads_the_shared_danger, disable_staging_gun_reads_the_shared_danger;
@@ -2108,9 +2102,6 @@ impl AdvancedAi {
         /// Opt-in gene `urban-planning-fills-the-slot`; see
         /// `AdvancedAi::urban_planning_fills_the_slot`.
         urban_planning_fills_the_slot => enable_urban_planning_fills_the_slot, disable_urban_planning_fills_the_slot;
-        /// Opt-in gene `siege-buys-the-passage`; see
-        /// [`Self::siege_buys_the_passage`].
-        siege_buys_the_passage => enable_siege_buys_the_passage, disable_siege_buys_the_passage;
         /// Opt-in gene `breakers-match-the-walls`; see
         /// [`Self::breakers_match_the_walls`].
         breakers_match_the_walls => enable_breakers_match_the_walls, disable_breakers_match_the_walls;
@@ -2125,9 +2116,6 @@ impl AdvancedAi {
         /// Opt-in gene `counterweight-from-the-first-convert`; see
         /// [`Self::first_convert_threat`] and [`Self::counterweight_need_for`].
         counterweight_from_the_first_convert => enable_counterweight_from_the_first_convert, disable_counterweight_from_the_first_convert;
-        /// Opt-in gene `long-road-names-the-blocker`; see
-        /// [`Self::long_road_names_the_blocker`].
-        long_road_names_the_blocker => enable_long_road_names_the_blocker, disable_long_road_names_the_blocker;
         /// Opt-in gene `stalled-settler-takes-a-safe-site`; see
         /// `advanced/stalled_settler_site.rs`.
         stalled_settler_takes_a_safe_site => enable_stalled_settler_takes_a_safe_site, disable_stalled_settler_takes_a_safe_site;
@@ -2259,11 +2247,6 @@ impl AdvancedAi {
         /// powers the most Factories) claims its queue. Opt-in gene
         /// `industrial-zone-claims-the-factory`; see `AdvancedAi::claim_factory`.
         industrial_zone_claims_the_factory => enable_industrial_zone_claims_the_factory, disable_industrial_zone_claims_the_factory;
-        /// A march whose dry road exists but cannot start this turn waits
-        /// without reading as a water hold. Opt-in gene
-        /// `dry-road-outlasts-a-blocked-step`; see
-        /// `AdvancedAi::dry_road_blocked_holds`.
-        dry_road_outlasts_a_blocked_step => enable_dry_road_outlasts_a_blocked_step, disable_dry_road_outlasts_a_blocked_step;
         /// Opt-in gene `luxury-swap-asks-2`; see
         /// `AdvancedAi::luxury_swap_asks_2`.
         luxury_swap_asks_2 => enable_luxury_swap_asks_2, disable_luxury_swap_asks_2;
@@ -4189,40 +4172,6 @@ impl AdvancedAi {
     pub fn disable_builders_cover_the_worked_backlog(&mut self) {
         self.builders_cover_the_worked_backlog = false;
         self.base.builders_cover_the_worked_backlog = false;
-    }
-
-    /// A water-locked Domination siege objective's guns and escorts cross as
-    /// one group. Opt-in gene `amphibious-siege-train`; see
-    /// `AdvancedAi::amphibious_hold_step`.
-    pub fn enable_amphibious_siege_train(&mut self) {
-        self.amphibious_siege_train = true;
-    }
-
-    /// The twin of `enable_amphibious_siege_train`; a crossing in hand is
-    /// dropped unless another version still runs.
-    pub fn disable_amphibious_siege_train(&mut self) {
-        self.amphibious_siege_train = false;
-        if !self.amphibious_on() {
-            self.amphibious_train = None;
-        }
-    }
-
-    /// Ocean-scale amphibious siege crossings for inland overseas capitals and
-    /// owned coastal shores. Opt-in gene `amphibious-siege-train-3`, a strict
-    /// superset of the retired `amphibious-siege-train-2`, turning off version
-    /// one so a seat plays one version; see `advanced/amphibious_siege_train_3.rs`.
-    pub fn enable_amphibious_siege_train_3(&mut self) {
-        self.amphibious_siege_train = false;
-        self.amphibious_siege_train_3 = true;
-    }
-
-    /// The twin of `enable_amphibious_siege_train_3`; a crossing in hand is
-    /// dropped unless another version still runs.
-    pub fn disable_amphibious_siege_train_3(&mut self) {
-        self.amphibious_siege_train_3 = false;
-        if !self.amphibious_on() {
-            self.amphibious_train = None;
-        }
     }
 
     /// Enable the separately measured staged Culture air-interception version.

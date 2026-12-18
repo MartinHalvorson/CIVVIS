@@ -2316,11 +2316,11 @@ impl AdvancedAi {
         // See `advanced/launcher_war.rs`.
         let launcher_ready =
             launched_finish || (!below_counter_floor && self.launcher_war_opens(g, pid, target));
-        // See `road_blocker_front` (`blocker-becomes-the-target`): the army
+        // See `racer_blocker_front` (`racer-blocker-declares`): the army
         // already stands at the border the war opens, and the blocker has
         // passed the version-2 edge, so no staged siege or Board bill is
         // asked of it.
-        let road_opening = self.road_blocker_front(g, pid) == Some(target);
+        let road_opening = self.racer_blocker_front(g, pid) == Some(target);
         let ready = !below_counter_floor
             && (urgent_waiver
                 || faith_counter_due
@@ -2581,10 +2581,6 @@ impl AdvancedAi {
                         "the war lets the army condemn the faith taking our cities, before any siege is staged"
                     } else if overwhelming_ready {
                         "an overwhelming army needs no staged siege: the war writes the Siege row that brings it to the ring"
-                    } else if road_opening_ready
-                        && self.stood_down_blocker_front(g, pid) == Some(target)
-                    {
-                        "its closed borders shut the road to a siege we stood down, and the war opens it"
                     } else if let Some((_, racer, pressure)) = self
                         .racer_road_blocker(g, pid)
                         .filter(|(blocker, _, _)| *blocker == target)

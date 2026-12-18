@@ -136,25 +136,6 @@ fn owner_of_names_each_claim_on_a_posed_board() {
     ai.reserved_units.insert(uid);
     checks.push((Owner::SiegeTaker, ai, uid));
 
-    let uid = unit(&mut g, (14, 5));
-    let mut ai = agent();
-    ai.amphibious_siege_train = true;
-    ai.amphibious_train = Some(amphibious_siege_train::AmphibiousTrain {
-        target: enemy_city,
-        target_pos: (26, 12),
-        port: our_city,
-        port_pos: (10, 12),
-        landing: (25, 12),
-        lane: Vec::new(),
-        members: BTreeSet::from([uid]),
-        phase: amphibious_siege_train::AmphibiousPhase::Assemble,
-        formed: g.turn,
-        ford: false,
-        progress: BTreeMap::new(),
-        progress_turn: g.turn,
-    });
-    checks.push((Owner::Amphibious, ai, uid));
-
     let uid = unit(&mut g, (11, 13));
     let mut ai = agent();
     ai.defend_force_holds_the_city_2 = true;

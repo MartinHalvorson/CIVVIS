@@ -1862,13 +1862,6 @@ pub const GENES: &[Gene] = &[
     // our own column held at frame start is congestion, not a refusal either.
     // See `advanced/own_column.rs`.
     Gene { tag: "own-column-is-not-a-refusal", field: "own_column_is_not_a_refusal", kind: Kind::OptIn, enable: AdvancedAi::enable_own_column_is_not_a_refusal, disable: AdvancedAi::disable_own_column_is_not_a_refusal },
-    // Live King civvis-20261005T045443Z (game 101): the Wak Kab'nal guns
-    // stood 14-18 tiles out from turn 150 to 227, the end of the record,
-    // stepping into the coast and back each turn: the strait was 10-15 tiles,
-    // the land road 51-57, and `come-ashore` landed every embarked unit at
-    // home the next turn.
-    // See `siege_train::StageMarch`.
-    Gene { tag: "stage-march-keeps-to-land", field: "stage_march_keeps_to_land", kind: Kind::OptIn, enable: AdvancedAi::enable_stage_march_keeps_to_land, disable: AdvancedAi::disable_stage_march_keeps_to_land },
     // Live King civvis-20261005T051413Z (game 102): Toronto's breach reading
     // counted only its own force's guns and read 0 while three healthy
     // Bombards of Uruk's force stood at its ring. See
@@ -2051,25 +2044,17 @@ pub const GENES: &[Gene] = &[
     // rule or wartime front ever named it. See
     // `victory_heuristics::free_city_finish`.
     Gene { tag: "flipped-capital-finishes", field: "flipped_capital_finishes", kind: Kind::OptIn, enable: AdvancedAi::enable_flipped_capital_finishes, disable: AdvancedAi::disable_flipped_capital_finishes },
-    // `siege-target-needs-a-road`: half or more of a siege train held on land
-    // for want of a road three turns running stands the capture down, and its
-    // owner leaves the campaign while no land road reaches it. Live King
-    // civvis-20261005T200350Z (game 158): Apu's road ran through Poland's
-    // closed borders; 7 to 18 units mustered at 0% ready from turn 129 to 160.
-    // See `advanced/siege_road.rs`.
+    // `siege-target-needs-a-road`: its road reading needed a held march, which
+    // only `come-ashore` (now removed) made, so all that is left is the switch
+    // into the capture stand-down's ranking (`capture_stand_down_on`): with no
+    // ranked city, the target rival's cheapest city is named. The live list
+    // has this on. Live King civvis-20261005T200350Z (game 158).
     Gene { tag: "siege-target-needs-a-road", field: "siege_target_needs_a_road", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_target_needs_a_road, disable: AdvancedAi::disable_siege_target_needs_a_road },
     // Live King game 160 (civvis-20261005T203103Z): an early Settler bound to
     // six tiles of its capital stood stranded from turn 29 to 66 and the
     // empire held two cities at t60. See
     // `settler_never_idles::settler_stranded`.
     Gene { tag: "stranded-settler-leaves-the-corridor", field: "stranded_settler_leaves_the_corridor", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_settler_leaves_the_corridor, disable: AdvancedAi::disable_stranded_settler_leaves_the_corridor },
-    // `blocker-becomes-the-target`: the major whose closed borders shut a
-    // stood-down siege's road, when it passes the version-2 declaration edge
-    // and holds an original capital, becomes the war (a second front, or the
-    // campaign target at peace), declared on without a staged siege. 13 of
-    // 50 border-blocked windows on 10-04/05 were shut by such a major; we
-    // warred it later in 3. See `advanced/siege_road.rs`.
-    Gene { tag: "blocker-becomes-the-target", field: "blocker_becomes_the_target", kind: Kind::OptIn, enable: AdvancedAi::enable_blocker_becomes_the_target, disable: AdvancedAi::disable_blocker_becomes_the_target },
     // siege_stage_step shared its danger field and then read the unshared
     // sum: each staging gun read every hostile's blow as its own and held
     // behind its train. See `siege_train::stage_gun_danger`.
@@ -2120,12 +2105,6 @@ pub const GENES: &[Gene] = &[
     // game) went to whichever unit gained most per Gold, home garrison or not.
     // See `siege_train::upgrade_for_the_train`.
     Gene { tag: "siege-train-upgrades-first", field: "siege_train_upgrades_first", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_train_upgrades_first, disable: AdvancedAi::disable_siege_train_upgrades_first },
-    // Live Emperor 10-06/07: in 35 of 120 runs a siege march held short of a
-    // third major's closed borders (102 city-holds, the water crossing round
-    // them a median 19 steps); 1 of those cities fell. The bridge's passage
-    // purchase closed 42 of 47 asks, but only for exploration. See
-    // `siege_road::siege_passage_blockers`.
-    Gene { tag: "siege-buys-the-passage", field: "siege_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_buys_the_passage, disable: AdvancedAi::disable_siege_buys_the_passage },
     // Live Emperor 10-06: Tüngliyou (game 242) sat at walls 0 and one health
     // from turn 155 to 158 with its reserved Pike and Shot beside it at 29
     // health, one under the 30 a taker must keep. See
@@ -2247,13 +2226,6 @@ pub const GENES: &[Gene] = &[
     // the sanctuary start at the first convert. See
     // `counterweight_first_convert::first_convert_threat`.
     Gene { tag: "counterweight-from-the-first-convert", field: "counterweight_from_the_first_convert", kind: Kind::OptIn, enable: AdvancedAi::enable_counterweight_from_the_first_convert, disable: AdvancedAi::disable_counterweight_from_the_first_convert },
-    // G351 (civvis-20261007T123621Z): the dry road round Japan's closed
-    // borders ran 40-43 steps against 7-9 through them, and the train
-    // shuffled on the shore for twelve turns with nothing naming Japan. A
-    // march that long holds and names the blocker instead, which the passage
-    // purchase and the road stand-down act on. See
-    // `AdvancedAi::long_road_holds`.
-    Gene { tag: "long-road-names-the-blocker", field: "long_road_names_the_blocker", kind: Kind::OptIn, enable: AdvancedAi::enable_long_road_names_the_blocker, disable: AdvancedAi::disable_long_road_names_the_blocker },
     // Live Emperor 10-06/07: 15 finished runs held two or more Settlers at
     // turns 80 and 100, and in 8 the still turns were safe-step holds — a
     // Settler cycling threatened sites 7-10 tiles out within four tiles of
@@ -2560,17 +2532,6 @@ pub const GENES: &[Gene] = &[
     // now claims its city's queue over a deferrable head. See
     // `advanced/campus_building_claims_the_queue.rs`.
     Gene { tag: "campus-building-claims-the-queue", field: "campus_building_claims_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_building_claims_the_queue, disable: AdvancedAi::disable_campus_building_claims_the_queue },
-    // 2026-10-12 capital-staging tally, five live gate passers with logs:
-    // when a major's capital was the siege objective after t150, the top hold
-    // in two of five was water ("the bombard holds on land short of the
-    // water ... no dry road opens within 128 steps": 133 lines in the Emperor
-    // win civvis-20261010T190448Z, 342 in civvis-20261011T004440Z), and 51%
-    // of at-war capital samples had no land unit of ours within six tiles. A
-    // water-locked objective's guns and escorts now gather at a coastal city,
-    // embark together over a lane no visible enemy warship watches, and land
-    // together beside the target; a gun never lands alone. See
-    // `advanced/amphibious_siege_train.rs`.
-    Gene { tag: "amphibious-siege-train", field: "amphibious_siege_train", kind: Kind::OptIn, enable: AdvancedAi::enable_amphibious_siege_train, disable: AdvancedAi::disable_amphibious_siege_train },
     // 10-13, 17 Immortal runs: after t100 the rivals' Production a citizen
     // climbs from ~2.8 to 4.5-6.8 by t125-150 while ours stays 2.0-2.5. At
     // t150 our 11 games held 25 Workshops, 9 Factories and 1 Coal Power Plant
@@ -2583,17 +2544,6 @@ pub const GENES: &[Gene] = &[
     // the Industrial Zone claim's rules. See
     // `advanced/industrial_zone_claims_the_factory.rs`.
     Gene { tag: "industrial-zone-claims-the-factory", field: "industrial_zone_claims_the_factory", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_zone_claims_the_factory, disable: AdvancedAi::disable_industrial_zone_claims_the_factory },
-    // 10-13 live Immortal runs: 65 of 90 distinct "holds on land short of
-    // the water" rows had a dry road for a gun of that kind. The Stage and
-    // Invest marches read `route_step_dry`, which takes its first edge as a
-    // stop and returns nothing for a unit an enemy zone of control has
-    // locked, so a gun behind a friend on the one land exit, or beside an
-    // enemy, read as water-locked: it fortified, the road stand-down counted
-    // it, and `amphibious-siege-train` shipped it (civvis-20261013T082508Z
-    // held Tlacopan, on our continent with a 13-tile road, as water-locked).
-    // Such a march now waits on its dry road and counts as marching. See
-    // `AdvancedAi::dry_road_blocked_holds`.
-    Gene { tag: "dry-road-outlasts-a-blocked-step", field: "dry_road_outlasts_a_blocked_step", kind: Kind::OptIn, enable: AdvancedAi::enable_dry_road_outlasts_a_blocked_step, disable: AdvancedAi::disable_dry_road_outlasts_a_blocked_step },
     // Version two of `luxury-swap-asks`. 21 live Immortal games on 455f438ca:
     // our cities Displeased or worse 32/39/53/63% at turns 75/100/125/150,
     // luxuries flat at 2.3-2.5 Amenities a city while the need climbs, and
@@ -3680,12 +3630,6 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
-    // `amphibious-siege-train-3`: strict superset of v2 that plans ocean-scale
-    // crossings (up to 28 water tiles, 18-tile muster, 40-turn patience), finds
-    // beachheads on the target's landmass for inland overseas capitals, embarks
-    // from owned coastal border tiles, and counts Corps/Army escorts by
-    // formation strength. See `advanced/amphibious_siege_train_3.rs`.
-    Gene { tag: "amphibious-siege-train-3", field: "amphibious_siege_train_3", kind: Kind::OptIn, enable: AdvancedAi::enable_amphibious_siege_train_3, disable: AdvancedAi::disable_amphibious_siege_train_3 },
     // `adaptive-and-diplomat-monuments`: locally-held three-city Monument
     // claim for adaptive (`civvis`) and Diplomatic seats, plus post-Prophet
     // Holy Site discipline for adaptive seats. See
@@ -5688,7 +5632,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "amenity-district-path",
     "amenity-project-preemption",
     "amenity-stages-match-the-shortage",
-    "amphibious-siege-train",
     "anvil-follows-the-defense",
     "apostle-promotion-by-role",
     "army-target-weighs-enemy",
@@ -5709,7 +5652,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "beeline-orders-by-value",
     "befriend-the-strongest",
     "besieged-capital-holds-the-chest",
-    "blocker-becomes-the-target",
     "board-ignores-the-faith-war",
     "boost-wait-research-2",
     "breaker-before-the-war",
@@ -5816,7 +5758,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "domination-seat-raises-its-culture",
     "domination-target-gets-its-breaker",
     "doomed-blow-veto-2",
-    "dry-road-outlasts-a-blocked-step",
     "duel-capital-keeps-the-guard",
     "duel-lead-hands-over-the-lane",
     "duel-lead-holds-the-handed-lane",
@@ -6054,7 +5995,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "settler-never-idles",
     "siege-at-the-walls-dies-first",
     "siege-budget-counts-the-ram",
-    "siege-buys-the-passage",
     "siege-commitment",
     "siege-force-keeps-its-members",
     "siege-goes-on-the-forecast",
@@ -6078,7 +6018,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "spreaders-spread-before-they-chart",
     "stacked-shooter-steps-out",
     "stacked-soldiers-step-apart",
-    "stage-march-keeps-to-land",
     "staging-gun-reads-the-shared-danger",
     "stalled-conquest-takes-science",
     "stalled-peace-spares-the-counter",
@@ -6228,8 +6167,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("amenity-project-preemption", [Some(1), Some(6), Some(9)]),
     ("amenity-project-preemption-2", [Some(10), Some(-1), Some(0)]),
     ("amenity-stages-match-the-shortage", [Some(-1), Some(-12), Some(-5)]),
-    ("amphibious-siege-train", [Some(1), Some(-4), Some(9)]),
-    ("amphibious-siege-train-3", [Some(0), Some(4), Some(-5)]),
     ("anvil", [Some(2), Some(6), Some(5)]),
     ("anvil-follows-the-defense", [Some(-4), Some(-8), Some(4)]),
     ("anvil-spares-the-one-blow", [Some(-13), Some(1), Some(7)]),
@@ -6270,7 +6207,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("bleeding-capital-loyalty", [Some(-3), Some(-6), Some(5)]),
     ("blind-objective-strength", [Some(0), Some(-11), Some(-7)]),
     ("blind-objective-units", [Some(3), Some(7), Some(-3)]),
-    ("blocker-becomes-the-target", [Some(15), Some(-12), Some(8)]),
     ("board-ignores-the-faith-war", [Some(1), Some(-2), Some(4)]),
     ("bombed-city-raises-its-anti-air", [Some(1), Some(0), Some(-1)]),
     ("bombers-fly-on-a-small-stock", [Some(-1), Some(3), Some(8)]),
@@ -6477,7 +6413,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("doomed-blow-veto", [Some(-2), Some(8), Some(-6)]),
     ("doomed-blow-veto-2", [Some(2), Some(6), Some(10)]),
     ("doomed-capture-reads-the-host", [Some(-2), Some(2), Some(5)]),
-    ("dry-road-outlasts-a-blocked-step", [Some(-11), Some(-8), Some(3)]),
     ("duel-capital-calls-the-garrisons", [Some(0), Some(6), Some(2)]),
     ("duel-capital-keeps-the-guard", [Some(3), Some(6), Some(5)]),
     ("duel-capital-ring-holds-the-one-blow", [Some(-4), Some(0), Some(-3)]),
@@ -6642,7 +6577,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("launcher-war-ignores-the-edge", [Some(-2), Some(-6), Some(-3)]),
     ("launcher-war-serves-every-lane", [Some(-2), Some(-5), Some(3)]),
     ("liberation-funds-the-congress", [Some(6), Some(14), Some(1)]),
-    ("long-road-names-the-blocker", [Some(9), Some(13), Some(-4)]),
     ("losing-war-skips-expansion", [Some(-7), Some(7), Some(3)]),
     ("loyalty-rate-alarm", [Some(-2), Some(-4), Some(-8)]),
     ("luxury-asks-pay-in-strategics", [Some(-2), Some(0), Some(-5)]),
@@ -6916,7 +6850,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("siege-budget-counts-the-ram", [Some(-6), Some(-6), Some(6)]),
     ("siege-budget-counts-what-fires", [Some(0), Some(1), Some(1)]),
     ("siege-buys-the-gun-resource", [Some(1), Some(-1), Some(-1)]),
-    ("siege-buys-the-passage", [Some(0), Some(-6), Some(10)]),
     ("siege-commitment", [Some(4), Some(4), Some(-3)]),
     ("siege-counts-posted-shooters", [Some(-4), Some(6), Some(6)]),
     ("siege-force-keeps-its-members", [Some(-4), Some(-4), Some(-6)]),
@@ -6952,7 +6885,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("stacked-great-people-step-apart", [Some(-2), Some(-3), Some(-12)]),
     ("stacked-shooter-steps-out", [Some(-7), Some(-10), Some(-4)]),
     ("stacked-soldiers-step-apart", [Some(1), Some(-3), Some(-9)]),
-    ("stage-march-keeps-to-land", [Some(9), Some(-7), Some(9)]),
     ("staged-siege-keeps-its-breakers", [Some(-7), Some(2), Some(13)]),
     ("staging-column-passes-through", [Some(0), Some(-2), Some(-1)]),
     ("staging-gun-reads-the-shared-danger", [Some(-1), Some(-10), Some(-8)]),

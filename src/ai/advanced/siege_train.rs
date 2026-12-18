@@ -1418,50 +1418,6 @@ pub(super) fn march_step(g: &Game, uid: u32, to: Pos, range: i32) -> Option<Pos>
     dry_march_step(g, uid, to, range).or_else(|| g.route_step(uid, to, range))
 }
 
-/// `stage-march-keeps-to-land`: the longest dry road a Stage or approach
-/// march takes instead of the water. Twice the 60-column map's width, so a
-/// road round a strait or through a neighbour is in reach.
-pub(super) const STAGE_DRY_LIMIT: usize = 128;
-
-/// `stage-march-keeps-to-land`: how a land unit standing on land marches
-/// when its ordinary route crosses water. [`march_step`] takes a dry road
-/// only up to twice the ordinary route (and never past 64 steps); beyond
-/// that it embarks, and `come-ashore`'s `disembark_step` lands the unit
-/// again at home the next turn, before the train moves it, so the crossing
-/// never completes. Live King civvis-20261005T045443Z (game 101): the guns
-/// for Wak Kab'nal stood 14 to 18 tiles out from turn 150 to 227, the end of
-/// the record, stepping into the coast and back each turn; the strait was 10
-/// to 15 tiles and the land road round it 51 to 57.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum StageMarch {
-    /// The ordinary [`march_step`], unchanged.
-    Ordinary,
-    /// The first step of the dry road, `dry` steps long against the
-    /// ordinary route's `wet`.
-    Dry { step: Pos, dry: usize, wet: usize },
-    /// No dry road within [`STAGE_DRY_LIMIT`]; the unit holds on land.
-    Hold { wet: usize },
-}
-
-/// See [`StageMarch`]. `Ordinary` unless `uid` is a land unit on land
-/// whose ordinary route to within `range` of `to` is shorter than every dry
-/// road: an ordinary route that is already dry, and an unreachable goal,
-/// keep [`march_step`]. A dry road inside `march_step`'s own limit yields
-/// the same first step here, the search being the same breadth-first one.
-pub(super) fn stage_march(g: &Game, uid: u32, to: Pos, range: i32) -> StageMarch {
-    if !keeps_to_land(g, uid) || g.wdist(g.units[&uid].pos, to) <= range {
-        return StageMarch::Ordinary;
-    }
-    let Some(wet) = g.route_distance(uid, to, range) else {
-        return StageMarch::Ordinary;
-    };
-    match g.route_step_dry(uid, to, range, STAGE_DRY_LIMIT) {
-        Some((_, dry)) if dry <= wet => StageMarch::Ordinary,
-        Some((step, dry)) => StageMarch::Dry { step, dry, wet },
-        None => StageMarch::Hold { wet },
-    }
-}
-
 /// The dry-land half of [`march_step`]: `None` for a unit at sea or not on
 /// land, when no acceptable dry route exists, or when the ordinary route is
 /// no longer than the dry one (it already keeps to land).
@@ -2064,10 +2020,6 @@ impl AdvancedAi {
             .values()
             .filter_map(|siege| siege.taker)
             .collect();
-        self.remap_siege_road_cities(previous, next);
-        // `amphibious-siege-train`: the crossing in hand follows its target,
-        // port and members the same way.
-        self.remap_amphibious_train(previous, next, units);
     }
 
     /// Whether the siege has reserved this unit as its taker — the hook the
@@ -3696,50 +3648,7 @@ impl AdvancedAi {
             return self.base.fortify_or_stop(g, pid, uid);
         }
         if distance > STAGING_FAR {
-            // `stage-march-keeps-to-land`: see `StageMarch`. Off, or without
-            // `come-ashore`, the march is the ordinary one.
-            let dry_march = if self.stage_march_keeps_to_land && self.base.come_ashore {
-                stage_march(g, uid, city.pos, STAGING_FAR)
-            } else {
-                StageMarch::Ordinary
-            };
-            // `dry-road-outlasts-a-blocked-step`: see `dry_road_blocked_holds`.
-            if let Some(acted) = self.dry_road_blocked_holds(g, pid, uid, city, &dry_march) {
-                return acted;
-            }
-            let water_hold = matches!(dry_march, StageMarch::Hold { .. });
-            // `long-road-names-the-blocker`: see `long_road_holds`.
-            let dry_march = self.long_road_holds(g, uid, city.pos, dry_march);
-            // `siege-target-needs-a-road`: see `advanced/siege_road.rs`.
-            let shut_by = self.note_stage_march(g, uid, city.id, &dry_march);
-            if let StageMarch::Hold { wet } = dry_march {
-                if let Some(owner) = shut_by {
-                    think!(self.journal(), Military, Detail,
-                        "Siege of {}: the {} holds short of {}'s closed borders", g.cities[&city.id].name, g.units[&uid].kind, owner;
-                        "the land road to the staging ring runs through {}'s territory, closed to us; the march crosses water in {} steps",
-                        owner, wet;
-                        city.pos);
-                } else {
-                    // `amphibious-siege-train`: a pure water hold may cross as
-                    // one group. `None` with the gene off, and the hold stands.
-                    // See `advanced/amphibious_siege_train.rs`.
-                    if water_hold {
-                        if let Some(acted) = self.amphibious_hold_step(g, pid, uid, city.id) {
-                            return acted;
-                        }
-                    }
-                    think!(self.journal(), Military, Detail,
-                        "Siege of {}: the {} holds on land short of the water", g.cities[&city.id].name, g.units[&uid].kind;
-                        "the march crosses water in {} steps and come-ashore lands an embarked unit at home; no dry road opens within {} steps",
-                        wet, STAGE_DRY_LIMIT;
-                        city.pos);
-                }
-                return self.base.fortify_or_stop(g, pid, uid);
-            }
-            let marched = match dry_march {
-                StageMarch::Dry { step, .. } => Some(step),
-                _ => march_step(g, uid, city.pos, STAGING_FAR),
-            };
+            let marched = march_step(g, uid, city.pos, STAGING_FAR);
             if let Some(next) = marched
                 .filter(|pos| g.can_move(uid, *pos) && g.wdist(*pos, city.pos) > CITY_STRIKE_RANGE)
             {
@@ -3753,14 +3662,8 @@ impl AdvancedAi {
                 // artillery stepping (26,17) -> (26,18) -> (26,17) every
                 // frame behind a Rocket Artillery in the one gap of a
                 // mountain ridge, twelve to fourteen tiles out. Cross the
-                // friend instead, to the open tile beyond. A dry road round
-                // the water leads no nearer by design, and the crossing's
-                // destination is read by straight distance, toward the water.
-                let on_dry_road = matches!(dry_march, StageMarch::Dry { .. });
-                if self.staging_column_passes_through
-                    && !on_dry_road
-                    && g.wdist(next, city.pos) >= distance
-                {
+                // friend instead, to the open tile beyond.
+                if self.staging_column_passes_through && g.wdist(next, city.pos) >= distance {
                     if let Some(dest) = g.pass_through_destination(uid, city.pos, STAGING_FAR) {
                         let kind = g.units[&uid].kind;
                         if gun_danger.as_mut().is_none_or(|field| {
@@ -3822,7 +3725,7 @@ impl AdvancedAi {
                 // `march-uses-its-moves`: walk as far toward the staging
                 // ring as this turn's movement reaches, to a tile outside the
                 // city's strike that passes the same danger test as the step.
-                if self.march_uses_its_moves && matches!(dry_march, StageMarch::Ordinary) {
+                if self.march_uses_its_moves {
                     let goals: HashSet<Pos> = g.wdisk(city.pos, STAGING_FAR).into_iter().collect();
                     let outside_and_safe = |g: &Game, pos: Pos, _: &[Pos]| {
                         g.wdist(pos, city.pos) > CITY_STRIKE_RANGE
@@ -3850,25 +3753,13 @@ impl AdvancedAi {
                         }
                     }
                 }
-                if let StageMarch::Dry { dry, wet, .. } = dry_march {
-                    think!(self.journal(), Military, Detail,
-                        "Siege of {}: the {} takes the land road toward the staging ring", g.cities[&city.id].name, g.units[&uid].kind;
-                        "the march crosses water in {} steps and come-ashore lands an embarked unit at home; the dry road runs {} steps, first {:?}",
-                        wet, dry, next;
-                        city.pos);
-                }
                 return self.base.tactical_apply_move(g, pid, uid, next);
             }
             // A staging column can fill every legal adjacent stopping tile.
             // Walk through a friendly screen to an open tile beyond it, using
             // the same whole-path legality and movement bookkeeping as the
             // general mover. The destination remains outside the strike ring.
-            // Not on a dry road: the crossing's destination is read by
-            // straight distance, toward the water.
-            if let Some(dest) = (!matches!(dry_march, StageMarch::Dry { .. }))
-                .then(|| g.pass_through_destination(uid, city.pos, STAGING_FAR))
-                .flatten()
-            {
+            if let Some(dest) = g.pass_through_destination(uid, city.pos, STAGING_FAR) {
                 if gun_danger.as_mut().is_none_or(|field| {
                     if remembers {
                         stage_gun_danger(field, dest, uid, shared_stage) + fog_blow(g, dest)
@@ -4138,42 +4029,6 @@ impl AdvancedAi {
         self.base.fortify_or_stop(g, pid, uid)
     }
 
-    /// `dry-road-outlasts-a-blocked-step`: a Stage or Invest march that reads
-    /// as a water hold (`StageMarch::Hold`) while a dry road does reach the
-    /// staging ring, the road's first step being blocked this turn: an enemy
-    /// zone of control holds the unit, or one of our own units stands on
-    /// every dry neighbour. The unit waits where it stands, as the hold did,
-    /// but the turn is no water hold: `siege-target-needs-a-road` counts the
-    /// unit as marching (the road stand-down retargets only a target no road
-    /// reaches), and `amphibious-siege-train` does not ship it. `None` with
-    /// the gene off, for any other march, and for a true water hold. Live
-    /// Immortal 10-13: 65 of 90 distinct "holds on land short of the water"
-    /// rows had a dry road for a gun of that kind; civvis-20261013T082508Z
-    /// held its Trebuchets for Tlacopan, on our own continent with a 13-tile
-    /// road through unowned and Aztec land, as water-locked at turns 103-105
-    /// and 141-142.
-    fn dry_road_blocked_holds(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        city: &CityView,
-        march: &StageMarch,
-    ) -> Option<bool> {
-        if !self.dry_road_outlasts_a_blocked_step || !matches!(march, StageMarch::Hold { .. }) {
-            return None;
-        }
-        let (dry, zoc) = g.dry_road_blocked_now(uid, city.pos, STAGING_FAR, STAGE_DRY_LIMIT)?;
-        let _ = self.note_stage_march(g, uid, city.id, &StageMarch::Ordinary);
-        think!(self.journal(), Military, Detail,
-            "Siege of {}: the {} waits on its dry road", g.cities[&city.id].name, g.units[&uid].kind;
-            "dry-road-outlasts-a-blocked-step: the road over land runs {} steps, but {} this turn; not a water hold",
-            dry,
-            if zoc { "an enemy zone of control holds it" } else { "our own units stand on every dry step" };
-            city.pos);
-        Some(self.base.fortify_or_stop(g, pid, uid))
-    }
-
     /// A gun or shooter with no firing post this turn, still beyond the
     /// staging ring, walks up to it rather than fortifying where it stands.
     /// The firing band holds only so many tiles; the rest of a twenty-unit
@@ -4191,31 +4046,7 @@ impl AdvancedAi {
         if g.wdist(g.units[&uid].pos, city.pos) <= STAGING_FAR {
             return None;
         }
-        // `stage-march-keeps-to-land`: see `StageMarch`.
-        let dry_march = if self.stage_march_keeps_to_land && self.base.come_ashore {
-            stage_march(g, uid, city.pos, STAGING_FAR)
-        } else {
-            StageMarch::Ordinary
-        };
-        // `dry-road-outlasts-a-blocked-step`: see `dry_road_blocked_holds`.
-        if let Some(acted) = self.dry_road_blocked_holds(g, pid, uid, city, &dry_march) {
-            return Some(acted);
-        }
-        let water_hold = matches!(dry_march, StageMarch::Hold { .. });
-        let dry_march = self.long_road_holds(g, uid, city.pos, dry_march);
-        let dry = match dry_march {
-            StageMarch::Ordinary => dry_march_step(g, uid, city.pos, STAGING_FAR),
-            StageMarch::Dry { step, .. } => Some(step),
-            StageMarch::Hold { .. } => {
-                // `amphibious-siege-train`: see the Stage march's water hold.
-                if water_hold {
-                    if let Some(acted) = self.amphibious_hold_step(g, pid, uid, city.id) {
-                        return Some(acted);
-                    }
-                }
-                return Some(self.base.fortify_or_stop(g, pid, uid));
-            }
-        };
+        let dry = dry_march_step(g, uid, city.pos, STAGING_FAR);
         let next = dry
             .or_else(|| g.route_step(uid, city.pos, STAGING_FAR))
             .filter(|pos| g.can_move(uid, *pos))?;

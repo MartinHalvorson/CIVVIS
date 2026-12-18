@@ -1,11 +1,11 @@
 {
  "what": "The deployed genome's per-gene compute cost, from the screens docs/gene_ledger.json draws on. compute_cost_pct is the percent change in seconds per completed turn per enabled major seat. cost_clock is the source report's clock (cpu or wall) when recorded (docs/GENE_SCREEN.md). Regenerate with `python3 tools/genome_cost.py write`; `check` fails when this file and the ledger disagree, so the bill cannot move without the diff showing which gene moved it.",
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
- "deployed_genes": 467,
- "priced": 467,
- "resolved_beyond_one_se": 167,
- "summed_cost_pct": -0.331,
- "summed_positive_cost_pct": 14.725,
+ "deployed_genes": 462,
+ "priced": 462,
+ "resolved_beyond_one_se": 164,
+ "summed_cost_pct": -0.599,
+ "summed_positive_cost_pct": 14.344,
  "genes": [
   {
    "tag": "naval-recon",
@@ -76,16 +76,6 @@
    "cost_clock": "cpu",
    "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
    "cost_per_point": 0.1
-  },
-  {
-   "tag": "blocker-becomes-the-target",
-   "compute_cost_pct": 0.25,
-   "compute_cost_se_pct": 0.101,
-   "win_diff_pp": 0.205337,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
-   "cost_per_point": null
   },
   {
    "tag": "early-settler-floor",
@@ -562,16 +552,6 @@
    "compute_cost_pct": 0.131,
    "compute_cost_se_pct": 0.101,
    "win_diff_pp": -0.309335,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "amphibious-siege-train",
-   "compute_cost_pct": 0.131,
-   "compute_cost_se_pct": 0.111,
-   "win_diff_pp": 0.089039,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
@@ -2278,16 +2258,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "dry-road-outlasts-a-blocked-step",
-   "compute_cost_pct": 0.009,
-   "compute_cost_se_pct": 0.1,
-   "win_diff_pp": -0.293278,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "siege-members-use-their-moves",
    "compute_cost_pct": 0.008,
    "compute_cost_se_pct": 0.104,
@@ -3418,16 +3388,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "stage-march-keeps-to-land",
-   "compute_cost_pct": -0.062,
-   "compute_cost_se_pct": 0.1,
-   "win_diff_pp": 0.203463,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "bankruptcy-exits-the-drain",
    "compute_cost_pct": -0.064,
    "compute_cost_se_pct": 0.11,
@@ -3912,16 +3872,6 @@
    "compute_cost_pct": -0.112,
    "compute_cost_se_pct": 0.102,
    "win_diff_pp": 0.445681,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-buys-the-passage",
-   "compute_cost_pct": -0.113,
-   "compute_cost_se_pct": 0.1,
-   "win_diff_pp": 0.075743,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",

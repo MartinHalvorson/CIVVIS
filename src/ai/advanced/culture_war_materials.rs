@@ -75,7 +75,6 @@ impl AdvancedAi {
                 || from.promotion_class == "recon"
                 || matches!(from.domain.as_deref(), Some("sea" | "air"))
                 || unit.linked_to.is_some()
-                || self.amphibious_locked(uid)
                 || self.guard_is_reserved_for_civilian(uid)
                 || f64::from(unit.hp) <= self.base.w.withdraw_hp + 10.0
             {

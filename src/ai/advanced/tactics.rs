@@ -1362,7 +1362,6 @@ impl AdvancedAi {
         if self.base.come_ashore
             && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
             && g.is_embarked(&g.units[&uid])
-            && !self.amphibious_member(uid)
             && self.base.disembark_step(g, pid, uid)
         {
             return true;
