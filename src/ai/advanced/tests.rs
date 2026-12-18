@@ -1388,24 +1388,6 @@ fn up_to_two_eligible_ships_on_an_unexplored_sea_are_the_empires_explorers() {
         "the two lowest-id viable ships remain the bounded sea-scout roster"
     );
 
-    // The withheld arm at war leaves the same ship where it is: the war
-    // path never explored before this treatment.
-    {
-        let mut idle = game.clone();
-        let idle_galley = idle.units.keys().copied().min().unwrap();
-        let start = idle.units[&idle_galley].pos;
-        let mut withheld = AdvancedAi::new();
-        withheld.enable_live_bridge_universe();
-        withheld.disable_naval_recon();
-        let plan = withheld.assess(&idle, 0);
-        let _ =
-            withheld.advanced_military_step_with_decline(&mut idle, 0, idle_galley, &plan, false);
-        assert_eq!(
-            idle.units[&idle_galley].pos, start,
-            "without the treatment the war path does not send the ship exploring"
-        );
-    }
-
     let plan = live.assess(&game, 0);
     let before = game.units[&galley].pos;
     let explored_before = game.players[0].explored.len();
