@@ -20,9 +20,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What a person is shown for one of these.
-pub const CONCEPT_NAME: &str = "Civ AI Agent";
-
 /// The Elo of Civilization VI's unhandicapped rung. Everything else is
 /// measured relative to it.
 pub const PRINCE_ELO: f64 = 1000.0;

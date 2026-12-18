@@ -68,21 +68,11 @@ pub const ADVANCE: [[f32; 4]; 2] = [
 ];
 
 /// The plain rate at which a visible at-war enemy unit with one of ours in
-/// reach struck one of ours on its turn, by owner. A summary for code that
-/// prices the risk to a unit and has none of the features above.
+/// reach struck one of ours on its turn, by owner: the summary rows of
+/// `docs/HOST_ENEMY_MODEL.md`, which the tests below hold these to.
 pub const STRIKE_RATE_MAJOR: f32 = 0.2047;
 pub const STRIKE_RATE_CITY_STATE: f32 = 0.3138;
 pub const STRIKE_RATE_BARBARIAN: f32 = 0.2804;
-
-/// [`STRIKE_RATE_MAJOR`] and its kin, by owner.
-#[allow(dead_code)] // The summary other code prices unit risk with.
-pub fn strike_rate(owner: Owner) -> f32 {
-    match owner {
-        Owner::Major => STRIKE_RATE_MAJOR,
-        Owner::CityState => STRIKE_RATE_CITY_STATE,
-        Owner::Barbarian => STRIKE_RATE_BARBARIAN,
-    }
-}
 
 /// What the strike decision is read from, each computable on the
 /// own board.
@@ -301,7 +291,7 @@ mod tests {
             ..still
         };
         assert!(strike_probability(&best) < 0.8);
-        assert!(strike_rate(Owner::Major) < strike_rate(Owner::Barbarian));
+        assert!(STRIKE_RATE_MAJOR < STRIKE_RATE_BARBARIAN);
     }
 
     #[test]

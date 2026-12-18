@@ -246,10 +246,6 @@ impl AdvancedAi {
     pub fn disable_expansion_best_idle_city_2(&mut self) {
         self.expansion_best_idle_city_2 = false;
     }
-    /// Enable the independently screenable disciplined variant.
-    pub fn enable_culture_building_catchup_2(&mut self) {
-        self.culture_building_catchup_3 = false;
-    }
     /// Fill the culture gap left by buildings already due to finish soon,
     /// retaining v2's median-rival target instead of chasing one specialist.
     pub fn enable_culture_building_catchup_3(&mut self) {
@@ -259,14 +255,6 @@ impl AdvancedAi {
     pub fn disable_culture_building_catchup_3(&mut self) {
         self.culture_building_catchup_3 = false;
     }
-    /// Enable the independently screenable disciplined variant.
-    pub fn enable_builder_workforce_recovery_2(&mut self) {
-        self.builder_workforce_recovery = false;
-    }
-    /// Replace a lost Builder for three local new-improvement or repair jobs.
-    pub fn enable_builder_workforce_recovery_3(&mut self) {
-        self.builder_workforce_recovery = false;
-    }
 
     /// Enable `builder-workforce-recovery` for screening.
     pub fn enable_builder_workforce_recovery(&mut self) {
@@ -275,14 +263,6 @@ impl AdvancedAi {
     /// Withhold `builder-workforce-recovery`.
     pub fn disable_builder_workforce_recovery(&mut self) {
         self.builder_workforce_recovery = false;
-    }
-    /// Enable `culture-building-catchup-3` for screening.
-    pub fn enable_culture_building_catchup(&mut self) {
-        self.culture_building_catchup_3 = false;
-    }
-    /// Enable `trade-building-before-bankruptcy-2` for screening.
-    pub fn enable_trade_building_before_bankruptcy(&mut self) {
-        self.trade_building_before_bankruptcy_2 = false;
     }
     fn higher_level_investment_target(
         &self,
