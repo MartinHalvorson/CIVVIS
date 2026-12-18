@@ -1103,6 +1103,38 @@ impl BasicAi {
             for &tile in flood {
                 seed(tile);
             }
+            // ★★★ A ZONE OF CONTROL TWO TILES OUT SHAPES THE FLOOD. The flood
+            // holds only tiles the unit stands on with moves left
+            // (`NEEDS_MOVEMENT_LEFT`), so a tile where an adjacent unit's zone
+            // of control stops it is not in the flood, and the unit exerting
+            // that zone stands two tiles beyond it. One ring missed it: when it
+            // stepped away the enemy's reach grew and the kept envelope did not
+            // (`CIVVIS_ENVELOPE_AUDIT`, 6 Deity games: barbarian Scouts and
+            // Warriors short by one to four tiles from turn 2). A second ring
+            // holds every tile whose occupant can stop a step out of the flood.
+            let ring_one = touched.len();
+            for i in 0..ring_one {
+                let index = touched[i] as usize;
+                let fallback_nbrs;
+                let nbr_slice = match adj {
+                    Some(a) => a[index].as_slice(),
+                    None => {
+                        fallback_nbrs = g.map.neighbor_indices(index);
+                        fallback_nbrs.as_slice()
+                    }
+                };
+                for &neighbor in nbr_slice {
+                    let nb = neighbor as usize;
+                    if seen_gen[nb] != cur_gen {
+                        seen_gen[nb] = cur_gen;
+                        touched.push(neighbor);
+                    }
+                }
+            }
+            for i in 0..extra.len() {
+                let pos = extra[i];
+                extra.extend(g.nbrs(pos));
+            }
             if extra.is_empty() {
                 // `TileGrid::values()` is strictly ordered by ascending `Pos`,
                 // so sorting 4-byte tile indices establishes exact ascending
@@ -2096,7 +2128,8 @@ impl BasicAi {
                     farthest = farthest.max(d);
                 }
             }
-            (unit.pos, farthest + g.unit_attack_range(unit.id).max(1))
+            // One past the strike: the second sensitive ring lies there.
+            (unit.pos, farthest + g.unit_attack_range(unit.id).max(1) + 1)
         });
         store.insert(
             unit.id,

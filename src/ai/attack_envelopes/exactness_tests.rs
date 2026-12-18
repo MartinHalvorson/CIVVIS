@@ -193,3 +193,59 @@ fn a_local_change_invalidates_an_unread_entry_before_it_returns() {
     ai.enemy_attack_envelopes(&g, 1);
     assert!(!ai.enemy_envelope_cache.lock().unwrap().contains_key(&enemy));
 }
+
+/// ★★★ What an envelope keeps itself by must hold every unit that can change
+/// it. On a board several turns into a native game, take each hostile unit and
+/// every other unit within six tiles that stands outside its sensitive tiles:
+/// with that unit gone the hostile's reach must be what it was. One ring past
+/// the flood was not enough. A unit two tiles beyond it stopped the hostile with
+/// its zone of control on the tile between, and when it walked away the kept
+/// envelope stayed short (`CIVVIS_ENVELOPE_AUDIT`, barbarian Scouts and
+/// Warriors on 6 Deity games from turn 2).
+#[test]
+fn no_unit_outside_the_sensitive_tiles_changes_a_reach() {
+    use crate::ai::run_game;
+    use crate::game::GameOptions;
+    let mut checked = 0;
+    for seed in [3_770_101, 3_770_102, 3_770_103, 3_770_104, 3_770_105, 3_770_106] {
+        let mut g = Game::new_with(GameOptions {
+            speed: "online".to_string(),
+            ..GameOptions::new(4, 44, 28, seed, 40, 3)
+        });
+        let mut ais: Vec<crate::ai::advanced::AdvancedAi> = (0..g.players.len())
+            .map(|_| crate::ai::advanced::AdvancedAi::new())
+            .collect();
+        run_game(&mut g, &mut ais);
+        let hostiles: Vec<u32> = g.units.keys().copied().collect();
+        for uid in hostiles {
+            let reach = g.attack_reach(uid);
+            if reach.is_empty() {
+                continue;
+            }
+            let unit = g.units[&uid].clone();
+            let flood = g.cached_attack_reach_from_flood((g.turn, 0), uid);
+            let sensitive = BasicAi::envelope_sensitive_tiles(&g, &unit, flood.flood());
+            let others: Vec<u32> = g
+                .units
+                .values()
+                .filter(|other| {
+                    other.id != uid
+                        && g.wdist(other.pos, unit.pos) <= 6
+                        && !sensitive.contains(&other.pos)
+                })
+                .map(|other| other.id)
+                .collect();
+            for other in others {
+                let mut without = g.clone();
+                without.remove_unit(other);
+                checked += 1;
+                assert_eq!(
+                    without.attack_reach(uid),
+                    reach,
+                    "seed {seed}: unit {other} outside the sensitive tiles of {uid} changed its reach"
+                );
+            }
+        }
+    }
+    assert!(checked > 0, "the boards must hold units to remove");
+}

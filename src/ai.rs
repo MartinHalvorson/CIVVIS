@@ -1418,7 +1418,8 @@ struct EnemyEnvelope {
     sensitive: EnvelopeReach,
     /// The disk a written tile must fall inside to be able to change this
     /// envelope: centred on the unit, out to its farthest flood tile plus its
-    /// attack range. `None` when its flood was empty (a unit locked in place
+    /// attack range and one more tile, where the second ring of `sensitive`
+    /// lies. `None` when its flood was empty (a unit locked in place
     /// this turn), so every write is taken to touch it. See
     /// [`BasicAi::envelope_board_change`].
     sight: Option<(Pos, i32)>,
