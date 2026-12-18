@@ -467,6 +467,10 @@ impl AdvancedAi {
         /// breach counts Particle-Beam GDRs and in-range Bombers; see
         /// `advanced/capital_breach_reads_wing_and_robot.rs`.
         capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
+        /// Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture
+        /// seat with a rival city near its capital in the opening takes
+        /// Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+        culture_lane_hands_over_to_a_near_rival => enable_culture_lane_hands_over_to_a_near_rival, disable_culture_lane_hands_over_to_a_near_rival;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].

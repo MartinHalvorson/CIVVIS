@@ -6747,6 +6747,11 @@ pub struct AdvancedAi {
     /// fielded Bomber/Jet Bomber air wings reaching the target city. See
     /// `advanced/capital_breach_reads_wing_and_robot.rs`. Opt-in.
     capital_breach_reads_wing_and_robot: bool,
+    /// `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a met
+    /// major rival's city within ten tiles of its capital in the opening takes
+    /// Science. See `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+    /// Opt-in.
+    culture_lane_hands_over_to_a_near_rival: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -11203,6 +11208,9 @@ mod culture_fills_its_slots;
 /// `culture-deck-seats-the-great-person-cards`: see
 /// `advanced/culture_great_person_cards.rs`.
 mod culture_great_person_cards;
+/// `culture-lane-hands-over-to-a-near-rival`: see
+/// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+mod culture_lane_hands_over_to_a_near_rival;
 /// `culture-theater-buildings-pass-the-claims`: see
 /// `advanced/culture_theater_buildings_pass_the_claims.rs`.
 mod culture_theater_buildings_pass_the_claims;
@@ -26643,6 +26651,10 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
+        // `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a
+        // rival city near its capital in the opening takes Science. See
+        // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+        self.hand_over_a_threatened_culture_lane(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);

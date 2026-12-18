@@ -4993,6 +4993,13 @@ pub const GENES: &[Gene] = &[
     // Bombers reaching the capital. See
     // `advanced/capital_breach_reads_wing_and_robot.rs`.
     Gene { tag: "capital-breach-reads-wing-and-robot", field: "capital_breach_reads_wing_and_robot", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_breach_reads_wing_and_robot, disable: AdvancedAi::disable_capital_breach_reads_wing_and_robot },
+    // `culture-lane-hands-over-to-a-near-rival`: live T11 6P Deity
+    // 12-08..12, a Culture seat with a major rival's city within ten tiles of
+    // its capital at t40 was eliminated in 7 of 10 games and won none; a
+    // Science seat in the same spot was eliminated in 2 of 15 and won 4. Such
+    // a Culture seat takes Science through live turn 60. See
+    // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+    Gene { tag: "culture-lane-hands-over-to-a-near-rival", field: "culture_lane_hands_over_to_a_near_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_lane_hands_over_to_a_near_rival, disable: AdvancedAi::disable_culture_lane_hands_over_to_a_near_rival },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
