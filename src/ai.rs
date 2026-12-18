@@ -2407,10 +2407,6 @@ pub struct BasicAi {
     /// onto an enemy without the attack modifier, so the capture now crosses
     /// as the `CAPTURE` verb (see `civvis_orders::translate`).
     pub(crate) barbarian_settler_capture: bool,
-    /// Rank loyalty emergencies by TURNS TO FLIP rather than by level. Off for
-    /// the frozen native controllers, enabled by the Civilization VI bridge.
-    /// See `loyalty_emergency`.
-    loyalty_rate_alarm: bool,
     /// `culture-keeps-pingala-home`: set each turn by `AdvancedAi` on a
     /// Culture seat with the gene on. A seated Pingala answers a Loyalty
     /// emergency only in a city flipping within this many turns. `None`
@@ -2924,8 +2920,8 @@ pub struct BasicAi {
     pub(crate) dig_museums_wanted: usize,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
-    /// flips at its measured Loyalty rate, even while `loyalty_rate_alarm` is
-    /// off and [`Self::loyalty_emergency`] reads the Loyalty LEVEL instead.
+    /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
+    /// reads the Loyalty LEVEL.
     /// Set by the Advanced gene; false (off) by default.
     pub(crate) pingala_runway_reads_the_rate: bool,
     /// `pressed-site-sends-the-governor`: the settle-site Loyalty forecast
@@ -4226,7 +4222,6 @@ impl BasicAi {
             camp_party: false,
             come_ashore: false,
             barbarian_settler_capture: false,
-            loyalty_rate_alarm: false,
             pingala_loyalty_runway: None,
             recorded_tactical_step: false,
             live_motion_turn_accounting: false,

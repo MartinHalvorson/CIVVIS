@@ -163,7 +163,7 @@ impl AdvancedAi {
             self.settler_never_idles && self.settler_relaxed_targets.get(&uid) == Some(&target);
         let verdict = if relaxed && !science_targeted {
             self.relaxed_arrival_verdict(g, pid, target)
-        } else if self.base.loyalty_rate_alarm || science_targeted {
+        } else if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, target)
         } else {
             self.settle_site_frontier_loyalty_verdict(g, pid, target)

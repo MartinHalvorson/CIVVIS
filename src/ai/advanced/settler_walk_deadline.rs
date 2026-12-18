@@ -275,7 +275,7 @@ impl AdvancedAi {
         let here = g.units[&uid].pos;
         let avoid = self.settler_avoid.get(&uid).map(|(pos, _)| *pos);
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        let loyalty_rate = self.base.loyalty_rate_alarm || science_targeted;
+        let loyalty_rate = science_targeted;
         candidates
             .into_iter()
             .filter(|pos| {

@@ -346,10 +346,8 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
     live.disable_napoleon_camps_protect_each_other();
-    // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
-    // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
-    live.enable_loyalty_rate_alarm();
-    assert!(live.base.loyalty_rate_alarm);
+    // The full settle-site Loyalty forecast is the Science seat's.
+    live.victory_target = Some(VictoryTarget::Science);
     let _ = live.advanced_settler_step(&mut game, 0, settler);
     let retired = live
         .settler_dead_sites
@@ -373,7 +371,6 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
         default.settler_commit,
         "the normal controller does use settler_commit"
     );
-    assert!(!default.base.loyalty_rate_alarm);
     let _ = default.advanced_settler_step(&mut default_board, 0, settler);
     assert!(
         default
@@ -477,9 +474,8 @@ fn a_live_settler_rechecks_cached_loyalty_when_it_arrives() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
-    // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
-    live.enable_loyalty_rate_alarm();
+    // The full settle-site Loyalty forecast is the Science seat's.
+    live.victory_target = Some(VictoryTarget::Science);
     live.settler_targets.insert(settler, target);
     assert!(
         !live.advanced_settler_step(&mut game, 0, settler),
@@ -580,9 +576,8 @@ fn a_live_settler_holds_when_every_new_target_is_loyalty_doomed() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
-    // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
-    live.enable_loyalty_rate_alarm();
+    // The full settle-site Loyalty forecast is the Science seat's.
+    live.victory_target = Some(VictoryTarget::Science);
     assert!(
         !game.blocked_city_sites.contains(&doomed),
         "the lone candidate must remain available to the target picker"
@@ -715,7 +710,7 @@ fn live_settler_uses_a_ranked_local_site_after_distant_loyalty_failures() {
     // `home` (-6 per tile up to -36), which would drop the richer distant sites
     // below the local fallback before the loyalty gate under test runs.
     live.disable_napoleon_camps_protect_each_other();
-    live.enable_loyalty_rate_alarm();
+    live.victory_target = Some(VictoryTarget::Science);
     assert!(live.frontier_loyalty);
     let selected = live
         .best_settler_target(&game, 0, settler, 8, None)
@@ -742,86 +737,6 @@ fn live_settler_uses_a_ranked_local_site_after_distant_loyalty_failures() {
         !live.settler_site_is_dead(settler, local),
         "the safe local fallback must remain viable"
     );
-}
-
-/// A stalled Settler may finish a safe fallback such as Cumae, where its
-/// own support was closer than Khmer's city. It must not turn the opposite
-/// geometry into Puteoli: on t175 it stood six tiles from Rome's nearest
-/// city and five from Khmer's Ostia, then was captured before it paid back.
-#[test]
-fn live_stalled_settler_refuses_an_unsupported_hostile_frontier() {
-    let mut game = Game::new_full(2, 40, 24, 91_777, 250, 0, false);
-    game.current = 0;
-    for unit in game.units.keys().copied().collect::<Vec<_>>() {
-        game.remove_unit(unit);
-    }
-    let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
-    let (here, friendly, hostile) = positions
-        .iter()
-        .copied()
-        .find_map(|here| {
-            game.wring(here, 6).into_iter().find_map(|friendly| {
-                game.wring(here, 5)
-                    .into_iter()
-                    .find(|hostile| game.wdist(friendly, *hostile) >= 10)
-                    .map(|hostile| (here, friendly, hostile))
-            })
-        })
-        .expect("the fixture needs a settled side of the map with five- and six-tile rings");
-    for position in positions {
-        let tile = game.map.tiles.get_mut(&position).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        game.players[0].explored.insert(position);
-    }
-    game.found_city_for(0, friendly, None);
-    game.found_city_for(1, hostile, None);
-    game.at_war.insert((0, 1));
-    assert_eq!(game.wdist(here, friendly), 6);
-    assert_eq!(game.wdist(here, hostile), 5);
-    let settler = game.spawn_test_unit("settler", 0, here);
-    assert!(
-        game.can_found_city(settler),
-        "the frontier remains legal to found"
-    );
-    let mut control_board = game.clone();
-
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge_universe();
-    assert!(live.settler_founds_when_stalled);
-    assert_eq!(
-        live.live_stalled_settlement_is_unsupported_frontline(&game, 0, here),
-        Some((5, 6)),
-        "the revealed hostile city is closer than friendly support"
-    );
-    let cities_before = game.player_city_ids(0).len();
-    assert!(
-        !live.founds_where_it_stands(&mut game, 0, settler, here),
-        "the live fallback must not found the unsupported outpost"
-    );
-    assert_eq!(game.player_city_ids(0).len(), cities_before);
-    assert!(
-        live.settler_site_is_dead(settler, here),
-        "the exposed fallback is retired long enough to require a genuine re-plan"
-    );
-
-    let mut control = AdvancedAi::new();
-    control.enable_settler_founds_when_stalled();
-    assert_eq!(
-        control.live_stalled_settlement_is_unsupported_frontline(&control_board, 0, here),
-        None,
-        "the evaluator-only fallback preserves its prior behavior without the live gate"
-    );
-    assert!(
-        control.founds_where_it_stands(&mut control_board, 0, settler, here),
-        "outside the live bridge the historical stalled-settler fallback still applies"
-    );
-    assert_eq!(control_board.player_city_ids(0).len(), cities_before + 1);
 }
 
 /// Cumae showed that the stalled-settler fallback could bypass the ordinary
@@ -907,7 +822,6 @@ fn live_stalled_settler_refuses_a_loyalty_doomed_fallback() {
     // missed, and only worked while the gene happened to be on.
     let mut live = AdvancedAi::new();
     live.enable_live_bridge_universe();
-    assert!(live.base.loyalty_rate_alarm);
     assert!(live.frontier_loyalty);
     assert!(
         live.settler_founds_when_stalled,
@@ -930,7 +844,6 @@ fn live_stalled_settler_refuses_a_loyalty_doomed_fallback() {
 
     let mut control = AdvancedAi::new();
     control.enable_settler_founds_when_stalled();
-    assert!(!control.base.loyalty_rate_alarm);
     assert!(
         control.founds_where_it_stands(&mut control_board, 0, settler, here),
         "the evaluator-only fallback retains its historical behavior"

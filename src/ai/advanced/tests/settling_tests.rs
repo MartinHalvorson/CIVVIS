@@ -678,14 +678,13 @@ fn a_colony_beyond_the_empires_loyalty_reach_on_fogged_ground_is_not_founded() {
 }
 
 /// `frontier-loyalty` is a host-only deployment guard, while the full
-/// speculative rate forecast rides on the separately ledger-held
-/// `loyalty-rate-alarm`. The two must not be joined at the decision caller:
+/// speculative rate forecast is the Science seat's. The two must not be joined at the decision caller:
 /// run `civvis-20260825T204120Z` founded Setia with the former on and the
 /// latter off, then the host reported -23 Loyalty a turn and the city flipped
 /// seven turns later. This exercises the real target-selection branch rather
 /// than calling the verdict helper alone.
 #[test]
-fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
+fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     let (mut game, _capital, home) = empire_with_a_capital(71_123);
     for unit in game.player_unit_ids(1) {
         game.remove_unit(unit);
@@ -746,7 +745,6 @@ fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
     );
     // The separate rate forecast is a screened gene whose default each
     // published batch re-decides; withhold it whatever the deployment selects.
-    live.disable_loyalty_rate_alarm();
     // `settler-never-idles` (pinned on) would take the retired colony rather
     // than hold once nothing else is offered — that is its point, and its own
     // tests cover it. This test is about the guard's verdict, so withhold it.
@@ -774,8 +772,6 @@ fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
     let mut arriving = AdvancedAi::new();
     arriving.enable_live_bridge();
     assert!(arriving.frontier_loyalty);
-    arriving.disable_loyalty_rate_alarm();
-    assert!(!arriving.base.loyalty_rate_alarm);
     arriving.settler_targets.insert(settler, target);
     assert!(
         !arriving.advanced_settler_step(&mut game, 0, settler),
