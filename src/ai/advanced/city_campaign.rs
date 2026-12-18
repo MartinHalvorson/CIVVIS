@@ -478,6 +478,13 @@ impl AdvancedAi {
         } else {
             appraisal.tech_strength_edge()
         };
+        // Fog-honest (`battlefront_observation`, off only on the frozen
+        // anchor): the defenders this seat saw at turn start, and an unseen
+        // city's last sighting, as `campaign_city_value` reads them. The live
+        // board holds nothing else.
+        let honest = self.battlefront_observation;
+        let visible = honest.then(|| self.battlefront_visibility(g, pid));
+        let seen = |pos: Pos| visible.as_ref().is_none_or(|visible| g.sees(visible, pos));
         let defenders: f64 = g
             .units
             .values()
@@ -485,13 +492,23 @@ impl AdvancedAi {
                 unit.owner == city.owner && g.wdist(unit.pos, city.pos) <= CAMPAIGN_DEFENDER_RADIUS
             })
             .filter(|unit| {
+                !honest || (seen(unit.pos) && self.battlefront_unit_visible(g, pid, unit.id))
+            })
+            .filter(|unit| {
                 let spec = &g.rules.units[unit.kind];
                 spec.class == "military" && spec.domain.as_deref() != Some("air")
             })
             .map(|unit| (effective_strength(g.unit_strength(unit, true), unit.hp) - edge).max(0.0))
             .sum();
-        let walls = city.wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
-        let at_city = (g.city_strength(city_id) - edge).max(0.0) + walls;
+        let (wall_hp, city_strength) = if seen(city.pos) {
+            (city.wall_hp, g.city_strength(city_id))
+        } else {
+            // Unseen with no report: `campaign_city_value`'s generic floor.
+            self.remembered_city(city_id)
+                .map_or((0, 20.0), |sighting| (sighting.wall_hp, sighting.strength))
+        };
+        let walls = wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
+        let at_city = (city_strength - edge).max(0.0) + walls;
         let strength = if once {
             (defenders * factor + at_city) * CAMPAIGN_SUPERIORITY
         } else {
@@ -1520,6 +1537,8 @@ mod tests {
         units_of(&mut game, "crossbowman", 1, (30, 10), 1);
         give_techs(&mut game, 1, 10);
         let target = game.player_city_ids(1)[0];
+        // A Scout in sight of the target: the bill reads what the seat sees.
+        game.spawn_test_unit("scout", 0, (16, 10));
         let mut ai = AdvancedAi::new();
         let appraisal = ai.appraise_neighbour(&game, 0, 1).unwrap();
         assert!(appraisal.tech_lead < 0, "{appraisal:?}");
@@ -1729,6 +1748,28 @@ mod tests {
         assert_eq!(v3.campaign, v2.campaign);
     }
 
+    /// The bill reads only the defence the seat has seen: a garrison out of
+    /// sight does not count until a Scout looks, as on the live board. The
+    /// frozen anchor (no `battlefront_observation`) still reads everything.
+    #[test]
+    fn the_bill_counts_only_the_defence_the_seat_has_seen() {
+        let mut game = flat_board(80_332, &[(6, 10), (16, 10)]);
+        let theirs = game.player_city_ids(1)[0];
+        let their_pos = game.cities[&theirs].pos;
+        warriors(&mut game, 1, their_pos, 8);
+        let (honest, anchor) = (AdvancedAi::new(), AdvancedAi::legacy());
+        let bill = |ai: &AdvancedAi, game: &Game| {
+            let appraisal = ai.appraise_neighbour(game, 0, 1).unwrap();
+            ai.campaign_city_requirement(game, 0, theirs, &appraisal, 20.0)
+                .strength
+        };
+        let (blind, anchor_blind) = (bill(&honest, &game), bill(&anchor, &game));
+        game.spawn_test_unit("scout", 0, (their_pos.0 - 2, their_pos.1));
+        let (seen, anchor_seen) = (bill(&honest, &game), bill(&anchor, &game));
+        assert!(blind < seen, "{blind} vs {seen}");
+        assert_eq!(anchor_blind, anchor_seen);
+    }
+
     /// A war against an empire whose cities the field army cannot carry is a
     /// no-go: no plan, and no Siege row walks our units into its walls.
     #[test]
@@ -1742,6 +1783,8 @@ mod tests {
         warriors(&mut game, 1, their_pos, 8);
         give_techs(&mut game, 1, 8);
         game.at_war.insert((0, 1));
+        // A Scout in sight of their city and its garrison.
+        game.spawn_test_unit("scout", 0, (their_pos.0 - 2, their_pos.1));
 
         let mut v2 = AdvancedAi::new();
         v2.enable_city_campaign_2();
