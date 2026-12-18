@@ -11208,50 +11208,6 @@ fn every_name_civilization_vi_spells_differently_is_translated() {
         );
     }
 }
-/// `aluminum-ask-tops-up-gold`: the Aluminum ask's ceiling is eight Gold
-/// a unit, never past the treasury above the floor, and only ever raised.
-#[test]
-fn the_aluminum_ask_ceiling_tops_up_within_the_treasury() {
-    let ask = |verb: &str, gold: i32| super::Order {
-        kind: "buy",
-        subject: Some(2),
-        verb: Some(verb.to_string()),
-        pos: Some((gold, 0)),
-    };
-    let barter = ask("RESOURCE_ALUMINUM=6;RESOURCE_AMBER=1", 0);
-    assert_eq!(super::aluminum_ask_ceiling(&barter, 400, 100), Some(48));
-    assert_eq!(
-        super::aluminum_ask_ceiling(&barter, 120, 100),
-        Some(20),
-        "the treasury above the floor"
-    );
-    assert_eq!(
-        super::aluminum_ask_ceiling(&barter, 90, 100),
-        None,
-        "nothing above the floor"
-    );
-    assert_eq!(
-        super::aluminum_ask_ceiling(&ask("RESOURCE_ALUMINUM=6", 60), 400, 100),
-        None,
-        "a higher ceiling stands"
-    );
-    assert_eq!(
-        super::aluminum_ask_ceiling(&ask("RESOURCE_NITER=10;RESOURCE_AMBER=1", 0), 400, 100),
-        None,
-        "Aluminum only"
-    );
-    let sale = super::Order {
-        kind: "sell",
-        subject: Some(2),
-        verb: Some("RESOURCE_ALUMINUM=6".to_string()),
-        pos: Some((0, 0)),
-    };
-    assert_eq!(
-        super::aluminum_ask_ceiling(&sale, 400, 100),
-        None,
-        "buys only"
-    );
-}
 
 /// `denial-spies-count-their-losses`: the ledger reads our Spy losses
 /// from the run's log as it grows, whole lines only, and starts over on a
@@ -11651,74 +11607,6 @@ fn captive_ransom_offers_favor_beside_the_gold() {
         append_captive_ransom_order(&state, &mut orders, None),
         Some("ransom_hold:treasury")
     );
-}
-
-/// `captives-come-home-3`: during a space race the ceiling adds half our net
-/// Gold a turn at the 25-turn book, capped; off the race, or with no income
-/// read, it is version 2's.
-#[test]
-fn captive_ransom_prices_gold_a_turn_during_a_space_race() {
-    let mut state = StateSnapshot {
-        turn: 12,
-        gold: 420,
-        gold_per_turn: Some(60.0),
-        rivals: vec![StateRival {
-            player: 7,
-            captives_of_ours: Some(1),
-            ..StateRival::default()
-        }],
-        ..StateSnapshot::default()
-    };
-    let ask = |state: &StateSnapshot, favor: Option<u32>, race: bool| {
-        let mut orders = Vec::new();
-        let why = append_captive_ransom_order_priced(state, &mut orders, favor, race);
-        (why, orders.first().and_then(|order| order.pos))
-    };
-    // 200 banked over the reserve, plus 30 a turn at the 25-turn book.
-    assert_eq!(
-        ask(&state, None, true),
-        (None, Some((RANSOM_CEILING_MAX + 30 * 25, 0)))
-    );
-    assert_eq!(
-        ask(&state, None, false),
-        (None, Some((RANSOM_CEILING_MAX, 0))),
-        "off the race the ceiling is version 2's"
-    );
-
-    // A rich income is capped.
-    state.gold_per_turn = Some(400.0);
-    assert_eq!(
-        ask(&state, None, true),
-        (None, Some((RANSOM_RACE_CEILING_MAX as i32, 0)))
-    );
-
-    // A short treasury still asks on the income; with neither, it holds.
-    state.gold = RANSOM_GOLD_RESERVE - 10;
-    state.gold_per_turn = Some(9.0);
-    assert_eq!(ask(&state, None, true), (None, Some((4 * 25, 0))));
-    state.gold_per_turn = Some(2.0);
-    assert_eq!(ask(&state, None, true).0, Some("ransom_hold:treasury"));
-
-    // An unread, negative or broken income adds nothing.
-    state.gold = 420;
-    for income in [None, Some(-25.0), Some(f64::NAN)] {
-        state.gold_per_turn = income;
-        assert_eq!(
-            ask(&state, None, true),
-            (None, Some((RANSOM_CEILING_MAX, 0))),
-            "{income:?}"
-        );
-    }
-
-    // Favor still rides beside it.
-    state.gold_per_turn = Some(60.0);
-    let mut orders = Vec::new();
-    assert_eq!(
-        append_captive_ransom_order_priced(&state, &mut orders, Some(90), true),
-        None
-    );
-    assert_eq!(orders[0].verb.as_deref(), Some("CAPTIVE;FAVOR=90"));
-    assert_eq!(orders[0].pos, Some((RANSOM_CEILING_MAX + 30 * 25, 0)));
 }
 
 /// `tribute-buys-the-friendship`: the strongest neighbour at peace, stronger

@@ -43,38 +43,16 @@
 //! Scythia (`buy CAPTIVE`, ceilings 125-200), the sixth holds for another deal
 //! to the same rival that turn.
 //!
-//! ## Version 3: `captives-come-home-3`
-//!
-//! Versions 1 and 2 (which it carries) price a captive in Gold banked and
-//! Favor. The captors price it mostly in Gold a turn, and the Space Race is
-//! when we need the slot back. Live Emperor, Immortal and Deity 12-11 to
-//! 12-13: 196 asks went out in 38 games and 5 closed. During a rival's
-//! space race the captors named a median 990 Gold-equivalent (95 Gold and 36
-//! a turn) against the 200 cap, while we banked a median 398 Gold and took
-//! in 168 a turn. Over the 23 high-difficulty Small-map losses, all of them
-//! rival Science victories, our Spies stood under capacity on a median 95%
-//! of the race turns. In 183425Z the host kept all three of our slots for
-//! captured agents from t161 ("0 Spy(s) held against a capacity of 3").
-//! A Spy is worth that much there: a rival's next space project came a
-//! median 17 turns after its last when one of our Disrupt Rocketry missions
-//! succeeded in between, and 8 turns when none did.
-//!
-//! So while a rival races to space
-//! ([`AdvancedAi::captives_come_home_prices_the_race`]: a met, living,
-//! non-team major has landed a space project and has not launched its
-//! Exoplanet Expedition), the bridge's ceiling adds half our net Gold a turn
-//! at the mod's own 25-turn book for per-turn Gold
-//! (`RANSOM_RACE_INCOME_SHARE`, `RANSOM_PER_TURN_BOOK` in `civvis_orders`),
-//! capped at `RANSOM_RACE_CEILING_MAX`. A captor's ask in Gold a turn is then
-//! held to about half our income, the version-1 Gold over its reserve
-//! beside it. Off the race, or with the gene off, the ceiling is version 2's.
+//! A version 3 (`captives-come-home-3`) that priced a captive in Gold a turn
+//! during a rival's space race was removed on 2026-12-18 after it lost in
+//! the tournament.
 
 use super::*;
 
 impl AdvancedAi {
     /// Whether `captives-come-home` is on, for the live bridge.
     pub fn captives_come_home_enabled(&self) -> bool {
-        self.captives_come_home || self.captives_come_home_2 || self.captives_come_home_3
+        self.captives_come_home || self.captives_come_home_2
     }
 
     /// `captives-come-home-2`: whether the ransom offers Diplomatic Favor
@@ -88,26 +66,7 @@ impl AdvancedAi {
     /// capped at 150, and none while a rival stands at 15 or more Diplomatic
     /// Victory points or the seat races Diplomacy.
     pub fn captives_come_home_pays_favor(&self) -> bool {
-        self.captives_come_home_2 || self.captives_come_home_3
-    }
-
-    /// `captives-come-home-3`: whether the ransom ceiling counts Gold a turn
-    /// this turn: the gene on, the Science Victory on, and a met, living,
-    /// non-team major that has landed a space project and has not launched
-    /// its Exoplanet Expedition. Always false with the gene off.
-    pub fn captives_come_home_prices_the_race(&self, g: &Game, pid: usize) -> bool {
-        self.captives_come_home_3
-            && g.victory_conditions.science
-            && g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
-                    && g.has_met(pid, rival.id)
-                    && Self::science_denial_stages(g, rival.id) >= 1
-                    && !rival.science_projects.contains("exoplanet_expedition")
-            })
+        self.captives_come_home_2
     }
 
     /// Whether the network wants its captured agents back this turn: the gene
