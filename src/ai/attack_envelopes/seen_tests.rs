@@ -39,3 +39,29 @@ fn a_fog_honest_seat_reads_only_the_envelopes_of_hostiles_in_sight() {
         &ai.enemy_attack_envelopes(&g, 0)
     ));
 }
+
+/// A board that is the seat's own observation holds only hostiles it saw, and
+/// a hostile does not move in the seat's turn: it stays read after the unit
+/// that saw it walks away. On the authoritative board it leaves with the
+/// sight.
+#[test]
+fn an_observed_board_keeps_a_hostile_its_spotter_left() {
+    let (mut g, archer) = board();
+    let builder = g.spawn_test_unit("builder", 0, (15, 11));
+    let mut ai = BasicAi::new();
+    ai.fog_honest_targets = true;
+    let holds = |table: &AttackEnvelopes| table.iter().any(|(uid, _)| *uid == archer);
+    let mut view = g.player_decision_view(0);
+    assert!(
+        view.units.get(&archer).is_some(),
+        "seen as the view was taken"
+    );
+    assert!(view.rival_unit_sight(0).is_none() && g.rival_unit_sight(0).is_some());
+    view.remove_unit(builder);
+    g.remove_unit(builder);
+    assert!(
+        holds(&ai.enemy_attack_envelopes(&view, 0)),
+        "the observation"
+    );
+    assert!(!holds(&ai.enemy_attack_envelopes(&g, 0)), "the board");
+}

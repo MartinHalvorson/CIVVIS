@@ -686,6 +686,9 @@ impl BasicAi {
     /// frozen anchor and barbarians read it whole); the seen part is a
     /// filter over it, memoized on the table and the vision frame, so it
     /// keeps the table's `Arc` identity whenever every hostile is in sight.
+    /// A board that is already the seat's observation (its decision view, the
+    /// live mirror) holds only hostiles it saw, so it is read whole: see
+    /// `Game::rival_unit_sight`.
     pub(crate) fn enemy_attack_envelopes(
         &self,
         g: &Game,
@@ -695,7 +698,9 @@ impl BasicAi {
         if !self.fog_honest_targets || all.is_empty() {
             return all;
         }
-        let visible = g.player_vision_frame(pid);
+        let Some(visible) = g.rival_unit_sight(pid) else {
+            return all;
+        };
         let mut slot = self
             .seen_envelopes_cache
             .lock()

@@ -1351,6 +1351,26 @@ impl Game {
     /// Callers that only ask whether a tile is visible want this: building a
     /// sorted set of a few hundred positions to answer one membership
     /// question was, by some way, the most expensive thing visibility did.
+    /// The sight `pid` reads rival units through on this board: none when
+    /// the board is already `pid`'s own observation (`observed_by`), whose
+    /// rival units are exactly those it saw when the board was taken, and its
+    /// vision now on any other board.
+    ///
+    /// A hostile moves only on its own turn, so one the seat saw as its turn
+    /// opened is still there after the seat's own units walk out of sight of
+    /// it. Filtering an observation through the vision of the moment forgot
+    /// it for the rest of the turn.
+    pub(crate) fn rival_unit_sight(&self, pid: usize) -> Option<Arc<TileBits>> {
+        (self.observed_by != Some(pid)).then(|| self.player_vision_frame(pid))
+    }
+
+    /// Mark this board as `pid`'s own observation: every rival unit on it is
+    /// one `pid` saw. The live seat's planning board, a clone of its mirror of
+    /// the host, is one.
+    pub fn mark_observed_by(&mut self, pid: usize) {
+        self.observed_by = Some(pid);
+    }
+
     pub(crate) fn player_vision_frame(&self, pid: usize) -> Arc<TileBits> {
         self.vision_frame_cached(pid)
     }

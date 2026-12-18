@@ -2277,7 +2277,7 @@ impl BasicAi {
         // Fog-honest seats aim only at what they have seen (see
         // `fog_honest_targets`); barbarians and the frozen anchor read all.
         let honest = self.fog_honest_targets && !self.barb;
-        let visible = honest.then(|| g.player_vision_frame(pid));
+        let visible = honest.then(|| g.rival_unit_sight(pid)).flatten();
         let explored = &g.players[pid].explored;
         let known = |at: Pos| !honest || explored.contains(&at);
         let seen = |unit: &crate::game::Unit| {
@@ -2412,7 +2412,7 @@ impl BasicAi {
         }
         // Fog-honest, as in `nearest_enemy`.
         let honest = self.fog_honest_targets && !self.barb;
-        let visible = honest.then(|| g.player_vision_frame(pid));
+        let visible = honest.then(|| g.rival_unit_sight(pid)).flatten();
         let mut best: Option<(i32, u8, Pos)> = None;
         for enemy in g.units.values() {
             if !is_enemy(enemy.owner) || !Self::waterborne(g, enemy.id) {

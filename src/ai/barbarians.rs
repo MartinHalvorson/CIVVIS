@@ -337,7 +337,7 @@ impl BasicAi {
         // ground it has explored and raiders in its sight: the live board
         // holds no other.
         let explored = &g.players[pid].explored;
-        let visible = fog_honest.then(|| g.player_vision_frame(pid));
+        let visible = fog_honest.then(|| g.rival_unit_sight(pid)).flatten();
         let my_cities: Vec<Pos> = g
             .cities
             .values()

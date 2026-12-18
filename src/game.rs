@@ -11720,6 +11720,12 @@ pub struct Game {
     /// reach an authoritative byte; see the `do_end_turn` branches.
     #[serde(skip)]
     planning_role: PlanningRole,
+    /// The seat this board is an observation of, if it is one: its decision
+    /// view (`player_decision_view`) or the live seat's planning board
+    /// (`mark_observed_by`). Every rival unit on such a board is one the seat
+    /// saw when the board was taken. See `rival_unit_sight`.
+    #[serde(skip)]
+    observed_by: Option<usize>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -12448,6 +12454,7 @@ impl From<GameSer> for Game {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            observed_by: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -13295,6 +13302,7 @@ impl Game {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            observed_by: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,
