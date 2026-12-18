@@ -101,7 +101,7 @@
 //!    [`CAPTURE_TURNS`] enemy turns meeting its health and walls.
 //!    Otherwise melee and the extra shooters stand ready within two tiles on
 //!    the tile with the lowest death chance before our next turn
-//!    (`priced_risk::death_chance`, each visible enemy that can strike the
+//!    (`dice::death_chance`, each visible enemy that can strike the
 //!    tile landing at the fitted host's odds). The centre rule is version
 //!    one's.
 //! 3. **Outclassed:** when the strongest visible enemy within
@@ -137,7 +137,7 @@ pub(crate) const HOLD_RADIUS: i32 = 3;
 /// Visible enemy soldiers this close to a held city shape its ring.
 pub(crate) const HOLD_ENEMY_RADIUS: i32 = 6;
 /// Version two: the ring is not posted where the post's death chance before
-/// our next turn (`priced_risk::death_chance`) reaches this.
+/// our next turn (`dice::death_chance`) reaches this.
 pub(crate) const RING_DEATH_LIMIT: f64 = 0.5;
 /// Version two: the same limit when the defenders are outclassed.
 pub(crate) const OUTCLASSED_RING_DEATH_LIMIT: f64 = 0.15;
@@ -1230,7 +1230,7 @@ fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
 
 /// Version two: the chance `uid` standing on `tile` is dead before our next
 /// turn, each visible enemy that can strike it landing its blow at the fitted
-/// host's odds (`priced_risk::death_chance`), incorporating `tile`'s terrain
+/// host's odds (`dice::death_chance`), incorporating `tile`'s terrain
 /// defence, fortification loss on moving, and river-crossing defence against
 /// melee threats.
 fn post_death_chance(g: &Game, uid: u32, tile: Pos, threats: &[Threat]) -> f64 {
@@ -1273,7 +1273,7 @@ fn post_death_chance_at_hp(
             Some((threat.attack as f32, defence as f32, p))
         })
         .collect();
-    super::priced_risk::death_chance(hp, 0.0, &blows)
+    super::fight_model::dice::death_chance(hp, 0.0, &blows)
 }
 
 impl AdvancedAi {

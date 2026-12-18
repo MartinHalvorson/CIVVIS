@@ -237,6 +237,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `amphibious-siege-train` | +3 | 16.70% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `joint-tactics` | +3 | 16.70% | 16.63% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `prophet-race-takes-a-district-slot-2` | +3 | 16.70% | 16.65% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `risk-is-priced` | +3 | 16.69% | 16.59% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `science-foundation-before-backlog` | +3 | 16.70% | 16.66% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `settler-site-gate` | +3 | 16.69% | 16.66% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `aluminum-ask-tops-up-gold` | +2 | 16.69% | 16.60% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |

@@ -4808,14 +4808,6 @@ pub const GENES: &[Gene] = &[
     // stays while losing it takes the projection to zero or below. Opt-in;
     // see `advanced/policy_swap_keeps_the_army_paid.rs`.
     Gene { tag: "policy-swap-keeps-the-army-paid", field: "policy_swap_keeps_the_army_paid", kind: Kind::OptIn, enable: AdvancedAi::enable_policy_swap_keeps_the_army_paid, disable: AdvancedAi::disable_policy_swap_keeps_the_army_paid },
-    // 62 live Deity games 2026-11-12 lost 1,295 units, 63% of the defenders
-    // killed at 50+ hp; 580 of an earlier 765 losses died to one hit, mostly a
-    // healthy out-teched unit beside a visible stronger enemy. One death
-    // chance (exact dice, each hostile at the host's fitted odds) and a price
-    // in hammers per move, with a refusal over the allowance the unit's
-    // mission buys (Defend/Relieve/siege post 0.6, Destroy/Escort 0.3, march
-    // 0.1, scout 0.05). Opt-in; see `advanced/priced_risk.rs`.
-    Gene { tag: "risk-is-priced", field: "risk_is_priced", kind: Kind::OptIn, enable: AdvancedAi::enable_risk_is_priced, disable: AdvancedAi::disable_risk_is_priced },
     // Live Deity 2026-11-15: once #5323 let the passage purchase close, rivals
     // granted us Open Borders by turn 60 in 31 of 35 games (1 of 12 before)
     // and declared on us by turn 60 in 12 of 35 (3 of 12), 9 of them a
@@ -6678,7 +6670,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("retainers-leads-an-amenity-crisis", [Some(5), Some(-16), Some(-2)]),
     ("retainers-prices-the-coming-garrisons", [Some(-5), Some(1), Some(-5)]),
     ("revealed-launch-tech-takes-the-slot", [Some(3), Some(-4), Some(18)]),
-    ("risk-is-priced", [Some(2), Some(-14), Some(4)]),
     ("royal-society-feeds-the-launch", [Some(17), Some(15), Some(10)]),
     ("runaway-expander-counter", [Some(-3), Some(14), Some(0)]),
     ("russia-settles-the-tundra", [Some(-2), Some(-3), Some(8)]),

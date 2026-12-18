@@ -794,9 +794,6 @@ impl AdvancedAi {
         /// projected income to zero or below; see
         /// `advanced/policy_swap_keeps_the_army_paid.rs`.
         policy_swap_keeps_the_army_paid => enable_policy_swap_keeps_the_army_paid, disable_policy_swap_keeps_the_army_paid;
-        /// Opt-in gene `risk-is-priced`: one death chance per pathed move,
-        /// refused over the mission's allowance; see `advanced/priced_risk.rs`.
-        risk_is_priced => enable_risk_is_priced, disable_risk_is_priced;
         /// Opt-in gene `passage-waits-past-the-opening`: no Open Borders bought
         /// in the opening, none after it from a rival over 1.5x our military;
         /// see `advanced/passage_waits_past_the_opening.rs`.

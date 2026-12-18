@@ -8249,15 +8249,6 @@ pub struct AdvancedAi {
     /// below; the paying cards the base deck review gave up come back first.
     /// See `advanced/policy_swap_keeps_the_army_paid.rs`. Opt-in.
     policy_swap_keeps_the_army_paid: bool,
-    /// `risk-is-priced`: every pathed move of a land unit the battle planner
-    /// did not order reads one death chance (every visible hostile in strike
-    /// reach at the host's fitted odds, and every walled city strike, on the
-    /// exact dice), and a move over the allowance its
-    /// mission buys is refused unless it lowers the unit's current death
-    /// chance; the one-ply movers subtract `death chance x price`. Supersedes
-    /// `guns-stay-out-of-reach-3` for the units it reads. See
-    /// `advanced/priced_risk.rs`. Opt-in.
-    risk_is_priced: bool,
     /// `passage-waits-past-the-opening`: no Open Borders purchase before
     /// Online turn 80 (speed-scaled), and after it none from a rival whose
     /// military is over 1.5x ours; one journal line per withheld purchase.
@@ -10463,8 +10454,6 @@ pub(super) mod fight_model;
 mod guns_keep_the_oil;
 mod guns_stay_out_of_reach;
 mod guru_walks_to_the_wounded;
-/// `risk-is-priced`: see `advanced/priced_risk.rs`.
-pub(super) mod priced_risk;
 mod unique_improvement_closes_the_age;
 mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
@@ -24694,7 +24683,6 @@ impl AdvancedAi {
         self.air_city_assault = None;
         self.base.gun_lethal_tiles.clear();
         self.base.unit_lethal_blows.clear();
-        self.clear_priced_risk();
         self.builder_support.clear();
         self.battlefront_frame = None;
         self.settlement_atlas.borrow_mut().expire();

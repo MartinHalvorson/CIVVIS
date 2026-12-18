@@ -238,9 +238,6 @@ impl AdvancedAi {
             let open = options.len();
             let mut moved = false;
             for (score, to, _) in options {
-                if capital_keeper.is_some() && self.base.priced_risk_refuses(g, uid, tile, to) {
-                    continue;
-                }
                 if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                     continue;
                 }
