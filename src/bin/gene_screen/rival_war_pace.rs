@@ -399,7 +399,8 @@ impl Ai for PacedSeat {
                     self.footing = None;
                 }
             }
-            for &target in pace.targets.iter().filter(|_| pace.rolls_on(g.turn)) {
+            let rolls = pace.rolls_on(g.turn);
+            for &target in pace.targets.iter().filter(|_| rolls) {
                 if g.winner.is_some() {
                     break;
                 }
