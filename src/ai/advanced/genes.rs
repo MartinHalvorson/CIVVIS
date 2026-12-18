@@ -6716,7 +6716,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("retainers-leads-an-amenity-crisis", [Some(5), Some(-16), Some(-2)]),
     ("retainers-prices-the-coming-garrisons", [Some(-5), Some(1), Some(-5)]),
     ("revealed-launch-tech-takes-the-slot", [Some(3), Some(-4), Some(18)]),
-    ("risk-is-priced", [Some(2), Some(-14), Some(4)]),
     ("royal-society-feeds-the-launch", [Some(17), Some(15), Some(10)]),
     ("runaway-expander-counter", [Some(-3), Some(14), Some(0)]),
     ("russia-settles-the-tundra", [Some(-2), Some(-3), Some(8)]),
