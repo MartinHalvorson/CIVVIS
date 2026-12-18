@@ -16926,20 +16926,19 @@ end;
 -- `HotseatAiPeaceAcceptMisses` (default 2) misses that war goes back to the
 -- offer back above. Off with `HotseatAiPeaceAccepts = false`.
 --
--- ★★ NOT INSIDE THE WAR'S FIRST TEN TURNS. The engine makes no peace in the
--- first `DIPLOMACY_WAR_MIN_TURNS` (10) turns of a war. Hotseat
+-- ★★ NOT INSIDE THE WAR'S FIRST TEN TURNS. The engine makes no peace in a
+-- war's first turns (10 in the shipped `DIPLOMACY_WAR_MIN_TURNS`). Hotseat
 -- rhai5-match-20261218T054224Z: Khmer declared on the Culture seat at turn
 -- 171; at 180 our ask drew Khmer's package, the seat accepted it, and the
 -- war ran on (`accept_missed` at 181). That one miss, inside the lock, ended
 -- accepts for the whole war: at 185, with peace open, the package was
 -- refused and our own offered back, the path that made peace 3 times in
 -- 26. Seat 0 accepted the same Khmer packages at 133 and 160, outside the
--- lock, and both landed the same turn. So while the war is younger than
--- that (`CivvisTrade.aiPeaceLocked`, from `GetAtWarChangeTurn`, the city-
--- state screen's accessor) the arm neither accepts nor offers back
--- (`peace_ai_offer` phase `peace_locked`, once a turn, with the engine's own
--- `CanMakePeaceWith`), the peace order asks nothing (`peace_locked`), and a
--- miss no longer ends accepts on its own.
+-- lock, and both landed the same turn. So while the engine makes no peace
+-- (`CivvisTrade.aiPeaceLocked`: its own `CanMakePeaceWith`, else the war's
+-- age from `GetAtWarChangeTurn`) the arm neither accepts nor offers back
+-- (`peace_ai_offer` phase `peace_locked`, once a turn), the peace order asks
+-- nothing (`peace_locked`), and a miss no longer ends accepts on its own.
 CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	if cfg.Hotseat ~= true or cfg.HotseatTakesAiPeace == false then return false; end
 	if CivvisTrade.seatKind(subject) ~= "ai" then return false; end
@@ -17092,27 +17091,42 @@ CivvisTrade.aiPeaceAccepts = function(subject)
 	return (tonumber(missed) or 0) < (tonumber(cfg.HotseatAiPeaceAcceptMisses) or 2);
 end;
 -- Whether our war with `subject` is still inside the turns in which the
--- engine makes no peace (`DIPLOMACY_WAR_MIN_TURNS`, 10; or
--- `HotseatAiPeaceLockTurns`): the turn it began and the turns needed when it
--- is, else nil (also when the engine does not say). Written down once a turn
--- (`peace_ai_offer` phase `peace_locked`).
+-- engine makes no peace. The engine's own word decides
+-- (`Diplomacy:CanMakePeaceWith`, the city-state screen's accessor): in
+-- rhai5-match-20261218T075324Z Maori declared on the Culture seat at turn
+-- 75 and it read false at 83 and true at 88. The parameter is not the rule:
+-- RHAI sets `DIPLOMACY_WAR_MIN_TURNS` to 15 (`RH_Ops.sql`), the lock read
+-- 15 at 88 and refused that turn's peace order, and the next one, at 93,
+-- made peace at once. Only when the engine does not answer, the war's age
+-- (`GetAtWarChangeTurn`) against `HotseatAiPeaceLockTurns`, default 10, the
+-- shipped value: an accept nine turns in missed (hotseat
+-- rhai5-match-20261218T054224Z, 171 to 180). Returns the turn the war began
+-- (or this turn) and the turns the fallback needs when locked, else nil.
+-- Written down once a turn (`peace_ai_offer` phase `peace_locked`, `by`
+-- `engine` or `war_age`).
 CivvisTrade.aiPeaceLocked = function(player, subject, turn)
 	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
 	if diplomacy == nil then return nil; end
-	local since = tonumber(try(function() return diplomacy:GetAtWarChangeTurn(subject); end, nil));
-	if since == nil or since < 0 or since > turn then return nil; end
 	if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then return nil; end
-	local need = tonumber(cfg.HotseatAiPeaceLockTurns)
-		or tonumber(try(function() return GlobalParameters.DIPLOMACY_WAR_MIN_TURNS; end, nil)) or 10;
-	if turn - since >= need then return nil; end
+	local since = tonumber(try(function() return diplomacy:GetAtWarChangeTurn(subject); end, nil));
+	if since ~= nil and (since < 0 or since > turn) then since = nil; end
+	local can = try(function() return diplomacy:CanMakePeaceWith(subject); end, nil);
+	local need = tonumber(cfg.HotseatAiPeaceLockTurns) or 10;
+	local by;
+	if can == true or can == false then
+		if can == true then return nil; end
+		by = "engine";
+	else
+		if since == nil or turn - since >= need then return nil; end
+		by = "war_age";
+	end
 	CivvisTrade.aiPeaceLockSeen = CivvisTrade.aiPeaceLockSeen or {};
 	if CivvisTrade.aiPeaceLockSeen[subject] ~= turn then
 		CivvisTrade.aiPeaceLockSeen[subject] = turn;
 		emit("peace_ai_offer", { turn = turn, target = subject, phase = "peace_locked",
-			war_turn = since, war_min_turns = need,
-			can_make_peace = try(function() return diplomacy:CanMakePeaceWith(subject); end, nil) });
+			war_turn = since, war_min_turns = need, can_make_peace = can, by = by });
 	end
-	return since, need;
+	return since or turn, need;
 end;
 -- Their pending package, read again: a peace the budget pays, and nothing
 -- paid to a side losing ground to us (the arm's own checks).
