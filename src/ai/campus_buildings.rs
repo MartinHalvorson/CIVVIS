@@ -48,8 +48,8 @@ impl BasicAi {
     }
 
     /// `campus-buildings-first`: this city's next Campus building, at the
-    /// step `BasicAi::pick_item` places ahead of `district-buildings-first`,
-    /// the Harbor and the district list. `None` while the gene is off.
+    /// step `BasicAi::pick_item` places ahead of the Harbor and the district
+    /// list. `None` while the gene is off.
     pub(super) fn campus_buildings_first_item(
         &self,
         g: &Game,

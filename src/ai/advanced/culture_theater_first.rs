@@ -540,7 +540,7 @@ impl AdvancedAi {
         if campuses >= 2 {
             return;
         }
-        let budget = self.free_slot_campus_turn_budget(g);
+        let budget = BasicAi::FIRST_CAMPUS_MAX_TURNS;
         let min_pop = super::campus_claims_the_free_slot::FREE_SLOT_CAMPUS_MIN_POP;
         while campuses < 2 {
             let mut best: Option<(f64, u32, Item)> = None;

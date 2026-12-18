@@ -1,5 +1,8 @@
-//! `world-religion-condemns-the-faith`: World Congress option B on the faith
-//! taking the world, and our soldiers condemn its units at peace.
+//! World Congress option B on the faith taking the world, and our soldiers
+//! condemn its units at peace. Version 1, `world-religion-condemns-the-faith`,
+//! was removed: every seat that plays this now plays it under
+//! `world-religion-condemns-the-faith-2`, which carries it. The history below
+//! is version 1's.
 //!
 //! `WC_RES_WORLD_RELIGION` option B reads "All players may condemn units of
 //! the chosen Religion, and doing so grants 25 Diplomatic Favor". `legal` and
@@ -46,13 +49,13 @@ use crate::game::Unit;
 impl AdvancedAi {
     /// Whether the bridge leases the ballot to the agent.
     pub fn world_religion_condemns_the_faith_enabled(&self) -> bool {
-        self.world_religion_condemns_the_faith || self.world_religion_condemns_the_faith_2
+        self.world_religion_condemns_the_faith_2
     }
 
-    /// Whether `target` may be condemned without a war: the gene (v1 or v2) is
-    /// on and World Religion's option B names its faith.
+    /// Whether `target` may be condemned without a war: the gene is on and
+    /// World Religion's option B names its faith.
     pub(super) fn world_religion_condemns(&self, g: &Game, target: &Unit) -> bool {
-        (self.world_religion_condemns_the_faith || self.world_religion_condemns_the_faith_2)
+        self.world_religion_condemns_the_faith_2
             && target
                 .religion
                 .as_deref()

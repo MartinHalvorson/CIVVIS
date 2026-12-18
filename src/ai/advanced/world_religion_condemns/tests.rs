@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::game::CongressEffect;
 
 /// Our Warrior beside a Missionary of `faith` at peace, seat 2 its owner.
@@ -22,7 +21,7 @@ fn fixture(faith: &str, adjacent: bool) -> (Game, AdvancedAi, u32, u32) {
     let missionary = g.spawn_test_unit("missionary", 2, if adjacent { (7, 5) } else { (6, 5) });
     g.units.get_mut(&missionary).unwrap().religion = Some(faith.into());
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_world_religion_condemns_the_faith();
+    ai.enable_world_religion_condemns_the_faith_2();
     (g, ai, guard, missionary)
 }
 
@@ -75,11 +74,4 @@ fn off_the_ban_is_not_read() {
     let mut stock = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(!stock.condemn_step(&mut g, 0, guard));
     assert!(g.units.contains_key(&missionary));
-}
-
-#[test]
-fn the_gene_is_opt_in() {
-    opt_in_off_in_both_controllers("world-religion-condemns-the-faith", |ai| {
-        ai.world_religion_condemns_the_faith
-    });
 }
