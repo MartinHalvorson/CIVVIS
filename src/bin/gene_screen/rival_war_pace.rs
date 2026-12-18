@@ -991,12 +991,13 @@ mod tests {
         assert!(own.rolls_on(1) && own.rolls_on(OPENING_RAW_TURN));
         assert!(!own.rolls_on(OPENING_RAW_TURN + 1));
         assert!(!own.lifts_the_opening(), "the base hazard alone");
-        let off = Pace { pct: 0, ..own };
+        let off = Pace {
+            pct: 0,
+            ..own.clone()
+        };
         assert!(!off.rolls_on(1), "PCT 0 never rolls");
-        // The chance itself: the opening lift is the whole difference.
-        let (g, _, _) = bonded(30, true, 0);
-        let lifted = turn_chance(&g, 1, 0, 100, true).expect("met, at peace");
-        let base = turn_chance(&g, 1, 0, 100, false).expect("met, at peace");
-        assert!(lifted > base * 5.0, "{lifted} vs {base}");
+        // What the roll adds in the opening: the lift, or nothing.
+        assert_eq!(opening_logit(pace.lifts_the_opening(), 30), OPENING);
+        assert_eq!(opening_logit(own.lifts_the_opening(), 30), 0.0);
     }
 }
