@@ -67,12 +67,37 @@
 //! chair with no lane (own choice) already fought its wars. Off Deity
 //! nothing changes.
 //!
-//! **No friendships.** A chair turns down a measured seat's friendship,
-//! alliance or defensive pact, and its own such offers to one are withdrawn.
-//! The live Immortal AI almost never befriends our seat (91% of rivals were
-//! Unfriendly by turn 10, and 0 of 555 rival-turns were allied). Without this
-//! the seat's friendship offers bought peace from every chair, and a
-//! friendship blocks any declaration until it expires.
+//! **No friendships below Deity.** A chair turns down a measured seat's
+//! friendship, alliance or defensive pact, and its own such offers to one
+//! are withdrawn. The live Immortal AI almost never befriends our seat (91%
+//! of rivals were Unfriendly by turn 10, and 0 of 555 rival-turns were
+//! allied). Without this the seat's friendship offers bought peace from every
+//! chair, and a friendship blocks any declaration until it expires.
+//!
+//! **Friendships at the live Deity rate (2026-12-18).** The live Deity AI
+//! does befriend our seat. In the T11 Deity ladder (97 vanilla 6-player
+//! games, 12-04..16, 453 rival pairs, 35,162 met rival-turns at peace) a
+//! rival was a declared friend in 1% of those turns through turn 30, 13% at
+//! 31-60, 37% at 61-90 and 46% at 91-150; 47% of pairs became friends at
+//! some point. No rival ever declared war on a friend, so the proxy without
+//! friendships fought far more wars than live: an 80-game oldguard Deity
+//! read had a rival at war with our seat by turns 30/45/60/100/150 in
+//! 19/36/38/68/89% of games against live 7/21/26/42/57%. Live friendships
+//! start only from the Friendly state and, once struck, hold: 507 of the 590
+//! that ended were renewed within two turns, and after a pair's first
+//! friendship it was friends in 87% of its turns at peace. So at Deity
+//! ([`Pace::opening`]) each chair keeps a *warm* set of measured seats. A
+//! cold pair turns warm on a met turn at peace with no
+//! denouncement either way with the chance [`WARM_HAZARD`] of its raw-turn
+//! band: the live chance that such a never-friend pair struck its first
+//! friendship the next turn. A warm chair accepts the seat's friendship,
+//! offers its own every turn they are not friends, and keeps the chair AI's
+//! own friendship offers. When a friendship lapses the pair stays warm with
+//! [`RENEWAL`], and a war between them makes it cold; a cold pair turns
+//! warm again on the same chance. Alliances and pacts are still turned down.
+//! Below Deity nothing changes.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use civvis::ai::{AdvancedAi, Ai, ExpansionCensus, PlanReport, VictoryTarget};
 use civvis::game::{Action, DiplomaticDeal, Game, Item};
@@ -106,6 +131,22 @@ pub const OPENING_RAW_TURN: u32 = 45;
 /// How long a Deity chair stays on its war footing after a knob
 /// declaration, in raw turns (see the module).
 pub const WAR_FOOTING_TURNS: u32 = 30;
+/// The last raw turn of every friendship band but the open last one: 1-30,
+/// 31-60, 61-90, 91-120, 121-150 and 151 on.
+pub const BOND_BANDS: [u32; 5] = [30, 60, 90, 120, 150];
+/// Live Deity, per band of [`BOND_BANDS`]: the chance that a rival pair that
+/// had never been friends, met, at peace and with no denouncement either way,
+/// struck its first friendship on the next turn (3/1024, 35/2930, 41/2567,
+/// 63/2676, 34/2775 and 35/2415 rival-turns). See the module.
+pub const WARM_HAZARD: [f64; 6] = [0.0029, 0.0119, 0.0160, 0.0235, 0.0123, 0.0145];
+/// Live Deity: of 590 friendships that ended, 507 were struck again within
+/// two turns. The chance a warm pair stays warm when its friendship lapses.
+pub const RENEWAL: f64 = 0.86;
+/// [`keyed_roll`] salts: the war roll ("WARPACE"), a pair turning warm and a
+/// lapsed friendship's renewal.
+const WAR_SALT: u64 = 0x57_4152_5041_4345;
+const WARM_SALT: u64 = 0x57_4152_4D50_4149;
+const RENEWAL_SALT: u64 = 0x52_454E_4557_414C;
 
 /// One declaration the knob made: `(turn, rival, target)`.
 pub type Declaration = (u32, usize, usize);
@@ -123,8 +164,9 @@ pub struct Pace {
     /// The measured seats this chair may declare on.
     pub targets: Vec<usize>,
     /// The game is at Deity: through [`OPENING_RAW_TURN`] the logit gains
-    /// [`OPENING`], and a declaration puts the chair on its war footing. See
-    /// the module.
+    /// [`OPENING`], a declaration puts the chair on its war footing, and the
+    /// chair befriends the measured seats at the live Deity rate. See the
+    /// module.
     pub opening: bool,
 }
 
@@ -140,6 +182,17 @@ pub struct PacedSeat {
     /// The war footing in force: the lane to return to and the last raw turn
     /// of the footing. See the module.
     pub footing: Option<(Option<VictoryTarget>, u32)>,
+    /// Deity: the measured seats this chair is warm to (see the module).
+    pub warm: BTreeSet<usize>,
+    /// Deity: the measured seats this chair was friends with at its last
+    /// turn, to see a friendship lapse.
+    friends_before: BTreeSet<usize>,
+    /// Friendships with a measured seat the knob struck or offered.
+    pub befriended: u32,
+    /// The friendship census, per measured seat and band of [`BOND_BANDS`]:
+    /// this chair's turns met and at peace with it, and of those the turns
+    /// they were friends.
+    pub bond_census: BTreeMap<usize, [[u32; 2]; 6]>,
 }
 
 impl PacedSeat {
@@ -151,6 +204,137 @@ impl PacedSeat {
             refused: 0,
             vetoed_walls: 0,
             footing: None,
+            warm: BTreeSet::new(),
+            friends_before: BTreeSet::new(),
+            befriended: 0,
+            bond_census: BTreeMap::new(),
+        }
+    }
+}
+
+impl PacedSeat {
+    /// The bonds on the table at the start of the chair's turn. At Deity the
+    /// chair befriends the measured seats at the live rate (see the module):
+    /// warmth first, then the census of this turn's bonds. The live Firaxis
+    /// AI at Immortal almost never befriends our seat (91% of rivals
+    /// Unfriendly by turn 10; 0 of 555 rival-turns allied), while a CIVVIS
+    /// chair accepts the seat's friendship and the engine then refuses every
+    /// war until it expires. So the chair turns down a friendship, alliance
+    /// or defensive pact from a measured seat (its own such offers to one are
+    /// withdrawn after its turn); at Deity a warm chair takes the seat's
+    /// friendship instead, and offers its own.
+    fn settle_bonds(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
+        let befriends = pace.opening && pace.pct > 0;
+        if befriends {
+            self.warm_up(g, pid, pace);
+        }
+        if pace.pct > 0 {
+            self.note_bonds(g, pid, pace);
+        }
+        let bonds: Vec<(u32, bool)> = g
+            .pending_deals
+            .iter()
+            .filter(|deal| {
+                pace.pct > 0 && deal.to == pid && pace.targets.contains(&deal.from) && binds(deal)
+            })
+            .map(|deal| {
+                let take = befriends && friendship_only(deal) && self.warm.contains(&deal.from);
+                (deal.id, take)
+            })
+            .collect();
+        for (deal, take) in bonds {
+            if take {
+                if g.apply(pid, &Action::AcceptDeal { deal }).is_ok() {
+                    self.befriended += 1;
+                }
+            } else if g.apply(pid, &Action::RejectDeal { deal }).is_ok() {
+                self.refused += 1;
+            }
+        }
+        if befriends {
+            self.offer_friendships(g, pid, pace);
+        }
+    }
+
+    /// Deity: a war makes a pair cold; a lapsed friendship stays warm with
+    /// [`RENEWAL`]; a cold pair with the bond open turns warm with
+    /// [`WARM_HAZARD`]. See the module.
+    fn warm_up(&mut self, g: &Game, pid: usize, pace: &Pace) {
+        for &target in &pace.targets {
+            let friends = g.are_friends(pid, target);
+            if g.is_at_war(pid, target) {
+                self.warm.remove(&target);
+            } else if self.friends_before.contains(&target) && !friends {
+                if keyed_roll(pace.seed, g.turn, pid, target, RENEWAL_SALT) >= RENEWAL {
+                    self.warm.remove(&target);
+                }
+            } else if !friends
+                && !self.warm.contains(&target)
+                && bond_open(g, pid, target)
+                && keyed_roll(pace.seed, g.turn, pid, target, WARM_SALT)
+                    < WARM_HAZARD[bond_band(g.turn)]
+            {
+                self.warm.insert(target);
+            }
+            if friends {
+                self.friends_before.insert(target);
+            } else {
+                self.friends_before.remove(&target);
+            }
+        }
+    }
+
+    /// Deity: a warm chair offers friendship to a measured seat it is not
+    /// friends with, unless one is already on the table between them.
+    fn offer_friendships(&mut self, g: &mut Game, pid: usize, pace: &Pace) {
+        for &target in &pace.targets {
+            if !self.warm.contains(&target)
+                || g.are_friends(pid, target)
+                || !bond_open(g, pid, target)
+                || g.pending_deals.iter().any(|deal| {
+                    deal.friendship
+                        && ((deal.from == pid && deal.to == target)
+                            || (deal.from == target && deal.to == pid))
+                })
+            {
+                continue;
+            }
+            let offer = Action::ProposeDeal {
+                player: target,
+                give_gold: 0.0,
+                request_gold: 0.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: None,
+            };
+            if g.apply(pid, &offer).is_ok() {
+                self.befriended += 1;
+            }
+        }
+    }
+
+    /// The friendship census: this chair's turn met and at peace with each
+    /// measured seat, and whether they are friends.
+    fn note_bonds(&mut self, g: &Game, pid: usize, pace: &Pace) {
+        let band = bond_band(g.turn);
+        for &target in &pace.targets {
+            let (Some(us), Some(them)) = (g.players.get(target), g.players.get(pid)) else {
+                continue;
+            };
+            if target == pid
+                || !us.alive
+                || !them.alive
+                || !g.has_met(pid, target)
+                || g.is_at_war(pid, target)
+            {
+                continue;
+            }
+            let cell = &mut self.bond_census.entry(target).or_insert([[0; 2]; 6])[band];
+            cell[0] += 1;
+            if g.are_friends(pid, target) {
+                cell[1] += 1;
+            }
         }
     }
 }
@@ -161,29 +345,8 @@ impl Ai for PacedSeat {
     }
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
-        if let Some(pace) = &self.pace {
-            // The live Firaxis AI at Immortal almost never befriends our seat
-            // (91% of rivals Unfriendly by turn 10; 0 of 555 rival-turns
-            // allied), while a CIVVIS chair accepts the seat's friendship and
-            // the engine then refuses every war until it expires. The chair
-            // turns down a friendship, alliance or defensive pact from a
-            // measured seat, and its own such offers to one are withdrawn.
-            let bonds: Vec<u32> = g
-                .pending_deals
-                .iter()
-                .filter(|deal| {
-                    pace.pct > 0
-                        && deal.to == pid
-                        && pace.targets.contains(&deal.from)
-                        && binds(deal)
-                })
-                .map(|deal| deal.id)
-                .collect();
-            for deal in bonds {
-                if g.apply(pid, &Action::RejectDeal { deal }).is_ok() {
-                    self.refused += 1;
-                }
-            }
+        if let Some(pace) = self.pace.clone() {
+            self.settle_bonds(g, pid, &pace);
             // ⚠ Ahead of the chair's own turn: `AdvancedAi::take_turn` ends
             // the turn itself, so nothing after it can still act as the chair.
             if let Some(walls_pct) = pace.walls_pct {
@@ -228,9 +391,12 @@ impl Ai for PacedSeat {
         // `EndTurn`); its pending offers to the seat are still on the table.
         if let Some(pace) = &self.pace {
             let before = g.pending_deals.len();
+            let befriends = pace.opening && pace.pct > 0;
+            let warm = &self.warm;
             g.pending_deals.retain(|deal| {
                 pace.pct == 0
                     || !(deal.from == pid && pace.targets.contains(&deal.to) && binds(deal))
+                    || (befriends && friendship_only(deal) && warm.contains(&deal.to))
             });
             self.refused += (before - g.pending_deals.len()) as u32;
         }
@@ -335,6 +501,41 @@ fn city_roll(seed: u64, city: u32) -> f64 {
 /// alliance or a defensive pact.
 fn binds(deal: &DiplomaticDeal) -> bool {
     deal.friendship || deal.alliance.is_some() || deal.defensive_pact
+}
+
+/// A friendship with no alliance or pact on it: the bond a warm Deity chair
+/// takes.
+fn friendship_only(deal: &DiplomaticDeal) -> bool {
+    deal.friendship && deal.alliance.is_none() && !deal.defensive_pact
+}
+
+/// The band of [`BOND_BANDS`] raw `turn` falls in.
+pub fn bond_band(turn: u32) -> usize {
+    BOND_BANDS
+        .iter()
+        .position(|&end| turn <= end)
+        .unwrap_or(BOND_BANDS.len())
+}
+
+/// Whether a friendship between `rival` and `target` could be struck this
+/// turn: both alive, met, at peace and no denouncement in force either way.
+fn bond_open(g: &Game, rival: usize, target: usize) -> bool {
+    let (Some(us), Some(them)) = (g.players.get(target), g.players.get(rival)) else {
+        return false;
+    };
+    rival != target
+        && us.alive
+        && them.alive
+        && g.has_met(rival, target)
+        && !g.is_at_war(rival, target)
+        && !them
+            .denounced_until
+            .get(&target)
+            .is_some_and(|until| *until > g.turn)
+        && !us
+            .denounced_until
+            .get(&rival)
+            .is_some_and(|until| *until > g.turn)
 }
 
 /// This turn's chance that `rival` declares on `target`, or `None` when a
@@ -455,11 +656,17 @@ pub fn per_turn(logit: f64) -> f64 {
 /// A uniform draw in `[0, 1)` from the game's seed and this rival-target
 /// turn, independent of the game's own RNG (splitmix64).
 pub fn roll(seed: u64, turn: u32, rival: usize, target: usize) -> f64 {
+    keyed_roll(seed, turn, rival, target, WAR_SALT)
+}
+
+/// [`roll`] under another `salt`, so the friendship draws never move a war
+/// roll.
+pub fn keyed_roll(seed: u64, turn: u32, rival: usize, target: usize, salt: u64) -> f64 {
     let mut z = seed
         ^ (turn as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ ((rival as u64) << 48)
         ^ ((target as u64) << 40)
-        ^ 0x57_4152_5041_4345; // "WARPACE"
+        ^ salt;
     z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -566,5 +773,174 @@ mod tests {
         assert_ne!(roll(1, 50, 1, 0), roll(1, 50, 2, 0));
         assert_ne!(roll(1, 50, 1, 0), roll(2, 50, 1, 0));
         assert_eq!(roll(7, 9, 3, 0), roll(7, 9, 3, 0));
+    }
+
+    /// Two majors met and at peace: the chair (player 1) paced on the
+    /// measured seat (player 0), at Deity or not, on raw `turn`, the chair to
+    /// move.
+    fn bonded(turn: u32, deity: bool, seed: u64) -> (Game, PacedSeat, Pace) {
+        let mut g = Game::new_full(2, 40, 30, 44_800_000, 250, 0, false);
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        g.turn = turn;
+        g.current = 1;
+        let pace = Pace {
+            pct: 100,
+            walls_pct: None,
+            seed,
+            targets: vec![0],
+            opening: deity,
+        };
+        (
+            g,
+            PacedSeat::new(AdvancedAi::new(), Some(pace.clone())),
+            pace,
+        )
+    }
+
+    fn friendship_from(g: &mut Game, from: usize, to: usize) {
+        let mover = g.current;
+        g.current = from;
+        g.apply(
+            from,
+            &Action::ProposeDeal {
+                player: to,
+                give_gold: 0.0,
+                request_gold: 0.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: None,
+            },
+        )
+        .expect("fixture: a friendship offer");
+        g.current = mover;
+    }
+
+    #[test]
+    fn a_warm_deity_chair_takes_the_seats_friendship() {
+        let (mut g, mut seat, pace) = bonded(100, true, 7);
+        seat.warm.insert(0);
+        friendship_from(&mut g, 0, 1);
+        seat.settle_bonds(&mut g, 1, &pace);
+        assert!(g.are_friends(1, 0));
+        assert_eq!((seat.befriended, seat.refused), (1, 0));
+        // The friendship blocks any declaration.
+        assert!(g.apply(1, &Action::DeclareWar { player: 0 }).is_err());
+    }
+
+    #[test]
+    fn a_cold_or_sub_deity_chair_turns_the_friendship_down() {
+        for deity in [false, true] {
+            let (mut g, mut seat, pace) = bonded(10, deity, 7);
+            friendship_from(&mut g, 0, 1);
+            seat.settle_bonds(&mut g, 1, &pace);
+            assert!(seat.warm.is_empty(), "the fixture's pair stays cold");
+            assert!(!g.are_friends(1, 0));
+            assert_eq!((seat.befriended, seat.refused), (0, 1));
+            assert!(g.pending_deals.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_warm_chair_offers_its_friendship_once() {
+        let (mut g, mut seat, pace) = bonded(100, true, 7);
+        seat.warm.insert(0);
+        seat.settle_bonds(&mut g, 1, &pace);
+        seat.settle_bonds(&mut g, 1, &pace);
+        let offers: Vec<_> = g
+            .pending_deals
+            .iter()
+            .filter(|deal| deal.from == 1 && deal.to == 0 && friendship_only(deal))
+            .collect();
+        assert_eq!(offers.len(), 1);
+        assert_eq!(seat.befriended, 1);
+    }
+
+    #[test]
+    fn a_war_cools_the_pair_and_a_lapse_mostly_renews() {
+        let (mut g, mut seat, pace) = bonded(100, true, 7);
+        seat.warm.insert(0);
+        g.apply(1, &Action::DeclareWar { player: 0 })
+            .expect("fixture: a war");
+        seat.warm_up(&g, 1, &pace);
+        assert!(seat.warm.is_empty());
+        // A friendship that lapsed at peace: the pair stays warm about 86%
+        // of the time.
+        let (g, _, _) = bonded(100, true, 0);
+        let kept = (0..4_000u64)
+            .filter(|&seed| {
+                let pace = Pace {
+                    seed,
+                    ..pace.clone()
+                };
+                let mut seat = PacedSeat::new(AdvancedAi::new(), Some(pace.clone()));
+                seat.warm.insert(0);
+                seat.friends_before.insert(0);
+                seat.warm_up(&g, 1, &pace);
+                seat.warm.contains(&0)
+            })
+            .count();
+        assert!((3_300..3_580).contains(&kept), "{kept}");
+    }
+
+    #[test]
+    fn a_cold_pair_warms_at_the_live_band_rate_and_never_when_denounced() {
+        let warmed = |turn: u32, denounced: bool| {
+            let (mut g, _, pace) = bonded(turn, true, 0);
+            if denounced {
+                g.players[0].denounced_until.insert(1, turn + 10);
+            }
+            (0..20_000u64)
+                .filter(|&seed| {
+                    let pace = Pace {
+                        seed,
+                        ..pace.clone()
+                    };
+                    let mut seat = PacedSeat::new(AdvancedAi::new(), Some(pace.clone()));
+                    seat.warm_up(&g, 1, &pace);
+                    seat.warm.contains(&0)
+                })
+                .count()
+        };
+        // Band 91-120: 2.35%; band 1-30: 0.29%.
+        let late = warmed(100, false);
+        assert!((400..540).contains(&late), "{late}");
+        let early = warmed(10, false);
+        assert!((30..90).contains(&early), "{early}");
+        assert_eq!(warmed(100, true), 0);
+    }
+
+    #[test]
+    fn the_census_counts_met_turns_at_peace_and_friends() {
+        let (mut g, mut seat, pace) = bonded(100, true, 7);
+        seat.settle_bonds(&mut g, 1, &pace);
+        seat.warm.insert(0);
+        friendship_from(&mut g, 0, 1);
+        seat.settle_bonds(&mut g, 1, &pace);
+        let band = seat.bond_census[&0][bond_band(100)];
+        assert_eq!(band, [2, 0]);
+        g.turn = 101;
+        seat.settle_bonds(&mut g, 1, &pace);
+        assert_eq!(seat.bond_census[&0][bond_band(101)], [3, 1]);
+    }
+
+    #[test]
+    fn the_bands_and_the_salts() {
+        assert_eq!(bond_band(1), 0);
+        assert_eq!(bond_band(30), 0);
+        assert_eq!(bond_band(31), 1);
+        assert_eq!(bond_band(150), 4);
+        assert_eq!(bond_band(151), 5);
+        assert_eq!(bond_band(400), 5);
+        assert_eq!(WARM_HAZARD.len(), BOND_BANDS.len() + 1);
+        // The war roll is the one it always was; the friendship draws are
+        // their own.
+        assert_eq!(roll(7, 9, 3, 0), keyed_roll(7, 9, 3, 0, WAR_SALT));
+        assert_ne!(roll(7, 9, 3, 0), keyed_roll(7, 9, 3, 0, WARM_SALT));
+        assert_ne!(
+            keyed_roll(7, 9, 3, 0, WARM_SALT),
+            keyed_roll(7, 9, 3, 0, RENEWAL_SALT)
+        );
     }
 }
