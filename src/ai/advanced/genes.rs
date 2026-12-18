@@ -5000,6 +5000,12 @@ pub const GENES: &[Gene] = &[
     // a Culture seat takes Science through live turn 60. See
     // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
     Gene { tag: "culture-lane-hands-over-to-a-near-rival", field: "culture_lane_hands_over_to_a_near_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_lane_hands_over_to_a_near_rival, disable: AdvancedAi::disable_culture_lane_hands_over_to_a_near_rival },
+    // `deity-culture-lane-takes-science`: every live vanilla Deity Small game
+    // in the ledger (T11 12-05..16, 223): the Culture lane won 0 of 53 and was
+    // eliminated in 13; the Science lane won 26 of 131. At Deity a Culture
+    // seat takes Science on its first turn. See
+    // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+    Gene { tag: "deity-culture-lane-takes-science", field: "deity_culture_lane_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_deity_culture_lane_takes_science, disable: AdvancedAi::disable_deity_culture_lane_takes_science },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

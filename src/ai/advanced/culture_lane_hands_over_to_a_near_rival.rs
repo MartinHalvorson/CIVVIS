@@ -30,6 +30,15 @@
 //! within [`CULTURE_NEAR_RIVAL_TILES`] tiles of our capital. The retarget is
 //! permanent, as `religion-lane-hands-over`'s is. Far from every rival, or
 //! later, nothing changes. Off, nothing changes.
+//!
+//! **`deity-culture-lane-takes-science`** (the wider rule). At Deity a
+//! Culture-target seat with Science enabled takes Science on its first turn,
+//! wherever its neighbours stand. Every live vanilla Deity game on a Small
+//! map in the ledger (T11, 2026-12-05..16, 223 games): the Culture lane won
+//! 0 of 53 and was eliminated in 13, every day the lane was drawn. The Science
+//! lane won 26 of 131 (19 Diplomatic victories in 41 games with Diplomacy on,
+//! 7 Science victories in 90 with it off) and was eliminated in 11. Below
+//! Deity nothing changes.
 
 use super::*;
 
@@ -71,14 +80,27 @@ impl AdvancedAi {
     }
 
     /// See the module. Runs once a turn, before the turn reads its target.
-    /// A no-op with the gene off, on any other target, without Science, past
-    /// the window, or with no near rival.
+    /// A no-op with both genes off, on any other target, or without Science;
+    /// under `culture-lane-hands-over-to-a-near-rival` alone, also past the
+    /// window or with no near rival.
     pub(super) fn hand_over_a_threatened_culture_lane(&mut self, g: &Game, pid: usize) {
-        if !self.culture_lane_hands_over_to_a_near_rival
+        if !(self.culture_lane_hands_over_to_a_near_rival || self.deity_culture_lane_takes_science)
             || self.victory_target != Some(VictoryTarget::Culture)
             || !g
                 .victory_conditions
                 .is_enabled(VictoryTarget::Science.as_str())
+        {
+            return;
+        }
+        if self.deity_culture_lane_takes_science && g.difficulty == "deity" {
+            think!(self.journal(), Strategy, Strategy,
+                   "Handing the Culture lane to Science";
+                   "deity-culture-lane-takes-science: turn {}; at Deity the Culture lane won 0 of 53 live games",
+                   g.turn);
+            self.retarget(VictoryTarget::Science);
+            return;
+        }
+        if !self.culture_lane_hands_over_to_a_near_rival
             || g.turn > g.standard_duration(CULTURE_HANDOVER_LAST_STANDARD)
         {
             return;

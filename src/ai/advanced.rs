@@ -6752,6 +6752,10 @@ pub struct AdvancedAi {
     /// Science. See `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
     /// Opt-in.
     culture_lane_hands_over_to_a_near_rival: bool,
+    /// `deity-culture-lane-takes-science`: at Deity a Culture seat takes
+    /// Science on its first turn. See
+    /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
+    deity_culture_lane_takes_science: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See

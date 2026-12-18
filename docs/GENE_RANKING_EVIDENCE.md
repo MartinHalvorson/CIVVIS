@@ -168,6 +168,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `culture-lane-hands-over-to-a-near-rival` | off (unmeasured) | Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a rival city near its capital in the opening takes Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`. | 1 \| 1 |
+| `deity-culture-lane-takes-science` | off (unmeasured) | Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture seat takes Science on its first turn; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

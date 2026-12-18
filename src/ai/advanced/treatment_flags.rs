@@ -471,6 +471,10 @@ impl AdvancedAi {
         /// seat with a rival city near its capital in the opening takes
         /// Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
         culture_lane_hands_over_to_a_near_rival => enable_culture_lane_hands_over_to_a_near_rival, disable_culture_lane_hands_over_to_a_near_rival;
+        /// Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture
+        /// seat takes Science on its first turn; see
+        /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+        deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].
