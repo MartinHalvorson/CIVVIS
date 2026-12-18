@@ -325,7 +325,8 @@ mod tests {
     /// genomes that defer early opportunistic wars. Since a unit's fallback
     /// target reads only rival cities its seat has explored, a rival city is
     /// read twice on one board only after about turn 70 (seed 19: none kept
-    /// at 55 or 70, 16 at 90).
+    /// at 55 or 70, 16 at 90; none at 90 once the danger field also read
+    /// only what is in sight).
     const YIELD_TURNS: u32 = 90;
 
     /// Keeping yields between passes is an optimization, so the game it plays
@@ -341,33 +342,56 @@ mod tests {
     /// (`player::ViewYields`). So these runs plan on the board.
     #[test]
     fn keeping_yields_plays_the_same_game() {
-        let derived = run_with(
-            19,
-            YIELD_TURNS,
-            Options {
-                keeps_rival_yields: false,
-                fog_honest: false,
-                ..Options::default()
-            },
-        );
-        assert_eq!(derived.session.game.rival_yields_reused(), (0, 0));
-        for keeps_own_yields in [true, false] {
-            let kept = run_with(
-                19,
+        // The comparison is about keeping only if each kept run read some
+        // rival city twice on one board, and whether a game does follows the
+        // path it takes, which every change to play moves (seed 19 stopped
+        // doing so with fog-honest targets, seed 23 with the fog-honest home
+        // alarm). So the test plays the first of these seeds whose kept runs
+        // all reuse, and fails only if none does.
+        const SEEDS: [u64; 6] = [23, 22, 20, 21, 26, 19];
+        let kept_run = |seed: u64, keeps_own_yields: bool| {
+            run_with(
+                seed,
                 YIELD_TURNS,
                 Options {
                     keeps_own_yields,
                     fog_honest: false,
                     ..Options::default()
                 },
+            )
+        };
+        for seed in SEEDS {
+            let kept: Vec<_> = [true, false]
+                .into_iter()
+                .map(|own| (own, kept_run(seed, own)))
+                .collect();
+            if kept
+                .iter()
+                .any(|(_, run)| run.session.game.rival_yields_reused().0 == 0)
+            {
+                continue;
+            }
+            let derived = run_with(
+                seed,
+                YIELD_TURNS,
+                Options {
+                    keeps_rival_yields: false,
+                    fog_honest: false,
+                    ..Options::default()
+                },
             );
-            assert_eq!(
-                kept.checkpoints, derived.checkpoints,
-                "own cities kept: {keeps_own_yields}"
-            );
-            let (reused, _) = kept.session.game.rival_yields_reused();
-            assert!(reused > 0, "the run this compares must actually reuse");
+            assert_eq!(derived.session.game.rival_yields_reused(), (0, 0));
+            for (own, run) in &kept {
+                assert_eq!(
+                    run.checkpoints, derived.checkpoints,
+                    "seed {seed}, own cities kept: {own}"
+                );
+            }
+            return;
         }
+        panic!(
+            "no seed of {SEEDS:?} read a rival city twice: the comparison would be about nothing"
+        );
     }
 
     /// A shortcut is taken by the seats it is given to and by nobody else,
