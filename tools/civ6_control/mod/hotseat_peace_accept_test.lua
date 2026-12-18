@@ -107,8 +107,13 @@ diplomacy = {
 	IsAtWarWith = function(_, other) return war[other] == true end,
 	-- The turn each war began (`since`), nil when not set: no lock.
 	since = {},
+	-- The engine's own word, when set; else the shipped ten turns.
+	can = {},
 	GetAtWarChangeTurn = function(self, other) return self.since[other] end,
-	CanMakePeaceWith = function(self, other) return self.since[other] == nil or turn - self.since[other] >= 10 end,
+	CanMakePeaceWith = function(self, other)
+		if self.can[other] ~= nil then return self.can[other] end
+		return self.since[other] == nil or turn - self.since[other] >= 10
+	end,
 }
 local player = { GetDiplomacy = function() return diplomacy end }
 
@@ -797,6 +802,7 @@ check("written down as locked", field(last("peace_ai_offer"), "phase"), "peace_l
 check("with the turn the war began", field(last("peace_ai_offer"), "war_turn"), tostring(turn - 9))
 check("and the turns it needs", field(last("peace_ai_offer"), "war_min_turns"), "10")
 check("and the engine's own word", field(last("peace_ai_offer"), "can_make_peace"), "false")
+check("which decided it", field(last("peace_ai_offer"), "by"), "engine")
 local lockedRows = 0
 for _, line in ipairs(events) do
 	if line:find("peace_locked", 1, true) then lockedRows = lockedRows + 1 end
@@ -808,14 +814,53 @@ check("the tenth turn: the package is accepted", tick(player, 2, turn), 1)
 check("ACCEPTED", logged("send:ACCEPTED:2>4"), 1)
 check("no miss counted", (trade.aiPeaceAcceptMissed or {})[4], nil)
 diplomacy.since[4] = nil
+
+-- ★★ The engine's word, not the parameter (rhai5-match-20261218T075324Z:
+-- Maori on the Culture seat from 75, `CanMakePeaceWith` false at 83 and true
+-- at 88, while RHAI's `DIPLOMACY_WAR_MIN_TURNS` reads 15): thirteen turns in,
+-- with the engine saying yes, the peace order asks and the package is taken.
+GlobalParameters = { DIPLOMACY_WAR_MIN_TURNS = 15 }
+trade.aiPeaceTried, trade.aiPeaceAccepted, trade.aiPeaceLockSeen = {}, nil, nil
+turn = turn + 6
+diplomacy.since[4] = turn - 13
+pending, working = { [2] = { [4] = true } }, {}
+check("thirteen turns in, the engine saying yes: the order is not locked",
+	order("peace", 4) ~= "peace_locked", true)
+trade.aiPeaceTried, trade.aiPeaceAccepted = {}, nil
+package(gifts)
+check("and the package is accepted", tick(player, 2, turn), 1)
+check("no lock written", field(last("peace_ai_offer"), "phase"), "accepted")
+GlobalParameters = nil
+-- The engine saying no is a lock at any age.
+trade.aiPeaceTried, trade.aiPeaceAccepted, trade.aiPeaceLockSeen = {}, nil, nil
+turn = turn + 6
+diplomacy.since[4], diplomacy.can[4] = turn - 20, false
+package(gifts)
+check("twenty turns in, the engine saying no: the order asks nothing", order("peace", 4), "peace_locked")
+check("nothing accepted", logged("send:ACCEPTED"), 0)
+diplomacy.can[4] = nil
+-- Without the engine's word: the war's age against ten turns, or
+-- `HotseatAiPeaceLockTurns`.
+local canMake = diplomacy.CanMakePeaceWith
+diplomacy.CanMakePeaceWith = nil
+trade.aiPeaceTried, trade.aiPeaceAccepted, trade.aiPeaceLockSeen = {}, nil, nil
+turn = turn + 6
+diplomacy.since[4] = turn - 9
+package(gifts)
+check("no engine word, nine turns in: the order asks nothing", order("peace", 4), "peace_locked")
+check("decided by the war's age", field(last("peace_ai_offer"), "by"), "war_age")
+check("no engine word written", field(last("peace_ai_offer"), "can_make_peace"), nil)
+turn = turn + 1
+check("no engine word, the tenth turn: accepted", tick(player, 2, turn), 1)
 CivvisControlConfig.HotseatAiPeaceLockTurns = 3
 trade.aiPeaceTried, trade.aiPeaceAccepted = {}, nil
 turn = turn + 6
 diplomacy.since[4] = turn - 3
 pending, working = { [2] = { [4] = true } }, {}
 package(gifts)
-check("HotseatAiPeaceLockTurns shortens the lock", tick(player, 2, turn), 1)
+check("HotseatAiPeaceLockTurns shortens the fallback", tick(player, 2, turn), 1)
 CivvisControlConfig.HotseatAiPeaceLockTurns = nil
+diplomacy.CanMakePeaceWith = canMake
 diplomacy.since[4] = nil
 
 -- Switched off: offered back, as above.
