@@ -168,12 +168,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        let item = BasicAi::first_campus_item_with_budget(
-            g,
-            pid,
-            cid,
-            self.free_slot_campus_turn_budget(g),
-        )?;
+        let item =
+            BasicAi::first_campus_item_with_budget(g, pid, cid, BasicAi::FIRST_CAMPUS_MAX_TURNS)?;
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
             g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)
         });

@@ -791,55 +791,18 @@ fn the_first_breaker_is_reserved_while_the_army_stages() {
         .is_none());
 }
 
-/// See `SUPPLY_WALL_HP`: under `breaker-supply-scales` a high-walled target
-/// takes a second gun while one already stands, the strongest buildable.
+/// A high-walled target takes no second gun while one already stands.
 #[test]
-fn a_high_walled_target_is_supplied_with_guns_in_parallel() {
-    for gene in [false, true] {
-        let (mut g, mut ai, plan, home, target) = siege_gap_case();
-        ai.enable_lane_delegates_production_2();
-        if gene {
-            ai.enable_breaker_supply_scales_2();
-        }
-        g.players[0]
-            .techs
-            .insert(crate::name::Name::new("military_engineering"));
-        assert!(g.city_max_wall_hp(&g.cities[&target]) >= super::SUPPLY_WALL_HP);
-        // One gun already in the field.
-        g.spawn_unit("catapult", 0, g.cities[&home].pos);
-        let reserved = ai.reserve_delegated_domination_siege(&mut g, 0, &plan);
-        assert_eq!(reserved.is_some(), gene, "gene {gene}");
-        if gene {
-            assert_eq!(
-                g.cities[&home].queue.first(),
-                Some(&Item::Unit {
-                    unit: crate::name!("trebuchet"),
-                }),
-                "the strongest gun the city can build"
-            );
-        }
-    }
-}
-
-/// See `SUPPLY_STRENGTH_WINDOW`: under `breaker-supply-scales-2` a
-/// high-walled original capital takes a second gun while one already
-/// stands; a high-walled town does not.
-#[test]
-fn version_two_supplies_only_a_capital_in_parallel() {
-    for capital in [false, true] {
-        let (mut g, mut ai, plan, _home, target) = siege_gap_case();
-        ai.enable_lane_delegates_production_2();
-        ai.enable_breaker_supply_scales_2();
-        g.players[0]
-            .techs
-            .insert(crate::name::Name::new("military_engineering"));
-        g.cities.get_mut(&target).unwrap().is_capital = capital;
-        assert!(g.city_max_wall_hp(&g.cities[&target]) >= super::SUPPLY_WALL_HP);
-        let home = g.player_city_ids(0)[0];
-        g.spawn_unit("catapult", 0, g.cities[&home].pos);
-        let reserved = ai.reserve_delegated_domination_siege(&mut g, 0, &plan);
-        assert_eq!(reserved.is_some(), capital, "capital {capital}");
-    }
+fn a_high_walled_target_takes_no_second_gun_while_one_stands() {
+    let (mut g, mut ai, plan, home, _target) = siege_gap_case();
+    ai.enable_lane_delegates_production_2();
+    g.players[0]
+        .techs
+        .insert(crate::name::Name::new("military_engineering"));
+    g.spawn_unit("catapult", 0, g.cities[&home].pos);
+    assert!(ai
+        .reserve_delegated_domination_siege(&mut g, 0, &plan)
+        .is_none());
 }
 
 /// `breaker-reads-the-march`: a gun's road is priced at the share of its
