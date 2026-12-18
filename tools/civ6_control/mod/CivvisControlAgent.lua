@@ -16505,7 +16505,12 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	other = tonumber(other);
 	if other == nil or other < 0 or other == pid then return false, "deal_target_unmapped"; end
 	local kind = CivvisTrade.seatKind(other);
-	if kind == "ai" then return false, "deal_not_human"; end
+	if kind == "ai" then
+		if cfg.HotseatAcceptsAiDeals ~= false and CivvisTrade.seatParse(verb) == "ACCEPT" then
+			return CivvisTrade.seatAcceptAi(player, pid, other, x, turn);
+		end
+		return false, "deal_not_human";
+	end
 	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
 	if diplomacy == nil or try(function() return diplomacy:HasMet(other); end, false) ~= true then
 		return false, "deal_not_met";
@@ -16899,9 +16904,45 @@ end;
 -- of the peace arm: not while we win (`CivvisHotseatPeaceHeld`), the price
 -- budget, and nothing paid to a side losing ground. Off with
 -- `HotseatAiPeaceWaits = false`.
+--
+-- ★★★ AND A PACKAGE THE BUDGET PAYS IS ACCEPTED AS IT STANDS. Hotseat
+-- rhai5-match-20261218T040455Z: Khmer declared on HolyRoller at turn 40.
+-- Every ask of ours drew Khmer's counter in the same frame: peace for 3 Gold
+-- and 1 a turn at 48 to 63, peace with three items of its own to us at 88
+-- and 93. Each time the arm refused it and offered back our own peace, the
+-- counter came again, and the war was still running at turn 95. Of 26 such
+-- offers back in matches 5 and 6, 3 were followed by peace within three
+-- turns. The live ladder's rule is the same (`acceptPeaceCounter`, #8176):
+-- of 38 priced counters it took one, and that war ended the next turn; the
+-- 37 declined ran on 745 turns. So when their package passes every check
+-- above, and nothing of ours is pending, the seat now accepts it: our
+-- OUTGOING copy built item by item from theirs (`seatMirror`, the deal the
+-- price was read from, their gifts included), then ACCEPTED, as a seat
+-- accepts another seat's deal (`seatSend`). With our own ask pending it is
+-- withdrawn first and their package kept, not refused, for the accept on a
+-- later frame (`peace_ai_offer` phase `queued`, `accept` true). Whether it
+-- landed is read on the frames after: `accept_landed` once the war is over,
+-- `accept_missed` if we are still at war a turn later, and after
+-- `HotseatAiPeaceAcceptMisses` (default 2) misses that war goes back to the
+-- offer back above. Off with `HotseatAiPeaceAccepts = false`.
+--
+-- ★★ NOT INSIDE THE WAR'S FIRST TEN TURNS. The engine makes no peace in a
+-- war's first turns (10 in the shipped `DIPLOMACY_WAR_MIN_TURNS`). Hotseat
+-- rhai5-match-20261218T054224Z: Khmer declared on the Culture seat at turn
+-- 171; at 180 our ask drew Khmer's package, the seat accepted it, and the
+-- war ran on (`accept_missed` at 181). That one miss, inside the lock, ended
+-- accepts for the whole war: at 185, with peace open, the package was
+-- refused and our own offered back, the path that made peace 3 times in
+-- 26. Seat 0 accepted the same Khmer packages at 133 and 160, outside the
+-- lock, and both landed the same turn. So while the engine makes no peace
+-- (`CivvisTrade.aiPeaceLocked`: its own `CanMakePeaceWith`, else the war's
+-- age from `GetAtWarChangeTurn`) the arm neither accepts nor offers back
+-- (`peace_ai_offer` phase `peace_locked`, once a turn), the peace order asks
+-- nothing (`peace_locked`), and a miss no longer ends accepts on its own.
 CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	if cfg.Hotseat ~= true or cfg.HotseatTakesAiPeace == false then return false; end
 	if CivvisTrade.seatKind(subject) ~= "ai" then return false; end
+	if CivvisTrade.aiPeaceLocked(player, subject, turn) ~= nil then return false; end
 	local tried = CivvisTrade.aiPeaceTried or {};
 	CivvisTrade.aiPeaceTried = tried;
 	if CivvisTrade.aiPeaceQueued ~= nil and CivvisTrade.aiPeaceQueued[subject] ~= nil then
@@ -16949,13 +16990,35 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 		strategic = price.strategic, terms = #terms, gifts_left = gifts };
 	local ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 	row.ours_pending = ours;
+	local accepting = CivvisTrade.aiPeaceAccepts(subject);
+	-- Their package as it stands, when nothing of ours stands in the way.
+	if accepting and not ours and theirsLeft then
+		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+		if sent then
+			row.phase = "accepted";
+			emit("peace_ai_offer", row);
+			return true;
+		end
+		row.accept_why = why;
+	end
 	if ours then
 		row.withdrawn = CivvisK.attempt(function()
 			DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, subject);
 		end) == true;
 		ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
+		if accepting and row.accept_why == nil and not ours and theirsLeft then
+			local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+			if sent then
+				row.phase = "accepted";
+				emit("peace_ai_offer", row);
+				return true;
+			end
+			row.accept_why = why;
+		end
 	end
-	if theirsLeft then
+	-- Kept, not refused, while it may still be accepted on a later frame.
+	local keep = accepting and row.accept_why == nil and row.withdrawn == true;
+	if theirsLeft and not keep then
 		row.refused = CivvisK.attempt(function()
 			DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, subject);
 		end) == true;
@@ -16968,9 +17031,9 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 		if cfg.HotseatAiPeaceWaits ~= false and (row.withdrawn == true or row.refused == true) then
 			CivvisTrade.aiPeaceQueued = CivvisTrade.aiPeaceQueued or {};
 			CivvisTrade.aiPeaceQueued[subject] = { turn = turn, terms = terms, price = price,
-				gifts = gifts };
+				gifts = gifts, accept = keep or nil };
 			tried[subject] = last;
-			row.phase = "queued";
+			row.phase, row.accept = "queued", keep or nil;
 		end
 		emit("peace_ai_offer", row);
 		return false;
@@ -17019,6 +17082,197 @@ CivvisTrade.aiPeacePropose = function(pid, subject, terms, row)
 	end
 	return why;
 end;
+-- Whether the seat may accept `subject`'s package: on unless switched off,
+-- and not again in a war where `HotseatAiPeaceAcceptMisses` (default 2)
+-- accepts already missed.
+CivvisTrade.aiPeaceAccepts = function(subject)
+	if cfg.HotseatAiPeaceAccepts == false then return false; end
+	local missed = CivvisTrade.aiPeaceAcceptMissed ~= nil and CivvisTrade.aiPeaceAcceptMissed[subject] or nil;
+	return (tonumber(missed) or 0) < (tonumber(cfg.HotseatAiPeaceAcceptMisses) or 2);
+end;
+-- Whether our war with `subject` is still inside the turns in which the
+-- engine makes no peace. The engine's own word decides
+-- (`Diplomacy:CanMakePeaceWith`, the city-state screen's accessor): in
+-- rhai5-match-20261218T075324Z Maori declared on the Culture seat at turn
+-- 75 and it read false at 83 and true at 88. The parameter is not the rule:
+-- RHAI sets `DIPLOMACY_WAR_MIN_TURNS` to 15 (`RH_Ops.sql`), the lock read
+-- 15 at 88 and refused that turn's peace order, and the next one, at 93,
+-- made peace at once. Only when the engine does not answer, the war's age
+-- (`GetAtWarChangeTurn`) against `HotseatAiPeaceLockTurns`, default 10, the
+-- shipped value: an accept nine turns in missed (hotseat
+-- rhai5-match-20261218T054224Z, 171 to 180). Returns the turn the war began
+-- (or this turn) and the turns the fallback needs when locked, else nil.
+-- Written down once a turn (`peace_ai_offer` phase `peace_locked`, `by`
+-- `engine` or `war_age`).
+CivvisTrade.aiPeaceLocked = function(player, subject, turn)
+	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
+	if diplomacy == nil then return nil; end
+	if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then return nil; end
+	local since = tonumber(try(function() return diplomacy:GetAtWarChangeTurn(subject); end, nil));
+	if since ~= nil and (since < 0 or since > turn) then since = nil; end
+	local can = try(function() return diplomacy:CanMakePeaceWith(subject); end, nil);
+	local need = tonumber(cfg.HotseatAiPeaceLockTurns) or 10;
+	local by;
+	if can == true or can == false then
+		if can == true then return nil; end
+		by = "engine";
+	else
+		if since == nil or turn - since >= need then return nil; end
+		by = "war_age";
+	end
+	CivvisTrade.aiPeaceLockSeen = CivvisTrade.aiPeaceLockSeen or {};
+	if CivvisTrade.aiPeaceLockSeen[subject] ~= turn then
+		CivvisTrade.aiPeaceLockSeen[subject] = turn;
+		emit("peace_ai_offer", { turn = turn, target = subject, phase = "peace_locked",
+			war_turn = since, war_min_turns = need, can_make_peace = can, by = by });
+	end
+	return since or turn, need;
+end;
+-- Their pending package, read again: a peace the budget pays, and nothing
+-- paid to a side losing ground to us (the arm's own checks).
+CivvisTrade.aiPeacePriceHolds = function(pid, subject)
+	local theirs, deal = CivvisTrade.seatTheirs(pid, subject);
+	if theirs ~= true or deal == nil then return false; end
+	local price = try(function() return CivvisHotseatAiPeacePrice(deal, pid, subject); end, nil);
+	if price == nil or try(function() return CivvisTrade.peaceAffordable(pid, price); end, false) ~= true then
+		return false;
+	end
+	local asked = 0;
+	for _, key in ipairs({ "gold", "gold_per_turn", "towns", "favor", "strategic" }) do
+		asked = asked + (tonumber(price[key]) or 0);
+	end
+	if asked == 0 then return true; end
+	local hold = try(function() return CivvisHotseatPeaceHold(pid, subject); end, nil);
+	return not (hold ~= nil and hold.ground == true);
+end;
+-- Accept their pending package as it stands, as `seatSend` accepts a seat's
+-- deal: our OUTGOING copy of it (`seatMirror`, or the INCOMING copy when
+-- that is where it reached us), then ACCEPTED. True once sent; else why not.
+CivvisTrade.aiPeaceAccept = function(pid, subject, turn)
+	local sent, why = CivvisTrade.aiAcceptSend(pid, subject);
+	if not sent then return false, why; end
+	CivvisTrade.aiPeaceAccepted = CivvisTrade.aiPeaceAccepted or {};
+	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn };
+	return true;
+end;
+-- The send itself, no session: an AI's pending deal to us, accepted as it
+-- stands. True once sent; else false and why not.
+CivvisTrade.aiAcceptSend = function(pid, subject)
+	local _, deal, _, source = CivvisTrade.seatTheirs(pid, subject);
+	if deal == nil then return false, "accept_no_deal"; end
+	if source == "their_outgoing" then
+		local _, _, id = CivvisTrade.seatSides(deal, pid);
+		local mirrored, why = CivvisTrade.seatMirror(pid, subject, id);
+		if mirrored == nil then return false, why; end
+	else
+		pcall(function() DealManager.CopyIncomingToOutgoingWorkingDeal(pid, subject); end);
+		if try(function() return DealManager.AreWorkingDealsEqual(pid, subject); end, false) ~= true then
+			return false, "deals_not_equal";
+		end
+	end
+	local sent = CivvisK.attempt(function()
+		DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, subject);
+	end) == true;
+	if not sent then return false, "accept_threw"; end
+	return true;
+end;
+-- ★★★ HOTSEAT: A SEAT TAKES AN AI'S DEAL ITS OWN PRICE ACCEPTS. The `deal`
+-- order answered no Firaxis AI (`deal_not_human`): that was the sell/buy
+-- lane's, which opens a diplomacy session, and at the hotseat table that
+-- lane is not answered (17 `no_deal_response` in rhai5-match-20261218T054224Z
+-- by turn 152). So every deal an AI put to a seat waited, whatever the
+-- decider said of it. Across the series to match 6, the seats ordered 145
+-- ACCEPTs of an AI's pending deal, each one priced a gain by the decider
+-- (`own-price-answers-the-deal`), and all 145 were refused here: 29 Open
+-- Borders for 1 to 3 Gold to the Culture seat (tourism +25% to that civ), 8
+-- with a Great Work for us, 31 Gold for nothing, the rest luxury and Gold
+-- swaps. The peace arm's accept (#8272) sends ACCEPTED on an AI's pending
+-- deal with no session, and live (rhai5-match-20261218T054224Z, turn 133)
+-- it landed the same turn: Khmer's peace, a town returned. Now an ACCEPT
+-- order to an AI is sent the same way: our OUTGOING copy built item by item
+-- from theirs (`seatMirror`, hash-checked against the id the decider
+-- priced), then ACCEPTED. Not at war (peace is the peace arm's), not past
+-- one accept to that AI a turn, never a deal holding an agreement but Open
+-- Borders or a city of ours. A later frame says whether it landed
+-- (`deal_ai_accept` phase `landed`: their deal no longer pending) or missed
+-- (still pending, same id, a turn on); after a miss that AI's deals go back
+-- to `deal_not_human` for the match. A landed accept withdraws our own
+-- proposal to that AI if one is still pending, so it cannot land as well.
+-- Off with `HotseatAcceptsAiDeals = false`.
+CivvisTrade.seatAcceptAi = function(player, pid, other, x, turn)
+	local trade = CivvisTrade;
+	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
+	if diplomacy == nil or try(function() return diplomacy:HasMet(other); end, false) ~= true then
+		return false, "deal_not_met";
+	end
+	if try(function() return diplomacy:IsAtWarWith(other); end, false) == true then
+		return false, "deal_at_war";
+	end
+	if trade.aiDealMissed ~= nil and trade.aiDealMissed[other] == true then
+		return false, "deal_not_human";
+	end
+	if trade.sessions[other] ~= nil then return false, "deal_session_busy"; end
+	local accepted = trade.aiDealAccepted ~= nil and trade.aiDealAccepted[other] or nil;
+	if accepted ~= nil and accepted.turn == turn then return false, "deal_ai_accepted_this_turn"; end
+	local theirs, deal = trade.seatTheirs(pid, other);
+	if theirs ~= true or deal == nil then return false, "deal_none_incoming"; end
+	local _, _, id, count = trade.seatSides(deal, pid);
+	if (count or 0) == 0 then return false, "deal_none_incoming"; end
+	if x ~= nil and math.floor(x) ~= id then return false, "deal_changed"; end
+	for item in deal:Items() do
+		local kind = item:GetType();
+		if kind == DealItemTypes.AGREEMENTS
+				and try(function() return item:GetSubType(); end, nil) ~= DealAgreementTypes.OPEN_BORDERS then
+			return false, "deal_ai_agreement";
+		end
+		if DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES and item:GetFromPlayerID() == pid then
+			return false, "deal_ai_our_city";
+		end
+	end
+	local ours = try(function() return DealManager.HasPendingDeal(pid, other); end, nil) == true;
+	local sent, why = trade.aiAcceptSend(pid, other);
+	emit("deal_answer", { turn = turn, to = other, to_kind = "ai", verb = "ACCEPT",
+		action = "ACCEPTED", id = id, sent = sent, why = why, sessionless = true,
+		pending_from_us = ours });
+	if not sent then return false, why; end
+	trade.aiDealAccepted = trade.aiDealAccepted or {};
+	trade.aiDealAccepted[other] = { id = id, turn = turn };
+	return true, CivvisTrade.SEAT_DONE.ACCEPT;
+end;
+-- Whether each AI accept landed, read on a later frame: their deal no longer
+-- pending (landed), or still pending as the same deal a turn on (missed).
+CivvisTrade.aiDealCheck = function(pid, turn)
+	local trade = CivvisTrade;
+	if trade.aiDealAccepted == nil then return; end
+	for other, accepted in pairs(trade.aiDealAccepted) do
+		local theirs, deal = trade.seatTheirs(pid, other);
+		local same = false;
+		if theirs == true and deal ~= nil then
+			local _, _, id = trade.seatSides(deal, pid);
+			same = id == accepted.id;
+		end
+		local phase = nil;
+		if not same then
+			phase = "landed";
+		elseif turn > accepted.turn then
+			phase = "missed";
+		end
+		if phase ~= nil then
+			trade.aiDealAccepted[other] = nil;
+			local row = { turn = turn, target = other, id = accepted.id,
+				accepted_turn = accepted.turn, phase = phase };
+			if phase == "missed" then
+				trade.aiDealMissed = trade.aiDealMissed or {};
+				trade.aiDealMissed[other] = true;
+			elseif try(function() return DealManager.HasPendingDeal(pid, other); end, nil) == true then
+				row.withdrawn = CivvisK.attempt(function()
+					DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, other);
+				end) == true;
+			end
+			emit("deal_ai_accept", row);
+		end
+	end
+end;
 -- A kept offer (`CivvisHotseatAiPeace`, above): sent on the first frame both
 -- deals are gone, dropped after `HotseatAiPeaceQueueTurns` turns, or when
 -- the price no longer fits the peace budget. True once sent.
@@ -17031,6 +17285,21 @@ CivvisTrade.aiPeaceSendQueued = function(pid, subject, turn)
 		towns = queued.price.towns, favor = queued.price.favor,
 		strategic = queued.price.strategic, terms = #queued.terms, gifts_left = queued.gifts };
 	local ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
+	-- Our ask withdrawn and their package still there: accept it now.
+	if queued.accept and not ours and theirsLeft then
+		CivvisTrade.aiPeaceQueued[subject] = nil;
+		tried[subject] = turn;
+		row.accept = true;
+		local sent, why;
+		if CivvisTrade.aiPeacePriceHolds(pid, subject) then
+			sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+		else
+			sent, why = false, "price_moved";
+		end
+		row.phase, row.accept_why = sent and "accepted" or "accept_not_sent", why;
+		emit("peace_ai_offer", row);
+		return sent == true;
+	end
 	if ours or theirsLeft then
 		if turn - queued.turn < (tonumber(cfg.HotseatAiPeaceQueueTurns) or 2) then return false; end
 		CivvisTrade.aiPeaceQueued[subject] = nil;
@@ -17072,8 +17341,22 @@ CivvisHotseatAiPeaceTick = function(player, pid, turn)
 	for _, subject in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, nil) or {}) do
 		CivvisK.guard(function()
 			if subject == pid or CivvisTrade.seatKind(subject) ~= "ai" then return; end
-			if try(function() return diplomacy:IsAtWarWith(subject); end, false) ~= true then
+			local atWar = try(function() return diplomacy:IsAtWarWith(subject); end, false) == true;
+			-- Whether an accept of ours landed: at peace, or still at war a turn on.
+			local accepted = CivvisTrade.aiPeaceAccepted ~= nil and CivvisTrade.aiPeaceAccepted[subject] or nil;
+			if accepted ~= nil and (not atWar or turn > accepted.turn) then
+				CivvisTrade.aiPeaceAccepted[subject] = nil;
+				emit("peace_ai_offer", { turn = turn, target = subject, accepted_turn = accepted.turn,
+					phase = atWar and "accept_missed" or "accept_landed" });
+				if atWar then
+					CivvisTrade.aiPeaceAcceptMissed = CivvisTrade.aiPeaceAcceptMissed or {};
+					CivvisTrade.aiPeaceAcceptMissed[subject] =
+						(tonumber(CivvisTrade.aiPeaceAcceptMissed[subject]) or 0) + 1;
+				end
+			end
+			if not atWar then
 				if CivvisTrade.aiPeaceQueued ~= nil then CivvisTrade.aiPeaceQueued[subject] = nil; end
+				if CivvisTrade.aiPeaceAcceptMissed ~= nil then CivvisTrade.aiPeaceAcceptMissed[subject] = nil; end
 				return;
 			end
 			local queued = CivvisTrade.aiPeaceQueued ~= nil and CivvisTrade.aiPeaceQueued[subject] ~= nil;
@@ -19673,6 +19956,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- city of ours is falling to them (`CivvisHotseatPeaceHeld`).
 		if cfg.Hotseat == true and CivvisHotseatPeaceHeld(pid, subject, turn) then
 			return false, "peace_held_winning";
+		end
+		-- Nothing is asked, accepted or offered back inside the war's first
+		-- `DIPLOMACY_WAR_MIN_TURNS`: the engine makes no peace there
+		-- (`CivvisTrade.aiPeaceLocked`).
+		if cfg.Hotseat == true and CivvisTrade.aiPeaceLocked(player, subject, turn) ~= nil then
+			return false, "peace_locked";
 		end
 		-- A human seat's pending peace is taken before we ask our own.
 		if cfg.Hotseat == true and CivvisHotseatPeaceAccept(player, pid, subject, turn) then
@@ -31706,6 +31995,7 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisPace.batch(pid, turn, "after");
 	-- Hotseat: an AI's pending peace is answered on the frame it is read.
 	CivvisK.guard(function() CivvisHotseatAiPeaceTick(player, pid, turn); end);
+	if cfg.Hotseat == true then CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end); end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,

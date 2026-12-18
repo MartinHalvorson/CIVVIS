@@ -2842,6 +2842,12 @@ pub struct BasicAi {
     pub(crate) defend_where_you_stand: bool,
     /// Frozen historical movement; false for every current controller.
     pub(crate) legacy_movement: bool,
+    /// The fallback target scans (`nearest_enemy`, `nearest_enemy_for_unit`)
+    /// read only what this seat has seen: enemy units in sight, enemy cities
+    /// and camps on explored tiles. The live board holds nothing else. Synced
+    /// each turn from `AdvancedAi::battlefront_observation` (off on the
+    /// frozen anchor) and never set for a barbarian seat.
+    pub(crate) fog_honest_targets: bool,
     /// ★ THE BARBARIANS HUNT THE RELIGIOUS CORPS TOO. A Missionary beside a
     /// city it is converting stands still for three turns at zero movement,
     /// and in Civilization VI a raider that reaches it condemns it. Here the
@@ -4117,13 +4123,6 @@ impl BasicAi {
         self.barbarian_ranged_answer = false;
     }
 
-    /// A raider on the doorstep is answered before anything else is built,
-    /// bought when no defender exists, and a Scout is not a defender. See
-    /// `siege_preempts_the_queue` and `advanced/siege_response.rs`.
-    pub fn enable_siege_preempts_the_queue(&mut self) {}
-
-    pub fn disable_siege_preempts_the_queue(&mut self) {}
-
     /// Price a raider's life below a major's. See `barbarian_bargain`.
     pub fn enable_barbarian_bargain(&mut self) {
         self.barbarian_bargain = true;
@@ -4267,6 +4266,7 @@ impl BasicAi {
             quest_camp_errand: false,
             defend_where_you_stand: false,
             legacy_movement: false,
+            fog_honest_targets: false,
             barbarian_heretic_hunt: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,

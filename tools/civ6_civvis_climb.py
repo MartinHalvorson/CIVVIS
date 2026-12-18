@@ -4145,6 +4145,15 @@ def _main(resources: ExitStack) -> int:
     # Re-read per game, so the lane can be changed without restarting a
     # supervisor that has held its environment for days. See VICTORY_LANE_FILE.
     args.victory = operator_victory_lane(args.victory)
+    # This game's victory switches, read with its lane and held for the whole
+    # batch: a conductor deals a lane and its switches together, and deals the
+    # NEXT game's as soon as one launches. A retry after a start that made no
+    # game keeps the lane read here, so it must keep these switches too. Read
+    # per attempt, five locked-screen starts of one batch (12-17, 19:35Z on)
+    # each armed the batch's diplomatic lane under a newer deal's switches,
+    # Diplomatic off in four of them. Every `-contN` reload is handed the same
+    # list (`play_command`; see `civ6_play.requested_victories_off`).
+    args.victories_off = victories_off_policy()
     # Re-read per game as well: the deal channel is a policy-file key.
     args.deal_sessions = deal_sessions_mode(args.deal_sessions)
     args.deal_ask_on_tick = deal_ask_on_tick_mode(args.deal_ask_on_tick)
@@ -4222,7 +4231,7 @@ def _main(resources: ExitStack) -> int:
     if getattr(args, "difficulty_block_weights", None):
         block_prefix = run_tag_prefix()
         try:
-            schedule = difficulty_blocks_for(args, RUN_ROOT, block_prefix, victories_off_policy())
+            schedule = difficulty_blocks_for(args, RUN_ROOT, block_prefix, args.victories_off)
             if schedule is not None:
                 difficulty_blocks = resources.enter_context(schedule)
         except (OSError, ValueError) as exc:
@@ -4405,12 +4414,6 @@ def _main(resources: ExitStack) -> int:
             print(f"diagnostic {args.diagnostic_label!r}: "
                   f"input sha256={diagnostic['input_sha256']}", flush=True)
 
-        # This game's victory switches, read once here and handed to the attempt
-        # and to every `-contN` reload of it (`play_command`). A tournament
-        # conductor deals the NEXT game's switches as soon as this one launches,
-        # so a reload that read the policy itself refused its own saved game
-        # (`civ6_play.requested_victories_off`).
-        args.victories_off = victories_off_policy()
         play_log = (logs / f"{tag}-play.log").open("w")
         # ⚠ No `<tag>-brain.log` any more, and its absence is the point: an empty
         # file next to a real one reads as "the decider said nothing". The single

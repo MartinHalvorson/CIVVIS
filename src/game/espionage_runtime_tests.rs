@@ -872,6 +872,30 @@ fn cultural_dominance_uses_both_public_counters_and_the_actual_target() {
     );
 }
 
+/// A Counterspy costs an intruder what Civ VI's `UnitOperations` charges:
+/// `EnemyProbChange` 3 plus `EnemyLevelProbChange` 1 per level, the game
+/// counting levels from 1. So a fresh one takes four levels, not one, and each
+/// level after takes one more. A fresh Spy siphoning against a fresh
+/// Counterspy succeeds 20 times in 216 in the game.
+#[test]
+fn a_counterspy_costs_three_levels_plus_its_own_counted_from_one() {
+    let (mut game, _home, target, district) = game_with_spy_cities(774_272);
+    let plain = spy_with(&mut game, 0, target, "");
+    let mission = SpyMission {
+        kind: "siphon_funds".to_string(),
+        city: target,
+        target: district,
+        started: game.turn,
+        ends: game.turn + 8,
+    };
+    let open = game.spy_effective_level(plain, &mission);
+    let guard = counterspy_with(&mut game, 1, target, district, "");
+    assert_eq!(game.spies[&guard].level, 0, "a fresh Counterspy");
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 4);
+    game.spies.get_mut(&guard).unwrap().level = 2;
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 6);
+}
+
 fn counterspy_with(game: &mut Game, owner: usize, city: u32, target: Pos, promotion: &str) -> u32 {
     let id = spy_with(game, owner, city, promotion);
     game.spies.get_mut(&id).unwrap().mission = Some(SpyMission {

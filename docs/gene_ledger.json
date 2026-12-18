@@ -4047,11 +4047,6 @@
         12,
         -5
       ],
-      "score-seat-raises-wonders-3": [
-        -14,
-        4,
-        -10
-      ],
       "score-seat-takes-what-pays": [
         -4,
         0,
@@ -5572,7 +5567,6 @@
       "score-seat-holds-its-faith-strikes": "off",
       "score-seat-keeps-friends": "off",
       "score-seat-raises-wonders-2": "off",
-      "score-seat-raises-wonders-3": "off",
       "score-seat-takes-what-pays": "off",
       "score-seat-takes-what-pays-2": "on",
       "scout-first-opening": "off",

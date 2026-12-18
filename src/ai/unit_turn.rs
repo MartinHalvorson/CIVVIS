@@ -2268,6 +2268,17 @@ impl BasicAi {
             Some(m) => owner < 64 && (m & (1u64 << owner)) != 0,
             None => enemy_ids.contains(&owner),
         };
+        // Fog-honest seats aim only at what they have seen (see
+        // `fog_honest_targets`); barbarians and the frozen anchor read all.
+        let honest = self.fog_honest_targets && !self.barb;
+        let visible = honest.then(|| g.player_vision_frame(pid));
+        let explored = &g.players[pid].explored;
+        let known = |at: Pos| !honest || explored.contains(&at);
+        let seen = |unit: &crate::game::Unit| {
+            visible
+                .as_ref()
+                .is_none_or(|visible| g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid))
+        };
         let mut best: Option<(i32, Pos)> = None;
         // The camp's reported target is the raider's assignment. Prefer it
         // before the generic nearest-enemy scan, while still allowing a
@@ -2298,7 +2309,7 @@ impl BasicAi {
             return None;
         }
         for c in g.cities.values() {
-            if !is_enemy(c.owner) {
+            if !is_enemy(c.owner) || !known(c.pos) {
                 continue;
             }
             let d = g.wdist(pos, c.pos);
@@ -2315,7 +2326,7 @@ impl BasicAi {
             }
         }
         for u in g.units.values() {
-            if !is_enemy(u.owner) {
+            if !is_enemy(u.owner) || !seen(u) {
                 continue;
             }
             let d = g.wdist(pos, u.pos);
@@ -2343,7 +2354,7 @@ impl BasicAi {
                     // A camp counts as home ground out to the same six-tile
                     // ring a raider does.
                     let camp_radius = HOME_THREAT_RADIUS;
-                    for &cpos in g.barb_camps.keys() {
+                    for &cpos in g.barb_camps.keys().filter(|camp| known(**camp)) {
                         let d = g.wdist(pos, cpos);
                         if best.is_some_and(|b| (d, cpos) >= b) {
                             continue;
@@ -2393,9 +2404,17 @@ impl BasicAi {
         if check_minor_home && minor_home.is_none() {
             return None;
         }
+        // Fog-honest, as in `nearest_enemy`.
+        let honest = self.fog_honest_targets && !self.barb;
+        let visible = honest.then(|| g.player_vision_frame(pid));
         let mut best: Option<(i32, u8, Pos)> = None;
         for enemy in g.units.values() {
             if !is_enemy(enemy.owner) || !Self::waterborne(g, enemy.id) {
+                continue;
+            }
+            if visible.as_ref().is_some_and(|visible| {
+                !g.sees(visible, enemy.pos) || !g.unit_visible_to(enemy.id, pid)
+            }) {
                 continue;
             }
             let d = g.wdist(unit.pos, enemy.pos);
@@ -2411,7 +2430,7 @@ impl BasicAi {
             }
         }
         for city in g.cities.values() {
-            if !is_enemy(city.owner) {
+            if !is_enemy(city.owner) || (honest && !g.players[pid].explored.contains(&city.pos)) {
                 continue;
             }
             let d = g.wdist(unit.pos, city.pos);

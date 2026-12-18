@@ -322,8 +322,11 @@ mod tests {
     /// How far the yield tests play. Long enough for second cities, the first
     /// wars and a policy deck or two, which is where the passes that sweep
     /// every rival's cities start to run — including under peaceful default
-    /// genomes that defer early opportunistic wars.
-    const YIELD_TURNS: u32 = 55;
+    /// genomes that defer early opportunistic wars. Since a unit's fallback
+    /// target reads only rival cities its seat has explored, a rival city is
+    /// read twice on one board only after about turn 70 (seed 19: none kept
+    /// at 55 or 70, 16 at 90).
+    const YIELD_TURNS: u32 = 90;
 
     /// Keeping yields between passes is an optimization, so the game it plays
     /// and the documents it writes must be the ones the slow way gives. This

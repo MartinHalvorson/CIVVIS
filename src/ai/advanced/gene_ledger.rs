@@ -444,7 +444,6 @@ pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
         "naval-recon-3" => &["naval-recon", "naval-recon-2"],
         "power-the-laboratory-2" => &["power-the-laboratory"],
         "science-victory-drive-2" => &["science-victory-drive"],
-        "score-seat-raises-wonders-3" => &["score-seat-raises-wonders-2"],
         "settler-shelters-from-the-war-3" => &["settler-shelters-from-the-war-2"],
         _ => &[],
     }

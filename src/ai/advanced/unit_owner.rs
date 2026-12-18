@@ -270,14 +270,6 @@ impl ClaimCensus {
         ]
     }
 
-    /// `[crossed, deliberate, refused]` summed over every step, for one owner.
-    pub fn of_owner(&self, owner: Owner) -> [u32; 3] {
-        OrderStep::ALL.iter().fold([0; 3], |sum, step| {
-            let cell = self.of(owner, *step);
-            [sum[0] + cell[0], sum[1] + cell[1], sum[2] + cell[2]]
-        })
-    }
-
     /// Every crossing that happened and was not deliberate.
     pub fn crossings(&self) -> u32 {
         self.crossed.iter().flatten().sum()

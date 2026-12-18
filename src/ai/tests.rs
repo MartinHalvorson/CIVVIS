@@ -11860,3 +11860,35 @@ fn a_stranded_scientist_frees_the_queue() {
         .live_great_person_activation_resume_item(&game, 0, city)
         .is_some());
 }
+
+/// A fog-honest seat's fallback target is what it has seen: an enemy unit out
+/// of sight and a city on unexplored ground are not targets, an explored city
+/// is, and a seat that is not fog-honest (the frozen anchor) reads them all.
+#[test]
+fn a_fog_honest_fallback_target_is_one_the_seat_has_seen() {
+    let mut g = Game::new_full(2, 30, 20, 71_802, 300, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.barb_camps.clear();
+    g.found_city_for(0, (4, 8), None);
+    g.found_city_for(1, (16, 8), None);
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.players[0].explored.remove(&(16, 8));
+    let ours = g.spawn_test_unit("warrior", 0, (5, 8));
+    g.spawn_test_unit("warrior", 1, (13, 8));
+
+    let mut ai = BasicAi::new();
+    assert_eq!(ai.nearest_enemy(&g, 0, ours, &[1]), Some((13, 8)), "off");
+    ai.fog_honest_targets = true;
+    assert_eq!(ai.nearest_enemy(&g, 0, ours, &[1]), None);
+    g.players[0].explored.insert((16, 8));
+    assert_eq!(ai.nearest_enemy(&g, 0, ours, &[1]), Some((16, 8)));
+}

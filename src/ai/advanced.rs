@@ -8371,13 +8371,6 @@ pub struct AdvancedAi {
     score_seat_raises_wonders_2: bool,
     /// `score-seat-raises-wonders-2`: the hold last journalled.
     score_wonder_hold: Option<String>,
-    /// `score-seat-raises-wonders-3`: version 3, carrying version 2. Through a
-    /// "safety first" hold one lane stays open in a rear city, ten tiles or
-    /// more from every major at war with us or out-gunning us; war at the
-    /// gates closes it. See `advanced/score_wonders.rs`. Off by default.
-    score_seat_raises_wonders_3: bool,
-    /// `score-seat-raises-wonders-3`: the rear lane's state last journalled.
-    score_wonder_rear_note: Option<String>,
     /// `siege-goes-on-the-forecast`: the siege train goes, holds and stands
     /// down on the capture forecast, and the Objective Board ranks Siege rows
     /// by value x P / expected turns. Implies the reading. See
@@ -14660,7 +14653,16 @@ impl AdvancedAi {
         culture_pressure: Option<i32>,
     ) -> f64 {
         let mine = g.player_city_ids(pid);
-        let theirs = g.player_city_ids(other);
+        // Only rival cities on ground this seat has explored: the live board
+        // holds no other, so the native board must not range on them either.
+        // The frozen anchor (`legacy`, no `battlefront_observation`) keeps
+        // ranging on every city, as it always has.
+        let explored = &g.players[pid].explored;
+        let theirs: Vec<u32> = g
+            .player_city_ids(other)
+            .into_iter()
+            .filter(|cid| !self.battlefront_observation || explored.contains(&g.cities[cid].pos))
+            .collect();
         let distance = mine
             .iter()
             .flat_map(|a| {
@@ -24732,6 +24734,7 @@ impl AdvancedAi {
         self.observe_taken_civilians(g, pid);
         self.base.minor = g.players[pid].is_minor;
         self.base.barb = g.players[pid].is_barbarian;
+        self.base.fog_honest_targets = self.battlefront_observation && !self.base.barb;
         // `fresh-war-holds-the-home`: a war declared on us since our last
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
