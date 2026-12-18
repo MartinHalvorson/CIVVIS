@@ -7764,8 +7764,9 @@ fn ships_do_not_satisfy_a_domination_land_army_target() {
     for _ in 0..4 {
         game.spawn_test_unit("warrior", 1, muster);
     }
+    game.at_war.insert((0, 1));
     let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    domination.enable_peacetime_deterrence();
+    domination.enable_army_target_weighs_the_enemy();
     let ground_target = domination.enemy_weighted_army_target(&game, 0, 12);
     assert!(ground_target > 12);
     let land_power = game.land_military_power(0);
@@ -7790,7 +7791,7 @@ fn ships_do_not_satisfy_a_domination_land_army_target() {
     );
 
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_peacetime_deterrence();
+    science.enable_army_target_weighs_the_enemy();
     assert_eq!(science.enemy_weighted_army_target(&game, 0, 12), 12);
 }
 
@@ -11127,7 +11128,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
         }
         let temporary = game.spawn_test_unit("warrior", owner, candidate);
         let mut probe = AdvancedAi::new();
-        probe.enable_settler_threat_detour();
+        probe.enable_live_settler_capture_lessons();
         let visible = probe.battlefront_visibility(&game, 0);
         let safe_runner_up = if game.sees(&visible, candidate)
             && probe.settler_target_has_visible_route_threat(&game, 0, settler, target)
@@ -20918,10 +20919,6 @@ fn named_victory_targets_make_industrial_production_foundational() {
     named.refresh_research_weight(&game);
     let mut adaptive = named.clone();
     adaptive.victory_target = None;
-    // The deployed ledger may independently select the industrial-chain
-    // treatment. This control isolates the named-lane contract from that
-    // screenable choice.
-    adaptive.disable_industrial_chain_debt();
     assert!(
         named.industrial_production_foundation(&game),
         "an active named lane must carry the production contract"

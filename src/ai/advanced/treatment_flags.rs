@@ -1024,9 +1024,6 @@ impl AdvancedAi {
         /// `statue-road-takes-celestial-navigation`: see
         /// `advanced/statue_road_takes_celestial_navigation.rs`.
         statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
-        /// Opt-in gene `stranded-scientist-passes-the-claim`; see
-        /// `advanced/stranded_scientist_passes_the_claim.rs`.
-        stranded_scientist_passes_the_claim => enable_stranded_scientist_passes_the_claim, disable_stranded_scientist_passes_the_claim;
         /// Opt-in gene `science-lane-outlasts-the-futile-counter`; see
         /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
         science_lane_outlasts_the_futile_counter => enable_science_lane_outlasts_the_futile_counter, disable_science_lane_outlasts_the_futile_counter;
@@ -1229,10 +1226,6 @@ impl AdvancedAi {
         /// counting only our own cities. Native tournament games leave this
         /// disabled so their recorded ladders stay comparable.
         army_target_weighs_the_enemy => enable_army_target_weighs_the_enemy, disable_army_target_weighs_the_enemy;
-        /// Let the strongest met major raise the army target in peacetime, so
-        /// deterrence exists before any declaration. Native tournament games leave
-        /// this disabled so their recorded ladders stay comparable.
-        peacetime_deterrence => enable_peacetime_deterrence, disable_peacetime_deterrence;
         /// Credit the envoy scorer with the resources, bonuses and points a
         /// suzerainty pays, amortised over envoys still needed. See
         /// [`super::SUZERAIN_PRIZE`]. Off on the anchor, so a comparison against it
@@ -1377,9 +1370,6 @@ impl AdvancedAi {
         /// Refuse to found a city beyond the empire's Loyalty reach on ground the
         /// seat has not explored. See `frontier_loyalty`.
         frontier_loyalty => enable_frontier_loyalty, disable_frontier_loyalty;
-        /// Send a Settler to the best safe alternative site when a visible threat
-        /// blocks its route. See `settler_threat_detour`.
-        settler_threat_detour => enable_settler_threat_detour, disable_settler_threat_detour;
         /// Let any civilization build wonders on merit by pricing the fifteen score
         /// points a finished wonder pays. A wonder lane any civilization can reach
         /// on merit: the `Item::Wonder` arm learns the fifteen points
@@ -1529,13 +1519,6 @@ impl AdvancedAi {
         /// the front of an owned city queue, using the boost as a light tie-break.
         /// Opt-in gene `boost-wait-research-2`.
         boost_wait_research_2 => enable_boost_wait_research_2, disable_boost_wait_research_2;
-        /// Credit a technology or civic with the boosts it makes chaseable by
-        /// unlocking what their triggers need. The quarry Masonry's eureka wants
-        /// needs Mining first, Machinery's three Archers need Archery, and nothing
-        /// ever bought the permission. See [`AdvancedAi::boost_research_value`]. Opt-in gene
-        /// `boost-unlock-research`. Filed above the markers: the append-point check
-        /// reads a method line's first identifier.
-        boost_unlock_research => enable_boost_unlock_research, disable_boost_unlock_research;
         /// Pays the Envoy a city-state's quest promises on the unit or district family it asked for.
         /// The production queue reads the outstanding `train_unit_type` and
         /// `zone_district_type` quests and prices the item the city-state named
@@ -1656,10 +1639,6 @@ impl AdvancedAi {
         /// a turn trails the strongest major's by the floor ratio. See
         /// `advanced/yield_floors.rs`.
         culture_floor => enable_culture_floor, disable_culture_floor;
-        /// `gold-income-floor`: Markets, Lighthouses, gold-yielding buildings and
-        /// the Commercial Hub or Harbor are priced by the income the empire is
-        /// short of two Gold a turn per city. See `advanced/yield_floors.rs`.
-        gold_income_floor => enable_gold_income_floor, disable_gold_income_floor;
         /// A settler in the barbarians' hands is taken back: exempt from the
         /// duplicate-settler guard, first among adjacent captures, pursued out to
         /// `BARBARIAN_SETTLER_PURSUIT_RADIUS`. Gene `barbarian-settler-capture`;
@@ -1719,13 +1698,6 @@ impl AdvancedAi {
         /// live runs and a trade capacity of one for the whole game — thirteen
         /// cities on one Trade Route for 216 turns in 20260901T132005Z.
         trade_route_network => enable_trade_route_network, disable_trade_route_network;
-        /// `industrial-chain-debt` (OptIn): an Industrial Zone owes its
-        /// Workshop, Factory and plant the same flat debt a Campus owes its
-        /// Library, a regional building is worth the production it reaches, and
-        /// the Factory and plants join the buildings a repeatable project waits
-        /// behind. Measured motive: nine Industrial Zones, four Workshops, one
-        /// Factory and no plant at turn 216 of 20260901T132005Z.
-        industrial_chain_debt => enable_industrial_chain_debt, disable_industrial_chain_debt;
         /// `guard-breaks-the-pin`: a Settler's stacked guard strikes the raider
         /// whose zone of control pins the pair when the trade is worth it. See
         /// `advanced/siege_response.rs`.
@@ -1931,9 +1903,6 @@ impl AdvancedAi {
         /// Opt-in gene `culture-finish-at-the-observed-bar`; see
         /// [`Self::culture_finish_at_the_observed_bar`].
         culture_finish_at_the_observed_bar => enable_culture_finish_at_the_observed_bar, disable_culture_finish_at_the_observed_bar;
-        /// Opt-in gene `stage-march-keeps-to-land`; see
-        /// [`Self::stage_march_keeps_to_land`].
-        stage_march_keeps_to_land => enable_stage_march_keeps_to_land, disable_stage_march_keeps_to_land;
         /// Opt-in gene `breach-counts-nearby-guns`; see
         /// [`Self::breach_counts_nearby_guns`].
         breach_counts_nearby_guns => enable_breach_counts_nearby_guns, disable_breach_counts_nearby_guns;
@@ -2052,14 +2021,11 @@ impl AdvancedAi {
         /// [`Self::flipped_capital_finishes`].
         flipped_capital_finishes => enable_flipped_capital_finishes, disable_flipped_capital_finishes;
         /// Opt-in gene `siege-target-needs-a-road`; see
-        /// [`Self::reconcile_siege_roads`].
+        /// [`Self::capture_stand_down_on`].
         siege_target_needs_a_road => enable_siege_target_needs_a_road, disable_siege_target_needs_a_road;
         /// Opt-in gene `stranded-settler-leaves-the-corridor`; see
         /// [`Self::stranded_settler_leaves_the_corridor`].
         stranded_settler_leaves_the_corridor => enable_stranded_settler_leaves_the_corridor, disable_stranded_settler_leaves_the_corridor;
-        /// Opt-in gene `blocker-becomes-the-target`; see
-        /// [`Self::road_blocker_front`].
-        blocker_becomes_the_target => enable_blocker_becomes_the_target, disable_blocker_becomes_the_target;
         /// Opt-in gene `staging-gun-reads-the-shared-danger`; see
         /// [`Self::staging_gun_reads_the_shared_danger`].
         staging_gun_reads_the_shared_danger => enable_staging_gun_reads_the_shared_danger, disable_staging_gun_reads_the_shared_danger;
@@ -2112,9 +2078,6 @@ impl AdvancedAi {
         /// Opt-in gene `urban-planning-fills-the-slot`; see
         /// `AdvancedAi::urban_planning_fills_the_slot`.
         urban_planning_fills_the_slot => enable_urban_planning_fills_the_slot, disable_urban_planning_fills_the_slot;
-        /// Opt-in gene `siege-buys-the-passage`; see
-        /// [`Self::siege_buys_the_passage`].
-        siege_buys_the_passage => enable_siege_buys_the_passage, disable_siege_buys_the_passage;
         /// Opt-in gene `breakers-match-the-walls`; see
         /// [`Self::breakers_match_the_walls`].
         breakers_match_the_walls => enable_breakers_match_the_walls, disable_breakers_match_the_walls;
@@ -2129,9 +2092,6 @@ impl AdvancedAi {
         /// Opt-in gene `counterweight-from-the-first-convert`; see
         /// [`Self::first_convert_threat`] and [`Self::counterweight_need_for`].
         counterweight_from_the_first_convert => enable_counterweight_from_the_first_convert, disable_counterweight_from_the_first_convert;
-        /// Opt-in gene `long-road-names-the-blocker`; see
-        /// [`Self::long_road_names_the_blocker`].
-        long_road_names_the_blocker => enable_long_road_names_the_blocker, disable_long_road_names_the_blocker;
         /// Opt-in gene `stalled-settler-takes-a-safe-site`; see
         /// `advanced/stalled_settler_site.rs`.
         stalled_settler_takes_a_safe_site => enable_stalled_settler_takes_a_safe_site, disable_stalled_settler_takes_a_safe_site;
@@ -2263,11 +2223,6 @@ impl AdvancedAi {
         /// powers the most Factories) claims its queue. Opt-in gene
         /// `industrial-zone-claims-the-factory`; see `AdvancedAi::claim_factory`.
         industrial_zone_claims_the_factory => enable_industrial_zone_claims_the_factory, disable_industrial_zone_claims_the_factory;
-        /// A march whose dry road exists but cannot start this turn waits
-        /// without reading as a water hold. Opt-in gene
-        /// `dry-road-outlasts-a-blocked-step`; see
-        /// `AdvancedAi::dry_road_blocked_holds`.
-        dry_road_outlasts_a_blocked_step => enable_dry_road_outlasts_a_blocked_step, disable_dry_road_outlasts_a_blocked_step;
         /// Opt-in gene `luxury-swap-asks-2`; see
         /// `AdvancedAi::luxury_swap_asks_2`.
         luxury_swap_asks_2 => enable_luxury_swap_asks_2, disable_luxury_swap_asks_2;
@@ -3446,21 +3401,6 @@ impl AdvancedAi {
     pub fn disable_first_builder_reserve_2(&mut self) {
         self.first_builder_reserve_2 = false;
     }
-
-    /// Climb to a tier-2 government once Political Philosophy lands, instead of
-    /// playing the whole game on four policy slots. See
-    /// `AdvancedAi::government_ladder`; opt-in gene `government-ladder`. Filed
-    /// here rather than under a marker: the append-point check reads a method
-    /// line's first identifier.
-    pub fn enable_government_ladder(&mut self) {
-        self.government_ladder = true;
-        self.government_ladder_3 = false;
-    }
-
-    /// The twin of `enable_government_ladder`.
-    pub fn disable_government_ladder(&mut self) {
-        self.government_ladder = false;
-    }
     /// Fill an idle turn with something that is not a soldier, or leave it
     /// idle. See `AdvancedAi::never_an_empty_queue_2`; opt-in gene
     /// `never-an-empty-queue-2`, version two of `never-an-empty-queue`. Filed
@@ -4193,40 +4133,6 @@ impl AdvancedAi {
     pub fn disable_builders_cover_the_worked_backlog(&mut self) {
         self.builders_cover_the_worked_backlog = false;
         self.base.builders_cover_the_worked_backlog = false;
-    }
-
-    /// A water-locked Domination siege objective's guns and escorts cross as
-    /// one group. Opt-in gene `amphibious-siege-train`; see
-    /// `AdvancedAi::amphibious_hold_step`.
-    pub fn enable_amphibious_siege_train(&mut self) {
-        self.amphibious_siege_train = true;
-    }
-
-    /// The twin of `enable_amphibious_siege_train`; a crossing in hand is
-    /// dropped unless another version still runs.
-    pub fn disable_amphibious_siege_train(&mut self) {
-        self.amphibious_siege_train = false;
-        if !self.amphibious_on() {
-            self.amphibious_train = None;
-        }
-    }
-
-    /// Ocean-scale amphibious siege crossings for inland overseas capitals and
-    /// owned coastal shores. Opt-in gene `amphibious-siege-train-3`, a strict
-    /// superset of the retired `amphibious-siege-train-2`, turning off version
-    /// one so a seat plays one version; see `advanced/amphibious_siege_train_3.rs`.
-    pub fn enable_amphibious_siege_train_3(&mut self) {
-        self.amphibious_siege_train = false;
-        self.amphibious_siege_train_3 = true;
-    }
-
-    /// The twin of `enable_amphibious_siege_train_3`; a crossing in hand is
-    /// dropped unless another version still runs.
-    pub fn disable_amphibious_siege_train_3(&mut self) {
-        self.amphibious_siege_train_3 = false;
-        if !self.amphibious_on() {
-            self.amphibious_train = None;
-        }
     }
 
     /// Enable the separately measured staged Culture air-interception version.

@@ -23,31 +23,29 @@
 //! It adds no state. The precedence, most binding first:
 //!
 //! 1. `siege_taker` — `reserved_units`: the one unit a siege names to walk in.
-//! 2. `amphibious` — a member of the crossing in hand (`amphibious_member`).
-//! 3. `defend_post` — posted this turn on a threatened city's centre or ring
+//! 2. `defend_post` — posted this turn on a threatened city's centre or ring
 //!    (`defend_hold_plan.posts`; only with `defend-force-holds-the-city` or
 //!    its version two).
-//! 4. `settler_guard` — bound to a Settler (`settler_guards`,
+//! 3. `settler_guard` — bound to a Settler (`settler_guards`,
 //!    `settler_sea_guards`).
-//! 5. `civilian_guard` — reserved to cover a Builder (`builder_support`).
-//! 6. `siege_member` — in a Domination siege force that is staging or
+//! 4. `civilian_guard` — reserved to cover a Builder (`builder_support`).
+//! 5. `siege_member` — in a Domination siege force that is staging or
 //!    investing (`active_siege_member`, `staging_siege_member`).
-//! 7. `battle_plan` — the battle plan ordered it this turn
+//! 6. `battle_plan` — the battle plan ordered it this turn
 //!    (`battle_planner_ordered`; before this turn's plan runs the set still
 //!    holds last turn's units, which no longer count).
-//! 8. `recovering` — out to heal (`battle_planner_recovering`, the base
+//! 7. `recovering` — out to heal (`battle_planner_recovering`, the base
 //!    controller's `recovering_units`).
-//! 9. `wonder_clearance` — clearing a wonder site for a Settler.
-//! 10. `camp_bounty` — this turn's barbarian-camp errand (`camp_bounty_claims`).
-//! 11. `retainers_garrison` — garrisoning an Amenity-short city under
+//! 8. `wonder_clearance` — clearing a wonder site for a Settler.
+//! 9. `camp_bounty` — this turn's barbarian-camp errand (`camp_bounty_claims`).
+//! 10. `retainers_garrison` — garrisoning an Amenity-short city under
 //!     Retainers (`retainers_garrison_claims`).
 //!
 //! **Who acts for whom** ([`Owner::acts_for`]). A step that orders a unit
 //! acts for its owner when it is that claim's own step:
 //! - Sieges (`siege_taker`, `siege_member`) are ordered by the siege doctrine,
 //!   a rush siege and the falling-city takers. Members are also ordered by
-//!   the breakers and the amphibious train.
-//! - `amphibious` is ordered by its train and the siege doctrine.
+//!   the breakers.
 //! - `defend_post` is ordered by the defend-hold pre-pass and step, and by the
 //!   centre and garrison steps.
 //! - Guards (`settler_guard`, `civilian_guard`, `wonder_clearance`) are
@@ -97,7 +95,6 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Owner {
     SiegeTaker,
-    Amphibious,
     DefendPost,
     SettlerGuard,
     CivilianGuard,
@@ -111,9 +108,8 @@ pub enum Owner {
 
 impl Owner {
     /// Every owner, most binding first: the precedence `owner_of` reads.
-    pub const ALL: [Owner; 11] = [
+    pub const ALL: [Owner; 10] = [
         Owner::SiegeTaker,
-        Owner::Amphibious,
         Owner::DefendPost,
         Owner::SettlerGuard,
         Owner::CivilianGuard,
@@ -128,7 +124,6 @@ impl Owner {
     pub fn as_str(self) -> &'static str {
         match self {
             Owner::SiegeTaker => "siege_taker",
-            Owner::Amphibious => "amphibious",
             Owner::DefendPost => "defend_post",
             Owner::SettlerGuard => "settler_guard",
             Owner::CivilianGuard => "civilian_guard",
@@ -159,9 +154,8 @@ impl Owner {
             Owner::SiegeTaker => matches!(step, S::SiegeDoctrine | S::RushSiege | S::FallingCity),
             Owner::SiegeMember => matches!(
                 step,
-                S::SiegeDoctrine | S::RushSiege | S::FallingCity | S::Breaker | S::Amphibious
+                S::SiegeDoctrine | S::RushSiege | S::FallingCity | S::Breaker
             ),
-            Owner::Amphibious => matches!(step, S::Amphibious | S::SiegeDoctrine),
             Owner::DefendPost => {
                 matches!(step, S::DefendHold | S::CentreGarrison | S::Garrison)
             }
@@ -332,7 +326,6 @@ impl AdvancedAi {
     pub(super) fn claim_holds(&self, g: &Game, pid: usize, uid: u32, owner: Owner) -> bool {
         match owner {
             Owner::SiegeTaker => self.unit_is_reserved(uid),
-            Owner::Amphibious => self.amphibious_member(uid),
             Owner::DefendPost => {
                 self.defend_hold_on()
                     && self.defend_hold_plan.turn == g.turn

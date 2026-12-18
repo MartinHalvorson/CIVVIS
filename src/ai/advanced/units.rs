@@ -1071,13 +1071,6 @@ impl AdvancedAi {
             self.ordering(OrderStep::CentreGarrison);
             return acted;
         }
-        // `amphibious-siege-train`: a member of the crossing in hand takes
-        // the train's orders before anything else can land it at home. `None`
-        // with the gene off. See `advanced/amphibious_siege_train.rs`.
-        if let Some(acted) = self.amphibious_member_step(g, pid, uid) {
-            self.ordering(OrderStep::Amphibious);
-            return acted;
-        }
         // `domination-target-gets-its-breaker`: before the war a Ram or Tower
         // for the lane's target walks to the army before its walls. `None`
         // with the gene off. See `advanced/domination_target_gets_its_breaker.rs`.

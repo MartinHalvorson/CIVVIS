@@ -1,18 +1,18 @@
 {
   "coverage": {
-    "named": 36,
+    "named": 35,
     "never_named": 0,
     "never_named_treatments": [],
-    "withholdable": 36
+    "withholdable": 35
   },
   "derived": {
     "firaxis_only_count": 35,
-    "live_bridge_count": 71,
-    "native_engine_repair_count": 36,
-    "withholdable_live_count": 36
+    "live_bridge_count": 70,
+    "native_engine_repair_count": 35,
+    "withholdable_live_count": 35
   },
   "genome_coverage": {
-    "measured_by_a_screen": 54,
+    "measured_by_a_screen": 52,
     "resolved_by_a_screen": 15,
     "unreachable_by_any_screen": 43,
     "unreachable_toggles": [
@@ -145,7 +145,7 @@
       ]
     },
     "ENGINE_REPAIR_TREATMENTS": {
-      "declared_count": 36,
+      "declared_count": 35,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -155,7 +155,6 @@
         "blind-objective-units",
         "relief-targets-the-siege",
         "army-target-weighs-enemy",
-        "peacetime-deterrence",
         "war-economy",
         "bounded-recovery",
         "siege-commitment",
@@ -186,7 +185,7 @@
       ]
     },
     "ENGINE_REPAIR_WAR_TREATMENTS": {
-      "declared_count": 23,
+      "declared_count": 22,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -196,7 +195,6 @@
         "blind-objective-units",
         "relief-targets-the-siege",
         "army-target-weighs-enemy",
-        "peacetime-deterrence",
         "war-economy",
         "bounded-recovery",
         "siege-commitment",
@@ -254,7 +252,7 @@
       ]
     },
     "LIVE_BRIDGE_TREATMENTS": {
-      "declared_count": 71,
+      "declared_count": 70,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -264,7 +262,6 @@
         "blind-objective-units",
         "relief-targets-the-siege",
         "army-target-weighs-enemy",
-        "peacetime-deterrence",
         "war-economy",
         "bounded-recovery",
         "siege-commitment",

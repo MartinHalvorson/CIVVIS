@@ -149,16 +149,6 @@ const PROMOTE_HEAL_HP_CEILING: i32 = 75;
 /// 24 land units rather than 12 when it is being outweighed two to one, and
 /// stops there however far ahead the rival runs.
 const WARTIME_ARMY_CEILING: f64 = 2.0;
-/// Most the PEACETIME army target may be multiplied by when the strongest met
-/// major outweighs us, used by [`AdvancedAi::enemy_weighted_army_target`].
-/// Deterrence wants a standing army, not a war footing: run
-/// `civvis-20260803T220954Z` was declared on at 894 against 481 and lost six
-/// of seven cities at loyalty 100, so the peacetime target must move before
-/// the declaration — but it fires in nearly every game (someone met is almost
-/// always stronger), so its ceiling is deliberately far below
-/// [`WARTIME_ARMY_CEILING`]'s doubling. 1.5 asks a six-city empire at peace to
-/// hold 9 land units rather than 6 while it is outweighed, and stops there.
-const PEACETIME_DETERRENCE_CEILING: f64 = 1.5;
 /// Radius `threatened_city` scores hostiles in. A group already inside it is
 /// part of the defence rather than a column marching to it.
 const THREAT_RELIEF_RADIUS: i32 = 6;
@@ -1756,7 +1746,7 @@ const SETTLER_TARGET_HYSTERESIS_TURNS: u32 = 6;
 /// A visible hostile can make the *approach* to an otherwise excellent city
 /// site unsafe without making the site itself unsafe. Keep that corridor out
 /// of every settler's ranking briefly, then let it compete again once the
-/// military has had a chance to clear the blocker. See `settler_threat_detour`.
+/// military has had a chance to clear the blocker. See `settler_routing_recovery_on`.
 const SETTLER_THREAT_DETOUR_TURNS: u32 = 6;
 /// The top route-ranked alternate can share the same attack envelope. Try a
 /// few next-best sites before deciding there is no safe detour; this work runs
@@ -2547,15 +2537,6 @@ pub struct AdvancedAi {
     /// `bounded_recovery`. See [`AdvancedAi::enemy_weighted_army_target`] for the
     /// 94-of-188-turns measurement behind it.
     pub army_target_weighs_the_enemy: bool,
-    /// Let the strongest MET major weigh on the army target in peacetime, so
-    /// deterrence exists before a declaration instead of the target waking up
-    /// only once the war has started.
-    ///
-    /// **Off by default, live-bridge only**, on the same footing as
-    /// `bounded_recovery`. See [`AdvancedAi::enemy_weighted_army_target`] for
-    /// the collapse this answers: both army targets were blind until the war
-    /// started, and the leader declared at nearly two to one.
-    pub peacetime_deterrence: bool,
     /// Price a fogged objective city from this controller's last sighting of
     /// it, instead of scoring it as absent.
     ///
@@ -2916,7 +2897,7 @@ pub struct AdvancedAi {
     /// Settlement sites whose *approach* is temporarily blocked by a visible
     /// threat. Unlike `settler_avoid`, this is keyed by position rather than
     /// unit: a second Settler must not walk into the same blocked corridor
-    /// while the first one takes a safe alternate. See `settler_threat_detour`.
+    /// while the first one takes a safe alternate. See `settler_routing_recovery_on`.
     settler_threat_deferrals: BTreeMap<Pos, u32>,
     wonder_clearance: CowArc<BTreeMap<u32, wonder_clearance::Clearance>>,
     /// Sites a settler stood on and could not found, each with the turn its
@@ -4059,16 +4040,6 @@ pub struct AdvancedAi {
     /// `UNRESOLVED_MAJOR_BORDER_RADIUS` is retired before the walk and on
     /// arrival. Ordinary known-city sites remain governed by the forecast.
     pub frontier_loyalty: bool,
-    /// When a visible hostile blocks the next step to an otherwise sound
-    /// settlement target, defer that corridor briefly and send the Settler to
-    /// the best safe runner-up instead of spending several turns dodging it.
-    ///
-    /// The deferral is empire-wide but short-lived: another Settler does not
-    /// repeat the dangerous march, while the original site returns to the
-    /// ordinary ranking once the threat has had time to be cleared. This is a
-    /// native, off-by-default gene; `gene_screen` prices it through
-    /// `PRODUCTION_OPT_INS` before any promotion decision.
-    pub settler_threat_detour: bool,
     /// Price a Settler's walk in TURNS, and price each turn higher the longer
     /// the Settler has already been walking.
     ///
@@ -4823,11 +4794,6 @@ pub struct AdvancedAi {
     /// Choose a race while the opening can still earn a Prophet or Congress
     /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
     adaptive_early_victory: bool,
-    /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
-    /// crossings for inland overseas capitals and owned coastal shores
-    /// (superset of `amphibious-siege-train-2`). See
-    /// `advanced/amphibious_siege_train_3.rs`. Off by default.
-    amphibious_siege_train_3: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -5005,8 +4971,6 @@ pub struct AdvancedAi {
     builders_work_through_raiders: bool,
     /// Slot Serfdom while a queued Builder is close to completion.
     builder_charge_window: bool,
-    /// Opt-in governor relocation; see `governor_dividends`.
-    amani_follows_suzerainty: bool,
     /// Opt-in bottleneck reservation; see `higher_level_strategy`.
     builder_workforce_recovery: bool,
     /// Accepted replacement Builder reservation, retained through replanning
@@ -5075,10 +5039,6 @@ pub struct AdvancedAi {
     /// window. Opt-in gene `boost-wait-research-2`; see
     /// `advanced/boost_research.rs`.
     boost_wait_research_2: bool,
-    /// A node is worth the boosts it makes chaseable: the quarry Masonry wants
-    /// needs Mining first. Opt-in gene `boost-unlock-research`; see
-    /// `advanced/boost_research.rs`.
-    boost_unlock_research: bool,
     /// The production governor leans toward items the slotted deck makes
     /// cheap. Opt-in gene `build-what-cards-boost`; see
     /// `advanced/gold_and_cards.rs`.
@@ -5147,29 +5107,6 @@ pub struct AdvancedAi {
     /// `BREAKER_FASTEST_RATIO`, not by eight turns and half again. Opt-in gene
     /// `breaker-to-the-fastest`; see `siege_production.rs`.
     breaker_to_the_fastest: bool,
-    /// `blocker-becomes-the-target`: when `siege-target-needs-a-road` stands
-    /// a siege down for a major's closed borders, and that major passes the
-    /// version-2 declaration edge and holds an original capital, it becomes
-    /// the war: a second front beside the cut-off war, or the campaign's
-    /// target at peace, declared on without a staged siege (the army already
-    /// stands at its border). Over the 10-04/05 control runs 13 of 50
-    /// border-blocked siege windows (9 of the 19 the border dominated, 1,149
-    /// blocked unit-turns) were shut by such a major; we warred it later in 3.
-    /// Live King civvis-20261005T205644Z (game 163) stood Addis Ababa and
-    /// Harar down behind the Aztecs' borders at turns 169-170, 135 Aztec
-    /// military against our 1,622, and never declared on them. See
-    /// `advanced/siege_road.rs`. Off by default.
-    blocker_becomes_the_target: bool,
-    /// `amphibious-siege-train`: a Domination siege whose objective has no
-    /// dry road crosses the water as one group of guns and escorts, landing
-    /// together beside the target. See `advanced/amphibious_siege_train.rs`.
-    /// Off by default.
-    amphibious_siege_train: bool,
-    /// The crossing in hand under `amphibious-siege-train`, if any.
-    amphibious_train: Option<amphibious_siege_train::AmphibiousTrain>,
-    /// `amphibious-siege-train`: the (turn, target) of the last journalled
-    /// refusal, so a held column journals why once per turn.
-    amphibious_refused: Option<(u32, u32)>,
     /// `aqueduct-claims-the-capped-queue`: a city within one of its housing,
     /// Granary built, puts the legal Aqueduct it can finish in time ahead of
     /// the routine claims, the deterrent and the governor's rescoring. See
@@ -5396,11 +5333,6 @@ pub struct AdvancedAi {
     delegations_reach_every_rival: bool,
     /// `delegations-reach-every-rival`: the turn each rival was last asked.
     delegations_asked: BTreeMap<usize, u32>,
-    /// `dry-road-outlasts-a-blocked-step`: a Stage or Invest march whose dry
-    /// road exists but cannot start this turn (an enemy zone of control, or
-    /// our own units on every dry step) waits without reading as a water
-    /// hold. See `AdvancedAi::dry_road_blocked_holds`. Off by default.
-    dry_road_outlasts_a_blocked_step: bool,
     /// `campus-building-claims-the-queue`: a city whose standing Campus can
     /// build its next building (Library, else University, else Research
     /// Lab) puts it at the head of its queue over a deferrable head. See
@@ -7036,33 +6968,6 @@ pub struct AdvancedAi {
     guns_grind_the_walls: bool,
     /// `guns-grind-the-walls`: the sieges whose guns grind this turn.
     grinding_sieges: BTreeSet<u32>,
-    /// `industrial-chain-debt`: an Industrial Zone owes its Workshop,
-    /// Factory and power plant the same flat debt a Campus owes its
-    /// Library, and a regional building is worth the production it reaches.
-    ///
-    /// MEASURED on the live Emperor seat, 2026-09-01, game 20260901T132005Z:
-    /// nine Industrial Zones stood at turn 216 with four Workshops, ONE
-    /// Factory and no power plant, while the Campus chain in the same
-    /// empire ran 13 Campuses, 11 Libraries, 11 Universities. The Campus
-    /// chain is owed `RESEARCH_BUILDING_DEBT` per building; the Industrial
-    /// chain is owed nothing outside the single science-drive launch city,
-    /// a Workshop or Factory prices at 252 (three production at the lane
-    /// weight) and loses to Campus Research Grants at 60–177 a turn, and the
-    /// Factory's `regional_range` — production for every own city within
-    /// six tiles, which the engine models — was priced nowhere. The seat
-    /// entered the space race and its wars with the production base of a
-    /// six-city empire.
-    ///
-    /// With this on, a building of the Industrial Zone family in a city
-    /// holding one earns `INDUSTRIAL_BUILDING_DEBT` scaled by the building
-    /// chain horizon, plus `regional_production_reach` for the own cities
-    /// its range covers that no standing copy already reaches; the Factory
-    /// and the plants join the buildings a repeatable project waits behind
-    /// (`buildings_before_projects`). An explicit victory target carries the
-    /// same production-foundation contract; the opt-in remains available to
-    /// measure that policy for adaptive seats. Opt-in gene
-    /// `industrial-chain-debt`.
-    industrial_chain_debt: bool,
     /// `guard-breaks-the-pin`: a Settler's stacked guard strikes the raider
     /// whose zone of control pins the pair when the trade is worth it.
     /// Host-only; see `advanced/siege_response.rs`.
@@ -7072,15 +6977,11 @@ pub struct AdvancedAi {
     /// it. The key is the stable Civ 6 id when the live mirror provides one;
     /// native boards fall back to their stable in-game unit id.
     hostile_last_seen: BTreeMap<i64, RememberedHostile>,
-    /// `gold-income-floor`: Markets, Lighthouses, gold buildings and the
-    /// Commercial Hub or Harbor are priced by the income the empire is
-    /// short of the floor. See `advanced/yield_floors.rs`.
-    gold_income_floor: bool,
     /// `government-ladder-2`: keep climbing, and keep climbing longer while
     /// the field out-slots us. See `government_ladder_rung`.
     government_ladder_2: bool,
     /// Choose a government by its remaining civic cost per extra policy slot,
-    /// reserving time to use the upgrade. See `government_ladder`.
+    /// reserving time to use the upgrade. See `government_ladder_rung`.
     government_ladder_3: bool,
     /// While the opening is behind the pace and no city can build a Settler,
     /// the citizens work food. Opt-in gene `growth-to-settle`; see
@@ -7092,40 +6993,6 @@ pub struct AdvancedAi {
     /// conversion pressure. Off everywhere by default; opt-in gene
     /// `guru-heals-the-corps-2`.
     guru_heals_the_corps_2: bool,
-
-    /// Climb to a tier-2 government instead of stopping at the tier-1 one
-    /// Political Philosophy hands out.
-    ///
-    /// ★★★★ THE SELECTOR IS CORRECT AND NEVER GETS THE CHANCE. Every tier-2
-    /// government is gated on ONE civic — Monarchy on `divine_right`,
-    /// Merchant Republic on `exploration`, Theocracy on `reformed_church` —
-    /// and `strategic_government` already ranks all three above
-    /// `classical_republic` in every lane's priority list. It would adopt one
-    /// the turn the civic landed. The civic never lands: once
-    /// `political_philosophy` is owned, `advanced_research`'s `forced_goal`
-    /// falls to `_ => None` and the pick becomes the argmax of `civic_value`,
-    /// whose final `(value + 32) / sqrt(cost)` structurally forbids it. A
-    /// tier-2 gate pays `45 + 6*18 = 153` for the one government it unlocks
-    /// over `sqrt(440) = 21.0`; `political_philosophy` pays for THREE
-    /// governments plus a flat +70 over `sqrt(110) = 10.5`. The cheap era-1
-    /// civic wins that ratio forever, so the empire plays the whole game on
-    /// the four policy slots of `classical_republic` — the only tier-1
-    /// government with no military slot at all — instead of six.
-    ///
-    /// MEASURED on the live King seat, 2026-08-25: `CIVIC_EXPLORATION`,
-    /// `CIVIC_DIVINE_RIGHT` and `CIVIC_REFORMED_CHURCH` were reached in **0 of
-    /// 59 games**, and all 24 readable turn-150/200 snapshots were still
-    /// `GOVERNMENT_CLASSICAL_REPUBLIC`. The cost is not only the two slots: a
-    /// tier-2 government also carries 5 influence per turn against 3, two
-    /// envoys per threshold against one, two Diplomatic Favor per turn against
-    /// one, and Merchant Republic's `district_production_pct 15` and
-    /// `governor_gold_pct 10` on top.
-    ///
-    /// The gene supplies the goal the chooser is missing and nothing else:
-    /// `goal_pick` already walks the prerequisite chain to the cheapest
-    /// available ancestor, one civic per turn, and `strategic_government`
-    /// already does the adopting. Opt-in gene `government-ladder`.
-    government_ladder: bool,
 
     /// Confirmed native unit losses by (victim, opponent). None in simulated
     /// games; Some(empty) means the host has confirmed no casualties.
@@ -7389,10 +7256,6 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
-    /// `long-road-names-the-blocker`: a Stage march whose only dry road runs
-    /// the long way round a peaceful major's closed borders holds short of
-    /// them instead, naming that major. See `AdvancedAi::long_road_holds`.
-    long_road_names_the_blocker: bool,
     /// `luxury-buy-asks`: the live bridge asks a peaceful rival for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`). Off: no rival
     /// ever priced one -- 644 EQUALIZE asks of October 4-5, none closed.
@@ -8700,10 +8563,6 @@ pub struct AdvancedAi {
     /// threat's is re-posted to it. One spy per pad, as before. Requires and
     /// arms `science_threat_denial`; see `advanced/science_threat_denial.rs`.
     science_denial_spy_reads_the_leader: bool,
-    /// `siege-buys-the-passage`: the bridge's open-borders purchase also
-    /// asks the major whose closed borders hold a siege march. See
-    /// `siege_road::siege_passage_blockers`.
-    siege_buys_the_passage: bool,
     /// `siege-buys-the-gun-resource`: the bridge buys the Niter or Oil that
     /// stands between our tech and its better siege gun from a met major's
     /// trade screen. See `gun_resource::siege_gun_resource_wants`.
@@ -8712,21 +8571,12 @@ pub struct AdvancedAi {
     /// the units of the train bound for the campaign's objective or an
     /// active siege before any other. See `siege_train::upgrade_for_the_train`.
     siege_train_upgrades_first: bool,
-    /// `siege-target-needs-a-road`: a siege whose train is held on land for
-    /// want of a road (`stage-march-keeps-to-land`'s hold) by half or more of
-    /// its units three turns running is stood down at once, whatever the
-    /// breaker and muster waits say, and its owner leaves the campaign while
-    /// no land road from our cities reaches it. Live King
-    /// civvis-20261005T200350Z (game 158) mustered 7 to 18 units for Apu at
-    /// 0% ready from turn 129 to 160, the land road shut by Poland's closed
-    /// borders; over the 10-04/05 control runs 19 border-blocked siege
-    /// windows (306 siege-turns) converted 0 times. See
-    /// `advanced/siege_road.rs`. Off by default.
+    /// `siege-target-needs-a-road`: arms the capture stand-down's ranking
+    /// (`capture_stand_down_on`) without `capture-go-or-stand-down`'s own
+    /// stand-downs. Its road reading, which stood a siege down when its train
+    /// held short of the water, went with `come-ashore`. Off by default; on
+    /// in the live list.
     siege_target_needs_a_road: bool,
-    /// `siege-target-needs-a-road`: this turn's march outcomes per siege.
-    siege_road_tally: BTreeMap<u32, siege_road::RoadTally>,
-    /// `siege-target-needs-a-road`: captures stood down for want of a road.
-    siege_road_closed: BTreeMap<u32, siege_road::RoadClosed>,
     /// `stall-waits-for-the-breach`: a siege train still gathering on its
     /// staging ring around the breaker it waited for is not a siege that is
     /// not winning. `siege_mustering` counts its window from the turn the
@@ -8777,13 +8627,6 @@ pub struct AdvancedAi {
     /// body stands far from yields to a nearer city of the same rival without
     /// the value margin. See `stale_domination_objective_city`.
     stale_swap_reads_the_march: bool,
-    /// `stage-march-keeps-to-land`: a Stage or approach march of a land unit
-    /// standing on land takes the dry road however long it runs, or holds,
-    /// rather than stepping into the water, whenever `come-ashore` is on and
-    /// the ordinary route crosses water. An embarked unit is landed again at
-    /// home by `come-ashore` the next turn, so the crossing never completes.
-    /// See `siege_train::StageMarch`. Off by default.
-    stage_march_keeps_to_land: bool,
     /// `stalled-peace-spares-the-counter`: the fatigue clause's "the war has
     /// stalled" peace is not offered to a rival whose victory clock the
     /// Domination army answers. See `one_war::stalled_peace_spares`. Off by
@@ -9315,12 +9158,6 @@ pub struct AdvancedAi {
     /// Celestial Navigation by turn 60 Online. See
     /// `advanced/statue_road_takes_celestial_navigation.rs`. Opt-in.
     statue_road_takes_celestial_navigation: bool,
-    /// Opt-in gene `stranded-scientist-passes-the-claim`: the live bridge
-    /// passes on an offered Great Scientist the seat cannot use (Mead with
-    /// no foreign Campus to reach, Leakey off the Culture lane with no
-    /// Artifact) instead of letting the host claim them. See
-    /// `advanced/stranded_scientist_passes_the_claim.rs`.
-    stranded_scientist_passes_the_claim: bool,
     /// `stranded-scientist-passes-the-claim-2`: v1 plus Hildegard without a
     /// Holy Site and the space-race people with the technology victory off.
     /// See `advanced/stranded_scientist_passes_the_claim.rs`. Off by default.
@@ -9859,8 +9696,8 @@ const BUILDER_SUPPLY_FLOOR_BASE: f64 = 420.0;
 /// last resort, because the host cannot end a turn with an empty queue.
 const PRODUCTION_VETO_FLOOR: f64 = -9_000.0;
 
-/// The share of the game's turn budget inside which `government_ladder` still
-/// climbs. Half of 250 is turn 125, which leaves a tier-2 government's six
+/// The share of the game's turn budget inside which `government_ladder_rung`
+/// still climbs. Half of 250 is turn 125, which leaves a tier-2 government's six
 /// policy slots, two envoys per threshold and district production the larger
 /// half of the game to pay them back; past it the detour is the cost the
 /// shipped `civic_value` ratio was right to avoid.
@@ -9965,7 +9802,7 @@ pub(crate) const BORDER_STAGING_STANDS: usize = 6;
 /// `staging-reaches-the-border`: the band's outer limit (the muster line).
 pub(crate) const BORDER_STAGING_MAX: i32 = 8;
 
-/// See `industrial_chain_debt`: the Industrial Zone's own chain, appended to
+/// See `industrial_production_foundation`: the Industrial Zone's own chain, appended to
 /// `BUILDINGS_BEFORE_PROJECTS` under the opt-in or an explicit victory
 /// target's production-foundation contract. It stays out of the base list so
 /// #1811 remains exactly the treatment it was measured as.
@@ -9989,10 +9826,10 @@ const TRADE_NETWORK_CONQUEST_DISTRICT: f64 = 120.0;
 /// See `trade_route_network`: one Trade Route of capacity, the same flat
 /// debt a Campus owes each of its buildings (`RESEARCH_BUILDING_DEBT`).
 const TRADE_ROUTE_CAPACITY_VALUE: f64 = 240.0;
-/// See `industrial_chain_debt`: an Industrial Zone owes its Workshop,
+/// See `industrial_production_foundation`: an Industrial Zone owes its Workshop,
 /// Factory and plant what a Campus owes its Library.
 const INDUSTRIAL_BUILDING_DEBT: f64 = 240.0;
-/// See `industrial_chain_debt`: a reached city's share of a regional
+/// See `industrial_production_foundation`: a reached city's share of a regional
 /// building's production, discounted because the reach is a projection
 /// over cities whose queues and citizens this valuation cannot see.
 const REGIONAL_PRODUCTION_REACH_DISCOUNT: f64 = 0.5;
@@ -10706,8 +10543,8 @@ mod siege_train;
 /// Choose siege promotions for the active campaign walls.
 mod siege_promotions_open_the_walls;
 
-/// `siege-target-needs-a-road`: a siege the army cannot walk to is stood
-/// down. See `advanced/siege_road.rs`.
+/// Whether a road blocker reads weak enough to declare on. See
+/// `advanced/siege_road.rs`.
 mod siege_road;
 
 /// `siege-buys-the-gun-resource`: the Niter or Oil our better siege gun
@@ -10857,11 +10694,9 @@ mod order_retry;
 /// `advanced/gold_and_cards.rs`.
 mod gold_and_cards;
 
-/// `culture-floor` and `gold-income-floor`: the Amphitheatre out from under
-/// the Great Work veto and the Theatre Square priced while culture trails
-/// the field; Markets, Lighthouses and the Commercial Hub priced by the
-/// income the empire is short. Two opt-in genes; see
-/// `advanced/yield_floors.rs`.
+/// `culture-floor`: the Amphitheatre out from under the Great Work veto and
+/// the Theatre Square priced while culture trails the field. An opt-in gene;
+/// see `advanced/yield_floors.rs`.
 mod yield_floors;
 
 mod maori_founds_from_the_sea;
@@ -10911,13 +10746,6 @@ mod wounded_ship_sails_on;
 /// `wounded-walks-home-to-heal`: see `advanced/wounded_walks_home_to_heal.rs`.
 mod wounded_walks_home_to_heal;
 
-/// `amphibious-siege-train`: a water-locked siege objective's guns and
-/// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
-mod amphibious_siege_train;
-/// `amphibious-siege-train-3`: ocean-scale amphibious siege crossings for
-/// inland overseas capitals and owned coastal shores. See
-/// `advanced/amphibious_siege_train_3.rs`.
-mod amphibious_siege_train_3;
 /// `anvil-spares-the-one-blow`: the Anvil keeps the city tile and spares its
 /// soldiers posts where one blow removes them. See
 /// `advanced/anvil_spares_the_one_blow.rs`.
@@ -11821,7 +11649,6 @@ impl AdvancedAi {
         self.spreader_hold_streaks.get_mut().clear();
         self.force_groups.clear();
         self.force_groups_dirty = true;
-        self.amphibious_train = None;
     }
 
     /// Carry unit-keyed memory across a rebuilt board. See
@@ -11830,7 +11657,6 @@ impl AdvancedAi {
     pub fn remap_unit_memory(&mut self, map: &BTreeMap<u32, u32>) {
         self.builder_support.clear();
         self.base.remap_unit_memory(map);
-        self.remap_envoy_road_units(map);
         // Recovery follows the host unit through a fresh-board rebuild. An
         // old native id can now belong to a healthy survivor, while a missing
         // mapping means the recovering unit is no longer on the host board.
@@ -14929,12 +14755,6 @@ impl AdvancedAi {
         if other == pid || !player.alive || player.is_barbarian {
             return false;
         }
-        // `siege-target-needs-a-road`: a rival whose siege was stood down for
-        // want of a road, with no land road from our cities to any of its
-        // cities, is out of the ranking while the road stays shut.
-        if self.siege_road_cuts_off(g, pid, other) {
-            return false;
-        }
 
         // Preserve an already active war even if a loaded legacy position has
         // contradictory diplomacy. Outside war, relationship commitments are
@@ -17943,7 +17763,7 @@ impl AdvancedAi {
     /// those cities productive even when the evidence ledger correctly keeps
     /// the separately screenable adaptive gene off.
     fn industrial_production_foundation(&self, g: &Game) -> bool {
-        self.industrial_chain_debt || self.active_victory_target(g).is_some()
+        self.active_victory_target(g).is_some()
     }
 
     /// Whether `city` holds a standing district of `family`.
@@ -17953,7 +17773,7 @@ impl AdvancedAi {
             .any(|built| g.district_family(*built).as_str() == family)
     }
 
-    /// See `industrial_chain_debt`: the production a regional building
+    /// See `industrial_production_foundation`: the production a regional building
     /// (Factory, power plant) adds to every other own city within its range
     /// that no standing copy already reaches, at the lane's weight.
     fn regional_production_reach(
@@ -18233,7 +18053,6 @@ impl AdvancedAi {
                 if from.class != "military"
                     || from.siege
                     || matches!(from.domain.as_deref(), Some("sea" | "air"))
-                    || self.amphibious_locked(uid)
                 {
                     return None;
                 }
@@ -18357,48 +18176,11 @@ impl AdvancedAi {
             && self.advanced_support_production(g, pid, plan)
     }
 
-    /// The live peacetime deterrence target is normally a small multiplier of
-    /// the ordinary one-unit-per-city floor. Return its raised target only
-    /// while the empire is peacefully short of it: Conquest and Recovery own
-    /// their stronger wartime redirects below, and an unmet rival must remain
-    /// invisible through [`Self::enemy_weighted_army_target`].
-    fn peacetime_deterrence_force_gap(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<usize> {
-        if !self.peacetime_deterrence
-            || matches!(
-                plan.strategy,
-                GrandStrategy::Conquest | GrandStrategy::Recovery
-            )
-            || g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            })
-        {
-            return None;
-        }
-        let city_count = g.player_city_ids(pid).len();
-        let desired = self.enemy_weighted_army_target(g, pid, city_count);
-        let counts = self.counts(g, pid);
-        let land = counts
-            .military
-            .saturating_sub(counts.naval + counts.aircraft);
-        (desired > city_count && land < desired).then_some(desired)
-    }
-
     /// A live strategic pivot must reach city queues, not only policies and
     /// unit orders. Pause repeatable economic projects when Conquest or
     /// Recovery has a real land-force gap; item progress remains banked and
-    /// can resume after the emergency. The same direct handoff applies to the
-    /// live-only peacetime deterrence floor, which may claim an idle city
-    /// before the adaptive Science governor fills it. One-off and victory
-    /// projects are never interrupted here.
+    /// can resume after the emergency. One-off and victory projects are never
+    /// interrupted here.
     fn redirect_repeatable_projects_for_force_gap(
         &self,
         g: &mut Game,
@@ -18408,16 +18190,14 @@ impl AdvancedAi {
         if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid)) {
             return;
         }
-        let peacetime_target = self.peacetime_deterrence_force_gap(g, pid, plan);
         if !matches!(
             plan.strategy,
             GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) && peacetime_target.is_none()
-        {
+        ) {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        let desired_land = peacetime_target.unwrap_or(2 * city_ids.len());
+        let desired_land = 2 * city_ids.len();
         for cid in city_ids {
             let counts = self.counts(g, pid);
             let land = counts
@@ -18431,12 +18211,6 @@ impl AdvancedAi {
                     let spec = &g.rules.projects[project];
                     spec.repeatable
                         && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty())
-                }
-                // This branch is intentionally limited to the pre-war target.
-                // Wartime production still enters through its ordinary plan,
-                // rather than seizing every empty queue after a declaration.
-                None => {
-                    peacetime_target.is_some() && !self.domination_bomber_queue_needed(g, pid, cid)
                 }
                 _ => false,
             };
@@ -18524,81 +18298,6 @@ impl AdvancedAi {
             }
             _ => Self::active_queue_is_defensive(g, item),
         }
-    }
-
-    /// The normal siege picker waits for damage before returning a queue item.
-    /// That is correct for a passing patrol, but a plan that has already named
-    /// this city while a major war is active has stronger evidence: the contact
-    /// is a locally competitive hostile force, not merely a scout. Reuse the
-    /// same wall-first/local-land-defender order as the damage path so the
-    /// threatened city can reclaim a Settler before the first hit lands. If a
-    /// visible hostile can already execute an attack on the City Center, put
-    /// the local defender first unless the host says Ancient Walls finish no
-    /// later. Both require production time; imminence does not make a unit
-    /// immediate, and a completed first wall also unlocks city bombardment.
-    fn culture_border_siege_walls_item(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: u32,
-        plan: &StrategicPlan,
-    ) -> Option<Item> {
-        if !self.peacetime_deterrence
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || matches!(
-                plan.strategy,
-                GrandStrategy::Conquest | GrandStrategy::Recovery
-            )
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
-        {
-            return None;
-        }
-        let wall = Item::Building {
-            building: crate::name!("walls"),
-        };
-        if !g.can_produce(pid, city, &wall) {
-            return None;
-        }
-        let visible = g.player_vision_frame(pid);
-        let center = g.cities[&city].pos;
-        for other in &g.players {
-            if other.id == pid
-                || !other.alive
-                || other.is_minor
-                || other.is_barbarian
-                || !g.has_met(pid, other.id)
-                || g.same_team(pid, other.id)
-                || g.are_friends(pid, other.id)
-                || g.alliance_with(pid, other.id).is_some()
-            {
-                continue;
-            }
-            let mut troops = 0;
-            let mut siege = false;
-            for unit in g.units.values().filter(|unit| unit.owner == other.id) {
-                let spec = &g.rules.units[unit.kind];
-                if spec.class != "military"
-                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    || g.wdist(center, unit.pos) > 4
-                    || !g.sees(&visible, unit.pos)
-                    || !g.unit_visible_to(unit.id, pid)
-                {
-                    continue;
-                }
-                troops += 1;
-                siege |= spec.siege;
-            }
-            if troops >= 3 && siege {
-                return Some(wall);
-            }
-        }
-        None
     }
 
     /// Restore the exact defense selected before diplomacy and production had
@@ -19200,29 +18899,6 @@ impl AdvancedAi {
             // Frozen historical controllers retain their original census.
             if self.victory_planning || self.active_victory_target(g).is_some() {
                 counts = self.counts_without_city_queue(g, pid, cid);
-            }
-            // Pharsalos started a twelve-turn Campus beside a visible Roman
-            // siege party; five-turn walls were requested only after war began.
-            if let Some(wall) = self.culture_border_siege_walls_item(g, pid, cid, plan) {
-                if g.cities[&cid]
-                    .queue
-                    .first()
-                    .is_some_and(|item| Self::active_queue_is_defensive(g, item))
-                {
-                    continue;
-                }
-                if g.apply(
-                    pid,
-                    &Action::Produce {
-                        city: cid,
-                        item: wall,
-                    },
-                )
-                .is_ok()
-                {
-                    self.clear_idle_production_streak(cid);
-                    continue;
-                }
             }
             // What this city is already committed to, and what that is worth
             // *now*. Without preemption a non-empty queue is skipped outright,
@@ -20485,18 +20161,6 @@ impl AdvancedAi {
     /// target arbitrarily high and the empire builds nothing but units, which
     /// is the failure `civvis-civ6-all-army-no-economy` records. #962's
     /// affordability gate bounds the *purchase* side; this bounds the *want*.
-    ///
-    /// The wartime term alone left the target blind until the declaration.
-    /// Run `civvis-20260803T220954Z` founded seven cities, Mali declared at
-    /// t157 holding 894 military against our 481, and six cities fell at
-    /// loyalty 100 — the army target read satisfied right up to the war it
-    /// could no longer win. `peacetime_deterrence` adds the missing regime:
-    /// the strongest MET major weighs on the target in peace, under
-    /// [`PEACETIME_DETERRENCE_CEILING`], far below the wartime doubling,
-    /// because deterrence wants a standing army rather than a war footing.
-    /// Met-gated so fog stays honest: a rival this seat has never met cannot
-    /// size its army. The two terms combine by `max`, never by product, so
-    /// the overall bound stays [`WARTIME_ARMY_CEILING`].
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
         // The target below sizes LAND bodies. In a Domination campaign a
         // Caravel on another coast cannot make a nearby field army safe, even
@@ -20507,46 +20171,28 @@ impl AdvancedAi {
             g.military_power(pid)
         }
         .max(1.0);
-        let strongest_ratio = |at_war_only: bool, ceiling: f64| -> f64 {
-            let strongest = g
-                .players
-                .iter()
-                .filter(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_barbarian
-                        && !player.is_minor
-                        && if at_war_only {
-                            g.is_at_war(pid, player.id)
-                        } else {
-                            // ⚠ `has_met` answers `true` for a TEAMMATE, so
-                            // without this an ally's army would size ours.
-                            // The wartime arm excludes them for free, because
-                            // a team is never at war with itself.
-                            g.has_met(pid, player.id) && !g.same_team(pid, player.id)
-                        }
-                })
-                // Rival units can be hidden by fog. Keep their reported total
-                // as a conservative bound; only our roster can be split by domain.
-                .map(|player| g.military_power(player.id))
-                .fold(0.0_f64, f64::max);
-            if strongest <= 0.0 {
-                1.0
-            } else {
-                (strongest / ours).clamp(1.0, ceiling)
-            }
-        };
-        let wartime = if self.army_target_weighs_the_enemy {
-            strongest_ratio(true, WARTIME_ARMY_CEILING)
-        } else {
+        if !self.army_target_weighs_the_enemy {
+            return shipped;
+        }
+        let strongest = g
+            .players
+            .iter()
+            .filter(|player| {
+                player.id != pid
+                    && player.alive
+                    && !player.is_barbarian
+                    && !player.is_minor
+                    && g.is_at_war(pid, player.id)
+            })
+            // Rival units can be hidden by fog. Keep their reported total
+            // as a conservative bound; only our roster can be split by domain.
+            .map(|player| g.military_power(player.id))
+            .fold(0.0_f64, f64::max);
+        let ratio = if strongest <= 0.0 {
             1.0
-        };
-        let deterrence = if self.peacetime_deterrence {
-            strongest_ratio(false, PEACETIME_DETERRENCE_CEILING)
         } else {
-            1.0
+            (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING)
         };
-        let ratio = wartime.max(deterrence);
         ((shipped as f64) * ratio).ceil() as usize
     }
 
@@ -22360,7 +22006,7 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
-                    // See `industrial_chain_debt`: the same sentence as
+                    // See `industrial_production_foundation`: the same sentence as
                     // `research_debt` for the production chain, plus the
                     // cities a Factory or plant reaches. An explicit victory
                     // target carries this production foundation too.
@@ -22548,7 +22194,6 @@ impl AdvancedAi {
                         + nobel_peace_favor
                         + wartime_infrastructure_debt
                         + self.culture_floor_building_bonus(g, pid, spec)
-                        + self.gold_floor_building_bonus(g, pid, *building, spec)
                         + self.dig_museum_bonus(g, pid, *building)
                         + if building == "monument" && g.turn < 120 {
                             240.0
@@ -23846,11 +23491,7 @@ impl AdvancedAi {
             for with in &military[index + 1..] {
                 let a = &g.units[unit];
                 let b = &g.units[with];
-                if a.kind != b.kind
-                    || self.combination_refused(*unit, *with)
-                    || self.amphibious_locked(*unit)
-                    || self.amphibious_locked(*with)
-                {
+                if a.kind != b.kind || self.combination_refused(*unit, *with) {
                     continue;
                 }
                 let tier = if native_rules {

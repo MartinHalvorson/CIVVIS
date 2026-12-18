@@ -141,7 +141,7 @@ impl AdvancedAi {
             .filter(|_| self.rival_reachable_by_land(g, pid, city.owner));
         let march = match by_land {
             Some(steps) => steps as f64 / WALL_PRICE_MARCH_MOVES,
-            None if self.amphibious_on() => {
+            None => {
                 let reach = g
                     .player_city_ids(pid)
                     .iter()
@@ -149,7 +149,6 @@ impl AdvancedAi {
                     .min()?;
                 f64::from(reach) / WALL_PRICE_MARCH_MOVES + WALL_PRICE_CROSSING_TURNS
             }
-            None => return None,
         };
         let (attack, count) = guns;
         let hit = if count > 0 {

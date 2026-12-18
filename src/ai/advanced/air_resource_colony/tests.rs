@@ -308,29 +308,6 @@ fn a_supply_appointment_survives_native_unit_id_remapping() {
 }
 
 #[test]
-fn the_peacetime_force_gap_leaves_one_supply_queue() {
-    let (mut g, mut ai, plan, _, _, _) = fixture();
-    g.record_contact(0, 1);
-    for pos in [(30, 10), (30, 11), (31, 10), (29, 11)] {
-        g.spawn_test_unit("musketman", 1, pos);
-    }
-    ai.peacetime_deterrence = true;
-    ai.army_target_weighs_the_enemy = true;
-    assert!(ai.peacetime_deterrence_force_gap(&g, 0, &plan).is_some());
-    ai.plan_observed_turn(&mut g, 0);
-    let item = Item::Unit {
-        unit: crate::name!("settler"),
-    };
-    assert_eq!(
-        g.player_city_ids(0)
-            .into_iter()
-            .filter(|cid| g.cities[cid].queue.first() == Some(&item))
-            .count(),
-        1
-    );
-}
-
-#[test]
 fn deferred_production_uses_the_same_guarded_supply_request() {
     let (mut g, ai, _, _, home, _) = fixture();
     for cid in g.player_city_ids(0).into_iter().filter(|cid| *cid != home) {

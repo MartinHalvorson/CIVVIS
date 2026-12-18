@@ -458,7 +458,7 @@ impl AdvancedAi {
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
                     && Some(*pos) != avoided
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(pos))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
@@ -703,7 +703,7 @@ impl AdvancedAi {
                     && self.early_settler_site_allowed(g, pid, uid, *pos)
                     && !self.settler_site_is_dead(uid, *pos)
                     && Some(*pos) != avoided
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(pos))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     // `settler-keeps-its-named-site`: not beside a sibling's site.
@@ -1160,7 +1160,7 @@ impl AdvancedAi {
         let cached = self.settler_targets.get(&uid).copied().filter(|target| {
             self.early_settler_site_allowed(g, pid, uid, *target)
                 && !self.settler_site_is_dead(uid, *target)
-                && (!self.settler_threat_detour_on()
+                && (!self.settler_routing_recovery_on()
                     || !self.settler_threat_deferrals.contains_key(target))
                 && !self.settler_target_reserved_by_other(g, pid, uid, *target)
                 && ((*target == current && g.can_found_city(uid))

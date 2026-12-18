@@ -40,7 +40,6 @@
       "amenity-district-path",
       "amenity-project-preemption",
       "amenity-stages-match-the-shortage",
-      "amphibious-siege-train",
       "anvil-follows-the-defense",
       "apostle-promotion-by-role",
       "army-target-weighs-enemy",
@@ -61,7 +60,6 @@
       "beeline-orders-by-value",
       "befriend-the-strongest",
       "besieged-capital-holds-the-chest",
-      "blocker-becomes-the-target",
       "board-ignores-the-faith-war",
       "boost-wait-research-2",
       "breaker-before-the-war",
@@ -168,7 +166,6 @@
       "domination-seat-raises-its-culture",
       "domination-target-gets-its-breaker",
       "doomed-blow-veto-2",
-      "dry-road-outlasts-a-blocked-step",
       "duel-capital-keeps-the-guard",
       "duel-lead-hands-over-the-lane",
       "duel-lead-holds-the-handed-lane",
@@ -406,7 +403,6 @@
       "settler-never-idles",
       "siege-at-the-walls-dies-first",
       "siege-budget-counts-the-ram",
-      "siege-buys-the-passage",
       "siege-commitment",
       "siege-force-keeps-its-members",
       "siege-goes-on-the-forecast",
@@ -430,7 +426,6 @@
       "spreaders-spread-before-they-chart",
       "stacked-shooter-steps-out",
       "stacked-soldiers-step-apart",
-      "stage-march-keeps-to-land",
       "staging-gun-reads-the-shared-danger",
       "stalled-conquest-takes-science",
       "stalled-peace-spares-the-counter",
@@ -505,7 +500,6 @@
       "air-surge-needs-the-edge",
       "amenity-district-path",
       "amenity-stages-match-the-shortage",
-      "amphibious-siege-train",
       "anvil-follows-the-defense",
       "apostle-promotion-by-role",
       "asks-go-once-a-turn",
@@ -590,7 +584,6 @@
       "domination-finish-holds-the-front",
       "domination-joins-the-race",
       "domination-target-gets-its-breaker",
-      "dry-road-outlasts-a-blocked-step",
       "duel-lead-hands-over-the-lane",
       "duel-lead-holds-the-handed-lane",
       "duel-lead-keeps-the-offensive",
@@ -723,7 +716,6 @@
       "settler-founds-under-raiders",
       "siege-at-the-walls-dies-first",
       "siege-budget-counts-the-ram",
-      "siege-buys-the-passage",
       "siege-commitment",
       "siege-force-keeps-its-members",
       "siege-goes-on-the-forecast",
@@ -855,11 +847,6 @@
         3,
         -12
       ],
-      "amani-follows-suzerainty": [
-        -6,
-        -12,
-        -8
-      ],
       "amenity-district-path": [
         0,
         -3,
@@ -878,16 +865,6 @@
       "amenity-stages-match-the-shortage": [
         -1,
         -12,
-        -5
-      ],
-      "amphibious-siege-train": [
-        1,
-        -4,
-        9
-      ],
-      "amphibious-siege-train-3": [
-        0,
-        4,
         -5
       ],
       "anvil": [
@@ -1090,11 +1067,6 @@
         7,
         -3
       ],
-      "blocker-becomes-the-target": [
-        15,
-        -12,
-        8
-      ],
       "board-ignores-the-faith-war": [
         1,
         -2,
@@ -1119,11 +1091,6 @@
         3,
         6,
         -5
-      ],
-      "boost-unlock-research": [
-        -14,
-        -6,
-        -7
       ],
       "boost-wait-research-2": [
         -1,
@@ -2125,11 +2092,6 @@
         2,
         5
       ],
-      "dry-road-outlasts-a-blocked-step": [
-        -11,
-        -8,
-        3
-      ],
       "duel-capital-calls-the-garrisons": [
         0,
         6,
@@ -2640,11 +2602,6 @@
         40,
         31
       ],
-      "gold-income-floor": [
-        -13,
-        3,
-        -8
-      ],
       "gold-unit-buys-read-the-host-quote": [
         -1,
         -1,
@@ -2659,11 +2616,6 @@
         -2,
         3,
         -5
-      ],
-      "government-ladder": [
-        -18,
-        -4,
-        4
       ],
       "government-ladder-2": [
         36,
@@ -2805,11 +2757,6 @@
         -3,
         -1
       ],
-      "industrial-chain-debt": [
-        7,
-        -18,
-        -7
-      ],
       "industrial-hub": [
         0,
         4,
@@ -2949,11 +2896,6 @@
         6,
         14,
         1
-      ],
-      "long-road-names-the-blocker": [
-        9,
-        13,
-        -4
       ],
       "losing-war-skips-expansion": [
         -7,
@@ -3449,11 +3391,6 @@
         2,
         -8,
         10
-      ],
-      "peacetime-deterrence": [
-        -15,
-        -8,
-        -16
       ],
       "person-units-threaten-civilians": [
         1,
@@ -4280,11 +4217,6 @@
         5,
         0
       ],
-      "settler-threat-detour": [
-        -2,
-        -5,
-        -17
-      ],
       "settler-walk-deadline": [
         -16,
         -4,
@@ -4324,11 +4256,6 @@
         1,
         -1,
         -1
-      ],
-      "siege-buys-the-passage": [
-        0,
-        -6,
-        10
       ],
       "siege-commitment": [
         4,
@@ -4505,11 +4432,6 @@
         -3,
         -9
       ],
-      "stage-march-keeps-to-land": [
-        9,
-        -7,
-        9
-      ],
       "staged-siege-keeps-its-breakers": [
         -7,
         2,
@@ -4629,11 +4551,6 @@
         6,
         -4,
         -2
-      ],
-      "stranded-scientist-passes-the-claim": [
-        -9,
-        -1,
-        -10
       ],
       "stranded-scientist-passes-the-claim-2": [
         -5,
@@ -5055,13 +4972,10 @@
       "air-wing-grows-with-the-aluminum": "off",
       "alliance-remembers-the-refusal": "off",
       "aluminum-ask-tops-up-gold": "off",
-      "amani-follows-suzerainty": "off",
       "amenity-district-path": "off",
       "amenity-project-preemption": "on",
       "amenity-project-preemption-2": "off",
       "amenity-stages-match-the-shortage": "off",
-      "amphibious-siege-train": "off",
-      "amphibious-siege-train-3": "off",
       "anvil": "on",
       "anvil-follows-the-defense": "off",
       "anvil-spares-the-one-blow": "off",
@@ -5102,13 +5016,11 @@
       "bleeding-capital-loyalty": "off",
       "blind-objective-strength": "off",
       "blind-objective-units": "off",
-      "blocker-becomes-the-target": "off",
       "board-ignores-the-faith-war": "off",
       "bombed-city-raises-its-anti-air": "off",
       "bombers-fly-on-a-small-stock": "off",
       "bombers-open-the-siege-walls": "off",
       "boost-first-research": "off",
-      "boost-unlock-research": "off",
       "boost-wait-research-2": "off",
       "boosted-bargain-first-2": "off",
       "border-cities-wall-against-the-stronger": "off",
@@ -5309,7 +5221,6 @@
       "doomed-blow-veto": "off",
       "doomed-blow-veto-2": "on",
       "doomed-capture-reads-the-host": "off",
-      "dry-road-outlasts-a-blocked-step": "off",
       "duel-capital-calls-the-garrisons": "off",
       "duel-capital-keeps-the-guard": "on",
       "duel-capital-ring-holds-the-one-blow": "off",
@@ -5412,11 +5323,9 @@
       "gold-buys-the-idle-trader": "on",
       "gold-buys-the-opening-builder": "off",
       "gold-buys-the-production-tile": "on",
-      "gold-income-floor": "off",
       "gold-unit-buys-read-the-host-quote": "off",
       "golden-dedication-serves-the-conquest": "off",
       "good-land-lifts-the-city-target": "off",
-      "government-ladder": "off",
       "government-ladder-2": "on",
       "government-ladder-3": "on",
       "granary-before-the-army-2": "off",
@@ -5445,7 +5354,6 @@
       "idle-sea-scout-within-reach": "on",
       "immortal-skips-the-prophet-race": "off",
       "improvement-upgrades-count": "off",
-      "industrial-chain-debt": "off",
       "industrial-hub": "off",
       "industrial-zone-claims-the-factory": "off",
       "industrial-zone-claims-the-producer-queue": "on",
@@ -5474,7 +5382,6 @@
       "launcher-war-ignores-the-edge": "off",
       "launcher-war-serves-every-lane": "off",
       "liberation-funds-the-congress": "on",
-      "long-road-names-the-blocker": "off",
       "losing-war-skips-expansion": "off",
       "loyalty-rate-alarm": "off",
       "luxury-asks-pay-in-strategics": "off",
@@ -5574,7 +5481,6 @@
       "peace-waits-for-the-host-minimum": "off",
       "peace-when-the-war-does-not-pay": "off",
       "peacetime-classical-republic": "off",
-      "peacetime-deterrence": "off",
       "person-units-threaten-civilians": "on",
       "phantom-capture-keeps-the-siege": "off",
       "pillaged-districts-repair-first": "on",
@@ -5740,7 +5646,6 @@
       "settler-shelters-from-the-war-2": "off",
       "settler-shelters-from-the-war-3": "off",
       "settler-stall-counts-turns": "off",
-      "settler-threat-detour": "off",
       "settler-walk-deadline": "off",
       "settler-walks-to-the-better-site": "off",
       "shared-danger": "off",
@@ -5749,7 +5654,6 @@
       "siege-budget-counts-the-ram": "off",
       "siege-budget-counts-what-fires": "off",
       "siege-buys-the-gun-resource": "off",
-      "siege-buys-the-passage": "off",
       "siege-commitment": "off",
       "siege-counts-posted-shooters": "off",
       "siege-force-keeps-its-members": "off",
@@ -5785,7 +5689,6 @@
       "stacked-great-people-step-apart": "off",
       "stacked-shooter-steps-out": "off",
       "stacked-soldiers-step-apart": "off",
-      "stage-march-keeps-to-land": "off",
       "staged-siege-keeps-its-breakers": "off",
       "staging-column-passes-through": "off",
       "staging-gun-reads-the-shared-danger": "off",
@@ -5810,7 +5713,6 @@
       "statue-outranks-the-lost-race": "on",
       "statue-road-takes-celestial-navigation": "off",
       "stranded-scientist-frees-the-queue": "off",
-      "stranded-scientist-passes-the-claim": "off",
       "stranded-scientist-passes-the-claim-2": "off",
       "stranded-settler-discount": "off",
       "stranded-settler-leaves-the-corridor": "off",
@@ -5955,7 +5857,6 @@
       "amenity-district-path",
       "amenity-project-preemption",
       "amenity-stages-match-the-shortage",
-      "amphibious-siege-train",
       "anvil-follows-the-defense",
       "apostle-promotion-by-role",
       "army-target-weighs-enemy",
@@ -5976,7 +5877,6 @@
       "beeline-orders-by-value",
       "befriend-the-strongest",
       "besieged-capital-holds-the-chest",
-      "blocker-becomes-the-target",
       "board-ignores-the-faith-war",
       "boost-wait-research-2",
       "breaker-before-the-war",
@@ -6083,7 +5983,6 @@
       "domination-seat-raises-its-culture",
       "domination-target-gets-its-breaker",
       "doomed-blow-veto-2",
-      "dry-road-outlasts-a-blocked-step",
       "duel-capital-keeps-the-guard",
       "duel-lead-hands-over-the-lane",
       "duel-lead-holds-the-handed-lane",
@@ -6321,7 +6220,6 @@
       "settler-never-idles",
       "siege-at-the-walls-dies-first",
       "siege-budget-counts-the-ram",
-      "siege-buys-the-passage",
       "siege-commitment",
       "siege-force-keeps-its-members",
       "siege-goes-on-the-forecast",
@@ -6345,7 +6243,6 @@
       "spreaders-spread-before-they-chart",
       "stacked-shooter-steps-out",
       "stacked-soldiers-step-apart",
-      "stage-march-keeps-to-land",
       "staging-gun-reads-the-shared-danger",
       "stalled-conquest-takes-science",
       "stalled-peace-spares-the-counter",
@@ -6424,17 +6321,6 @@
         "versions": {
           "amenity-project-preemption": -0.037946,
           "amenity-project-preemption-2": null
-        }
-      },
-      "amphibious-siege-train": {
-        "rule_on": [
-          "amphibious-siege-train"
-        ],
-        "head": null,
-        "ships": "amphibious-siege-train",
-        "versions": {
-          "amphibious-siege-train": null,
-          "amphibious-siege-train-3": null
         }
       },
       "bankruptcy-exits-the-drain": {
@@ -6635,18 +6521,6 @@
           "fog-yields-to-a-stranded-settler-2": null
         }
       },
-      "government-ladder": {
-        "rule_on": [
-          "government-ladder-2"
-        ],
-        "head": null,
-        "ships": "government-ladder-2",
-        "versions": {
-          "government-ladder": null,
-          "government-ladder-2": null,
-          "government-ladder-3": null
-        }
-      },
       "industry-before-the-army": {
         "rule_on": [
           "industry-before-the-army-3"
@@ -6785,17 +6659,6 @@
         "versions": {
           "staging-gun-trusts-its-escort": null,
           "staging-gun-trusts-its-escort-2": null
-        }
-      },
-      "stranded-scientist-passes-the-claim": {
-        "rule_on": [
-          "stranded-scientist-passes-the-claim-2"
-        ],
-        "head": null,
-        "ships": "stranded-scientist-passes-the-claim-2",
-        "versions": {
-          "stranded-scientist-passes-the-claim": null,
-          "stranded-scientist-passes-the-claim-2": null
         }
       },
       "tribute-buys-the-friendship": {
@@ -7200,8 +7063,8 @@
   "counts": {
     "helps": 15,
     "hurts": 0,
-    "unresolved": 39,
-    "default_on": 467
+    "unresolved": 37,
+    "default_on": 462
   },
   "genes": [
     {
@@ -8600,51 +8463,6 @@
       }
     },
     {
-      "tag": "peacetime-deterrence",
-      "verdict": "unresolved",
-      "default_on": false,
-      "wins_last_10k": 16,
-      "wins_prior_10k": 21,
-      "wins_third_10k": 1,
-      "win_diff_pp": 0.349649,
-      "posterior_pp": 18.012148,
-      "posterior_se_pp": 8.565639,
-      "posterior_screens": 5,
-      "posterior_tau_pp": 0.0,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 28570,
-        "n_off": 9590,
-        "win_delta_pp": 0.617,
-        "win_z": 1.413,
-        "share_delta_pp": 0.039,
-        "share_z": 0.427,
-        "read": "~",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": 1.053,
-            "win_z": 1.763,
-            "win_se_pp": 0.597
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.137,
-            "win_z": 0.213,
-            "win_se_pp": 0.641
-          }
-        ]
-      }
-    },
-    {
       "tag": "price-the-suzerainty",
       "verdict": "helps",
       "default_on": true,
@@ -9180,51 +8998,6 @@
             "win_delta_pp": 0.878,
             "win_z": 1.591,
             "win_se_pp": 0.551
-          }
-        ]
-      }
-    },
-    {
-      "tag": "settler-threat-detour",
-      "verdict": "unresolved",
-      "default_on": false,
-      "wins_last_10k": 1,
-      "wins_prior_10k": 18,
-      "wins_third_10k": 50,
-      "win_diff_pp": 0.450991,
-      "posterior_pp": 24.316588,
-      "posterior_se_pp": 13.516949,
-      "posterior_screens": 3,
-      "posterior_tau_pp": 14.312375,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 28641,
-        "n_off": 9519,
-        "win_delta_pp": 0.021,
-        "win_z": 0.047,
-        "share_delta_pp": 0.044,
-        "share_z": 0.493,
-        "read": "~",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": -0.049,
-            "win_z": -0.079,
-            "win_se_pp": 0.618
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.099,
-            "win_z": 0.155,
-            "win_se_pp": 0.637
           }
         ]
       }

@@ -1629,10 +1629,6 @@ impl AdvancedAi {
         self.live_settler_capture_lessons && self.settlement_safety
     }
 
-    pub(super) fn settler_threat_detour_on(&self) -> bool {
-        self.settler_threat_detour || self.settler_routing_recovery_on()
-    }
-
     pub(super) fn settler_target_hysteresis_on(&self) -> bool {
         self.settler_never_idles && self.settler_routing_recovery_on()
     }
@@ -2580,7 +2576,7 @@ impl AdvancedAi {
                         || Self::settler_detour_site_is_surveyed(g, *position))
                     && self.early_settler_site_allowed(g, pid, uid, *position)
                     && !self.settler_site_is_dead(uid, *position)
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(position))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *position)
                     // `settler-keeps-its-named-site`: an unseen plot, or one
@@ -3652,7 +3648,7 @@ impl AdvancedAi {
         uid: u32,
         target: Pos,
     ) -> Option<Pos> {
-        if !self.settler_threat_detour_on()
+        if !self.settler_routing_recovery_on()
             || !self.settler_target_has_visible_route_threat(g, pid, uid, target)
         {
             return None;
@@ -3815,10 +3811,6 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&guard) else {
             return;
         };
-        // `amphibious-siege-train-3`: a member of the crossing guards no one.
-        if self.amphibious_locked(guard) {
-            return;
-        }
         let sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
         self.settler_guards.retain(|bound_settler, bound_guard| {
             *bound_settler == settler || *bound_guard != guard
@@ -4615,7 +4607,7 @@ impl AdvancedAi {
         if let Some(sites) = self.settler_dead_sites.get_mut(&uid) {
             sites.retain(|_, until| *until > g.turn);
         }
-        if self.settler_threat_detour_on() {
+        if self.settler_routing_recovery_on() {
             self.settler_threat_deferrals
                 .retain(|_, until| *until > g.turn);
         }
@@ -4848,7 +4840,7 @@ impl AdvancedAi {
                         .owner_city
                         .is_none_or(|cid| g.cities[&cid].owner == pid)
                     && !self.settler_site_is_dead(uid, *target)
-                    && (!self.settler_threat_detour_on()
+                    && (!self.settler_routing_recovery_on()
                         || !self.settler_threat_deferrals.contains_key(target))
                     && !self.settler_target_reserved_by_other(g, pid, uid, *target)
                     && (*target == current || g.route_step(uid, *target, 0).is_some())
@@ -4889,7 +4881,7 @@ impl AdvancedAi {
                                 .best_reachable_settle_site(g, pid, uid, g.map.width + g.map.height)
                                 .filter(|(pos, _)| {
                                     !self.settler_site_is_dead(uid, *pos)
-                                        && (!self.settler_threat_detour_on()
+                                        && (!self.settler_routing_recovery_on()
                                             || !self.settler_threat_deferrals.contains_key(pos))
                                         && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                                 })
@@ -5073,7 +5065,7 @@ impl AdvancedAi {
             }
             // `commitment_patience`: a threat is a hold, not a drop — the
             // ledger retires the site if the hold outlasts its patience.
-            if self.settler_threat_detour_on()
+            if self.settler_routing_recovery_on()
                 && self.settler_threat_deferrals.contains_key(&target)
             {
                 return Some("the approach is temporarily deferred for a visible threat");

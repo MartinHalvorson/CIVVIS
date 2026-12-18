@@ -584,7 +584,7 @@ fn a_live_treatment_can_be_withheld_by_name() {
 /// hand-written names against a 68-row table, and its usage string was a
 /// third, shorter copy again. `deny_while_targeted`,
 /// `live_religious_purchase`, `live_trader_route`,
-/// `loyalty_policy_defence`, `peacetime_deterrence`, `ranged_line_of_sight`,
+/// `loyalty_policy_defence`, `peacetime_deterrence` (since removed), `ranged_line_of_sight`,
 /// `recorded_tactical_step`, `slot_kind_tiebreak` and `strike_opening` were
 /// unwithholdable — including the religious-purchase repair, on the lane
 /// this engine finishes fastest.
@@ -8102,71 +8102,6 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
         assert_eq!(conflict.len(), 1);
         assert_eq!(conflict[0].kind, kind);
     }
-}
-
-#[test]
-fn a_siege_blocker_passage_is_bought_before_an_exploration_gate() {
-    // `siege-buys-the-passage`: seat 2 has the explorers, seat 1 none, but
-    // seat 1's closed borders hold a siege march, so its passage is asked
-    // first; without the blocker the explorers' seat wins as before.
-    let state = StateSnapshot {
-        turn: 91,
-        gold: 200,
-        civics: vec![
-            "CIVIC_CODE_OF_LAWS".to_string(),
-            "CIVIC_EARLY_EMPIRE".to_string(),
-        ],
-        rivals: vec![
-            StateRival {
-                player: 2,
-                ..StateRival::default()
-            },
-            StateRival {
-                player: 4,
-                ..StateRival::default()
-            },
-        ],
-        ..StateSnapshot::default()
-    };
-    let sealed_by: std::collections::BTreeMap<usize, u32> = [(1, 9), (2, 21)].into_iter().collect();
-    let exploration: std::collections::BTreeMap<usize, BorderExplorationPriority> = [(
-        2,
-        BorderExplorationPriority {
-            explorers: 2,
-            frontier_tiles: 1,
-        },
-    )]
-    .into_iter()
-    .collect();
-    let mut plain = Vec::new();
-    assert_eq!(
-        append_border_buy_order(&sealed_by, &exploration, &state, &mut plain, &|_| 40.0),
-        None
-    );
-    assert_eq!(plain[0].subject, Some(4), "no blocker: the explorers' seat");
-    let mut sieged = exploration.clone();
-    add_siege_passage_targets(&mut sieged, &[1].into_iter().collect());
-    let mut orders = Vec::new();
-    assert_eq!(
-        append_border_buy_order(&sealed_by, &sieged, &state, &mut orders, &|_| 40.0),
-        None
-    );
-    assert_eq!(orders[0].subject, Some(2), "the siege's blocker first");
-    assert_eq!(orders[0].verb.as_deref(), Some("OPEN_BORDERS"));
-    // Off the lane's phase the exploration ask waits; the siege's does not.
-    let mut off_phase = state.clone();
-    off_phase.turn = 92;
-    let mut waits = Vec::new();
-    assert_eq!(
-        append_border_buy_order(&sealed_by, &exploration, &off_phase, &mut waits, &|_| 40.0),
-        Some("border_buy_hold:cadence")
-    );
-    let mut asks = Vec::new();
-    assert_eq!(
-        append_border_buy_order(&sealed_by, &sieged, &off_phase, &mut asks, &|_| 40.0),
-        None
-    );
-    assert_eq!(asks[0].subject, Some(2), "the siege asks off the phase");
 }
 
 #[test]

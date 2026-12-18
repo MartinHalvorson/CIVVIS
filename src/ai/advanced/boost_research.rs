@@ -72,14 +72,11 @@
 //!   any buildable trigger, half the boost) left the code on 2026-09-08 with
 //!   version two shipping on; its broader window repeatedly delayed useful
 //!   prerequisites for a boost whose Builder or queue item never arrived.
-//! - **`boost-unlock-research`.** Being *intentional* about earning the rest:
-//!   a node is credited the boosts it makes chaseable at all. Masonry's quarry
-//!   wants Mining, Machinery's three Archers want Archery, Guilds' two Markets
-//!   want Currency — `eureka-chasing-builder`
-//!   can only chase a trigger whose thing the empire is already allowed to
-//!   build, and nothing ever went and bought them the permission.
+//! - A third habit, `boost-unlock-research` (credit a node for the boosts it
+//!   makes chaseable), was removed on 2026-12-18 after it lost in every
+//!   recent batch.
 //!
-//! All three read the shipped `BoostSpec` rows through
+//! The two that remain read the shipped `BoostSpec` rows through
 //! [`AdvancedAi::eureka_chases`], the same per-turn table the two Deity eureka
 //! genes read, so a trigger the engine cannot detect is never chased and
 //! nothing past `EUREKA_CHASE_ERA_REACH` is priced. Off, `boost_research_value`
@@ -89,7 +86,6 @@ use super::deity_habits::EurekaChase;
 use super::AdvancedAi;
 use crate::game::{Game, Item};
 use crate::name::Name;
-use crate::shared_sort::SharedSort;
 
 /// The flat credit `tech_value` and `civic_value` pay for a boost in hand.
 /// Unconditional, exactly as before the genes: `boost_first_research` scales
@@ -102,14 +98,14 @@ pub(super) const BOOST_IN_HAND_FLAT_VALUE: f64 = 28.0;
 /// inspiration is the additive mistake in another costume.
 pub(super) const BOOST_SCALE_CAP: f64 = 2.0;
 
-/// `boost_wait_research_2` / `boost_unlock_research`: what one turn of research
-/// is worth on the `tech_value` / `civic_value` scale, above the `sqrt(cost)`
-/// divisor. Both of those genes price something the node does for the rest of
-/// the tree — a boost lost, a permission bought — which is an ordinary
-/// addition like a building unlock, not a discount on this node.
+/// `boost_wait_research_2`: what one turn of research is worth on the
+/// `tech_value` / `civic_value` scale, above the `sqrt(cost)` divisor. The
+/// gene prices something the node does for the rest of the tree — a boost
+/// lost — which is an ordinary addition like a building unlock, not a
+/// discount on this node.
 pub(super) const BOOST_TURN_VALUE: f64 = 22.0;
 
-/// `boost_wait_research_2` / `boost_unlock_research`: the ceiling on how many
+/// `boost_wait_research_2`: the ceiling on how many
 /// turns of research one boost is allowed to be worth. An empire whose science
 /// has collapsed against a mid-game tree can price a single boost at forty
 /// turns, which would dictate the tree rather than order it.
@@ -139,32 +135,13 @@ pub(super) const BOOST_WAIT_FACTOR: f64 = 0.5;
 /// decision, so its uncertain saving must not overrule a wanted node.
 pub(super) const BOOST_WAIT_V2_FACTOR: f64 = 0.2;
 
-/// `boost_unlock_research`: what a boost this node makes chaseable is worth
-/// against a boost already in hand. Under a third: the permission is not the
-/// boost, something still has to be built, and the trigger may never be
-/// completed at all.
-pub(super) const BOOST_UNLOCK_FACTOR: f64 = 0.3;
-
-/// `boost_unlock_research`: how the second, third and fourth trigger a node
-/// opens count against the first. Halving: a Builder or a city works one
-/// trigger at a time, so the permission is worth most for the best thing it
-/// opens and progressively less for the queue behind it. A plain sum instead
-/// made every node that opened anything at all worth the same ceiling.
-pub(super) const BOOST_UNLOCK_RANK_DECAY: f64 = 0.5;
-
-/// `boost_unlock_research`: the ceiling, in turns of research, on one node's
-/// whole unlock credit. Binding only in the opening, where the empire's few
-/// beakers make every ancient boost worth ten turns and Mining, Pottery and
-/// Archery would otherwise each price themselves above a lane's own goal.
-pub(super) const BOOST_UNLOCK_TURNS_CAP: f64 = 6.0;
-
 impl AdvancedAi {
     /// The whole boost-related term in `tech_value` (`techs`) or `civic_value`
-    /// (`!techs`) for `node`: the credit for a boost in hand, the wait for one
-    /// nearly earned, and the credit for the boosts this node makes chaseable.
+    /// (`!techs`) for `node`: the credit for a boost in hand, or the wait for
+    /// one nearly earned.
     ///
-    /// With all three genes off this is `BOOST_IN_HAND_FLAT_VALUE` for a
-    /// boosted node and zero otherwise — the pre-gene expression exactly.
+    /// With the genes off this is `BOOST_IN_HAND_FLAT_VALUE` for a boosted
+    /// node and zero otherwise — the pre-gene expression exactly.
     pub(super) fn boost_research_value(
         &self,
         g: &Game,
@@ -172,14 +149,13 @@ impl AdvancedAi {
         node: &str,
         techs: bool,
     ) -> f64 {
-        let value = if Self::boost_in_hand(g, pid, node, techs) {
+        if Self::boost_in_hand(g, pid, node, techs) {
             // Held: nothing left to wait for, and the discount itself is
             // `boost_in_hand_scale`'s business, below the divisor.
             BOOST_IN_HAND_FLAT_VALUE
         } else {
             -self.boost_wait_penalty(g, pid, node, techs)
-        };
-        value + self.boost_unlock_credit(g, pid, node, techs)
+        }
     }
 
     /// `boost_first_research`: what to multiply a finished `tech_value` /
@@ -321,70 +297,6 @@ impl AdvancedAi {
                             .is_some_and(|want| g.district_family(*district) == want),
                         _ => false,
                     })
-            })
-    }
-
-    /// `boost_unlock_research`: what the boosts this node makes chaseable are
-    /// worth. A chase is counted when the thing its trigger names is gated on
-    /// a node in this tree that the empire does not hold and `node` is on the
-    /// way to it. Zero with the gene off.
-    fn boost_unlock_credit(&self, g: &Game, pid: usize, node: &str, techs: bool) -> f64 {
-        if !self.boost_unlock_research {
-            return 0.0;
-        }
-        // Under `chase-every-boost` alone the credit is capped at a third of
-        // the standalone gene's ceiling; see `CHASE_UNLOCK_TURNS_CAP`.
-        let turns_cap = if self.boost_unlock_research {
-            BOOST_UNLOCK_TURNS_CAP
-        } else {
-            super::chase_every_boost::CHASE_UNLOCK_TURNS_CAP
-        };
-        // Both rates once: this runs for every candidate node in the argmax,
-        // and every chase inside each of those.
-        let science = Self::research_rate(g, pid, true);
-        let culture = Self::research_rate(g, pid, false);
-        let mut opened: Vec<f64> = Vec::new();
-        for chase in self.eureka_chases(g, pid).iter() {
-            if !self.opens_the_trigger(g, pid, node, techs, &chase.trigger) {
-                continue;
-            }
-            let rate = if Self::chase_is_tech(g, &chase) {
-                science
-            } else {
-                culture
-            };
-            opened.push((chase.research / rate).min(BOOST_TURNS_CAP));
-        }
-        opened.sort_by_shared(|left, right| right.total_cmp(left));
-        let turns: f64 = opened
-            .iter()
-            .enumerate()
-            .map(|(rank, turns)| turns * BOOST_UNLOCK_RANK_DECAY.powi(rank as i32))
-            .sum();
-        (turns * BOOST_UNLOCK_FACTOR).min(turns_cap) * BOOST_TURN_VALUE
-    }
-
-    /// Is `node` on the way to a permission this trigger needs and the empire
-    /// does not hold? A gate in the other tree is another gene's business.
-    fn opens_the_trigger(
-        &self,
-        g: &Game,
-        pid: usize,
-        node: &str,
-        techs: bool,
-        trigger: &str,
-    ) -> bool {
-        Self::trigger_gates(g, trigger)
-            .into_iter()
-            .filter(|(gate, gate_is_tech)| {
-                *gate_is_tech == techs && !Self::node_known(g, pid, gate.as_str(), *gate_is_tech)
-            })
-            .any(|(gate, _)| {
-                if techs {
-                    self.tech_leads_to(g, node, gate.as_str())
-                } else {
-                    self.civic_leads_to(g, node, gate.as_str())
-                }
             })
     }
 

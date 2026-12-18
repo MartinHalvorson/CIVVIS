@@ -426,8 +426,6 @@ pub fn mutually_exclusive_family(tag: &str) -> Option<&'static str> {
 pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
     match tag {
         "amenity-project-preemption-2" => &["amenity-project-preemption"],
-        "amphibious-siege-train-2" => &["amphibious-siege-train"],
-        "amphibious-siege-train-3" => &["amphibious-siege-train", "amphibious-siege-train-2"],
         "bankruptcy-exits-the-drain-2" => &["bankruptcy-exits-the-drain"],
         "battle-planner-2" => &["battle-planner"],
         "battle-planner-3" => &["battle-planner", "battle-planner-2"],
@@ -439,9 +437,8 @@ pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
             "denial-spies-fill-every-slot",
             "denial-spies-fill-every-slot-2",
         ],
-        "government-ladder" => &["government-ladder-3"],
         "government-ladder-2" => &["government-ladder-3"],
-        "government-ladder-3" => &["government-ladder", "government-ladder-2"],
+        "government-ladder-3" => &["government-ladder-2"],
         "guns-stay-out-of-reach-3" => &["guns-stay-out-of-reach"],
         "military-alliance-shield-2" => &["military-alliance-shield"],
         "naval-recon-2" => &["naval-recon"],

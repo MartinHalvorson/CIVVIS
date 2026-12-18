@@ -2709,7 +2709,6 @@ mod tests {
                     "army_target_weighs_the_enemy",
                     ai.army_target_weighs_the_enemy,
                 ),
-                ("peacetime_deterrence", ai.peacetime_deterrence),
                 // Evaluator-only like the rest of this list: the stalled-settler
                 // fallback must reach neither the anchor nor production until it
                 // has a number.
