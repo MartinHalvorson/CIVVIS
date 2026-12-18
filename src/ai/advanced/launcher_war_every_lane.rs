@@ -129,16 +129,6 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether the war on `target` is the launcher war this gene names, which
-    /// `one_war_holds_declaration` lets open beside a war already burning.
-    /// Live 022405Z named Rome, the eventual winner, at 3.3x its power at
-    /// turn 145; a war on Poland held the declaration to 157, eight turns
-    /// before Rome launched. `false` with the gene off.
-    pub(crate) fn launcher_lane_war(&self, g: &Game, pid: usize, target: usize) -> bool {
-        self.launcher_lane_counter(g, pid)
-            .is_some_and(|(rival, _)| rival == target)
-    }
-
     /// See the module. `None` with the gene off, on a Domination seat, or
     /// when no racer passes [`Self::launcher_war_opens`] and the Conquest
     /// counter's actionable check.

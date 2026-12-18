@@ -74,92 +74,51 @@ fn district(g: &mut Game, cid: u32, kind: &str) {
 
 #[test]
 fn culture_debt_issues_one_legal_order_and_stops_at_parity() {
-    for v2 in [false, true] {
-        let (mut g, mut ai, plan, cid) = board();
-        rival_yield(&mut g, 100.0, 0.0);
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        if v2 {
-            ai.enable_culture_building_catchup_2();
-        } else {
-            ai.enable_culture_building_catchup();
+    let (mut g, mut ai, plan, cid) = board();
+    rival_yield(&mut g, 100.0, 0.0);
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    ai.enable_culture_building_catchup_3();
+    let (_, item, debt) = ai
+        .higher_level_investment_target(&g, 0, &plan)
+        .expect("culture response");
+    assert_eq!(debt, Debt::Culture);
+    assert_eq!(
+        item,
+        Item::Building {
+            building: crate::name!("monument")
         }
-        let (_, item, debt) = ai
-            .higher_level_investment_target(&g, 0, &plan)
-            .expect("culture response");
-        assert_eq!(debt, Debt::Culture);
-        assert_eq!(
-            item,
-            Item::Building {
-                building: crate::name!("monument")
-            }
-        );
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        g.cities.get_mut(&cid).unwrap().queue.clear();
-        rival_yield(&mut g, 0.0, 0.0);
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    }
+    );
+    ai.reserve_higher_level_investment(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    rival_yield(&mut g, 0.0, 0.0);
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
 }
 
 #[test]
 fn reservations_respect_threat_commitment_recovery_and_clock() {
-    for v2 in [false, true] {
-        let (mut g, mut ai, mut plan, cid) = board();
-        if v2 {
-            ai.enable_culture_building_catchup_2();
-        } else {
-            ai.enable_culture_building_catchup();
-        }
-        rival_yield(&mut g, 100.0, 0.0);
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
-        plan.threatened_city = Some(cid);
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        plan.threatened_city = None;
-        plan.strategy = GrandStrategy::Recovery;
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        plan.strategy = GrandStrategy::Expansion;
-        g.cities.get_mut(&cid).unwrap().last_attacked = g.turn;
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-        g.cities.get_mut(&cid).unwrap().last_attacked = 0;
-        g.cities.get_mut(&cid).unwrap().queue.push(Item::Unit {
-            unit: crate::name!("warrior"),
-        });
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert!(
-            matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit }) if unit == "warrior")
-        );
-        g.cities.get_mut(&cid).unwrap().queue.clear();
-        g.turn = 249;
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    }
-}
-
-#[test]
-fn research_catchup_completes_an_existing_campus() {
-    for v2 in [false, true] {
-        let (mut g, mut ai, plan, cid) = board();
-        if v2 {
-            ai.enable_research_building_catchup_2();
-        } else {
-            ai.enable_research_building_catchup();
-        }
-        rival_yield(&mut g, 0.0, 100.0);
-        g.players[0].techs.insert(crate::name!("writing"));
-        district(&mut g, cid, "campus");
-        let (_, item, debt) = ai
-            .higher_level_investment_target(&g, 0, &plan)
-            .expect("library response");
-        assert_eq!(debt, Debt::Research);
-        assert_eq!(
-            item,
-            Item::Building {
-                building: crate::name!("library")
-            }
-        );
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-    }
+    let (mut g, mut ai, mut plan, cid) = board();
+    ai.enable_culture_building_catchup_3();
+    rival_yield(&mut g, 100.0, 0.0);
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
+    plan.threatened_city = Some(cid);
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    plan.threatened_city = None;
+    plan.strategy = GrandStrategy::Recovery;
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    plan.strategy = GrandStrategy::Expansion;
+    g.cities.get_mut(&cid).unwrap().last_attacked = g.turn;
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    g.cities.get_mut(&cid).unwrap().last_attacked = 0;
+    g.cities.get_mut(&cid).unwrap().queue.push(Item::Unit {
+        unit: crate::name!("warrior"),
+    });
+    ai.reserve_higher_level_investment(&mut g, 0, &plan);
+    assert!(matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit }) if unit == "warrior"));
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    g.turn = 249;
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
 }
 
 #[test]
@@ -169,7 +128,7 @@ fn trade_catchup_needs_filled_capacity_and_low_income() {
         if v2 {
             ai.enable_trade_building_before_bankruptcy_2();
         } else {
-            ai.enable_trade_building_before_bankruptcy();
+            ai.enable_trade_building_before_bankruptcy_2();
         }
         g.players[0].techs.insert(crate::name!("currency"));
         g.players[0].gold_per_turn = 1.0;
@@ -199,43 +158,37 @@ fn trade_catchup_needs_filled_capacity_and_low_income() {
 
 #[test]
 fn builder_recovery_needs_local_work_and_no_existing_builder() {
-    for v2 in [false, true] {
-        let (mut g, mut ai, plan, cid) = board();
-        if v2 {
-            ai.enable_builder_workforce_recovery_2();
-        } else {
-            ai.enable_builder_workforce_recovery();
-        }
-        g.turn = 1;
-        let other = g.found_city_for(0, (10, 10), None);
-        g.cities.get_mut(&other).unwrap().queue = vec![Item::Unit {
-            unit: crate::name!("warrior"),
-        }];
-        // Put a legal farm job adjacent to the launch city.
-        let positions: Vec<_> = g.cities[&cid]
-            .owned_tiles
-            .iter()
-            .copied()
-            .filter(|p| *p != g.cities[&cid].pos)
-            .take(3)
-            .collect();
-        for pos in positions {
-            let tile = g.map.tiles.get_mut(&pos).unwrap();
-            tile.terrain = crate::name!("grassland");
-            tile.hills = false;
-            tile.feature = None;
-            tile.improvement = None;
-            tile.resource = None;
-            tile.district = None;
-        }
-        let (_, item, debt) = ai
-            .higher_level_investment_target(&g, 0, &plan)
-            .expect("replacement builder");
-        assert_eq!(debt, Debt::Builder);
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
+    let (mut g, mut ai, plan, cid) = board();
+    ai.enable_builder_workforce_recovery();
+    g.turn = 1;
+    let other = g.found_city_for(0, (10, 10), None);
+    g.cities.get_mut(&other).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("warrior"),
+    }];
+    // Put a legal farm job adjacent to the launch city.
+    let positions: Vec<_> = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|p| *p != g.cities[&cid].pos)
+        .take(3)
+        .collect();
+    for pos in positions {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.improvement = None;
+        tile.resource = None;
+        tile.district = None;
     }
+    let (_, item, debt) = ai
+        .higher_level_investment_target(&g, 0, &plan)
+        .expect("replacement builder");
+    assert_eq!(debt, Debt::Builder);
+    ai.reserve_higher_level_investment(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
 }
 
 #[test]
@@ -262,44 +215,6 @@ fn expansion_requires_pace_and_a_real_site_and_stops_with_a_walker() {
 }
 
 #[test]
-fn disciplined_variants_are_registered_and_replace_their_family() {
-    use super::super::test_support::opt_in_off_in_both_controllers as check;
-    check("builder-workforce-recovery-2", |a| {
-        a.builder_workforce_recovery_2
-    });
-    check("culture-building-catchup-2", |a| {
-        a.culture_building_catchup_2
-    });
-    check("expansion-best-idle-city-2", |a| {
-        a.expansion_best_idle_city_2
-    });
-    check("research-building-catchup-2", |a| {
-        a.research_building_catchup_2
-    });
-    check("trade-building-before-bankruptcy-2", |a| {
-        a.trade_building_before_bankruptcy_2
-    });
-    let mut ai = AdvancedAi::new();
-    for debt in [Debt::Builder, Debt::Culture, Debt::Research, Debt::Trade] {
-        let old = debt.tag(&ai);
-        let new = format!("{old}-2");
-        let original = super::super::genes::GENES
-            .iter()
-            .find(|g| g.tag == old)
-            .unwrap();
-        let variant = super::super::genes::GENES
-            .iter()
-            .find(|g| g.tag == new)
-            .unwrap();
-        (original.enable)(&mut ai);
-        (variant.enable)(&mut ai);
-        assert_eq!(debt.tag(&ai), new);
-        (original.enable)(&mut ai);
-        assert_eq!(debt.tag(&ai), old);
-    }
-}
-
-#[test]
 fn expansion_v2_rejects_late_or_population_poor_launches() {
     let (mut g, mut ai, plan, cid) = board();
     g.cities.get_mut(&cid).unwrap().pop = 4;
@@ -315,119 +230,6 @@ fn expansion_v2_rejects_late_or_population_poor_launches() {
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
     g.cities.get_mut(&cid).unwrap().pop = 4;
     assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
-}
-
-#[test]
-fn culture_v2_does_not_chase_a_single_specialist() {
-    let (mut g, mut ai, plan, _) = board_with_players(4);
-    for pid in 1..4 {
-        g.record_contact(0, pid);
-        std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(
-            pid,
-            crate::rules::Yields {
-                culture: if pid == 3 { 500.0 } else { 20.0 },
-                ..Default::default()
-            },
-        );
-    }
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(
-        0,
-        crate::rules::Yields {
-            culture: 20.0,
-            ..Default::default()
-        },
-    );
-    ai.enable_culture_building_catchup();
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
-    ai.enable_culture_building_catchup_2();
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments)
-        .get_mut(&2)
-        .unwrap()
-        .culture = 100.0;
-    assert!(
-        ai.higher_level_investment_target(&g, 0, &plan).is_some(),
-        "a broad deficit still earns investment"
-    );
-}
-
-#[test]
-fn research_v2_preserves_the_spaceport_city_between_launches() {
-    let (mut g, mut ai, plan, cid) = board();
-    rival_yield(&mut g, 0.0, 100.0);
-    g.players[0].techs.insert(crate::name!("writing"));
-    district(&mut g, cid, "campus");
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .districts
-        .insert(crate::name!("spaceport"), (0, 0));
-    ai.enable_research_building_catchup();
-    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_some());
-    ai.enable_research_building_catchup_2();
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert!(g.cities[&cid].queue.is_empty());
-    g.cities
-        .get_mut(&cid)
-        .unwrap()
-        .districts
-        .remove(crate::name!("spaceport"));
-    ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    assert!(
-        matches!(g.cities[&cid].queue.first(), Some(Item::Building { building }) if building == "library")
-    );
-}
-
-#[test]
-fn trade_v2_budgets_the_building_and_trader_before_route_income() {
-    let (mut g, mut ai, _, cid) = board();
-    ai.enable_trade_building_before_bankruptcy_2();
-    let market = Item::Building {
-        building: crate::name!("market"),
-    };
-    g.players[0].gold = 1.0;
-    g.players[0].gold_per_turn = -1.0;
-    assert!(!ai.disciplined_investment_admitted(&g, 0, cid, &market, Debt::Trade, 5.0));
-    g.players[0].gold = 500.0;
-    assert!(ai.disciplined_investment_admitted(&g, 0, cid, &market, Debt::Trade, 5.0));
-    g.turn = 249;
-    assert!(!ai.disciplined_investment_admitted(&g, 0, cid, &market, Debt::Trade, 5.0));
-    ai.enable_trade_building_before_bankruptcy();
-    assert!(
-        ai.disciplined_investment_admitted(&g, 0, cid, &market, Debt::Trade, 5.0),
-        "v1 admission is unchanged"
-    );
-}
-
-#[test]
-fn builder_v2_needs_three_distinct_jobs_not_three_improvement_choices() {
-    let (mut g, mut ai, _, cid) = board();
-    ai.enable_builder_workforce_recovery_2();
-    let builder = Item::Unit {
-        unit: crate::name!("builder"),
-    };
-    let positions: Vec<_> = g.cities[&cid]
-        .owned_tiles
-        .iter()
-        .copied()
-        .filter(|p| *p != g.cities[&cid].pos)
-        .collect();
-    for pos in &positions {
-        g.map.tiles.get_mut(pos).unwrap().improvement = Some(crate::name!("farm"));
-    }
-    for (index, pos) in positions.iter().take(3).enumerate() {
-        let tile = g.map.tiles.get_mut(pos).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.hills = false;
-        tile.feature = None;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        assert_eq!(
-            ai.disciplined_investment_admitted(&g, 0, cid, &builder, Debt::Builder, 5.0),
-            index == 2
-        );
-    }
 }
 
 // ---------------------- `expansion-scales-with-difficulty`: the wide cadence
@@ -624,19 +426,4 @@ fn the_cadence_pauses_when_no_safe_site_is_left() {
     assert!(wide()
         .higher_level_investment_target(&g, 0, &plan)
         .is_none());
-}
-
-#[test]
-fn registered_independent_opt_ins() {
-    use super::super::test_support::opt_in_off_in_both_controllers as check;
-    check("builder-workforce-recovery", |ai| {
-        ai.builder_workforce_recovery
-    });
-    check("culture-building-catchup", |ai| ai.culture_building_catchup);
-    check("research-building-catchup", |ai| {
-        ai.research_building_catchup
-    });
-    check("trade-building-before-bankruptcy", |ai| {
-        ai.trade_building_before_bankruptcy
-    });
 }

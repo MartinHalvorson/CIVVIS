@@ -36,10 +36,7 @@ impl AdvancedAi {
     /// whose cities we have located. Empty with both versions off.
     pub(super) fn no_front_rivals(&self, g: &Game, pid: usize) -> Vec<usize> {
         let mut exempt: Vec<usize> = Vec::new();
-        if self.faith_war_is_no_front
-            || self.faith_strike_wipes_the_spreaders
-            || self.faith_war_at_match_point_2
-        {
+        if self.faith_strike_wipes_the_spreaders || self.faith_war_at_match_point_2 {
             if let Some(war) = self.faith_war_before_the_flip_war.as_ref() {
                 exempt.push(war.rival);
             }

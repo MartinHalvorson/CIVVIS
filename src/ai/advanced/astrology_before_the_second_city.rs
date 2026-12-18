@@ -81,8 +81,7 @@ impl AdvancedAi {
         let due = Self::prophet_race_matches_victories(g, target)
             && (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
-            && self.religious_opening_viable_from(g, pid, 1)
-            && !self.skip_prophet_race_2_for(g, pid, target);
+            && self.religious_opening_viable_from(g, pid, 1);
         if due {
             think!(self.journal(), Research, Decision, "Astrology before the second city";
                    "astrology-before-the-second-city: {} of {} Prophets claimed; the Holy Site starts the turn the second city stands",

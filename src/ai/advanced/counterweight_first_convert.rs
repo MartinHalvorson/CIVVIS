@@ -118,14 +118,6 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(a.2)))
             .map(|(_, _, faith)| faith.to_owned());
-        if self.counterweight_faith_is_no_threat {
-            if let Some(stronger) = threat
-                .as_deref()
-                .and_then(|faith| Self::stronger_faith_than(g, pid, faith))
-            {
-                return Some(stronger);
-            }
-        }
         threat
     }
 

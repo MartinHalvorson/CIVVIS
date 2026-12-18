@@ -1,6 +1,5 @@
-//! One owner per unit: which claim owns each of our military units, how often
-//! a step orders a unit another claim owns, and the opt-in gene
-//! `one-owner-per-unit` that refuses those orders.
+//! One owner per unit: which claim owns each of our military units, and how
+//! often a step orders a unit another claim owns.
 //!
 //! **Why.** The design says each unit has one owner per turn. The controller
 //! keeps a dozen claim sets instead, and not every step reads every set:
@@ -60,12 +59,10 @@
 //! - `camp_bounty` is ordered by the camp errand. `retainers_garrison` is
 //!   ordered by the peacetime step that runs it and by garrisons.
 //!
-//! Two steps act for every owner: `stand_down` holds a unit every step
-//! declined, and `kept` is this gene's own hold. Any other step ordering an
-//! owned unit is a **crossing**.
+//! `stand_down` acts for every owner: it holds a unit every step declined. Any
+//! other step ordering an owned unit is a **crossing**.
 //!
-//! **Deliberate crossings** ([`deliberate_crossing`]), counted apart and never
-//! refused:
+//! **Deliberate crossings** ([`deliberate_crossing`]), counted apart:
 //! - *A shot from its post.* A ranged blow does not move the unit, so the
 //!   tile its claim holds is still held. This covers recovering units,
 //!   guards and posted defenders: `ranged-kills-are-free` lets a recovering
@@ -91,35 +88,6 @@
 //! an order. The objective board taking a member off a siege row changes the
 //! unit's force group before anything orders it, so the order that follows
 //! is no longer a crossing.
-//!
-//! **The gene** `one-owner-per-unit` (opt-in): a step that would cross a claim
-//! does not order the unit.
-//! - A pre-pass is first played on a clone of the controller and the board.
-//!   If the clone crossed a claim, the real pass runs with those units held
-//!   (no movement, no attack, restored afterwards).
-//! - A ladder pass for an owned unit is played on a clone the same way. If
-//!   it would cross, the unit is handed to its owner's own step, or is held
-//!   (`kept`) when that step has nothing for it.
-//! - Each refusal writes one journal line and is counted as `refused`.
-//! - With the gene off nothing is cloned and nothing is held. With it on,
-//!   every pre-pass runs twice (the rehearsal, then the real pass), and so
-//!   does every ladder pass of an owned unit; that cost is unmeasured.
-//!
-//! **What it found** (CI driver `one_owner_per_unit_paired_evidence` in
-//! `src/bin/victory_eval/domination_pair_tests.rs`: six paired Domination
-//! games, the live bundle's Gran Colombia on 4-player Pangaea, King, 200
-//! turns at most):
-//! - With the gene off there were 632 crossings in 40,765 unit-turns, 1.55
-//!   per 100.
-//! - They are concentrated: the battle planner and the coordinated step
-//!   ordered siege members 274 times, and the healing step ordered the
-//!   siege's taker 30 times.
-//! - On 21.9% of unit-turns no step ordered the unit.
-//! - The six paired seeds moved both ways. Summed, units killed went 384 to
-//!   259, units lost 214 to 138, cities taken 11 to 7 and cities lost 14 to
-//!   17. Three games ended earlier with the gene on, and one seed's losses
-//!   went from 6 to 42.
-//! - That is a finding, not a lever: the gene is a guard and ships unarmed.
 
 use super::last_orders::OrderStep;
 use super::*;
@@ -298,11 +266,6 @@ impl ClaimCensus {
         }
     }
 
-    pub(super) fn count_refusal(&mut self, owner: Owner, step: OrderStep) {
-        let (o, s) = Self::cell(owner, step);
-        self.refused[o][s] += 1;
-    }
-
     /// `[crossed, deliberate, refused]` for one cell.
     pub fn of(&self, owner: Owner, step: OrderStep) -> [u32; 3] {
         let (o, s) = Self::cell(owner, step);
@@ -413,8 +376,7 @@ impl AdvancedAi {
     }
 
     /// Count one order of `step` on `uid`, whose owner was `owner`: a
-    /// crossing, a deliberate one, or nothing. Returns the crossing when it
-    /// is one the gene would refuse.
+    /// crossing, a deliberate one, or nothing.
     pub(super) fn note_claimed_order(
         &mut self,
         g: &Game,
@@ -431,321 +393,20 @@ impl AdvancedAi {
         }
         let deliberate = deliberate_crossing(g, uid, owner, step, shot).is_some();
         self.census.claims.count_crossing(owner, step, deliberate);
-        if !deliberate {
-            self.note_crossing_for_the_gene(uid, owner, step);
-        }
     }
 }
 
 impl AdvancedAi {
-    fn has_any_non_levied_military(&self, g: &Game, pid: usize) -> bool {
-        g.units.values().any(|unit| {
-            unit.owner == pid
-                && unit.levied_from.is_none()
-                && g.rules.units[unit.kind].class == "military"
-        })
-    }
-
-    /// O(1) pre-check: whether any claim source whose owner does not act for
-    /// `step` could currently hold a unit.
-    fn has_potential_crossing_claim(&self, g: &Game, step: OrderStep) -> bool {
-        (!Owner::SiegeTaker.acts_for(step) && !self.reserved_units.is_empty())
-            || (!Owner::Amphibious.acts_for(step)
-                && self.amphibious_on()
-                && self
-                    .amphibious_train
-                    .as_ref()
-                    .is_some_and(|train| !train.members.is_empty()))
-            || (!Owner::DefendPost.acts_for(step)
-                && self.defend_hold_on()
-                && self.defend_hold_plan.turn == g.turn
-                && !self.defend_hold_plan.posts.is_empty())
-            || (!Owner::SettlerGuard.acts_for(step)
-                && (!self.settler_guards.is_empty() || !self.settler_sea_guards.is_empty()))
-            || (!Owner::CivilianGuard.acts_for(step) && !self.builder_support.is_empty())
-            || (!Owner::SiegeMember.acts_for(step)
-                && self.siege_train
-                && !self.force_groups.is_empty()
-                && !self.sieges.is_empty())
-            || (!Owner::BattlePlan.acts_for(step)
-                && !self.battle_planner_ordered.is_empty()
-                && self.battle_plan_is_current(g.turn))
-            || (!Owner::Recovering.acts_for(step)
-                && (!self.battle_planner_recovering.is_empty()
-                    || !self.base.recovering_units.is_empty()))
-            || (!Owner::WonderClearance.acts_for(step)
-                && self
-                    .wonder_clearance
-                    .values()
-                    .any(|c| c.until > g.turn && !c.units.is_empty()))
-            || (!Owner::CampBounty.acts_for(step)
-                && self
-                    .base
-                    .camp_bounty_claims
-                    .values()
-                    .any(|(turn, _)| *turn == g.turn))
-            || (!Owner::RetainersGarrison.acts_for(step)
-                && !self.base.retainers_garrison_claims.is_empty())
-    }
-
-    /// Whether a pre-pass for `step` can be proved unable to trigger any
-    /// crossing without cloning `(self, g)`.
-    fn owned_pass_cannot_cross(&self, g: &Game, pid: usize, step: OrderStep) -> bool {
-        if self.has_uncredited_orders(g) {
-            return false;
-        }
-        if !self.has_any_non_levied_military(g, pid) {
-            return true;
-        }
-        // `plan_battle` (`Positions`) mutates `battle_planner_recovering` and
-        // credits internal sub-steps (`Withdraw`, etc.).
-        if step == OrderStep::Positions {
-            return false;
-        }
-        if !self.has_potential_crossing_claim(g, step) {
-            return true;
-        }
-        !g.units.values().any(|unit| {
-            unit.owner == pid
-                && unit.levied_from.is_none()
-                && g.rules.units[unit.kind].class == "military"
-                && self
-                    .owner_of(g, pid, unit.id)
-                    .is_some_and(|owner| !owner.acts_for(step))
-        })
-    }
-
-    /// `one-owner-per-unit`: a pre-pass of the unit pass, played under the
-    /// one-owner rule, then credited to `step`. With the gene off this is the
-    /// pass and its credit line, nothing else.
+    /// Run one pre-pass of the unit pass and credit its orders to `step`.
     pub(super) fn owned_pass<R>(
         &mut self,
         g: &mut Game,
-        pid: usize,
         step: OrderStep,
         mut pass: impl FnMut(&mut Self, &mut Game) -> R,
     ) -> R {
-        if !self.one_owner_per_unit
-            || !self.has_unit_orders_seat()
-            || self.owned_pass_cannot_cross(g, pid, step)
-        {
-            let out = pass(self, g);
-            self.credit_orders(g, step);
-            return out;
-        }
-        let crossings = if !self.journal().is_recording() {
-            // Execute once directly on `(self, g)` while keeping a backup only
-            // in case a crossing forces a retry. On the common no-crossing path
-            // this avoids running the entire pass a second time and preserves
-            // warm kept-yield and settlement caches. Temporarily move the three
-            // large non-semantic atlases out of `self` across `self.clone()` so
-            // `backup_ai` never deep-clones and drops them only to be discarded
-            // or swapped back on rollback.
-            let kept_flags = g.kept_yield_flags();
-            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
-            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
-            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
-            let mut backup_ai = self.clone();
-            self.settlement_atlas = saved_settlement_atlas;
-            self.settlement_prefilter = saved_settlement_prefilter;
-            self.narrows_atlas = saved_narrows_atlas;
-            let mut backup_g = g.clone();
-            self.watch_crossings();
-            let out = pass(self, g);
-            self.credit_orders(g, step);
-            let crossings = self.take_watched_crossings();
-            if crossings.is_empty() {
-                return out;
-            }
-            // Carry non-semantic memo caches back across rollback.
-            std::mem::swap(&mut self.settlement_atlas, &mut backup_ai.settlement_atlas);
-            std::mem::swap(
-                &mut self.settlement_prefilter,
-                &mut backup_ai.settlement_prefilter,
-            );
-            std::mem::swap(&mut self.narrows_atlas, &mut backup_ai.narrows_atlas);
-            backup_g.restore_kept_yield_flags(kept_flags);
-            *self = backup_ai;
-            *g = backup_g;
-            crossings
-        } else {
-            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
-            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
-            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
-            let mut rehearsal = self.clone();
-            self.settlement_atlas = saved_settlement_atlas;
-            self.settlement_prefilter = saved_settlement_prefilter;
-            self.narrows_atlas = saved_narrows_atlas;
-            let mut board = g.clone();
-            rehearsal.watch_crossings();
-            pass(&mut rehearsal, &mut board);
-            rehearsal.credit_orders(&board, step);
-            let crossings = rehearsal.watched_crossings();
-            if crossings.is_empty() {
-                let out = pass(self, g);
-                self.credit_orders(g, step);
-                return out;
-            }
-            crossings
-        };
-        let mut held = Vec::new();
-        for (uid, owner, crossing) in &crossings {
-            self.census.claims.count_refusal(*owner, *crossing);
-            let kind = g.units.get(uid).map_or("unit", |unit| unit.kind.as_str());
-            think!(self.journal(), Military, Detail,
-                   "Kept {kind} {uid} for its {}: `{}` would have ordered it",
-                   owner.as_str(), crossing.as_str();
-                   "one-owner-per-unit: a step that would cross a claim does not order the unit");
-            if let Some(unit) = g.units.get_mut(uid).filter(|unit| unit.owner == pid) {
-                held.push((*uid, unit.moves_left, unit.attacks_left));
-                unit.moves_left = 0.0;
-                unit.attacks_left = 0;
-            }
-        }
         let out = pass(self, g);
-        for (uid, moves, attacks) in held {
-            if let Some(unit) = g.units.get_mut(&uid) {
-                unit.moves_left = moves;
-                unit.attacks_left = attacks;
-            }
-        }
         self.credit_orders(g, step);
         out
-    }
-
-    /// `one-owner-per-unit` for one ladder pass of an owned unit: rehearse
-    /// the pass and, when it would cross the claim, hand the unit to its
-    /// owner's own step instead. Returns `Some((acted, already_credited))`
-    /// when the pass has been executed, or `None` when the caller should run
-    /// the real pass.
-    pub(super) fn owned_ladder_pass(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        owner: Owner,
-        plan: &StrategicPlan,
-        decline_settlers: bool,
-    ) -> Option<(bool, bool)> {
-        if !self.has_unit_orders_seat() {
-            return None;
-        }
-        let crossing = if !self.journal().is_recording() {
-            let kept_flags = g.kept_yield_flags();
-            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
-            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
-            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
-            let mut backup_ai = self.clone();
-            self.settlement_atlas = saved_settlement_atlas;
-            self.settlement_prefilter = saved_settlement_prefilter;
-            self.narrows_atlas = saved_narrows_atlas;
-            let mut backup_g = g.clone();
-            self.watch_crossings();
-            self.unit_orders_ladder(Some((uid, Some(owner))));
-            self.unit_orders_name(None);
-            let acted =
-                self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
-            let named = self.unit_orders_named().unwrap_or(OrderStep::Other);
-            self.credit_orders(g, named);
-            let crossings = self.take_watched_crossings();
-            let Some(crossing) = crossings
-                .into_iter()
-                .find(|(crossed, _, _)| *crossed == uid)
-            else {
-                return Some((acted, true));
-            };
-            std::mem::swap(&mut self.settlement_atlas, &mut backup_ai.settlement_atlas);
-            std::mem::swap(
-                &mut self.settlement_prefilter,
-                &mut backup_ai.settlement_prefilter,
-            );
-            std::mem::swap(&mut self.narrows_atlas, &mut backup_ai.narrows_atlas);
-            backup_g.restore_kept_yield_flags(kept_flags);
-            *self = backup_ai;
-            *g = backup_g;
-            crossing
-        } else {
-            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
-            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
-            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
-            let mut rehearsal = self.clone();
-            self.settlement_atlas = saved_settlement_atlas;
-            self.settlement_prefilter = saved_settlement_prefilter;
-            self.narrows_atlas = saved_narrows_atlas;
-            let mut board = g.clone();
-            rehearsal.watch_crossings();
-            rehearsal.unit_orders_ladder(Some((uid, Some(owner))));
-            rehearsal.unit_orders_name(None);
-            rehearsal.advanced_military_step_with_decline(
-                &mut board,
-                pid,
-                uid,
-                plan,
-                decline_settlers,
-            );
-            let named = rehearsal.unit_orders_named().unwrap_or(OrderStep::Other);
-            rehearsal.credit_orders(&board, named);
-            rehearsal
-                .watched_crossings()
-                .into_iter()
-                .find(|(crossed, _, _)| *crossed == uid)?
-        };
-        self.census.claims.count_refusal(owner, crossing.2);
-        let kind = g.units.get(&uid).map_or("unit", |unit| unit.kind.as_str());
-        think!(self.journal(), Military, Detail,
-               "Kept {kind} {uid} for its {}: `{}` would have ordered it",
-               owner.as_str(), crossing.2.as_str();
-               "one-owner-per-unit: the unit takes its owner's step or holds");
-        Some((self.owner_keeps(g, pid, uid, owner, plan), false))
-    }
-
-    /// The owner's own step for a unit whose ladder pass was refused, or a
-    /// hold (`kept`) when that step has nothing for it.
-    fn owner_keeps(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        owner: Owner,
-        plan: &StrategicPlan,
-    ) -> bool {
-        let owned = match owner {
-            Owner::SiegeTaker | Owner::SiegeMember => self
-                .siege_doctrine_step(g, pid, uid, plan)
-                .map(|acted| (OrderStep::SiegeDoctrine, acted)),
-            Owner::Amphibious => self
-                .amphibious_member_step(g, pid, uid)
-                .map(|acted| (OrderStep::Amphibious, acted)),
-            Owner::DefendPost => self
-                .defend_hold_step(g, pid, uid)
-                .map(|acted| (OrderStep::DefendHold, acted)),
-            Owner::SettlerGuard => self
-                .stacked_guard_step(g, pid, uid)
-                .or_else(|| self.settler_escort_step(g, pid, uid, plan))
-                .map(|acted| (OrderStep::Escort, acted)),
-            Owner::WonderClearance => self
-                .wonder_clearance_step(g, pid, uid)
-                .map(|acted| (OrderStep::Escort, acted)),
-            Owner::Recovering => self
-                .base
-                .healing_step(g, pid, uid)
-                .map(|acted| (OrderStep::Healing, acted))
-                .or_else(|| {
-                    self.base
-                        .retreat_step(g, pid, uid)
-                        .map(|acted| (OrderStep::Retreat, acted))
-                }),
-            Owner::CivilianGuard
-            | Owner::BattlePlan
-            | Owner::CampBounty
-            | Owner::RetainersGarrison => None,
-        };
-        let (step, acted) = owned.unwrap_or_else(|| {
-            let acted = self.base.fortify_or_stop(g, pid, uid);
-            (OrderStep::Kept, acted)
-        });
-        self.ordering(step);
-        acted
     }
 }
 

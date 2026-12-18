@@ -86,10 +86,8 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, [u32; 2], [Pos; 2]) {
     racer.foreign_tourists = Some(85);
     racer.culture_turns_to_victory = Some(10.0);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_one_war_at_a_time();
     ai.enable_diplomatic_contender_eliminated();
     ai.enable_elimination_yields_to_a_launch();
-    ai.one_war_observe(&g, 0);
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
         target_player: Some(1),
@@ -102,79 +100,9 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, [u32; 2], [Pos; 2]) {
     (g, ai, plan, bombers, theaters)
 }
 
-#[test]
-fn baseline_keeps_the_elimination_war_beside_a_declarable_outgunning_culture_racer() {
-    let (mut g, mut ai, plan, bombers, theaters) = fixture();
-    assert!(g.military_power(0) < g.military_power(2));
-    assert!(ai.urgent_victory_threat(&g, 2));
-    assert!(ai.preferred_war_opening(&g, 0, 2).is_some_and(|a| matches!(
-        a,
-        Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
-    )));
-    assert_eq!(ai.diplomatic_contender_to_eliminate(&g, 0), Some(1));
-    assert!(!ai.elimination_yields_to_a_launch(&g, 0, 1));
-    assert_ne!(ai.one_war_second_front(&g, 0), Some(2));
-    let opening = ai.preferred_war_opening(&g, 0, 2).unwrap();
-    let mut physical = g.speculative_clone();
-    physical.apply(0, &opening).unwrap();
-    for (uid, target) in bombers.into_iter().zip(theaters) {
-        physical
-            .apply(0, &Action::AirPillage { unit: uid, target })
-            .unwrap();
-        assert!(physical.units[&uid].hp >= 60);
-        assert!(physical.map.get(target).unwrap().pillaged);
-    }
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(g.is_at_war(0, 1));
-    assert!(!g.is_at_war(0, 2));
-}
-
 fn version_two(ai: &mut AdvancedAi) {
     ai.disable_elimination_yields_to_a_launch();
     ai.enable_elimination_yields_to_a_launch_2();
-}
-
-#[test]
-fn two_current_selected_sorties_redirect_the_plan_and_open_the_second_war() {
-    let (mut g, mut ai, mut plan, bombers, theaters) = fixture();
-    version_two(&mut ai);
-    ai.enable_declaration_needs_production_parity();
-    assert!(
-        ai.one_war_second_front(&g, 0) != Some(2),
-        "fixture: the ordinary second-front selector refuses the outgunned rival"
-    );
-    assert!(ai.culture_air_package(&g, 0, 2, &plan).is_some());
-    let before = serde_json::to_vec(&g).unwrap();
-    ai.apply_war_plan_to_strategy(&mut plan);
-    ai.apply_air_surge_to_strategy(&g, 0, &mut plan);
-    ai.apply_culture_air_interception_to_strategy(&g, 0, &mut plan);
-    assert_eq!(plan.target_player, Some(2));
-    assert_eq!(g.cities[&plan.target_city.unwrap()].owner, 2);
-    assert_eq!(
-        serde_json::to_vec(&g).unwrap(),
-        before,
-        "preflight does not change the board"
-    );
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(
-        g.is_at_war(0, 2),
-        "the fresh package opens beside the ordinary-city war"
-    );
-    for uid in bombers {
-        let action = ai
-            .advanced_air_action(&g, 0, uid, &plan)
-            .expect("selected real mission");
-        assert!(matches!(action, Action::AirPillage { .. }));
-        g.apply(0, &action).unwrap();
-        assert!(g.units[&uid].hp >= 60);
-    }
-    assert!(theaters
-        .into_iter()
-        .all(|pos| g.map.get(pos).unwrap().pillaged));
-    assert_eq!(
-        g.players[0].counters["elimination-yields-to-a-launch-2:opened"],
-        1
-    );
 }
 
 #[test]

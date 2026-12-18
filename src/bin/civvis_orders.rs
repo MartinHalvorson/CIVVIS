@@ -3790,7 +3790,7 @@ fn plan_races_diplomacy(plan: Option<(&str, Option<&str>)>) -> bool {
 /// Culture, or `science-seat-allies` on one aiming at Science) keeps them for
 /// that lane as well; the agent takes them under `CultureAllies` /
 /// `ScienceAllies`. `shield` is the host player and alliance type
-/// `military-alliance-shield` asked this turn
+/// `military-alliance-shield-2` asked this turn
 /// ([`AdvancedAi::military_alliance_shield_ask`]): that one order crosses on
 /// every lane, since that desk prices the Domination target and prey itself,
 /// and the agent takes it under `MilitaryAllies` (`ALLIANCE_MILITARY`) or,
@@ -5870,7 +5870,7 @@ fn decide(
     let plan_facts = plan
         .as_ref()
         .map(|report| (report.strategy, report.victory_target));
-    // `military-alliance-shield`: the host player and type its ask went to.
+    // `military-alliance-shield-2`: the host player and type its ask went to.
     let shield_subject = ai
         .military_alliance_shield_ask()
         .and_then(|(partner, kind)| {

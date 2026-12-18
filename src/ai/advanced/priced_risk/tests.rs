@@ -389,7 +389,7 @@ fn a_defend_member_closes_on_the_attacker_beside_its_city_at_the_same_risk() {
 /// A catapult at its post in an active siege, beside a Line Infantry, reads
 /// about 0.36 and keeps its post; the same gun while its siege is still in
 /// Stage steps out to a tile within the march allowance. Version one of
-/// `guns-stay-out-of-reach` (armed live) steps it out either way, and with
+/// `guns-stay-out-of-reach-3` (armed live) steps it out either way, and with
 /// both genes on version one leaves it to this one.
 #[test]
 fn an_active_siege_shooter_keeps_its_post() {
@@ -406,7 +406,7 @@ fn an_active_siege_shooter_keeps_its_post() {
             ai.enable_risk_is_priced();
         }
         if v1 {
-            ai.enable_guns_stay_out_of_reach();
+            ai.enable_guns_stay_out_of_reach_3();
         }
         let target = g.cities[&city].pos;
         ai.force_groups = vec![group(vec![gun], target, ForcePosture::Engage)];

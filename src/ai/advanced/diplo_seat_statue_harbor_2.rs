@@ -2,7 +2,7 @@
 //! Science, Culture or Religious seat takes the Statue of Liberty's road from
 //! turn 135 standard (90 Online). That road is the Harbor claim, Civil
 //! Engineering as the civic goal and the Statue claim. Version one of
-//! `diplo-seat-statue-harbor` (the Harbor for a Diplomacy seat) is kept
+//! `diplo-seat-statue-harbor-2` (the Harbor for a Diplomacy seat) is kept
 //! whole.
 //!
 //! **Why (live Deity, 7 days to 2026-12-11, 6-player Continents, Online).**
@@ -21,7 +21,7 @@
 //! `adjacent_district: harbor`). Civil Engineering is pulled forward only
 //! once a Harbor that leaves the Statue a site stands or is queued
 //! (`diplo-seat-statue-civic-first`, armed). Neither Harbor claim is armed
-//! live: `diplo-seat-statue-harbor`, and `science-seat-builds-the-statue`
+//! live: `diplo-seat-statue-harbor-2`, and `science-seat-builds-the-statue`
 //! for a Science seat. So a Harbor comes only by chance. In the wins the
 //! first one stood at a median of t91 and Civil Engineering at a median of
 //! t132. The last three losses (2026-12-11) had none in time:
@@ -95,7 +95,7 @@ impl AdvancedAi {
     /// Whether either version of `diplo-seat-statue-harbor` is on: the
     /// Harbor claim and the Statue road run.
     pub(super) fn statue_harbor_on(&self) -> bool {
-        self.diplo_seat_statue_harbor || self.diplo_seat_statue_harbor_2
+        self.diplo_seat_statue_harbor_2
     }
 
     /// `diplo-seat-statue-harbor-2`: whether a Science, Culture or Religious

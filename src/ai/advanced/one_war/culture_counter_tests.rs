@@ -35,7 +35,6 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
     observed.entry(0).or_default().domestic_tourists = Some(100);
     observed.entry(1).or_default().foreign_tourists = Some(85);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,

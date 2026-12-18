@@ -827,8 +827,9 @@ class TheOperatorHolds(unittest.TestCase):
         expected_holds = set(gene_ledger.OPERATOR_DEFAULT_OFF)
         self.assertEqual(tuple(sorted(expected_holds)), gene_ledger.OPERATOR_DEFAULT_OFF,
                          "sorted, unique")
-        # 68 at the cut; six were released on 2026-12-03 (see the list).
-        self.assertEqual(len(expected_holds), 58)
+        # 68 at the cut; six were released on 2026-12-03 (see the list), and a
+        # hold goes with its strategy when that leaves the code.
+        self.assertEqual(len(expected_holds), 44)
         self.assertEqual(rules["operator_default_off"], sorted(expected_holds))
         screenable = set(gene_ledger.screenable_tags())
         genome = set(rules["deployment_genome"])
@@ -1656,7 +1657,7 @@ class TheGeneSetDerivation(unittest.TestCase):
         # a gene under review would make this test a hostage to the next cull.
         self.assertIn("war-reinforcement", tags, "Kind::Repair")
         self.assertIn("strategic-wonders", tags, "Kind::Production")
-        self.assertIn("builder-barbarian-safety", tags, "Kind::OptIn")
+        self.assertIn("loyalty-rate-alarm", tags, "Kind::OptIn")
         self.assertNotIn("land-grab", tags, "a plain host-only gene is never screened")
 
 
@@ -3108,7 +3109,6 @@ class TheLaneGenes(unittest.TestCase):
         for tag in (
             "lane-great-people",
             "lane-space-race",
-            "lane-culture-spending",
         ):
             self.assertIn(tag, tags, tag)
         # Discovered, not listed: a gene joins by being read in the module.

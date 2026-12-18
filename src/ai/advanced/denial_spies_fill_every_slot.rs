@@ -1,4 +1,4 @@
-//! `denial-spies-fill-every-slot` (opt-in): a Culture or Domination seat
+//! `denial-spies-fill-every-slot-3` (opt-in): a Culture or Domination seat
 //! trains a Spy for every free slot from the moment it has slots, in the
 //! cities that finish one soonest, instead of one at a time after a rival
 //! takes Rocketry.
@@ -62,7 +62,7 @@
 //! claim are unchanged, and the governor keeps a Spy it trains for the gene
 //! as it keeps the denial's own.
 //!
-//! **`denial-spies-fill-every-slot-2`.** Version one, and on a Score aim as
+//! **`denial-spies-fill-every-slot-3`.** Version one, and on a Score aim as
 //! well. Operator 2026-11-15: the live focus is a Score win (Rome, Level 6,
 //! a 180-turn cap), and a rival's Science Victory ends most Score games
 //! before the cap. A seat plays one version: enabling version two turns
@@ -98,19 +98,15 @@ use crate::shared_sort::SharedSort;
 impl AdvancedAi {
     /// Whether the gene reshapes the Spy claim on this board: the flag, the
     /// denial claim it reshapes, the Science Victory, and a Culture or
-    /// Domination aim (or, under `denial-spies-fill-every-slot-2`, a Score
+    /// Domination aim (or, under `denial-spies-fill-every-slot-3`, a Score
     /// aim too; under `denial-spies-fill-every-slot-3`, any aim).
     pub(super) fn denial_spies_fill_every_slot_on(&self, g: &Game) -> bool {
-        (self.denial_spies_fill_every_slot
-            || self.denial_spies_fill_every_slot_2
-            || self.denial_spies_fill_every_slot_3)
+        self.denial_spies_fill_every_slot_3
             && self.science_denial_trains_spies
             && g.victory_conditions.science
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Culture | VictoryTarget::Domination) => true,
-                Some(VictoryTarget::Score) => {
-                    self.denial_spies_fill_every_slot_2 || self.denial_spies_fill_every_slot_3
-                }
+                Some(VictoryTarget::Score) => self.denial_spies_fill_every_slot_3,
                 Some(
                     VictoryTarget::Science | VictoryTarget::Religion | VictoryTarget::Diplomacy,
                 ) => self.denial_spies_fill_every_slot_3,

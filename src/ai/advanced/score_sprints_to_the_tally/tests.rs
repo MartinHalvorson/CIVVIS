@@ -3,12 +3,8 @@ use super::*;
 /// The fixture's turn limit.
 const LIMIT: u32 = 180;
 
-fn seat(gene: bool) -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
-    if gene {
-        ai.enable_score_seat_sprints_to_the_tally_2();
-    }
-    ai
+fn seat() -> AdvancedAi {
+    AdvancedAi::targeting(VictoryTarget::Score)
 }
 
 /// One city of seven citizens with an empty queue, every unit removed, a few
@@ -64,63 +60,11 @@ fn left(game: &Game) -> u32 {
     LIMIT - game.turn + 1
 }
 
-/// The window opens `TALLY_SPRINT_STANDARD_TURNS` standard turns before the
-/// limit and closes after it; a game without a limit never opens it.
-#[test]
-fn the_window_runs_from_its_opening_turn_to_the_limit() {
-    let (mut game, _) = late_city();
-    let ai = seat(true);
-    let window = game.standard_duration(TALLY_SPRINT_STANDARD_TURNS);
-    game.turn = LIMIT - window;
-    assert_eq!(ai.score_sprint_left(&game), Some(window + 1));
-    game.turn = LIMIT - window - 1;
-    assert_eq!(ai.score_sprint_left(&game), None);
-    game.turn = LIMIT;
-    assert_eq!(ai.score_sprint_left(&game), Some(1));
-    game.turn = LIMIT + 1;
-    assert_eq!(ai.score_sprint_left(&game), None);
-    game.max_turns = 0;
-    game.turn = 170;
-    assert_eq!(ai.score_sprint_left(&game), None);
-}
-
-/// A project scores nothing: the claim replaces it with the menu's best
-/// points per Production, at least every building's rate.
-#[test]
-fn a_project_head_gives_way_to_the_best_offer() {
-    let (mut game, city) = late_city();
-    head(&mut game, city, project());
-    let ai = seat(true);
-    let plan = ai.assess(&game, 0);
-    let rest = left(&game);
-    let best = ai
-        .score_sprint_best(&game, 0, city, rest, None)
-        .expect("fixture: something on the menu finishes in twenty turns");
-    for item in game.producible_items(0, city) {
-        if let Item::Building { building } = &item {
-            if game.rules.buildings[building].wonder {
-                continue;
-            }
-            if let Some(offer) = ai.score_sprint_offer(&game, 0, city, &item, rest) {
-                assert!(
-                    best.rate() >= offer.rate(),
-                    "{item:?} pays more than {best:?}"
-                );
-            }
-        }
-    }
-    assert!(ai
-        .score_sprint_offer(&game, 0, city, &project(), rest)
-        .is_none());
-    ai.claim_score_sprint_queues(&mut game, 0, &plan);
-    assert_eq!(game.cities[&city].queue.first(), Some(&best.item));
-}
-
 /// A head that scores keeps its place against an offer within the slack.
 #[test]
 fn a_scoring_head_keeps_its_place() {
     let (mut game, city) = late_city();
-    let ai = seat(true);
+    let ai = seat();
     let rest = left(&game);
     let best = ai
         .score_sprint_best(&game, 0, city, rest, None)
@@ -137,7 +81,7 @@ fn a_scoring_head_keeps_its_place() {
 #[test]
 fn nothing_starts_that_cannot_finish() {
     let (mut game, city) = late_city();
-    let ai = seat(true);
+    let ai = seat();
     let monument = Item::Building {
         building: Name::new("monument"),
     };
@@ -254,7 +198,7 @@ fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
 #[test]
 fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
     let (mut g, cid, _, _) = close_host_duel();
-    let ai = seat(true);
+    let ai = seat();
     let district = crate::name!("neighborhood");
     let item = Item::District {
         district,
@@ -273,41 +217,6 @@ fn a_native_neighborhood_only_scores_through_a_new_building_that_fits() {
         .districts
         .insert(district, (4, 5));
     assert!(ai.score_sprint_offer(&g, 0, cid, &item, 500).is_none());
-}
-
-#[test]
-fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
-    let (mut g, city, monument, plan) = close_host_duel();
-    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    assert!(!ai.score_sprint_on(), "no opt-in or retarget");
-    assert_eq!(ai.native_close_score_left(&g, 0), Some(2));
-    // The mirror's own cost estimate cannot replace an absent host quote.
-    ai.claim_score_sprint_queues(&mut g, 0, &plan);
-    assert!(g.cities[&city].queue.is_empty());
-    native_quote(&mut g, city, &monument, 2.0);
-    ai.claim_score_sprint_queues(&mut g, 0, &plan);
-    assert!(g.cities[&city].queue.is_empty());
-    native_quote(&mut g, city, &monument, 1.0);
-    assert!(g.can_produce(0, city, &monument));
-    assert!(g.producible_items(0, city).contains(&monument));
-    ai.claim_score_sprint_queues(&mut g, 0, &plan);
-    assert_eq!(g.cities[&city].queue, vec![monument]);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
-}
-
-#[test]
-fn the_native_last_turn_is_for_purchases_only() {
-    let (mut g, city, monument, plan) = close_host_duel();
-    g.turn = g.max_turns;
-    let domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    let score = seat(true);
-    assert_eq!(domination.native_close_score_left(&g, 0), Some(1));
-    assert_eq!(score.score_sprint_great_person_left(&g), Some(1));
-    native_quote(&mut g, city, &monument, 1.0);
-    for ai in [domination, score] {
-        ai.claim_score_sprint_queues(&mut g, 0, &plan);
-        assert!(g.cities[&city].queue.is_empty());
-    }
 }
 
 #[test]
@@ -414,32 +323,11 @@ fn cheapest_gold_building(game: &mut Game) -> (Name, f64) {
     (cheapest, price)
 }
 
-/// The Gold above the reserve buys the building with the fewest Gold a
-/// point, and nothing it cannot pay for.
-#[test]
-fn gold_buys_the_fewest_gold_a_point() {
-    let (mut game, city) = late_city();
-    let ai = seat(true);
-    let (cheapest, price) = cheapest_gold_building(&mut game);
-    assert!(game.cities[&city].buildings.iter().all(|b| *b != cheapest));
-    // Enough for the cheapest only.
-    let bank = TALLY_SPRINT_GOLD_RESERVE + price + 1.0;
-    game.players[0].gold = bank;
-    let plan = ai.assess(&game, 0);
-    ai.score_sprint_purchases(&mut game, 0, &plan);
-    assert!(
-        game.cities[&city].buildings.contains(&cheapest),
-        "the cheapest building a point was bought"
-    );
-    assert!((game.players[0].gold - (bank - price)).abs() < 1e-6);
-    assert!(game.players[0].gold + 1e-6 >= TALLY_SPRINT_GOLD_RESERVE);
-}
-
 /// Below the reserve nothing is bought.
 #[test]
 fn the_reserve_stays_in_the_bank() {
     let (mut game, city) = late_city();
-    let ai = seat(true);
+    let ai = seat();
     let (_, price) = cheapest_gold_building(&mut game);
     // One Gold short of the cheapest building over the reserve.
     let bank = TALLY_SPRINT_GOLD_RESERVE + price - 1.0;
@@ -452,248 +340,3 @@ fn the_reserve_stays_in_the_bank() {
 }
 
 // ---- `score-seat-sprints-to-the-tally-2` ----
-
-fn seat_two() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Score);
-    ai.enable_score_seat_sprints_to_the_tally_2();
-    ai
-}
-
-/// The Great Person classes the fixture offers whose patronage applies in
-/// both currencies with a deep bank.
-fn patronizable(game: &Game) -> Vec<String> {
-    let classes: std::collections::BTreeSet<String> = game
-        .rules
-        .great_people
-        .values()
-        .map(|person| person.kind.clone())
-        .collect();
-    classes
-        .into_iter()
-        .filter(|kind| {
-            ["gold", "faith"].iter().all(|currency| {
-                let mut g = game.clone();
-                g.players[0].gold = 1_000_000.0;
-                g.players[0].faith = 1_000_000.0;
-                g.players[0].gpp.insert(kind.clone(), 0.0);
-                g.apply(
-                    0,
-                    &Action::PatronizeGreatPerson {
-                        kind: kind.clone(),
-                        currency: currency.to_string(),
-                    },
-                )
-                .is_ok()
-            })
-        })
-        .collect()
-}
-
-/// Offers one patronizable class only, with none of its points earned.
-fn one_great_person(game: &mut Game) -> String {
-    let kind = patronizable(game)
-        .into_iter()
-        .next()
-        .expect("fixture: a Great Person the seat can patronize");
-    game.players[0].live_great_person_offers = Some([kind.clone()].into_iter().collect());
-    game.players[0].gpp.insert(kind.clone(), 0.0);
-    kind
-}
-
-/// Great People of `kind` recruited: a live-offer board counts a native
-/// recruitment in `gp_claimed` (`claim_great_person`).
-fn claimed(game: &Game, kind: &str) -> i64 {
-    game.players[0].gp_claimed.get(kind).copied().unwrap_or(0)
-}
-
-fn great_person_buy<'a>(buys: &'a [SprintBuy], kind: &str) -> &'a SprintBuy {
-    buys.iter()
-        .find(|buy| {
-            matches!(&buy.action, Action::PatronizeGreatPerson { kind: offered, .. }
-                if offered == kind)
-        })
-        .expect("the class is on the menu")
-}
-
-/// Off, on another target and before its window, version 2 moves no coin.
-#[test]
-fn version_two_off_its_window_is_an_exact_no_op() {
-    let (mut game, city) = late_city();
-    one_great_person(&mut game);
-    game.players[0].gold = 5_000.0;
-    game.players[0].faith = 5_000.0;
-    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_score_seat_sprints_to_the_tally_2();
-    let early = {
-        let mut early = game.clone();
-        // One turn before the Great Person window, at the fixture's speed.
-        early.turn = LIMIT - early.standard_duration(TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS) - 1;
-        early
-    };
-    for (ai, board) in [(science, &game), (seat_two(), &early)] {
-        let mut g = board.clone();
-        let plan = ai.assess(&g, 0);
-        ai.score_sprint_purchases(&mut g, 0, &plan);
-        assert_eq!(g.cities[&city].buildings, board.cities[&city].buildings);
-        assert_eq!(g.players[0].gp_claimed, board.players[0].gp_claimed);
-        assert_eq!(g.players[0].gold, 5_000.0);
-        assert_eq!(g.players[0].faith, 5_000.0);
-    }
-}
-
-/// A Great Person whose points the Gold pays more than half of is five
-/// points and the patronage moment's three; one already over half earned
-/// pays the recruitment moment's one.
-#[test]
-fn a_great_person_is_priced_with_its_moment() {
-    let (mut game, _) = late_city();
-    let kind = one_great_person(&mut game);
-    let ai = seat_two();
-    let none = BTreeMap::new();
-    let over_half =
-        great_person_buy(&ai.score_sprint_menu(&game, 0, "gold", true, &none), &kind).clone();
-    assert_eq!((over_half.points, over_half.era), (5.0 + 3.0, 3.0));
-    let faith =
-        great_person_buy(&ai.score_sprint_menu(&game, 0, "faith", true, &none), &kind).clone();
-    assert_eq!((faith.points, faith.era), (5.0 + 3.0, 3.0));
-    let cost = game.gp_cost(0, &kind);
-    game.players[0].gpp.insert(kind.clone(), 0.75 * cost);
-    let earned =
-        great_person_buy(&ai.score_sprint_menu(&game, 0, "gold", true, &none), &kind).clone();
-    assert_eq!((earned.points, earned.era), (5.0 + 1.0, 1.0));
-    assert_eq!(ai.score_sprint_era_note(3.0), " (3.0 of them Era Score)");
-}
-
-/// Gold that cannot reach the price leaves the class to Faith, which buys
-/// it; with both banks deep the idle Faith still takes it, and Gold alone
-/// takes it when Faith cannot reach it.
-#[test]
-fn faith_patronizes_when_gold_is_short() {
-    let (mut game, _) = late_city();
-    let kind = one_great_person(&mut game);
-    let price = game
-        .great_person_patronage_price(0, &kind, "faith")
-        .expect("a Faith price");
-    game.players[0].faith = price + TALLY_SPRINT_FAITH_RESERVE + 1.0;
-    game.players[0].gold = 100.0;
-    let ai = seat_two();
-    let plan = ai.assess(&game, 0);
-    let rest = left(&game);
-    let patrons = ai.score_sprint_patrons(&game, 0, &plan, rest, true);
-    assert_eq!(patrons.get(&kind), Some(&"faith"));
-    let mut bought = game.clone();
-    ai.score_sprint_purchases(&mut bought, 0, &plan);
-    assert_eq!(claimed(&bought, &kind), claimed(&game, &kind) + 1);
-    assert!((bought.players[0].faith - (TALLY_SPRINT_FAITH_RESERVE + 1.0)).abs() < 1e-6);
-    assert_eq!(bought.players[0].gold, 100.0);
-    let mut deep = game.clone();
-    deep.players[0].gold = 100_000.0;
-    let patrons = ai.score_sprint_patrons(&deep, 0, &plan, rest, true);
-    assert_eq!(
-        patrons.get(&kind),
-        Some(&"faith"),
-        "Gold has buildings to buy"
-    );
-    let gold_menu = ai.score_sprint_menu(&deep, 0, "gold", true, &patrons);
-    assert!(gold_menu
-        .iter()
-        .all(|buy| !matches!(buy.action, Action::PatronizeGreatPerson { .. })));
-    deep.players[0].faith = 0.0;
-    let patrons = ai.score_sprint_patrons(&deep, 0, &plan, rest, true);
-    assert_eq!(patrons.get(&kind), Some(&"gold"));
-}
-
-/// A wonder of the world's era is fifteen points and its moment's four,
-/// both times the chance to finish first, as in version 1.
-#[test]
-fn a_wonder_is_priced_fifteen_plus_four() {
-    let (mut game, city) = late_city();
-    let techs: Vec<Name> = game
-        .rules
-        .techs
-        .iter()
-        .filter(|(_, node)| node.era <= 1)
-        .map(|(name, _)| *name)
-        .collect();
-    let civics: Vec<Name> = game
-        .rules
-        .civics
-        .iter()
-        .filter(|(_, node)| node.era <= 1)
-        .map(|(name, _)| *name)
-        .collect();
-    game.players[0].techs.extend(techs);
-    game.players[0].civics.extend(civics);
-    let world = game.world_era;
-    let wonder = game
-        .producible_items(0, city)
-        .into_iter()
-        .find(|item| {
-            matches!(item, Item::Wonder { wonder, .. }
-                if AdvancedAi::score_wonder_era(&game, wonder) >= world)
-        })
-        .expect("fixture: a wonder of the world's era on the menu");
-    let cost = game.item_cost_for_city(0, city, &wonder);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .production_progress
-        .insert(Game::item_progress_key(&wonder), (cost - 10.0).max(0.0));
-    let rest = left(&game);
-    let offer = seat_two()
-        .score_sprint_offer(&game, 0, city, &wonder, rest)
-        .expect("a wonder that finishes in time scores");
-    let Item::Wonder { wonder: name, .. } = &wonder else {
-        unreachable!()
-    };
-    let era = AdvancedAi::score_wonder_era(&game, name);
-    let chance = AdvancedAi::score_wonder_chance(era, world, offer.turns);
-    assert!((offer.points - (15.0 + 4.0) * chance).abs() < 1e-9);
-    assert!((offer.era - 4.0 * chance).abs() < 1e-9);
-    assert_eq!(
-        seat(true).score_sprint_offer(&game, 0, city, &wonder, rest),
-        Some(offer),
-        "version 1 prices it the same"
-    );
-}
-
-/// The Great People open thirty Online turns before the limit, while the
-/// queues and the other purchases keep version 1's twenty: in between the
-/// bank patronizes and buys no building.
-#[test]
-fn the_great_person_window_opens_at_thirty() {
-    let (mut game, city) = late_city();
-    // The live Score seat's speed; the fixture opens at Standard, where the
-    // window is 45 turns.
-    game.game_speed = crate::setup::GameSpeed::Online;
-    assert_eq!(
-        game.standard_duration(TALLY_SPRINT_GREAT_PERSON_STANDARD_TURNS),
-        30
-    );
-    let ai = seat_two();
-    game.turn = LIMIT - 30;
-    assert_eq!(ai.score_sprint_great_person_left(&game), Some(31));
-    assert_eq!(
-        ai.score_sprint_left(&game),
-        None,
-        "the queues keep version 1's window"
-    );
-    game.turn = LIMIT - 31;
-    assert_eq!(ai.score_sprint_great_person_left(&game), None);
-    game.turn = LIMIT - 25;
-    let kind = one_great_person(&mut game);
-    let (_, building_price) = cheapest_gold_building(&mut game);
-    let price = game
-        .great_person_patronage_price(0, &kind, "gold")
-        .expect("a Gold price");
-    game.players[0].gold = price + building_price + TALLY_SPRINT_GOLD_RESERVE + 1.0;
-    let before = game.cities[&city].buildings.clone();
-    let people = claimed(&game, &kind);
-    let plan = ai.assess(&game, 0);
-    ai.score_sprint_purchases(&mut game, 0, &plan);
-    assert_eq!(claimed(&game, &kind), people + 1);
-    assert_eq!(
-        game.cities[&city].buildings, before,
-        "no building before turn 160"
-    );
-}

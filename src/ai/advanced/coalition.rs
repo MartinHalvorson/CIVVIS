@@ -142,7 +142,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<usize> {
-        if !self.coalition_before_war && !self.coalition_before_war_2 {
+        if !self.coalition_before_war_2 {
             return None;
         }
         let appointed = self
@@ -230,7 +230,7 @@ impl AdvancedAi {
     /// for a military alliance and never needs a Joint War. Nothing outside
     /// the window or before Civil Service.
     pub(crate) fn coalition_alliance_step(&mut self, g: &mut Game, pid: usize) {
-        if !self.coalition_before_war && !self.coalition_before_war_2 {
+        if !self.coalition_before_war_2 {
             return;
         }
         let Some(target) = self.coalition.as_ref().map(|c| c.target) else {
@@ -368,7 +368,7 @@ impl AdvancedAi {
         minor: usize,
         needed: i64,
     ) -> i64 {
-        if !self.coalition_before_war && !self.coalition_before_war_2 {
+        if !self.coalition_before_war_2 {
             return 0;
         }
         let Some(target) = self.coalition.as_ref().map(|c| c.target) else {
@@ -483,7 +483,7 @@ impl AdvancedAi {
         pid: usize,
         target: usize,
     ) -> bool {
-        if !self.coalition_before_war && !self.coalition_before_war_2 {
+        if !self.coalition_before_war_2 {
             return false;
         }
         let Some(coalition) = self.coalition.as_ref().filter(|c| c.target == target) else {

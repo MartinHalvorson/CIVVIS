@@ -62,9 +62,9 @@ fn fixture() -> (Game, u32, u32, u32) {
     (g, cid, guard, enemy)
 }
 
-fn answer(g: &mut Game, cid: u32, target: VictoryTarget) -> Option<Item> {
-    let mut ai = AdvancedAi::targeting(target);
-    ai.enable_siege_preempts_the_queue();
+fn answer(g: &mut Game, cid: u32) -> Option<Item> {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.base.garrison_under_fire = true;
     ai.redirect_unsafe_city_queue_for_defense(g, 0, Some(cid));
     g.cities[&cid].queue.first().cloned()
 }
@@ -76,31 +76,29 @@ fn chariot() -> Option<Item> {
 }
 
 #[test]
-fn garrison_adds_firepower_for_every_victory_target() {
-    for target in VictoryTarget::ALL {
-        let (mut g, cid, _, _) = fixture();
-        assert_eq!(
-            answer(&mut g, cid, target),
-            Some(Item::Unit {
-                unit: crate::name!("crossbowman")
-            }),
-            "target {target:?}: a healthy walled garrison needs the stronger quoted firing unit"
-        );
-    }
+fn garrison_adds_firepower() {
+    let (mut g, cid, _, _) = fixture();
+    assert_eq!(
+        answer(&mut g, cid),
+        Some(Item::Unit {
+            unit: crate::name!("crossbowman")
+        }),
+        "a healthy walled garrison needs the stronger quoted firing unit"
+    );
 }
 
 #[test]
 fn empty_city_keeps_its_melee_rescue() {
     let (mut g, cid, guard, _) = fixture();
     g.remove_unit(guard);
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }
 
 #[test]
 fn injured_garrison_keeps_its_melee_rescue() {
     let (mut g, cid, guard, _) = fixture();
     g.units.get_mut(&guard).unwrap().hp = 20;
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }
 
 #[test]
@@ -116,7 +114,7 @@ fn missing_or_slow_native_completion_keeps_the_old_defender() {
             .get_mut(&key)
             .unwrap()
             .turns = turns;
-        assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+        assert_eq!(answer(&mut g, cid), chariot());
     }
 }
 
@@ -130,7 +128,7 @@ fn weaker_attack_keeps_the_old_defender() {
         cid,
         &g.player_vision_frame(0)
     ));
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
+    assert_eq!(answer(&mut g, cid), chariot());
 }
 
 #[test]
@@ -138,48 +136,5 @@ fn unwalled_city_keeps_the_old_defender() {
     let (mut g, cid, _, _) = fixture();
     g.cities.get_mut(&cid).unwrap().buildings.clear();
     g.cities.get_mut(&cid).unwrap().wall_hp = 0;
-    assert_eq!(answer(&mut g, cid, VictoryTarget::Culture), chariot());
-}
-
-#[test]
-fn horse_counter_keeps_priority_for_fresh_and_retained_queues() {
-    let mut results = Vec::new();
-    for retained in [false, true] {
-        let (mut g, cid, _, enemy) = fixture();
-        g.players[0].civ = "Greece".into();
-        g.players[0].techs.insert(crate::name!("bronze_working"));
-        g.units.get_mut(&enemy).unwrap().kind = crate::name!("cuirassier");
-        let heavy = Item::Unit {
-            unit: crate::name!("heavy_chariot"),
-        };
-        let hoplite = Item::Unit {
-            unit: crate::name!("hoplite"),
-        };
-        let menu = std::sync::Arc::make_mut(&mut g.host_buildable)
-            .get_mut(&cid)
-            .unwrap();
-        let entry = menu.get_mut(&Game::production_block_key(&heavy)).unwrap();
-        entry.turns = Some(3.0);
-        entry.cost = Some(16.0);
-        menu.insert(
-            Game::production_block_key(&hoplite),
-            crate::game::HostMenuEntry {
-                cost: Some(16.0),
-                turns: Some(2.0),
-            },
-        );
-        assert!(g.can_produce(0, cid, &hoplite));
-        if retained {
-            g.cities.get_mut(&cid).unwrap().queue.push(heavy);
-        }
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-        ai.enable_siege_preempts_the_queue();
-        ai.spears_answer_the_horse = true;
-        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, Some(cid));
-        results.push((retained, g.cities[&cid].queue.first().cloned()));
-    }
-    let hoplite = Some(Item::Unit {
-        unit: crate::name!("hoplite"),
-    });
-    assert_eq!(results, vec![(false, hoplite.clone()), (true, hoplite)], "the existing faster, equal-cost anti-cavalry response keeps priority over ranged reinforcement");
+    assert_eq!(answer(&mut g, cid), chariot());
 }

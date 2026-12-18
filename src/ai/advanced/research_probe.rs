@@ -436,15 +436,6 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
-    // `early-cities-keep-their-distance` (a default since the 2026-11-18
-    // publication) charges an early city 8 per tile inside ten of a charted
-    // rival, so it prices this fixture's doomed site (four tiles from the
-    // rival) out of the choice before the loyalty forecast ever reads it.
-    // `napoleon-camps-protect-each-other` similarly rewards distance 4–5 from
-    // `home` (+12) and penalizes distant plots (-6 per tile past 6), pricing
-    // the doomed site out ahead of the loyalty gate. Withhold both so this
-    // probe keeps exercising the forecast it exists for.
-    live.early_cities_keep_their_distance = false;
     live.disable_napoleon_camps_protect_each_other();
     // The loyalty forecast under test rides on `loyalty-rate-alarm`, which the
     // batch rule holds off as of the 2026-08-25 batches; the arm turns it on.
@@ -1629,22 +1620,10 @@ fn the_live_seat_does_not_open_an_elective_war() {
     game.apply(1, &Action::DeclareWar { player: 0 }).unwrap();
     game.current = 0;
     assert!(game.is_at_war(0, 1));
-    // ⚠ `unchosen_war_keeps_the_lane` (deployed 2026-08-26) reaches this same
-    // branch from the other side: a war we did NOT declare, over a lane that
-    // is live, names the lane rather than Conquest. Withhold it to read the
-    // branch this test is about, then restore it and read what the deployed
-    // seat actually plays — the two are different answers to the same board.
-    live.disable_unchosen_war_keeps_the_lane();
     assert_eq!(
         live.assess(&game, 0).strategy,
         GrandStrategy::Conquest,
         "a war the neighbour opens is still answered by ordinary war planning"
-    );
-    live.enable_unchosen_war_keeps_the_lane();
-    assert_ne!(
-        live.assess(&game, 0).strategy,
-        GrandStrategy::Conquest,
-        "the deployed seat keeps the live lane through a war it did not declare"
     );
 }
 

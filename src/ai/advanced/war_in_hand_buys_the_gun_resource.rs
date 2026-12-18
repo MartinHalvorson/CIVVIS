@@ -6,7 +6,7 @@
 //! resource the better siege gun needs from a rival's trade screen.
 //! It asks only while the active victory target is Domination. The adaptive
 //! planner moves seats off Domination mid-game, and a seat on another target
-//! still declares wars and besieges cities (`city-campaign`, opportunity
+//! still declares wars and besieges cities (`city-campaign-3`, opportunity
 //! wars), so those sieges went on with the guns the seat could already
 //! build.
 //!
