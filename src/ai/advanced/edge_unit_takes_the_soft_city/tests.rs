@@ -31,6 +31,7 @@ fn fixture(techs: &[&str]) -> (Game, u32) {
     g.record_contact(0, 1);
     g.players[0].explored.insert(RIVAL);
     g.players[0].explored.insert(IRON);
+    in_sight_of_the_rival(&mut g);
     g.players[0].techs.clear();
     for tech in techs {
         g.players[0].techs.insert(Name::new(tech));
@@ -46,6 +47,22 @@ fn fixture(techs: &[&str]) -> (Game, u32) {
 }
 
 /// An Iron source on a Hill beside our capital.
+/// A Builder of ours two tiles short of the rival's city: the seat reads the
+/// city's defence as it stands, which it does only while the city is in sight.
+fn in_sight_of_the_rival(g: &mut Game) {
+    g.spawn_test_unit("builder", 0, (RIVAL.0 - 2, RIVAL.1));
+}
+
+/// The seat knows no rival city: unexplored, and no Builder watching it.
+fn out_of_sight_of_the_rival(g: &mut Game) {
+    g.players[0].explored.remove(&RIVAL);
+    for uid in g.player_unit_ids(0) {
+        if g.units[&uid].kind == "builder" {
+            g.remove_unit(uid);
+        }
+    }
+}
+
 fn with_iron(g: &mut Game) {
     let tile = g.map.tiles.get_mut(&IRON).unwrap();
     tile.resource = Some(crate::name!("iron"));
@@ -213,6 +230,7 @@ fn rush_fixture() -> (Game, u32) {
     let city = g.found_city_for(1, RIVAL, None);
     g.record_contact(0, 1);
     g.players[0].explored.insert(RIVAL);
+    in_sight_of_the_rival(&mut g);
     g.players[0].techs.clear();
     for city in g.cities.values_mut() {
         city.queue.clear();
@@ -323,7 +341,7 @@ fn the_rush_runs_only_on_score_and_domination_seats() {
 fn the_capital_trains_three_war_carts_before_the_opening_book() {
     // No rival city is known: the rush prepares from the capital alone.
     let (mut g, _) = rush_fixture();
-    g.players[0].explored.remove(&RIVAL);
+    out_of_sight_of_the_rival(&mut g);
     let capital = g.city_at(CAPITAL).unwrap();
     let cart = Item::Unit { unit: war_cart() };
     let mut ai = rush_on(VictoryTarget::Score);
@@ -357,7 +375,7 @@ fn the_capital_trains_three_war_carts_before_the_opening_book() {
     // With no rival major met the capital stops at two: the third waits
     // for a rival to be met.
     let (mut g, _) = rush_fixture();
-    g.players[0].explored.remove(&RIVAL);
+    out_of_sight_of_the_rival(&mut g);
     g.players[0].met.clear();
     g.players[1].met.clear();
     assert!(!g.has_met(0, 1));

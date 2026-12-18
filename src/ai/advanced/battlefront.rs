@@ -192,6 +192,25 @@ impl AdvancedAi {
         self.belief.cities.get(&cid)
     }
 
+    /// A foreign city's combat strength and wall hit points as this seat
+    /// knows them: live when the city is in sight (and always on the frozen
+    /// anchor, which is not fog-honest), else its last sighting, else the
+    /// unknown city `campaign_city_value` assumes. The live board holds only
+    /// what the seat has seen.
+    pub(super) fn city_defence_as_seen(&self, g: &Game, pid: usize, cid: u32) -> (f64, i32) {
+        let city = &g.cities[&cid];
+        if !self.battlefront_observation || g.sees(&self.battlefront_visibility(g, pid), city.pos) {
+            return (g.city_strength(cid), city.wall_hp);
+        }
+        match self.remembered_city(cid) {
+            Some(sighting) => (sighting.strength, sighting.wall_hp),
+            None if self.blind_objective_strength => {
+                (UNKNOWN_OBJECTIVE_STRENGTH, UNKNOWN_OBJECTIVE_WALL_HP)
+            }
+            None => (20.0, 0),
+        }
+    }
+
     /// Capture one coherent battlefront observation before any action can
     /// reveal more of the map.  The stored unit set matters for camouflage:
     /// moving a detector later in the turn must not cause the planning frame

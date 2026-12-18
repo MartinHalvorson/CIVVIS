@@ -415,6 +415,8 @@ fn a_collapsed_prey_capital_may_stand_behind_more_wall_under_the_gene() {
         .find(|city| city.owner == 3 && city.is_capital)
         .map(|city| city.id)
         .unwrap();
+    // A Builder watches the capital: the seat reads walls it can see.
+    g.spawn_test_unit("builder", 0, (30, 12));
     g.cities.get_mut(&capital).unwrap().wall_hp = CAPITAL_PREY_WALLS + 100;
     let (_, near) = ai.capital_prey_beside_the_front(&g, 0, Some(1));
     assert!(near.contains(&(3, "walls")), "off");
