@@ -1356,6 +1356,29 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(code, 1, "the streak reset, so it kept playing")
         self.assertEqual([r["attempt"] for r in rows if r["attempt"]], [1, 2])
 
+    def test_a_retry_plays_the_switches_dealt_with_its_lane(self):
+        """A conductor deals a lane and its victory switches together, and the
+        next game's as soon as one launches. A retry in the same batch keeps
+        the batch's lane, so it keeps the batch's switches: read per attempt,
+        five locked-screen starts on 12-17 each armed the diplomatic lane under
+        a newer deal's switches, with Diplomatic off."""
+        commands = []
+
+        class RecordingPlayer(FakeProc):
+            def __init__(self, argv, *args, **kwargs):
+                commands.append(list(argv))
+                super().__init__(argv, *args, **kwargs)
+
+        dealt = iter([["VICTORY_RELIGIOUS"], ["VICTORY_DIPLOMATIC"], ["VICTORY_CULTURE"]])
+        with mock.patch.object(climb, "victories_off_policy",
+                               side_effect=lambda *a, **k: next(dealt)), \
+             mock.patch.object(climb.subprocess, "Popen", RecordingPlayer):
+            code, rows = self.climb_with([{"last_turn": None}, {"last_turn": 190}], attempts=1)
+        plays = [c for c in commands if any(str(w).endswith("civ6_play.py") for w in c)]
+        self.assertEqual(len(plays), 2, plays)
+        for command in plays:
+            self.assertIn("--victories-off=VICTORY_RELIGIOUS", command)
+
 
 class FrozenBuildTests(_Harness, unittest.TestCase):
     """A batch is a comparison, so every row in it has to be the same program.
