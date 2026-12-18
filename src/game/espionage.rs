@@ -16,13 +16,6 @@ use super::*;
 
 const GAIN_SOURCES_TURNS: u32 = 8;
 
-/// The levels an active Counterspy takes off an intruder before its own level.
-/// Every offensive row of Civ VI's `UnitOperations` carries
-/// `EnemyProbChange="3"` and `EnemyLevelProbChange="1"`, and the game counts a
-/// Spy's level from 1 where this engine counts from 0: a fresh Counterspy
-/// costs 3 + 1 = 4 levels, one more per level after.
-const COUNTERSPY_LEVELS: i64 = 4;
-
 impl Game {
     /// Production, offensive duration, offensive level, defensive level, stolen-boost
     /// bonus, and unrestricted-promotion flag for the espionage layer.
@@ -501,6 +494,13 @@ impl Game {
             .map(|spy| spy.id)
     }
 
+    /// The levels an active Counterspy takes off an intruder before its own level.
+    /// Every offensive row of Civ VI's `UnitOperations` carries
+    /// `EnemyProbChange="3"` and `EnemyLevelProbChange="1"`, and the game counts a
+    /// Spy's level from 1 where this engine counts from 0: a fresh Counterspy
+    /// costs 3 + 1 = 4 levels, one more per level after.
+    const COUNTERSPY_LEVELS: i64 = 4;
+
     /// Net offensive level after sources, promotions, policy/building hooks,
     /// governors, Diplomatic Quarter defenses, and active Counterspies.
     pub(crate) fn spy_effective_level(&self, spy_id: u32, mission: &SpyMission) -> i64 {
@@ -532,7 +532,7 @@ impl Game {
         level -= self.counterspy_promotion_effect(city.owner, "enemy_spy_level") as i64;
         if let Some(counterspy) = self.defending_counterspy(city.owner, city.id, mission.target) {
             let defender = &self.spies[&counterspy];
-            level -= COUNTERSPY_LEVELS + defender.level;
+            level -= Self::COUNTERSPY_LEVELS + defender.level;
             level -= self.spy_promotion_effect(defender, "counterspy_defense_level") as i64;
         }
         level
