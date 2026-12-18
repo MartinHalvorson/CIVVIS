@@ -1483,8 +1483,22 @@ impl TileGrid {
         });
         let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
-        *write_chain = chain ^ (chain >> 29);
         *state_id = next_tile_state_nonce();
+        // ★ A WHOLE-MAP WRITE IS A HISTORY OF ITS OWN. The chain names the
+        // tiles written, never what was written to them, so two clones of one
+        // board that each rewrote the whole map (a decision view rebuilt from
+        // an unchanged board, with more of it explored the second time) came
+        // to the same chain over different tiles. A reader holding the first
+        // view's chain was told nothing had been written on the second: an
+        // enemy's envelope kept from before two coast tiles were explored
+        // still walked a Spearman across them (`CIVVIS_DANGER_FIELD_AUDIT`,
+        // 8-player Deity small continents, turn 126). The nonce makes every
+        // whole-map write a new history. On its own grid nothing changes: a
+        // whole-map write already cannot be told (`writes_since` is `None`).
+        if at.is_none() {
+            chain = (chain ^ *state_id).wrapping_mul(SEED);
+        }
+        *write_chain = chain ^ (chain >> 29);
         if log.len() >= WRITE_LOG {
             let drain = WRITE_LOG / 2;
             *base_state_id = log[drain - 1].1;
