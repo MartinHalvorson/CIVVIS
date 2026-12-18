@@ -107,12 +107,10 @@ impl Game {
     /// What a unit standing in nuclear fallout loses at the start of its turn.
     ///
     /// The shipped WMDs table carries the blast radius, the ICBM range and how
-    /// long the fallout lasts, but not what standing in it costs — the same gap
-    /// the per-ring blast damage has. This is the one number here: enough that
-    /// holding irradiated ground is a decision rather than an oversight, and
-    /// slow enough that a full-health unit can still cross a contaminated
-    /// corridor and live.
-    pub const FALLOUT_UNIT_DAMAGE: i32 = 20;
+    /// long the fallout lasts; what standing in it costs is Civ VI's
+    /// `PLOT_CONTAMINATION_DAMAGE_BASE`, 50 (the Civilopedia: units "take 50
+    /// damage each turn" in contaminated tiles).
+    pub const FALLOUT_UNIT_DAMAGE: i32 = 50;
 
     fn pantheon_holy_site_heal_at(&self, owner: usize, pos: Pos) -> i32 {
         let names = HealingNames::get();

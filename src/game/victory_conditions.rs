@@ -1922,8 +1922,47 @@ fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
     assert_eq!(g.cities[&city].owner, 1);
     assert_eq!(g.cities[&city].loyalty, 100.0);
     assert_eq!(g.players[1].grievances.get(&0), None);
-    assert_eq!(g.players[0].diplomatic_favor, 50.0);
+    // `FAVOR_FOR_LIBERATE_PLAYER_CITY`: the founder was still alive.
+    assert_eq!(g.players[0].diplomatic_favor, 100.0);
     assert_eq!(g.players[0].counters.get("cities_liberated"), Some(&1));
+}
+
+/// A city captured by combat starts at `LOYALTY_AFTER_TRANSFERRED_BY_COMBAT`,
+/// 50, whatever Loyalty it had, and does not grow while occupied
+/// (`CITY_GROWTH_OCCUPATION_MULTIPLIER` is 0.0) until peace ends the
+/// occupation. A deficit still starves it.
+#[test]
+fn a_captured_city_starts_at_half_loyalty_and_does_not_grow_while_occupied() {
+    let mut g = game_with_capitals(3, 423, 300);
+    let position = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| g.city_at(*pos).is_none())
+        .unwrap();
+    let city = g.found_city_for(1, position, Some("Taken".to_string()));
+    g.cities.get_mut(&city).unwrap().loyalty = 20.0;
+    g.capture_city(city, 2);
+    assert_eq!(
+        g.cities[&city].loyalty, 50.0,
+        "a low-Loyalty city is reset up"
+    );
+    g.cities.get_mut(&city).unwrap().loyalty = 90.0;
+    g.capture_city(city, 0);
+    assert_eq!(g.cities[&city].loyalty, 50.0, "and a loyal one down");
+
+    let pop = g.cities[&city].pop as f64;
+    let feast = 2.0 * pop + 6.0;
+    assert!(g.cities[&city].occupied_from.is_some());
+    assert_eq!(g.city_growth_surplus(0, city, feast, 20.0, 3), 0.0);
+    assert_eq!(
+        g.city_growth_surplus(0, city, 2.0 * pop - 3.0, 20.0, 3),
+        -3.0,
+        "occupation does not stop starvation"
+    );
+    g.cities.get_mut(&city).unwrap().occupied_from = None;
+    assert!(g.city_growth_surplus(0, city, feast, 20.0, 3) > 0.0);
 }
 
 #[test]

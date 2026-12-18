@@ -199,7 +199,9 @@ impl Game {
                 // population, retaining the ceiling of 75%.
                 city.pop = ((city.pop * 3 + 3) / 4).max(1);
                 city.hp = 100;
-                city.loyalty = city.loyalty.min(50.0);
+                // `LOYALTY_AFTER_TRANSFERRED_BY_COMBAT` is 50 in Gathering
+                // Storm: a captured city starts at 50 Loyalty whatever it had.
+                city.loyalty = 50.0;
             }
             // Every change of owner strips the constructed Walls below, so the
             // pool they filled goes with them however the city changed hands.
@@ -646,10 +648,13 @@ impl Game {
         self.invalidate_routing_paths();
         self.players[original_owner].alive = true;
         self.relieve_liberation_grievances(pid, relief);
-        let favor = if self.players[original_owner].is_minor || restored_to_game {
-            100.0
+        // Gathering Storm's `FAVOR_FOR_LIBERATE_CITY_STATE` and
+        // `FAVOR_FOR_LIBERATE_PLAYER_CITY` are 100, `FAVOR_FOR_REVIVE_PLAYER`
+        // 200 when the liberation brings a major back into the game.
+        let favor = if restored_to_game && !self.players[original_owner].is_minor {
+            200.0
         } else {
-            50.0
+            100.0
         };
         self.players[pid].diplomatic_favor += favor;
         self.players[pid]
