@@ -97,3 +97,31 @@ fn a_dam_up_the_river_closes_and_opens_the_citys_dam() {
         "the Dam up the river is gone, so the river is open again"
     );
 }
+
+/// ★ A Dam's foundation clears the floodplains it is placed on
+/// (`Game::place_district_foundation` drops every feature but a Vietnamese
+/// specialty's), so the tile it was written on no longer reads as floodplains.
+/// The city's build list must still drop its Dam: on an eight-player Deity
+/// pangaea (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`, turn 140) a city kept offering a
+/// Dam after a rival placed one up its river.
+#[test]
+fn a_dam_foundation_up_the_river_closes_the_citys_dam() {
+    let (mut game, cid, far) = city_on_a_long_river();
+    assert!(offers_a_dam(&game, cid), "an open river offers a Dam");
+
+    let tile = game.map.tiles.get_mut(&far).unwrap();
+    tile.district_foundation = Some(crate::world::DistrictFoundation {
+        district: crate::name!("dam"),
+        cost: 100.0,
+    });
+    tile.feature = None;
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(
+        !offers_a_dam(&game.clone(), cid),
+        "a fresh copy agrees the river is taken"
+    );
+    assert!(
+        !offers_a_dam(&game, cid),
+        "a Dam's foundation up the river takes the river"
+    );
+}
