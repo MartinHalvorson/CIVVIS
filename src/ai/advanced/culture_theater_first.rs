@@ -303,7 +303,6 @@ impl AdvancedAi {
         match item {
             Item::District { district, .. } if g.district_family(*district) == "campus" => {
                 let v2_balancing = self.culture_seat_theater_first_2
-                    && !self.campus_claims_the_free_slot_2
                     && !g.players[pid].techs.contains(&crate::name!("flight"))
                     && g.cities.get(&cid).is_some_and(|city| {
                         city.owner == pid
@@ -458,7 +457,6 @@ impl AdvancedAi {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.culture_theater_holds(g, pid, cid, plan, item)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
-                    || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                     // See `advanced/acropolis_before_the_deterrent.rs`.
                     // `culture-seat-builds-past-the-deterrent`: see
                     // `advanced/culture_past_the_deterrent.rs`.
@@ -504,7 +502,7 @@ impl AdvancedAi {
             self.claim_first_culture_building(g, pid, plan, at_major_war, building);
         }
         self.claim_culture_faith_source(g, pid, plan);
-        if self.culture_seat_theater_first_2 && !self.campus_claims_the_free_slot_2 {
+        if self.culture_seat_theater_first_2 {
             self.claim_culture_balancing_campuses(g, pid, plan, at_major_war);
         }
     }
@@ -542,7 +540,7 @@ impl AdvancedAi {
         if campuses >= 2 {
             return;
         }
-        let budget = self.free_slot_campus_turn_budget(g);
+        let budget = BasicAi::FIRST_CAMPUS_MAX_TURNS;
         let min_pop = super::campus_claims_the_free_slot::FREE_SLOT_CAMPUS_MIN_POP;
         while campuses < 2 {
             let mut best: Option<(f64, u32, Item)> = None;
@@ -580,7 +578,6 @@ impl AdvancedAi {
                 if let Some(item) = city.queue.first() {
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
-                        || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                         || self.culture_theater_holds(g, pid, cid, plan, item)
                         || self.deterrent_holds_against_culture(g, pid, item)
                         || self.idle_route_trader_holds(g, pid, cid, plan, item)
@@ -859,7 +856,6 @@ impl AdvancedAi {
                         && self.campus_building_claim_holds(g, pid, cid, plan, head);
                     if self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)
                         || self.backlog_builder_holds(g, pid, cid, plan, head)

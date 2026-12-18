@@ -2067,10 +2067,7 @@ impl AdvancedAi {
         if self.capital_prey_opens_a_front_2
             && plan.target_player.is_some_and(|rival| {
                 rival != surge.target_player
-                    && self
-                        .capital_prey_beside_the_front(g, pid, self.one_war_front())
-                        .0
-                        == Some(rival)
+                    && self.capital_prey_beside_the_front(g, pid, None).0 == Some(rival)
             })
         {
             return;

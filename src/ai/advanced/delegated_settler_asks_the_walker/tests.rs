@@ -64,28 +64,6 @@ fn off_the_gene_lends_no_caps() {
     assert_eq!(on.delegated_settler_seat_caps(&game, 0), None);
 }
 
-/// The cap is the first Settler count the site gate refuses: every count
-/// below it is admitted, and it is refused at the cap.
-#[test]
-fn the_cap_is_the_first_count_the_site_gate_refuses() {
-    for seed in [470_001, 936_431, 5_416] {
-        let (game, cid) = played_capital(seed);
-        let ai = seat(true);
-        let from = game.cities[&cid].pos;
-        let cap = ai.settler_site_gate_cap(&game, 0, from);
-        for settlers in 0..cap {
-            assert!(
-                ai.settler_site_gate(&game, 0, from, settlers).is_ok(),
-                "seed {seed}: {settlers} below the cap {cap} is admitted"
-            );
-        }
-        assert!(
-            ai.settler_site_gate(&game, 0, from, cap).is_err(),
-            "seed {seed}: the cap {cap} is refused"
-        );
-    }
-}
-
 /// Only cities choosing this turn, those with an empty queue, are lent a
 /// cap; the value is that city's own cap.
 #[test]

@@ -261,9 +261,6 @@ impl AdvancedAi {
                 "the plan names no city of theirs to besiege".to_string()
             ));
         };
-        // `one_war_second_front`: the rival the one-war gate admits beside
-        // the burning war is not held by it here either.
-        let second_front = self.one_war_second_front(g, pid) == Some(target);
         // `board-ignores-the-faith-war`: the war `faith-war-is-no-front`
         // already keeps out of `one_war_holds_declaration` does not hold the
         // board's declaration either. Live Immortal civvis-20261031T054450Z
@@ -275,10 +272,7 @@ impl AdvancedAi {
         } else {
             self.one_war_enemies(g, pid)
         };
-        if let Some(enemy) = enemies
-            .into_iter()
-            .find(|enemy| *enemy != target && !second_front)
-        {
+        if let Some(enemy) = enemies.into_iter().find(|enemy| *enemy != target) {
             return Some(Err(format!(
                 "another major war, with {}, is being fought",
                 g.players[enemy].civ
@@ -429,12 +423,7 @@ impl AdvancedAi {
         } else {
             format!("no siege against them is feasible ({roster:.0} strength, no city of theirs to bill)")
         };
-        let one_war_owns_tide = self.one_war_at_a_time
-            && self
-                .one_war
-                .as_ref()
-                .is_some_and(|front| front.target == other);
-        if tide < 0 && !one_war_owns_tide {
+        if tide < 0 {
             return Some(format!(
                 "{no_siege} and the tide has run against us ({tide:+}) over the window"
             ));

@@ -1,4 +1,4 @@
-//! `diplo-seat-statue-harbor`: on a seat aiming at a Diplomatic victory, the
+//! `diplo-seat-statue-harbor-2`: on a seat aiming at a Diplomatic victory, the
 //! strongest coastal city builds its Harbor once Celestial Navigation allows
 //! it, so the Statue of Liberty (+4 Diplomatic Victory Points) is producible
 //! the turn Civil Engineering lands.
@@ -68,7 +68,7 @@
 //! civic runs beside the Harbor instead of after it. Every other condition of
 //! the goal is unchanged: a Diplomacy seat, the lane not lost, a tier-two
 //! government civic, the Statue still open. The gene does not build the
-//! Harbor itself (`diplo-seat-statue-harbor` does). Off, the goal is exactly
+//! Harbor itself (`diplo-seat-statue-harbor-2` does). Off, the goal is exactly
 //! the one above.
 //!
 //! **`science-seat-builds-the-statue`** (2026-11-06): a seat aiming at Science

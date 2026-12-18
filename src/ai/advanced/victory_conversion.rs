@@ -6,7 +6,6 @@
 use super::*;
 use crate::game::expected_damage;
 use crate::shared_sort::SharedSort;
-use std::collections::VecDeque;
 
 /// The production picker has already priced construction and its raw value.
 #[derive(Clone, Copy)]
@@ -17,23 +16,10 @@ pub(super) struct ProductionQuote {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ConversionState {
-    samples: BTreeMap<usize, VecDeque<(u32, GrandStrategy, f64)>>,
     pub(super) horizon: Option<f64>,
     pub(super) parks: BTreeSet<Pos>,
     pub(super) resorts: BTreeSet<Pos>,
     woods: BTreeSet<Pos>,
-}
-
-/// At least five turns of movement in the *same* victory counter are needed.
-/// Flat or falling progress supplies no deadline, rather than an infinite
-/// urgency. Values above 100 are useful for the strict culture finish line.
-fn closing_eta(samples: &VecDeque<(u32, GrandStrategy, f64)>) -> Option<f64> {
-    let &(now, lane, progress) = samples.back()?;
-    let &(then, _, before) = samples
-        .iter()
-        .find(|(turn, old_lane, _)| *old_lane == lane && now.saturating_sub(*turn) >= 5)?;
-    let rate = (progress - before) / now.saturating_sub(then).max(1) as f64;
-    (rate > 0.05).then(|| ((101.0 - progress) / rate).max(1.0))
 }
 
 impl AdvancedAi {
@@ -49,93 +35,6 @@ impl AdvancedAi {
     /// Called once at turn start, before research, diplomacy or spending.
     pub(super) fn observe_victory_conversion(&mut self, g: &Game, pid: usize) {
         self.conversion.horizon = None;
-        if self.victory_deadline_budget
-            && (self.conversion_culture(g) || self.conversion_domination(g))
-        {
-            for player in &g.players {
-                if !player.alive
-                    || player.is_minor
-                    || player.is_barbarian
-                    || (player.id != pid
-                        && (!g.has_met(pid, player.id) || g.same_team(pid, player.id)))
-                {
-                    continue;
-                }
-                let focus = self.rival_victory_pressure(g, player.id);
-                let (lane, progress) = if player.id == pid && self.conversion_culture(g) {
-                    let bar = g
-                        .players
-                        .iter()
-                        .filter(|p| {
-                            p.id != pid
-                                && p.alive
-                                && !p.is_minor
-                                && !p.is_barbarian
-                                && !g.same_team(pid, p.id)
-                        })
-                        .map(|p| g.domestic_tourists(p.id))
-                        .max()
-                        .unwrap_or(1)
-                        .max(1);
-                    (
-                        GrandStrategy::Culture,
-                        100.0 * g.foreign_tourists(pid) as f64 / bar as f64,
-                    )
-                } else if player.id == pid && self.conversion_domination(g) {
-                    let capitals: Vec<_> = g
-                        .cities
-                        .values()
-                        .filter(|c| {
-                            c.is_capital
-                                && !g.players[c.original_owner].is_minor
-                                && !g.players[c.original_owner].is_barbarian
-                        })
-                        .collect();
-                    (
-                        GrandStrategy::Conquest,
-                        100.0 * capitals.iter().filter(|c| c.owner == pid).count() as f64
-                            / capitals.len().max(1) as f64,
-                    )
-                } else {
-                    (focus.strategy, focus.progress as f64)
-                };
-                let samples = self.conversion.samples.entry(player.id).or_default();
-                if samples
-                    .back()
-                    .is_some_and(|(t, l, _)| *t > g.turn || *l != lane)
-                {
-                    samples.clear();
-                }
-                if samples.back().is_some_and(|(t, _, _)| *t == g.turn) {
-                    samples.pop_back();
-                }
-                samples.push_back((g.turn, lane, progress));
-                while samples.front().is_some_and(|(t, _, _)| {
-                    g.turn.saturating_sub(*t) > g.standard_duration(30).max(10)
-                }) {
-                    samples.pop_front();
-                }
-            }
-            let ours = self
-                .conversion
-                .samples
-                .get(&pid)
-                .and_then(closing_eta)
-                .unwrap_or(f64::INFINITY);
-            let rival = self
-                .conversion
-                .samples
-                .iter()
-                .filter(|(other, samples)| {
-                    **other != pid
-                        && g.players[**other].alive
-                        && !g.same_team(pid, **other)
-                        && samples.back().is_some_and(|(turn, _, _)| *turn == g.turn)
-                })
-                .filter_map(|(_, samples)| closing_eta(samples))
-                .min_by(f64::total_cmp);
-            self.conversion.horizon = rival.filter(|eta| *eta < ours);
-        }
         self.plan_tourism_land(g, pid);
     }
 
@@ -144,15 +43,7 @@ impl AdvancedAi {
             .max_turns
             .min(g.game_speed.turn_limit())
             .saturating_sub(g.turn) as f64;
-        if self.victory_deadline_budget {
-            self.conversion
-                .horizon
-                .unwrap_or(remaining)
-                .min(remaining)
-                .max(1.0)
-        } else {
-            remaining.max(1.0)
-        }
+        remaining.max(1.0)
     }
 
     pub(super) fn conversion_production_adjustment(
@@ -164,37 +55,14 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         quote: ProductionQuote,
     ) -> f64 {
-        let ProductionQuote { turns, raw } = quote;
+        let raw = quote.raw;
         if raw <= 0.0 || plan.strategy == GrandStrategy::Recovery {
             return 0.0;
         }
         let culture = self.conversion_culture(g);
         let domination = self.conversion_domination(g);
         let mut bonus = 0.0;
-        let horizon = self.conversion_horizon(g);
-        if self.victory_deadline_budget
-            && (culture || domination)
-            && self.conversion.horizon.is_some()
-        {
-            let military = matches!(item, Item::Unit { unit } | Item::Formation { unit, .. } if g.rules.units[*unit].class == "military");
-            let survival = plan.threatened_city == Some(cid)
-                && (military || matches!(item, Item::Repair { .. } | Item::Building { .. }));
-            if !survival {
-                let long_investment = matches!(item, Item::Unit { unit } if *unit == "settler")
-                    || matches!(item, Item::Wonder { .. });
-                if turns >= horizon
-                    || (long_investment && turns + g.standard_duration(25) as f64 >= horizon)
-                {
-                    bonus -= raw * 0.8;
-                } else if (domination && military)
-                    || (culture
-                        && matches!(item, Item::Building { building } if !g.rules.buildings[*building].great_work_slots.is_empty()))
-                {
-                    bonus += raw * 0.25 * (1.0 - turns / horizon);
-                }
-            }
-        }
-        if domination && (self.reinforce_before_stall || self.siege_positive_damage_budget) {
+        if domination && self.siege_positive_damage_budget {
             bonus += self.conversion_reinforcement_bonus(g, pid, cid, item, plan, quote);
         }
         if self.capture_hold_chain && g.cities[&cid].occupied_from.is_some() {
@@ -221,218 +89,6 @@ impl AdvancedAi {
             }
         }
         bonus.clamp(-raw * 0.9, raw * 2.5)
-    }
-
-    /// Reserve only for usable sites, shortly before their unlock. The clone
-    /// grants the civic for *planning* and never changes the player's tree.
-    fn tourism_opportunity(&self, g: &Game, pid: usize) -> Option<(Name, f64, u32)> {
-        if !self.conversion_culture(g) {
-            return None;
-        }
-        let mut choices = Vec::new();
-        let has_conservation = g.players[pid]
-            .civics
-            .contains(&crate::name!("conservation"));
-        let park_window =
-            has_conservation || g.players[pid].civic.as_deref() == Some("conservation");
-        let band_window = g.players[pid].civics.contains(&crate::name!("cold_war"))
-            || g.players[pid].civic.as_deref() == Some("cold_war");
-        if !park_window && !band_window {
-            return None;
-        }
-        let mut future = g.speculative_clone();
-        if park_window {
-            future.players[pid]
-                .civics
-                .insert(crate::name!("conservation"));
-        }
-        if band_window {
-            future.players[pid].civics.insert(crate::name!("cold_war"));
-        }
-        let mut parks = if park_window {
-            future.national_park_sites(pid)
-        } else {
-            Vec::new()
-        };
-        parks.sort_by_key_shared(|site| {
-            (
-                std::cmp::Reverse(site.iter().map(|pos| g.tile_appeal(*pos)).sum::<i32>()),
-                *site,
-            )
-        });
-        parks.truncate(3);
-        let active_naturalist = g
-            .units
-            .values()
-            .any(|u| u.owner == pid && u.kind == "naturalist");
-        let horizon = self.conversion_horizon(g);
-        // Give each unit up to three purchase cities in the existing order.
-        // A city with no offer should not consume one of its route probes.
-        let mut cities = g.player_city_ids(pid);
-        cities.sort_by_key_shared(|cid| {
-            (
-                parks
-                    .iter()
-                    .map(|site| g.wdist(g.cities[cid].pos, site[0]))
-                    .min()
-                    .unwrap_or(0),
-                *cid,
-            )
-        });
-        if park_window && !active_naturalist && !parks.is_empty() {
-            // 023755Z, turns 163 and 177. Aduatuca was closest to the park
-            // but could sell neither unit. The one empire-wide price made
-            // that impossible purchase win over every actual Band and park.
-            // Keep banking while Conservation is in research or we are
-            // still short of Faith. The host omits unaffordable purchases,
-            // but an actual (possibly discounted) quote takes precedence.
-            let nominal = g.naturalist_purchase_cost(pid);
-            let forecast = !has_conservation
-                || (g.players[pid].faith < nominal
-                    && !g.host_purchasable.is_empty()
-                    && !cities.iter().any(|&cid| {
-                        g.unit_purchase_cost(pid, cid, "naturalist", "faith")
-                            .is_some()
-                    }));
-            let naturalist_moves = future.rules.units["naturalist"].moves.max(1.0);
-            let park_appeals: Vec<f64> = parks
-                .iter()
-                .map(|site| {
-                    site.iter()
-                        .map(|pos| g.tile_appeal(*pos).max(0) as f64)
-                        .sum::<f64>()
-                })
-                .collect();
-            let sellers = cities.iter().copied().filter_map(|cid| {
-                let cost = if !forecast && g.host_purchasable.contains_key(&cid) {
-                    g.unit_purchase_cost(pid, cid, "naturalist", "faith")?
-                } else {
-                    nominal
-                };
-                Some((cid, cost))
-            });
-            for (cid, cost) in sellers.take(3) {
-                let mut probe = future.speculative_clone();
-                let uid = probe.spawn_unit("naturalist", pid, g.cities[&cid].pos);
-                let best = parks
-                    .iter()
-                    .zip(&park_appeals)
-                    .filter_map(|(site, &appeal)| {
-                        let distance = site
-                            .iter()
-                            .filter_map(|pos| probe.route_distance(uid, *pos, 0))
-                            .min()? as f64;
-                        let active = (horizon - distance / naturalist_moves - 1.0).max(0.0);
-                        Some(appeal * active)
-                    })
-                    .max_by(f64::total_cmp);
-                // The next city's probe forks from `future` too: hand it the
-                // region labels this one drew (see `adopt_routing_zones_of`).
-                future.adopt_routing_zones_of(&probe);
-                if let Some(value) = best.filter(|value| *value > 0.0) {
-                    choices.push((value / cost.max(1.0), crate::name!("naturalist"), cost, cid));
-                }
-            }
-        }
-        if band_window {
-            let band_moves = future.rules.units["rock_band"].moves.max(1.0);
-            let mut base_venues: Option<Vec<(Pos, f64)>> = None;
-            let mut probed = 0;
-            for cid in cities {
-                if probed == 3 {
-                    break;
-                }
-                let Some(cost) = future.unit_purchase_cost(pid, cid, "rock_band", "faith") else {
-                    continue;
-                };
-                probed += 1;
-                let mut probe = future.speculative_clone();
-                let uid = probe.spawn_unit("rock_band", pid, g.cities[&cid].pos);
-                // A new band must take its free promotion before it can perform.
-                // Use an actually offered starter promotion only in the preview.
-                if let Some(promotion) = probe.available_promotions(uid).first().copied() {
-                    probe
-                        .units
-                        .get_mut(&uid)
-                        .unwrap()
-                        .promotions
-                        .insert(promotion);
-                }
-                // Every probe clones `future` with identical `next_id`, so each
-                // spawned band gets the same `uid` and starter promotion, and
-                // `rock_concert_ai_value` does not depend on the band's city.
-                let cached_venues = base_venues.get_or_insert_with(|| {
-                    probe
-                        .map
-                        .tiles
-                        .iter()
-                        .filter_map(|(pos, tile)| {
-                            tile.owner_city?;
-                            if !g.players[pid].explored.contains(pos) {
-                                return None;
-                            }
-                            let value = probe.rock_concert_ai_value(pid, uid, *pos)?;
-                            Some((*pos, value))
-                        })
-                        .collect()
-                });
-                if cached_venues.is_empty() {
-                    break;
-                }
-                let city_pos = g.cities[&cid].pos;
-                let mut venues: Vec<_> = cached_venues
-                    .iter()
-                    .map(|&(pos, value)| {
-                        (value / (1.0 + g.wdist(city_pos, pos) as f64), value, pos)
-                    })
-                    .collect();
-                venues.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)));
-                let best = venues
-                    .into_iter()
-                    .take(12)
-                    .filter_map(|(_, value, pos)| {
-                        let distance = probe.route_distance(uid, pos, 0)? as f64 / band_moves;
-                        (distance + 1.0 < horizon).then_some(value / (1.0 + distance))
-                    })
-                    .max_by(f64::total_cmp);
-                future.adopt_routing_zones_of(&probe);
-                if let Some(value) = best {
-                    choices.push((value / cost.max(1.0), crate::name!("rock_band"), cost, cid));
-                }
-            }
-        }
-        choices
-            .into_iter()
-            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
-            .map(|(_, kind, cost, cid)| (kind, cost, cid))
-    }
-
-    pub(super) fn conversion_faith_reserve(&self, g: &Game, pid: usize, ordinary: f64) -> f64 {
-        if !self.culture_faith_reservation || !self.conversion_culture(g) {
-            return ordinary;
-        }
-        self.tourism_opportunity(g, pid)
-            .map(|(_, cost, _)| cost)
-            .unwrap_or(0.0)
-    }
-
-    pub(super) fn conversion_culture_purchase(&self, g: &mut Game, pid: usize) -> bool {
-        if !self.culture_faith_reservation || !self.conversion_culture(g) {
-            return false;
-        }
-        if let Some((kind, _, cid)) = self.tourism_opportunity(g, pid) {
-            let action = Action::Buy {
-                city: cid,
-                unit: kind,
-                formation: 0,
-                currency: "faith".into(),
-            };
-            if g.apply(pid, &action).is_ok() {
-                return true;
-            }
-        }
-        // The gene owns this purchase pass even when banking for an unlock.
-        true
     }
 
     fn plan_tourism_land(&mut self, g: &Game, pid: usize) {
@@ -1113,13 +769,7 @@ impl AdvancedAi {
         if self.siege_positive_damage_budget && (fills_role || breach_shortfall) {
             return raw * 1.25 / (1.0 + arrival / 10.0);
         }
-        if self.reinforce_before_stall
-            && (fills_role || finish >= endurance * 0.8 || arrival >= endurance * 0.5)
-        {
-            raw * 0.8 / (1.0 + arrival / 15.0)
-        } else {
-            0.0
-        }
+        0.0
     }
 
     pub(super) fn conversion_hold_governor_bonus(

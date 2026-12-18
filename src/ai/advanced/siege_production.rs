@@ -21,14 +21,7 @@ pub(super) const SHORTFALL_SIEGE_CAP: usize = 3;
 /// to breach against 5.2 turns of endurance. Its reservation had stopped at
 /// three guns.
 pub(super) const HEAVY_WALL_HP: i32 = 300;
-pub(super) const HEAVY_WALL_SIEGE_CAP: usize = 5;
 
-/// `breaker-supply-scales`: a target whose full walls reach this many hit
-/// points (Medieval Walls or better) is supplied with guns in parallel.
-pub(super) const SUPPLY_WALL_HP: i32 = 200;
-/// The guns such a target is supplied with: one per hundred wall points,
-/// at most this many.
-pub(super) const SUPPLY_GUNS_MAX: usize = 3;
 /// A city may set aside a building it has invested in for the gun only
 /// when the gun reaches the front within this many turns.
 pub(super) const SUPPLY_DISPLACE_ARRIVAL: f64 = 10.0;
@@ -41,9 +34,6 @@ const MAX_DEFERRED_BREAKER_INFRASTRUCTURE_STANDARD_TURNS: u32 = 30;
 /// campaigns still reserved guns when the rival had about a third more power.
 /// Hold distant reservations only against a substantially larger force.
 const DUEL_HOME_DEFENSE_POWER_RATIO: f64 = 1.5;
-/// `breaker-supply-scales-2`: a stronger gun is preferred only when it
-/// arrives within this many turns of the soonest.
-pub(super) const SUPPLY_STRENGTH_WINDOW: f64 = 3.0;
 
 /// See `AdvancedAi::breaker_to_the_fastest`: how much sooner, in turns, and
 /// by what ratio a busy city must put the gun at the walls to take it from
@@ -481,12 +471,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[g.units[id].kind];
             spec.is_melee_capable() && spec.ranged_strength == 0.0 && spec.bombard_strength == 0.0
         });
-        let siege_cap =
-            if self.siege_train_scales_with_walls && g.city_max_wall_hp(target) >= HEAVY_WALL_HP {
-                HEAVY_WALL_SIEGE_CAP
-            } else {
-                SHORTFALL_SIEGE_CAP
-            };
+        let siege_cap = SHORTFALL_SIEGE_CAP;
         // `breakers-match-the-walls`: the campaign target's walls ask the guns
         // that breach and take it within the train's endurance; the cap and
         // the parallel supply follow that count.
@@ -501,28 +486,7 @@ impl AdvancedAi {
         if self.live_war_economy_requires_recovery(g, pid, &counts) {
             return None;
         }
-        // `breaker-supply-scales`: a high-walled target takes one gun per
-        // hundred wall points, ordered in parallel. Live King
-        // civvis-20261004T083931Z (game 50), dominant at turn 125 (351
-        // production, 1,127 power against at most 225), stood before Lisbon,
-        // Portugal's capital, with walls 200 then 300 from turn 131 to 146,
-        // "holding the capture for a wall-breaker on its way", and stood it
-        // down: the reservation had ordered one Bombard, 17 turns out, while
-        // Artillery was unlocked (diagnosed by -60).
-        let supply_wanted = (g.city_max_wall_hp(target) as usize)
-            .div_ceil(100)
-            .clamp(1, SUPPLY_GUNS_MAX);
-        // `breaker-supply-scales-2`: the same parallel supply, only for an
-        // original capital Domination needs, without setting aside a
-        // building already under way, and the stronger gun only when it is
-        // nearly as soon. Version 1 measured -9.7 +/- 5.3 pp on the win axis.
-        let supply_v2 = self.breaker_supply_scales_2
-            && target.is_capital
-            && target.original_owner != pid
-            && g.city_max_wall_hp(target) >= SUPPLY_WALL_HP
-            && counts.siege < supply_wanted;
-        let walls_short = matched.is_some_and(|guns| counts.siege < guns);
-        let parallel = supply_v2 || walls_short;
+        let parallel = matched.is_some_and(|guns| counts.siege < guns);
         let queued_arrival = if counts.land_siege_power > 0.0
             && !breach_shortfall
             && counts.siege == 1
@@ -635,27 +599,13 @@ impl AdvancedAi {
                     candidates.push((fresh_routine || busy, arrival, cid, unit));
                 }
             }
-            // The soonest gun; under `breaker-supply-scales` the strongest,
-            // then the soonest; under `-2` the strongest of those within
-            // SUPPLY_STRENGTH_WINDOW turns of the soonest, then the soonest.
-            let strength = |unit: &Name| g.rules.units[unit].ranged_attack_strength();
+            // The soonest gun.
             let pick = |fresh: bool| -> Option<(f64, u32, Name)> {
                 let bucket: Vec<&(bool, f64, u32, Name)> =
                     candidates.iter().filter(|c| c.0 == fresh).collect();
-                let soonest = bucket.iter().map(|c| c.1).min_by(f64::total_cmp)?;
                 bucket
                     .into_iter()
-                    .filter(|c| !supply_v2 || c.1 <= soonest + SUPPLY_STRENGTH_WINDOW)
-                    .min_by(|a, b| {
-                        let by_strength = if supply_v2 {
-                            strength(&b.3).total_cmp(&strength(&a.3))
-                        } else {
-                            std::cmp::Ordering::Equal
-                        };
-                        by_strength
-                            .then(a.1.total_cmp(&b.1))
-                            .then((a.2, &a.3).cmp(&(b.2, &b.3)))
-                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1).then((a.2, &a.3).cmp(&(b.2, &b.3))))
                     .map(|c| (c.1, c.2, c.3))
             };
             let best_idle = pick(false);

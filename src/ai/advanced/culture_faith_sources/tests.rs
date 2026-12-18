@@ -216,21 +216,6 @@ fn first_art_museum_keeps_priority_over_the_faith_factory() {
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&museum));
 }
 
-#[test]
-fn only_the_selected_faith_factory_yields_its_campus_slot() {
-    // The ordinary Campus claim waits for the six-city expansion floor.
-    let (mut g, mut ai, plan, cities) = fixture(6);
-    ai.enable_campus_claims_the_free_slot_2();
-    let (source, _, _) = ai.culture_faith_source_target(&g, 0, &plan).unwrap();
-    ai.claim_free_slot_campus(&mut g, 0, &plan);
-    ai.claim_culture_faith_source(&mut g, 0, &plan);
-    assert!(g.cities[&source]
-        .queue
-        .first()
-        .is_some_and(|item| AdvancedAi::culture_faith_item(&g, item)));
-    assert!(cities.iter().any(|cid| *cid != source && matches!(g.cities[cid].queue.first(), Some(Item::District { district, .. }) if g.district_family(*district) == "campus")));
-}
-
 fn quoted_parallel_fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item, u32, Item) {
     let (mut g, ai, plan, cities) = fixture(6);
     let (first, existing, _) = ai.culture_faith_source_target(&g, 0, &plan).unwrap();

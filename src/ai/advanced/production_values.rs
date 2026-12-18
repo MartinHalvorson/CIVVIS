@@ -1187,24 +1187,9 @@ impl AdvancedAi {
                 && !player.is_barbarian
                 && g.is_at_war(pid, player.id)
         });
-        // `siege-preempts-the-queue` already supplies an operator-armed
-        // local-defence contract for a barbarian ring. Reuse that contract for
-        // the narrower rival-war case only when the plan has named this city,
-        // the battlefront observation is live, and the war is active. This
-        // keeps the default and frozen controllers byte-identical while making
-        // the existing major-war branch reachable for the deployed live arm
-        // that currently carries `siege-preempts-the-queue`.
-        let armed_major_war_threat = self.base.siege_preempts_the_queue
-            && self.battlefront_observation
-            && active_major_war
-            && threatened_city.is_some();
-        if !self.base.garrison_under_fire
-            && !self.native_emergency_purchase_on()
-            && !armed_major_war_threat
-        {
+        if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
-        let visible = armed_major_war_threat.then(|| self.battlefront_visibility(g, pid));
         // The plan names only one threatened city. A second exposed city
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
@@ -1226,11 +1211,7 @@ impl AdvancedAi {
                 city,
                 threatened_city,
                 active_major_war,
-                armed_major_war_threat
-                    && threatened_city == Some(city)
-                    && visible
-                        .as_ref()
-                        .is_some_and(|visible| Self::imminent_city_attack(g, pid, city, visible)),
+                false,
             );
             let defence = siege_defence
                 .or(native_defence)
@@ -1675,7 +1656,6 @@ impl AdvancedAi {
                     || shortfall < need
                     || plan.threatened_city == Some(candidate)
                     || (next.last_attacked > 0 && g.turn.saturating_sub(next.last_attacked) <= 4)
-                    || self.campus_first_veto(g, next, "entertainment_complex")
                     || g.item_invested_production(candidate, head) <= 0.0
                     || quoted_turns(candidate, head)? > 1.0
                 {
@@ -1839,11 +1819,6 @@ impl AdvancedAi {
             let threatened = plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
             if threatened {
-                continue;
-            }
-            // See `campus_first_veto`: the crisis path may not make an
-            // Entertainment Complex a city's first specialty district.
-            if self.campus_first_veto(g, city, "entertainment_complex") {
                 continue;
             }
             let mut production = None;

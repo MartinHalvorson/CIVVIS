@@ -1,6 +1,5 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
-use crate::ai::advanced::{GrandStrategy, StrategicPlan};
 use std::sync::Arc;
 
 /// 155202Z's shape on open grassland: player 1's original capital is ours
@@ -66,29 +65,8 @@ fn launched() -> (Game, AdvancedAi, u32) {
     g.current = 0;
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);
-    ai.enable_one_war_at_a_time();
-    ai.coalition_before_war = false;
     ai.coalition_before_war_2 = false;
-    ai.one_war_observe(&g, 0);
     (g, ai, racer_capital)
-}
-
-fn aimed_at(capital: u32, g: &Game) -> StrategicPlan {
-    StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(2),
-        target_city: Some(capital),
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: g.turn,
-        rush: false,
-    }
-}
-
-/// Our treasury below the war reserve and falling, as at 155202Z t217.
-fn broke(g: &mut Game) {
-    g.players[0].gold = 0.0;
-    g.players[0].gold_per_turn = -40.0;
 }
 
 #[test]
@@ -137,115 +115,10 @@ fn the_launched_racer_holding_the_finishing_capital_is_read() {
 }
 
 #[test]
-fn the_launched_racer_is_the_second_front_before_the_front_refuses() {
-    let (g, mut ai, _) = launched();
-    assert!(
-        ai.one_war
-            .as_ref()
-            .and_then(|front| front.closure_wanted_since)
-            .is_none_or(|since| since == g.turn),
-        "fixture: the front's peace is offered this turn at most, not yet refused"
-    );
-    assert_ne!(
-        ai.one_war_second_front(&g, 0),
-        Some(2),
-        "gene off: the refusal gate holds it"
-    );
-    ai.enable_launched_racer_yields_the_capital();
-    assert_eq!(ai.one_war_second_front(&g, 0), Some(2));
-}
-
-#[test]
 fn the_finishing_capital_is_the_objective_at_peace() {
     let (g, mut ai, capital) = launched();
-    let off = ai.assess(&g, 0);
-    assert_ne!(
-        off.target_city,
-        Some(capital),
-        "gene off: the capital waits for a war"
-    );
     ai.enable_launched_racer_yields_the_capital();
     let on = ai.assess(&g, 0);
     assert_eq!(on.target_player, Some(2));
     assert_eq!(on.target_city, Some(capital));
-}
-
-#[test]
-fn the_declaration_skips_the_treasury_and_the_staging_holds() {
-    for gene in [false, true] {
-        let (mut g, mut ai, capital) = launched();
-        ai.enable_war_needs_a_treasury();
-        broke(&mut g);
-        assert!(
-            !ai.war_is_affordable(&g, 0),
-            "fixture: the treasury holds an ordinary war"
-        );
-        if gene {
-            ai.enable_launched_racer_yields_the_capital();
-        }
-        let plan = aimed_at(capital, &g);
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-        assert_eq!(
-            g.is_at_war(0, 2),
-            gene,
-            "gene {gene}: the launched racer is declared on through the holds"
-        );
-        assert!(g.is_at_war(0, 1), "the running war is kept");
-    }
-    // Not launched: the same board holds, gene on.
-    let (mut g, mut ai, capital) = launched();
-    ai.enable_war_needs_a_treasury();
-    ai.enable_launched_racer_yields_the_capital();
-    broke(&mut g);
-    g.players[2].science_projects.remove("exoplanet_expedition");
-    let plan = aimed_at(capital, &g);
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(
-        !g.is_at_war(0, 2),
-        "not launched: no declaration through the holds"
-    );
-}
-
-#[test]
-fn a_treasury_hold_says_so() {
-    let (mut g, mut ai, capital) = launched();
-    g.at_war.clear();
-    ai.one_war_observe(&g, 0);
-    ai.enable_war_needs_a_treasury();
-    broke(&mut g);
-    ai.base.journal = crate::reasoning::Journal::recording();
-    let headline = format!("Holding the war on {}", g.players[2].civ);
-    let lines = |ai: &AdvancedAi| -> Vec<String> {
-        ai.base
-            .journal
-            .since(0)
-            .thoughts
-            .iter()
-            .filter(|thought| thought.headline == headline)
-            .map(|thought| thought.detail.clone())
-            .collect()
-    };
-    let plan = aimed_at(capital, &g);
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(!g.is_at_war(0, 2), "held by the treasury");
-    let held = lines(&ai);
-    assert_eq!(held.len(), 1, "journalled once: {held:?}");
-    let reserve = 100 + 25 * g.player_city_ids(0).len();
-    assert_eq!(
-        held[0],
-        format!("the treasury reserve: 0 gold of {reserve} needed, at -40.0 a turn")
-    );
-
-    // A treasury that carries the war leaves no such line.
-    let (mut g, mut ai, capital) = launched();
-    g.at_war.clear();
-    ai.one_war_observe(&g, 0);
-    ai.enable_war_needs_a_treasury();
-    ai.base.journal = crate::reasoning::Journal::recording();
-    let plan = aimed_at(capital, &g);
-    ai.advanced_diplomacy(&mut g, 0, &plan);
-    assert!(
-        lines(&ai).is_empty(),
-        "no treasury line when the war is affordable"
-    );
 }

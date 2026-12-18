@@ -70,7 +70,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     quote(&mut g, cid, &campus, 5.0, 56.0);
     quote(&mut g, cid, &settler(), 8.0, 85.0);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_campus_claims_the_free_slot_2();
     ai.enable_early_settler_floor();
     ai.enable_science_seat_campus_before_the_settler();
     let plan = StrategicPlan {

@@ -49,7 +49,6 @@ fn an_archer_does_not_step_where_one_blow_destroys_it() {
 
     // Version one reads guns only: the Archer walks in.
     let (mut g, mut ai, archer, _, _) = fixture();
-    ai.enable_guns_stay_out_of_reach();
     ai.mark_gun_lethal_tiles(&g, 0);
     assert!(ai.base.unit_lethal_blows.is_empty());
     assert!(ai.base.path_move(&mut g, 0, archer, (17, 10)));

@@ -69,166 +69,14 @@ use super::*;
 /// a smaller city's slot is its only one and its Campus its slowest.
 pub(super) const FREE_SLOT_CAMPUS_MIN_POP: i32 = 3;
 
-/// Version 2's floor: a two-citizen city's first slot goes to its Campus.
-pub(super) const FREE_SLOT_CAMPUS_MIN_POP_2: i32 = 2;
-
 impl AdvancedAi {
-    /// A peaceful Korean Science city can briefly invest in its first Seowon
-    /// before chasing a neighbour's military parity. Immediate defence and
-    /// the earlier expansion claims still own their queues.
-    fn korean_science_parity_pause_safe(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.campus_claims_the_free_slot_2
-            && g.players[pid].civ == "Korea"
-            && g.victory_conditions.science
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && g.player_city_ids(pid).len() >= 2
-            && matches!(
-                plan.strategy,
-                GrandStrategy::Science | GrandStrategy::Expansion
-            )
-            && !plan.rush
-            && plan.threatened_city.is_none()
-            && g.cities.get(&cid).is_some_and(|city| {
-                city.owner == pid
-                    && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
-            })
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
-            })
-    }
-
-    /// Native Jeonju offered a five-turn first Seowon while the parity
-    /// claim held its Warrior. No model estimate grants this exception.
-    fn short_seowon_precedes_parity(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-        campus: &Item,
-    ) -> bool {
-        self.korean_science_parity_pause_safe(g, pid, cid, plan)
-            && g.host_production_turns(cid, campus)
-                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 5.0)
-    }
-
-    /// Preserve a committed first Campus through the zero-progress native
-    /// replan, even if losing its worked plot changes the remaining quote.
-    pub(super) fn first_seowon_holds_parity(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        plan: &StrategicPlan,
-    ) -> bool {
-        self.korean_science_parity_pause_safe(g, pid, cid, plan)
-            && g.cities[&cid]
-                .queue
-                .first()
-                .is_some_and(|item| self.free_slot_campus_holds(g, pid, cid, plan, item))
-    }
-
-    /// A brief native Seowon build, priced by the host rather than an estimate.
-    fn short_korean_science_campus(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
-        self.campus_claims_the_free_slot_2
-            && g.players[pid].civ == "Korea"
-            && g.victory_conditions.science
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && matches!(item, Item::District { district, .. }
-                if g.district_family(*district) == "campus")
-            && g.host_production_turns(cid, item)
-                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 3.0)
-    }
-
-    /// Keep the brief Campus commitment through a fresh native replan. Its
-    /// foundation can already exist while it has no invested production yet.
-    pub(super) fn short_seowon_holds_settler_floor(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        g.cities.get(&cid).is_some_and(|city| {
-            city.owner == pid
-                && city
-                    .queue
-                    .first()
-                    .is_some_and(|item| self.short_korean_science_campus(g, pid, cid, item))
-        })
-    }
-
-    /// A peaceful Culture seat funds two science foundations, then lets
-    /// ordinary production price further Campuses against its tourism economy.
-    fn culture_limits_campus_foundations(&self, g: &Game, pid: usize) -> bool {
-        g.victory_conditions.culture
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
-            && self.campus_claims_the_free_slot_2
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
-    }
-
-    fn culture_other_campuses_cover_foundation(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.culture_limits_campus_foundations(g, pid)
-            && g.player_city_ids(pid)
-                .into_iter()
-                .filter(|other| *other != cid)
-                .filter(|other| {
-                    let city = &g.cities[other];
-                    g.city_has_district_family(city, crate::name!("campus"))
-                        || city.queue.iter().any(|item| {
-                            matches!(item, Item::District { district, .. }
-                                if g.district_family(*district) == "campus")
-                        })
-                        || city.owned_tiles.iter().any(|pos| {
-                            g.map
-                                .get(*pos)
-                                .and_then(|tile| tile.district_foundation.as_ref())
-                                .is_some_and(|foundation| {
-                                    g.district_family(foundation.district) == "campus"
-                                })
-                        })
-                })
-                .take(2)
-                .count()
-                >= 2
-    }
-
     /// The AdvancedAi claim owns the first two foundations. Do not let the
     /// delegated governor force a Campus again through a different opening.
     /// Building claims and ordinary scoring remain available.
     pub(super) fn culture_budgeted_base_cities(&mut self, g: &mut Game, pid: usize) {
         let saved_resorts = self.base.preserve_culture_resort_sites;
         self.base.preserve_culture_resort_sites = self.culture_releases_science_claims(g, pid);
-        if !self.culture_limits_campus_foundations(g, pid) {
-            self.base.cities(g, pid);
-            self.base.preserve_culture_resort_sites = saved_resorts;
-            return;
-        }
-        let saved = (
-            self.base.campus_before_the_army,
-            self.base.campus_before_the_army_2,
-            self.base.campus_before_the_army_3,
-        );
-        self.base.campus_before_the_army = false;
-        self.base.campus_before_the_army_2 = false;
-        self.base.campus_before_the_army_3 = false;
         self.base.cities(g, pid);
-        (
-            self.base.campus_before_the_army,
-            self.base.campus_before_the_army_2,
-            self.base.campus_before_the_army_3,
-        ) = saved;
         self.base.preserve_culture_resort_sites = saved_resorts;
     }
 
@@ -276,13 +124,10 @@ impl AdvancedAi {
         defer_to_theater: bool,
         through_hold: bool,
     ) -> Option<(Item, f64)> {
-        if self.culture_releases_science_claims(g, pid)
-            || self.culture_other_campuses_cover_foundation(g, pid, cid)
-        {
+        if self.culture_releases_science_claims(g, pid) {
             return None;
         }
-        if !self.campus_claims_the_free_slot_2
-            && !self.campus_and_library_opens_free_slot(g)
+        if !self.campus_and_library_opens_free_slot(g)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.science_campus_pause_safe(g, pid, cid, plan)
             && !through_hold
@@ -290,25 +135,7 @@ impl AdvancedAi {
             return None;
         }
         let city = g.cities.get(&cid)?;
-        let one_citizen_seowon = self.campus_claims_the_free_slot_2
-            && city.pop == 1
-            && g.players[pid].civ == "Korea"
-            && g.victory_conditions.science
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            // Native menu entries are keyed by item type, not placement. The picker
-            // below still chooses and validates a real legal Seowon site.
-            && g.host_production_turns(cid, &Item::District {
-                district: crate::name!("seowon"),
-                pos: city.pos,
-            }).is_some_and(|turns| turns.is_finite() && turns > 0.0
-                && turns <= self.free_slot_campus_turn_budget(g));
-        let min_pop = if one_citizen_seowon {
-            1
-        } else if self.campus_claims_the_free_slot_2 {
-            FREE_SLOT_CAMPUS_MIN_POP_2
-        } else {
-            FREE_SLOT_CAMPUS_MIN_POP
-        };
+        let min_pop = FREE_SLOT_CAMPUS_MIN_POP;
         if city.owner != pid
             || city.pop < min_pop
             || plan.threatened_city == Some(cid)
@@ -341,12 +168,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        let item = BasicAi::first_campus_item_with_budget(
-            g,
-            pid,
-            cid,
-            self.free_slot_campus_turn_budget(g),
-        )?;
+        let item =
+            BasicAi::first_campus_item_with_budget(g, pid, cid, BasicAi::FIRST_CAMPUS_MAX_TURNS)?;
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
             g.item_cost_for(pid, &item) / g.city_yields(cid).production.max(0.5)
         });
@@ -370,8 +193,7 @@ impl AdvancedAi {
         if self.culture_releases_science_claims(g, pid) {
             return false;
         }
-        if !self.campus_claims_the_free_slot_2
-            && !self.campus_and_library_opens_free_slot(g)
+        if !self.campus_and_library_opens_free_slot(g)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.outgrown_hold_holds_first_campus(g, pid, cid, plan)
             && !(self.science_campus_pause_safe(g, pid, cid, plan)
@@ -401,8 +223,7 @@ impl AdvancedAi {
         let first_campus_before_settler = (self.first_campus_before_the_settler
             && self.conquest_or_score_seat(g))
             || self.science_seat_takes_the_first_campus(g);
-        if !self.campus_claims_the_free_slot_2
-            && !campus_and_library
+        if !campus_and_library
             && !first_campus_before_settler
             && !self.science_campus_before_repeat_settler
         {
@@ -410,7 +231,7 @@ impl AdvancedAi {
         }
         // Version 2 and `campus-and-library` claim every eligible city each
         // turn (matching `claim_campus_building`).
-        let claims = if self.campus_claims_the_free_slot_2 || campus_and_library {
+        let claims = if campus_and_library {
             g.player_city_ids(pid).len()
         } else {
             1
@@ -469,23 +290,8 @@ impl AdvancedAi {
             // Settler at t46-49 while another Settler was already walking.
             // Let this first Campus briefly precede the repeated Settler;
             // keep the first expansion, emergencies and finishing queues.
-            let campus_before_settler = (floor_holds
-                && self.early_settler_floor(g, plan) > 0
-                && n_cities >= 2
-                && Self::early_settler_census(g, pid).0 > 0
-                && !at_major_war
-                && plan.threatened_city.is_none()
-                && !plan.rush
-                && matches!(
-                    plan.strategy,
-                    GrandStrategy::Expansion | GrandStrategy::Science
-                )
-                && self.short_korean_science_campus(g, pid, cid, &campus)
-                && matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit }) if *unit == "settler")
-                && g.host_production_turns(cid, &Self::early_settler_item())
-                    .is_some_and(|remaining| remaining.is_finite() && remaining > turns))
-                || (floor_holds
-                    && self.science_campus_precedes_repeat_settler(g, pid, cid, plan, &campus));
+            let campus_before_settler = floor_holds
+                && self.science_campus_precedes_repeat_settler(g, pid, cid, plan, &campus);
             // `first-campus-before-the-settler`: a Domination seat's first
             // Campus once two cities stand. See
             // `advanced/first_campus_before_the_settler.rs`.
@@ -498,8 +304,7 @@ impl AdvancedAi {
             // The standalone narrow Settler-pass genes supply only their
             // Settler exception, not the ordinary idle/deferrable-queue
             // Campus claims.
-            if !self.campus_claims_the_free_slot_2
-                && !self.campus_and_library_opens_free_slot(g)
+            if !self.campus_and_library_opens_free_slot(g)
                 && !through_hold
                 && !campus_before_settler
             {
@@ -528,9 +333,7 @@ impl AdvancedAi {
                 Some(item) => {
                     // Preserve the original short-circuit order: report the
                     // first binding hold, rather than guessing from the queue.
-                    let hold = if self.deterrence_unit_holds(g, pid, item)
-                        && !self.short_seowon_precedes_parity(g, pid, cid, plan, &campus)
-                    {
+                    let hold = if self.deterrence_unit_holds(g, pid, item) {
                         Some("near-rival deterrence")
                     } else if self.bound_granary_holds(g, pid, cid, plan, item) {
                         Some("bound Granary claim")
@@ -548,8 +351,6 @@ impl AdvancedAi {
                         Some("Factory claim")
                     } else if self.campus_building_claim_holds(g, pid, cid, plan, item) {
                         Some("Campus building claim")
-                    } else if self.culture_monument_finishes_first(g, pid, cid, plan, item) {
-                        Some("near-done Monument")
                     } else if self.opening_monument_holds(g, pid, cid, plan, item) {
                         // `monument-first`: the Monument the city opened on.
                         Some("the city's opening Monument")

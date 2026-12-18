@@ -846,9 +846,7 @@ impl BasicAi {
         // military floor and the Settler step, which otherwise kept a city
         // from ever reaching it. The capital sends the land grab's first two
         // Settlers out first, and an early rush still assembles its stack.
-        if (self.builder_before_the_army
-            || self.builder_before_the_army_2
-            || self.builder_before_the_army_3)
+        if (self.builder_before_the_army || self.builder_before_the_army_2)
             && !self.minor
             && !self.barb
             && !emergency_defense
@@ -857,28 +855,6 @@ impl BasicAi {
                 self.builder_before_the_army_item(g, pid, cid, n_cities, builders)
             {
                 return Some(builder);
-            }
-        }
-        // `prophet-race-takes-a-district-slot-2`: the race's Holy Site in the
-        // city that builds it soonest. See `race_site_city`.
-        if self.prophet_race_takes_a_district_slot_2
-            && !self.minor
-            && !self.barb
-            && !emergency_defense
-        {
-            if let Some((site_city, holy_site)) = self.race_site_city(g, pid) {
-                if site_city == cid {
-                    think!(self.journal, Cities, Decision,
-                           "{} opens the Holy Site for the Great Prophet race", g.cities[&cid].name;
-                           "it builds the site soonest of the empire's cities; {} of {} religions founded",
-                           g.religions_founded(), g.max_religions());
-                    return Some(holy_site);
-                }
-            }
-        }
-        if self.campus_before_the_army && !self.minor && !self.barb && !emergency_defense {
-            if let Some(item) = Self::campus_before_the_army_item(g, pid, cid, n_cities, false) {
-                return Some(self.race_takes_the_district_slot(g, pid, cid, item));
             }
         }
         if self.monument_first
@@ -944,32 +920,14 @@ impl BasicAi {
         } else {
             self.w.mil_per_city * n_cities as f64
         };
-        if (self.campus_before_the_army_2 || self.campus_before_the_army_3)
+        if self.campus_before_the_army_2
             && !self.minor
             && !self.barb
             && !emergency_defense
             && !self.settler_due(g, pid, cid, n_cities, settlers)
         {
-            if let Some(item) = Self::campus_before_the_army_item(
-                g,
-                pid,
-                cid,
-                n_cities,
-                self.campus_before_the_army_3,
-            ) {
+            if let Some(item) = Self::campus_before_the_army_item(g, pid, cid, n_cities, false) {
                 return Some(self.race_takes_the_district_slot(g, pid, cid, item));
-            }
-        }
-        // `builder-before-the-army-3`: Builders for the unimproved ground the
-        // cities already work, behind the Campus step and a due Settler.
-        if self.builder_before_the_army_3
-            && !self.minor
-            && !self.barb
-            && !emergency_defense
-            && !self.settler_due(g, pid, cid, n_cities, settlers)
-        {
-            if let Some(builder) = Self::builder_backlog_item(g, pid, cid, n_cities, builders) {
-                return Some(builder);
             }
         }
         // `granary-before-the-army-2`: version 1's housing reserve, behind
@@ -1030,7 +988,6 @@ impl BasicAi {
         // `industry-before-the-army`: the production chain the district list
         // below never names, behind the Campus step and a due Settler.
         if (self.industry_before_the_army
-            || self.industry_before_the_army_2
             || (self.industry_before_the_army_3 && military as f64 >= military_floor))
             && !self.minor
             && !self.barb
@@ -1042,7 +999,7 @@ impl BasicAi {
                 pid,
                 cid,
                 n_cities,
-                self.industry_before_the_army_2 || self.industry_before_the_army_3,
+                self.industry_before_the_army_3,
             ) {
                 think!(self.journal, Cities, Detail,
                        "Industry before the army takes the build";
@@ -1387,13 +1344,6 @@ impl BasicAi {
                        self.w.city_target, g.turn, self.w.settler_stop_turn);
             }
         }
-        // `first-granary-reserve-3`: a housing-bound city grows before it
-        // trains another Builder or opens a specialty district.
-        if self.housing_reserve && !self.minor && !self.barb {
-            if let Some(item) = Self::housing_reserve_item(g, pid, cid) {
-                return Some(item);
-            }
-        }
         if (builders as f64) < self.w.builder_per_city * n_cities as f64
             && Self::has_builder_work(g, pid)
         {
@@ -1428,13 +1378,6 @@ impl BasicAi {
         // ordinary building. See `campus_buildings.rs`.
         if let Some(item) = self.campus_buildings_first_item(g, pid, cid) {
             return Some(item);
-        }
-        // `district-buildings-first`: the building that makes a standing
-        // district pay before the city opens another district.
-        if self.district_buildings_first && !self.minor && !self.barb {
-            if let Some(item) = Self::district_building_item(g, pid, cid) {
-                return Some(item);
-            }
         }
         // Coastal infrastructure is part of the water strategy, not an
         // accidental fallback after every land district. A harbor also gives
@@ -1889,16 +1832,8 @@ impl BasicAi {
                 if matches!(g.district_family(*district).as_str(), "campus" | "theater_square")
         );
         if !specialty
-            || !(self.prophet_race_takes_a_district_slot
-                || self.prophet_race_takes_a_district_slot_2)
+            || !self.prophet_race_takes_a_district_slot
             || !self.race_open_without_a_site(g, pid)
-        {
-            return item;
-        }
-        // Version 2: only the city that builds the site soonest gives up
-        // its slot. See `race_site_city`.
-        if self.prophet_race_takes_a_district_slot_2
-            && self.race_site_city(g, pid).map(|(city, _)| city) != Some(cid)
         {
             return item;
         }
@@ -2353,10 +2288,6 @@ impl BasicAi {
         (turns <= Self::FIRST_CAMPUS_MAX_TURNS).then_some(item)
     }
 
-    /// See `housing_reserve`: the Granary, then the Aqueduct, for a city whose
-    /// population is within one of its housing. Neither while the city has
-    /// room to grow, and the Aqueduct only once the Granary stands or cannot
-    /// be built here.
     /// Cities founded or on the road before `monument_first` lets the capital
     /// stop for its Monument: the capital is the land grab's settler pump,
     /// and cities held at turn 60 drive the rest of the game.
@@ -2379,9 +2310,6 @@ impl BasicAi {
                 .map_or(0.0, |adjustment| adjustment.culture)
     }
 
-    /// See `culture_defense_theater`: this city's Theater Square at its best
-    /// site while the empire's Culture trails, the city holds none, and fewer
-    /// than half of the empire's cities hold or have queued one.
     /// See `builder_before_the_army`: a Builder while the empire holds (or
     /// has queued) fewer than its quota, there is land to improve, and this
     /// city finishes one within `LENT_FLOOR_MAX_BUILD_TURNS`. The quota is
@@ -2398,7 +2326,7 @@ impl BasicAi {
         if n_cities < 2 {
             return None;
         }
-        let quota = if self.builder_before_the_army_2 || self.builder_before_the_army_3 {
+        let quota = if self.builder_before_the_army_2 {
             1
         } else {
             ((self.w.builder_per_city * n_cities as f64).ceil() as usize)
@@ -2418,85 +2346,6 @@ impl BasicAi {
             return None;
         }
         Some(builder)
-    }
-
-    /// See `builder_before_the_army_3`: a Builder while the empire holds (or
-    /// has queued) fewer than one per three unimproved worked tiles, at most
-    /// one per two cities, and this city finishes one within
-    /// `LENT_FLOOR_MAX_BUILD_TURNS`.
-    pub(crate) fn builder_backlog_item(
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        n_cities: usize,
-        builders: usize,
-    ) -> Option<Item> {
-        if n_cities < 2 || builders >= n_cities.div_ceil(2) {
-            return None;
-        }
-        let quota = Self::unimproved_worked_tiles(g, pid)
-            .div_ceil(3)
-            .min(n_cities.div_ceil(2));
-        if builders >= quota {
-            return None;
-        }
-        let builder = Item::Unit {
-            unit: crate::name!("builder"),
-        };
-        (g.can_produce(pid, cid, &builder)
-            && Self::unit_build_turns(g, pid, cid, "builder")
-                <= g.standard_duration(LENT_FLOOR_MAX_BUILD_TURNS) as f64)
-            .then_some(builder)
-    }
-
-    /// District families whose first building `district_buildings_first`
-    /// raises ahead of a new district, in the order it takes them. Science
-    /// first; the Arena before the Theater because a city short of Amenities
-    /// loses a tenth of every yield; the Encampment last, as a soldier's
-    /// building rather than an economy's.
-    const DISTRICT_BUILDING_ORDER: [&'static str; 8] = [
-        "campus",
-        "commercial_hub",
-        "industrial_zone",
-        "entertainment_complex",
-        "theater_square",
-        "harbor",
-        "holy_site",
-        "encampment",
-    ];
-
-    /// See `district_buildings_first`: the first building of a district the
-    /// city already holds — one that requires no other building, so a
-    /// Library and never a University — in `DISTRICT_BUILDING_ORDER`.
-    pub(crate) fn district_building_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        let city = &g.cities[&cid];
-        Self::DISTRICT_BUILDING_ORDER
-            .iter()
-            .filter(|family| g.city_has_district_family(city, Name::new(family)))
-            .find_map(|family| {
-                let mut tier_one: Vec<(i64, Name)> = g
-                    .rules
-                    .buildings
-                    .iter()
-                    .filter(|(_, spec)| {
-                        !spec.wonder
-                            && spec.requires.is_empty()
-                            && spec.requires_any.is_empty()
-                            && spec
-                                .district
-                                .is_some_and(|district| g.district_family(district) == *family)
-                    })
-                    .map(|(name, spec)| (spec.cost as i64, *name))
-                    .filter(|(_, name)| {
-                        g.can_produce(pid, cid, &Item::Building { building: *name })
-                    })
-                    .collect();
-                tier_one.sort();
-                tier_one
-                    .into_iter()
-                    .next()
-                    .map(|(_, building)| Item::Building { building })
-            })
     }
 
     pub(crate) fn housing_reserve_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {

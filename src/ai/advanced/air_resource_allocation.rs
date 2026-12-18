@@ -144,7 +144,7 @@ impl AdvancedAi {
         cost: f64,
     ) -> bool {
         // Every Gold upgrade of the advanced seat but the science core's asks
-        // this first. `amphibious-siege-train-2`: an upgrade replaces the unit
+        // this first. `amphibious-siege-train-3`: an upgrade replaces the unit
         // under a new id, which drops it from the crossing in hand.
         if self.amphibious_locked(uid) {
             return false;

@@ -295,10 +295,6 @@ pub(super) struct UnitOrderBook {
     /// The unit of the ladder pass in progress and its owner read before the
     /// pass (`advanced/unit_owner.rs`).
     ladder: Option<(u32, Option<unit_owner::Owner>)>,
-    /// `one-owner-per-unit`'s rehearsal: the crossings it would refuse.
-    /// Only a rehearsal clone watches.
-    watching: bool,
-    crossings: Vec<(u32, unit_owner::Owner, OrderStep)>,
     /// The last turn the battle plan credited an order: its claim set holds
     /// the previous turn's units until the plan runs again.
     plan_turn: Option<u32>,
@@ -502,76 +498,11 @@ impl AdvancedAi {
         }
         let owner = self.owner_of(g, pid, uid);
         self.unit_orders.ladder = Some((uid, owner));
-        // `one-owner-per-unit`: a pass that would cross the claim is refused
-        // and the owner's step keeps the unit. See `advanced/unit_owner.rs`.
-        let mut already_credited = false;
-        let acted = match owner.filter(|_| self.one_owner_per_unit) {
-            Some(owner) => match self.owned_ladder_pass(g, pid, uid, owner, plan, decline_settlers)
-            {
-                Some((acted, credited)) => {
-                    already_credited = credited;
-                    acted
-                }
-                None => {
-                    self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers)
-                }
-            },
-            None => self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers),
-        };
-        if already_credited {
-            self.unit_orders.naming = None;
-        } else {
-            let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
-            self.credit_orders(g, step);
-        }
+        let acted = self.advanced_military_step_with_decline(g, pid, uid, plan, decline_settlers);
+        let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
+        self.credit_orders(g, step);
         self.unit_orders.ladder = None;
         acted
-    }
-
-    /// `one-owner-per-unit`'s rehearsal hooks (`advanced/unit_owner.rs`).
-    pub(super) fn watch_crossings(&mut self) {
-        self.unit_orders.watching = true;
-        self.unit_orders.crossings.clear();
-    }
-
-    pub(super) fn has_unit_orders_seat(&self) -> bool {
-        self.unit_orders.seat.is_some()
-    }
-
-    pub(super) fn has_uncredited_orders(&self, g: &Game) -> bool {
-        self.unit_orders.seat.is_some() && self.unit_orders.cursor < g.log.len()
-    }
-
-    pub(super) fn watched_crossings(&self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {
-        self.unit_orders.crossings.clone()
-    }
-
-    pub(super) fn take_watched_crossings(&mut self) -> Vec<(u32, unit_owner::Owner, OrderStep)> {
-        self.unit_orders.watching = false;
-        std::mem::take(&mut self.unit_orders.crossings)
-    }
-
-    pub(super) fn note_crossing_for_the_gene(
-        &mut self,
-        uid: u32,
-        owner: unit_owner::Owner,
-        step: OrderStep,
-    ) {
-        if self.unit_orders.watching {
-            self.unit_orders.crossings.push((uid, owner, step));
-        }
-    }
-
-    pub(super) fn unit_orders_ladder(&mut self, ladder: Option<(u32, Option<unit_owner::Owner>)>) {
-        self.unit_orders.ladder = ladder;
-    }
-
-    pub(super) fn unit_orders_name(&mut self, step: Option<OrderStep>) {
-        self.unit_orders.naming = step;
-    }
-
-    pub(super) fn unit_orders_named(&self) -> Option<OrderStep> {
-        self.unit_orders.naming
     }
 
     /// Whether `battle_planner_ordered` is this turn's plan rather than the

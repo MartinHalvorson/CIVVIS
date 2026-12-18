@@ -116,9 +116,6 @@ impl AdvancedAi {
     }
 
     pub(super) fn unreachable_housing_tech(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if self.housing_research_2 {
-            return self.usable_housing_tech(g, pid).map(Name::as_str);
-        }
         if !self.housing_research {
             return None;
         }
@@ -279,11 +276,7 @@ impl AdvancedAi {
         // milestone routing, so a normal spectator AI could correctly assess
         // Science or Culture yet wander through generic unlocks indefinitely.
         let objective = self.decision_objective(plan.strategy);
-        let civic_objective = if self.victory_portfolio {
-            objective
-        } else {
-            plan.strategy
-        };
+        let civic_objective = plan.strategy;
         let revealed_launch_switch = self.revealed_launch_research_switch(g, pid);
         let walls_switch = self.capital_walls_research_switch(g, pid);
         // `capital-archers-before-the-surprise`: Archery interrupts the way
@@ -322,7 +315,6 @@ impl AdvancedAi {
             let science_lane_active = self.victory_target == Some(VictoryTarget::Science)
                 || self.phase_specialization_active(g)
                 || self.science_drive_active();
-            let foundation_goal = self.science_foundation_research_goal(g, pid, plan);
             let first_launch_goal = self.first_launch_research_goal(g, pid);
             // `chemistry-before-the-rocket`: the Research Lab's technology
             // ahead of the Rocketry goal once a University stands. `None` with
@@ -365,8 +357,6 @@ impl AdvancedAi {
                 .filter(|_| {
                     great_person_goal.is_none()
                         && (self.victory_target == Some(VictoryTarget::Science)
-                            || (self.portfolio_target() == Some(VictoryTarget::Science)
-                                && self.portfolio_specializing() == Some(true))
                             || self.science_drive_active())
                 })
                 .and_then(|goal| {
@@ -418,7 +408,6 @@ impl AdvancedAi {
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
             let wartime_modernization_goal = self
                 .wartime_modernization_tech(g, pid)
-                .or_else(|| self.outgunned_peace_upgrade_tech(g, pid))
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
             // Both alarms can put Rocketry above the usual Campus building
             // goal. Keep the alarm's priority, but once the mines and
@@ -447,7 +436,6 @@ impl AdvancedAi {
                 wartime_modernization_goal.as_deref(),
             );
             let every_lane_campus_goal = self.every_lane_campus_unlock_goal(g, pid);
-            let science_writing_goal = self.science_writing_before_the_luxury_goal(g, pid);
             // `science-seat-writes-first`: Writing once a Science seat knows two
             // technologies. `None` with the gene off. See
             // `advanced/science_seat_writes_first.rs`.
@@ -506,9 +494,6 @@ impl AdvancedAi {
             // `engineering-for-capped-fresh-water`: read once, only if every arm
             // above it passes. See the arm below.
             let capped_engineering = std::cell::OnceCell::new();
-            // `old-techs-before-the-beeline`: read once, only if every arm
-            // above it passes. See the arm below.
-            let old_techs = std::cell::OnceCell::new();
             let air_research = std::cell::OnceCell::new();
             let air_research_init = || {
                 let air = self.air_surge_research_goal(g, pid);
@@ -614,36 +599,6 @@ impl AdvancedAi {
                         .flatten()
                         .map(|pick| self.capped_engineering_pick(&pick))
                 }
-                // Open labs and the first pad before advanced backlog or air
-                // research, retaining emergencies, fuel and named production.
-                _ if foundation_goal.is_some()
-                    && barbarian_military_goal.is_none()
-                    && standing_army_fuel_goal.is_none()
-                    && production_technology_goal.is_none() =>
-                {
-                    foundation_goal
-                }
-                // `old-techs-before-the-beeline`: behind the siege tier and
-                // ahead of the air surge and every lane beeline, the
-                // technology our land army waits on to upgrade once the world
-                // has left its era, then any technology two eras behind the
-                // world. See `advanced/old_techs_before_the_beeline.rs`.
-                _ if old_techs
-                    .get_or_init(|| {
-                        self.old_techs_before_the_beeline_goal(
-                            g,
-                            pid,
-                            endgame_research_preempts_wartime || first_launch_goal.is_some(),
-                        )
-                    })
-                    .is_some() =>
-                {
-                    old_techs
-                        .get()
-                        .copied()
-                        .flatten()
-                        .map(|pick| self.old_tech_pick(g, &pick))
-                }
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
                 }
@@ -732,7 +687,6 @@ impl AdvancedAi {
                 // Once the late launch chain is committed, finish its remaining
                 // research before optional economic and bargain detours.
                 _ if endgame_goal.is_some() => endgame_goal,
-                _ if science_writing_goal.is_some() => science_writing_goal,
                 _ if science_writes_first_goal.is_some() => science_writes_first_goal,
                 // `culture-faith-site-per-theater`: a Culture seat with a
                 // standing Theater Square takes it too, so its Holy Sites can
@@ -919,13 +873,6 @@ impl AdvancedAi {
                     }
                 }
             }
-            if let Some(goal) = foundation_goal.filter(|goal| forced_goal == Some(*goal)) {
-                for tech in g.available_techs(pid) {
-                    if self.tech_leads_to(g, &tech, goal) && !available.contains(&tech) {
-                        available.push(tech);
-                    }
-                }
-            }
             // `chemistry-before-the-rocket`: the same admission while its goal
             // owns the slot.
             if let Some(goal) = chemistry_goal.filter(|goal| forced_goal == Some(*goal)) {
@@ -1016,9 +963,7 @@ impl AdvancedAi {
                 // Only the lane's own road goals: a defence, war or luxury
                 // arm's step never waits.
                 let road_goal = forced_goal.filter(|goal| {
-                    science_victory_goal == Some(*goal)
-                        || chemistry_goal == Some(*goal)
-                        || foundation_goal == Some(*goal)
+                    science_victory_goal == Some(*goal) || chemistry_goal == Some(*goal)
                 });
                 self.science_road_tech_step(g, pid, &available, goal_pick, road_goal, plan.strategy)
             };
@@ -1109,8 +1054,6 @@ impl AdvancedAi {
                                 "native duel recovery: fund a nearby standing-army upgrade before the longer Industrialization path".to_string()
                             } else if let Some(defender) = native_line_pick {
                                 defender.reason()
-                            } else if foundation_goal == Some(goal) {
-                                format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self
                                 .capital_archers_research_reason(g, pid)
                                 .filter(|_| capital_archers_goal.as_deref() == Some(goal))
@@ -1176,15 +1119,6 @@ impl AdvancedAi {
                                         .unwrap_or_default(),
                                     window.turns,
                                 )
-                            } else if old_techs.get().copied().flatten().is_some_and(
-                                |pick: old_techs_before_the_beeline::OldTechPick| {
-                                    pick.tech.as_str() == goal
-                                },
-                            ) {
-                                format!(
-                                    "old-techs-before-the-beeline: the {step} step toward {}, owed from an era the world has left",
-                                    plain(goal)
-                                )
                             } else if war_castle_goal.as_deref() == Some(goal) {
                                 "war-learns-the-castle: the next wall tier for the capital or a front city, at war with a major fielding at least our power".to_string()
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {
@@ -1203,22 +1137,12 @@ impl AdvancedAi {
                                 )
                             } else if religious_crossing && goal == "cartography" {
                                 format!("religion-seat-charts-the-rivals: the {step} step toward Cartography, with a major still unmet and spreaders ready to cross the ocean")
-                            } else if let Some(reason) = wartime_modernization_goal
-                                .as_deref()
-                                .filter(|tech| *tech == goal)
-                                .and_then(|_| {
-                                    self.outgunned_peace_upgrade_reason(g, pid, step, &plain(goal))
-                                })
-                            {
-                                reason
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to modernize the standing army at war",
                                     plain(goal)
                                 )
-                            } else if science_writing_goal.is_none()
-                                && science_writes_first_goal == Some(goal)
-                            {
+                            } else if science_writes_first_goal == Some(goal) {
                                 format!(
                                     "science-seat-writes-first: the {step} step toward {}, the Campus and Library unlock, now that the seat knows {} techs",
                                     plain(goal),
@@ -2084,7 +2008,6 @@ impl AdvancedAi {
             }
         }
         value += self.science_drive_tech_bonus(g, pid, tech);
-        value += self.portfolio_tech_bonus(g, pid, tech);
         // A device is only a victory beeline when somebody we can actually
         // reach has infrastructure worth breaking.  The old path fired for
         // every Industrial-era Conquest plan, even across a quiet border or
