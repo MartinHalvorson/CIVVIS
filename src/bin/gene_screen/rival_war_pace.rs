@@ -96,6 +96,20 @@
 //! [`RENEWAL`], and a war between them makes it cold; a cold pair turns
 //! warm again on the same chance. Alliances and pacts are still turned down.
 //! Below Deity nothing changes.
+//!
+//! **An oldguard chair declares for itself after the opening (2026-12-18).**
+//! The fit above is every live declaration on our seat, so a chair whose own
+//! AI also declares counts twice. The `oldguard` chair does: since it guards
+//! its civilians (`AdvancedAi::oldguard_rival_chair`) its own declarations
+//! alone reach our Science seat by turn 100 in 29% of Deity games and by 150
+//! in 46% (40 games, the knob held to the base hazard), against live totals
+//! of 38% and 48%, and the knob on top read 82% and 92% with the opening.
+//! So at Deity an oldguard chair ([`Pace::own_wars`]) rolls only through
+//! [`OPENING_RAW_TURN`], the Deity rush its own AI never fights (its own
+//! declarations reached 3% of games by turn 45 against live's 23%), and
+//! without the [`OPENING`] lift, which was sized on chairs that declare
+//! nothing for themselves: with it the knob alone had 40% of games at war by
+//! turn 30 against live's 6%.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -168,6 +182,24 @@ pub struct Pace {
     /// chair befriends the measured seats at the live Deity rate. See the
     /// module.
     pub opening: bool,
+    /// The chair's own AI declares on the measured seats at about the live
+    /// rate after the opening (the `oldguard` chair at Deity): the knob rolls
+    /// only through [`OPENING_RAW_TURN`], without the [`OPENING`] lift. See
+    /// the module.
+    pub own_wars: bool,
+}
+
+impl Pace {
+    /// Whether the knob rolls a declaration on raw `turn`: every turn, but an
+    /// [`Pace::own_wars`] chair's only through the opening.
+    pub fn rolls_on(&self, turn: u32) -> bool {
+        self.pct > 0 && !(self.own_wars && turn > OPENING_RAW_TURN)
+    }
+
+    /// Whether the roll carries the Deity opening's [`OPENING`] lift.
+    pub fn lifts_the_opening(&self) -> bool {
+        self.opening && !self.own_wars
+    }
 }
 
 /// A seat's AI, with the knob's roll ahead of its turn when `pace` is set.
@@ -367,11 +399,12 @@ impl Ai for PacedSeat {
                     self.footing = None;
                 }
             }
-            for &target in pace.targets.iter().filter(|_| pace.pct > 0) {
+            for &target in pace.targets.iter().filter(|_| pace.rolls_on(g.turn)) {
                 if g.winner.is_some() {
                     break;
                 }
-                let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.opening) else {
+                let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.lifts_the_opening())
+                else {
                     continue;
                 };
                 if roll(pace.seed, g.turn, pid, target) < chance
@@ -790,6 +823,7 @@ mod tests {
             seed,
             targets: vec![0],
             opening: deity,
+            own_wars: false,
         };
         (
             g,
@@ -942,5 +976,26 @@ mod tests {
             keyed_roll(7, 9, 3, 0, WARM_SALT),
             keyed_roll(7, 9, 3, 0, RENEWAL_SALT)
         );
+    }
+
+    #[test]
+    fn an_oldguard_chair_rolls_only_the_opening_and_without_the_lift() {
+        let (_, _, pace) = bonded(30, true, 0);
+        assert!(pace.rolls_on(30) && pace.rolls_on(OPENING_RAW_TURN + 1));
+        assert!(pace.lifts_the_opening());
+        let own = Pace {
+            own_wars: true,
+            ..pace.clone()
+        };
+        assert!(own.rolls_on(1) && own.rolls_on(OPENING_RAW_TURN));
+        assert!(!own.rolls_on(OPENING_RAW_TURN + 1));
+        assert!(!own.lifts_the_opening(), "the base hazard alone");
+        let off = Pace { pct: 0, ..own };
+        assert!(!off.rolls_on(1), "PCT 0 never rolls");
+        // The chance itself: the opening lift is the whole difference.
+        let (g, _, _) = bonded(30, true, 0);
+        let lifted = turn_chance(&g, 1, 0, 100, true).expect("met, at peace");
+        let base = turn_chance(&g, 1, 0, 100, false).expect("met, at peace");
+        assert!(lifted > base * 5.0, "{lifted} vs {base}");
     }
 }

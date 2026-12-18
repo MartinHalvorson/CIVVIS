@@ -3820,6 +3820,8 @@ fn play_game_with_target(
                     targets: measured.clone(),
                     // The Deity opening rush (see `rival_war_pace`).
                     opening: difficulty == "deity",
+                    // An oldguard chair declares for itself after it.
+                    own_wars: profile.oldguard && difficulty == "deity",
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })
