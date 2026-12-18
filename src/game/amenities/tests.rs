@@ -250,3 +250,43 @@ fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_district
     game.map.tiles.get_mut(&third).unwrap().pillaged = false;
     assert_eq!(amenities(&game), before + 4);
 }
+
+/// ★ Two cities whose Power comes on together on one turn change the seat's
+/// luxury key, whatever their ids. 0.0 and 2.0 differ only in bit 62 of the
+/// `f64`; a fold that only multiplied carried each difference upward alone,
+/// and two of them cancelled for about half of all id pairs. One did on a
+/// 10-player board at turn 150, and the seat's kept luxury split answered
+/// from before its plants came on.
+#[test]
+fn two_cities_powered_on_one_turn_change_the_luxury_key() {
+    let mut game = Game::new_full(2, 28, 18, 91_033, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .expect("seat 0 starts with a settler");
+    let cid = game.found_city_for(0, game.units[&settler].pos, None);
+    game.remove_unit(settler);
+    let tables = amenity_rule_tables(&game.rules);
+    let key_with = |game: &Game, power: &[(u32, f64)]| {
+        let mut game = game.clone();
+        let player = &mut game.players[0];
+        player.city_power.clear();
+        for &(city, supply) in power {
+            player.city_power.insert(city, supply);
+        }
+        let cities = [&game.cities[&cid]];
+        let key = game
+            .luxury_alloc_board_key(0, &cities, tables)
+            .expect("the seat has a key");
+        key.player_sig
+    };
+    for first in 1..=32_u32 {
+        let second = first * 37 + 1_000;
+        assert_ne!(
+            key_with(&game, &[(first, 0.0), (second, 0.0)]),
+            key_with(&game, &[(first, 2.0), (second, 2.0)]),
+            "cities {first} and {second} powered on together"
+        );
+    }
+}
