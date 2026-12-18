@@ -61,7 +61,24 @@ fn board() -> (Game, u32, u32, u32) {
     g.record_contact(0, 1);
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
+    // Scouted: a seat targets only pads on ground it has explored.
+    for cid in [capital, near, far] {
+        let pos = g.cities[&cid].pos;
+        g.players[0].explored.insert(pos);
+    }
     (g, capital, near, far)
+}
+
+/// A pad on ground the seat never explored is not a target: the live board
+/// holds no such city, so the native board must not aim at one either.
+#[test]
+fn an_unexplored_pad_is_not_a_target() {
+    let (mut g, _capital, near, far) = board();
+    for cid in [near, far] {
+        let pos = g.cities[&cid].pos;
+        g.players[0].explored.remove(&pos);
+    }
+    assert_eq!(armed().suppression_pad_city(&g, 0, 1), None);
 }
 
 /// A standing Spaceport on a free land neighbour of `cid`.

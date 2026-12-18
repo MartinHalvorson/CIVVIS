@@ -14623,7 +14623,14 @@ impl AdvancedAi {
         culture_pressure: Option<i32>,
     ) -> f64 {
         let mine = g.player_city_ids(pid);
-        let theirs = g.player_city_ids(other);
+        // Only rival cities on ground this seat has explored: the live board
+        // holds no other, so the native board must not range on them either.
+        let explored = &g.players[pid].explored;
+        let theirs: Vec<u32> = g
+            .player_city_ids(other)
+            .into_iter()
+            .filter(|cid| explored.contains(&g.cities[cid].pos))
+            .collect();
         let distance = mine
             .iter()
             .flat_map(|a| {
