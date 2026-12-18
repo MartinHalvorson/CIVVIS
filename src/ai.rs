@@ -1489,7 +1489,15 @@ struct EnvelopeBoard {
     /// growth wrote tiles at nearly every turn's start, which hid this; once
     /// tile writes were reported by position, entries outlived the turn and
     /// a reach grown by its owner's new movement was read stale.
-    stamp: (u64, u64, u32, usize),
+    ///
+    /// ★ The last field is what every owner knows
+    /// ([`BasicAi::envelope_knowledge_fold`]). The seat-turn holds that still
+    /// on one board, not between two boards with the same tiles and units: a
+    /// fog-honest decision view models a rival's trees for itself, and a
+    /// store kept where a city-state knew Shipbuilding was read on a view
+    /// that gave it no technology (`CIVVIS_DANGER_FIELD_AUDIT`, 8-player
+    /// Deity, turn 126).
+    stamp: (u64, u64, u32, usize, u64),
     /// Where the map's write history stood ([`crate::world::TileGrid::write_chain`]).
     /// The tiles written since are reported by position; a history that
     /// cannot be followed back here is "everything changed".
