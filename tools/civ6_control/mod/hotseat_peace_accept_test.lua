@@ -319,6 +319,9 @@ offer(3, {})
 check("but REJECT at war is still refused", order("deal", 3, "REJECT"), "deal_at_war")
 
 -- A Firaxis AI's package is not answered in a session: it is offered back.
+-- (The offer back is what follows with the accept switched off; the accept
+-- itself is checked at the end.)
+CivvisControlConfig.HotseatAiPeaceAccepts = false
 -- Turn 38 of rhai5-match-20261217T100113Z: Scotland's peace for 2 Gold a
 -- turn of ours, with our own ask still pending beside it.
 local aiPeace = rawget(_G, "CivvisHotseatAiPeace")
@@ -608,6 +611,168 @@ check("written down as still pending", field(last("peace_ai_offer"), "phase"), "
 check("and nothing kept", trade.aiPeaceQueued == nil or trade.aiPeaceQueued[4] == nil, true)
 opts.sticky = nil
 CivvisControlConfig.HotseatAiPeaceWaits = nil
+
+-- ★★★ The accept. rhai5-match-20261218T040455Z, HolyRoller and Khmer
+-- (here seat 2 and the AI, 4): at turn 93 our ask drew Khmer's counter in
+-- the same frame, peace with three items of its own to us, and nothing of
+-- ours was left pending. It is accepted as it stands.
+CivvisControlConfig.HotseatAiPeaceAccepts = nil
+local function package(extra, oursPending)
+	for i = #log, 1, -1 do log[i] = nil end
+	for i = #events, 1, -1 do events[i] = nil end
+	pending = { [4] = { [2] = true } }
+	if oursPending then pending[2] = { [4] = true } end
+	working = { outgoing = { [4] = { [2] = {
+		{ kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.MAKE_PEACE, id = 1 },
+		{ kind = DealItemTypes.AGREEMENTS, from = 2, sub = DealAgreementTypes.MAKE_PEACE, id = 2 },
+	} } } }
+	local list = working.outgoing[4][2]
+	for _, item in ipairs(extra or {}) do
+		local copy = {}
+		for k, v in pairs(item) do copy[k] = v end
+		copy.id = #list + 1
+		list[#list + 1] = copy
+	end
+end
+local gifts = {
+	{ kind = DealItemTypes.GOLD, from = 4, amount = 40, duration = 0 },
+	{ kind = DealItemTypes.GOLD, from = 4, amount = 2, duration = 30 },
+	{ kind = DealItemTypes.RESOURCES, from = 4, value = 12, amount = 1, duration = 30 },
+}
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 30
+check("turn 88: our ask pending, the arm reads it pending", order("peace", 4), "pending")
+turn = turn + 5
+package(gifts)
+check("turn 93: the tick takes Khmer's package", tick(player, 2, turn), 1)
+check("ACCEPTED sent once", logged("send:ACCEPTED:2>4"), 1)
+check("nothing refused", logged("send:REJECTED"), 0)
+check("nothing withdrawn", logged("send:CLOSED"), 0)
+check("no proposal of ours", logged("send:PROPOSED"), 0)
+check("written down as accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+check("at no price to us", field(last("peace_ai_offer"), "terms"), "0")
+sent = items("outgoing", 2, 4)
+check("what we accept is their package, item for item", #sent, 5)
+check("their Gold to us included", sent[3] and sent[3].from == 4 and sent[3].amount, 40)
+check("their resource included", sent[5] and sent[5].kind, DealItemTypes.RESOURCES)
+check("their package no longer pending", (pending[4] or {})[2], nil)
+check("the same turn's peace order waits on it", order("peace", 4), "peace_cooldown")
+-- The war ends: the accept is written down as landed.
+war[4] = nil
+for i = #events, 1, -1 do events[i] = nil end
+tick(player, 2, turn)
+check("at peace: written down as landed", field(last("peace_ai_offer"), "phase"), "accept_landed")
+check("for the turn it was sent", field(last("peace_ai_offer"), "accepted_turn"), tostring(turn))
+war[4] = true
+
+-- Turns 48 to 63: peace for 3 Gold and 1 a turn of ours, inside the budget.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 6
+order("peace", 4)
+package({ { kind = DealItemTypes.GOLD, from = 2, amount = 3, duration = 0 },
+	{ kind = DealItemTypes.GOLD, from = 2, amount = 1, duration = 30 } })
+check("a priced package inside the budget is taken", tick(player, 2, turn), 1)
+check("ACCEPTED", logged("send:ACCEPTED:2>4"), 1)
+sent = items("outgoing", 2, 4)
+check("with the Gold of ours it asked", sent[3] and sent[3].from == 2 and sent[3].amount, 3)
+check("and the Gold a turn", sent[4] and sent[4].duration, 30)
+check("the price is written down", field(last("peace_ai_offer"), "gold_per_turn"), "1")
+
+-- Past the budget it is not taken (nor offered back).
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 6
+order("peace", 4)
+package({ { kind = DealItemTypes.GOLD, from = 2, amount = 20, duration = 30 } })
+check("past the budget: the tick takes nothing", tick(player, 2, turn), 0)
+check("nothing accepted", logged("send:ACCEPTED"), 0)
+
+-- Our own ask still pending beside it: withdrawn, their package kept, and
+-- accepted on the frame ours is gone.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+pending, working = { [2] = { [4] = true } }, {}
+turn = turn + 6
+order("peace", 4)
+package(gifts, true)
+opts.sticky = true
+check("with ours pending the tick accepts nothing yet", tick(player, 2, turn), 0)
+check("ours is withdrawn", logged("send:CLOSED:2>4"), 1)
+check("theirs is kept, not refused", logged("send:REJECTED"), 0)
+check("nothing accepted yet", logged("send:ACCEPTED"), 0)
+check("kept for the accept", field(last("peace_ai_offer"), "phase"), "queued")
+check("marked as an accept", field(last("peace_ai_offer"), "accept"), "true")
+opts.sticky = nil
+pending[2] = nil
+check("ours gone, theirs there: the tick accepts it", tick(player, 2, turn), 1)
+check("ACCEPTED once", logged("send:ACCEPTED:2>4"), 1)
+check("written down as accepted from the queue", field(last("peace_ai_offer"), "phase"), "accepted")
+check("an accept", field(last("peace_ai_offer"), "accept"), "true")
+-- With the withdrawal landing at once, the accept goes in the same call.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+turn = turn + 6
+pending, working = { [2] = { [4] = true } }, {}
+order("peace", 4)
+package(gifts, true)
+check("withdrawal landing at once: accepted in the same call", tick(player, 2, turn), 1)
+check("withdrawn then accepted", at("send:CLOSED") < at("send:ACCEPTED"), true)
+check("nothing refused", logged("send:REJECTED"), 0)
+
+-- A kept accept whose package has moved past the budget is not sent.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+turn = turn + 6
+pending, working = { [2] = { [4] = true } }, {}
+order("peace", 4)
+package(gifts, true)
+opts.sticky = true
+tick(player, 2, turn)
+opts.sticky = nil
+pending[2] = nil
+working.outgoing[4][2][3] = { kind = DealItemTypes.GOLD, from = 2, amount = 25, duration = 30, id = 3 }
+check("moved past the budget: nothing accepted", tick(player, 2, turn), 0)
+check("written down", field(last("peace_ai_offer"), "accept_why"), "price_moved")
+check("no ACCEPTED", logged("send:ACCEPTED"), 0)
+
+-- An accept that does not land: still at war a turn on. That war goes back
+-- to the offer back.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
+turn = turn + 6
+pending, working = { [2] = { [4] = true } }, {}
+order("peace", 4)
+package(gifts)
+check("accepted", tick(player, 2, turn), 1)
+turn = turn + 1
+pending, working = {}, {}
+for i = #events, 1, -1 do events[i] = nil end
+tick(player, 2, turn)
+check("still at war a turn on: written down as missed", field(last("peace_ai_offer"), "phase"), "accept_missed")
+trade.aiPeaceTried = {}
+turn = turn + 1
+pending, working = { [2] = { [4] = true } }, {}
+order("peace", 4)
+package(gifts)
+check("after a miss the next package is offered back", tick(player, 2, turn), 1)
+check("refused", logged("send:REJECTED:2>4"), 1)
+check("our own peace proposed", logged("send:PROPOSED:2>4"), 1)
+check("not accepted", logged("send:ACCEPTED"), 0)
+-- Peace clears the miss for the next war.
+war[4] = nil
+tick(player, 2, turn)
+check("at peace the miss is forgotten", (trade.aiPeaceAcceptMissed or {})[4], nil)
+war[4] = true
+
+-- Switched off: offered back, as above.
+CivvisControlConfig.HotseatAiPeaceAccepts = false
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
+turn = turn + 6
+pending, working = { [2] = { [4] = true } }, {}
+order("peace", 4)
+package(gifts)
+tick(player, 2, turn)
+check("accept off: nothing accepted", logged("send:ACCEPTED"), 0)
+check("offered back instead", logged("send:PROPOSED:2>4"), 1)
+CivvisControlConfig.HotseatAiPeaceAccepts = nil
 
 print = realPrint
 if failures > 0 then error(string.format("%d hotseat peace accept check(s) failed", failures)) end
