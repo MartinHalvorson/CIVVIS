@@ -80,15 +80,6 @@ impl AdvancedAi {
             age.max(g.turn.saturating_sub(post.assignment_bound))
         })
     }
-
-    /// Enable this independently screenable governor relocation.
-    pub fn enable_amani_follows_suzerainty(&mut self) {
-        self.amani_follows_suzerainty = true;
-    }
-    /// Withhold this governor relocation.
-    pub fn disable_amani_follows_suzerainty(&mut self) {
-        self.amani_follows_suzerainty = false;
-    }
     /// Enable this independently screenable governor relocation.
     pub fn enable_magnus_follows_settlers(&mut self) {
         self.magnus_follows_settlers = true;
@@ -224,15 +215,7 @@ impl AdvancedAi {
         let mut best: Option<(f64, u32)> = None;
         for cid in g.cities.keys().copied() {
             let city = &g.cities[&cid];
-            let owner = &g.players[city.owner];
-            let eligible = city.owner == pid
-                || (governor == "amani"
-                    && owner.alive
-                    && owner.is_minor
-                    && !owner.is_barbarian
-                    && g.has_met(pid, owner.id)
-                    && !g.is_at_war(pid, owner.id));
-            if !eligible
+            if city.owner != pid
                 || cid == current
                 || g.players[pid]
                     .governor_roster
@@ -243,9 +226,6 @@ impl AdvancedAi {
                 continue;
             }
             let score = if let Some(job) = job {
-                if city.owner != pid {
-                    continue;
-                }
                 let Some(item @ Item::Unit { unit }) = city.queue.first() else {
                     continue;
                 };
@@ -262,7 +242,7 @@ impl AdvancedAi {
                     continue;
                 }
                 1.0 / turns
-            } else if economic {
+            } else {
                 let probe = Self::governor_dividend_world(g, pid, governor, Some(cid));
                 let gain = Self::governor_dividend_reading(&probe, pid) - baseline.unwrap();
                 let old = old_gain.unwrap();
@@ -274,26 +254,6 @@ impl AdvancedAi {
                     continue;
                 }
                 net
-            } else {
-                if !owner.is_minor || g.suzerain_of(owner.id) == Some(pid) {
-                    continue;
-                }
-                let probe = Self::governor_dividend_world(g, pid, governor, Some(cid));
-                if probe.suzerain_of(owner.id) != Some(pid)
-                    || (g.players[old_city.owner].is_minor
-                        && g.suzerain_of(old_city.owner) == Some(pid)
-                        && probe.suzerain_of(old_city.owner) != Some(pid))
-                {
-                    continue;
-                }
-                let rival = g
-                    .players
-                    .iter()
-                    .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
-                    .map(|p| probe.envoys_at(p.id, owner.id))
-                    .max()
-                    .unwrap_or(0);
-                (probe.envoys_at(pid, owner.id) - rival) as f64
             };
             if best.is_none_or(|(value, old)| score > value || (score == value && cid < old)) {
                 best = Some((score, cid));
@@ -310,8 +270,7 @@ impl AdvancedAi {
     ) {
         let enabled = self.pingala_earns_the_launch
             || self.pingala_follows_research
-            || self.magnus_follows_settlers
-            || self.amani_follows_suzerainty;
+            || self.magnus_follows_settlers;
         if enabled && self.live_governor_assignment_adapter {
             self.observe_governor_posts(g, pid);
         } else {
@@ -335,7 +294,6 @@ impl AdvancedAi {
         for (governor, enabled) in [
             ("pingala", self.pingala_follows_research),
             ("magnus", self.magnus_follows_settlers),
-            ("amani", self.amani_follows_suzerainty),
         ] {
             if !enabled {
                 continue;

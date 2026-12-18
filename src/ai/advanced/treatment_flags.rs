@@ -1016,9 +1016,6 @@ impl AdvancedAi {
         /// `statue-road-takes-celestial-navigation`: see
         /// `advanced/statue_road_takes_celestial_navigation.rs`.
         statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
-        /// Opt-in gene `stranded-scientist-passes-the-claim`; see
-        /// `advanced/stranded_scientist_passes_the_claim.rs`.
-        stranded_scientist_passes_the_claim => enable_stranded_scientist_passes_the_claim, disable_stranded_scientist_passes_the_claim;
         /// Opt-in gene `science-lane-outlasts-the-futile-counter`; see
         /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
         science_lane_outlasts_the_futile_counter => enable_science_lane_outlasts_the_futile_counter, disable_science_lane_outlasts_the_futile_counter;
@@ -1362,9 +1359,6 @@ impl AdvancedAi {
         /// Refuse to found a city beyond the empire's Loyalty reach on ground the
         /// seat has not explored. See `frontier_loyalty`.
         frontier_loyalty => enable_frontier_loyalty, disable_frontier_loyalty;
-        /// Send a Settler to the best safe alternative site when a visible threat
-        /// blocks its route. See `settler_threat_detour`.
-        settler_threat_detour => enable_settler_threat_detour, disable_settler_threat_detour;
         /// Let any civilization build wonders on merit by pricing the fifteen score
         /// points a finished wonder pays. A wonder lane any civilization can reach
         /// on merit: the `Item::Wonder` arm learns the fifteen points
@@ -1510,13 +1504,6 @@ impl AdvancedAi {
         /// the front of an owned city queue, using the boost as a light tie-break.
         /// Opt-in gene `boost-wait-research-2`.
         boost_wait_research_2 => enable_boost_wait_research_2, disable_boost_wait_research_2;
-        /// Credit a technology or civic with the boosts it makes chaseable by
-        /// unlocking what their triggers need. The quarry Masonry's eureka wants
-        /// needs Mining first, Machinery's three Archers need Archery, and nothing
-        /// ever bought the permission. See [`AdvancedAi::boost_research_value`]. Opt-in gene
-        /// `boost-unlock-research`. Filed above the markers: the append-point check
-        /// reads a method line's first identifier.
-        boost_unlock_research => enable_boost_unlock_research, disable_boost_unlock_research;
         /// Pays the Envoy a city-state's quest promises on the unit or district family it asked for.
         /// The production queue reads the outstanding `train_unit_type` and
         /// `zone_district_type` quests and prices the item the city-state named
@@ -1637,10 +1624,6 @@ impl AdvancedAi {
         /// a turn trails the strongest major's by the floor ratio. See
         /// `advanced/yield_floors.rs`.
         culture_floor => enable_culture_floor, disable_culture_floor;
-        /// `gold-income-floor`: Markets, Lighthouses, gold-yielding buildings and
-        /// the Commercial Hub or Harbor are priced by the income the empire is
-        /// short of two Gold a turn per city. See `advanced/yield_floors.rs`.
-        gold_income_floor => enable_gold_income_floor, disable_gold_income_floor;
         /// A settler in the barbarians' hands is taken back: exempt from the
         /// duplicate-settler guard, first among adjacent captures, pursued out to
         /// `BARBARIAN_SETTLER_PURSUIT_RADIUS`. Gene `barbarian-settler-capture`;
@@ -1700,13 +1683,6 @@ impl AdvancedAi {
         /// live runs and a trade capacity of one for the whole game — thirteen
         /// cities on one Trade Route for 216 turns in 20260901T132005Z.
         trade_route_network => enable_trade_route_network, disable_trade_route_network;
-        /// `industrial-chain-debt` (OptIn): an Industrial Zone owes its
-        /// Workshop, Factory and plant the same flat debt a Campus owes its
-        /// Library, a regional building is worth the production it reaches, and
-        /// the Factory and plants join the buildings a repeatable project waits
-        /// behind. Measured motive: nine Industrial Zones, four Workshops, one
-        /// Factory and no plant at turn 216 of 20260901T132005Z.
-        industrial_chain_debt => enable_industrial_chain_debt, disable_industrial_chain_debt;
         /// `guard-breaks-the-pin`: a Settler's stacked guard strikes the raider
         /// whose zone of control pins the pair when the trade is worth it. See
         /// `advanced/siege_response.rs`.
@@ -3394,21 +3370,6 @@ impl AdvancedAi {
     /// The twin of `enable_first_builder_reserve_2`.
     pub fn disable_first_builder_reserve_2(&mut self) {
         self.first_builder_reserve_2 = false;
-    }
-
-    /// Climb to a tier-2 government once Political Philosophy lands, instead of
-    /// playing the whole game on four policy slots. See
-    /// `AdvancedAi::government_ladder`; opt-in gene `government-ladder`. Filed
-    /// here rather than under a marker: the append-point check reads a method
-    /// line's first identifier.
-    pub fn enable_government_ladder(&mut self) {
-        self.government_ladder = true;
-        self.government_ladder_3 = false;
-    }
-
-    /// The twin of `enable_government_ladder`.
-    pub fn disable_government_ladder(&mut self) {
-        self.government_ladder = false;
     }
     /// Fill an idle turn with something that is not a soldier, or leave it
     /// idle. See `AdvancedAi::never_an_empty_queue_2`; opt-in gene

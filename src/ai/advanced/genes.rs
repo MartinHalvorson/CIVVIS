@@ -576,10 +576,6 @@ pub const GENES: &[Gene] = &[
     // its older positive standard result. See
     // `AdvancedAi::raid_pillage_prizes`.
     Gene { tag: "raid-pillage-prizes", field: "raid_pillage_prizes", kind: Kind::OptIn, enable: AdvancedAi::enable_raid_pillage_prizes, disable: AdvancedAi::disable_raid_pillage_prizes },
-    // A target can be excellent while a visible hostile makes its next route
-    // step unsafe. This holds that corridor aside briefly and sends the
-    // Settler to the best safe runner-up; see `settler_threat_detour`.
-    Gene { tag: "settler-threat-detour", field: "settler_threat_detour", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_threat_detour, disable: AdvancedAi::disable_settler_threat_detour },
     // The site ranking is indifferent between founding now and founding the
     // same value later; this prices every turn of the walk, dearer the longer
     // the Settler has been out. See `settle_sooner`.
@@ -818,17 +814,6 @@ pub const GENES: &[Gene] = &[
     // fatigue clock once, so a campaign still walking to its target is not
     // offered away as stalled. See `AdvancedAi::enable_siege_is_progress_2`.
     Gene { tag: "siege-is-progress-2", field: "siege_is_progress_2", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_is_progress_2, disable: AdvancedAi::disable_siege_is_progress_2 },
-    // Every tier-2 government is gated on one civic and `strategic_government`
-    // already ranks all three above `classical_republic` in every lane. The
-    // civic never arrives: past `political_philosophy` the `forced_goal` match
-    // falls through to `civic_value`, whose `(value + 32) / sqrt(cost)` pays a
-    // tier-2 gate 153 over sqrt(440) against Political Philosophy's three
-    // governments plus a flat +70 over sqrt(110). Live King seat, 2026-08-25:
-    // the three gate civics were reached in 0 of 59 games and all 24 readable
-    // late snapshots were still Classical Republic -- four policy slots for the
-    // whole game instead of six, and the one tier-1 government with no military
-    // slot at all.
-    Gene { tag: "government-ladder", field: "government_ladder", kind: Kind::OptIn, enable: AdvancedAi::enable_government_ladder, disable: AdvancedAi::disable_government_ladder },
     // The repair was written, documented, and half-applied. `research_debt`,
     // `culture_debt` and `research_coverage` are all multiplied by
     // `research_horizon`, a straight line to zero at the turn limit, while
@@ -957,15 +942,6 @@ pub const GENES: &[Gene] = &[
     // END so a running screen keeps its positional genome. See
     // `advanced/boost_research.rs`.
     Gene { tag: "boost-first-research", field: "boost_first_research", kind: Kind::OptIn, enable: AdvancedAi::enable_boost_first_research, disable: AdvancedAi::disable_boost_first_research },
-    // Being intentional about earning the rest: `eureka-chasing-builder` and
-    // `eureka-chasing-production` can only chase a trigger whose thing the
-    // empire is already allowed to build, and nothing ever bought the
-    // permission. Masonry's quarry wants Mining, Machinery's three Archers
-    // want Archery, Guilds' two Markets want Currency. A node is credited the
-    // boosts it makes chaseable, capped at `BOOST_UNLOCK_TURNS_CAP` turns.
-    // Appended at the END so a running screen keeps its positional genome. See
-    // `advanced/boost_research.rs`.
-    Gene { tag: "boost-unlock-research", field: "boost_unlock_research", kind: Kind::OptIn, enable: AdvancedAi::enable_boost_unlock_research, disable: AdvancedAi::disable_boost_unlock_research },
     // The Encampment lands on the pass, where it is a permanent wall.
     Gene { tag: "encampment-seals-the-pass", field: "encampment_seals_the_pass", kind: Kind::OptIn, enable: AdvancedAi::enable_encampment_seals_the_pass, disable: AdvancedAi::disable_encampment_seals_the_pass },
     // Version one of the ladder retires the moment any tier-2 gate civic
@@ -1090,7 +1066,8 @@ pub const GENES: &[Gene] = &[
     // screen can price the generic coast repair separately from a resource
     // layout refinement.
     Gene { tag: "coastal-city-sites-2", field: "coastal_city_sites_2", kind: Kind::OptIn, enable: AdvancedAi::enable_coastal_city_sites_2, disable: AdvancedAi::disable_coastal_city_sites_2 },
-    // `culture-floor` / `gold-income-floor` (2026-08-26): the live King seat
+    // `culture-floor` (2026-08-26; its gold twin `gold-income-floor` was
+    // removed 2026-12-18): the live King seat
     // `civvis-20260826T184456Z` reached t150 at 46% of the leader with 57
     // culture to the Aztec 183 (Gaul: 180 from ONE city), one wonder to
     // seven, 34 techs to 45, still in Classical Republic, after 44 turns at
@@ -1107,11 +1084,6 @@ pub const GENES: &[Gene] = &[
     // ≈76 under Expansion with the treasury at 0. See
     // `advanced/yield_floors.rs`.
     Gene { tag: "culture-floor", field: "culture_floor", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_floor, disable: AdvancedAi::disable_culture_floor },
-    // The gold half: Markets and Lighthouses (a trade route each), any
-    // gold-yielding building, and the Commercial Hub or Harbor while fewer
-    // than half the cities hold one, priced by the shortfall under two
-    // Gold a turn per city.
-    Gene { tag: "gold-income-floor", field: "gold_income_floor", kind: Kind::OptIn, enable: AdvancedAi::enable_gold_income_floor, disable: AdvancedAi::disable_gold_income_floor },
     // `early-archers` (operator, 2026-08-26): an Archer for every city, the
     // frontier city first, while the world is Ancient and Classical. The
     // shipped army is sized by bodies (one land unit per city, the Scout
@@ -1279,7 +1251,6 @@ pub const GENES: &[Gene] = &[
     // running screen keeps its positional genome. See `docs/COMMITMENTS.md` §8.
     Gene { tag: "commitment-owner-acts", field: "commitment_owner_acts", kind: Kind::OptIn, enable: AdvancedAi::enable_commitment_owner_acts, disable: AdvancedAi::disable_commitment_owner_acts },
     Gene { tag: "trade-route-network", field: "trade_route_network", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_route_network, disable: AdvancedAi::disable_trade_route_network },
-    Gene { tag: "industrial-chain-debt", field: "industrial_chain_debt", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_chain_debt, disable: AdvancedAi::disable_industrial_chain_debt },
     // `guard-breaks-the-pin` (2026-09-01): the guard standing on its Settler's
     // tile strikes the raider whose zone of control pins the pair when the
     // trade is worth it, instead of fortifying beside it turn after turn (the
@@ -1483,7 +1454,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "doomed-blow-veto-2", field: "doomed_blow_veto_2", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_blow_veto_2, disable: AdvancedAi::disable_doomed_blow_veto_2 },
     // One safe first-slot Scout, independent of later recon replacement.
     Gene { tag: "scout-first-opening", field: "scout_first_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_first_opening, disable: AdvancedAi::disable_scout_first_opening },
-    Gene { tag: "amani-follows-suzerainty", field: "amani_follows_suzerainty", kind: Kind::OptIn, enable: AdvancedAi::enable_amani_follows_suzerainty, disable: AdvancedAi::disable_amani_follows_suzerainty },
     Gene { tag: "magnus-follows-settlers", field: "magnus_follows_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_follows_settlers, disable: AdvancedAi::disable_magnus_follows_settlers },
     Gene { tag: "pingala-follows-research", field: "pingala_follows_research", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_follows_research, disable: AdvancedAi::disable_pingala_follows_research },
     // `expansion-scales-with-difficulty` (2026-09-09): the measured 4-6 city
@@ -5310,12 +5280,6 @@ pub const GENES: &[Gene] = &[
     // Celestial Navigation (the Harbor) by turn 60 Online. Opt-in; see
     // `advanced/statue_road_takes_celestial_navigation.rs`.
     Gene { tag: "statue-road-takes-celestial-navigation", field: "statue_road_takes_celestial_navigation", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_road_takes_celestial_navigation, disable: AdvancedAi::disable_statue_road_takes_celestial_navigation },
-    // `stranded-scientist-passes-the-claim`: with the gene above force-on,
-    // eight 2026-12-05 T11 games still held Mead or Leakey idle 25-100
-    // turns: the mod forfeited the host's Claim Great Person prompt and the
-    // host claimed them for us. Pass instead. See
-    // `advanced/stranded_scientist_passes_the_claim.rs`.
-    Gene { tag: "stranded-scientist-passes-the-claim", field: "stranded_scientist_passes_the_claim", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim },
     // `science-lane-outlasts-the-futile-counter`: three 2026-12-06 T11 Lv 7-8
     // Science seats turned the plan to a Conquest counter on a culture racer
     // at 0.4-0.75 times the strongest rival's power; the declaration was held
@@ -6115,7 +6079,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("air-wing-grows-with-the-aluminum", [Some(-2), Some(11), Some(1)]),
     ("alliance-remembers-the-refusal", [Some(3), Some(-7), Some(-9)]),
     ("aluminum-ask-tops-up-gold", [Some(2), Some(3), Some(-12)]),
-    ("amani-follows-suzerainty", [Some(-6), Some(-12), Some(-8)]),
     ("amenity-district-path", [Some(0), Some(-3), Some(-11)]),
     ("amenity-project-preemption", [Some(1), Some(6), Some(9)]),
     ("amenity-project-preemption-2", [Some(10), Some(-1), Some(0)]),
@@ -6165,7 +6128,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("bombers-fly-on-a-small-stock", [Some(-1), Some(3), Some(8)]),
     ("bombers-open-the-siege-walls", [Some(11), Some(-9), Some(-1)]),
     ("boost-first-research", [Some(3), Some(6), Some(-5)]),
-    ("boost-unlock-research", [Some(-14), Some(-6), Some(-7)]),
     ("boost-wait-research-2", [Some(-1), Some(-18), Some(2)]),
     ("boosted-bargain-first-2", [Some(2), Some(-1), Some(-4)]),
     ("border-cities-wall-against-the-stronger", [Some(-8), Some(2), Some(-8)]),
@@ -6468,11 +6430,9 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("gold-buys-the-idle-trader", [Some(19), Some(14), Some(17)]),
     ("gold-buys-the-opening-builder", [Some(-2), Some(-5), Some(-6)]),
     ("gold-buys-the-production-tile", [Some(27), Some(40), Some(31)]),
-    ("gold-income-floor", [Some(-13), Some(3), Some(-8)]),
     ("gold-unit-buys-read-the-host-quote", [Some(-1), Some(-1), Some(-11)]),
     ("golden-dedication-serves-the-conquest", [Some(2), Some(-3), Some(8)]),
     ("good-land-lifts-the-city-target", [Some(-2), Some(3), Some(-5)]),
-    ("government-ladder", [Some(-18), Some(-4), Some(4)]),
     ("government-ladder-2", [Some(36), Some(26), Some(29)]),
     ("government-ladder-3", [Some(4), Some(11), Some(7)]),
     ("granary-before-the-army-2", [Some(-15), Some(2), Some(3)]),
@@ -6501,7 +6461,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("idle-sea-scout-within-reach", [Some(3), Some(17), Some(15)]),
     ("immortal-skips-the-prophet-race", [Some(0), Some(10), Some(-11)]),
     ("improvement-upgrades-count", [Some(2), Some(-3), Some(-1)]),
-    ("industrial-chain-debt", [Some(7), Some(-18), Some(-7)]),
     ("industrial-hub", [Some(0), Some(4), Some(-4)]),
     ("industrial-zone-claims-the-factory", [Some(8), Some(-3), Some(6)]),
     ("industrial-zone-claims-the-producer-queue", [Some(9), Some(18), Some(14)]),
@@ -6794,7 +6753,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("settler-shelters-from-the-war-2", [Some(-7), Some(3), Some(-6)]),
     ("settler-shelters-from-the-war-3", [Some(-3), Some(0), Some(0)]),
     ("settler-stall-counts-turns", [Some(5), Some(5), Some(0)]),
-    ("settler-threat-detour", [Some(-2), Some(-5), Some(-17)]),
     ("settler-walk-deadline", [Some(-16), Some(-4), Some(7)]),
     ("settler-walks-to-the-better-site", [Some(-5), Some(-6), Some(-10)]),
     ("shared-danger", [Some(7), Some(-11), Some(-6)]),
@@ -6862,7 +6820,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("statue-outranks-the-lost-race", [Some(9), Some(4), Some(9)]),
     ("statue-road-takes-celestial-navigation", [Some(0), Some(-2), Some(12)]),
     ("stranded-scientist-frees-the-queue", [Some(6), Some(-4), Some(-2)]),
-    ("stranded-scientist-passes-the-claim", [Some(-9), Some(-1), Some(-10)]),
     ("stranded-scientist-passes-the-claim-2", [Some(-5), Some(-8), Some(4)]),
     ("stranded-settler-discount", [Some(3), Some(-6), Some(-2)]),
     ("stranded-settler-leaves-the-corridor", [Some(-1), Some(-6), Some(-10)]),
@@ -6991,7 +6948,6 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "settle-sooner", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(19), wins_prior_10k: Some(28), win_diff_pp: Some(0.654906), posterior_pp: Some(34.563276), posterior_se_pp: Some(10.399355), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.764, win_z: 1.748, share_delta_pp: 0.123, share_z: 1.352, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "settlement-gap-target", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(14), wins_prior_10k: None, win_diff_pp: Some(0.286513), posterior_pp: Some(14.32565), posterior_se_pp: Some(18.969806), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.287, win_z: 0.755, share_delta_pp: 0.055, share_z: 0.707, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "settler-guard-holds", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(25), wins_prior_10k: Some(-8), win_diff_pp: Some(0.080401), posterior_pp: Some(3.289281), posterior_se_pp: Some(8.232809), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.489, win_z: 1.285, share_delta_pp: 0.061, share_z: 0.783, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "settler-threat-detour", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(1), wins_prior_10k: Some(18), win_diff_pp: Some(0.450991), posterior_pp: Some(24.316588), posterior_se_pp: Some(13.516949), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.021, win_z: 0.047, share_delta_pp: 0.044, share_z: 0.493, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "siege-commitment", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(9), wins_prior_10k: Some(6), win_diff_pp: Some(-0.039073), posterior_pp: Some(-2.000626), posterior_se_pp: Some(8.322987), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.185, win_z: 0.485, share_delta_pp: -0.036, share_z: -0.457, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "slot-kind-tiebreak", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(25), wins_prior_10k: Some(-1), win_diff_pp: Some(0.203632), posterior_pp: Some(9.448489), posterior_se_pp: Some(8.258141), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.507, win_z: 1.329, share_delta_pp: 0.12, share_z: 1.526, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "stranded-settler-discount", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(33), wins_prior_10k: Some(-8), win_diff_pp: Some(0.234064), posterior_pp: Some(11.031107), posterior_se_pp: Some(8.29178), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.659, win_z: 1.743, share_delta_pp: 0.007, share_z: 0.085, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },

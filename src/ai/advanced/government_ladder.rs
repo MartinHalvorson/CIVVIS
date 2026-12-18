@@ -11,7 +11,6 @@ const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
 
 impl AdvancedAi {
     pub fn enable_government_ladder_3(&mut self) {
-        self.government_ladder = false;
         self.government_ladder_2 = false;
         self.government_ladder_3 = true;
     }

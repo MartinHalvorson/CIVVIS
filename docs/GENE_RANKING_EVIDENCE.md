@@ -10,7 +10,7 @@ This is a reporting-only publication: the selected deployment genome is decided 
 
 ### What the posterior resolves
 
-Of 53 priced genes the interval clears zero for **17 upward** and **0 downward**; **36 straddle zero**. Those are evidence states, not automatic deployment calls.
+Of 52 priced genes the interval clears zero for **17 upward** and **0 downward**; **35 straddle zero**. Those are evidence states, not automatic deployment calls.
 
 | Gene | Posterior (95% CI) | P(>0) | Screens | Default | Evidence call |
 |---|---:|---:|---:|---|---|
@@ -38,8 +38,8 @@ Of 53 priced genes the interval clears zero for **17 upward** and **0 downward**
 
 | Shape | Sources | Player seats | Genes priced |
 |---|---:|---:|---:|
-| standard | 3 | 92,604 | 53 |
-| legacy | 7 | 132,440 | 39 |
+| standard | 3 | 92,604 | 52 |
+| legacy | 7 | 132,440 | 38 |
 
 Genes priced at both shapes. **A row whose two intervals do not overlap is not a gene with one number; it is two instruments disagreeing**, and the pooled column beside it should be read as a warning rather than an answer.
 
@@ -75,7 +75,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `religion-sues-peace` | +19 [-3, +41] | -9 [-33, +15] | +7 [-11, +24] | 7 | yes |
 | `settle-sooner` | +41 [+5, +76] | +31 [+7, +56] | +35 [+14, +55] | 0 | yes |
 | `settler-guard-holds` | +2 [-20, +24] | +6 [-25, +38] | +3 [-13, +19] | 0 | yes |
-| `settler-threat-detour` | +50 [+14, +86] | +12 [-13, +38] | +24 [-2, +51] | 14 | yes |
 | `siege-commitment` | -11 [-37, +15] | +7 [-16, +31] | -2 [-18, +14] | 0 | yes |
 | `slot-kind-tiebreak` | +10 [-14, +33] | +10 [-15, +35] | +9 [-7, +26] | 0 | yes |
 | `stranded-settler-discount` | +13 [-9, +36] | +11 [-30, +51] | +11 [-5, +27] | 0 | yes |
@@ -94,7 +93,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | Gene | Posterior (95% CI) | P(>0) | Default | Buys | Pairs to resolve |
 |---|---:|---:|---|---:|---:|
 | `war-economy` | +13 [-89, +115] | 60.1% | off | +25.8 | 116,162 |
-| `settler-threat-detour` | +24 [-2, +51] | 96.4% | off | +24.3 | 5,630 |
 | `camp-party` | +22 [-3, +47] | 96.1% | off | +22.4 | 8,154 |
 | `war-reinforcement` | +17 [-4, +37] | 94.7% | off | +16.8 | 24,014 |
 | `barbarian-bargain` | +16 [-5, +38] | 93.3% | off | +16.4 | 32,522 |
@@ -130,10 +128,10 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `amenity-district-path` | +12 [-5, +28] | 91.2% | on | +0.0 | 83,886 |
 | `one-launch-pad` | +11 [-5, +28] | 91.6% | on | +0.0 | 81,761 |
 
-The top 5 that one batch could actually resolve (≤ 60,000 seat pairs each), as an argument list:
+The top 4 that one batch could actually resolve (≤ 60,000 seat pairs each), as an argument list:
 
 ```sh
-gene_screen --genes settler-threat-detour,camp-party,war-reinforcement,barbarian-bargain,unit-cost-efficiency
+gene_screen --genes camp-party,war-reinforcement,barbarian-bargain,unit-cost-efficiency
 ```
 
 `python3 tools/genes.py boundary` prints this list on its own, with `--arm-pairs` and `--max-arm-pairs` to size it.
@@ -217,6 +215,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `camp-reach` | +10 | 16.77% | 16.56% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `counter-out-of-reach-takes-the-weak` | +10 | 16.76% | 16.63% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `home-defense` | +10 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `industrial-chain-debt` | +10 | 16.76% | 16.38% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `unit-objective-memory` | +10 | 16.77% | 16.57% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `religion-seat-reaches-reformed-church` | +9 | 16.75% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `science-writing-before-the-luxury` | +9 | 16.75% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -272,6 +271,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `launch-commits-the-endgame` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `one-owner-per-unit` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `reinforce-before-stall` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `settler-threat-detour` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `trade-building-before-bankruptcy` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `arrival-waves` | -7 | 16.59% | 16.74% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `denial-war-needs-the-lane-edge` | -7 | 16.60% | 16.87% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -279,6 +279,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `fifteenth-citizen` | -7 | 16.60% | 16.74% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `first-granary-reserve-3` | -7 | 16.60% | 16.68% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `treasury-at-work-2-2` | -7 | 16.60% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `amani-follows-suzerainty` | -8 | 16.58% | 16.91% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `breaker-keeps-its-queue` | -8 | 16.58% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `counterweight-faith-is-no-threat` | -8 | 16.58% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `deterrence-waits-for-the-income` | -8 | 16.59% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -313,6 +314,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `unchosen-war-keeps-the-lane` | -16 | 16.50% | 16.72% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `fortify-idle-units` | -18 | 16.49% | 16.84% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `walls-release-the-one-blow` | -18 | 16.48% | 16.73% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `boost-unlock-research` | -19 | 16.48% | 17.24% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `holdout-keeps-the-faith-war-2` | -19 | 16.48% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `settler-backlog-brake-2` | -19 | 16.48% | 16.75% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `spread-campaign-persists` | -19 | 16.48% | 16.86% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -337,6 +339,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `district-building-chain` | -29 | 16.37% | 16.95% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `lane-congress-ballot` | -29 | 16.38% | 16.96% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `reyna-follows-revenue` | -29 | 16.38% | 16.76% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `stranded-scientist-passes-the-claim` | -29 | 16.38% | 16.79% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `builder-worked-tile-priority` | -32 | 16.35% | 16.99% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `guns-stay-out-of-reach` | -32 | 16.35% | 16.80% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `escort-unstick-2` | -33 | 16.34% | 16.78% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -357,6 +360,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `housing-research-2` | -49 | 16.17% | 16.72% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `naval-production-policy` | -51 | 16.16% | 17.17% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `pass-picket` | -51 | 16.16% | 16.74% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `gold-income-floor` | -53 | 16.14% | 16.84% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `garrison-walls` | -54 | 16.12% | 17.21% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `loyalty-policy-defence` | -54 | 16.13% | 17.20% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `old-techs-before-the-beeline` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -370,6 +374,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `stacked-escort` | -104 | 15.63% | 17.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `governor-victory-lanes` | -110 | 15.57% | 17.78% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `settler-stack-discipline` | -116 | 15.51% | 17.83% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
+| `government-ladder` | -117 | 15.50% | 16.88% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `governor-every-lane` | -173 | 14.93% | 18.38% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 
 ## How to read this

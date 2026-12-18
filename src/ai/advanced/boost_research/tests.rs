@@ -14,11 +14,6 @@ fn boost_wait_research_2_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-wait-research-2", |ai| ai.boost_wait_research_2);
 }
 
-#[test]
-fn boost_unlock_research_is_a_native_opt_in_off_in_both_controllers() {
-    opt_in_off_in_both_controllers("boost-unlock-research", |ai| ai.boost_unlock_research);
-}
-
 /// One founded capital and nothing else on the board.
 fn capital_board(seed: u64) -> Game {
     let mut game = Game::new_full(1, 20, 14, seed, 200, 0, false);
@@ -57,15 +52,6 @@ fn every_gene_off_is_the_old_flat_credit_exactly() {
         ai.boost_research_value(&game, 0, "craftsmanship", false),
         BOOST_IN_HAND_FLAT_VALUE
     );
-}
-
-/// The empire's science per turn, as the gene reads it.
-fn science_rate(game: &Game) -> f64 {
-    game.player_city_ids(0)
-        .into_iter()
-        .map(|cid| game.city_yields(cid).science)
-        .sum::<f64>()
-        .max(1.0)
 }
 
 /// Put the capital on a chosen research rate.
@@ -252,127 +238,6 @@ fn a_boost_in_hand_is_never_waited_for() {
         waiting.boost_research_value(&game, 0, "masonry", true),
         BOOST_IN_HAND_FLAT_VALUE
     );
-}
-
-/// `boost-unlock-research` pays the node that buys the permission a boost
-/// trigger needs — Mining, for the quarry Masonry's eureka wants — and
-/// stops paying for that trigger once the permission is held.
-#[test]
-fn the_node_that_opens_a_trigger_is_paid_for_it() {
-    let mut game = capital_board(53_006);
-    set_science(&mut game, 40.0);
-    let plain = AdvancedAi::new();
-    let mut opening = AdvancedAi::new();
-    opening.enable_boost_unlock_research();
-    assert_eq!(
-        game.rules.improvements["quarry"].tech.as_deref(),
-        Some("mining"),
-        "the quarry Masonry's boost wants is gated on Mining"
-    );
-    assert!(
-        opening
-            .eureka_chases(&game, 0)
-            .iter()
-            .any(|chase| chase.trigger == "improvement_on_resource:quarry"),
-        "the quarry trigger is on the chase table"
-    );
-    let off = plain.boost_research_value(&game, 0, "mining", true);
-    let on = opening.boost_research_value(&game, 0, "mining", true);
-    assert_eq!(off, 0.0);
-    assert!(on > 0.0, "Mining is paid for the triggers it opens: {on}");
-    // Held, the quarry is buildable and its trigger is the Builder gene's
-    // business, not the research argmax's. Mining keeps only what it still
-    // opens further down its own branch, which is strictly less.
-    game.players[0].techs.insert(name!("mining"));
-    game.turn += 1;
-    let held = opening.boost_research_value(&game, 0, "mining", true);
-    assert!(
-        held < on,
-        "the permission already held is not paid for twice: {held} < {on}"
-    );
-}
-
-/// A node that opens nothing is untouched by the gene.
-#[test]
-fn a_node_that_opens_no_trigger_is_not_paid() {
-    let mut game = capital_board(53_010);
-    set_science(&mut game, 40.0);
-    let mut opening = AdvancedAi::new();
-    opening.enable_boost_unlock_research();
-    let untouched: Vec<&str> = game
-        .rules
-        .techs
-        .keys()
-        .map(|tech| tech.as_str())
-        .filter(|tech| {
-            opening
-                .eureka_chases(&game, 0)
-                .iter()
-                .all(|chase| !opening.opens_the_trigger(&game, 0, tech, true, &chase.trigger))
-        })
-        .collect();
-    assert!(
-        !untouched.is_empty(),
-        "some technology on the board opens no trigger in reach"
-    );
-    for tech in untouched {
-        assert_eq!(
-            opening.boost_research_value(&game, 0, tech, true),
-            0.0,
-            "{tech} opens nothing and is priced exactly as before"
-        );
-    }
-}
-
-/// The credit is bounded: a node that opens many triggers at once cannot
-/// price itself above the ceiling.
-#[test]
-fn the_unlock_credit_is_capped() {
-    let game = capital_board(53_007);
-    let mut opening = AdvancedAi::new();
-    opening.enable_boost_unlock_research();
-    let ceiling = BOOST_UNLOCK_TURNS_CAP * BOOST_TURN_VALUE;
-    for tech in game.rules.techs.keys() {
-        let value = opening.boost_research_value(&game, 0, tech.as_str(), true);
-        assert!(
-            value <= ceiling + 1e-9,
-            "{tech} is credited {value}, over the {ceiling} ceiling"
-        );
-    }
-}
-
-/// A civic chase is priced against culture and a technology chase against
-/// science: the two rates differ and the trees must not be crossed.
-#[test]
-fn the_two_trees_are_priced_against_their_own_rate() {
-    let mut game = capital_board(53_008);
-    set_science(&mut game, 400.0);
-    let mut opening = AdvancedAi::new();
-    opening.enable_boost_unlock_research();
-    let science = science_rate(&game);
-    let culture: f64 = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|cid| game.city_yields(cid).culture)
-        .sum::<f64>()
-        .max(1.0);
-    assert!(
-        science > culture * 10.0,
-        "the capital's science is far ahead of its culture: {science} vs {culture}"
-    );
-    // Every chase this board offers is a technology's, so a credit priced
-    // against culture instead of science would be an order out.
-    let chases = opening.eureka_chases(&game, 0);
-    assert!(!chases.is_empty());
-    for chase in chases.iter() {
-        let is_tech = game.rules.techs.contains_key(&chase.node);
-        assert_eq!(
-            is_tech,
-            !game.rules.civics.contains_key(&chase.node),
-            "{} belongs to exactly one tree",
-            chase.node
-        );
-    }
 }
 
 /// The whole point, on the real argmax: among nodes the plain function

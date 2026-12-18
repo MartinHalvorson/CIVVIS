@@ -11070,7 +11070,7 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
         }
         let temporary = game.spawn_test_unit("warrior", owner, candidate);
         let mut probe = AdvancedAi::new();
-        probe.enable_settler_threat_detour();
+        probe.enable_live_settler_capture_lessons();
         let visible = probe.battlefront_visibility(&game, 0);
         let safe_runner_up = if game.sees(&visible, candidate)
             && probe.settler_target_has_visible_route_threat(&game, 0, settler, target)
@@ -20861,10 +20861,6 @@ fn named_victory_targets_make_industrial_production_foundational() {
     named.refresh_research_weight(&game);
     let mut adaptive = named.clone();
     adaptive.victory_target = None;
-    // The deployed ledger may independently select the industrial-chain
-    // treatment. This control isolates the named-lane contract from that
-    // screenable choice.
-    adaptive.disable_industrial_chain_debt();
     assert!(
         named.industrial_production_foundation(&game),
         "an active named lane must carry the production contract"
