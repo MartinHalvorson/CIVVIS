@@ -287,10 +287,6 @@ impl AdvancedAi {
             // civic's Inspiration counts. Zero with the gene off. See
             // `advanced/culture_road_triggers.rs`.
             + self.culture_road_builder_premium(g, pos, improvement)
-            // `science-road-builds-its-eurekas`: the improvement a near road
-            // technology's Eureka counts. Zero with the gene off. See
-            // `advanced/science_road_builds.rs`.
-            + self.science_road_builder_premium(g, pos, improvement)
     }
 
     /// How far this own city remains from the output that lets it construct
@@ -923,11 +919,8 @@ impl AdvancedAi {
                 return acted;
             }
             self.builder_targets.remove(&uid);
-            // `order_retry`: `worthwhile_improvements` is already ranked and
-            // only its head was ever attempted, so a tile that refuses the
-            // best improvement spent the Builder's whole turn. With the gene
-            // off this tries the head alone, exactly as before.
-            for improvement in here.iter().take(1 + self.order_retry_budget()) {
+            // `worthwhile_improvements` is ranked; only its head is attempted.
+            for improvement in here.iter().take(1) {
                 think!(self.journal(), Expansion, Detail,
                        "Building a {} at {current:?}", plain(improvement);
                        "worth {:.1} to the {} plan, best of {} that fit this tile",

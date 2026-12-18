@@ -115,85 +115,6 @@ impl AdvancedAi {
         best.map(|(_, tech)| Box::leak(tech.to_string().into_boxed_str()) as &'static str)
     }
 
-    pub(super) fn unreachable_housing_tech(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.housing_research {
-            return None;
-        }
-        // Only when the ceiling is genuinely being paid. `housing_growth_mult`
-        // pays 1.0 at headroom 2 and halves below it, so 2 is the break-even.
-        //
-        // ★★★ REPAIRED 2026-08-19 after the 4,000-pair native screen priced
-        // the old gate at −2.2 pp wins / −0.67 pp score share (z −3.0 / −4.6,
-        // seeds 40000000..): "any one capped city" handed the empire's
-        // research slot to the Aqueduct line — the exact hijack the
-        // `first_campus_tech` doc records live (Wheel-toward-Engineering at
-        // t34, Writing at t83). Two conditions replace it, each restoring a
-        // premise the goal always claimed: the ceiling must bind the EMPIRE
-        // (at least two capped cities, and at least half of them), and tech
-        // must be the binding constraint — a capped city that can already
-        // produce a housing-raising building or district is the production
-        // lane's job (`housing_buildings`), not a
-        // research detour.
-        let capped: Vec<u32> = g
-            .cities
-            .values()
-            .filter(|city| {
-                city.owner == pid && g.city_housing_headroom(city) < HOUSING_CARD_HEADROOM
-            })
-            .map(|city| city.id)
-            .collect();
-        let cities = g.player_city_ids(pid).len();
-        if capped.len() < 2 || capped.len() * 2 < cities {
-            return None;
-        }
-        let raises_housing = |item: &Item| match item {
-            Item::Building { building } => g
-                .rules
-                .buildings
-                .get(building)
-                .is_some_and(|spec| spec.housing > 0.0),
-            Item::District { district, .. } => g
-                .rules
-                .districts
-                .get(district)
-                .is_some_and(|spec| spec.housing > 0.0),
-            _ => false,
-        };
-        let tech_bound = capped
-            .iter()
-            .any(|cid| !g.producible_items(pid, *cid).iter().any(raises_housing));
-        if !tech_bound {
-            return None;
-        }
-        // The cheapest un-researched tech that unlocks a district this empire
-        // could actually place. Asking the ruleset rather than naming
-        // `engineering` keeps this correct if Firaxis moves the Aqueduct, and
-        // picks up the Sewer's tech on the rare game that gets that far.
-        let mut best: Option<(f64, &str)> = None;
-        for (family, spec) in g.rules.districts.iter() {
-            let raises_housing = matches!(family.as_str(), "aqueduct" | "neighborhood");
-            if !raises_housing {
-                continue;
-            }
-            let Some(tech) = spec.tech.as_deref() else {
-                continue;
-            };
-            if g.players[pid].techs.contains(&Name::new(tech)) {
-                continue;
-            }
-            let cost = g
-                .rules
-                .techs
-                .get(&Name::new(tech))
-                .map(|t| t.cost)
-                .unwrap_or(0.0);
-            if best.is_none_or(|(cheapest, _)| cost < cheapest) {
-                best = Some((cost, tech));
-            }
-        }
-        best.map(|(_, tech)| Box::leak(tech.to_string().into_boxed_str()) as &'static str)
-    }
-
     /// A quality gap alone does not make a barbarian tech an emergency for a
     /// Science seat.  The production governor already raises a defender for a
     /// nearby ring; research should interrupt the victory chain only when the
@@ -775,7 +696,6 @@ impl AdvancedAi {
             // Behind the science goals on purpose — this never takes a slot the
             // science chain wanted, it takes one the argmax would have spent on
             // whatever happened to be cheapest.
-            let forced_goal = forced_goal.or_else(|| self.unreachable_housing_tech(g, pid));
             // An already-legal Science milestone outside the rolling window
             // is the one deliberate exception to the cheapest-prerequisite
             // picker. Keep live Great Person backfill on the original picker:

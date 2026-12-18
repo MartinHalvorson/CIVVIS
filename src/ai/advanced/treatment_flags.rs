@@ -424,10 +424,6 @@ impl AdvancedAi {
         /// Opt-in gene `doomed-capture-reads-the-host`; see
         /// `advanced/doomed_capture_reads_the_host.rs`.
         doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
-        /// Opt-in gene `captives-come-home-3` (version 3, carrying versions
-        /// 1 and 2): the ransom counts Gold a turn while a rival races to
-        /// space; see `advanced/captives_come_home.rs`.
-        captives_come_home_3 => enable_captives_come_home_3, disable_captives_come_home_3;
         /// Opt-in gene `delegated-settler-asks-the-walker`: the delegated city
         /// governor starts a Settler only from a city the site gate admits
         /// one from; see `advanced/delegated_settler_asks_the_walker.rs`.
@@ -988,10 +984,6 @@ impl AdvancedAi {
         /// road technology's Eureka civic first; see
         /// `advanced/science_road_eurekas.rs`.
         science_road_earns_its_eurekas => enable_science_road_earns_its_eurekas, disable_science_road_earns_its_eurekas;
-        /// Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays
-        /// and builds the last step of a near road technology's Eureka; see
-        /// `advanced/science_road_builds.rs`.
-        science_road_builds_its_eurekas => enable_science_road_builds_its_eurekas, disable_science_road_builds_its_eurekas;
         /// Opt-in gene `science-campus-and-library-pass-the-claims`: a Science
         /// seat's first Campus and Library pass the economy claims by
         /// `campus-and-library-before-the-claims`'s rules, never a soldier; see
@@ -1136,9 +1128,6 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
-        /// Opt-in gene `world-leader-outvotes-the-self-votes`; see
-        /// `advanced/world_leader_outvotes_the_self_votes.rs`.
-        world_leader_outvotes_the_self_votes => enable_world_leader_outvotes_the_self_votes, disable_world_leader_outvotes_the_self_votes;
     }
 
     toggles! {
@@ -1504,10 +1493,6 @@ impl AdvancedAi {
         /// the population a Settler needs. Opt-in gene `growth-to-settle`; see
         /// `advanced/growth_to_settle.rs`.
         growth_to_settle => enable_growth_to_settle, disable_growth_to_settle;
-        /// Fall through to the next-best candidate the planner already ranked when
-        /// an order is refused, instead of losing the turn. Opt-in gene
-        /// `order-retry`; see `advanced/order_retry.rs`.
-        order_retry => enable_order_retry, disable_order_retry;
         /// Before the first city, let only a Warrior directly escorting the
         /// Settler reveal terrain first, then reconsider from the ordinary
         /// settlement candidates. Opt-in gene `opening-warrior-recon-2`; see
@@ -2265,9 +2250,6 @@ impl AdvancedAi {
         /// Opt-in gene `embassy-finds-the-capital-2`; see
         /// `advanced/embassy_capital.rs`.
         embassy_finds_the_capital_2 => enable_embassy_finds_the_capital_2, disable_embassy_finds_the_capital_2;
-        /// Opt-in gene `aluminum-ask-tops-up-gold`; see
-        /// `AdvancedAi::aluminum_ask_tops_up_gold`.
-        aluminum_ask_tops_up_gold => enable_aluminum_ask_tops_up_gold, disable_aluminum_ask_tops_up_gold;
         /// Opt-in gene `racer-keeps-the-spies`; see
         /// `AdvancedAi::racer_keeps_the_spies`.
         racer_keeps_the_spies => enable_racer_keeps_the_spies, disable_racer_keeps_the_spies;
@@ -2379,8 +2361,6 @@ impl AdvancedAi {
         /// Opt-in gene `hidden-border-yields-to-our-pressure`; see
         /// [`Self::hidden_border_yields_to_our_pressure`].
         hidden_border_yields_to_our_pressure => enable_hidden_border_yields_to_our_pressure, disable_hidden_border_yields_to_our_pressure;
-        /// `diplomat-saves-for-the-apostle`.
-        diplomat_saves_for_the_apostle => enable_diplomat_saves_for_the_apostle, disable_diplomat_saves_for_the_apostle;
         /// Turn on `culture-routes-reach-every-rival`. See
         /// [`Self::culture_routes_reach_every_rival`].
         culture_routes_reach_every_rival => enable_culture_routes_reach_every_rival, disable_culture_routes_reach_every_rival;
@@ -3249,16 +3229,6 @@ impl AdvancedAi {
     /// priced by taking this one treatment out. See `genes::GENES`.
     pub fn disable_strategic_wonders(&mut self) {
         self.strategic_wonders = false;
-    }
-
-    /// Aim research at the technology that raises the housing ceiling while
-    /// housing is throttling growth.
-    pub fn enable_housing_research(&mut self) {
-        self.housing_research = true;
-    }
-
-    pub fn disable_housing_research(&mut self) {
-        self.housing_research = false;
     }
 
     /// Hold one more live-bridge flag off so it can be priced. Every flag in

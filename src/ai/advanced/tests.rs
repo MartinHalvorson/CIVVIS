@@ -1982,64 +1982,6 @@ fn battlefront_frame_keeps_later_reveals_out_of_turn_start_planning() {
     assert!(ai.battlefront_unit_visible(&game, 0, enemy));
 }
 
-/// The screen-flagged gene repairs of 2026-08-19: each gate that was measured
-/// causing losses now needs its firing condition, and stands down without it.
-mod flagged_gene_repairs {
-    use super::*;
-
-    /// `housing-research`: one capped city out of many no longer owns the
-    /// research slot; a majority-capped empire whose relief is already
-    /// producible leaves it to production; only a tech-bound, empire-binding
-    /// cap forces the goal.
-    ///
-    /// One fresh board per assertion: `producible_items` is memoized per
-    /// city, and a test that hand-inserts a tech between two calls would
-    /// read the first call's cached list.
-    #[test]
-    fn housing_research_needs_an_empire_binding_tech_bound_cap() {
-        let board = |capped: usize, pottery: bool| {
-            let mut g = Game::new_full(2, 24, 16, 61, 80, 0, false);
-            if pottery {
-                let granary_tech = g.rules.buildings[&crate::name!("granary")]
-                    .tech
-                    .expect("granary has a tech");
-                g.players[0].techs.insert(granary_tech);
-            }
-            let cities = [
-                found_test_city(&mut g, 0),
-                found_test_city(&mut g, 0),
-                found_test_city(&mut g, 0),
-            ];
-            for cid in cities.into_iter().take(capped) {
-                let housing = g.city_housing(&g.cities[&cid]);
-                g.cities.get_mut(&cid).unwrap().pop = housing.ceil() as i32 + 1;
-            }
-            g
-        };
-        let mut ai = AdvancedAi::new();
-        ai.enable_housing_research();
-        assert_eq!(
-            ai.unreachable_housing_tech(&board(0, false), 0),
-            None,
-            "nobody capped: no goal"
-        );
-        assert_eq!(
-            ai.unreachable_housing_tech(&board(1, false), 0),
-            None,
-            "one capped city of three must not own the research slot"
-        );
-        assert!(
-            ai.unreachable_housing_tech(&board(2, false), 0).is_some(),
-            "a majority-capped, tech-bound empire researches toward housing"
-        );
-        assert_eq!(
-            ai.unreachable_housing_tech(&board(2, true), 0),
-            None,
-            "a granary the capped cities can already order is production's job"
-        );
-    }
-}
-
 fn found_test_city(game: &mut Game, pid: usize) -> u32 {
     let position = game
         .map

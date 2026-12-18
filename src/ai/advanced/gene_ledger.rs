@@ -387,7 +387,6 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "culture-keeps-every-border-open",
     "doomed-blow-veto",
     "first-granary-reserve",
-    "housing-research",
     "industry-before-the-army",
     "opportunistic-war",
     "pass-picket",

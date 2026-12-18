@@ -389,12 +389,6 @@ pub const GENES: &[Gene] = &[
     // completes.
     Gene { tag: "amenity-project-preemption", field: "amenity_project_preemption", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_amenity_project_preemption, disable: AdvancedAi::disable_amenity_project_preemption },
     Gene { tag: "amenity-district-path", field: "amenity_district_path", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_amenity_district_path, disable: AdvancedAi::disable_amenity_district_path },
-    // ⚠⚠ AND THE REPAIR IS BEHIND A TECH THE ARGMAX NEVER AIMS AT. Over 94
-    // live runs the median empire ends on **30 techs of 77**, `engineering`
-    // is reached by only **73%** and at a median turn **116** — which is why
-    // the live median Aqueduct order lands at turn 164. Making the district
-    // reachable in the build lists cannot beat the tech that gates it.
-    Gene { tag: "housing-research", field: "housing_research", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_housing_research, disable: AdvancedAi::disable_housing_research },
     // ⚠ PENDING MEASUREMENT. First arm at deployment shape (74x46, 9 city-states,
     // 16 games, 200 turns) read +35 Elo (CI -61..+130), direction 7-2, sign
     // p=0.1797 — inconclusive, the promotion gate did not fire, terminal score
@@ -796,13 +790,6 @@ pub const GENES: &[Gene] = &[
     // genuinely cannot build, because the unscoped version of this idea
     // (`city_strategy`) measured Elo -53 by building a smaller empire.
     Gene { tag: "growth-to-settle", field: "growth_to_settle", kind: Kind::OptIn, enable: AdvancedAi::enable_growth_to_settle, disable: AdvancedAi::disable_growth_to_settle },
-    // 37.8% of recorded turns carry at least one refused order (`produce`
-    // 24.9%, `trade` 67.3%) while the seat's judgement at matched states is
-    // intact — it loses by not landing orders. Of the ~137 sites that discard
-    // an `apply` error, not one tries an alternative. This is the repair
-    // `docs/AI_GAPS.md` names after `fog-honest-2` lost with the ambitious
-    // one: skip only the refused decision, no re-plan and no early EndTurn.
-    Gene { tag: "order-retry", field: "order_retry", kind: Kind::OptIn, enable: AdvancedAi::enable_order_retry, disable: AdvancedAi::disable_order_retry },
     // Version two pays for only an actual opening escort's fresh vision and
     // leaves the normal settlement candidate filter intact. It replaces v1
     // within a seat, so a screen can compare their distinct mechanisms.
@@ -2591,11 +2578,6 @@ pub const GENES: &[Gene] = &[
     // Spy-turns with Disrupt Rocketry offered against the win's 33. See
     // `advanced/embassy_capital.rs`.
     Gene { tag: "embassy-finds-the-capital-2", field: "embassy_finds_the_capital_2", kind: Kind::OptIn, enable: AdvancedAi::enable_embassy_finds_the_capital_2, disable: AdvancedAi::disable_embassy_finds_the_capital_2 },
-    // `aluminum-ask-tops-up-gold`: the air wing's Aluminum ask carries a Gold
-    // ceiling for the host's counter. 10-13/14: 7 of 91 answered Aluminum
-    // asks closed, every one at ceiling 0, against 38% for luxury swaps. See
-    // `aluminum_ask_ceiling` in `civvis_orders`.
-    Gene { tag: "aluminum-ask-tops-up-gold", field: "aluminum_ask_tops_up_gold", kind: Kind::OptIn, enable: AdvancedAi::enable_aluminum_ask_tops_up_gold, disable: AdvancedAi::disable_aluminum_ask_tops_up_gold },
     // Live Immortal 050758Z lost to Gaul's Science Victory: our two Spies
     // ran Foment Unrest in London (the war plan's capital) after Gaul's
     // Rocketry, both were captured, and the host kept their slots while the
@@ -2900,14 +2882,6 @@ pub const GENES: &[Gene] = &[
     // our own cities press the site (population times closeness, 20 or more).
     // See `advanced/hidden_border_reach.rs`.
     Gene { tag: "hidden-border-yields-to-our-pressure", field: "hidden_border_yields_to_our_pressure", kind: Kind::OptIn, enable: AdvancedAi::enable_hidden_border_yields_to_our_pressure, disable: AdvancedAi::disable_hidden_border_yields_to_our_pressure },
-    // The founder's Inquisition reserve holds only while the Apostle is five
-    // turns of Faith away; live Immortal civvis-20261030T171157Z (Diplomatic,
-    // 16 DVP to the rivals' 3-6) earned +11-13 a turn, sat 124-184 short of
-    // the Apostle each review, bought five Missionaries t60-94 while its Holy
-    // City held Catholicism with Temple, Shrine and Holy Site, and lost to
-    // Religion at t168. A Diplomatic founder whose Holy City still follows its
-    // faith now saves over fifteen turns. See `advanced/founder_defence.rs`.
-    Gene { tag: "diplomat-saves-for-the-apostle", field: "diplomat_saves_for_the_apostle", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomat_saves_for_the_apostle, disable: AdvancedAi::disable_diplomat_saves_for_the_apostle },
     // `culture-routes-reach-every-rival`: an international route of ours is
     // +25% on the tourism pressure banked against its owner, and a native
     // Immortal culture census found routes to about half the rivals at turns
@@ -4213,14 +4187,6 @@ pub const GENES: &[Gene] = &[
     // and below a development of 50. Razes on the host's own reading under
     // any plan. See `advanced/doomed_capture_reads_the_host.rs`.
     Gene { tag: "doomed-capture-reads-the-host", field: "doomed_capture_reads_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_capture_reads_the_host, disable: AdvancedAi::disable_doomed_capture_reads_the_host },
-    // `captives-come-home-3`: version 2 of `captives-come-home` (which it
-    // carries), and while a rival races to space the ransom ceiling also
-    // counts Gold a turn. Live Emperor-Deity 12-11..13: 196 asks for our
-    // captured Spies in 38 games, 5 closed; the captors named a median 990
-    // in the race (95 Gold and 36 a turn) against the 200 cap, and their
-    // captives held the Spy slots for the rest of the game. See
-    // `advanced/captives_come_home.rs`.
-    Gene { tag: "captives-come-home-3", field: "captives_come_home_3", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_3, disable: AdvancedAi::disable_captives_come_home_3 },
     // `delegated-settler-asks-the-walker` (2026-12-13): 166 of the 172 live
     // Settlers started from t60 on (12-12..13) came from the delegated city
     // governor, whose only site test is any legal tile within eight steps, or
@@ -5284,12 +5250,6 @@ pub const GENES: &[Gene] = &[
     // its visibly coming Eureka; the civic beeline takes a road technology's
     // Eureka civic first. Opt-in; see `advanced/science_road_eurekas.rs`.
     Gene { tag: "science-road-earns-its-eurekas", field: "science_road_earns_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_earns_its_eurekas, disable: AdvancedAi::disable_science_road_earns_its_eurekas },
-    // The same games: a second Bank (Economics), Crossbowman (Metal Casting)
-    // or Galley, a Water Mill, the last Mines were one cheap step short before
-    // the road technology finished. Builders lay the last improvements and a
-    // city claims the last building or unit when it costs less production
-    // than the boost's science. Opt-in; see `advanced/science_road_builds.rs`.
-    Gene { tag: "science-road-builds-its-eurekas", field: "science_road_builds_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_builds_its_eurekas, disable: AdvancedAi::disable_science_road_builds_its_eurekas },
     // 38 live Deity Science-lane games (11-23..28): a city's Campus sat on the
     // host's menu unplaced for 66% of its founding-to-Campus wait (median 35
     // turns); replayed, the free-slot claim's holds were the Settler floor,
@@ -5593,13 +5553,6 @@ pub const GENES: &[Gene] = &[
     // hunts and pursues condemned spreaders at peace across every lane (+25
     // Favor per kill). See `advanced/world_religion_condemns_2.rs`.
     Gene { tag: "world-religion-condemns-the-faith-2", field: "world_religion_condemns_the_faith_2", kind: Kind::OptIn, enable: AdvancedAi::enable_world_religion_condemns_the_faith_2, disable: AdvancedAi::disable_world_religion_condemns_the_faith_2 },
-    // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, today's live
-    // genome, 240 games): World Leader paid winning seats 2.74 points a game
-    // and losing seats 0.68. Below sixteen points the field votes `A` for
-    // itself, about five votes each, yet the budgeted ballot priced a `B`
-    // bloc and kept a reserve, and rode a losing `B` with 60-82 Favor in
-    // hand. See `advanced/world_leader_outvotes_the_self_votes.rs`.
-    Gene { tag: "world-leader-outvotes-the-self-votes", field: "world_leader_outvotes_the_self_votes", kind: Kind::OptIn, enable: AdvancedAi::enable_world_leader_outvotes_the_self_votes, disable: AdvancedAi::disable_world_leader_outvotes_the_self_votes },
 ];
 
 // ═══ GENERATED BY tools/genes.py — THE VERDICTS. Do not edit below: `python3 tools/genes.py write` ═══

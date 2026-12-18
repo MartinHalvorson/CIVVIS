@@ -202,10 +202,6 @@ impl AdvancedAi {
         // civic's Inspiration counts, after the Culture claims. Exact no-op
         // while the gene is off. See `advanced/culture_road_triggers.rs`.
         self.claim_culture_road_triggers(g, pid, plan);
-        // `science-road-builds-its-eurekas`: the last building or unit a near
-        // road technology's Eureka counts, on a Science seat. Exact no-op
-        // while the gene is off. See `advanced/science_road_builds.rs`.
-        self.claim_science_road_builds(g, pid, plan);
         // `culture-digs-every-site`: the Museum city's Archaeologist, after
         // the Culture claims, and while the war holds the economy's claims
         // too (a threatened city and a military head at war keep their
