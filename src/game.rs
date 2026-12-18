@@ -549,6 +549,8 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// One step of a board cache key's fold. See `game/key_mix.rs`.
+mod key_mix;
 pub(crate) use city_states::CachedCityStateTypes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
