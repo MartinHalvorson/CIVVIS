@@ -239,10 +239,8 @@ impl AdvancedAi {
         {
             return None;
         }
-        let origin = g.units[&uid].pos;
         let step = g.route_step(uid, goal, 0)?;
         if !g.can_move(uid, step)
-            || self.base.priced_risk_refuses(g, uid, origin, step)
             || g.city_at(step)
                 .is_some_and(|cid| g.cities[&cid].owner != pid)
             || g.unit_ids_at(step).iter().any(|other| {

@@ -2,9 +2,8 @@
 """The host AI's tactical habits, fitted to live games.
 
 `src/ai/advanced/fight_model/host_enemy.rs` holds the tables this prints. They
-price a unit's risk (`priced_risk`), a city's defence
-(`defend_force_holds_the_city`) and rival chairs that fight like the host
-(`src/host_tactics.rs`). `docs/HOST_ENEMY_MODEL.md` has the method.
+price a city's defence (`defend_force_holds_the_city`) and rival chairs that
+fight like the host (`src/host_tactics.rs`). `docs/HOST_ENEMY_MODEL.md` has the method.
 
 Two steps, both read-only on the logs:
 
