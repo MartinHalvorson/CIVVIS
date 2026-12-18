@@ -1190,6 +1190,16 @@ impl AdvancedAi {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);
         }
+        // `medina-quarter-houses-the-districts`: while housing-limited cities
+        // with three specialty districts qualify, the housing card joins the
+        // portfolio here, ahead of the plan's ordinary cards but behind every
+        // card inserted at the front below (a wartime gold card, a treasury
+        // card); see `advanced/medina_quarter.rs`. `None` with the gene off.
+        let medina_quarter = self.medina_quarter_wanted(g, pid);
+        if medina_quarter.is_some() {
+            desired.retain(|wanted| *wanted != "medina_quarter");
+            desired.insert(0, "medina_quarter");
+        }
         let protect_wartime_income = self.domination_wartime_gold_card_pays(
             g,
             pid,
@@ -1392,6 +1402,12 @@ impl AdvancedAi {
                 continue;
             }
             if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
+                if let (true, Some(qualifying)) = (card == "medina_quarter", medina_quarter) {
+                    think!(self.journal(), Policies, Decision, "Slotted medina quarter";
+                           "{qualifying} housing-limited cities with 3 or more specialty \
+                            districts gain +2 Housing; into a free slot");
+                    continue;
+                }
                 think!(self.journal(), Policies, Decision, "Slotted {}", plain(card);
                        "priority {} of {wanted} for the {} plan, into a free slot",
                        rank + 1, objective.as_str());
@@ -1439,6 +1455,21 @@ impl AdvancedAi {
                     }
                     if protect_wartime_income.is_some() && current.as_str() == "economic_union" {
                         return false;
+                    }
+                    // `medina-quarter-houses-the-districts`: the housing card may
+                    // take an ordinary Economic card's slot (wanted or not),
+                    // never a spared production card or a protected one.
+                    // `medina-spares-the-lane-multipliers`: also spares core
+                    // victory-lane multipliers and Amenity cards.
+                    if medina_quarter.is_some() && card == "medina_quarter" {
+                        let current = current.as_str();
+                        return self.medina_quarter_may_displace_for(g, current)
+                            && !culture_defense_cards.contains(&current)
+                            && !nobel_peace_direct_favor_cards.contains(&current)
+                            && builder_window_card != Some(current)
+                            && upgrade_card != Some(current)
+                            && race_card != Some(current)
+                            && wonder_card != Some(current);
                     }
                     // `medina-spares-the-lane-multipliers`: a desired core
                     // victory-lane multiplier or Amenity card may reclaim a
@@ -1657,6 +1688,9 @@ impl AdvancedAi {
                     key(first).cmp(&key(second)).then(first.cmp(second))
                 });
             });
+            if medina_quarter.is_some() && card == "medina_quarter" {
+                Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
+            }
             // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
             // reading misses least, not the oldest card's.
             if wonder_card == Some(card) {
@@ -1672,6 +1706,14 @@ impl AdvancedAi {
                         think!(self.journal(), Policies, Decision,
                                "Slotted {} over {}", plain(card), plain(&current);
                                "a Builder is almost finished; Serfdom adds two build charges");
+                    } else if let (true, Some(qualifying)) =
+                        (card == "medina_quarter", medina_quarter)
+                    {
+                        think!(self.journal(), Policies, Decision,
+                               "Slotted medina quarter over {}", plain(&current);
+                               "{qualifying} housing-limited cities with 3 or more specialty \
+                                districts gain +2 Housing; {} was the Economic card the {} \
+                                plan wants least", plain(&current), objective.as_str());
                     } else if self.religion_orders_may_displace(
                         g,
                         pid,

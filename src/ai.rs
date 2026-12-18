@@ -1542,6 +1542,10 @@ struct EnvelopeChange {
     removed: bool,
 }
 
+/// `parity-upgrades-before-it-buys` (both versions): a unit this many eras or
+/// more behind the world era is obsolete to buy.
+pub(crate) const OBSOLETE_BUY_ERAS_BEHIND: usize = 2;
+
 /// `parity-upgrades-before-it-buys-3`: a unit this many eras or more behind
 /// the newest technology we know is obsolete to buy. Three, not two: a Science
 /// beeline reaches one high-era technology long before the rest of the tree.
@@ -2911,6 +2915,11 @@ pub struct BasicAi {
     /// recent Spy losses pause training; the production fallback then offers
     /// no Spy. False otherwise and on a bare `BasicAi`.
     pub(crate) spy_training_paused: bool,
+    /// `parity-upgrades-before-it-buys-2`: set by `AdvancedAi` each turn
+    /// while the gene is on. `buy_gold_military` then buys no unit
+    /// [`OBSOLETE_BUY_ERAS_BEHIND`] or more eras behind the world. False
+    /// otherwise and on a bare `BasicAi`.
+    pub(crate) obsolete_military_buys_barred: bool,
     /// `parity-upgrades-before-it-buys-3`: set by `AdvancedAi` each turn
     /// while the gene is on. `buy_gold_military` then buys no unit
     /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind our newest
@@ -4305,6 +4314,7 @@ impl BasicAi {
             retainers_prices_the_coming_garrisons: false,
             four_faces_bars_the_surprise: false,
             spy_training_paused: false,
+            obsolete_military_buys_barred: false,
             obsolete_buys_read_our_techs: false,
             plaza_serves_science: false,
             launch_pad_resumes_its_foundation: false,

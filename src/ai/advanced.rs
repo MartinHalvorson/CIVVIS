@@ -5690,6 +5690,10 @@ pub struct AdvancedAi {
     /// version instead of version 1. Opt-in gene `coastal-city-sites-2`.
     coastal_city_sites_2: bool,
 
+    /// The at-war cities an own unit has already reached this campaign;
+    /// state for `siege_is_progress_2`, rebuilt from the current at-war set
+    /// each observation.
+    campaign_cities_reached: BTreeSet<u32>,
     /// Last observed city and wall health for each current enemy city. Version
     /// 3 compares this baseline only while one of our land units is on the
     /// siege ring, so damage elsewhere is not credited to our campaign.
@@ -7312,6 +7316,9 @@ pub struct AdvancedAi {
     /// `luxury-asks-pay-in-strategics-2`: `(turn, partner, items put up)`
     /// of each `barter_short` answer, set by the live bridge each turn.
     luxury_barter_shorts: Vec<(u32, i64, Vec<String>)>,
+    /// `medina-yields-to-the-amenities`: the housing card is not wanted while
+    /// two or more cities are short of Amenities. See `advanced/medina_quarter.rs`.
+    medina_yields_to_the_amenities: bool,
     /// `medina-spares-the-lane-multipliers`: Medina Quarter never evicts core
     /// victory-lane Economic multipliers or Amenity cards, and desired cards in
     /// that set may reclaim Medina Quarter's slot. See `advanced/medina_quarter.rs`.
@@ -7341,6 +7348,13 @@ pub struct AdvancedAi {
     /// cannot launch a device. See `advanced/nuclear_launcher.rs`. Off by
     /// default.
     nuclear_goal_needs_a_launcher: bool,
+    /// `medina-quarter-houses-the-districts`: while two or more of our
+    /// cities are housing-limited with three specialty districts, Medina
+    /// Quarter (+2 Housing there) joins the portfolio ahead of the plan's
+    /// ordinary cards and displaces the weakest Economic card the plan
+    /// wants least, never a production, Builder or Settler card. See
+    /// `advanced/medina_quarter.rs`. Off by default.
+    medina_quarter_houses_the_districts: bool,
     /// `merchant-confederation-earns-its-slot`: the base deck's
     /// counterfactual reads the policy income paid to the player
     /// (`BasicAi::deck_reads_player_income`), and while our placed Envoys
@@ -8013,6 +8027,11 @@ pub struct AdvancedAi {
     plant_reads_the_grid: bool,
     /// Replace an obsolete native path with the revealed launch milestone. Opt-in.
     revealed_launch_tech_takes_the_slot: bool,
+    /// `parity-upgrades-before-it-buys-2`: version one, and the base
+    /// controller's wartime defender purchases skip a unit two or more eras
+    /// behind the world. See
+    /// `advanced/parity_upgrades_before_it_buys.rs`.
+    parity_upgrades_before_it_buys_2: bool,
     /// `parity-upgrades-before-it-buys-3`: version one, with a unit obsolete
     /// by our own technology (not the world era's clock), on the parity path
     /// and the base wartime defender purchases. See
@@ -8651,6 +8670,11 @@ pub struct AdvancedAi {
     /// `staging-reaches-the-border`'s per-turn reach, by (turn, target,
     /// objective); every staging tile test of a turn reads one scan.
     staging_reach_memo: RefCell<BTreeMap<(u32, usize, Pos), i32>>,
+    /// `stalled-settler-takes-a-safe-site`: a Settler past its walk
+    /// allowance takes the best legal site within a few tiles whose ground
+    /// and first step are out of every visible hostile's reach. See
+    /// `advanced/stalled_settler_site.rs`.
+    stalled_settler_takes_a_safe_site: bool,
     /// The value floor each stalled Settler carries from the plan it was
     /// walking when `stalled-settler-takes-a-safe-site` took over: half the
     /// worth of the site it was walking to, as `settler-walk-deadline`
@@ -8663,6 +8687,12 @@ pub struct AdvancedAi {
     /// founding is on. See
     /// `advanced/settler_walk_standard.rs`.
     settler_walk_plans: BTreeMap<u32, BTreeSet<Pos>>,
+    /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
+    /// near site `stalled-settler-takes-a-safe-site` named while it stays
+    /// legal, instead of re-picking every turn, and founds on a legal tile
+    /// underfoot before the threatened-tile retreat steps it away. See
+    /// `advanced/stalled_settler_lock.rs`.
+    stalled_settler_keeps_its_safe_site: bool,
     /// The site each stalled Settler holds under
     /// `stalled-settler-keeps-its-safe-site`, and the turn it was named.
     stalled_settler_locks: BTreeMap<u32, (Pos, u32)>,
@@ -8974,6 +9004,11 @@ pub struct AdvancedAi {
     /// `science_victory_drive`'s state while the seat is driving: since
     /// when, the last reading of the field, and the launch city.
     science_drive: Option<ScienceDrive>,
+    /// The first turn an own land military unit stands within two tiles of
+    /// an at-war city resets the fatigue clock once for that city, so a
+    /// campaign still walking to its target is not offered away as stalled.
+    /// Opt-in gene `siege-is-progress-2`.
+    siege_is_progress_2: bool,
     /// Version 3 credits progress only once per enemy city and only after an
     /// arrived land force is observed reducing that city's walls or health.
     /// Mere proximity and repeated damage cannot indefinitely defer peace.
@@ -9210,6 +9245,11 @@ pub struct AdvancedAi {
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
     settlers_out_since: Option<(u32, usize)>,
+    /// `spreaders-spread-before-they-chart`: a spreader held short of a
+    /// city it can still reach waits for it instead of charting, and the
+    /// corps' scouts leave the under-charted rivals to their seekers. See
+    /// `advanced/spreaders_spread_before_they_chart.rs`. Off by default.
+    spreaders_spread_before_they_chart: bool,
     /// `seen-pad-starts-the-denial`: a space racer's completed Spaceport we
     /// have seen starts the Spy denial before its first launch: a Spy goes to
     /// the pad city and disrupts there ahead of training and stealing. See
@@ -10191,6 +10231,9 @@ mod stalled_conquest_takes_science;
 /// `stalled-expansion-hands-over-the-lane`: see
 /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
 mod stalled_expansion_hands_over_the_lane;
+/// `stalled-settler-keeps-its-safe-site`: see
+/// `advanced/stalled_settler_lock.rs`.
+mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 /// `stalled-surge-takes-the-peace`: see
@@ -11102,6 +11145,9 @@ mod spaceports;
 mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;
+/// `spreaders-spread-before-they-chart`: see
+/// `advanced/spreaders_spread_before_they_chart.rs`.
+mod spreaders_spread_before_they_chart;
 /// A Spy the host reports idle spends its order's patience. See
 /// `advanced/spy_patience_reads_the_host.rs`.
 mod spy_patience_reads_the_host;
@@ -12078,6 +12124,7 @@ impl AdvancedAi {
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
+            parity_upgrades_before_it_buys_2: false,
             parity_upgrades_before_it_buys_3: false,
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
@@ -12617,6 +12664,39 @@ impl AdvancedAi {
             self.last_campaign_progress = g.turn;
         }
         self.last_city_count = cities;
+        // The first own land unit within two tiles of an at-war city is the
+        // campaign arriving. Rebuild the reached set from the current war so
+        // peace forgets a city and a later war gets one fresh arrival reset.
+        if self.siege_is_progress_2 {
+            let mut siege_advanced = false;
+            let mut reached_now = BTreeSet::new();
+            for (city, observed) in &g.cities {
+                if observed.owner == pid || !g.is_at_war(pid, observed.owner) {
+                    continue;
+                }
+                let arrived = g.units.values().any(|unit| {
+                    unit.owner == pid
+                        && g.rules.units[unit.kind].class == "military"
+                        && !matches!(
+                            g.rules.units[unit.kind].domain.as_deref(),
+                            Some("sea" | "air")
+                        )
+                        && g.wdist(unit.pos, observed.pos) <= 2
+                });
+                if arrived {
+                    if !self.campaign_cities_reached.contains(city) {
+                        siege_advanced = true;
+                    }
+                    reached_now.insert(*city);
+                }
+            }
+            if siege_advanced {
+                self.last_campaign_progress = g.turn;
+            }
+            self.campaign_cities_reached = reached_now;
+        } else {
+            self.campaign_cities_reached.clear();
+        }
         // Version 3 requires proof that an arrived force is changing the
         // board. Each enemy city can buy exactly one reset in a continuous
         // war: leaving and returning, or landing more damage, does not renew
@@ -25107,6 +25187,9 @@ impl AdvancedAi {
         // `denial-spies-count-their-losses`: the base production fallback
         // reads this. See `advanced/denial_spies_count_their_losses.rs`.
         self.base.spy_training_paused = self.spy_losses_pause_training(g);
+        // `parity-upgrades-before-it-buys-2`: the base defender purchases
+        // read this. See `advanced/parity_upgrades_before_it_buys.rs`.
+        self.base.obsolete_military_buys_barred = self.obsolete_military_buys_barred();
         self.base.obsolete_buys_read_our_techs = self.obsolete_buys_read_our_techs();
         // `plaza-serves-the-scientist` (and version 2, which carries it): the
         // Plaza's tier list reads this.

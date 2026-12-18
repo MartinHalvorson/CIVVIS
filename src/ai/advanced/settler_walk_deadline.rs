@@ -264,6 +264,7 @@ impl AdvancedAi {
 
     /// The tiles of `candidates` this Settler may found on now or after a
     /// walk, under the guards [`Self::settler_legal_sites_within`] lists.
+    /// `stalled-settler-keeps-its-safe-site` asks it of one held site.
     pub(super) fn settler_legal_among(
         &self,
         g: &Game,

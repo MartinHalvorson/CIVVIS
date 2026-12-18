@@ -22153,6 +22153,67 @@ fn dialogue_never_declares_war_is_a_native_opt_in_off_in_both_controllers() {
 // takes the best legal site within four tiles whose ground and first step
 // are out of every visible hostile's reach.
 
+use super::stalled_settler_site::{
+    STALLED_SETTLER_RADIUS, STALLED_SETTLER_TILE_PRICE, STALLED_SETTLER_WALK_STANDARD,
+};
+
+fn stalled_allowance(game: &Game) -> u32 {
+    game.standard_duration(STALLED_SETTLER_WALK_STANDARD).max(1)
+}
+
+/// A site in a visible hostile's reach — what the ordinary target kept
+/// cycling to in game 355 — is never the stalled Settler's pick.
+#[test]
+fn a_stalled_settler_never_picks_a_site_in_a_hostiles_reach() {
+    let (mut game, settler) = walk_deadline_board(93_403);
+    let mut ai = AdvancedAi::new();
+    ai.enable_stalled_settler_takes_a_safe_site();
+    game.turn += 1;
+    walk_out(&mut ai, &game, settler, stalled_allowance(&game) + 1);
+    let (first, _) = ai
+        .stalled_settler_site(&game, 0, settler)
+        .expect("open ground has a legal site within four");
+    // Raiders beside the first pick: it is now inside their reach.
+    let barb = 1;
+    game.players[barb].is_barbarian = true;
+    game.barb_pid = Some(barb);
+    let mut placed = 0;
+    for pos in game.wdisk(first, 1) {
+        if pos == first || placed >= 2 {
+            continue;
+        }
+        let open = game
+            .map
+            .get(pos)
+            .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+            && game.city_at(pos).is_none()
+            && game.unit_ids_at(pos).is_empty();
+        if open {
+            game.spawn_test_unit("warrior", barb, pos);
+            placed += 1;
+        }
+    }
+    assert!(placed > 0, "room for a raider beside the site");
+    let visible = ai.battlefront_visibility(&game, 0);
+    let threatened =
+        ai.settlement_tile_risk(&game, 0, Some(settler), first, &visible) > SETTLER_STEP_RISK_LIMIT;
+    let again = ai.stalled_settler_site(&game, 0, settler);
+    if threatened {
+        assert_ne!(
+            again.map(|(pos, _)| pos),
+            Some(first),
+            "a site in the raiders' reach is skipped"
+        );
+    }
+    if let Some((pos, _)) = again {
+        assert!(
+            ai.settlement_tile_risk(&game, 0, Some(settler), pos, &visible)
+                <= SETTLER_STEP_RISK_LIMIT,
+            "every pick is under the step-risk limit"
+        );
+    }
+}
+
 /// `falling-city-outranks-the-heal`: a recovering melee unit fit to fight
 /// (50 hp or more) near a hostile city with no walls at 50 health or less
 /// stays in the fight under the gene; not when the city still stands, nor

@@ -71,7 +71,9 @@ use crate::Pos;
 impl AdvancedAi {
     /// Whether anything reads the standard: one of the three fast foundings is on.
     pub(super) fn settler_walk_standard_on(&self) -> bool {
-        self.score_seat_founds_early || self.settler_walk_deadline
+        self.score_seat_founds_early
+            || self.stalled_settler_takes_a_safe_site
+            || self.settler_walk_deadline
     }
 
     /// Remember `site` as one this Settler has been sent to.
