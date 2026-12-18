@@ -18,7 +18,7 @@ local function stub()
 	})
 end
 local exported = { CivvisHotseatFaithRefused = true, CivvisApplyOrder = true, CivvisK = true,
-	CivvisResolveActions = true }
+	CivvisResolveActions = true, CivvisHotseatSpreaderRefused = true }
 -- Operation and command rows resolve to their own names as hashes.
 GameInfo = setmetatable({}, { __index = function(_, key)
 	if key == "UnitOperations" or key == "UnitCommands" then
@@ -168,6 +168,71 @@ check("and reaches the engine", requested, true)
 ok, reason = order("CONDEMN_HERETIC", 60, 60, 170)
 check("a condemn of a fellow seat's Apostle is refused", reason, "hotseat_teammate_faith")
 check("before the engine is asked", requested, false)
+
+-- ★★ A seat off the religious lane buys only a fellow seat's spreaders
+-- (`CivvisHotseatSpreaderRefused`). rhai5-match-20261218T075324Z:
+-- TouristTrap (seat 1 here, Catholicism 5) bought 5 Catholic Missionaries
+-- while HolyRoller's Buddhism (seat 0, religion 3) took its cities. A bought
+-- unit carries its city's majority.
+local buying = rawget(_G, "CivvisHotseatSpreaderRefused")
+assert(type(buying) == "function", "CivvisControlAgent.lua did not export CivvisHotseatSpreaderRefused")
+local function cityOn(majority)
+	return { GetReligion = function()
+		return { GetMajorityReligion = function()
+			if majority == "throws" then error("no read") end
+			return majority
+		end }
+	end }
+end
+cfg.Hotseat, cfg.VictoryLane = true, "culture"
+check("a Missionary bought in a city on our own faith is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), true)
+check("so is an Apostle", buying(1, cityOn(5), "UNIT_APOSTLE"), true)
+check("and one in a city on an RHAI rival's faith", buying(1, cityOn(7), "UNIT_MISSIONARY"), true)
+check("a Missionary bought in a city on HolyRoller's faith goes: it spreads the team's",
+	buying(1, cityOn(3), "UNIT_MISSIONARY"), false)
+check("an Apostle there too", buying(1, cityOn(3), "UNIT_APOSTLE"), false)
+check("an Inquisitor is not this rule's", buying(1, cityOn(5), "UNIT_INQUISITOR"), false)
+check("nor a Guru", buying(1, cityOn(5), "UNIT_GURU"), false)
+check("nor a soldier", buying(1, cityOn(5), "UNIT_MUSKETMAN"), false)
+check("an unread majority refuses nothing", buying(1, cityOn("throws"), "UNIT_MISSIONARY"), false)
+check("seat numbers may come as text", buying("1", cityOn(5), "UNIT_MISSIONARY"), true)
+check("a seat outside the list is not held", buying(4, cityOn(7), "UNIT_MISSIONARY"), false)
+cfg.VictoryLane = "religious"
+check("the religious seat buys in any city", buying(0, cityOn(5), "UNIT_MISSIONARY"), false)
+cfg.VictoryLane = "culture"
+founded[0], founded[2] = -1, -1
+check("no fellow seat has founded a faith: nothing is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
+founded[0], founded[2] = 3, -1
+cfg.HotseatBuysSeatFaith = false
+check("switched off: nothing is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
+cfg.HotseatBuysSeatFaith = nil
+cfg.HotseatSparesSeatFaith = false
+check("off with the rule it extends", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
+cfg.HotseatSparesSeatFaith = nil
+cfg.Hotseat = nil
+check("outside hotseat nothing is refused", buying(1, cityOn(5), "UNIT_MISSIONARY"), false)
+cfg.Hotseat = true
+
+-- The purchase arm: refused before the engine is asked.
+local shop = cityOn(5)
+local buyer = { GetCities = function() return { FindID = function() return shop end } end }
+CityManager = {
+	CanStartCommand = function() return true end,
+	RequestCommand = function() requested = true end,
+	GetCommandTargets = function() return {} end,
+}
+local function purchase(verb, majority, turn)
+	requested, shop = false, cityOn(majority)
+	return applyOrder(buyer, 1, { kind = "purchase_faith", subject = "65536", verb = verb }, turn)
+end
+ok, reason = purchase("UNIT_MISSIONARY", 5, 54)
+check("the Catholic Missionary purchase is refused", ok, false)
+check("as a fellow seat's faith", reason, "hotseat_teammate_faith")
+check("before the engine is asked", requested, false)
+ok, reason = purchase("UNIT_MISSIONARY", 3, 55)
+check("a purchase in a Buddhist city is not refused as a fellow seat's faith",
+	reason ~= "hotseat_teammate_faith", true)
+cfg.VictoryLane = "science"
 
 cfg.Hotseat = nil
 ok, reason = order("SPREAD_RELIGION", 10, 10, 171)
