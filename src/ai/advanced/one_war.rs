@@ -739,7 +739,9 @@ impl AdvancedAi {
             let power = self.steady_rival_power(g, rival.id);
             let at_war = g.is_at_war(pid, rival.id);
             let weak = power <= CAPITAL_PREY_POWER * ours;
-            let soft = at_war || capital.wall_hp <= self.capital_prey_walls(power, ours);
+            let soft = at_war
+                || self.city_defence_as_seen(g, pid, capital.id).1
+                    <= self.capital_prey_walls(power, ours);
             // A prey already at war still needs a road: an overseas or far
             // capital would take the plan's target from the front for a march
             // the army cannot make (see `declarable_in_reach`).

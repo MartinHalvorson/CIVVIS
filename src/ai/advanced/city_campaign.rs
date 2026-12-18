@@ -519,13 +519,7 @@ impl AdvancedAi {
             0.0
         };
         let defenders = seen_defenders + remembered_defenders;
-        let (wall_hp, city_strength) = if seen(city.pos) {
-            (city.wall_hp, g.city_strength(city_id))
-        } else {
-            // Unseen with no report: `campaign_city_value`'s generic floor.
-            self.remembered_city(city_id)
-                .map_or((0, 20.0), |sighting| (sighting.wall_hp, sighting.strength))
-        };
+        let (city_strength, wall_hp) = self.city_defence_as_seen(g, pid, city_id);
         let walls = wall_hp.max(0) as f64 / 100.0 * WALL_STRENGTH_PER_100_HP;
         let at_city = (city_strength - edge).max(0.0) + walls;
         let strength = if once {
