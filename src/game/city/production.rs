@@ -4756,9 +4756,14 @@ impl Game {
                             // cleared foundation looked like nothing at all and
                             // the list kept no Dam (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`,
                             // pangaea, turn 106). While the city can still take
-                            // a Dam, a write on any tile a Dam can stand on
-                            // (floodplains with two river edges; a district
-                            // keeps the floodplains) is not far enough.
+                            // a Dam, a write on any tile a Dam can stand on is
+                            // not far enough. Such a tile is known by its two
+                            // river edges alone: a Dam's foundation clears the
+                            // floodplains it is placed on
+                            // (`place_district_foundation`), so the tile it was
+                            // written on no longer reads as floodplains
+                            // (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`, 8-player Deity
+                            // pangaea, turn 140).
                             let names = ProductionNames::get();
                             let watches_river_dams = self
                                 .cities
@@ -4776,11 +4781,6 @@ impl Game {
                                 if let Some(wi) = self.map.tiles.index_of(wp) {
                                     let t = &tiles[wi];
                                     if watches_river_dams
-                                        && t.feature.is_some_and(|f| {
-                                            f == names.floodplains
-                                                || f == names.grassland_floodplains
-                                                || f == names.plains_floodplains
-                                        })
                                         && t.river_edges.iter().filter(|&&edge| edge).count() >= 2
                                     {
                                         return false;
