@@ -325,7 +325,8 @@ mod tests {
     /// genomes that defer early opportunistic wars. Since a unit's fallback
     /// target reads only rival cities its seat has explored, a rival city is
     /// read twice on one board only after about turn 70 (seed 19: none kept
-    /// at 55 or 70, 16 at 90).
+    /// at 55 or 70, 16 at 90; none at 90 once the danger field also read
+    /// only what is in sight).
     const YIELD_TURNS: u32 = 90;
 
     /// Keeping yields between passes is an optimization, so the game it plays
@@ -341,8 +342,12 @@ mod tests {
     /// (`player::ViewYields`). So these runs plan on the board.
     #[test]
     fn keeping_yields_plays_the_same_game() {
+        // The seed must reach a rival city read twice on one board, which
+        // follows the path the game takes: seed 23 kept 62 such reads at 90
+        // turns where seed 19 kept none (fog-honest targets and danger field).
+        const SEED: u64 = 23;
         let derived = run_with(
-            19,
+            SEED,
             YIELD_TURNS,
             Options {
                 keeps_rival_yields: false,
@@ -353,7 +358,7 @@ mod tests {
         assert_eq!(derived.session.game.rival_yields_reused(), (0, 0));
         for keeps_own_yields in [true, false] {
             let kept = run_with(
-                19,
+                SEED,
                 YIELD_TURNS,
                 Options {
                     keeps_own_yields,
