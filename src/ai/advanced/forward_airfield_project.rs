@@ -332,7 +332,6 @@ impl AdvancedAi {
                     && unit.hp >= 75
                     && !g.is_embarked(unit)
                     && unit.linked_to.is_none()
-                    && !self.amphibious_locked(**uid)
             })
             .map(|uid| land_distances(g, pid, g.units[uid].pos, danger))
             .collect();
@@ -536,7 +535,6 @@ impl AdvancedAi {
             || unit.hp < 75
             || g.is_embarked(unit)
             || unit.linked_to.is_some()
-            || self.amphibious_locked(uid)
             || self.guard_is_reserved_for_civilian(uid)
             || g.player_city_ids(pid)
                 .iter()

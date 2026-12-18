@@ -329,7 +329,6 @@ impl AdvancedAi {
             && !self.guard_is_bound_to_any_settler(uid)
             && !self.builder_guard_reserved(uid)
             && !self.guard_is_reserved_for_civilian(uid)
-            && !self.amphibious_locked(uid)
     }
 
     fn native_capital_observer_goal(&self, g: &Game, pid: usize, at: Pos) -> Option<(u32, Pos)> {

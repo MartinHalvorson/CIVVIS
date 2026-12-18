@@ -65,7 +65,7 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 ///   prose and nothing checked.
 ///
 /// ⚠ AND WHAT IT DOES NOT BUY, STATED PLAINLY. It catches a change that fires
-/// on these profiles. Changing `WATER_MARCH_PENALTY` from 18.0 to 17.0 moved
+/// on these profiles. Changing a water-march penalty (since removed) from 18.0 to 17.0 moved
 /// nothing on the four land profiles — which is why `MapScript::Islands` is now
 /// one of them, and why a change that fires nowhere in ~17k decisions is a
 /// change this test will call free. The byte hash caught those too, but only by

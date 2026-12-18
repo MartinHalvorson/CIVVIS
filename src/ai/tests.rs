@@ -1916,7 +1916,7 @@ fn a_unit_stranded_outside_the_borders_walks_home_to_modernize() {
     let before = g.wdist(target, source);
 
     let mut ai = BasicAi::new();
-    ai.peacetime_step(&mut g, 0, stranded, false);
+    ai.peacetime_step(&mut g, 0, stranded);
 
     let after = g.wdist(g.units[&stranded].pos, source);
     assert!(after < before, "before={before} after={after}");
@@ -1964,104 +1964,11 @@ fn an_embarked_unit_comes_ashore_before_it_explores_any_further() {
     let before = g.wdist(at_sea, source);
 
     let mut ai = BasicAi::new();
-    ai.peacetime_step(&mut g, 0, castaway, false);
+    ai.peacetime_step(&mut g, 0, castaway);
 
     assert!(
         g.wdist(g.units[&castaway].pos, source) < before,
         "an embarked unit heads for shore instead of exploring on"
-    );
-}
-
-/// The come-ashore rule above only reaches units that have an upgrade
-/// waiting: `modernization_step` returns before it does anything when
-/// `unit_upgrade_target` is `None`. Everything else stayed at sea, where
-/// it cannot attack at all and defends at `embarked_strength`. Measured
-/// across 133 live runs, land combat units spend a mean 15% of their
-/// unit-turns embarked and 21.7% while one of our own cities is taking
-/// damage; on run `civvis-20260803T130831Z` a Crossbowman left the capital
-/// tile and paced between two sea hexes for 47 turns while that capital
-/// sat at 179/200 damage.
-#[test]
-fn a_castaway_with_no_upgrade_waiting_still_comes_ashore() {
-    let (mut g, source, _target) = island_colony_game(1);
-    grant_tech_with_prerequisites(&mut g, 0, "shipbuilding");
-    // No iron, no gold, no unlocked successor: the modernization path
-    // cannot fire, which is the whole point of the case.
-    g.players[0].gold = 0.0;
-    let at_sea = g
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| g.rules.is_water(&g.map.tiles[pos]))
-        .filter(|pos| g.wdist(*pos, source) >= 3)
-        .min_by_key(|pos| (g.wdist(*pos, source), *pos))
-        .expect("the colony sits in an ocean");
-    // The claim is "heads for shore", so measure distance to the nearest
-    // dry tile — not to the city, which a unit rounding a headland can
-    // move away from while still doing exactly the right thing.
-    let dry_tiles: Vec<Pos> = g
-        .map
-        .tiles
-        .iter()
-        .filter(|(_, tile)| !g.rules.is_water(tile) && g.rules.is_passable(tile))
-        .map(|(pos, _)| *pos)
-        .collect();
-    assert!(!dry_tiles.is_empty(), "the island has land on it");
-    let to_shore = |g: &Game, pos: Pos| {
-        dry_tiles
-            .iter()
-            .map(|dry| g.wdist(pos, *dry))
-            .min()
-            .expect("dry_tiles is non-empty")
-    };
-    let before = to_shore(&g, at_sea);
-
-    // The two arms get their own unit: a step spends `moves_left`, so
-    // replaying one unit through both would measure an exhausted turn
-    // rather than the flag.
-    let frozen_unit = g.spawn_test_unit("warrior", 0, at_sea);
-    assert!(
-        g.is_embarked(&g.units[&frozen_unit]),
-        "the case needs a unit at sea"
-    );
-    let mut frozen = BasicAi::new();
-    // The pre-existing come-ashore path is unreachable here — that is the
-    // defect, not an artifact of the setup.
-    assert!(!frozen.modernization_step(&mut g, 0, frozen_unit));
-
-    let castaway = g.spawn_test_unit("warrior", 0, at_sea);
-    let mut ai = BasicAi::new();
-    ai.come_ashore = true;
-
-    // Walk both arms the same number of turns. One step is not the claim —
-    // rounding a headland can leave shore distance flat for a turn — so
-    // give each the same budget and compare where they end up.
-    for _ in 0..12 {
-        g.turn += 1;
-        for uid in [frozen_unit, castaway] {
-            let unit = g.units.get_mut(&uid).expect("arm alive");
-            unit.moves_left = 2.0;
-            unit.moved = false;
-            unit.acted = false;
-            unit.fortified = false;
-        }
-        frozen.peacetime_step(&mut g, 0, frozen_unit, false);
-        ai.peacetime_step(&mut g, 0, castaway, false);
-    }
-
-    let swam = g.units[&frozen_unit].pos;
-    let landed = g.units[&castaway].pos;
-    assert!(
-        g.is_embarked(&g.units[&frozen_unit]),
-        "frozen behaviour keeps the castaway at sea; it reached {swam:?}"
-    );
-    assert!(
-        !g.is_embarked(&g.units[&castaway]),
-        "a castaway with nothing to upgrade into still comes ashore: \
-             went {at_sea:?} -> {landed:?} (shore distance was {before}, now {}); \
-             its frozen twin swam to {swam:?}",
-        to_shore(&g, landed)
     );
 }
 

@@ -101,7 +101,6 @@ impl AdvancedAi {
                     || unit.hp < 60
                     || unit.linked_to.is_some()
                     || g.is_embarked(unit)
-                    || self.amphibious_locked(uid)
                     || self.guard_is_reserved_for_civilian(uid)
                 {
                     continue;

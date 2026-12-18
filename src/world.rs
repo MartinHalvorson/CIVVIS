@@ -35,8 +35,8 @@ pub struct Tile {
     /// The sea's half of the same prior: an `unknown` tile at the edge of
     /// water the seat has charted, which a ship may plan toward. Kept apart
     /// from `assumed_traversable` because that flag is what a LAND unit reads
-    /// as passable ground — and `come_ashore` deliberately keeps the land army
-    /// out of the water, which it cannot do for fog that has no domain yet.
+    /// as passable ground, and fog that has no domain yet must not send the
+    /// land army to sea.
     /// Set only by the Civilization VI mirror's frontier growth, never by map
     /// generation, so a native world's ships behave exactly as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -4823,11 +4823,6 @@ pub struct AdvancedAi {
     /// Choose a race while the opening can still earn a Prophet or Congress
     /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
     adaptive_early_victory: bool,
-    /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
-    /// crossings for inland overseas capitals and owned coastal shores
-    /// (superset of `amphibious-siege-train-2`). See
-    /// `advanced/amphibious_siege_train_3.rs`. Off by default.
-    amphibious_siege_train_3: bool,
     /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
     /// neighbour's steady power the bounded raid opens on any lane, with no
     /// capture forecast, no score veto and a smaller prize. See
@@ -5151,29 +5146,6 @@ pub struct AdvancedAi {
     /// `BREAKER_FASTEST_RATIO`, not by eight turns and half again. Opt-in gene
     /// `breaker-to-the-fastest`; see `siege_production.rs`.
     breaker_to_the_fastest: bool,
-    /// `blocker-becomes-the-target`: when `siege-target-needs-a-road` stands
-    /// a siege down for a major's closed borders, and that major passes the
-    /// version-2 declaration edge and holds an original capital, it becomes
-    /// the war: a second front beside the cut-off war, or the campaign's
-    /// target at peace, declared on without a staged siege (the army already
-    /// stands at its border). Over the 10-04/05 control runs 13 of 50
-    /// border-blocked siege windows (9 of the 19 the border dominated, 1,149
-    /// blocked unit-turns) were shut by such a major; we warred it later in 3.
-    /// Live King civvis-20261005T205644Z (game 163) stood Addis Ababa and
-    /// Harar down behind the Aztecs' borders at turns 169-170, 135 Aztec
-    /// military against our 1,622, and never declared on them. See
-    /// `advanced/siege_road.rs`. Off by default.
-    blocker_becomes_the_target: bool,
-    /// `amphibious-siege-train`: a Domination siege whose objective has no
-    /// dry road crosses the water as one group of guns and escorts, landing
-    /// together beside the target. See `advanced/amphibious_siege_train.rs`.
-    /// Off by default.
-    amphibious_siege_train: bool,
-    /// The crossing in hand under `amphibious-siege-train`, if any.
-    amphibious_train: Option<amphibious_siege_train::AmphibiousTrain>,
-    /// `amphibious-siege-train`: the (turn, target) of the last journalled
-    /// refusal, so a held column journals why once per turn.
-    amphibious_refused: Option<(u32, u32)>,
     /// `aqueduct-claims-the-capped-queue`: a city within one of its housing,
     /// Granary built, puts the legal Aqueduct it can finish in time ahead of
     /// the routine claims, the deterrent and the governor's rescoring. See
@@ -5400,11 +5372,6 @@ pub struct AdvancedAi {
     delegations_reach_every_rival: bool,
     /// `delegations-reach-every-rival`: the turn each rival was last asked.
     delegations_asked: BTreeMap<usize, u32>,
-    /// `dry-road-outlasts-a-blocked-step`: a Stage or Invest march whose dry
-    /// road exists but cannot start this turn (an enemy zone of control, or
-    /// our own units on every dry step) waits without reading as a water
-    /// hold. See `AdvancedAi::dry_road_blocked_holds`. Off by default.
-    dry_road_outlasts_a_blocked_step: bool,
     /// `campus-building-claims-the-queue`: a city whose standing Campus can
     /// build its next building (Library, else University, else Research
     /// Lab) puts it at the head of its queue over a deferrable head. See
@@ -7394,10 +7361,6 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
-    /// `long-road-names-the-blocker`: a Stage march whose only dry road runs
-    /// the long way round a peaceful major's closed borders holds short of
-    /// them instead, naming that major. See `AdvancedAi::long_road_holds`.
-    long_road_names_the_blocker: bool,
     /// `luxury-buy-asks`: the live bridge asks a peaceful rival for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`). Off: no rival
     /// ever priced one -- 644 EQUALIZE asks of October 4-5, none closed.
@@ -8710,10 +8673,6 @@ pub struct AdvancedAi {
     /// threat's is re-posted to it. One spy per pad, as before. Requires and
     /// arms `science_threat_denial`; see `advanced/science_threat_denial.rs`.
     science_denial_spy_reads_the_leader: bool,
-    /// `siege-buys-the-passage`: the bridge's open-borders purchase also
-    /// asks the major whose closed borders hold a siege march. See
-    /// `siege_road::siege_passage_blockers`.
-    siege_buys_the_passage: bool,
     /// `siege-buys-the-gun-resource`: the bridge buys the Niter or Oil that
     /// stands between our tech and its better siege gun from a met major's
     /// trade screen. See `gun_resource::siege_gun_resource_wants`.
@@ -8722,21 +8681,12 @@ pub struct AdvancedAi {
     /// the units of the train bound for the campaign's objective or an
     /// active siege before any other. See `siege_train::upgrade_for_the_train`.
     siege_train_upgrades_first: bool,
-    /// `siege-target-needs-a-road`: a siege whose train is held on land for
-    /// want of a road (`stage-march-keeps-to-land`'s hold) by half or more of
-    /// its units three turns running is stood down at once, whatever the
-    /// breaker and muster waits say, and its owner leaves the campaign while
-    /// no land road from our cities reaches it. Live King
-    /// civvis-20261005T200350Z (game 158) mustered 7 to 18 units for Apu at
-    /// 0% ready from turn 129 to 160, the land road shut by Poland's closed
-    /// borders; over the 10-04/05 control runs 19 border-blocked siege
-    /// windows (306 siege-turns) converted 0 times. See
-    /// `advanced/siege_road.rs`. Off by default.
+    /// `siege-target-needs-a-road`: arms the capture stand-down's ranking
+    /// (`capture_stand_down_on`) without `capture-go-or-stand-down`'s own
+    /// stand-downs. Its road reading, which stood a siege down when its train
+    /// held short of the water, went with `come-ashore`. Off by default; on
+    /// in the live list.
     siege_target_needs_a_road: bool,
-    /// `siege-target-needs-a-road`: this turn's march outcomes per siege.
-    siege_road_tally: BTreeMap<u32, siege_road::RoadTally>,
-    /// `siege-target-needs-a-road`: captures stood down for want of a road.
-    siege_road_closed: BTreeMap<u32, siege_road::RoadClosed>,
     /// `stall-waits-for-the-breach`: a siege train still gathering on its
     /// staging ring around the breaker it waited for is not a siege that is
     /// not winning. `siege_mustering` counts its window from the turn the
@@ -8787,13 +8737,6 @@ pub struct AdvancedAi {
     /// body stands far from yields to a nearer city of the same rival without
     /// the value margin. See `stale_domination_objective_city`.
     stale_swap_reads_the_march: bool,
-    /// `stage-march-keeps-to-land`: a Stage or approach march of a land unit
-    /// standing on land takes the dry road however long it runs, or holds,
-    /// rather than stepping into the water, whenever `come-ashore` is on and
-    /// the ordinary route crosses water. An embarked unit is landed again at
-    /// home by `come-ashore` the next turn, so the crossing never completes.
-    /// See `siege_train::StageMarch`. Off by default.
-    stage_march_keeps_to_land: bool,
     /// `stalled-peace-spares-the-counter`: the fatigue clause's "the war has
     /// stalled" peace is not offered to a rival whose victory clock the
     /// Domination army answers. See `one_war::stalled_peace_spares`. Off by
@@ -10717,8 +10660,8 @@ mod siege_train;
 /// Choose siege promotions for the active campaign walls.
 mod siege_promotions_open_the_walls;
 
-/// `siege-target-needs-a-road`: a siege the army cannot walk to is stood
-/// down. See `advanced/siege_road.rs`.
+/// Whether a road blocker reads weak enough to declare on. See
+/// `advanced/siege_road.rs`.
 mod siege_road;
 
 /// `siege-buys-the-gun-resource`: the Niter or Oil our better siege gun
@@ -10922,13 +10865,6 @@ mod wounded_ship_sails_on;
 /// `wounded-walks-home-to-heal`: see `advanced/wounded_walks_home_to_heal.rs`.
 mod wounded_walks_home_to_heal;
 
-/// `amphibious-siege-train`: a water-locked siege objective's guns and
-/// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
-mod amphibious_siege_train;
-/// `amphibious-siege-train-3`: ocean-scale amphibious siege crossings for
-/// inland overseas capitals and owned coastal shores. See
-/// `advanced/amphibious_siege_train_3.rs`.
-mod amphibious_siege_train_3;
 /// `anvil-spares-the-one-blow`: the Anvil keeps the city tile and spares its
 /// soldiers posts where one blow removes them. See
 /// `advanced/anvil_spares_the_one_blow.rs`.
@@ -11727,7 +11663,6 @@ impl AdvancedAi {
         // alias of `advanced`.
         ai.enable_recon_replacement();
         ai.enable_naval_recon();
-        ai.enable_come_ashore();
         // A barbarian scout is a scout in both regimes: Firaxis' neither
         // attack nor capture, and the native seat's provably cannot (the
         // minor-seat gate freezes its military units and the engine scout
@@ -11833,7 +11768,6 @@ impl AdvancedAi {
         self.spreader_hold_streaks.get_mut().clear();
         self.force_groups.clear();
         self.force_groups_dirty = true;
-        self.amphibious_train = None;
     }
 
     /// Carry unit-keyed memory across a rebuilt board. See
@@ -11842,7 +11776,6 @@ impl AdvancedAi {
     pub fn remap_unit_memory(&mut self, map: &BTreeMap<u32, u32>) {
         self.builder_support.clear();
         self.base.remap_unit_memory(map);
-        self.remap_envoy_road_units(map);
         // Recovery follows the host unit through a fresh-board rebuild. An
         // old native id can now belong to a healthy survivor, while a missing
         // mapping means the recovering unit is no longer on the host board.
@@ -14941,12 +14874,6 @@ impl AdvancedAi {
             return false;
         };
         if other == pid || !player.alive || player.is_barbarian {
-            return false;
-        }
-        // `siege-target-needs-a-road`: a rival whose siege was stood down for
-        // want of a road, with no land road from our cities to any of its
-        // cities, is out of the ranking while the road stays shut.
-        if self.siege_road_cuts_off(g, pid, other) {
             return false;
         }
 
@@ -18247,7 +18174,6 @@ impl AdvancedAi {
                 if from.class != "military"
                     || from.siege
                     || matches!(from.domain.as_deref(), Some("sea" | "air"))
-                    || self.amphibious_locked(uid)
                 {
                     return None;
                 }
@@ -23860,11 +23786,7 @@ impl AdvancedAi {
             for with in &military[index + 1..] {
                 let a = &g.units[unit];
                 let b = &g.units[with];
-                if a.kind != b.kind
-                    || self.combination_refused(*unit, *with)
-                    || self.amphibious_locked(*unit)
-                    || self.amphibious_locked(*with)
-                {
+                if a.kind != b.kind || self.combination_refused(*unit, *with) {
                     continue;
                 }
                 let tier = if native_rules {

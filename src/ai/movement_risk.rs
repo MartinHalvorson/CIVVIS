@@ -296,8 +296,6 @@ impl BasicAi {
                 candidates.push(pos);
             }
         }
-        let prefer_dry =
-            self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         let score = |pos| {
             let distance = g.wdist(pos, target);
             // A routed detour is actual progress even if hex distance grows.
@@ -306,12 +304,8 @@ impl BasicAi {
             } else {
                 distance
             };
-            -3.0 * f64::from(progress) + risk.score(g, pid, uid, pos, self.w.mv_threat)
-                - if prefer_dry && g.map.get(pos).is_some_and(|t| g.rules.is_water(t)) {
-                    super::WATER_MARCH_PENALTY
-                } else {
-                    0.0
-                }
+            -3.0 * f64::from(progress)
+                + risk.score(g, pid, uid, pos, self.w.mv_threat)
                 + self.livelock_penalty(uid, pos)
                 + if route_escape && Some(pos) == routed {
                     super::LIVELOCK_ESCAPE_VALUE

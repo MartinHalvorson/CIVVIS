@@ -1163,8 +1163,8 @@ impl AdvancedAi {
                                 .filter(|(rival, _)| self.campaign_target_legal(g, pid, *rival))
                                 .map(|(rival, _)| rival)
                         })
-                        // See `road_blocker_front` (`blocker-becomes-the-target`).
-                        .or_else(|| self.road_blocker_front(g, pid))
+                        // See `racer_blocker_front` (`racer-blocker-declares`).
+                        .or_else(|| self.racer_blocker_front(g, pid))
                         // `war-target-prices-the-walls`: behind every counter,
                         // contender and the Science leader, the elective
                         // capital pick below yields to a capital our fielded

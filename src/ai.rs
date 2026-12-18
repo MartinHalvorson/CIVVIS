@@ -222,24 +222,6 @@ pub(crate) const RANGED_HP_RESERVE: i32 = 20;
 /// rolls. `one_shot_recovery` reads the top of the roll instead.
 pub(crate) const COMBAT_ROLL_MAX: f64 = 1.2;
 
-/// Unlevied city-state forces defend the state and its immediate approaches;
-/// ownership transfers to the Suzerain while levied, so those units naturally
-/// use the major civilization's unrestricted tactical doctrine instead.
-/// What a land unit gives up by taking its march across water instead of around.
-///
-/// `tactical_step`'s score is distance-to-objective plus adjacent threat and
-/// support, with no terrain term — and a sea tile is both closer to an
-/// objective across a bay and free of the adjacent-enemy penalty, because the
-/// enemies stand on land. Open water therefore scored as the fastest and
-/// safest road simultaneously. An embarked unit cannot attack, cannot fortify,
-/// and defends at the era's flat `embarked_strength`, so the true cost of that
-/// tile is most of the unit.
-///
-/// Ships fixed rather than as a gene: the genome is pinned at 40 with a
-/// committed champion on that length, so `from_vec` indexing `v[40]` would
-/// panic. Earn a gene on evidence.
-pub(crate) const WATER_MARCH_PENALTY: f64 = 18.0;
-
 /// Probe: how many times the deployed controller reaches `garrison_step`.
 pub static GARRISON_STEP_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -2388,21 +2370,6 @@ pub struct BasicAi {
     /// declines the attack forever. Off for the frozen native controllers;
     /// on for the live bridge and the native repair bundle.
     camp_party: bool,
-    /// Keep the land army out of the water: exclude water from a land unit's
-    /// exploration goals, bring an already-embarked unit ashore whether or not
-    /// it has an upgrade waiting, and let `peacetime_step` know when
-    /// `military_step` fell through to it *at war*.
-    ///
-    /// Measured across 133 live runs: land combat units spend a mean 15% of
-    /// their unit-turns embarked (p90 48%, worst run 84%), and **21.7% mean —
-    /// 92.8% at worst — while one of our own cities is taking damage**. An
-    /// embarked unit cannot attack and defends at `embarked_strength`. See
-    /// `disembark_step`.
-    ///
-    /// Off for the frozen native controllers, whose recorded ladders would
-    /// otherwise shift underneath them, and enabled explicitly by the
-    /// Civilization VI bridge.
-    pub(crate) come_ashore: bool,
     /// A settler in the barbarians' hands is plunder to take back, not a
     /// duplicate to refuse: it is exempt from the duplicate/unusable-settler
     /// guard in `military_step`, outranks every other adjacent capture, and a
@@ -4252,7 +4219,6 @@ impl BasicAi {
             naval_recon_3: false,
             contact_fleet: false,
             camp_party: false,
-            come_ashore: false,
             barbarian_settler_capture: false,
             loyalty_rate_alarm: false,
             pingala_loyalty_runway: None,
@@ -7354,30 +7320,7 @@ impl BasicAi {
             .into_iter()
             .filter(|p| g.can_move(uid, *p))
             .collect();
-        // Dry land first for a land unit. This greedy step ranked neighbours on
-        // geometric distance alone, and `can_move` says yes to open water for
-        // every land unit once embarkation unlocks — so a straight line across
-        // a bay always beat walking around it, and the army marched into the
-        // sea. Embarked it cannot attack (`Game::apply` refuses it) or fortify.
-        //
-        // ⚠ The loop below `break`s on the first neighbour that fails to make
-        // progress, which is only sound while the order is by distance. So the
-        // non-improving neighbours are dropped here rather than re-sorted
-        // behind the dry ones — otherwise a dry tile that moves away from the
-        // target would cut off the improving water tiles behind it and the
-        // unit would simply stop. A water step is still reachable: it sorts
-        // last, and the A* fallback below is untouched, so a genuine ocean
-        // crossing still happens when no dry neighbour makes progress.
-        let prefer_dry =
-            self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
-        if prefer_dry {
-            let here = g.wdist(cur, target);
-            local.retain(|p| g.wdist(*p, target) < here);
-        }
-        local.sort_by_key_shared(|p| {
-            let wet = prefer_dry && g.map.get(*p).is_some_and(|tile| g.rules.is_water(tile));
-            (wet, g.wdist(*p, target), *p)
-        });
+        local.sort_by_key_shared(|p| (g.wdist(*p, target), *p));
         for next in local {
             if g.wdist(next, target) >= g.wdist(cur, target) {
                 break; // sorted: no remaining neighbor makes progress
