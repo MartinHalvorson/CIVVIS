@@ -2659,13 +2659,6 @@ pub struct QueryCache {
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
     air_patrols_stable: std::cell::RefCell<Option<(u64, AirPatrols)>>,
-    /// [`Game::ordinary_move_watch`]'s folds of the unit roster and the city
-    /// roster, each with the unit epoch or city generation it was taken at.
-    /// An ordinary move reads both folds before and after it; the next move's
-    /// "before" is almost always taken on the rosters the last move's "after"
-    /// read.
-    move_watch_units: std::cell::Cell<Option<(u64, u64)>>,
-    move_watch_cities: std::cell::Cell<Option<(u64, u64)>>,
     /// `suzerain_of` per city-state from the last moment nothing it reads
     /// changed. Most scopes follow an action that touched neither envoys nor
     /// cities, and the answer walks every major.
@@ -3034,20 +3027,6 @@ enum ActionReach {
     OwnCity(u32),
 }
 
-/// What [`Game::apply`] reads around an ordinary move to tell whether it did
-/// anything a kept city yield could notice.
-#[derive(PartialEq, Eq)]
-pub(super) struct OrdinaryMoveWatch {
-    /// The moving unit stands on a city centre (a garrison).
-    on_a_city_centre: bool,
-    /// How many seats every seat has met, summed.
-    contacts: usize,
-    /// Every unit's id and owner, folded.
-    units: u64,
-    /// Every city's id and owner, folded.
-    cities: u64,
-}
-
 impl QueryCache {
     /// An action is about to change the board. Nothing kept before it may
     /// answer for the board after it.
@@ -3183,8 +3162,6 @@ impl Clone for QueryCache {
             city_state_names_stable: std::cell::Cell::new(self.city_state_names_stable.get()),
             player_fast: std::cell::RefCell::new(self.player_fast.borrow().clone()),
             air_patrols_stable: std::cell::RefCell::new(self.air_patrols_stable.borrow().clone()),
-            move_watch_units: std::cell::Cell::new(self.move_watch_units.get()),
-            move_watch_cities: std::cell::Cell::new(self.move_watch_cities.get()),
             suzerain_stable: std::cell::RefCell::new(self.suzerain_stable.borrow().clone()),
             unit_territory_access_stable: std::cell::RefCell::new(
                 self.unit_territory_access_stable.borrow().clone(),
