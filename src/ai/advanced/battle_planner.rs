@@ -635,14 +635,22 @@ fn strike_reach_reading_into(
 }
 
 /// A unit [`DangerField::with_reach`] prices: a visible military unit of a
-/// seat at war with `pid` that can strike at all.
-pub(super) fn hostile_in_field(g: &Game, pid: usize, unit: &crate::game::Unit) -> bool {
+/// seat at war with `pid` that can strike at all. Visible is in this seat's
+/// sight (`visible`, its vision frame) and not hidden by camouflage: the live
+/// board holds no other hostile.
+pub(super) fn hostile_in_field(
+    g: &Game,
+    pid: usize,
+    visible: &crate::world::TileBits,
+    unit: &crate::game::Unit,
+) -> bool {
     if unit.owner == pid || !g.is_at_war(pid, unit.owner) {
         return false;
     }
     let spec = &g.rules.units[unit.kind];
     spec.class == "military"
         && (spec.is_melee_capable() || spec.has_ranged_attack())
+        && g.sees(visible, unit.pos)
         && g.unit_detected_by(unit, pid)
 }
 
@@ -1259,6 +1267,7 @@ impl DangerField {
     /// Collect visible hostile combat unit IDs for `pid` in ascending unit ID
     /// order using `war_mask_cached` and `units.by_owner_arc()` when available.
     fn collect_hostile_unit_ids(g: &Game, pid: usize) -> Vec<u32> {
+        let visible = g.player_vision_frame(pid);
         if let Some(mut mask) = g.war_mask_cached(pid) {
             if mask == 0 {
                 return Vec::new();
@@ -1277,6 +1286,7 @@ impl DangerField {
                         let spec = &g.rules.units[unit.kind];
                         if spec.class == "military"
                             && (spec.is_melee_capable() || spec.has_ranged_attack())
+                            && g.sees(&visible, unit.pos)
                             && g.unit_detected_by(unit, pid)
                         {
                             ids.push(uid);
@@ -1291,7 +1301,7 @@ impl DangerField {
         } else {
             g.units
                 .values()
-                .filter(|unit| hostile_in_field(g, pid, unit))
+                .filter(|unit| hostile_in_field(g, pid, &visible, unit))
                 .map(|unit| unit.id)
                 .collect()
         }
@@ -2522,10 +2532,11 @@ impl AdvancedAi {
                     field.reaches.len(),
                     fresh.reaches.len()
                 );
+                let visible = g.player_vision_frame(pid);
                 for unit in g
                     .units
                     .values()
-                    .filter(|unit| hostile_in_field(g, pid, unit))
+                    .filter(|unit| hostile_in_field(g, pid, &visible, unit))
                 {
                     let id = unit.id;
                     let envelope = envelopes

@@ -90,6 +90,8 @@ fn a_reinforcement_holds_short_of_a_step_the_rotation_would_undo() {
         ai.enable_shared_danger();
         // The live chariot that was walked forward and pulled back stood at 84.
         g.units.get_mut(&uid).unwrap().hp = 85;
+        // A Builder watches the ground ahead: the field prices what is seen.
+        g.spawn_test_unit("builder", 0, (14, 12));
         if hostile {
             for pos in [(16, 12), (15, 10), (15, 14), (16, 11)] {
                 g.spawn_test_unit("crossbowman", 1, pos);

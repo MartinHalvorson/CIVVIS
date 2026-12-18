@@ -2093,3 +2093,28 @@ fn battle_planner_prioritizes_killing_escort_stacked_with_enemy_settler() {
         "killing the escort stacked on an enemy Settler should outrank an identical bare Warrior"
     );
 }
+
+/// The danger field prices only hostiles the seat can see: an archer in the
+/// fog threatens nothing it knows of, and the same archer in sight does.
+#[test]
+fn the_danger_field_prices_only_hostiles_in_sight() {
+    let mut g = Game::new_full(2, 40, 24, 81_803, 300, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    let ours = g.spawn_test_unit("warrior", 0, (10, 10));
+    // Three tiles off: within an archer's reach after its move, out of a
+    // Warrior's two-tile sight.
+    g.spawn_test_unit("archer", 1, (13, 10));
+    let toward = (11, 10);
+    assert_eq!(danger(&g, 0, toward, ours), 0.0, "unseen");
+    g.spawn_test_unit("scout", 0, (12, 11));
+    assert!(danger(&g, 0, toward, ours) > 0.0, "seen");
+}
