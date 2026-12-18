@@ -5315,6 +5315,10 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    // The mirror holds only what the host showed this seat: a hostile seen as
+    // the frame opened stays known while our own units walk out of sight of
+    // it. See `Game::rival_unit_sight`.
+    planned_game.mark_observed_by(0);
     ai.native_plan_for_space_people(&mut planned_game, state);
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);

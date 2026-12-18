@@ -37,7 +37,10 @@ impl BasicAi {
         // A fog-honest seat (`fog_honest_targets`) counts only the enemy ships
         // it can see and the enemy ports on ground it has explored; the live
         // board holds no other. The frozen anchor reads them all.
-        let visible = self.fog_honest_targets.then(|| g.player_vision_frame(pid));
+        let visible = self
+            .fog_honest_targets
+            .then(|| g.rival_unit_sight(pid))
+            .flatten();
         let seen = |unit: &crate::game::Unit| {
             visible
                 .as_ref()

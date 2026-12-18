@@ -1353,6 +1353,7 @@ impl Game {
             track_fog_memory: self.track_fog_memory,
             track_war_ledger: self.track_war_ledger,
             planning_role: self.planning_role,
+            observed_by: Some(pid),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
