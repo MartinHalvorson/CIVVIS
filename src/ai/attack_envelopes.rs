@@ -942,6 +942,21 @@ impl BasicAi {
         mix(units_fold);
         mix(g.cities.len() as u64);
         mix(city_fp);
+        // What every owner knows; see `EnvelopeBoard::stamp`.
+        mix(Self::envelope_knowledge_fold(g));
+        hash
+    }
+
+    /// How many technologies and civics each player knows, folded: what an
+    /// enemy may embark on, cross and climb comes from its owner's trees.
+    /// See `EnvelopeBoard::stamp`.
+    fn envelope_knowledge_fold(g: &Game) -> u64 {
+        let mut hash = FINGERPRINT_SEED;
+        for player in g.players.iter() {
+            hash = (hash ^ (((player.techs.len() as u64) << 32) | player.civics.len() as u64))
+                .wrapping_mul(FINGERPRINT_SEED);
+            hash ^= hash >> 29;
+        }
         hash
     }
 
@@ -1338,7 +1353,13 @@ impl BasicAi {
             .envelope_board
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let stamp = (belligerence, city_fp, g.turn, g.current);
+        let stamp = (
+            belligerence,
+            city_fp,
+            g.turn,
+            g.current,
+            Self::envelope_knowledge_fold(g),
+        );
         let map_chain = g.map.tiles.write_chain();
         let inert = |unit: &crate::game::Unit| {
             asker == Some(unit.owner)
@@ -1579,7 +1600,13 @@ impl BasicAi {
             .envelope_board
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let stamp = (belligerence, city_fp, g.turn, g.current);
+        let stamp = (
+            belligerence,
+            city_fp,
+            g.turn,
+            g.current,
+            Self::envelope_knowledge_fold(g),
+        );
         let written = previous
             .as_ref()
             .filter(|prior| {
