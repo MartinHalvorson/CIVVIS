@@ -11892,3 +11892,43 @@ fn a_fog_honest_fallback_target_is_one_the_seat_has_seen() {
     g.players[0].explored.insert((16, 8));
     assert_eq!(ai.nearest_enemy(&g, 0, ours, &[1]), Some((16, 8)));
 }
+
+/// A fog-honest seat's home-barbarian alarm reads what it has seen: a raider
+/// five tiles out in the fog and a camp on unexplored ground raise nothing;
+/// in sight and explored they do, and a seat that reads through fog (the
+/// frozen anchor) is alarmed either way.
+#[test]
+fn a_fog_honest_barbarian_alarm_reads_only_what_the_seat_has_seen() {
+    let mut g = Game::new_full(1, 30, 20, 71_803, 300, 0, true);
+    let barb = g.barb_pid.expect("barbarians");
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.barb_camps.clear();
+    g.barb_camp_guards.clear();
+    g.found_city_for(0, (8, 10), None);
+    let mut ai = BasicAi::new();
+    let raider = g.spawn_test_unit("warrior", barb, (13, 10));
+    g.players[0].explored.remove(&(13, 10));
+    assert!(
+        ai.barbarian_presence_at_home_for_controller(&g, 0, HOME_CAMP_RADIUS),
+        "off"
+    );
+    ai.fog_honest_targets = true;
+    assert!(!ai.barbarian_presence_at_home_for_controller(&g, 0, HOME_CAMP_RADIUS));
+    g.spawn_test_unit("builder", 0, (12, 10));
+    assert!(ai.barbarian_presence_at_home_for_controller(&g, 0, HOME_CAMP_RADIUS));
+
+    g.remove_unit(raider);
+    let camp = (8, 16);
+    g.barb_camps.insert(camp, g.turn + 1_000);
+    g.players[0].explored.remove(&camp);
+    assert!(!ai.barbarian_presence_at_home_for_controller(&g, 0, HOME_CAMP_RADIUS));
+    g.players[0].explored.insert(camp);
+    assert!(ai.barbarian_presence_at_home_for_controller(&g, 0, HOME_CAMP_RADIUS));
+}
