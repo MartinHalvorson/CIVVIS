@@ -873,8 +873,8 @@ impl AdvancedAi {
         if tiles > reach {
             return None;
         }
-        let defence = g.city_strength(cid);
-        let walls = city.wall_hp > 0;
+        let (defence, wall_hp) = self.city_defence_as_seen(g, pid, cid);
+        let walls = wall_hp > 0;
         let breaker = if walls {
             Some(edge_breaker(g, pid, cid)?)
         } else {

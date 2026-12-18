@@ -174,6 +174,8 @@ fn an_infeasible_rival_is_not_a_target() {
     for pos in [at(7, 8), at(5, 8)] {
         spawn(&mut g, "warrior", 0, pos);
     }
+    // A Scout in sight of the fortress: a siege bill reads what is seen.
+    spawn(&mut g, "scout", 0, at(18, 8));
     let ai = on();
     assert!(
         !ai.war_policy_siege_feasible(&g, 0, fortress),
@@ -390,6 +392,8 @@ fn defended_front(seed: u64) -> (Game, AdvancedAi) {
     ] {
         spawn(&mut g, "warrior", 1, pos);
     }
+    // A Scout in sight of their capital: a siege bill reads what is seen.
+    spawn(&mut g, "scout", 0, at(22, 8));
     let mut ai = on();
     let plan = conquest(&g, None);
     ai.rebuild_force_groups(&g, 0, &plan);
@@ -488,12 +492,18 @@ fn a_damaged_city_under_active_domination_siege_gets_time_to_finish() {
         !ai.peace_offers.contains(&1),
         "recovery must not abandon a recent capital reduction"
     );
+    // The fixture's Scout watches from beside the city; it goes home too,
+    // and the seat keeps what it last saw there, as every turn records it.
+    ai.belief.observe(&g, 0);
+    let scout = *g.player_unit_ids(0).last().unwrap();
     g.units.get_mut(&soldier).unwrap().pos = original;
+    g.units.get_mut(&scout).unwrap().pos = at(4, 9);
     assert!(
         ai.war_policy_peace(&g, 0, 1).is_some(),
         "the army must remain nearby"
     );
     g.units.get_mut(&soldier).unwrap().pos = at(21, 8);
+    g.units.get_mut(&scout).unwrap().pos = at(22, 8);
     g.turn += g.standard_duration(12) + 1;
     ai.sieges.get_mut(&target).unwrap().assessed = g.turn;
     assert!(
