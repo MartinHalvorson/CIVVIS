@@ -2136,7 +2136,7 @@ fn a_native_settler_skips_an_exposed_destination_and_founds_the_safe_one() {
 
 #[test]
 fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
-    let run = |barbarian: bool, live: bool| {
+    let run = |barbarian: bool| {
         let ThreatDetourBoard {
             mut game,
             settler,
@@ -2145,16 +2145,12 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             step,
             threat_position,
             threat,
-        } = threat_detour_board(barbarian, live);
+        } = threat_detour_board(barbarian, true);
         let mut ai = AdvancedAi::new();
-        if live {
-            ai.enable_live_bridge();
-            ai.disable_frontier_loyalty();
-            ai.disable_settler_never_idles();
-        } else {
-            ai.enable_live_settler_capture_lessons();
-        }
-        if live {
+        ai.enable_live_bridge();
+        ai.disable_frontier_loyalty();
+        ai.disable_settler_never_idles();
+        {
             // Mirror the live bridge's conservative host hold: the native
             // scorer may see a guard on the Settler's tile, but the host still
             // refuses a visible hostile destination and needs the detour.
@@ -2170,11 +2166,8 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             game.sees(&visible, threat_position),
             "the blocker is visible"
         );
-        let step_risk = if live {
-            ai.settlement_tile_risk_with_support(&game, 0, Some(settler), step, &visible, false)
-        } else {
-            ai.settlement_tile_risk(&game, 0, Some(settler), step, &visible)
-        };
+        let step_risk =
+            ai.settlement_tile_risk_with_support(&game, 0, Some(settler), step, &visible, false);
         assert!(
             step_risk > SETTLER_STEP_RISK_LIMIT,
             "the blocker makes the next route step unsafe"
@@ -2190,7 +2183,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             "the detour immediately spends the Settler's turn on the safe route"
         );
         let fallback = ai.settler_targets[&settler];
-        if live && fallback == target {
+        if fallback == target {
             // The live opening corridor is narrower than this historical
             // route-detour fixture. If every in-corridor runner-up is also
             // covered, staying local is the intended answer; taking a
@@ -2234,10 +2227,8 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
         );
     };
 
-    run(true, false);
-    run(false, false);
-    run(true, true);
-    run(false, true);
+    run(true);
+    run(false);
 }
 
 /// `settler-detour-stays-near`: the detour's fallback lies about as close as

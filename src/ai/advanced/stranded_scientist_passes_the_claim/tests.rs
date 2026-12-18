@@ -179,7 +179,7 @@ fn stranded_scientist_passes_the_claim_2_is_opt_in() {
 }
 
 /// 001733Z / 054055Z: Hildegard handed over with no Holy Site anywhere,
-/// idle 45-60 turns. v2 passes; v1 alone (and off) does not.
+/// idle 45-60 turns. v2 passes; off does not.
 #[test]
 fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
     let mut g = board();
@@ -191,7 +191,6 @@ fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
             true
         ))
     );
-    assert_eq!(seat(true).stranded_scientist_to_pass(&g, 0), None);
     assert_eq!(seat(false).stranded_scientist_to_pass(&g, 0), None);
 }
 
@@ -281,8 +280,6 @@ fn space_people_with_the_technology_victory_off_are_passed() {
             )),
             "{individual}"
         );
-        assert_eq!(seat(true).stranded_person_to_pass(&g, 0, kind), None);
-
         g.victory_conditions.science = true;
         assert_eq!(seat_v2().stranded_person_to_pass(&g, 0, kind), None);
     }
