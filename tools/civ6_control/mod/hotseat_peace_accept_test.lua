@@ -105,6 +105,10 @@ local war = { [0] = true, [1] = true, [3] = true, [4] = true }
 diplomacy = {
 	HasMet = function(_, other) return other ~= 5 end,
 	IsAtWarWith = function(_, other) return war[other] == true end,
+	-- The turn each war began (`since`), nil when not set: no lock.
+	since = {},
+	GetAtWarChangeTurn = function(self, other) return self.since[other] end,
+	CanMakePeaceWith = function(self, other) return self.since[other] == nil or turn - self.since[other] >= 10 end,
 }
 local player = { GetDiplomacy = function() return diplomacy end }
 
@@ -734,8 +738,8 @@ check("moved past the budget: nothing accepted", tick(player, 2, turn), 0)
 check("written down", field(last("peace_ai_offer"), "accept_why"), "price_moved")
 check("no ACCEPTED", logged("send:ACCEPTED"), 0)
 
--- An accept that does not land: still at war a turn on. That war goes back
--- to the offer back.
+-- An accept that does not land: still at war a turn on. One miss is not
+-- the end of accepts; after two that war goes back to the offer back.
 trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
 turn = turn + 6
 pending, working = { [2] = { [4] = true } }, {}
@@ -747,12 +751,25 @@ pending, working = {}, {}
 for i = #events, 1, -1 do events[i] = nil end
 tick(player, 2, turn)
 check("still at war a turn on: written down as missed", field(last("peace_ai_offer"), "phase"), "accept_missed")
+check("one miss counted", trade.aiPeaceAcceptMissed[4], 1)
 trade.aiPeaceTried = {}
 turn = turn + 1
 pending, working = { [2] = { [4] = true } }, {}
 order("peace", 4)
 package(gifts)
-check("after a miss the next package is offered back", tick(player, 2, turn), 1)
+check("after one miss the next package is accepted again", tick(player, 2, turn), 1)
+check("ACCEPTED again", logged("send:ACCEPTED:2>4"), 1)
+check("not refused", logged("send:REJECTED"), 0)
+turn = turn + 1
+pending, working = {}, {}
+tick(player, 2, turn)
+check("a second miss counted", trade.aiPeaceAcceptMissed[4], 2)
+trade.aiPeaceTried = {}
+turn = turn + 1
+pending, working = { [2] = { [4] = true } }, {}
+order("peace", 4)
+package(gifts)
+check("after two misses the next package is offered back", tick(player, 2, turn), 1)
 check("refused", logged("send:REJECTED:2>4"), 1)
 check("our own peace proposed", logged("send:PROPOSED:2>4"), 1)
 check("not accepted", logged("send:ACCEPTED"), 0)
@@ -761,6 +778,45 @@ war[4] = nil
 tick(player, 2, turn)
 check("at peace the miss is forgotten", (trade.aiPeaceAcceptMissed or {})[4], nil)
 war[4] = true
+
+-- ★★ Inside the war's first ten turns (rhai5-match-20261218T054224Z, Khmer
+-- on the Culture seat from 171, its package accepted at 180 and missed):
+-- nothing is accepted, refused, offered back or asked, and no miss is
+-- counted; on the tenth turn the package is accepted.
+trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
+trade.aiPeaceLockSeen = nil
+turn = turn + 6
+diplomacy.since[4] = turn - 9
+package(gifts)
+check("nine turns into the war the peace order asks nothing", order("peace", 4), "peace_locked")
+check("their package: the tick sends nothing", tick(player, 2, turn), 0)
+check("nothing accepted", logged("send:ACCEPTED"), 0)
+check("nothing refused", logged("send:REJECTED"), 0)
+check("nothing offered back", logged("send:PROPOSED"), 0)
+check("written down as locked", field(last("peace_ai_offer"), "phase"), "peace_locked")
+check("with the turn the war began", field(last("peace_ai_offer"), "war_turn"), tostring(turn - 9))
+check("and the turns it needs", field(last("peace_ai_offer"), "war_min_turns"), "10")
+check("and the engine's own word", field(last("peace_ai_offer"), "can_make_peace"), "false")
+local lockedRows = 0
+for _, line in ipairs(events) do
+	if line:find("peace_locked", 1, true) then lockedRows = lockedRows + 1 end
+end
+check("written down once that turn", lockedRows, 1)
+check("no accept to read as missed", (trade.aiPeaceAccepted or {})[4], nil)
+turn = turn + 1
+check("the tenth turn: the package is accepted", tick(player, 2, turn), 1)
+check("ACCEPTED", logged("send:ACCEPTED:2>4"), 1)
+check("no miss counted", (trade.aiPeaceAcceptMissed or {})[4], nil)
+diplomacy.since[4] = nil
+CivvisControlConfig.HotseatAiPeaceLockTurns = 3
+trade.aiPeaceTried, trade.aiPeaceAccepted = {}, nil
+turn = turn + 6
+diplomacy.since[4] = turn - 3
+pending, working = { [2] = { [4] = true } }, {}
+package(gifts)
+check("HotseatAiPeaceLockTurns shortens the lock", tick(player, 2, turn), 1)
+CivvisControlConfig.HotseatAiPeaceLockTurns = nil
+diplomacy.since[4] = nil
 
 -- Switched off: offered back, as above.
 CivvisControlConfig.HotseatAiPeaceAccepts = false
