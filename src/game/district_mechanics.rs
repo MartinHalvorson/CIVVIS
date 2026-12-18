@@ -4247,7 +4247,8 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut success = game.clone();
     success.capture_city(objective, 2);
     success.do_liberate_city(2, objective).unwrap();
-    assert_eq!(success.players[2].diplomatic_favor, 150.0);
+    // 100 for liberating a living major's city, 100 for the emergency.
+    assert_eq!(success.players[2].diplomatic_favor, 200.0);
     assert_eq!(success.players[2].counters["emergency_heal_in:0"], 5);
     let enemy_city = success.player_city_ids(0)[0];
     let healer = success.spawn_test_unit("warrior", 2, success.cities[&enemy_city].pos);

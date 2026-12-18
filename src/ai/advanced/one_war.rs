@@ -732,7 +732,11 @@ impl AdvancedAi {
                 .player_city_ids(rival.id)
                 .into_iter()
                 .map(|cid| &g.cities[&cid])
-                .find(|city| city.is_capital && city.original_owner == rival.id)
+                .find(|city| {
+                    city.is_capital
+                        && city.original_owner == rival.id
+                        && g.players[pid].explored.contains(&city.pos)
+                })
             else {
                 continue;
             };
