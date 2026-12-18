@@ -415,7 +415,12 @@ fn a_wonder_finished_in_an_unseen_city_leaves_the_observers_build_list() {
 }
 
 /// Compare both flags, the number of writes and the order of those writes.
-fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
+/// What a frontier pass left: every tile's two assumptions, how far it moved
+/// the epoch, and the tiles it wrote since `base`, the chain the boards being
+/// compared share (`None` for a whole-map write). Two boards never share a
+/// chain past a whole-map write, so the writes since a common start are what
+/// can be compared.
+fn frontier_reading(view: &Game, base: u64) -> (Vec<(Pos, bool, bool)>, u64, Option<Vec<Pos>>) {
     (
         view.map
             .tiles
@@ -423,7 +428,7 @@ fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
             .map(|tile| (tile.pos, tile.assumed_traversable, tile.assumed_navigable))
             .collect(),
         view.map.tiles.epoch(),
-        view.map.tiles.write_chain(),
+        view.map.tiles.writes_since(base),
     )
 }
 
@@ -461,18 +466,19 @@ fn frontier_visits_match_the_coordinate_walk_across_seams_and_replaced_maps() {
             tile.assumed_traversable = i % 2 == 0;
             tile.assumed_navigable = i % 2 == 1;
         }
-        let original = frontier_reading(&view);
+        let base = view.map.tiles.write_chain();
+        let original = frontier_reading(&view, base);
         for depth in [0, 1, 2, 6, 60] {
             let mut actual = view.clone();
             let mut reference = view.clone();
             actual.grow_player_frontier(depth);
             reference.grow_player_frontier_by_ordered_set(depth);
             assert_eq!(
-                frontier_reading(&actual),
-                frontier_reading(&reference),
+                frontier_reading(&actual, base),
+                frontier_reading(&reference, base),
                 "map {n}, depth {depth}"
             );
-            assert_eq!(frontier_reading(&view), original);
+            assert_eq!(frontier_reading(&view, base), original);
         }
     }
 }
@@ -539,20 +545,25 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
                 "ordered sight and the tile bits disagree for seat {pid} on turn {}",
                 game.turn
             );
-            assert_eq!(frontier_reading(&view), frontier_reading(&reference));
+            let built = game.map.tiles.write_chain();
+            assert_eq!(
+                frontier_reading(&view, built),
+                frontier_reading(&reference, built)
+            );
             assert!(
                 view.map.tiles.values().any(|t| t.terrain == "unknown"),
                 "seat {pid} has nothing left to flood into"
             );
+            let base = view.map.tiles.write_chain();
             for depth in [0, 1, 2, 6, 60] {
                 let mut table = view.clone();
                 let mut ordered_set = view.clone();
                 table.grow_player_frontier(depth);
                 ordered_set.grow_player_frontier_by_ordered_set(depth);
-                let reading = frontier_reading(&table);
+                let reading = frontier_reading(&table, base);
                 assert_eq!(
                     reading,
-                    frontier_reading(&ordered_set),
+                    frontier_reading(&ordered_set, base),
                     "seat {pid} at depth {depth}, turn {}",
                     game.turn
                 );
@@ -573,9 +584,10 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
     // The view itself is built with the table, and at the depth it uses the
     // two give one view.
     let mut again = played.player_decision_view(0);
-    let built = frontier_reading(&again);
+    let base = again.map.tiles.write_chain();
+    let built = frontier_reading(&again, base);
     again.grow_player_frontier_by_ordered_set(6);
-    assert_eq!(built.0, frontier_reading(&again).0);
+    assert_eq!(built.0, frontier_reading(&again, base).0);
 }
 
 /// A map whose grid holds a tile outside its own rectangle has no slot for
@@ -616,10 +628,14 @@ fn the_frontier_table_agrees_on_a_grid_with_a_tile_outside_its_rectangle() {
     }
     let mut table = view.clone();
     let mut ordered_set = view.clone();
+    let base = view.map.tiles.write_chain();
     table.grow_player_frontier(6);
     ordered_set.grow_player_frontier_by_ordered_set(6);
-    assert_eq!(frontier_reading(&table), frontier_reading(&ordered_set));
-    assert!(frontier_reading(&table)
+    assert_eq!(
+        frontier_reading(&table, base),
+        frontier_reading(&ordered_set, base)
+    );
+    assert!(frontier_reading(&table, base)
         .0
         .iter()
         .any(|(_, land, water)| *land || *water));
