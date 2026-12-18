@@ -678,7 +678,55 @@ impl BasicAi {
     /// without moving anything. A serial path that moves a unit between two
     /// steps still recomputes, because the moved unit's zone of control is
     /// part of every enemy's reach; the exact key does not pretend otherwise.
+    ///
+    /// A fog-honest seat (`fog_honest_targets`) reads only the envelopes of
+    /// hostiles on tiles in its sight: the live board holds no other, and a
+    /// unit that fled an army in the fog was reading what no player could.
+    /// The full table is still computed and kept exactly as before (the
+    /// frozen anchor and barbarians read it whole); the seen part is a
+    /// filter over it, memoized on the table and the vision frame, so it
+    /// keeps the table's `Arc` identity whenever every hostile is in sight.
     pub(crate) fn enemy_attack_envelopes(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> std::sync::Arc<AttackEnvelopes> {
+        let all = self.enemy_attack_envelopes_through_fog(g, pid);
+        if !self.fog_honest_targets || all.is_empty() {
+            return all;
+        }
+        let visible = g.player_vision_frame(pid);
+        let mut slot = self
+            .seen_envelopes_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((table, frame, seen)) = slot.as_ref() {
+            if std::sync::Arc::ptr_eq(table, &all) && std::sync::Arc::ptr_eq(frame, &visible) {
+                return std::sync::Arc::clone(seen);
+            }
+        }
+        let in_sight = |uid: &u32| {
+            g.units
+                .get(uid)
+                .is_some_and(|unit| g.sees(&visible, unit.pos))
+        };
+        let seen = if all.iter().all(|(uid, _)| in_sight(uid)) {
+            std::sync::Arc::clone(&all)
+        } else {
+            std::sync::Arc::new(
+                all.iter()
+                    .filter(|(uid, _)| in_sight(uid))
+                    .cloned()
+                    .collect::<AttackEnvelopes>(),
+            )
+        };
+        *slot = Some((all, visible, std::sync::Arc::clone(&seen)));
+        seen
+    }
+
+    /// Every hostile's envelope whatever this seat can see, the table
+    /// [`Self::enemy_attack_envelopes`] filters for a fog-honest seat.
+    fn enemy_attack_envelopes_through_fog(
         &self,
         g: &Game,
         pid: usize,
@@ -3115,3 +3163,5 @@ mod exactness_tests;
 mod own_inert_units_tests;
 #[cfg(test)]
 mod roster_tests;
+#[cfg(test)]
+mod seen_tests;

@@ -1309,6 +1309,13 @@ impl EnvelopeReach {
 /// can strike next turn. Shared, so a per-enemy cache hit costs a refcount.
 pub(crate) type AttackEnvelopes = Vec<(u32, std::sync::Arc<EnvelopeReach>)>;
 
+/// See `BasicAi::seen_envelopes_cache`.
+type SeenEnvelopes = (
+    std::sync::Arc<AttackEnvelopes>,
+    std::sync::Arc<crate::world::TileBits>,
+    std::sync::Arc<AttackEnvelopes>,
+);
+
 /// One envelope table and the union of every tile in it, kept together so a
 /// reader can tell whether the union still describes the table it holds. See
 /// [`BasicAi::covered_tiles`]. The union is only ever asked whether it holds
@@ -2535,6 +2542,11 @@ pub struct BasicAi {
         std::sync::Arc<std::sync::Mutex<crate::fast_map::FastMap<u32, EnemyEnvelope>>>,
     /// The board those envelopes were measured against. See [`EnvelopeBoard`].
     envelope_board: std::sync::Arc<std::sync::Mutex<Option<EnvelopeBoard>>>,
+    /// The envelope table a fog-honest seat reads: the full table, the vision
+    /// frame it was filtered against, and what that frame sees of it. Keyed
+    /// by both `Arc`s' identity, which the slot holds alive. See
+    /// [`Self::enemy_attack_envelopes`].
+    seen_envelopes_cache: std::sync::Arc<std::sync::Mutex<Option<SeenEnvelopes>>>,
     /// Every tile any hostile envelope covers, unioned once and kept against
     /// the exact envelope table it was built from. See [`Self::covered_tiles`].
     #[cfg(test)]
@@ -4244,6 +4256,7 @@ impl BasicAi {
                 crate::fast_map::FastMap::default(),
             )),
             envelope_board: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            seen_envelopes_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             #[cfg(test)]
             covered_tiles_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             safe_healing_targets_cache: FreshOnClone::default(),
