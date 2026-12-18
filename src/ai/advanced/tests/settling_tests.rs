@@ -2152,7 +2152,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             ai.disable_frontier_loyalty();
             ai.disable_settler_never_idles();
         } else {
-            ai.enable_settler_threat_detour();
+            ai.enable_live_settler_capture_lessons();
         }
         if live {
             // Mirror the live bridge's conservative host hold: the native
@@ -2262,7 +2262,7 @@ fn a_settler_threat_detour_stays_near_or_keeps_the_site() {
         // The plain detour on this board takes a safe runner-up (the board
         // was selected for one), whatever its distance.
         let mut plain = AdvancedAi::new();
-        plain.enable_settler_threat_detour();
+        plain.enable_live_settler_capture_lessons();
         plain.settler_targets.insert(settler, target);
         let plain_fallback = plain
             .detour_settler_around_visible_threat(&game, 0, settler, target)
@@ -2270,7 +2270,7 @@ fn a_settler_threat_detour_stays_near_or_keeps_the_site() {
         assert_ne!(plain_fallback, target);
 
         let mut near = AdvancedAi::new();
-        near.enable_settler_threat_detour();
+        near.enable_live_settler_capture_lessons();
         near.enable_settler_detour_stays_near();
         near.settler_targets.insert(settler, target);
         match near.detour_settler_around_visible_threat(&game, 0, settler, target) {

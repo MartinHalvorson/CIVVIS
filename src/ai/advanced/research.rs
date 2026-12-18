@@ -1348,7 +1348,7 @@ impl AdvancedAi {
                 GrandStrategy::Culture if self.culture_heritage_unlock_goal(g, pid).is_some() => {
                     self.culture_heritage_unlock_goal(g, pid)
                 }
-                // See `government_ladder`: the same sentence one rung up. The
+                // See `government_ladder_rung`: the same sentence one rung up. The
                 // tier-1 arm above exists because "a victory beeline cannot
                 // usefully precede the government's policy capacity"; tier 2
                 // is where two thirds of that capacity actually is, and no
@@ -1535,7 +1535,7 @@ impl AdvancedAi {
     }
 
     /// The civic that unlocks the tier-2 government this lane would adopt, or
-    /// `None` when the ladder has nothing to climb. See `government_ladder`.
+    /// `None` when the ladder has nothing to climb. See `government_ladder_rung`.
     ///
     /// The pairs mirror `strategic_government`'s own priority lists, so the
     /// civic chased is the government that will actually be adopted when it
@@ -1555,7 +1555,7 @@ impl AdvancedAi {
         pid: usize,
         objective: GrandStrategy,
     ) -> Option<&'static str> {
-        if !self.government_ladder && !self.government_ladder_2 && !self.government_ladder_3 {
+        if !self.government_ladder_2 && !self.government_ladder_3 {
             return None;
         }
         if !g.players[pid]
@@ -1567,24 +1567,7 @@ impl AdvancedAi {
         if self.government_ladder_3 {
             return self.government_ladder_route(g, pid, objective);
         }
-        if self.government_ladder_2 {
-            return self.government_ladder_rung(g, pid, objective);
-        }
-        if g.turn as f64 > g.max_turns.max(1) as f64 * GOVERNMENT_LADDER_WINDOW {
-            return None;
-        }
-        let ladder: [&str; 3] = match objective {
-            GrandStrategy::Conquest => ["divine_right", "reformed_church", "exploration"],
-            GrandStrategy::Religion => ["reformed_church", "divine_right", "exploration"],
-            _ => ["exploration", "divine_right", "reformed_church"],
-        };
-        if ladder
-            .iter()
-            .any(|civic| g.players[pid].civics.contains(&Name::new(civic)))
-        {
-            return None;
-        }
-        ladder.into_iter().next()
+        self.government_ladder_rung(g, pid, objective)
     }
 
     /// `government-ladder-2`: the same climb, but it does not stop at tier two

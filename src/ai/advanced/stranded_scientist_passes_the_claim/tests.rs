@@ -4,8 +4,6 @@ use crate::ai::advanced::VictoryTarget;
 use crate::game::Item;
 use crate::Pos;
 
-const TAG: &str = "stranded-scientist-passes-the-claim";
-
 /// Four majors, each with one city, all met by seat 0; nobody holds a Campus
 /// until a test lays one.
 fn board() -> Game {
@@ -65,14 +63,9 @@ fn offer(g: &mut Game, individual: &str, due: bool) {
 fn seat(enabled: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     if enabled {
-        ai.enable_stranded_scientist_passes_the_claim();
+        ai.enable_stranded_scientist_passes_the_claim_2();
     }
     ai
-}
-
-#[test]
-fn stranded_scientist_passes_the_claim_is_opt_in() {
-    opt_in_off_in_both_controllers(TAG, |ai| ai.stranded_scientist_passes_the_claim);
 }
 
 /// 172005Z / 181048Z: every foreign Campus belongs to the duel rival we are

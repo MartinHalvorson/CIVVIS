@@ -45,11 +45,10 @@ fn coastal_arrival(seed: u64) -> (Game, AdvancedAi, u32, Pos, Pos) {
     let uid = game.spawn_test_unit("settler", 0, site);
     let mut ai = AdvancedAi::new();
     // The live seat founded beside the Galleys: its Settler reached the
-    // arrival branch. The default test AI's threat detour would walk it away
-    // first, so the fixture plays the branch under test.
-    ai.settler_threat_detour = false;
+    // arrival branch. The threat detour would walk it away first; the default
+    // test AI has it off, so the fixture plays the branch under test.
     assert!(
-        !ai.settler_threat_detour_on(),
+        !ai.settler_routing_recovery_on(),
         "the fixture reaches the arrival branch"
     );
     // As live: `settlement-safety` is not played on the live seat (summary

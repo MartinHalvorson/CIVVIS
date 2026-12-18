@@ -57,7 +57,6 @@ fn profitable_workshop_keeps_full_priority_in_every_named_lane() {
         named.chain_payback_window_2 = false;
         let mut adaptive = named.clone();
         adaptive.victory_target = None;
-        adaptive.enable_industrial_chain_debt();
         assert_eq!(horizon(&named, &game, cid, &item, 0.0), 1.0);
         let counts = named.counts(&game, 0);
         assert!(
