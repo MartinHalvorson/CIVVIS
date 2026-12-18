@@ -1442,7 +1442,7 @@ impl AdvancedAi {
         let mut other_len = 0usize;
         let mut other_overflow: Vec<Pos> = Vec::new();
         for c in g.cities.values() {
-            if c.owner != pid && !g.players[c.owner].is_barbarian {
+            if self.settlement_reads_city(g, pid, c) {
                 if other_overflow.is_empty() && other_len < other_stack.len() {
                     other_stack[other_len] = c.pos;
                     other_len += 1;
@@ -1706,7 +1706,7 @@ impl AdvancedAi {
             let other_cities: Arc<Vec<Pos>> = Arc::new(
                 g.cities
                     .values()
-                    .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+                    .filter(|c| self.settlement_reads_city(g, pid, c))
                     .map(|c| c.pos)
                     .collect(),
             );
@@ -1777,7 +1777,7 @@ impl AdvancedAi {
         let mut other_len = 0usize;
         let mut other_overflow: Vec<Pos> = Vec::new();
         for c in g.cities.values() {
-            if c.owner != pid && !g.players[c.owner].is_barbarian {
+            if self.settlement_reads_city(g, pid, c) {
                 if other_overflow.is_empty() && other_len < other_stack.len() {
                     other_stack[other_len] = c.pos;
                     other_len += 1;
@@ -2034,13 +2034,23 @@ impl AdvancedAi {
         score
     }
 
+    /// Whether a site's value counts `city` as a rival's: not ours, not a
+    /// barbarian's, and known to this seat. A fog-honest seat
+    /// (`battlefront_observation`; the frozen anchor reads every city) knows a
+    /// city on ground it has explored, as the live board does.
+    fn settlement_reads_city(&self, g: &Game, pid: usize, city: &crate::game::City) -> bool {
+        city.owner != pid
+            && !g.players[city.owner].is_barbarian
+            && (!self.battlefront_observation || g.players[pid].explored.contains(&city.pos))
+    }
+
     /// `CIVVIS_SETTLEMENT_ATLAS_AUDIT`: every value a restart kept is derived
     /// again on the board it is now asked about, and a difference panics.
     fn audit_settlement_atlas(&self, g: &Game, pid: usize, kept: &[(Pos, f64)]) {
         let other_cities: Vec<Pos> = g
             .cities
             .values()
-            .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+            .filter(|c| self.settlement_reads_city(g, pid, c))
             .map(|c| c.pos)
             .collect();
         let flat_dist = FlatDist::of(&g.map);
@@ -3701,11 +3711,7 @@ impl SettlementAtlas {
         explored: Option<&crate::explored_set::ExploredSet>,
     ) {
         // Cities uses IdMap, whose iteration is in ascending ID order.
-        let cities: Vec<(u32, Pos, usize)> = g
-            .cities
-            .values()
-            .map(|city| (city.id, city.pos, city.owner))
-            .collect();
+        let cities: Vec<(u32, Pos, usize)> = atlas_cities(g, inputs.pid).collect();
         let forget = SETTLEMENT_ATLAS_TEST.with(|test| test.get().forget);
         if !self.values.is_empty() {
             let changed = self
@@ -3764,6 +3770,8 @@ mod founding_yields_tests;
 mod maya_ring_tests;
 #[cfg(test)]
 mod native_scout_retreat_tests;
+#[cfg(test)]
+mod rival_city_fog_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
 fn settle_prefilter_audit() -> bool {
