@@ -57,7 +57,7 @@ impl AdvancedAi {
     /// has walked [`FOG_STRANDED_STANDARD`] standard turns and, with only
     /// version two on, stands within [`STRANDED_SITE_REACH`] tiles of it.
     pub(super) fn fog_veto_yields(&self, g: &Game, pid: usize, site: Pos) -> bool {
-        if !self.fog_yields_to_a_stranded_settler {
+        if !self.fog_yields_to_a_stranded_settler && !self.fog_yields_to_a_stranded_settler_2 {
             return false;
         }
         let near_only = !self.fog_yields_to_a_stranded_settler;

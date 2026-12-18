@@ -6310,6 +6310,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
