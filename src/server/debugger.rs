@@ -2051,19 +2051,11 @@ impl Session {
     }
 
     /// Play whole turns with the seat's agent, one after another, `turns` of
-    /// them at most: what a run of that many steps does, asked for once.
-    ///
-    /// It stops early where a run stops (a breakpoint, the end of the game),
-    /// and why is left in the timeline as a step leaves it. Every turn played
-    /// keeps its mark, as a step's does, so any of them is walked back to.
-    /// The answer is how the seat stood as each of those turns opened
-    /// (`obs::standing`), which is all that something playing a world
-    /// forward to see how it comes out reads of the turns on the way.
-    pub fn debug_play(&mut self, turns: u32) -> Vec<Value> {
-        self.debug_play_read(turns).0
-    }
-
-    /// [`Session::debug_play`], with what each turn read for the terms of the
+    /// them at most: what a run of that many steps does, asked for once. It
+    /// stops early where a run stops (a breakpoint, the end of the game), and
+    /// every turn played keeps its mark, as a step's does. The answer is how
+    /// the seat stood as each of those turns opened (`obs::standing`), with
+    /// what each turn read for the terms of the
     /// objective a search set (`autosearch::Objective::read`), and the turn a
     /// Must Avoid broken for good ended the play on, if one did. A turn that
     /// breaks one is still played and read: it is where the line ends.
@@ -2740,7 +2732,7 @@ impl Session {
                         Err("this game has no turn left to play".to_string())
                     }
                 }
-                // A run of steps asked for once (`debug_play`).
+                // A run of steps asked for once (`debug_play_read`).
                 "play" => match request["turns"]
                     .as_u64()
                     .filter(|turns| (1..=u64::from(PLAY_MOST)).contains(turns))

@@ -4,7 +4,7 @@
 //! `effective_victory_conditions`, `victory_eligible` and
 //! `victory_lane_open` say which victories this game can be won by.
 //! `score_parts`, the science-victory points, `culture_turns_to_victory`,
-//! `victory_races`, `victory_threat` and `leading_victory_lanes` measure the
+//! `victory_races` and `leading_victory_lanes` measure the
 //! races. `victory_label` names them, and `set_winner` ends the game.
 //!
 //! How a game ends: `check_elimination` and `check_domination` after a
@@ -454,40 +454,8 @@ impl Game {
         }
     }
 
-    /// How close `pid` is to winning by any enabled race another empire could
-    /// actually interfere with, as a percentage.
-    ///
-    /// Score is deliberately excluded. It is not a race to a threshold but a
-    /// standing measured when the clock runs out, so its meter fills for
-    /// everybody as the game ages and folding it in would turn this back into
-    /// "who has the biggest empire" — the signal the AI already had.
-    pub fn victory_threat(&self, pid: usize) -> f64 {
-        if !self.victory_eligible(pid) {
-            return 0.0;
-        }
-        let leading_score = self
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-            .map(|p| self.team_score_rank_key(p.id).0)
-            .max()
-            .unwrap_or(0);
-        let races = self.victory_races(pid, leading_score);
-        let enabled = &self.victory_conditions;
-        [
-            (enabled.science, races.science),
-            (enabled.culture, races.culture),
-            (enabled.religious, races.religious),
-            (enabled.diplomatic, races.diplomatic),
-            (enabled.domination, races.domination),
-        ]
-        .into_iter()
-        .filter_map(|(on, progress)| on.then_some(progress))
-        .fold(0.0_f64, f64::max)
-    }
-
-    /// Which open victory lanes `pid` is furthest along, by the same race
-    /// progress [`Self::victory_threat`] takes the maximum of.
+    /// Which open victory lanes `pid` is furthest along, by the race progress
+    /// of [`Self::victory_races`].
     ///
     /// This is what the Mercy Rule's notation names, so it answers with the
     /// lanes rather than the number, and with every lane tied at the front

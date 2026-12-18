@@ -181,7 +181,7 @@ impl Game {
     /// Whether the city centre stands on fresh water, and whether it is
     /// coastal. Both decide the housing floor, and an Aqueduct's whole worth
     /// is the gap between the two floors — so the test lives in one place and
-    /// `city_housing` and `aqueduct_housing_gain` read it from here.
+    /// `city_housing` reads it from here.
     pub(super) fn city_water(&self, city: &City) -> (bool, bool) {
         self.city_site_water(city.owner, city.pos)
     }
@@ -189,10 +189,6 @@ impl Game {
     /// The housing a city centre carries before any building, improvement or
     /// district adds to it: fresh water 5, coastal 3, otherwise 2, and an
     /// Aqueduct raises the floor to 7 on fresh water or 6 without it (Civ 6).
-    ///
-    /// ⚠ Stated ONCE. `aqueduct_housing_gain` is this function's difference
-    /// across `has_aqueduct`, so a governor deciding whether an Aqueduct is
-    /// worth building cannot disagree with the model that pays for it.
     pub(crate) fn city_housing_floor(fresh: bool, coastal: bool, has_aqueduct: bool) -> f64 {
         if has_aqueduct {
             if fresh {
@@ -207,23 +203,6 @@ impl Game {
         } else {
             2.0
         }
-    }
-
-    /// What an Aqueduct this city does not yet have would add to its housing:
-    /// **+2** on fresh water, **+3** coastal, **+4** on a dry inland centre.
-    /// Zero once one is standing.
-    ///
-    /// This is the largest single housing step available to an early city and
-    /// the district that supplies it is the cheapest in the ruleset (36), which
-    /// is why the chooser is given the number rather than a flat weight — the
-    /// dry city that needs it most gains twice what a river city does.
-    pub fn aqueduct_housing_gain(&self, city: &City) -> f64 {
-        if self.city_has_active_district_family(city, HousingNames::get().aqueduct) {
-            return 0.0;
-        }
-        let (fresh, coastal) = self.city_water(city);
-        Self::city_housing_floor(fresh, coastal, true)
-            - Self::city_housing_floor(fresh, coastal, false)
     }
 
     /// Housing headroom: what the city may still grow into before

@@ -625,8 +625,7 @@ struct ClosestVictory {
 
 /// The enabled victory race this seat is closest to finishing.
 ///
-/// The five races that end the game by reaching a threshold, and, as in
-/// [`Game::victory_threat`], not Score. A Score victory is not a race at all —
+/// The five races that end the game by reaching a threshold, not Score. A Score victory is not a race at all —
 /// it is the standing when the clock runs out — and its meter is a ratio to the
 /// current leader, which on turn 30 makes a two-point Score lead read as a
 /// third of a victory. That reading belongs to the Score term above, which

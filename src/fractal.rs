@@ -40,9 +40,8 @@ impl Fractal {
         Self::new_inner(rng, width, height, grain, true)
     }
 
-    /// Build a field for point samples only. Terrain and relief fields often
-    /// cut a percentile over a selected land set, which is indexed by
-    /// [`Self::percentile_within`] and does not need a second map-wide index.
+    /// Build a field for point samples only, with no map-wide percentile
+    /// index.
     pub fn new_without_index(rng: &mut Rng, width: i32, height: i32, grain: u32) -> Self {
         Self::new_inner(rng, width, height, grain, false)
     }
@@ -195,30 +194,6 @@ impl Fractal {
     /// the world" is expressed independently of the field's own distribution.
     pub fn percentile(&self, percent: u32) -> u8 {
         Self::select_percentile(&self.histogram, self.indexed_len, percent)
-    }
-
-    /// The same percentile, measured over a chosen subset of the map. The
-    /// stock generator reads elevation percentiles off every plot including
-    /// open ocean, which only works because its continents cover a predictable
-    /// share of the world; sampling the land itself keeps a band like "the
-    /// highest six percent" worth the same fraction of a continent whatever
-    /// shape the map script gave it.
-    pub fn percentile_within(
-        &self,
-        cells: impl IntoIterator<Item = (i32, i32)>,
-        percent: u32,
-    ) -> u8 {
-        let mut histogram = [0; 256];
-        let mut len = 0;
-        for (col, row) in cells {
-            histogram[self.at(col, row) as usize] += 1;
-            len += 1;
-        }
-        if len == 0 {
-            self.percentile(percent)
-        } else {
-            Self::select_percentile(&histogram, len, percent)
-        }
     }
 
     /// Select several percentiles from one chosen cell set. Tectonic bands

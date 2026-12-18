@@ -14287,7 +14287,7 @@ impl AdvancedAi {
     /// Diagnostic seam: what this planner believes `target`'s best race is,
     /// and how far along it reads. These are the exact numbers the denial
     /// layer gates on, exposed so a census can compare them against
-    /// [`Game::victory_threat`] instead of re-deriving the formula — a second
+    /// [`Game::victory_races`] instead of re-deriving the formula — a second
     /// implementation is how a HUD and an AI end up disagreeing about who is
     /// about to win. Reads nothing from `self`, so any planner may ask.
     pub fn rival_pressure(&self, g: &Game, target: usize) -> (GrandStrategy, i32) {
