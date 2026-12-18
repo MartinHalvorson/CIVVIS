@@ -11,6 +11,7 @@
   },
   "river_flood": {
     "per_game": 12.0,
+    "per_intensity": [0.0, 3.1, 4.5, 6.5, 6.5],
     "severities": 3,
     "unit_damage": 20.0,
     "pillage_chance": [0.5, 0.8, 1.0],

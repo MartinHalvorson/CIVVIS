@@ -400,9 +400,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // --rival-mod rhai-5` attaches to rival chairs. Nothing attaches them
     // otherwise, so no shipped rule changed.
     // 2026-12-17: Seastead and Vampire Castle cannot touch their own kind.
+    // 2026-12-18: Floodplains and Volcanic Soil stay under districts and
+    // wonders (`Features_XP2.ValidDistrictPlacement`), and a river floods as
+    // often as the three flood rows of `RandomEvent_Frequencies` say.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:d88da53d35f5c32b"
+        "fnv1a64:20dad6dd5f244973"
     );
 }
 

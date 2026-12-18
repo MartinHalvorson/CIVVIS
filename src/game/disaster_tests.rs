@@ -323,10 +323,11 @@ fn a_higher_intensity_activates_more_volcanoes_and_fires_more_often() {
     assert!((0.30..0.60).contains(&(minimal as f64 / volcanoes.len() as f64)));
     assert!((0.85..1.0).contains(&(hyperreal as f64 / volcanoes.len() as f64)));
 
+    // The shipped flood rows: Light 3.1 a game, Hyperreal 6.5.
     game.disaster_intensity = 1;
     let quiet = game.disaster_rate("river_flood");
     game.disaster_intensity = 4;
-    assert!(game.disaster_rate("river_flood") > quiet * 4.0);
+    assert!(game.disaster_rate("river_flood") > quiet * 2.0);
 }
 
 #[test]
@@ -1224,4 +1225,20 @@ fn a_save_carries_the_dial_only_when_it_was_turned() {
     assert_eq!(restored.disaster_frequency(), 30.0);
     let restored: Game = serde_json::from_value(shipped).unwrap();
     assert_eq!(restored.disaster_frequency(), 1.0);
+}
+
+/// ★ A river floods as often as Gathering Storm's `RandomEvent_Frequencies`
+/// rows say: Moderate, Major and 1000-Year floods add to Light 3.1, Moderate
+/// 4.5, Heavy 6.5 and Hyperreal 6.5 a game. The generic ladder gave 12 at
+/// Moderate, so a district on its floodplains flooded 2.7 times too often.
+#[test]
+fn rivers_flood_as_often_as_the_shipped_rows_say() {
+    let mut game = Game::new_full(2, 40, 24, 900, 500, 0, false);
+    let counts: Vec<f64> = (0..=4)
+        .map(|setting| {
+            game.disaster_intensity = setting;
+            game.disaster_rate("river_flood")
+        })
+        .collect();
+    assert_eq!(counts, vec![0.0, 3.1, 4.5, 6.5, 6.5]);
 }
