@@ -24704,6 +24704,7 @@ impl AdvancedAi {
         self.observe_taken_civilians(g, pid);
         self.base.minor = g.players[pid].is_minor;
         self.base.barb = g.players[pid].is_barbarian;
+        self.base.fog_honest_targets = self.battlefront_observation && !self.base.barb;
         // `fresh-war-holds-the-home`: a war declared on us since our last
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
