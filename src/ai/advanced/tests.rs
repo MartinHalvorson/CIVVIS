@@ -22859,3 +22859,61 @@ fn production_and_opt_in_rows_are_real() {
         "opting in must actually flip the opt-in's flag on"
     );
 }
+
+/// `gene_screen --rivals oldguard`'s chair is the frozen anchor with the
+/// current controller's unit handling, and only that: the anchor keeps every
+/// one of those switches off, and the chair plans as the anchor does.
+#[test]
+fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
+    let anchor = AdvancedAi::legacy();
+    let chair = AdvancedAi::oldguard_rival_chair();
+    let current = AdvancedAi::new();
+    for (name, anchor_on, chair_on, current_on) in [
+        (
+            "barbarian tactics",
+            anchor.base.barbarian_tactics,
+            chair.base.barbarian_tactics,
+            current.base.barbarian_tactics,
+        ),
+        (
+            "adjacent camp clear",
+            anchor.base.adjacent_camp_clear,
+            chair.base.adjacent_camp_clear,
+            current.base.adjacent_camp_clear,
+        ),
+        (
+            "precise evacuation",
+            anchor.base.precise_evacuation,
+            chair.base.precise_evacuation,
+            current.base.precise_evacuation,
+        ),
+        (
+            "current movement",
+            !anchor.base.legacy_movement,
+            !chair.base.legacy_movement,
+            !current.base.legacy_movement,
+        ),
+        (
+            "settlement safety",
+            anchor.settlement_safety,
+            chair.settlement_safety,
+            current.settlement_safety,
+        ),
+    ] {
+        assert!(!anchor_on, "the frozen anchor keeps {name} off");
+        assert!(chair_on, "the oldguard chair carries {name}");
+        assert!(current_on, "{name} is what a current controller carries");
+    }
+    // Everything it plans stays the anchor's.
+    assert_eq!(chair.victory_target(), anchor.victory_target());
+    assert_eq!(chair.plan_city_target, anchor.plan_city_target);
+    assert_eq!(chair.land_grab, anchor.land_grab);
+    assert_eq!(
+        chair.battlefront_observation,
+        anchor.battlefront_observation
+    );
+    assert_eq!(
+        chair.base.legacy_defender_purchases,
+        anchor.base.legacy_defender_purchases
+    );
+}

@@ -1047,7 +1047,10 @@ const FAITHFUL_KIND: &str = "firaxis-faithful";
 /// probes agree tracks live Firaxis win rates from Prince to Deity
 /// (`docs/GENE_SCREEN.md`, "Calibration"). Gives every game to the calibrated
 /// field instead of spending two games in three on uncalibrated `firaxis-mix`
-/// chairs.
+/// chairs. Since 2026-12-18 the chair handles its units as a current
+/// controller does (`AdvancedAi::oldguard_rival_chair`): the frozen anchor
+/// lost 5.7 Settlers and 14.6 Builders a game to barbarians, which no live
+/// rival does. The `legacy` kind of the `firaxis-mix` rotation is unchanged.
 const OLDGUARD_KIND: &str = "oldguard";
 
 /// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beats the
@@ -1366,7 +1369,8 @@ fn rival_mode_games(
 /// rival plays; the other kinds ignore it.
 fn rival_seat(kind: &str, seed: u64, genes: &[Gene], random_genome: &[bool]) -> AdvancedAi {
     match kind {
-        "legacy" | OLDGUARD_KIND => AdvancedAi::legacy(),
+        "legacy" => AdvancedAi::legacy(),
+        OLDGUARD_KIND => AdvancedAi::oldguard_rival_chair(),
         "firaxis-mix" => {
             let mut ai = AdvancedAi::new();
             ai.retarget(firaxis_mix_target(seed));
@@ -12267,6 +12271,9 @@ mod tests {
         let genes = gene_table();
         let genome = vec![false; genes.len()];
         assert!(rival_seat("legacy", 1, &genes, &genome)
+            .victory_target()
+            .is_none());
+        assert!(rival_seat(OLDGUARD_KIND, 1, &genes, &genome)
             .victory_target()
             .is_none());
         assert_eq!(
