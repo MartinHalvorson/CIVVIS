@@ -1630,11 +1630,6 @@ pub const GENES: &[Gene] = &[
     // and below. King ladder proxy, 64 paired games: foreign cities held
     // 8 -> 22, alive 49 -> 54, +0.90 pp; Emperor -1.06 pp, so not above King. See `AdvancedAi::phase_specialization_active`.
     Gene { tag: "domination-specializes-earlier", field: "domination_specializes_earlier", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_specializes_earlier, disable: AdvancedAi::disable_domination_specializes_earlier },
-    // The delegated city governor tried every district a city lacked before
-    // any building: live King turn 100 held 15 of 45 Campuses without a
-    // Library and 13 of 19 Commercial Hubs without a Market. See
-    // `BasicAi::district_buildings_first`.
-    Gene { tag: "district-buildings-first", field: "district_buildings_first", kind: Kind::OptIn, enable: AdvancedAi::enable_district_buildings_first, disable: AdvancedAi::disable_district_buildings_first },
     // The Monument sat behind the military floor, the Settler, the Builders
     // and the Trader: live King turn 60 to 100, only 54-57% of cities older
     // than 20 turns held one and culture trailed 10.6 against 27.3. See
@@ -1786,9 +1781,6 @@ pub const GENES: &[Gene] = &[
     // staged units, horsemen three tiles out; the assault counted only melee
     // already beside it. See `siege_train::closing_in`.
     Gene { tag: "breach-assault-closes-in", field: "breach_assault_closes_in", kind: Kind::OptIn, enable: AdvancedAi::enable_breach_assault_closes_in, disable: AdvancedAi::disable_breach_assault_closes_in },
-    // Version 1 measured -9.7 +/- 5.3 pp: only the capitals Domination
-    // needs, no displaced building. See `siege_production::SUPPLY_STRENGTH_WINDOW`.
-    Gene { tag: "breaker-supply-scales-2", field: "breaker_supply_scales_2", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_supply_scales_2, disable: AdvancedAi::disable_breaker_supply_scales_2 },
     // Live King 212049Z: Guayaquil's Holy Site and its walls traded the queue
     // five times in five turns. See
     // `adopted_faith_sanctuary::sanctuary_queue_held`.
@@ -3443,8 +3435,6 @@ pub const GENES: &[Gene] = &[
     // the games before them. Under the gene the lethal test reads the top of
     // the roll in both places. See `advanced/battle_planner.rs`.
     Gene { tag: "slots-survive-the-roll", field: "slots_survive_the_roll", kind: Kind::OptIn, enable: AdvancedAi::enable_slots_survive_the_roll, disable: AdvancedAi::disable_slots_survive_the_roll },
-    // Only the existing free-slot Campus claim; default OFF, Online no-op.
-    Gene { tag: "free-slot-campus-clock", field: "free_slot_campus_clock", kind: Kind::OptIn, enable: AdvancedAi::enable_free_slot_campus_clock, disable: AdvancedAi::disable_free_slot_campus_clock },
     // Version three (live Lv 8 Deity Korea Online, 11-04, -af's sizing):
     // barbarians outclass our line from turns 9-17, and the camps within
     // eight of our cities stood 32-36 turns with no force on ~60% of their
@@ -3638,14 +3628,6 @@ pub const GENES: &[Gene] = &[
     // (Leaders.xml STANDARD_DIPLOMATIC_ONE_SIDED_TRADES). See
     // `advanced/tribute_buys_the_friendship.rs`.
     Gene { tag: "tribute-buys-the-friendship", field: "tribute_buys_the_friendship", kind: Kind::OptIn, enable: AdvancedAi::enable_tribute_buys_the_friendship, disable: AdvancedAi::disable_tribute_buys_the_friendship },
-    // Live (11-01 to 11-05): option A in all 74 World Religion sessions, though
-    // option B lets anyone condemn a faith's units at peace for 25 Favor and
-    // the Deity median session reads 5 rival votes. 213449Z lost to Orthodoxy
-    // at t173 with 9 of 9 cities converted, no religious unit and 869 Faith.
-    // Under the gene the ballot buys B on the faith holding the most cities
-    // when Favor reaches it, and our soldiers condemn that faith at peace. See
-    // `advanced/world_religion_condemns.rs`.
-    Gene { tag: "world-religion-condemns-the-faith", field: "world_religion_condemns_the_faith", kind: Kind::OptIn, enable: AdvancedAi::enable_world_religion_condemns_the_faith, disable: AdvancedAi::disable_world_religion_condemns_the_faith },
     // `plaza-serves-the-scientist-3`: version 3 of `plaza-serves-the-scientist`
     // (carrying 1 and 2). The Science seat's Government Plaza district claims
     // the capital's queue once its Campus stands. See
@@ -4357,13 +4339,6 @@ pub const GENES: &[Gene] = &[
     // were 59 of 383 gun-turns before t130 and no siege-class gun. See
     // `advanced/siege_at_the_walls_dies_first.rs`.
     Gene { tag: "every-shooter-at-the-walls", field: "every_shooter_at_the_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_every_shooter_at_the_walls, disable: AdvancedAi::disable_every_shooter_at_the_walls },
-    // Live Deity Culture seats, 25 games from 2026-11-10 20:00Z: the only
-    // wars the seat declared were 8 heretic strikes; 3 of 7 targets declared
-    // on us later and two of those wars were fatal (201752Z struck Sumeria at
-    // t95 at 42 techs to our 19; 214026Z the Aztecs at t115 at 45 to 29). A
-    // Culture seat strikes no rival 10 or more techs ahead. Opt-in; see
-    // `advanced/faith_strike.rs`.
-    Gene { tag: "faith-strike-fears-the-tech-lead", field: "faith_strike_fears_the_tech_lead", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_strike_fears_the_tech_lead, disable: AdvancedAi::disable_faith_strike_fears_the_tech_lead },
     // Live Deity 4-player Pangaea civvis-20261111T040245Z: the Netherlands'
     // Protestantism held a second major from t51 ("religion race reads 50%")
     // and won at t83; the faith war on it was held at t52 on power alone (199
@@ -4912,14 +4887,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "religion-seat-presses-the-campaign", field: "religion_seat_presses_the_campaign", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_presses_the_campaign, disable: AdvancedAi::disable_religion_seat_presses_the_campaign },
     // A Religion-target seat founds on Pilgrimage or Lay Ministry first. Unpriced, off.
     Gene { tag: "religion-seat-takes-the-faith-beliefs", field: "religion_seat_takes_the_faith_beliefs", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_takes_the_faith_beliefs, disable: AdvancedAi::disable_religion_seat_takes_the_faith_beliefs },
-    // Version three of `parity-upgrades-before-it-buys`: version two's bar
-    // measured the world era, which at Online speed is a clock (era 2 at turn
-    // 51, era 5 at 111), so it refused nearly every gold military purchase
-    // from turn 51, early-war defenders included (disarmed 2026-11-05). Here a
-    // unit is obsolete at three or more eras behind our own newest technology,
-    // on the parity path and the base wartime purchases. See
-    // `advanced/parity_upgrades_before_it_buys.rs`.
-    Gene { tag: "parity-upgrades-before-it-buys-3", field: "parity_upgrades_before_it_buys_3", kind: Kind::OptIn, enable: AdvancedAi::enable_parity_upgrades_before_it_buys_3, disable: AdvancedAi::disable_parity_upgrades_before_it_buys_3 },
     // A Russian seat's site score reads Mother Russia's +1 Faith and +1
     // Production on Tundra. See `advanced/russia_tundra.rs`.
     Gene { tag: "russia-settles-the-tundra", field: "russia_settles_the_tundra", kind: Kind::OptIn, enable: AdvancedAi::enable_russia_settles_the_tundra, disable: AdvancedAi::disable_russia_settles_the_tundra },
@@ -6322,7 +6289,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("breaker-before-the-war", [Some(-2), Some(6), Some(0)]),
     ("breaker-reads-the-march", [Some(6), Some(3), Some(7)]),
     ("breaker-research-first", [Some(-16), Some(-10), Some(4)]),
-    ("breaker-supply-scales-2", [Some(-12), Some(-7), Some(-8)]),
     ("breaker-to-the-fastest", [Some(3), Some(6), Some(7)]),
     ("breakers-match-the-walls", [Some(5), Some(-4), Some(-4)]),
     ("build-what-cards-boost", [Some(5), Some(-5), Some(-1)]),
@@ -6494,7 +6460,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("disrupt-before-the-sources", [Some(-7), Some(8), Some(-14)]),
     ("disrupt-from-the-first-landing", [Some(5), Some(1), Some(-1)]),
     ("disrupt-waits-for-the-match-point", [Some(-1), Some(-6), Some(-1)]),
-    ("district-buildings-first", [Some(-5), Some(-14), Some(-8)]),
     ("district-coverage", [Some(11), Some(-9), Some(-1)]),
     ("district-planning-3", [Some(-6), Some(7), Some(1)]),
     ("districts-price-the-improvement", [Some(-2), Some(-9), Some(8)]),
@@ -6558,7 +6523,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("faith-counter-needs-the-edge", [Some(-1), Some(1), Some(-3)]),
     ("faith-counter-waits-for-match-point", [Some(-5), Some(0), Some(-4)]),
     ("faith-strike-at-a-quiet-parity", [Some(-5), Some(-13), Some(1)]),
-    ("faith-strike-fears-the-tech-lead", [Some(-10), Some(-11), Some(-5)]),
     ("faith-strike-wipes-the-spreaders", [Some(-2), Some(-12), Some(-9)]),
     ("faith-war-at-match-point", [Some(-8), Some(10), Some(0)]),
     ("faith-war-at-match-point-2", [Some(10), Some(-11), Some(0)]),
@@ -6601,7 +6565,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("founding-waits-out-the-raiders", [Some(2), Some(4), Some(8)]),
     ("four-faces-bars-the-surprise", [Some(4), Some(3), Some(0)]),
     ("free-shot-is-taken", [Some(12), Some(8), Some(0)]),
-    ("free-slot-campus-clock", [Some(-1), Some(-13), Some(-8)]),
     ("fresh-war-holds-the-home", [Some(-5), Some(-10), Some(5)]),
     ("friendship-ends-at-the-race", [Some(16), Some(10), Some(-14)]),
     ("friendship-keeps-the-peace", [Some(5), Some(-13), Some(-19)]),
@@ -6772,7 +6735,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("pantheon-board", [Some(1), Some(5), Some(2)]),
     ("parity-reads-the-front", [Some(-6), Some(-6), Some(2)]),
     ("parity-upgrades-before-it-buys-2", [Some(6), Some(1), Some(18)]),
-    ("parity-upgrades-before-it-buys-3", [Some(-9), Some(-9), Some(-8)]),
     ("pass-picket-2", [Some(-3), Some(-1), Some(-5)]),
     ("passage-waits-past-the-opening", [Some(7), Some(-1), Some(0)]),
     ("paused-district-finishes", [Some(0), Some(-4), Some(6)]),
@@ -7093,7 +7055,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("wonder-ring-recon", [Some(3), Some(-1), Some(-1)]),
     ("wonder-score-tally", [Some(0), Some(11), Some(-1)]),
     ("world-leader-outvotes-the-self-votes", [Some(-2), Some(-4), Some(8)]),
-    ("world-religion-condemns-the-faith", [Some(-8), Some(-3), Some(-10)]),
     ("world-religion-condemns-the-faith-2", [Some(4), Some(5), Some(-4)]),
     ("wounded-ship-sails-on", [Some(-17), Some(1), Some(-4)]),
     ("wounded-spreader-spends-far-from-home", [Some(-4), Some(12), Some(2)]),

@@ -453,9 +453,6 @@ impl AdvancedAi {
         /// Opt-in gene `every-shooter-at-the-walls`; see
         /// `advanced/siege_at_the_walls_dies_first.rs`.
         every_shooter_at_the_walls => enable_every_shooter_at_the_walls, disable_every_shooter_at_the_walls;
-        /// Opt-in `faith-strike-fears-the-tech-lead`; see
-        /// `AdvancedAi::faith_strike_fears_the_tech_lead`.
-        faith_strike_fears_the_tech_lead => enable_faith_strike_fears_the_tech_lead, disable_faith_strike_fears_the_tech_lead;
         /// Opt-in `faith-war-on-a-small-world`; see
         /// `AdvancedAi::faith_war_on_a_small_world`.
         faith_war_on_a_small_world => enable_faith_war_on_a_small_world, disable_faith_war_on_a_small_world;
@@ -1894,9 +1891,6 @@ impl AdvancedAi {
         /// Opt-in gene `formations-heed-refusals`; see
         /// [`Self::formations_heed_refusals`].
         formations_heed_refusals => enable_formations_heed_refusals, disable_formations_heed_refusals;
-        /// Opt-in gene `breaker-supply-scales-2`; see
-        /// [`Self::breaker_supply_scales_2`].
-        breaker_supply_scales_2 => enable_breaker_supply_scales_2, disable_breaker_supply_scales_2;
         /// Opt-in gene `breach-assault`; see [`Self::breach_assault`].
         breach_assault => enable_breach_assault, disable_breach_assault;
         /// Opt-in gene `siege-counts-posted-shooters`; see
@@ -2558,8 +2552,6 @@ impl AdvancedAi {
         /// Opt-in gene `slots-survive-the-roll`; see
         /// [`Self::slots_survive_the_roll`].
         slots_survive_the_roll => enable_slots_survive_the_roll, disable_slots_survive_the_roll;
-        /// Scale the free-slot Campus time budget relative to Online costs.
-        free_slot_campus_clock => enable_free_slot_campus_clock, disable_free_slot_campus_clock;
         /// Opt-in gene `hint-runs-the-claims`; see
         /// [`Self::hint_runs_the_claims`].
         hint_runs_the_claims => enable_hint_runs_the_claims, disable_hint_runs_the_claims;
@@ -2586,9 +2578,6 @@ impl AdvancedAi {
         /// Opt-in gene `parity-upgrades-before-it-buys-2`; see
         /// `advanced/parity_upgrades_before_it_buys.rs`.
         parity_upgrades_before_it_buys_2 => enable_parity_upgrades_before_it_buys_2, disable_parity_upgrades_before_it_buys_2;
-        /// Opt-in gene `parity-upgrades-before-it-buys-3`; see
-        /// `advanced/parity_upgrades_before_it_buys.rs`.
-        parity_upgrades_before_it_buys_3 => enable_parity_upgrades_before_it_buys_3, disable_parity_upgrades_before_it_buys_3;
         /// Opt-in gene `prod-tiles-call-the-builders`; acts through
         /// `builders-cover-the-worked-backlog`'s step. See
         /// `ai/prod_tiles_call_the_builders.rs`.
@@ -2617,9 +2606,6 @@ impl AdvancedAi {
         /// Opt-in gene `tribute-buys-the-friendship`; see
         /// `advanced/tribute_buys_the_friendship.rs`.
         tribute_buys_the_friendship => enable_tribute_buys_the_friendship, disable_tribute_buys_the_friendship;
-        /// Opt-in gene `world-religion-condemns-the-faith`; see
-        /// `advanced/world_religion_condemns.rs`.
-        world_religion_condemns_the_faith => enable_world_religion_condemns_the_faith, disable_world_religion_condemns_the_faith;
         /// Opt-in gene `plaza-serves-the-scientist-3` (version 3, carrying 1
         /// and 2); see `advanced/plaza_serves_the_scientist_2.rs`.
         plaza_serves_the_scientist_3 => enable_plaza_serves_the_scientist_3, disable_plaza_serves_the_scientist_3;
@@ -3857,19 +3843,6 @@ impl AdvancedAi {
     /// is left as it is; it is inert without this one.
     pub fn disable_science_threat_denial(&mut self) {
         self.science_threat_denial = false;
-    }
-
-    /// See `BasicAi::district_buildings_first`: a standing district's first
-    /// building before the delegated city governor opens another district.
-    pub fn enable_district_buildings_first(&mut self) {
-        self.district_buildings_first = true;
-        self.base.district_buildings_first = true;
-    }
-
-    /// The twin of `enable_district_buildings_first`.
-    pub fn disable_district_buildings_first(&mut self) {
-        self.district_buildings_first = false;
-        self.base.district_buildings_first = false;
     }
 
     /// See `BasicAi::monument_first`: a city's Monument ahead of the military

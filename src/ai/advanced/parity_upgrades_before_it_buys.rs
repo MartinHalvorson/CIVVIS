@@ -40,11 +40,9 @@
 //! bought (0 parity purchases live) and version two refused nearly every gold
 //! military purchase, early-war defenders included (10+ war turns before turn
 //! 100: median 0 buys and 2.5 cities at turn 100 against 1 and 5 without it,
-//! n=4 vs 6; disarmed 2026-11-05). Version three carries version one and
-//! measures a unit against the newest technology we know
-//! (`BasicAi::obsolete_by_our_techs`, three eras: a Science beeline reaches one
-//! high-era technology long before the rest of the tree), on the parity path
-//! and in `BasicAi::buy_gold_military`.
+//! n=4 vs 6; disarmed 2026-11-05). Version three, which measured a unit
+//! against our own newest technology instead, was removed: off, armed
+//! nowhere, and negative in each of the three batches before it.
 
 use super::*;
 
@@ -54,12 +52,5 @@ impl AdvancedAi {
     /// take the same `obsolete` bar. Set each turn before the base turn runs.
     pub(super) fn obsolete_military_buys_barred(&self) -> bool {
         self.parity_upgrades_before_it_buys_2
-    }
-
-    /// `parity-upgrades-before-it-buys-3`: the same two purchase paths, with
-    /// a unit obsolete by our own technology rather than the world era's
-    /// clock. Set each turn before the base turn runs.
-    pub(super) fn obsolete_buys_read_our_techs(&self) -> bool {
-        self.parity_upgrades_before_it_buys_3
     }
 }

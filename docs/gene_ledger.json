@@ -1189,11 +1189,6 @@
         -10,
         4
       ],
-      "breaker-supply-scales-2": [
-        -12,
-        -7,
-        -8
-      ],
       "breaker-to-the-fastest": [
         3,
         6,
@@ -2049,11 +2044,6 @@
         -6,
         -1
       ],
-      "district-buildings-first": [
-        -5,
-        -14,
-        -8
-      ],
       "district-coverage": [
         11,
         -9,
@@ -2369,11 +2359,6 @@
         -13,
         1
       ],
-      "faith-strike-fears-the-tech-lead": [
-        -10,
-        -11,
-        -5
-      ],
       "faith-strike-wipes-the-spreaders": [
         -2,
         -12,
@@ -2583,11 +2568,6 @@
         12,
         8,
         0
-      ],
-      "free-slot-campus-clock": [
-        -1,
-        -13,
-        -8
       ],
       "fresh-war-holds-the-home": [
         -5,
@@ -3438,11 +3418,6 @@
         6,
         1,
         18
-      ],
-      "parity-upgrades-before-it-buys-3": [
-        -9,
-        -9,
-        -8
       ],
       "pass-picket-2": [
         -3,
@@ -5044,11 +5019,6 @@
         -4,
         8
       ],
-      "world-religion-condemns-the-faith": [
-        -8,
-        -3,
-        -10
-      ],
       "world-religion-condemns-the-faith-2": [
         4,
         5,
@@ -5155,7 +5125,6 @@
       "breaker-before-the-war": "off",
       "breaker-reads-the-march": "on",
       "breaker-research-first": "off",
-      "breaker-supply-scales-2": "off",
       "breaker-to-the-fastest": "on",
       "breakers-match-the-walls": "off",
       "build-what-cards-boost": "off",
@@ -5327,7 +5296,6 @@
       "disrupt-before-the-sources": "off",
       "disrupt-from-the-first-landing": "off",
       "disrupt-waits-for-the-match-point": "off",
-      "district-buildings-first": "off",
       "district-coverage": "off",
       "district-planning-3": "off",
       "districts-price-the-improvement": "off",
@@ -5391,7 +5359,6 @@
       "faith-counter-needs-the-edge": "off",
       "faith-counter-waits-for-match-point": "off",
       "faith-strike-at-a-quiet-parity": "off",
-      "faith-strike-fears-the-tech-lead": "off",
       "faith-strike-wipes-the-spreaders": "off",
       "faith-war-at-match-point": "off",
       "faith-war-at-match-point-2": "off",
@@ -5434,7 +5401,6 @@
       "founding-waits-out-the-raiders": "on",
       "four-faces-bars-the-surprise": "off",
       "free-shot-is-taken": "off",
-      "free-slot-campus-clock": "off",
       "fresh-war-holds-the-home": "off",
       "friendship-ends-at-the-race": "off",
       "friendship-keeps-the-peace": "off",
@@ -5605,7 +5571,6 @@
       "pantheon-board": "on",
       "parity-reads-the-front": "off",
       "parity-upgrades-before-it-buys-2": "on",
-      "parity-upgrades-before-it-buys-3": "off",
       "pass-picket-2": "off",
       "passage-waits-past-the-opening": "off",
       "paused-district-finishes": "off",
@@ -5926,7 +5891,6 @@
       "wonder-ring-recon": "off",
       "wonder-score-tally": "off",
       "world-leader-outvotes-the-self-votes": "off",
-      "world-religion-condemns-the-faith": "off",
       "world-religion-condemns-the-faith-2": "off",
       "wounded-ship-sails-on": "off",
       "wounded-spreader-spends-far-from-home": "off",
@@ -6850,15 +6814,6 @@
         "versions": {
           "tribute-buys-the-friendship": null,
           "tribute-buys-the-friendship-2": null
-        }
-      },
-      "world-religion-condemns-the-faith": {
-        "rule_on": [],
-        "head": null,
-        "ships": null,
-        "versions": {
-          "world-religion-condemns-the-faith": null,
-          "world-religion-condemns-the-faith-2": null
         }
       }
     },

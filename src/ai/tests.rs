@@ -4819,7 +4819,7 @@ fn the_first_campus_is_offered_once_writing_is_in() {
 }
 
 /// One founded capital with ten Production a turn, the shared fixture of
-/// the `monument_first` and `district_buildings_first` tests below.
+/// the `monument_first` and Campus tests below.
 fn founded_capital_fixture(tag: &str, seed: u64) -> (Game, u32) {
     let mut game = Game::new_full(
         1,
@@ -5614,52 +5614,6 @@ fn campus_city_fixture() -> (Game, u32) {
         game.players[0].techs.insert(Name::new(tech));
     }
     (game, cid)
-}
-
-/// See `district_buildings_first`: the stock governor opens another
-/// district beside a Campus that has no Library; the gene builds the
-/// Library first.
-#[test]
-fn a_standing_campus_takes_its_library_before_another_district() {
-    let (game, cid) = campus_city_fixture();
-    let pick = |first: bool| {
-        let mut ai = BasicAi::new();
-        ai.district_buildings_first = first;
-        ai.pick_item(&game, 0, cid, 12, 0, 6, 1, 0, 12, 6, 6)
-    };
-    let stock = pick(false);
-    assert!(
-        matches!(stock, Some(Item::District { .. })),
-        "the fixture's stock pick opens another district: {stock:?}"
-    );
-    assert_eq!(
-        pick(true),
-        Some(Item::Building {
-            building: crate::name!("library")
-        }),
-        "the Campus takes its Library first"
-    );
-}
-
-/// See `district_buildings_first`: only a district's first building is
-/// raised. A Campus holding its Library does not pull the University
-/// ahead of a new district.
-#[test]
-fn a_district_buildings_first_city_does_not_raise_the_second_tier() {
-    let (mut game, cid) = campus_city_fixture();
-    game.players[0].techs.insert(crate::name!("education"));
-    game.cities
-        .get_mut(&cid)
-        .unwrap()
-        .buildings
-        .push(crate::name!("library"));
-    assert_eq!(BasicAi::district_building_item(&game, 0, cid), None);
-    let pick = |first: bool| {
-        let mut ai = BasicAi::new();
-        ai.district_buildings_first = first;
-        ai.pick_item(&game, 0, cid, 12, 0, 6, 1, 0, 12, 6, 6)
-    };
-    assert_eq!(pick(true), pick(false));
 }
 
 /// A Scout the host bounces between two tiles toward the same goal is as
