@@ -9099,6 +9099,11 @@ pub struct AdvancedAi {
     /// beeline takes first a civic that is a near road technology's Eureka.
     /// See `advanced/science_road_eurekas.rs`. Off by default.
     science_road_earns_its_eurekas: bool,
+    /// `science-road-builds-its-eurekas`: a Science seat lays the last
+    /// improvements and claims the last building or unit a near road
+    /// technology's Eureka counts. See `advanced/science_road_builds.rs`.
+    /// Off by default.
+    science_road_builds_its_eurekas: bool,
     /// `stalled-expansion-hands-over-the-lane`: an assigned lane (not
     /// Domination) whose city count has not risen for
     /// [`EXPANSION_STALL_TURNS`] standard turns, with a core of cities in
@@ -10676,6 +10681,8 @@ mod opening_escort_stays_with_the_settler;
 /// `quest-boost`. See `advanced/city_state_quests.rs`.
 pub(crate) mod city_state_quests;
 
+/// `science-road-builds-its-eurekas`: see `advanced/science_road_builds.rs`.
+mod science_road_builds;
 /// `science-road-earns-its-eurekas`: see `advanced/science_road_eurekas.rs`.
 mod science_road_eurekas;
 /// `science-seat-writes-first`: see `advanced/science_seat_writes_first.rs`.

@@ -3962,6 +3962,11 @@
         3,
         -1
       ],
+      "science-road-builds-its-eurekas": [
+        11,
+        -4,
+        -14
+      ],
       "science-road-earns-its-eurekas": [
         13,
         5,
@@ -5560,6 +5565,7 @@
       "science-lane-outlasts-the-futile-counter": "off",
       "science-multiplier-payoff": "off",
       "science-power-buys-fuel": "off",
+      "science-road-builds-its-eurekas": "off",
       "science-road-earns-its-eurekas": "off",
       "science-seat-allies": "off",
       "science-seat-builds-the-statue": "on",

@@ -168,7 +168,6 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `research-building-catchup` | +52 | 17.19% | 16.62% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `city-campaign` | +50 | 17.17% | 16.58% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `air-surge` | +44 | 17.10% | 15.35% | `2026-08-24-standard-continuous-38160-total-seats.json` |
-| `science-road-builds-its-eurekas` | +44 | 17.10% | 16.52% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `campus-before-the-army-3` | +42 | 17.09% | 16.59% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `suzerain-cards` | +42 | 17.09% | 16.25% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `builder-before-the-army-3` | +40 | 17.06% | 16.60% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |

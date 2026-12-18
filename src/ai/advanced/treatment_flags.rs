@@ -984,6 +984,10 @@ impl AdvancedAi {
         /// road technology's Eureka civic first; see
         /// `advanced/science_road_eurekas.rs`.
         science_road_earns_its_eurekas => enable_science_road_earns_its_eurekas, disable_science_road_earns_its_eurekas;
+        /// Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays
+        /// and builds the last step of a near road technology's Eureka; see
+        /// `advanced/science_road_builds.rs`.
+        science_road_builds_its_eurekas => enable_science_road_builds_its_eurekas, disable_science_road_builds_its_eurekas;
         /// Opt-in gene `science-campus-and-library-pass-the-claims`: a Science
         /// seat's first Campus and Library pass the economy claims by
         /// `campus-and-library-before-the-claims`'s rules, never a soldier; see

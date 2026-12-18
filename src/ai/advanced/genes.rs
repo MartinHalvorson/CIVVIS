@@ -5220,6 +5220,12 @@ pub const GENES: &[Gene] = &[
     // its visibly coming Eureka; the civic beeline takes a road technology's
     // Eureka civic first. Opt-in; see `advanced/science_road_eurekas.rs`.
     Gene { tag: "science-road-earns-its-eurekas", field: "science_road_earns_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_earns_its_eurekas, disable: AdvancedAi::disable_science_road_earns_its_eurekas },
+    // The same games: a second Bank (Economics), Crossbowman (Metal Casting)
+    // or Galley, a Water Mill, the last Mines were one cheap step short before
+    // the road technology finished. Builders lay the last improvements and a
+    // city claims the last building or unit when it costs less production
+    // than the boost's science. Opt-in; see `advanced/science_road_builds.rs`.
+    Gene { tag: "science-road-builds-its-eurekas", field: "science_road_builds_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_builds_its_eurekas, disable: AdvancedAi::disable_science_road_builds_its_eurekas },
     // 38 live Deity Science-lane games (11-23..28): a city's Campus sat on the
     // host's menu unplaced for 66% of its founding-to-Campus wait (median 35
     // turns); replayed, the free-slot claim's holds were the Settler floor,
@@ -6702,6 +6708,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("science-lane-outlasts-the-futile-counter", [Some(-1), Some(10), Some(2)]),
     ("science-multiplier-payoff", [Some(4), Some(11), Some(-3)]),
     ("science-power-buys-fuel", [Some(1), Some(3), Some(-1)]),
+    ("science-road-builds-its-eurekas", [Some(11), Some(-4), Some(-14)]),
     ("science-road-earns-its-eurekas", [Some(13), Some(5), Some(-3)]),
     ("science-seat-allies", [Some(-3), Some(3), Some(-1)]),
     ("science-seat-builds-the-statue", [Some(21), Some(8), Some(21)]),
