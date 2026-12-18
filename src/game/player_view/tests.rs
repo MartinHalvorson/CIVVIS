@@ -415,12 +415,15 @@ fn a_wonder_finished_in_an_unseen_city_leaves_the_observers_build_list() {
 }
 
 /// Compare both flags, the number of writes and the order of those writes.
+/// Every tile's two assumptions, the epoch, and the writes since a base.
+type FrontierReading = (Vec<(Pos, bool, bool)>, u64, Option<Vec<Pos>>);
+
 /// What a frontier pass left: every tile's two assumptions, how far it moved
 /// the epoch, and the tiles it wrote since `base`, the chain the boards being
 /// compared share (`None` for a whole-map write). Two boards never share a
 /// chain past a whole-map write, so the writes since a common start are what
 /// can be compared.
-fn frontier_reading(view: &Game, base: u64) -> (Vec<(Pos, bool, bool)>, u64, Option<Vec<Pos>>) {
+fn frontier_reading(view: &Game, base: u64) -> FrontierReading {
     (
         view.map
             .tiles
