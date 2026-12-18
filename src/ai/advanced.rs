@@ -11811,6 +11811,36 @@ impl AdvancedAi {
         ai
     }
 
+    /// `gene_screen --rivals oldguard`: the Deity proxy's rival chair. It is
+    /// [`Self::legacy`] in everything it plans — the city target, the
+    /// production order, the wars it chooses — and handles its units the way
+    /// every current controller does: it answers barbarians, clears a camp
+    /// beside its cities, moves a unit off a lethal tile, keeps a Settler out
+    /// of a raider's reach, and moves with the current movement rules.
+    ///
+    /// Why (2026-12-18). The frozen anchor keeps all five of those off, and
+    /// since the barbarian fidelity fixes of 2026-12-14 that costs the chair
+    /// what no live Firaxis rival loses. 80 oldguard Deity games of
+    /// 2026-12-18 (seeds 2026121811000): a chair lost 5.7 Settlers and 14.6
+    /// Builders to barbarians a game, against our seat's 0.65 and 3.1, and
+    /// held 4.2 cities at turn 100 against the live Deity field's 7.3. The
+    /// land it never settled went to our seat, which made 76 Science a turn
+    /// at turn 100 and 179 at turn 150 against the live Science seat's 72
+    /// and 132. With this chair (40 paired seeds) the chair loses 0.18
+    /// Settlers and 2.5 Builders, and our seat makes 61 and 136.
+    ///
+    /// [`Self::legacy`] itself is untouched: it is the Elo anchor
+    /// (`advanced_v1_plays_the_same_game_it_always_did`).
+    pub fn oldguard_rival_chair() -> AdvancedAi {
+        let mut ai = Self::legacy();
+        ai.base.barbarian_tactics = true;
+        ai.base.adjacent_camp_clear = true;
+        ai.base.precise_evacuation = true;
+        ai.base.legacy_movement = false;
+        ai.settlement_safety = true;
+        ai
+    }
+
     fn configured(
         base: BasicAi,
         victory_planning: bool,
