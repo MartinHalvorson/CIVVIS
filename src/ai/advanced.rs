@@ -14625,11 +14625,13 @@ impl AdvancedAi {
         let mine = g.player_city_ids(pid);
         // Only rival cities on ground this seat has explored: the live board
         // holds no other, so the native board must not range on them either.
+        // The frozen anchor (`legacy`, no `battlefront_observation`) keeps
+        // ranging on every city, as it always has.
         let explored = &g.players[pid].explored;
         let theirs: Vec<u32> = g
             .player_city_ids(other)
             .into_iter()
-            .filter(|cid| explored.contains(&g.cities[cid].pos))
+            .filter(|cid| !self.battlefront_observation || explored.contains(&g.cities[cid].pos))
             .collect();
         let distance = mine
             .iter()
