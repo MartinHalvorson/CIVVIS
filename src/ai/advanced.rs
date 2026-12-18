@@ -2337,13 +2337,23 @@ impl SettlementAtlas {
                 .ground
                 .as_ref()
                 .is_some_and(|ground| ground.unchanged(g, inputs, explored))
-            && self.cities.len() == g.cities.len()
-            && self
-                .cities
-                .iter()
-                .copied()
-                .eq(g.cities.values().map(|c| (c.id, c.pos, c.owner)))
+            && self.cities.iter().copied().eq(atlas_cities(g, inputs.pid))
     }
+}
+
+/// The cities a settlement value can read, as `(id, position, owner)` in id
+/// order: every city but a rival's on ground `pid` has not explored. Only a
+/// fog-honest seat keeps an atlas (it lives inside a battlefront frame), and
+/// its values read no other (`settlement_reads_city`), so a rival city coming
+/// into view restarts the values around it as a new city would.
+fn atlas_cities(g: &Game, pid: usize) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
+    let explored = &g.players[pid].explored;
+    g.cities
+        .values()
+        .filter(move |city| {
+            city.owner == pid || g.players[city.owner].is_barbarian || explored.contains(&city.pos)
+        })
+        .map(|city| (city.id, city.pos, city.owner))
 }
 
 /// One hostile as it stood at the start of the turn. See
