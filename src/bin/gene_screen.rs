@@ -1051,7 +1051,24 @@ const FAITHFUL_KIND: &str = "firaxis-faithful";
 /// controller does (`AdvancedAi::oldguard_rival_chair`): the frozen anchor
 /// lost 5.7 Settlers and 14.6 Builders a game to barbarians, which no live
 /// rival does. The `legacy` kind of the `firaxis-mix` rotation is unchanged.
+/// At Deity it also settles like the live Deity field
+/// ([`oldguard_settles_like_deity`]).
 const OLDGUARD_KIND: &str = "oldguard";
+
+/// ⭐ AN OLDGUARD CHAIR AT DEITY SETTLES WITH `rapid-city-expansion-2`
+/// (2026-12-18). The live Deity field builds out every free site: across the
+/// 223 six-player Small Deity games of the T11 lane (2026-12-08..17), the
+/// rival mean city count reads 3.6 / 4.9 / 6.4 / 7.3 / 9.7 at raw turns
+/// 30 / 50 / 80 / 100 / 150, and the best rival holds 9 cities at turn 100 and
+/// 12 at 150. The anchor's own city plan (three, plus one each 60 turns,
+/// one Settler in flight) held the oldguard chairs to 3.6 / 4.0 / 4.4 / 5.2,
+/// and the land they left went to our seat. Against those chairs our Science
+/// seat won 10 of 40 games where the live seat wins 7 of 90. The chair keeps
+/// the anchor's plan in everything else. Other rungs have no live city census
+/// and keep the anchor's pace.
+fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
+    kind == OLDGUARD_KIND && difficulty == "deity"
+}
 
 /// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beats the
 /// live seat. Re-fit 2026-12-15 to the six-player Small Deity corpus, the
@@ -3596,6 +3613,9 @@ fn play_game_with_target(
                         } else {
                             rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
                         };
+                        if oldguard_settles_like_deity(kind, &difficulty) {
+                            ai.enable_rapid_city_expansion_2();
+                        }
                         // A mod's purchase discounts only change what a chair
                         // buys if it tests its reserve against the quoted
                         // price rather than the list price.
@@ -12278,6 +12298,12 @@ mod tests {
         assert!(rival_seat(OLDGUARD_KIND, 1, &genes, &genome)
             .victory_target()
             .is_none());
+        // Only an oldguard chair at Deity settles like the live Deity field.
+        assert!(oldguard_settles_like_deity(OLDGUARD_KIND, "deity"));
+        assert!(!oldguard_settles_like_deity(OLDGUARD_KIND, "immortal"));
+        assert!(!oldguard_settles_like_deity(OLDGUARD_KIND, "prince"));
+        assert!(!oldguard_settles_like_deity(FAITHFUL_KIND, "deity"));
+        assert!(!oldguard_settles_like_deity("legacy", "deity"));
         assert_eq!(
             rival_seat("firaxis-mix", 1, &genes, &genome).victory_target(),
             Some(firaxis_mix_target(1))
