@@ -83,8 +83,7 @@ impl AdvancedAi {
     /// Whether the Science tier list is in force: either version on, on a
     /// Science aim.
     pub(super) fn plaza_serves_science_on(&self) -> bool {
-        (self.plaza_serves_the_scientist || self.plaza_serves_the_scientist_3)
-            && self.victory_target == Some(VictoryTarget::Science)
+        self.plaza_serves_the_scientist_3 && self.victory_target == Some(VictoryTarget::Science)
     }
 
     /// Whether a city may give the head of its queue to the Plaza: not the

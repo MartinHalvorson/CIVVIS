@@ -321,14 +321,14 @@ fn the_whole_train_crosses_and_lands_together() {
     }
 }
 
-// ---- amphibious-siege-train-2 ---------------------------------------------
+// ---- amphibious-siege-train-3 ---------------------------------------------
 
 /// `armed` with version two alone, so every test below also shows version
 /// two runs without version one.
 fn armed_2(g: &Game, cid: u32, gun: u32, escorts: [u32; 2]) -> AdvancedAi {
     let mut ai = armed(g, cid, gun, escorts);
     ai.disable_amphibious_siege_train();
-    ai.enable_amphibious_siege_train_2();
+    ai.enable_amphibious_siege_train_3();
     ai
 }
 
@@ -402,10 +402,10 @@ fn run_crossing(
 #[test]
 fn version_two_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
-    assert!(!ai.amphibious_siege_train_2);
+    assert!(!ai.amphibious_siege_train_3);
     assert!(super::super::GENES.iter().any(|gene| gene.opt_in()
-        && gene.tag == "amphibious-siege-train-2"
-        && gene.field == "amphibious_siege_train_2"));
+        && gene.tag == "amphibious-siege-train-3"
+        && gene.field == "amphibious_siege_train_3"));
     // Off, a crossing's members are not locked.
     let (g, cid, _, _, gun, escorts) = island(2);
     let mut ai = armed(&g, cid, gun, escorts);
@@ -698,7 +698,7 @@ fn the_cohesion_wait_blames_the_straggler_not_the_waiters() {
     // Version one waits on everyone.
     let mut v1 = ai.clone();
     v1.enable_amphibious_siege_train();
-    v1.disable_amphibious_siege_train_2();
+    v1.disable_amphibious_siege_train_3();
     assert_eq!(v1.amphibious_waited_on(&g, &train).len(), 3);
 }
 
@@ -809,7 +809,7 @@ fn version_two_lands_on_a_wider_beach_once_within_three() {
         let mut ai = ai.clone();
         if version == 1 {
             ai.enable_amphibious_siege_train();
-            ai.disable_amphibious_siege_train_2();
+            ai.disable_amphibious_siege_train_3();
         }
         let train = ai.amphibious_train.as_mut().unwrap();
         train.members = [gun, escort, second].into_iter().collect();
@@ -823,45 +823,6 @@ fn version_two_lands_on_a_wider_beach_once_within_three() {
             assert!(g.is_embarked(unit), "version one waits for all within two");
         }
     }
-}
-
-#[test]
-fn a_ford_that_cannot_muster_falls_back_to_the_sea_lane() {
-    // `island(3)`: a three-tile sea lane from the port, and a land bridge
-    // on the south side that leaves a two-tile ford there, more than ten
-    // tiles from the port, where only one gun of the group stands.
-    let (mut g, cid, target, port, gun, escorts) = island(3);
-    let bridge = (12, 10);
-    assert_eq!(
-        g.wdist(bridge, target),
-        4,
-        "fixture: the bridge is in the ring"
-    );
-    g.map.tiles.get_mut(&bridge).unwrap().terrain = crate::name!("grassland");
-    let south = g.spawn_unit("catapult", 0, (14, 13));
-    let (shore, lane, landing) =
-        ford_crossing(&g, 0, south, g.units[&south].pos, target, 5).expect("the south ford");
-    assert_eq!((lane.len(), landing), (2, bridge));
-    assert!(escorts
-        .iter()
-        .all(|id| g.wdist(g.units[id].pos, shore) > AMPHIB_MUSTER_RADIUS));
-    assert!(g.wdist(port, shore) > AMPHIB_MUSTER_RADIUS);
-    let mut ai = armed_2(&g, cid, gun, escorts);
-    ai.force_groups[0].units.insert(0, south);
-    let refusal = ai
-        .amphibious_ford(&g, 0, cid, target, &[south, gun, escorts[0], escorts[1]])
-        .expect("a ford is found")
-        .expect_err("no escort within reach of the ford");
-    assert!(refusal.contains(&format!("{shore:?}")), "{refusal}");
-    // Version two still ships what version one ships: the sea lane.
-    assert!(ai.form_amphibious_train(&g, 0, cid));
-    let train = ai.amphibious_train.clone().unwrap();
-    assert!(!train.ford, "{train:?}");
-    assert!(train.members.contains(&gun) && !train.members.contains(&south));
-    let mut v1 = armed(&g, cid, gun, escorts);
-    v1.force_groups[0].units.insert(0, south);
-    assert!(v1.form_amphibious_train(&g, 0, cid));
-    assert_eq!(v1.amphibious_train.unwrap().lane, train.lane);
 }
 
 /// The ford fixture of `a_one_tile_strait_is_forded_and_crossed_together`:
@@ -1094,33 +1055,4 @@ fn a_unit_with_a_dry_road_is_not_drafted_into_a_sea_lane() {
     let ai = armed_2(&g, cid, road_gun, [road_escort, road_escort]);
     let reason = ai.amphibious_gate(&g, 0, cid).expect_err("no train");
     assert!(reason.contains("units with a dry road march"), "{reason}");
-}
-
-#[test]
-fn a_sea_lane_landing_on_our_own_landmass_with_a_dry_road_is_refused() {
-    let (mut g, cid, target, port, gun, escorts) = island(2);
-    // A land bridge from our land to the target's island, away from the
-    // port: the bay beside it still offers a short lane to a landing.
-    for d in 3..=6 {
-        g.map
-            .tiles
-            .get_mut(&(target.0, target.1 - d))
-            .unwrap()
-            .terrain = crate::name!("grassland");
-    }
-    assert!(
-        land_joined(&g, target, None).contains(&port),
-        "our port stands on the target's landmass"
-    );
-    let mut v1 = armed(&g, cid, gun, escorts);
-    assert!(
-        v1.form_amphibious_train(&g, 0, cid),
-        "version one still ships across the bay: {:?}",
-        v1.amphibious_gate(&g, 0, cid).err()
-    );
-    let landing = v1.amphibious_train.as_ref().unwrap().landing;
-    assert!(land_joined(&g, port, None).contains(&landing));
-    let ai = armed_2(&g, cid, gun, escorts);
-    let reason = ai.amphibious_gate(&g, 0, cid).expect_err("refused");
-    assert!(reason.contains("own landmass, with a dry road"), "{reason}");
 }

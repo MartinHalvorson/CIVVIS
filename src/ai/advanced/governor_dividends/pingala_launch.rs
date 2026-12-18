@@ -70,7 +70,7 @@ impl AdvancedAi {
             g.standard_duration(duration)
         }
         .max(1) as f64;
-        let before = Self::governor_dividend_reading(g, pid, "pingala");
+        let before = Self::governor_dividend_reading(g, pid);
         if !before.is_finite() || before <= 0.0 {
             return None;
         }
@@ -150,7 +150,7 @@ impl AdvancedAi {
                 }
             }
             let transition_rate = project_rate(&probe, pid, cid, item);
-            let transition_dividend = Self::governor_dividend_reading(&probe, pid, "pingala");
+            let transition_dividend = Self::governor_dividend_reading(&probe, pid);
             for name in [Some(Name::new("pingala")), replacement]
                 .into_iter()
                 .flatten()
@@ -164,7 +164,7 @@ impl AdvancedAi {
                 );
             }
             let after_rate = project_rate(&probe, pid, cid, item);
-            let after_dividend = Self::governor_dividend_reading(&probe, pid, "pingala");
+            let after_dividend = Self::governor_dividend_reading(&probe, pid);
             think!(self.journal(), Government, Detail,
                 "Pricing Pingala's launch in {}", g.cities[&cid].name;
                 "pingala-earns-the-launch forecast: quote {turns:.2}, establish {settle:.2}; production rates {baseline:.2}/{transition_rate:.2}/{after_rate:.2}; weighted dividends {before:.2}/{transition_dividend:.2}/{after_dividend:.2}");

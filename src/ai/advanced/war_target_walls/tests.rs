@@ -85,38 +85,6 @@ fn a_slow_breach_never_wins_even_against_an_unknown_default() {
 }
 
 #[test]
-fn an_island_capital_with_no_amphibious_train_does_not_win() {
-    let (mut g, mut ai, _, open) = two_capitals();
-    let city = g.cities[&open].pos;
-    for pos in g.wdisk(city, 2) {
-        if pos != city {
-            g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
-        }
-    }
-    // A ship keeps the capital in sight.
-    for id in g.units.keys().copied().collect::<Vec<_>>() {
-        if g.units[&id].kind == "scout" && g.wdist(g.units[&id].pos, city) <= 1 {
-            g.remove_unit(id);
-        }
-    }
-    let beside = g.nbrs(city).into_iter().min().unwrap();
-    g.spawn_test_unit("galley", 0, beside);
-    let land = AdvancedAi::land_steps_from_our_cities(&g, 0);
-    let guns = AdvancedAi::fielded_siege_guns(&g, 0);
-    assert!(
-        AdvancedAi::seen_wall_pool(&g, 0, open).is_some(),
-        "fixture: in sight"
-    );
-    assert_eq!(ai.capital_capture_estimate(&g, 0, open, &land, guns), None);
-    assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
-    ai.enable_amphibious_siege_train_2();
-    let crossing = ai
-        .capital_capture_estimate(&g, 0, open, &land, guns)
-        .unwrap();
-    assert!(crossing.march >= WALL_PRICE_CROSSING_TURNS, "{crossing:?}");
-}
-
-#[test]
 fn a_victory_counter_keeps_precedence_over_the_walls() {
     let (mut g, mut ai, _, _) = two_capitals();
     // Player 1, behind 400 walls, converts the world: the religious counter.

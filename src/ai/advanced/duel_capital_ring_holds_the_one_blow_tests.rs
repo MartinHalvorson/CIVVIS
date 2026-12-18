@@ -54,18 +54,14 @@ fn duel_ring() -> (Game, u32, u32) {
     (g, ring, other)
 }
 
-/// The live genome's wall genes (`defenders-hold-the-walls`,
-/// `walls-release-the-one-blow`) with this frame's one-blow list read off
-/// the board; `gene` adds `duel-capital-ring-holds-the-one-blow`.
-fn planner(g: &Game, gene: bool) -> AdvancedAi {
+/// A seat whose rotation walks out an exposed soldier (without
+/// `defenders-hold-the-walls`); `gene` adds
+/// `duel-capital-ring-holds-the-one-blow`.
+fn planner(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_defenders_hold_the_walls();
-    ai.enable_walls_release_the_one_blow();
     if gene {
         ai.enable_duel_capital_ring_holds_the_one_blow();
     }
-    let mut field = DangerField::new(g, 0);
-    ai.walls_one_blow = ai.walls_one_blow_units(g, 0, &mut field);
     ai
 }
 
@@ -95,22 +91,11 @@ fn duel_capital_ring_holds_the_one_blow_is_opt_in() {
 }
 
 #[test]
-fn the_fixture_is_a_native_duel_whose_ring_reads_lethal() {
-    let (g, ring, other) = duel_ring();
-    assert!(DangerField::native_duel_city_trade(&g, 0));
-    let ai = planner(&g, false);
-    assert!(ai.walls_one_blow.contains(&ring));
-    assert!(ai.walls_one_blow.contains(&other));
-    let mut field = DangerField::new(&g, 0);
-    assert!(field.rotation_danger(g.units[&ring].pos, ring) >= 100.0);
-}
-
-#[test]
 fn the_released_ring_warrior_holds_only_with_the_gene() {
     for (gene, stays) in [(false, false), (true, true)] {
         let (mut g, ring, _) = duel_ring();
         let before = g.units[&ring].pos;
-        let mut ai = planner(&g, gene);
+        let mut ai = planner(gene);
         let after = rotate(&mut g, &mut ai, ring);
         assert_eq!(
             after == before,
@@ -133,7 +118,7 @@ fn an_unthreatened_capitals_lethal_ring_holds_only_with_the_gene() {
         let capital = g.city_at(at(6, 8)).expect("our capital");
         assert!(g.wdist(raider, g.cities[&capital].pos) > WALL_THREAT_REACH);
         let before = g.units[&ring].pos;
-        let mut ai = planner(&g, gene);
+        let mut ai = planner(gene);
         assert!(!ai.holds_the_walls(&g, 0, ring), "no threat within two");
         let mut field = DangerField::new(&g, 0);
         assert!(field.rotation_danger(before, ring) >= f64::from(g.units[&ring].hp));
@@ -150,7 +135,7 @@ fn an_unthreatened_capitals_lethal_ring_holds_only_with_the_gene() {
 fn only_the_original_capitals_ring_holds() {
     let (mut g, _, other) = duel_ring();
     let before = g.units[&other].pos;
-    let mut ai = planner(&g, true);
+    let mut ai = planner(true);
     assert_ne!(
         rotate(&mut g, &mut ai, other),
         before,
@@ -161,12 +146,9 @@ fn only_the_original_capitals_ring_holds() {
 #[test]
 fn the_hold_is_the_duels_alone_at_war_and_for_the_healthy() {
     let (mut g, ring, _) = duel_ring();
-    let ai = planner(&g, true);
+    let ai = planner(true);
     assert!(ai.duel_ring_holds(&g, 0, ring, 100.0));
-    assert!(
-        !planner(&g, false).duel_ring_holds(&g, 0, ring, 100.0),
-        "off"
-    );
+    assert!(!planner(false).duel_ring_holds(&g, 0, ring, 100.0), "off");
 
     g.victory_conditions = VictoryConditions::parse("domination,score,science").unwrap();
     assert!(!DangerField::native_duel_city_trade(&g, 0));

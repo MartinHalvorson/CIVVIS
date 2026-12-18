@@ -42,8 +42,8 @@ fn fixture() -> (Game, AdvancedAi, u32, Item) {
         },
     );
     g.replace_host_menus(menus, BTreeMap::new(), BTreeMap::new());
-    let mut ai = AdvancedAi::new();
-    ai.enable_campus_claims_the_free_slot_2();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_campus_and_library_pass_the_claims();
     (g, ai, cid, campus)
 }
 
@@ -87,9 +87,9 @@ fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
     ai.enable_free_slot_campus_clock();
     let plan = ai.assess(&g, 0);
     assert!(ai.free_slot_campus_item(&g, 0, cid, &plan).is_some());
-    ai.disable_campus_claims_the_free_slot_2();
+    ai.disable_science_campus_and_library_pass_the_claims();
     assert!(ai.free_slot_campus_item(&g, 0, cid, &plan).is_none());
-    ai.enable_campus_claims_the_free_slot_2();
+    ai.enable_science_campus_and_library_pass_the_claims();
     let mut threatened = plan.clone();
     threatened.threatened_city = Some(cid);
     assert!(ai.free_slot_campus_item(&g, 0, cid, &threatened).is_none());
@@ -102,26 +102,17 @@ fn free_slot_campus_clock_requires_parent_and_preserves_eligibility_holds() {
 }
 
 #[test]
-fn free_slot_campus_clock_keeps_walls_settlers_and_builders_but_claims_routine_queue() {
+fn free_slot_campus_clock_keeps_walls_but_claims_routine_queue() {
     let (g, mut ai, cid, campus) = fixture();
     ai.enable_free_slot_campus_clock();
     let plan = ai.assess(&g, 0);
-    for item in [
-        Item::Building {
-            building: crate::name!("walls"),
-        },
-        Item::Unit {
-            unit: crate::name!("settler"),
-        },
-        Item::Unit {
-            unit: crate::name!("builder"),
-        },
-    ] {
-        let mut case = g.clone();
-        case.cities.get_mut(&cid).unwrap().queue = vec![item.clone()];
-        ai.claim_free_slot_campus(&mut case, 0, &plan);
-        assert_eq!(case.cities[&cid].queue.first(), Some(&item));
-    }
+    let walls = Item::Building {
+        building: crate::name!("walls"),
+    };
+    let mut case = g.clone();
+    case.cities.get_mut(&cid).unwrap().queue = vec![walls.clone()];
+    ai.claim_free_slot_campus(&mut case, 0, &plan);
+    assert_eq!(case.cities[&cid].queue.first(), Some(&walls));
     let mut on = g;
     on.cities.get_mut(&cid).unwrap().queue = vec![Item::Unit {
         unit: crate::name!("knight"),

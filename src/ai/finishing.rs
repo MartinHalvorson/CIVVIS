@@ -1122,35 +1122,8 @@ pub fn finish_live_war_units_excluding(
             None => Some(sum),
         });
         if damage_floor.is_none_or(|damage| damage < planned_game.units[&target].hp) {
-            // `ranged-finish-on-the-mean`: a line of shooters only draws no
-            // return damage, so its centre roll may commit it. See
-            // `advanced/ranged_finish.rs`.
-            let ranged_only = ai.ranged_finishes_on_the_mean()
-                && chosen.iter().all(|candidate| candidate.ranged)
-                && backup.is_none_or(|candidate| candidate.ranged);
-            let mean = ranged_only
-                .then(|| {
-                    chosen
-                        .iter()
-                        .chain(backup)
-                        .try_fold(0i32, |sum, candidate| {
-                            Some(
-                                sum + live_finishing_damage_at(
-                                    planned_game,
-                                    pid,
-                                    target,
-                                    candidate,
-                                    1.0,
-                                )?,
-                            )
-                        })
-                })
-                .flatten();
-            if mean.is_none_or(|damage| damage < planned_game.units[&target].hp) {
-                result.roll_rejections += 1;
-                continue;
-            }
-            result.mean_finishes += 1;
+            result.roll_rejections += 1;
+            continue;
         }
 
         // Preserve the selected kill, but don't spend a mobile defender's

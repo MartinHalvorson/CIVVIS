@@ -241,13 +241,7 @@ impl AdvancedAi {
         }
         let item = Item::Unit { unit };
         let turns = g.host_production_turns(cid, &item)?;
-        (turns > 0.0
-            && turns <= 5.0
-            && turns + 2.0 <= settler_turns
-            && self
-                .deterrent_income_shortfall(g, pid, cid, &item, plan)
-                .is_none())
-        .then_some((item, turns))
+        (turns > 0.0 && turns <= 5.0 && turns + 2.0 <= settler_turns).then_some((item, turns))
     }
 
     /// See the module: queue one Settler in the unthreatened city that trains
@@ -333,7 +327,6 @@ impl AdvancedAi {
                     Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
                     None => Self::early_settler_raider_near(g, city.pos),
                 }
-                || self.short_seowon_holds_settler_floor(g, pid, cid)
                 || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
                 || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
                 || (n_cities >= 5

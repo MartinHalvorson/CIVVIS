@@ -79,7 +79,7 @@
 //! `tactical_step` and `coordinated_tactical_step` (filter and score), the
 //! campaign staging and wartime reinforcement walks (their raw final step).
 //! Units the battle planner ordered this turn are left
-//! alone, and `guns-stay-out-of-reach` v1/v2/v3 do not mark a unit this
+//! alone, and `guns-stay-out-of-reach-3` v1/v2/v3 do not mark a unit this
 //! frame reads (no double veto). Every refusal writes one
 //! journal line naming the unit, the tile, the death chance and the
 //! allowance. Off by default; nothing is read or written with the gene off.

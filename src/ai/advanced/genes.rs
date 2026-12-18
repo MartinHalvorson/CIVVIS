@@ -566,11 +566,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "opening-settler-waits", field: "opening_settler_waits", kind: Kind::HostOnly, enable: AdvancedAi::enable_opening_settler_waits, disable: AdvancedAi::disable_opening_settler_waits },
     // ── Production: on before the ledger ──
     Gene { tag: "strategic-wonders", field: "strategic_wonders", kind: Kind::Production, enable: AdvancedAi::enable_strategic_wonders, disable: AdvancedAi::disable_strategic_wonders },
-    // ── Opt-ins: off until the ledger turns one on ──
-    // A Builder does not walk into a visible Barbarian-capture envelope; its
-    // target and retreat both use the same fog-honest risk model as Settlers.
-    // `gene_screen` discovers this native opt-in directly from this row.
-    Gene { tag: "builder-barbarian-safety", field: "builder_barbarian_safety", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_barbarian_safety, disable: AdvancedAi::disable_builder_barbarian_safety },
     Gene { tag: "apostle-promotion-by-role", field: "apostle_promotion_by_role", kind: Kind::OptIn, enable: AdvancedAi::enable_apostle_promotion_by_role, disable: AdvancedAi::disable_apostle_promotion_by_role },
     // Half the seats never found a religion and bank ~1,000 Faith they
     // cannot spend; see `AdvancedAi::idle_faith_patronage`.
@@ -609,14 +604,6 @@ pub const GENES: &[Gene] = &[
     // it, and the price never noticed. See
     // `AdvancedAi::science_multiplier_payoff`.
     Gene { tag: "science-multiplier-payoff", field: "science_multiplier_payoff", kind: Kind::OptIn, enable: AdvancedAi::enable_science_multiplier_payoff, disable: AdvancedAi::disable_science_multiplier_payoff },
-    // The chain's rungs are 2, 4 and 3-plus-5 and the debt that buys them is
-    // flat. See `AdvancedAi::research_tier_premium`.
-    Gene { tag: "research-tier-premium", field: "research_tier_premium", kind: Kind::OptIn, enable: AdvancedAi::enable_research_tier_premium, disable: AdvancedAi::disable_research_tier_premium },
-    // `withdraw_hp` is a constant and the enemy's damage is not: a unit the
-    // strongest thing in reach would kill in one blow recovers whatever its
-    // hit points say, and healing ground that comes under a shooter's reach
-    // is left. See `BasicAi::one_shot_recovery`.
-    Gene { tag: "one-shot-recovery", field: "one_shot_recovery", kind: Kind::OptIn, enable: AdvancedAi::enable_one_shot_recovery, disable: AdvancedAi::disable_one_shot_recovery },
     // The four victory-lane genes (`advanced/victory_lane.rs`,
     // `docs/VICTORY_GENES.md`) and the competition value they enable. A
     // targeted seat spends about a fifth of the game — and an adaptive one
@@ -626,7 +613,6 @@ pub const GENES: &[Gene] = &[
     // Culture and Science passes, and the last prices the Diplomatic Victory
     // Points a scored competition pays, which nothing priced.
     Gene { tag: "lane-great-people", field: "lane_great_people", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_great_people, disable: AdvancedAi::disable_lane_great_people },
-    Gene { tag: "lane-culture-spending", field: "lane_culture_spending", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_culture_spending, disable: AdvancedAi::disable_lane_culture_spending },
     Gene { tag: "lane-space-race", field: "lane_space_race", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_space_race, disable: AdvancedAi::disable_lane_space_race },
     Gene { tag: "competition-victory-points", field: "competition_victory_points", kind: Kind::OptIn, enable: AdvancedAi::enable_competition_victory_points, disable: AdvancedAi::disable_competition_victory_points },
     // ⚠ "Strong enough to take what a neighbour has" never asks WHICH
@@ -647,14 +633,6 @@ pub const GENES: &[Gene] = &[
     // Recovery is 19% of the board's planner-turns under
     // `audit --genome deployment`. See `recovery_reads_the_war`.
     Gene { tag: "recovery-reads-the-war", field: "recovery_reads_the_war", kind: Kind::OptIn, enable: AdvancedAi::enable_recovery_reads_the_war, disable: AdvancedAi::disable_recovery_reads_the_war },
-    // ⚠ The largest branch in the grand-strategy cascade and it has no exit:
-    // any war at all pins the plan on Conquest for its whole duration.
-    // Conquest takes 40% of the planner-turns while domination finishes 2/16
-    // and is 1 of 107 recorded
-    // rival victories. Withdrawn once on a -22.2 pp reading that #2452 proved
-    // was a degenerate-block artifact; measured here on the repaired
-    // instrument. See `unchosen_war_keeps_the_lane`.
-    Gene { tag: "unchosen-war-keeps-the-lane", field: "unchosen_war_keeps_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_unchosen_war_keeps_the_lane, disable: AdvancedAi::disable_unchosen_war_keeps_the_lane },
     // ⚠ The row above's construction, applied to the two branches below it in
     // the cascade. That gene is the only one of eleven written this week with
     // persistent signal (+4.7 pp, z +2.09 over 271 games) and what it does is
@@ -678,72 +656,10 @@ pub const GENES: &[Gene] = &[
     // counting them is smooth. See `conversion_majority_alarm`.
     Gene { tag: "conversion-majority-alarm", field: "conversion_majority_alarm", kind: Kind::OptIn, enable: AdvancedAi::enable_conversion_majority_alarm, disable: AdvancedAi::disable_conversion_majority_alarm },
     Gene { tag: "culture-cold-war-window", field: "culture_cold_war_window", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_cold_war_window, disable: AdvancedAi::disable_culture_cold_war_window },
-    // ⚠ The lane this engine finishes most often is the lane the planner never
-    // picks. `victory_eval` at the ladder's profile: diplomatic 14/16, culture
-    // 12/16, religious 8/16, domination 2/16, science 0/16. `audit` over the
-    // same profile: diplomacy 0% of 14,376 planner-turns in 12 of 12 games,
-    // culture 2% -- against conquest 43%. Science reads a readiness ramp and
-    // Religion a 46-point commitment floor; Diplomacy reads points already
-    // banked and so cannot be chosen until it has already been played. See
-    // `diplomatic_lane_forecast`.
-    Gene { tag: "diplomatic-lane-forecast", field: "diplomatic_lane_forecast", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_lane_forecast, disable: AdvancedAi::disable_diplomatic_lane_forecast },
-    // ⭐ APPENDED AT THE END ON PURPOSE. A gene inserted into the middle of
-    // this table renumbers every row after it, and `gene_screen` writes the
-    // genome as a POSITIONAL bit string — so a screen already running against
-    // an older binary cannot be pooled with one running against this. That
-    // cost the 83,000,000 run its analysis; see
-    // `tools/gene_quantity_contrast.py`.
-    //
-    // The Research Lab's larger half is switched off until something generates
-    // power, and nothing in the controller buys the switch. See
-    // `AdvancedAi::power_the_laboratory`.
-    Gene { tag: "power-the-laboratory", field: "power_the_laboratory", kind: Kind::OptIn, enable: AdvancedAi::enable_power_the_laboratory, disable: AdvancedAi::disable_power_the_laboratory },
     // Rationalism is slotted and NOT ONE Campus in the empire clears the
     // adjacency half it pays. Appended at the end, for the reason above. See
     // `AdvancedAi::campus_adjacency_threshold`.
     Gene { tag: "campus-adjacency-threshold", field: "campus_adjacency_threshold", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_adjacency_threshold, disable: AdvancedAi::disable_campus_adjacency_threshold },
-    // ★★★★ FOURTEEN BEHAVIOURS THAT NO SCREEN COULD REACH, AND THE COUNT THAT
-    // FOUND THEM. `docs/EVAL_STATUS.md`'s "Genome coverage" section read 165
-    // capability toggles on the controller, 100 reachable as a gene and **65
-    // unreachable by any screen** — a number published because
-    // `precise_evacuation` shipped ON for every seat, held roughly half the
-    // simulator's main thread, and had no gene row, no evaluator arm and no
-    // mention in any round. Neither gate could address it and nothing said so.
-    // These fourteen are the part of that 65 a native screen can honestly
-    // price. Every one is off in `promoted_policy_envoy`, so an opt-in row is
-    // the whole change: `apply_gene_ledger` enables an opt-in only on a
-    // `default_on` ledger row and there is none, so each ships off and
-    // unmeasured and NOTHING about the deployed agent moves.
-    //
-    // ⭐ EIGHTEEN ROWS WERE WRITTEN AND FOUR WERE TAKEN BACK OUT, BY THE GATE
-    // THIS SAME CHANGE ADDS. `camp_bounty`, `great_work_veto_by_district`,
-    // `sea_answers` and `settler_founds_when_stalled` each left both arms of a
-    // single-gene probe byte-identical — win Δ, share Δ and both standard
-    // errors exactly zero — so they would have consumed a genome bit and
-    // returned the zero-width interval `docs/GENE_SCREEN.md` warns about.
-    // `tools/gene_fires.py` is what says so; their probes and their reasons are
-    // in `docs/gene_screens/fires/` and `docs/genome_reach_debt.json`. The rest
-    // of the residual is accounted for one line at a time in
-    // `docs/GENE_SCREEN.md` (§"The toggles no screen can reach"); it is
-    // examined work, not an unexamined ceiling.
-    //
-    // ⭐ APPENDED AT THE END, for the reason four rows up: `gene_screen` writes
-    // the genome as a POSITIONAL bit string.
-    //
-    // ⚠⚠ AND THE TABLE ABOVE IS DELIBERATELY THE ONLY DOOR USED HERE. Six more
-    // of the 65 — `explore_commit`, `open_water_navy`, `amenity_districts`,
-    // `hut_collection`, `village_seeking`, `legal_tactical_candidates` — are
-    // native behaviours production ships ON, whose door is `PRODUCTION_TREATMENTS`.
-    // That row is NOT neutral: `apply_gene_ledger` disables every production
-    // treatment whose `ledger_default_on` is `Some(false)`, and a screenable tag
-    // with no ledger row is exactly that. Adding those six would switch six
-    // shipped behaviours off at deployment — `open_water_navy` alone was
-    // promoted at +61 Elo — which is a genome change wearing an instrument's
-    // clothes. They need their first screen row before they can have a gene row.
-    //
-    // The friendly-volley extension lets a force finish a defender together
-    // without reopening the closed war-half bundle.
-    Gene { tag: "coordinated-finish", field: "coordinated_finish", kind: Kind::OptIn, enable: AdvancedAi::enable_coordinated_finish, disable: AdvancedAi::disable_coordinated_finish },
     // Choose the pantheon from the land the empire actually holds rather than
     // from a fixed order.
     Gene { tag: "pantheon-board", field: "pantheon_board", kind: Kind::OptIn, enable: AdvancedAi::enable_pantheon_board, disable: AdvancedAi::disable_pantheon_board },
@@ -822,18 +738,6 @@ pub const GENES: &[Gene] = &[
     // counterparty's walk-away less two; the midpoint is the fallback. See
     // `BasicAi::deals_at_the_ceiling`.
     Gene { tag: "deals-at-the-ceiling", field: "deals_at_the_ceiling", kind: Kind::OptIn, enable: AdvancedAi::enable_deals_at_the_ceiling, disable: AdvancedAi::disable_deals_at_the_ceiling },
-    // Operator directive 2026-08-24: "one war at a time — some defences on
-    // the home front, the rest concentrated on a single war; fight while
-    // benefit > cost, sue for peace when the tide is no longer in our
-    // favour consistently". Every offensive opening already refuses a second
-    // front; this decides what happens once a second war ARRIVES — peace on
-    // every front but one, the plan and the force planner held to that one,
-    // the fatigue clause stood down while a city is breaking or tiles are in
-    // reach, and peace sued for once the war ledger's exchange has run
-    // against us for `ONE_WAR_TIDE_PATIENCE` turns. See
-    // `AdvancedAi::one_war_observe` and `advanced/one_war.rs`.
-    Gene { tag: "one-war-at-a-time", field: "one_war_at_a_time", kind: Kind::OptIn, enable: AdvancedAi::enable_one_war_at_a_time, disable: AdvancedAi::disable_one_war_at_a_time },
-    Gene { tag: "pass-picket", field: "pass_picket", kind: Kind::OptIn, enable: AdvancedAi::enable_pass_picket, disable: AdvancedAi::disable_pass_picket },
     Gene { tag: "pass-picket-2", field: "pass_picket_2", kind: Kind::OptIn, enable: AdvancedAi::enable_pass_picket_2, disable: AdvancedAi::disable_pass_picket_2 },
     // Run civvis-20260824T204654Z opened trade capacity around turn 17 and
     // still held zero Traders and zero routes at turn 65, by then at -6 Gold
@@ -847,15 +751,6 @@ pub const GENES: &[Gene] = &[
     // aggregate on/off difference over 47,640 measured seats. The local fire
     // above still pins the remote-alarm safety boundary.
     Gene { tag: "solvency-first-trade-slot", field: "solvency_first_trade_slot", kind: Kind::Production, enable: AdvancedAi::enable_solvency_first_trade_slot, disable: AdvancedAi::disable_solvency_first_trade_slot },
-    // 2026-08-24 operator goal: "much stronger tactical smarts and planning
-    // for taking enemy cities, particularly for weaker enemies … analyze
-    // neighboring enemies' military strength (public information) and their
-    // progress in science … pick a city or two or more that we can likely
-    // take and hold … units to spare … quickly pillage the tiles we can if
-    // we have time". Two genes, `advanced/city_campaign.rs`.
-    // The neighbour appraised on public power and tech count, the holdable
-    // city priced with the spare, the launch on the city's own bill.
-    Gene { tag: "city-campaign", field: "city_campaign", kind: Kind::OptIn, enable: AdvancedAi::enable_city_campaign, disable: AdvancedAi::disable_city_campaign },
     // Run civvis-20260824T204654Z had a useful wide early pipeline but offered
     // its next Settlers from factories finishing in roughly 3, 7 and 29 turns,
     // while walkers repeatedly held or lost a site to another founding. Keep
@@ -923,20 +818,6 @@ pub const GENES: &[Gene] = &[
     // within a seat, so a screen can compare their distinct mechanisms.
     Gene { tag: "opening-warrior-recon-2", field: "opening_warrior_recon_2", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_warrior_recon_2, disable: AdvancedAi::disable_opening_warrior_recon_2 },
 
-    // The war desk prepares an army and nothing else: an appointed war spends
-    // its phases on a tech, a package and a march, an elective one waits for
-    // `ready && staged`, and neither spends a turn of the lead on who else
-    // will be fighting the target. `propose_strategic_alliance` picks its
-    // partner from OUR strategy on a 12-turn cadence, the envoy scorer reads
-    // a city-state's place only against our own cities, and
-    // `Action::ProposeJointWar` -- the one action that makes a second empire
-    // declare the turn we do -- is issued by no controller at all. The gene
-    // opens a coalition window from the turn a target is held: an alliance a
-    // turn with the target's neighbours (military first), envoys to the
-    // city-states beside the target (a suzerain's clients fight its wars),
-    // and joint-war invitations the turn the desk would declare, holding the
-    // declaration while an answer is due. Operator request, 2026-08-25.
-    Gene { tag: "coalition-before-war", field: "coalition_before_war", kind: Kind::OptIn, enable: AdvancedAi::enable_coalition_before_war, disable: AdvancedAi::disable_coalition_before_war },
     // Version 2 of `amenity-project-preemption` (2026-08-24): one gated delta on version 1; the
     // family draw is biased toward the best version and the ledger ships the
     // best by pooled Diff. See `AdvancedAi::enable_amenity_project_preemption_2`.
@@ -983,14 +864,6 @@ pub const GENES: &[Gene] = &[
     // Library that decides the race is priced at under a quarter of its debt
     // exactly when the race is decided, against rival terms that never decay.
     Gene { tag: "chain-payback-window", field: "chain_payback_window", kind: Kind::OptIn, enable: AdvancedAi::enable_chain_payback_window, disable: AdvancedAi::disable_chain_payback_window },
-    // `advanced_production` ranks the menu, walks it while the score clears
-    // -1,000, and then `if let Some(..)` -- with no `else`. A city whose whole
-    // menu is priced at a refusal sentinel produces NOTHING, silently, with no
-    // journal line. `BasicAi::pick_item` returns `None` the same way out of its
-    // economic-recovery arm and its tail, and its caller has no `else` either.
-    // Live King seat, 2026-08-25: 3,094 of 36,975 city-turns before turn 104
-    // carried no production item at all, 8.4% of the early empire's output.
-    Gene { tag: "never-an-empty-queue", field: "never_an_empty_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_never_an_empty_queue, disable: AdvancedAi::disable_never_an_empty_queue },
     // Two Builder quotas exist and the measured one is not the one that binds.
     // `production_builder_floor` raises 0.5 to 0.75 inside `delegated_cities`,
     // the baseline governor the strategic path reaches only for a city it has
@@ -1056,19 +929,6 @@ pub const GENES: &[Gene] = &[
     // code on 2026-09-09 under the batch rule (-12/-19/-19).
     Gene { tag: "wonder-adjacent-sites-2", field: "wonder_adjacent_sites_2", kind: Kind::OptIn, enable: AdvancedAi::enable_wonder_adjacent_sites_2, disable: AdvancedAi::disable_wonder_adjacent_sites_2 },
     Gene { tag: "wonder-ring-recon", field: "wonder_ring_recon", kind: Kind::OptIn, enable: AdvancedAi::enable_wonder_ring_recon, disable: AdvancedAi::disable_wonder_ring_recon },
-    // Three site terms run from every neighbour (six a tile under six from
-    // a foreign city, four a tile for rival ground within three, isolation
-    // on top) and nothing pays for the one thing the ground between two
-    // empires has that the ground behind us does not: a rival's Settler is
-    // walking toward it. While our military power is at least 0.8 of the
-    // strongest neighbour's and two land units stand, a site between us and
-    // a met neighbour within eight of their city earns 10 plus 3 a tile of
-    // the gap it closes (cap 28) and pays no border provocation; an own city
-    // within eight of a neighbour's is a frontier city whose first Walls are
-    // worth 240 more and which holds a peacetime garrison. When no contested
-    // site is left, the shipped ranking takes the uncontested one. Operator
-    // request, 2026-08-25.
-    Gene { tag: "contested-land-first", field: "contested_land_first", kind: Kind::OptIn, enable: AdvancedAi::enable_contested_land_first, disable: AdvancedAi::disable_contested_land_first },
     // The production side of the same heuristic: a positive governor value
     // leans toward the item the slotted deck makes cheap, half the card's
     // bonus, capped at a doubling. A reorder, never a spend — a value at or
@@ -1099,10 +959,6 @@ pub const GENES: &[Gene] = &[
     // camp errand prefers the named camp over a nearer unnamed one and
     // reaches six tiles further out for it.
     Gene { tag: "quest-camp-errand", field: "quest_camp_errand", kind: Kind::OptIn, enable: AdvancedAi::enable_quest_camp_errand, disable: AdvancedAi::disable_quest_camp_errand },
-    // A boost quest is paid by the trigger, so the Envoy rides on the same
-    // table `eureka-chasing-production` reads — the Envoy beside that gene's
-    // research, and independent of it.
-    Gene { tag: "quest-boost", field: "quest_boost", kind: Kind::OptIn, enable: AdvancedAi::enable_quest_boost, disable: AdvancedAi::disable_quest_boost },
     // Buildings are picked cheapest-first, so the Library — the win condition in
     // a regime that ends 89% science — queues behind every cheaper building.
     Gene { tag: "science-building-first", field: "science_building_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_building_first, disable: AdvancedAi::disable_science_building_first },
@@ -1133,24 +989,6 @@ pub const GENES: &[Gene] = &[
     // Appended at the END so a running screen keeps its positional genome. See
     // `advanced/boost_research.rs`.
     Gene { tag: "boost-unlock-research", field: "boost_unlock_research", kind: Kind::OptIn, enable: AdvancedAi::enable_boost_unlock_research, disable: AdvancedAi::disable_boost_unlock_research },
-    // ⭐ FIVE GENES FOR HARD POWER OVER THE MAP (operator, 2026-08-25:
-    // "control over chokepoints — controlling with territory an important
-    // narrow water passageway. placing a city on a single wide strip of land
-    // to connect 2 bodies of water (through the city, for only me),
-    // controlling important mountain passageways"). Nothing in this
-    // controller has ever read the SHAPE of the map: a site is a bundle of
-    // yields, a plot a bundle of yields, a district an adjacency. The four
-    // engine facts these spend are quoted in the header of
-    // `advanced/chokepoints.rs` — a city center is a naval passage only its
-    // owner may enter (`class_can_traverse`, then `can_enter_past`'s city
-    // arm); a border refuses entry without Open Borders and asks nothing
-    // about the terrain, so owning the water of a strait closes it; an
-    // unpillaged Encampment refuses a foreign unit with no exception at all,
-    // war included; and one military body in a one-tile pass is a wall the
-    // column has to break. Appended at the END so a running screen keeps its
-    // positional genome.
-    // A site is worth the passes and straits its own borders would cover.
-    Gene { tag: "chokepoint-siting", field: "chokepoint_siting", kind: Kind::OptIn, enable: AdvancedAi::enable_chokepoint_siting, disable: AdvancedAi::disable_chokepoint_siting },
     // The Encampment lands on the pass, where it is a permanent wall.
     Gene { tag: "encampment-seals-the-pass", field: "encampment_seals_the_pass", kind: Kind::OptIn, enable: AdvancedAi::enable_encampment_seals_the_pass, disable: AdvancedAi::disable_encampment_seals_the_pass },
     // Version one of the ladder retires the moment any tier-2 gate civic
@@ -1183,17 +1021,6 @@ pub const GENES: &[Gene] = &[
     // finished at turn 225 with zero launches, 6,329 unspendable Faith, seven
     // wonders to the leader's thirteen, and a 448-point loss on score.
     Gene { tag: "lane-release-when-hopeless", field: "lane_release_when_hopeless", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_release_when_hopeless, disable: AdvancedAi::disable_lane_release_when_hopeless },
-    // Every solvency guard in the agent runs AFTER the declaration:
-    // `live_war_economy_requires_recovery` reprices production, the
-    // `maintenance_emergency` arm swaps a policy card, `war_treasury_floor`
-    // reserves upgrade gold. Live King seat `civvis-20260826T112920Z`,
-    // 2026-08-26: 25 Gold at -11 a turn at turn 100, an elective declaration
-    // on the Maori at turn 110 (`source: civvis`, twenty-two turns after
-    // accepting peace with them), fifty consecutive turns at a zero treasury,
-    // military power 218 -> 30 as unpaid units disbanded, and a bankruptcy
-    // amenity penalty of 18 across nine cities. This asks the same reserve
-    // question one turn earlier, where the answer can still prevent the war.
-    Gene { tag: "war-needs-a-treasury", field: "war_needs_a_treasury", kind: Kind::OptIn, enable: AdvancedAi::enable_war_needs_a_treasury, disable: AdvancedAi::disable_war_needs_a_treasury },
     // The peace desk's fatigue clause is written `!appointed_objective &&
     // fatigued && ...`, so an appointed campaign that never lands is a
     // permanent exemption from peace. Live King seat
@@ -1202,13 +1029,6 @@ pub const GENES: &[Gene] = &[
     // an air surge stood appointed against a third empire at a zero treasury.
     // Every peace the seat did ask for -- four of four -- was accepted.
     Gene { tag: "peace-when-the-war-does-not-pay", field: "peace_when_war_does_not_pay", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_when_war_does_not_pay, disable: AdvancedAi::disable_peace_when_war_does_not_pay },
-    // `assess` sizes the city target from a land census and never asks
-    // whether that many sites exist; every settler gate downstream reads the
-    // target. Live King seat `civvis-20260826T112920Z`, 2026-08-26: target
-    // sixteen, twelve cities, **168 idle settler-turns**, five Settlers parked
-    // from turn 180 to turn 230 with nowhere to walk, and the two sites that
-    // were founded late scored 39.1 and 47.8 against the capital's 186.2.
-    Gene { tag: "city-target-meets-the-map", field: "city_target_meets_the_map", kind: Kind::OptIn, enable: AdvancedAi::enable_city_target_meets_the_map, disable: AdvancedAi::disable_city_target_meets_the_map },
     // The Congress ballot is sized from `plan.strategy`, the posture `assess`
     // chose this turn, while the lane the seat plays lives in
     // `victory_target`. They disagree most of the time: live King seat
@@ -1276,13 +1096,6 @@ pub const GENES: &[Gene] = &[
     // capture crosses to the host as `CAPTURE` — the attack-modifier move
     // #2075's bare `MOVE_TO` never was (65 sent, 0 captures).
     Gene { tag: "barbarian-settler-capture", field: "barbarian_settler_capture", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_barbarian_settler_capture, disable: AdvancedAi::disable_barbarian_settler_capture },
-    // `exchange_score` — move ordering, the `military_step` accept, and the
-    // force's focus target — reads bare combat strength, so a spearman is
-    // priced against a horseman as if the anti-cavalry bonus did not exist
-    // and a river crossing costs nothing. `melee_exchange_strengths` and
-    // `ranged_strike_strengths` are the engine's own pair, and `do_attack`
-    // calls them, so this cannot drift from the fight it will get.
-    Gene { tag: "exchange-is-the-engines", field: "exchange_is_the_engines", kind: Kind::OptIn, enable: AdvancedAi::enable_exchange_is_the_engines, disable: AdvancedAi::disable_exchange_is_the_engines },
     // Both threat terms ask what the enemy would do to us on a candidate
     // tile and then price the defender where it is standing NOW, with no
     // tile defence at all — so a unit weighing a hill gets nothing for the
@@ -1295,13 +1108,6 @@ pub const GENES: &[Gene] = &[
     // wounded front-liner is walked away by recovery and the tile it held
     // goes with it; this trades it for the fresh unit behind, in one action.
     Gene { tag: "swap-rotation", field: "swap_rotation", kind: Kind::OptIn, enable: AdvancedAi::enable_swap_rotation, disable: AdvancedAi::disable_swap_rotation },
-    // The full modern settlement score pays coastal Housing and a small,
-    // half-weighted Harbor adjacency, but never the usable coast itself. The
-    // global prefilter and legacy scorer retain a six-point coast credit;
-    // this gene restores that scale where a neighbouring `coast` tile can
-    // host the Harbor the rules define. Operator request, 2026-08-26. See
-    // `advanced/coastal_sites.rs`.
-    Gene { tag: "coastal-city-sites", field: "coastal_city_sites", kind: Kind::OptIn, enable: AdvancedAi::enable_coastal_city_sites, disable: AdvancedAi::disable_coastal_city_sites },
     // Version 2 keeps the port-coast baseline and adds the strongest local
     // `coast_resource` adjacency available to a prospective Harbor, so the
     // screen can price the generic coast repair separately from a resource
@@ -1411,18 +1217,12 @@ pub const GENES: &[Gene] = &[
     // A parked Settler holds the Settler pipeline instead of opening it for a
     // replacement; see `BasicAi::settler_backlog_brake`.
     Gene { tag: "settler-backlog-brake", field: "settler_backlog_brake", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_backlog_brake, disable: AdvancedAi::disable_settler_backlog_brake },
-    // V2 keeps V1's full stop at six cities or more, but a parked walker no
-    // longer ends the high-leverage three-to-five-city growth wave.
-    Gene { tag: "settler-backlog-brake-2", field: "settler_backlog_brake_2", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_backlog_brake_2, disable: AdvancedAi::disable_settler_backlog_brake_2 },
     // A housing-bound city builds its Granary ahead of the argmax; see
     // `advanced_production`.
     Gene { tag: "first-granary-reserve", field: "first_granary_reserve", kind: Kind::OptIn, enable: AdvancedAi::enable_first_granary_reserve, disable: AdvancedAi::disable_first_granary_reserve },
     // Research the tech that connects an owned, unimproved luxury before the
     // lane's beeline resumes; see `unconnected_luxury_tech`.
     Gene { tag: "connect-the-luxury", field: "connect_the_luxury", kind: Kind::OptIn, enable: AdvancedAi::enable_connect_the_luxury, disable: AdvancedAi::disable_connect_the_luxury },
-    // A few era points short of a Normal Age, any affordable Great Person is
-    // worth its moment; see `era_points_short`.
-    Gene { tag: "age-closer", field: "age_closer", kind: Kind::OptIn, enable: AdvancedAi::enable_age_closer, disable: AdvancedAi::disable_age_closer },
     // Version two is a one-turn, close-value fallback tiebreak and never
     // interrupts a forced lane goal; see `boosted_bargain_tech_2`.
     Gene { tag: "boosted-bargain-first-2", field: "boosted_bargain_first_2", kind: Kind::OptIn, enable: AdvancedAi::enable_boosted_bargain_first_2, disable: AdvancedAi::disable_boosted_bargain_first_2 },
@@ -1488,17 +1288,6 @@ pub const GENES: &[Gene] = &[
     // improves the live universe. Appended at the END to preserve any
     // running screen's positional genome.
     Gene { tag: "early-project-restraint", field: "early_project_restraint", kind: Kind::OptIn, enable: AdvancedAi::enable_early_project_restraint, disable: AdvancedAi::disable_early_project_restraint },
-    // `settler-site-gate` (live autopsy, 2026-09-01): a city starts a Settler
-    // only while an acceptable, unclaimed site worth founding exists for it.
-    // Run 182050Z held 5–6 cities from t45 to t105 with 2–4 Settlers alive:
-    // one walked 37 orders to 31 targets worth 14–24 and never founded, two
-    // were lost on the road, and three cities were building more at once —
-    // the arm paid `920 + 4 × site` for ANY site within eleven tiles. The gate
-    // drops the sites the walker would refuse, counts seats at settlement
-    // spacing net of the targets live Settlers hold, and vetoes a Settler
-    // unless a free seat worth the floor remains. See
-    // `advanced/settler_site_gate.rs`.
-    Gene { tag: "settler-site-gate", field: "settler_site_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_site_gate, disable: AdvancedAi::disable_settler_site_gate },
     Gene { tag: "district-planning-3", field: "district_planning_3", kind: Kind::OptIn, enable: AdvancedAi::enable_district_planning_3, disable: AdvancedAi::disable_district_planning_3 },
     Gene { tag: "air-surge-2", field: "air_surge_2", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_2, disable: AdvancedAi::disable_air_surge_2 },
     // `commitment-owner-acts` (operator, 2026-08-27, "decisions are slow to
@@ -1512,30 +1301,8 @@ pub const GENES: &[Gene] = &[
     // where the civilian-safety flee keeps priority. Appended at the END so a
     // running screen keeps its positional genome. See `docs/COMMITMENTS.md` §8.
     Gene { tag: "commitment-owner-acts", field: "commitment_owner_acts", kind: Kind::OptIn, enable: AdvancedAi::enable_commitment_owner_acts, disable: AdvancedAi::disable_commitment_owner_acts },
-    // Appended at the END, above the markers, so a running screen keeps its
-    // positional genome. The 2026-09-01 Emperor foundations: the Campus
-    // through the Expansion plan, the trade network, the Industrial chain.
-    Gene { tag: "campus-through-expansion", field: "campus_through_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_through_expansion, disable: AdvancedAi::disable_campus_through_expansion },
     Gene { tag: "trade-route-network", field: "trade_route_network", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_route_network, disable: AdvancedAi::disable_trade_route_network },
     Gene { tag: "industrial-chain-debt", field: "industrial_chain_debt", kind: Kind::OptIn, enable: AdvancedAi::enable_industrial_chain_debt, disable: AdvancedAi::disable_industrial_chain_debt },
-    // Version 2 replaces v1's unconditional withdrawal with an observed,
-    // last-call forecast: every remaining religion slot must have an active
-    // rival projected to claim the current Prophet soon. Appended so the
-    // published positional genome is unchanged.
-    Gene { tag: "skip-the-prophet-race-2", field: "skip_the_prophet_race_2", kind: Kind::OptIn, enable: AdvancedAi::enable_skip_the_prophet_race_2, disable: AdvancedAi::disable_skip_the_prophet_race_2 },
-    // `siege-preempts-the-queue` (2026-09-01): a raider within three tiles of a
-    // city is answered before anything else is built — a queue holding a
-    // Settler switches to the ring's unit answer, a city with no defender at
-    // all buys it, and a Scout is not a defender. The live bridge also uses
-    // this operator-armed flag to expose the existing major-war city handoff
-    // for a named battlefront threat; the handoff runs before same-turn peace
-    // can clear the planning clone's war state. Live run
-    // civvis-20260901T193130Z: one city at t49, two Settlers pinned on the
-    // capital tile for 14 and 7 turns by a Slinger adjacent to it, no military
-    // unit at all t29–t35, 155–198 Gold banked. OptIn like `settler-site-gate`:
-    // the operator arms it as a labelled live arm; the native screen prices
-    // it. See `advanced/siege_response.rs`.
-    Gene { tag: "siege-preempts-the-queue", field: "siege_preempts_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_preempts_the_queue, disable: AdvancedAi::disable_siege_preempts_the_queue },
     // `guard-breaks-the-pin` (2026-09-01): the guard standing on its Settler's
     // tile strikes the raider whose zone of control pins the pair when the
     // trade is worth it, instead of fortifying beside it turn after turn (the
@@ -1613,16 +1380,6 @@ pub const GENES: &[Gene] = &[
     // researching now, capped below the improvement's own value. V1 remains
     // the separately measurable broad future-boost control.
     Gene { tag: "eureka-chasing-builder-2", field: "eureka_chasing_builder_2", kind: Kind::OptIn, enable: AdvancedAi::enable_eureka_chasing_builder_2, disable: AdvancedAi::disable_eureka_chasing_builder_2 },
-    // ★★★ APPEND POINTS, SO THAT TWO GENE PRS DO NOT APPEND TO ONE LINE.
-    //
-    // The registry order is positional, so these all stay after the existing
-    // rows: a new tag goes below the marker for its first-letter range. That
-    // preserves every existing bit while giving independent new tags distinct
-    // insertion lines. `tools/test_treatment_append_points.py` proves the
-    // claim by constructing and merging two synthetic Gene-row pull requests.
-    // Version 3 of `border-parity`: one local garrison against an actually
-    // visible two-body staging group; buy it without touching production.
-    Gene { tag: "border-parity-3", field: "border_parity_3", kind: Kind::OptIn, enable: AdvancedAi::enable_border_parity_3, disable: AdvancedAi::disable_border_parity_3 },
     // Version 2 smooths each civilization's majority separately, then reads
     // the least-converted holdout. One enormous converted empire can no longer
     // outweigh several untouched civilizations the victory still requires.
@@ -1684,11 +1441,6 @@ pub const GENES: &[Gene] = &[
     // longer reads as progress, and repeated hits cannot postpone peace
     // indefinitely. One family version plays at a time.
     Gene { tag: "siege-is-progress-3", field: "siege_is_progress_3", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_is_progress_3, disable: AdvancedAi::disable_siege_is_progress_3 },
-    // Version two keeps v1's strongest current-major comparison but requires
-    // that opponent inside the campaign planner's reach. It does not sum weak
-    // fronts into extra Recovery; immediate city danger still takes Recovery
-    // independently, including city-state pressure. One family version plays.
-    Gene { tag: "recovery-reads-the-war-2", field: "recovery_reads_the_war_2", kind: Kind::OptIn, enable: AdvancedAi::enable_recovery_reads_the_war_2, disable: AdvancedAi::disable_recovery_reads_the_war_2 },
     // Version 2 narrows an already-staged Conquest plan to one nearby,
     // holdable city, then keeps that objective rather than extending a war
     // from an empire-wide army estimate.
@@ -1747,31 +1499,16 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "envoy-building-dividends", field: "envoy_building_dividends", kind: Kind::OptIn, enable: AdvancedAi::enable_envoy_building_dividends, disable: AdvancedAi::disable_envoy_building_dividends },
     // Preserve every positional gene index and leave future append points at the tail.
     Gene { tag: "builder-workforce-recovery", field: "builder_workforce_recovery", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_workforce_recovery, disable: AdvancedAi::disable_builder_workforce_recovery },
-    Gene { tag: "culture-building-catchup", field: "culture_building_catchup", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_building_catchup, disable: AdvancedAi::disable_culture_building_catchup },
-    Gene { tag: "research-building-catchup", field: "research_building_catchup", kind: Kind::OptIn, enable: AdvancedAi::enable_research_building_catchup, disable: AdvancedAi::disable_research_building_catchup },
-    Gene { tag: "trade-building-before-bankruptcy", field: "trade_building_before_bankruptcy", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_building_before_bankruptcy, disable: AdvancedAi::disable_trade_building_before_bankruptcy },
-    Gene { tag: "builder-workforce-recovery-2", field: "builder_workforce_recovery_2", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_workforce_recovery_2, disable: AdvancedAi::disable_builder_workforce_recovery_2 },
-    Gene { tag: "culture-building-catchup-2", field: "culture_building_catchup_2", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_building_catchup_2, disable: AdvancedAi::disable_culture_building_catchup_2 },
     Gene { tag: "expansion-best-idle-city-2", field: "expansion_best_idle_city_2", kind: Kind::OptIn, enable: AdvancedAi::enable_expansion_best_idle_city_2, disable: AdvancedAi::disable_expansion_best_idle_city_2 },
-    Gene { tag: "research-building-catchup-2", field: "research_building_catchup_2", kind: Kind::OptIn, enable: AdvancedAi::enable_research_building_catchup_2, disable: AdvancedAi::disable_research_building_catchup_2 },
     Gene { tag: "trade-building-before-bankruptcy-2", field: "trade_building_before_bankruptcy_2", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_building_before_bankruptcy_2, disable: AdvancedAi::disable_trade_building_before_bankruptcy_2 },
     // Reprice all strikers after each friendly kill; only a sequence whose
     // surviving enemy replies spare every striker can become the final plan.
     Gene { tag: "doomed-blow-veto-2", field: "doomed_blow_veto_2", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_blow_veto_2, disable: AdvancedAi::disable_doomed_blow_veto_2 },
     // One safe first-slot Scout, independent of later recon replacement.
     Gene { tag: "scout-first-opening", field: "scout_first_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_first_opening, disable: AdvancedAi::disable_scout_first_opening },
-    // Operator 2026-12-04: "why never lead scout scout? try this and collect
-    // data on it". None of 1,863 recorded Lv 8 capitals finished Scout then
-    // Scout: the book has one Scout slot and the scorer prices a second Scout
-    // at -2000 while one exists. The idle capital follows its first Scout
-    // with a second, before city two and turn 25 at Online, once a game.
-    // Opt-in; see `ai/scout_scout.rs`.
-    Gene { tag: "scout-scout-opening", field: "scout_scout_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_scout_opening, disable: AdvancedAi::disable_scout_scout_opening },
     Gene { tag: "amani-follows-suzerainty", field: "amani_follows_suzerainty", kind: Kind::OptIn, enable: AdvancedAi::enable_amani_follows_suzerainty, disable: AdvancedAi::disable_amani_follows_suzerainty },
-    Gene { tag: "liang-follows-builders", field: "liang_follows_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_liang_follows_builders, disable: AdvancedAi::disable_liang_follows_builders },
     Gene { tag: "magnus-follows-settlers", field: "magnus_follows_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_follows_settlers, disable: AdvancedAi::disable_magnus_follows_settlers },
     Gene { tag: "pingala-follows-research", field: "pingala_follows_research", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_follows_research, disable: AdvancedAi::disable_pingala_follows_research },
-    Gene { tag: "reyna-follows-revenue", field: "reyna_follows_revenue", kind: Kind::OptIn, enable: AdvancedAi::enable_reyna_follows_revenue, disable: AdvancedAi::disable_reyna_follows_revenue },
     // `expansion-scales-with-difficulty` (2026-09-09): the measured 4-6 city
     // opening band was read off a King-level field. Above King the rivals take
     // +16/+24/+32 percent of every yield and free Settlers every era, so the
@@ -1787,13 +1524,6 @@ pub const GENES: &[Gene] = &[
     // handicaps make speeding our own launch insufficient on its own. See
     // `advanced/science_threat_denial.rs`.
     Gene { tag: "science-threat-denial", field: "science_threat_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_science_threat_denial, disable: AdvancedAi::disable_science_threat_denial },
-    // Rungs 3-4 of the denial, priced apart: a two-soldier raid that
-    // pillages the pad at war, and the cheapest legal war opened for that
-    // raid when the threat is inside DENIAL_WAR_LAUNCH_HORIZON of finishing,
-    // we are outside it, and a soldier can walk to the pad. Requires and
-    // arms `science-threat-denial`. The first probe of all four rungs as one
-    // tag opened 13 wars for 2 pillaged pads (2026-09-09).
-    Gene { tag: "science-denial-war", field: "science_denial_war", kind: Kind::OptIn, enable: AdvancedAi::enable_science_denial_war, disable: AdvancedAi::disable_science_denial_war },
     // The stock alliance desk asks for a Research Alliance on any turn, ranks
     // the partner by science, holds the slot for it while Scientific Theory
     // is still short, and pays a premium for the first route to that ally
@@ -1803,17 +1533,6 @@ pub const GENES: &[Gene] = &[
     // friendship is proposed ahead of it: that cost 3.5 points of score share.
     // See `advanced/research_alliance.rs`.
     Gene { tag: "research-alliance-first", field: "research_alliance_first", kind: Kind::OptIn, enable: AdvancedAi::enable_research_alliance_first, disable: AdvancedAi::disable_research_alliance_first },
-    // Appended above the markers, so a running screen keeps its positional
-    // gene index and the append points stay free at the tail.
-    // The engine has modelled `Feature_Removes` and `Resource_Harvests` the
-    // whole time — `builder_operations` offers them and `do_builder_operation`
-    // pays them — and no controller has ever asked for one: `chop_woods` and
-    // `harvest_resource` appeared nowhere in `src/ai.rs` or `src/ai/advanced/`
-    // before this row. `expansion-scales-with-difficulty` recorded the leg as
-    // unavailable off a grep of `src/game.rs` taken after #2668 had moved the
-    // action layer to `src/game/actions.rs`. While a city builds a Settler, a
-    // Builder clears the best-paying feature in reach instead of improving.
-    Gene { tag: "chop-for-expansion", field: "chop_for_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_chop_for_expansion, disable: AdvancedAi::disable_chop_for_expansion },
     // Every arm of `denial_response_for_pressure` reaches Conquest except
     // Culture, which answers a rival about to win by racing it and has no gene
     // to choose otherwise — and culture is the lane the live ladder loses to,
@@ -1856,37 +1575,20 @@ pub const GENES: &[Gene] = &[
     // so the next registration is also an append.
     Gene { tag: "capture-hold-chain", field: "capture_hold_chain", kind: Kind::OptIn, enable: AdvancedAi::enable_capture_hold_chain, disable: AdvancedAi::disable_capture_hold_chain },
     Gene { tag: "capital-campaign-router", field: "capital_campaign_router", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_campaign_router, disable: AdvancedAi::disable_capital_campaign_router },
-    Gene { tag: "culture-faith-reservation", field: "culture_faith_reservation", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_faith_reservation, disable: AdvancedAi::disable_culture_faith_reservation },
-    Gene { tag: "reinforce-before-stall", field: "reinforce_before_stall", kind: Kind::OptIn, enable: AdvancedAi::enable_reinforce_before_stall, disable: AdvancedAi::disable_reinforce_before_stall },
     Gene { tag: "siege-positive-damage-budget", field: "siege_positive_damage_budget", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_positive_damage_budget, disable: AdvancedAi::disable_siege_positive_damage_budget },
     Gene { tag: "tourism-land-reservation", field: "tourism_land_reservation", kind: Kind::OptIn, enable: AdvancedAi::enable_tourism_land_reservation, disable: AdvancedAi::disable_tourism_land_reservation },
-    Gene { tag: "victory-deadline-budget", field: "victory_deadline_budget", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_deadline_budget, disable: AdvancedAi::disable_victory_deadline_budget },
     // Competitive economy hypotheses; see competitive_economy.rs.
     Gene { tag: "builder-charge-window", field: "builder_charge_window", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_charge_window, disable: AdvancedAi::disable_builder_charge_window },
     Gene { tag: "trade-growth-to-district", field: "trade_growth_to_district", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_growth_to_district, disable: AdvancedAi::disable_trade_growth_to_district },
     Gene { tag: "trade-production-to-launch", field: "trade_production_to_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_production_to_launch, disable: AdvancedAi::disable_trade_production_to_launch },
-    // Revise a stale sighting once its entire forecast area is visible and
-    // empty of that unit; hidden units retain only their last observed facts.
-    // Append new genes so the existing positional genome stays intact.
-    Gene { tag: "hostile-memory-3", field: "hostile_memory_3", kind: Kind::OptIn, enable: AdvancedAi::enable_hostile_memory_3, disable: AdvancedAi::disable_hostile_memory_3 },
     Gene { tag: "connect-the-luxury-2", field: "connect_the_luxury_2", kind: Kind::OptIn, enable: AdvancedAi::enable_connect_the_luxury_2, disable: AdvancedAi::disable_connect_the_luxury_2 },
-    // Version two checks usable building and district unlocks in the capped
-    // cities and counts the whole missing research path, including its boosts.
-    Gene { tag: "housing-research-2", field: "housing_research_2", kind: Kind::OptIn, enable: AdvancedAi::enable_housing_research_2, disable: AdvancedAi::disable_housing_research_2 },
     // Persistent primary/secondary objectives, feasibility clocks and phased
     // investment. Independently measured; no deployment promotion is assumed.
     Gene { tag: "victory-portfolio", field: "victory_portfolio", kind: Kind::OptIn, enable: AdvancedAi::enable_victory_portfolio, disable: AdvancedAi::disable_victory_portfolio },
-    // The treasury successor retains the reserve and puts the first Builder by local work.
-    Gene { tag: "treasury-at-work-2-2", field: "treasury_at_work_2_2", kind: Kind::OptIn, enable: AdvancedAi::enable_treasury_at_work_2_2, disable: AdvancedAi::disable_treasury_at_work_2_2 },
-    // Price one locally purchasable defender, with the engine's discounts
-    // and refusals, rather than the empire's dearest buildable ranged unit.
-    Gene { tag: "threatened-city-reserve-2", field: "threatened_city_reserve_2", kind: Kind::OptIn, enable: AdvancedAi::enable_threatened_city_reserve_2, disable: AdvancedAi::disable_threatened_city_reserve_2 },
-    Gene { tag: "builder-workforce-recovery-3", field: "builder_workforce_recovery_3", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_workforce_recovery_3, disable: AdvancedAi::disable_builder_workforce_recovery_3 },
     Gene { tag: "government-ladder-3", field: "government_ladder_3", kind: Kind::OptIn, enable: AdvancedAi::enable_government_ladder_3, disable: AdvancedAi::disable_government_ladder_3 },
     // A queued building services only the yield it can deliver soon enough;
     // a slow or undersized answer does not close the whole empire's deficit.
     Gene { tag: "culture-building-catchup-3", field: "culture_building_catchup_3", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_building_catchup_3, disable: AdvancedAi::disable_culture_building_catchup_3 },
-    Gene { tag: "research-building-catchup-3", field: "research_building_catchup_3", kind: Kind::OptIn, enable: AdvancedAi::enable_research_building_catchup_3, disable: AdvancedAi::disable_research_building_catchup_3 },
     Gene { tag: "age-closer-2", field: "age_closer_2", kind: Kind::OptIn, enable: AdvancedAi::enable_age_closer_2, disable: AdvancedAi::disable_age_closer_2 },
     // `lane-delegates-production-2` (2026-09-24): an assigned lane's cities
     // take the unassigned seat's production dispatch. On the King ladder proxy
@@ -1936,10 +1638,6 @@ pub const GENES: &[Gene] = &[
     // Library and 13 of 19 Commercial Hubs without a Market. See
     // `BasicAi::district_buildings_first`.
     Gene { tag: "district-buildings-first", field: "district_buildings_first", kind: Kind::OptIn, enable: AdvancedAi::enable_district_buildings_first, disable: AdvancedAi::disable_district_buildings_first },
-    // V3 carries version one's housing rule into the delegated city governor,
-    // where most live builds are placed, and follows the Granary with an
-    // Aqueduct while the city stays housing-bound.
-    Gene { tag: "first-granary-reserve-3", field: "first_granary_reserve_3", kind: Kind::OptIn, enable: AdvancedAi::enable_first_granary_reserve_3, disable: AdvancedAi::disable_first_granary_reserve_3 },
     // The Monument sat behind the military floor, the Settler, the Builders
     // and the Trader: live King turn 60 to 100, only 54-57% of cities older
     // than 20 turns held one and culture trailed 10.6 against 27.3. See
@@ -1970,10 +1668,6 @@ pub const GENES: &[Gene] = &[
     // turns while the army fought the science leader. See
     // `denial_nearest_finish::DENIAL_FINISH_HORIZON`.
     Gene { tag: "denial-nearest-finish", field: "denial_nearest_finish", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_nearest_finish, disable: AdvancedAi::disable_denial_nearest_finish },
-    // Live King 072557Z stood in Stage before 400 walls for 46 turns: the
-    // shortfall reservation stopped at three guns. See
-    // `siege_production::HEAVY_WALL_SIEGE_CAP`.
-    Gene { tag: "siege-train-scales-with-walls", field: "siege_train_scales_with_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_train_scales_with_walls, disable: AdvancedAi::disable_siege_train_scales_with_walls },
     // Live King 081800Z mustered for unwalled Helsingborg for 82 turns while
     // the rally flipped across the city. See
     // `objective_board::SIEGE_RALLY_SWITCH_MARGIN`.
@@ -1987,9 +1681,6 @@ pub const GENES: &[Gene] = &[
     // `BasicAi::builder_before_the_army`.
     Gene { tag: "builder-before-the-army", field: "builder_before_the_army", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_before_the_army, disable: AdvancedAi::disable_builder_before_the_army },
     Gene { tag: "builder-before-the-army-2", field: "builder_before_the_army_2", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_before_the_army_2, disable: AdvancedAi::disable_builder_before_the_army_2 },
-    // Live King 103619Z: 5 of 6 cities without a Campus from t70 to t120;
-    // see `BasicAi::campus_before_the_army`.
-    Gene { tag: "campus-before-the-army", field: "campus_before_the_army", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_before_the_army, disable: AdvancedAi::disable_campus_before_the_army },
     // Live King 103619Z had Tskhumi's walls 400 -> 276 and dropped to Stage;
     // they stood at 400 again eight turns later. See
     // `siege_train::HELD_BREACH_WALL_SHARE`.
@@ -1998,26 +1689,17 @@ pub const GENES: &[Gene] = &[
     // while its new walls fell from 64 to 28. See
     // `commitments::rebase_capture_on_new_walls`.
     Gene { tag: "stall-rebases-on-new-walls", field: "stall_rebases_on_new_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_stall_rebases_on_new_walls, disable: AdvancedAi::disable_stall_rebases_on_new_walls },
-    // Live King 115745Z sieged unwalled Pest with one Archer shot a turn
-    // while ten bodies held in reserve; the city walled at turn 78. See
-    // `objective_board::SIEGE_RANGED_FLOOR`.
-    Gene { tag: "siege-ranged-floor", field: "siege_ranged_floor", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_ranged_floor, disable: AdvancedAi::disable_siege_ranged_floor },
     // Live King 100536Z aimed its culture denial at India for 45 turns with
     // Phoenicia's closed borders between; no unit reached Delhi. See
     // `advanced/denial_needs_a_road.rs`.
     Gene { tag: "denial-needs-a-road", field: "denial_needs_a_road", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_needs_a_road, disable: AdvancedAi::disable_denial_needs_a_road },
     Gene { tag: "campus-before-the-army-2", field: "campus_before_the_army_2", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_before_the_army_2, disable: AdvancedAi::disable_campus_before_the_army_2 },
-    Gene { tag: "campus-before-the-army-3", field: "campus_before_the_army_3", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_before_the_army_3, disable: AdvancedAi::disable_campus_before_the_army_3 },
     // Live King 124613Z: 79 Settler-turns afloat waiting on one Galley; see
     // `AdvancedAi::naval_escort_patience`.
     Gene { tag: "naval-escort-patience", field: "naval_escort_patience", kind: Kind::HostOnly, enable: AdvancedAi::enable_naval_escort_patience, disable: AdvancedAi::disable_naval_escort_patience },
     // Live King 160213Z: 69% of the siege army built more than 12 tiles from
     // the objective; see `BasicAi::front_weighted_floor`.
     Gene { tag: "front-weighted-floor", field: "front_weighted_floor", kind: Kind::OptIn, enable: AdvancedAi::enable_front_weighted_floor, disable: AdvancedAi::disable_front_weighted_floor },
-    // Live King 024614Z: reserved catapults displaced and built far from
-    // Lisbon; see `AdvancedAi::breaker_commitment_holds` and
-    // `siege_production.rs`.
-    Gene { tag: "breaker-keeps-its-queue", field: "breaker_keeps_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_keeps_its_queue, disable: AdvancedAi::disable_breaker_keeps_its_queue },
     Gene { tag: "breaker-to-the-fastest", field: "breaker_to_the_fastest", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_to_the_fastest, disable: AdvancedAi::disable_breaker_to_the_fastest },
     // Live King 205431Z: Bogota alternated a Holy Site and a Theater Square
     // every frame from t251; see `BasicAi::activation_resume_waits`.
@@ -2048,21 +1730,10 @@ pub const GENES: &[Gene] = &[
     // at t200 against 7.9 Campuses, with ~95% of production from worked
     // tiles. See `BasicAi::industry_before_the_army`.
     Gene { tag: "industry-before-the-army", field: "industry_before_the_army", kind: Kind::OptIn, enable: AdvancedAi::enable_industry_before_the_army, disable: AdvancedAi::disable_industry_before_the_army },
-    // Live King October 2026: Urban Planning in 11 of 26 games at t100; the
-    // timed economy held a one-slot deck's Colonization through the whole
-    // expansion phase. See `AdvancedAi::colonization_earns_its_slot`.
-    // Version 1 over 22 domination pairs: +302 production by t150 (z +2.8),
-    // -2.2 Gold a turn at t120 (z -2.6), rivals' Culture wins 12 of 22
-    // against 6. See `BasicAi::industry_before_the_army_2`.
-    Gene { tag: "industry-before-the-army-2", field: "industry_before_the_army_2", kind: Kind::OptIn, enable: AdvancedAi::enable_industry_before_the_army_2, disable: AdvancedAi::disable_industry_before_the_army_2 },
     // The zone in the stock district list, behind the floor: version 1 ahead
     // of the floor thinned the wartime army. See
     // `BasicAi::industry_in_the_district_list`.
     Gene { tag: "industry-in-the-district-list", field: "industry_in_the_district_list", kind: Kind::OptIn, enable: AdvancedAi::enable_industry_in_the_district_list, disable: AdvancedAi::disable_industry_in_the_district_list },
-    // Live King since version 2 armed: 20.7 unimproved worked land tiles
-    // against 14.5 improved at t100, 1.6 build charges on the map at t41-80.
-    // See `BasicAi::builder_before_the_army_3`.
-    Gene { tag: "builder-before-the-army-3", field: "builder_before_the_army_3", kind: Kind::OptIn, enable: AdvancedAi::enable_builder_before_the_army_3, disable: AdvancedAi::disable_builder_before_the_army_3 },
     Gene { tag: "colonization-earns-its-slot", field: "colonization_earns_its_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_colonization_earns_its_slot, disable: AdvancedAi::disable_colonization_earns_its_slot },
     // Live King civvis-20261004T033533Z: Babylon's catapults held six to ten
     // tiles out for eighteen turns, each refusing any tile one archer could
@@ -2121,11 +1792,6 @@ pub const GENES: &[Gene] = &[
     // Version 1 measured -9.7 +/- 5.3 pp: only the capitals Domination
     // needs, no displaced building. See `siege_production::SUPPLY_STRENGTH_WINDOW`.
     Gene { tag: "breaker-supply-scales-2", field: "breaker_supply_scales_2", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_supply_scales_2, disable: AdvancedAi::disable_breaker_supply_scales_2 },
-    // Live King 201619Z offered Gaul "one war at a time" peace at 843 power
-    // against 140; Gaul rebuilt to 911 and won on Religion. 223225Z offered
-    // it to Canada at 407 against 138 after taking Brantford. See
-    // `AdvancedAi::second_front_kept_when_winning`.
-    Gene { tag: "second-front-kept-when-winning", field: "second_front_kept_when_winning", kind: Kind::OptIn, enable: AdvancedAi::enable_second_front_kept_when_winning, disable: AdvancedAi::disable_second_front_kept_when_winning },
     // Live King 212049Z: Guayaquil's Holy Site and its walls traded the queue
     // five times in five turns. See
     // `adopted_faith_sanctuary::sanctuary_queue_held`.
@@ -2142,14 +1808,6 @@ pub const GENES: &[Gene] = &[
     // power against 202 with Qusqu the objective. See
     // `one_war::recovery_keeps_the_war`.
     Gene { tag: "recovery-keeps-a-winning-war", field: "recovery_keeps_a_winning_war", kind: Kind::OptIn, enable: AdvancedAi::enable_recovery_keeps_a_winning_war, disable: AdvancedAi::disable_recovery_keeps_a_winning_war },
-    // Live King 160213Z fought Germany for 92 turns without a capture while
-    // the at-war Maori held the capital it needed. See
-    // `one_war::stalled_front_swap`.
-    Gene { tag: "one-war-swaps-a-stalled-front", field: "one_war_swaps_a_stalled_front", kind: Kind::OptIn, enable: AdvancedAi::enable_one_war_swaps_a_stalled_front, disable: AdvancedAi::disable_one_war_swaps_a_stalled_front },
-    // Nine rout or turned-tide peace offers at 1.5 times our rival's power on
-    // 2026-10-04/05; three were followed by a war on the same rival within
-    // 25 turns. See `AdvancedAi::rout_spares_a_stronger_army`.
-    Gene { tag: "rout-spares-a-stronger-army", field: "rout_spares_a_stronger_army", kind: Kind::OptIn, enable: AdvancedAi::enable_rout_spares_a_stronger_army, disable: AdvancedAi::disable_rout_spares_a_stronger_army },
     // Live King 122037Z held war on France "for staging" from turn 163 to its
     // Culture win at 181, at 2 to 4 times its power. See
     // `one_war::culture_counter_due`.
@@ -2162,10 +1820,6 @@ pub const GENES: &[Gene] = &[
     // on India, their Corps refused and re-planned every turn. Live-only: the
     // refused set is empty off the bridge. See `advanced/formation_refusals.rs`.
     Gene { tag: "formations-heed-refusals", field: "formations_heed_refusals", kind: Kind::OptIn, enable: AdvancedAi::enable_formations_heed_refusals, disable: AdvancedAi::disable_formations_heed_refusals },
-    // Live King 003728Z stayed at peace with Sumeria at 17 Diplomatic Victory
-    // points and 3 military while Persia won the Diplomatic Victory. See
-    // `one_war::diplomatic_contender`.
-    Gene { tag: "diplomatic-contender-kept", field: "diplomatic_contender_kept", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_contender_kept, disable: AdvancedAi::disable_diplomatic_contender_kept },
     // Live King civvis-20261004T122037Z (game 62): Yaroslavl's walls went
     // 100 -> 84 in twelve turns while the journal read "shooters 6-16 wall a
     // turn": nine archers within five tiles were counted, but the range-2
@@ -2189,11 +1843,6 @@ pub const GENES: &[Gene] = &[
     // Tourism rose 240 -> 357 in the peace and they won on Culture at 223.
     // See `one_war::stalled_peace_spares`.
     Gene { tag: "stalled-peace-spares-the-counter", field: "stalled_peace_spares_the_counter", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_peace_spares_the_counter, disable: AdvancedAi::disable_stalled_peace_spares_the_counter },
-    // Live King civvis-20261005T035848Z (game 97): version 1 opened the
-    // race's Holy Site in a 3.6-production city (about 15 turns) and all
-    // three religions were founded first. See
-    // `BasicAi::prophet_race_takes_a_district_slot_2`.
-    Gene { tag: "prophet-race-takes-a-district-slot-2", field: "prophet_race_takes_a_district_slot_2", kind: Kind::OptIn, enable: AdvancedAi::enable_prophet_race_takes_a_district_slot_2, disable: AdvancedAi::disable_prophet_race_takes_a_district_slot_2 },
     // Live King civvis-20261005T033442Z (game 96): Trebuchets marched alone
     // into the reach of Khmer Cuirassiers seen the turn before and lost in
     // the fog, and were one-shot at turns 145 and 146. See
@@ -2219,20 +1868,6 @@ pub const GENES: &[Gene] = &[
     // Guayaquil, at peace from turn 95 to 125 while it fought the Maori and
     // Vietnam. See `one_war::capital_prey_beside_the_front`.
     Gene { tag: "capital-prey-opens-a-front", field: "capital_prey_opens_a_front", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_prey_opens_a_front, disable: AdvancedAi::disable_capital_prey_opens_a_front },
-    // Live King civvis-20261005T060002Z (game 104) aimed its campaign at
-    // Greece, at peace and out of declaration range, from turn 147 to 182+
-    // with no Siege row to fight. See `one_war::declarable_in_reach`.
-    Gene { tag: "front-needs-a-declarable-rival", field: "front_needs_a_declarable_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_front_needs_a_declarable_rival, disable: AdvancedAi::disable_front_needs_a_declarable_rival },
-    // Live King civvis-20261005T060002Z (game 104) staged Canberra,
-    // Australia's original capital and last city, at turns 85-90, damage
-    // ready in 4.2 turns; an urgent counter took the army to Norway at 91
-    // and Canberra had no siege again for sixty turns. See
-    // `one_war::front_capital_to_finish`.
-    Gene { tag: "front-finishes-its-capital", field: "front_finishes_its_capital", kind: Kind::OptIn, enable: AdvancedAi::enable_front_finishes_its_capital, disable: AdvancedAi::disable_front_finishes_its_capital },
-    // The same game's counter was Norway's Orthodoxy, holding three majors
-    // while all our cities kept Buddhism. See
-    // `one_war::religious_threat_spares_the_front`.
-    Gene { tag: "religious-threat-spares-the-front", field: "religious_threat_spares_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_threat_spares_the_front, disable: AdvancedAi::disable_religious_threat_spares_the_front },
     // 58 live games of October 4-5 bounced the campaign A -> B -> A within
     // ten turns 89 times, 53 of them while countering a rival close to
     // winning. See `victory_heuristics::actionable_victory_denial_with_culture_pressures`.
@@ -2289,15 +1924,6 @@ pub const GENES: &[Gene] = &[
     // read closer to a Culture Victory, and Babylon won on Culture at 206.
     // See `denial_nearest_finish::engine_culture_clock`.
     Gene { tag: "culture-reads-the-engine-clock", field: "culture_reads_the_engine_clock", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_reads_the_engine_clock, disable: AdvancedAi::disable_culture_reads_the_engine_clock },
-    // Live King civvis-20261005T083500Z (game 113) offered Spain rout peace
-    // at turn 216 at 1.16 times its power and named it the counter's second
-    // front at 218. See `one_war::rout_spares_the_counter`.
-    Gene { tag: "rout-spares-the-counter", field: "rout_spares_the_counter", kind: Kind::OptIn, enable: AdvancedAi::enable_rout_spares_the_counter, disable: AdvancedAi::disable_rout_spares_the_counter },
-    // Live King civvis-20261005T080337Z (G111) missed a Normal Age by one era
-    // point: `age-closer-2`'s window opened (era end t107, countdown read live)
-    // but the gold operating reserve (650 at 10 cities) priced every closer
-    // out. See `AdvancedAi::age_closer_spends_the_reserve`.
-    Gene { tag: "age-closer-spends-the-reserve", field: "age_closer_spends_the_reserve", kind: Kind::OptIn, enable: AdvancedAi::enable_age_closer_spends_the_reserve, disable: AdvancedAi::disable_age_closer_spends_the_reserve },
     // Live King civvis-20261005T081917Z (game 112) held two of three
     // rival original capitals from turn 138 and never saw Kongo's: its
     // border was sealed and the passage purchase held on a 28 Gold book
@@ -2313,10 +1939,6 @@ pub const GENES: &[Gene] = &[
     // 0, city 1 at turn 196 with no body able to walk in; it healed to 20.
     // See `air_city_assault::air_assault_followup_routed`.
     Gene { tag: "air-volley-needs-a-road", field: "air_volley_needs_a_road", kind: Kind::OptIn, enable: AdvancedAi::enable_air_volley_needs_a_road, disable: AdvancedAi::disable_air_volley_needs_a_road },
-    // Live King civvis-20261005T093932Z (game 117) lost eleven siege guns
-    // from turn 137, most to one blow of a hostile seen at turn start. See
-    // `advanced/guns_stay_out_of_reach.rs`.
-    Gene { tag: "guns-stay-out-of-reach", field: "guns_stay_out_of_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_guns_stay_out_of_reach, disable: AdvancedAi::disable_guns_stay_out_of_reach },
     // Live King civvis-20261005T101841Z (game 120): Australia at 7% of our
     // power, Canberra behind 200 walls, failed the 100-wall gate. See
     // `one_war::capital_prey_walls`.
@@ -2327,14 +1949,6 @@ pub const GENES: &[Gene] = &[
     // Live King civvis-20261005T103704Z (game 121) read America at 4 for
     // one turn and declared on it. See `one_war::steady_rival_power`.
     Gene { tag: "prey-reads-a-steady-power", field: "prey_reads_a_steady_power", kind: Kind::OptIn, enable: AdvancedAi::enable_prey_reads_a_steady_power, disable: AdvancedAi::disable_prey_reads_a_steady_power },
-    // Live King civvis-20261005T111622Z (game 124) declared on Norway at
-    // turn 105 and offered it one-war peace the same turn. See
-    // `one_war::second_front_recently_named`.
-    Gene { tag: "second-front-keeps-its-war", field: "second_front_keeps_its_war", kind: Kind::OptIn, enable: AdvancedAi::enable_second_front_keeps_its_war, disable: AdvancedAi::disable_second_front_keeps_its_war },
-    // Live King civvis-20261005T110504Z (game 123) held its Catholic
-    // counterweight and spread Protestantism, the winner's faith, in its own
-    // cities. See `adopted_faith_sanctuary::stronger_faith_than`.
-    Gene { tag: "counterweight-faith-is-no-threat", field: "counterweight_faith_is_no_threat", kind: Kind::OptIn, enable: AdvancedAi::enable_counterweight_faith_is_no_threat, disable: AdvancedAi::disable_counterweight_faith_is_no_threat },
     // 315 Recovery-clause peace offers of October 4-5 came from spells with
     // a median of 2 turns; 7 were accepted at 1.5 times the rival's power.
     // See `one_war::recovery_peace_ready`.
@@ -2421,7 +2035,6 @@ pub const GENES: &[Gene] = &[
     // siege is held for its breaker. See `advanced/decisive_window.rs`.
     Gene { tag: "breaker-research-first", field: "breaker_research_first", kind: Kind::OptIn, enable: AdvancedAi::enable_breaker_research_first, disable: AdvancedAi::disable_breaker_research_first },
     Gene { tag: "breach-support-reads-the-wall-tier", field: "breach_support_reads_the_wall_tier", kind: Kind::OptIn, enable: AdvancedAi::enable_breach_support_reads_the_wall_tier, disable: AdvancedAi::disable_breach_support_reads_the_wall_tier },
-    Gene { tag: "second-front-waits-for-its-war", field: "second_front_waits_for_its_war", kind: Kind::OptIn, enable: AdvancedAi::enable_second_front_waits_for_its_war, disable: AdvancedAi::disable_second_front_waits_for_its_war },
     // Live King 10-04/05 (88 games): a Golden or Heroic Age does not rank its
     // Dedication, so the alphabetical tie-break took Exodus of the
     // Evangelists in 57 of 81 Medieval Golden Ages, whose Golden half
@@ -2512,12 +2125,6 @@ pub const GENES: &[Gene] = &[
     // Hinduism from Bogota's tile on turns 49-51, two of them into our new
     // Buddhist Holy City. See `advanced/founder_faith.rs`.
     Gene { tag: "founder-spreads-only-its-faith", field: "founder_spreads_only_its_faith", kind: Kind::OptIn, enable: AdvancedAi::enable_founder_spreads_only_its_faith, disable: AdvancedAi::disable_founder_spreads_only_its_faith },
-    // Emperor G185-G190 (civvis-20261006T024058Z..T035131Z) all lost to
-    // Science at 202-237; the counter first named a Science race at G187
-    // t190 (the Maya; the Zulu won). The Science-a-turn leader was the winner
-    // in all five at t80/100/120, and in 15 of 23 Science losses of 10-05/06
-    // at t110 (tech-count leader 9). See `advanced/science_leader.rs`.
-    Gene { tag: "science-leader-is-the-target", field: "science_leader_is_the_target", kind: Kind::OptIn, enable: AdvancedAi::enable_science_leader_is_the_target, disable: AdvancedAi::disable_science_leader_is_the_target },
     // Live Emperor 10-06: ten siege targets went from no walls to 100 or 400
     // in one turn once threatened, and 12 of 14 declarations on majors struck
     // nothing on the declaration turn; G201 declared on Poland with nobody
@@ -2551,11 +2158,6 @@ pub const GENES: &[Gene] = &[
     // a breach took nothing in G188, G192 or G194. See
     // `siege_train::declaration_breach_reading`.
     Gene { tag: "declaration-waits-for-the-breach", field: "declaration_waits_for_the_breach", kind: Kind::OptIn, enable: AdvancedAi::enable_declaration_waits_for_the_breach, disable: AdvancedAi::disable_declaration_waits_for_the_breach },
-    // Live Emperor G200: Quito's Shrine opened the Confucian counterweight at
-    // turn 103 with 565 Faith banked and Buddhism on 8 of our 10 cities; the
-    // seat paid 260 for a Great Scientist and kept two Missionaries, and
-    // Mongolia won on Religion at 108. See `advanced/counterweight_bank.rs`.
-    Gene { tag: "counterweight-spends-the-bank", field: "counterweight_spends_the_bank", kind: Kind::OptIn, enable: AdvancedAi::enable_counterweight_spends_the_bank, disable: AdvancedAi::disable_counterweight_spends_the_bank },
     // Live Emperor G185-G198 (civvis-20261006T024058Z..T053813Z): 5.0
     // citizens a city at t100 against the best rival's 8.3, production per
     // citizen at parity; 49% of city-turns t60-120 at or within one of the
@@ -2743,12 +2345,6 @@ pub const GENES: &[Gene] = &[
     // of a B nobody joins. G402 t202 cast 10 B votes; Nubia's A block grew
     // from 3 to 7 and took +4 to 19. See `CivvisCongressRedirect`.
     Gene { tag: "congress-guards-the-leader", field: "congress_guards_the_leader", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_guards_the_leader, disable: AdvancedAi::disable_congress_guards_the_leader },
-    // G403 (civvis-20261008T134147Z): three cities at 727 power, the
-    // counter aimed at Kongo (880) while the Netherlands stood at 130 with
-    // five cities. A counter on a stronger rival yields the target to a
-    // neighbour at a third of our power. See
-    // `AdvancedAi::counter_out_of_reach`.
-    Gene { tag: "counter-out-of-reach-takes-the-weak", field: "counter_out_of_reach_takes_the_weak", kind: Kind::OptIn, enable: AdvancedAi::enable_counter_out_of_reach_takes_the_weak, disable: AdvancedAi::disable_counter_out_of_reach_takes_the_weak },
     // Against a decisive space racer the top-Production cities train Spies
     // up to its pads plus one, ahead of routine builds. G406 held 0-1 Spies
     // of 5 capacity from t175 to its t215 Science loss. See
@@ -2946,16 +2542,6 @@ pub const GENES: &[Gene] = &[
     // ours never ends a step where a rival that would win the fight reaches
     // it. See `advanced/apostle_evasion.rs`.
     Gene { tag: "spreader-steps-out-of-the-apostle", field: "spreader_steps_out_of_the_apostle", kind: Kind::OptIn, enable: AdvancedAi::enable_spreader_steps_out_of_the_apostle, disable: AdvancedAi::disable_spreader_steps_out_of_the_apostle },
-    // Live October 9-11 openings: a Settler took a median 5 turns at
-    // Immortal (4 at Emperor) to found 4 tiles from its birth, and the last
-    // 39 games logged 419 "Settler waits for its guard" turns before t80
-    // (about 10 a game) while settler captures by t60 had become rare (1 of 7
-    // Immortal, 4 of 50 Emperor). Cities at t60 set the t50 production ratio
-    // against the second rival (0.27 at three or fewer, 0.53 at six or more).
-    // Up to live turn 80 the guard holds give way while no hostile unit or
-    // barbarian camp is within four tiles of a road that is all in sight.
-    // See `advanced/settler_path_clear.rs`.
-    Gene { tag: "settler-marches-alone-when-clear", field: "settler_marches_alone_when_clear", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_marches_alone_when_clear, disable: AdvancedAi::disable_settler_marches_alone_when_clear },
     // `aqueduct-claims-the-capped-queue`: at Immortal t100 59% of our cities
     // grew at the host's housing ×0.25/×0.5 and 8% held an Aqueduct, while
     // 22 of 67 capped cities without one had a legal Aqueduct (20 with the
@@ -3029,27 +2615,6 @@ pub const GENES: &[Gene] = &[
     // Such a march now waits on its dry road and counts as marching. See
     // `AdvancedAi::dry_road_blocked_holds`.
     Gene { tag: "dry-road-outlasts-a-blocked-step", field: "dry_road_outlasts_a_blocked_step", kind: Kind::OptIn, enable: AdvancedAi::enable_dry_road_outlasts_a_blocked_step, disable: AdvancedAi::disable_dry_road_outlasts_a_blocked_step },
-    // First live crossing, civvis-20261013T083300Z: the train for Susa took
-    // 22 turns from forming to landing (a 12-water-tile lane) though the best
-    // mixed road from Cali crossed ONE water tile; members on the mixed
-    // router hopped between land and sea (each switch ends the turn), a gun
-    // was combined into an Army at sea, and an escort was re-tasked to a
-    // builder guard and then upgraded (a new id, dropped), while the
-    // cohesion hold waited on it. Madrid in the Emperor win (190448Z) has the
-    // same shape: sea lanes of 27-42 tiles, a land road crossing one water
-    // tile. Version two fords a strait of at most two water tiles (march to
-    // the shore, cross, land), locks members against combining, upgrading
-    // and re-tasking, sails on a water-only router, drops a member that does
-    // not close for two turns from the cohesion wait, and lands on any free
-    // tile within two of the landing once the train is within three. A ford
-    // is held only for a warship beside it or within a turn's reach (a sea
-    // lane keeps the three-tile watch), gathers only the units joined over
-    // land to its near shore (live 204616Z forded from an islet with the
-    // column already across, held eleven turns), and journals the gathering
-    // each turn. A sea lane sails only from a port off the objective's
-    // landmass and drafts only the units joined to that port by land: a unit
-    // with a dry road marches. See `advanced/amphibious_siege_train.rs`.
-    Gene { tag: "amphibious-siege-train-2", field: "amphibious_siege_train_2", kind: Kind::OptIn, enable: AdvancedAi::enable_amphibious_siege_train_2, disable: AdvancedAi::disable_amphibious_siege_train_2 },
     // Version two of `luxury-swap-asks`. 21 live Immortal games on 455f438ca:
     // our cities Displeased or worse 32/39/53/63% at turns 75/100/125/150,
     // luxuries flat at 2.3-2.5 Amenities a city while the need climbs, and
@@ -3148,10 +2713,6 @@ pub const GENES: &[Gene] = &[
     // committed capture the host never executed over a falling city resumes
     // its siege, stage and taker. See `advanced/phantom_capture.rs`.
     Gene { tag: "phantom-capture-keeps-the-siege", field: "phantom_capture_keeps_the_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_phantom_capture_keeps_the_siege, disable: AdvancedAi::disable_phantom_capture_keeps_the_siege },
-    // No peace offered to, or accepted from, a faith's founder while we are its
-    // last holdout and a city of ours follows or is converting to it, unless a
-    // city of ours is falling. See `advanced/holdout_faith_war.rs`.
-    Gene { tag: "holdout-keeps-the-faith-war", field: "holdout_keeps_the_faith_war", kind: Kind::OptIn, enable: AdvancedAi::enable_holdout_keeps_the_faith_war, disable: AdvancedAi::disable_holdout_keeps_the_faith_war },
     // A rival that has launched its Exoplanet Expedition and holds the city
     // whose capture completes Domination: the second front at once, that city
     // the objective at peace, and a declaration no major-war, treasury or
@@ -3186,24 +2747,11 @@ pub const GENES: &[Gene] = &[
     // diplomatic cards while our Envoys pay ten Gold a turn. See
     // `merchant_confederation_pays` in `advanced.rs`.
     Gene { tag: "merchant-confederation-earns-its-slot", field: "merchant_confederation_earns_its_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_merchant_confederation_earns_its_slot, disable: AdvancedAi::disable_merchant_confederation_earns_its_slot },
-    // A siege held on a walled city turns to an open (unwalled or breached)
-    // city of the same owner a healthy field-army melee can reach within
-    // eight tiles and ten land steps, under Recovery or Expansion too and
-    // past a prior with three quarters of its walls; skipped when the open
-    // city's defence exceeds our best field melee by more than 15; held
-    // until walled, captured or eight turns without progress. See
-    // `advanced/open_city_front.rs`.
-    Gene { tag: "open-city-draws-the-front", field: "open_city_draws_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_open_city_draws_the_front, disable: AdvancedAi::disable_open_city_draws_the_front },
     // faith-war-before-the-flip, version 2: held while our own founded faith
     // holds our majority (two cities of ours leaning to the rival's faith, or
     // our faith one city from losing its majority, open it); otherwise
     // version 1. See `advanced/faith_war_before_the_flip.rs`.
     Gene { tag: "faith-war-before-the-flip-2", field: "faith_war_before_the_flip_2", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_before_the_flip_2, disable: AdvancedAi::disable_faith_war_before_the_flip_2 },
-    // Version two of `holdout-keeps-the-faith-war`: the last holdout also
-    // keeps the war at match point (the founder's race at 75% or more),
-    // whatever its own cities' conversion, unless a city of ours is falling
-    // or our capital is under siege. See `advanced/holdout_faith_war.rs`.
-    Gene { tag: "holdout-keeps-the-faith-war-2", field: "holdout_keeps_the_faith_war_2", kind: Kind::OptIn, enable: AdvancedAi::enable_holdout_keeps_the_faith_war_2, disable: AdvancedAi::disable_holdout_keeps_the_faith_war_2 },
     // Medina Quarter (+2 Housing in every city with three specialty
     // districts) joins the policy portfolio, ahead of the plan's ordinary
     // cards, while two or more of our cities are housing-limited with three
@@ -3240,10 +2788,6 @@ pub const GENES: &[Gene] = &[
     // (civvis-20261018T011334Z) held Stage turns 79-84 with a Ram, 12 of 14
     // units staged against Ancient Walls, at "70.2 turns / 25.0 endurance".
     Gene { tag: "siege-budget-counts-the-ram", field: "siege_budget_counts_the_ram", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_budget_counts_the_ram, disable: AdvancedAi::disable_siege_budget_counts_the_ram },
-    // Version 2 of campus-claims-the-free-slot: from two citizens and in every
-    // eligible city a turn. Version one's live claims began around turn 80; 23
-    // of its t45-65 free-slot samples were held by the three-citizen floor.
-    Gene { tag: "campus-claims-the-free-slot-2", field: "campus_claims_the_free_slot_2", kind: Kind::OptIn, enable: AdvancedAi::enable_campus_claims_the_free_slot_2, disable: AdvancedAi::disable_campus_claims_the_free_slot_2 },
     // `gold-buys-the-idle-trader`: the first route slot stood empty at t30 in
     // 45 of 51 live Emperor games and at t60 in 24, while the bank held
     // 121-150 Gold and a Trader sold for about 95. See
@@ -3272,15 +2816,6 @@ pub const GENES: &[Gene] = &[
     // step asked only the friendliest rival and sent nothing once it held
     // ours. See `advanced/delegations_reach_every_rival.rs`.
     Gene { tag: "delegations-reach-every-rival", field: "delegations_reach_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_delegations_reach_every_rival, disable: AdvancedAi::disable_delegations_reach_every_rival },
-    // `faith-war-is-no-front`: 51 of 106 live pin-era wars were faith wars;
-    // the campaign aimed at their rival on 810 of 1,023 turns and took 1.0
-    // cities per 100, against 6.4 for our conquest wars. See
-    // `advanced/faith_war_is_no_front.rs`.
-    Gene { tag: "faith-war-is-no-front", field: "faith_war_is_no_front", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_is_no_front, disable: AdvancedAi::disable_faith_war_is_no_front },
-    // `friendship-spares-the-prey`: at turn 100 in 11 of the 20 live games
-    // with a rival under 0.4 times our power, that rival was our declared
-    // friend. See `protective_friendship::FRIENDSHIP_PREY_RATIO`.
-    Gene { tag: "friendship-spares-the-prey", field: "friendship_spares_the_prey", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_spares_the_prey, disable: AdvancedAi::disable_friendship_spares_the_prey },
     // `staging-gun-trusts-its-escort-2`: live Emperor 10-25 (043224Z) held
     // six or seven healthy catapults six to thirteen tiles from Nuri for
     // 36 turns; 72% of those gun-turns had at most one soldier beside the
@@ -3315,11 +2850,6 @@ pub const GENES: &[Gene] = &[
     // collapsed to one city against a rival at 2.5-20 times our power that the
     // peace gate never offered peace. See `advanced/giant_peace.rs`.
     Gene { tag: "the-giant-gets-the-peace-offer", field: "the_giant_gets_the_peace_offer", kind: Kind::OptIn, enable: AdvancedAi::enable_the_giant_gets_the_peace_offer, disable: AdvancedAi::disable_the_giant_gets_the_peace_offer },
-    // `launcher-war-skips-the-reserve`: retained live games October 22-25,
-    // the treasury reserve held the war on a racer past its Moon on 34 turns
-    // in 11 games; 231506Z declared on Macedon six turns late and lost on
-    // Science. See `advanced/launcher_war.rs`.
-    Gene { tag: "launcher-war-skips-the-reserve", field: "launcher_war_skips_the_reserve", kind: Kind::OptIn, enable: AdvancedAi::enable_launcher_war_skips_the_reserve, disable: AdvancedAi::disable_launcher_war_skips_the_reserve },
     // `nuclear-goal-needs-a-launcher`: the live bridge builds warheads but
     // carries no WMD strike; 26 of 123 retained live games spent about 20,200
     // Production on nuclear projects. Arm it on the live seat only. See
@@ -3434,14 +2964,6 @@ pub const GENES: &[Gene] = &[
     // this on, a rival-held city of ours ends the wait. See
     // `advanced/defensive_apostle.rs`.
     Gene { tag: "inquisition-answers-a-rival-majority", field: "inquisition_answers_a_rival_majority", kind: Kind::OptIn, enable: AdvancedAi::enable_inquisition_answers_a_rival_majority, disable: AdvancedAi::disable_inquisition_answers_a_rival_majority },
-    // `diplo-seat-statue-harbor`: the Statue of Liberty (+4 Diplomatic
-    // Victory Points) needs a Harbor beside its coast tile; in live Emperor
-    // civvis-20261030T101932Z it never once reached our buildable list (our
-    // only Harbor, in a 15-19 Production city, from t160), and 111154Z sat at
-    // 18 points for thirty turns. A Diplomacy seat's strongest coastal city
-    // claims its first Harbor while the Statue is open. See
-    // `advanced/diplo_statue_harbor.rs`.
-    Gene { tag: "diplo-seat-statue-harbor", field: "diplo_seat_statue_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor, disable: AdvancedAi::disable_diplo_seat_statue_harbor },
     // `hidden-border-yields-to-our-pressure`: live Immortal
     // civvis-20261030T123145Z held a Settler out from t50 past t80, at peace,
     // after sixteen "rival border whose city may be hidden" refusals, and
@@ -3472,14 +2994,6 @@ pub const GENES: &[Gene] = &[
     // none. This seat's quotes pay a rounded-up lump the payer can cover. See
     // `advanced/trade_quotes_lump.rs`.
     Gene { tag: "trade-quotes-pay-the-lump", field: "trade_quotes_pay_the_lump", kind: Kind::OptIn, enable: AdvancedAi::enable_trade_quotes_pay_the_lump, disable: AdvancedAi::disable_trade_quotes_pay_the_lump },
-    // Live Immortal 10-30 civvis-20261030T171157Z (diplomatic): 16 DVP at t160
-    // against 3-6, lost to Islam's Religious Victory at 168. Our Catholicism
-    // held none of our cities from 100, Islam 8 of 10 from 145, 300-780 Faith
-    // banked with no religious unit: the counterweight family answers only
-    // the Domination lane and only a seat that never founded. On the
-    // Diplomacy lane it answers too, and a founder with no city of its faith
-    // defends as faithless. See `advanced/counterweight_diplomat.rs`.
-    Gene { tag: "counterweight-defends-the-diplomat", field: "counterweight_defends_the_diplomat", kind: Kind::OptIn, enable: AdvancedAi::enable_counterweight_defends_the_diplomat, disable: AdvancedAi::disable_counterweight_defends_the_diplomat },
     // 13 live Science-Victory losses 2026-10-30: the first Disrupt Rocketry
     // came 30 turns after the racer's first project (153459Z, Culture), 24
     // (162440Z) and 13 (084235Z), each with a Spy waiting in a leader city
@@ -3504,13 +3018,6 @@ pub const GENES: &[Gene] = &[
     // or the rival that sets our culture bar. See
     // `advanced/culture_seat_allies.rs`.
     Gene { tag: "culture-seat-allies", field: "culture_seat_allies", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_seat_allies, disable: AdvancedAi::disable_culture_seat_allies },
-    // Live Immortal seats 2026-10-30 (54 games): the first Builder came at a
-    // median turn 26 (scout, Settler, slinger, Settler first), 5% of owned land
-    // stood improved at turn 40 against the rivals' 26%, and their population
-    // ran 1.6x ours from turn 20. Once the capital's first Settler is out and
-    // the empire has never held a Builder, the capital trains one before its
-    // next Settler. See `BasicAi::opening_builder_after_the_first_settler`.
-    Gene { tag: "opening-builder-after-the-first-settler", field: "opening_builder_after_the_first_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_builder_after_the_first_settler, disable: AdvancedAi::disable_opening_builder_after_the_first_settler },
     // Live Immortal 10-30, 21 seats: a Settler lived a median 8 turns (51% at
     // 8+, tails to 58) before founding, and 571 of ~630 "Settler HELD" lines
     // were the safe-step guard against barbarian raiders, and the stall-expiry
@@ -3729,13 +3236,6 @@ pub const GENES: &[Gene] = &[
     // to that city, and the Spy trainer skips it.
     // See `advanced/launch_pad_holds_its_queue.rs`.
     Gene { tag: "launch-pad-holds-its-queue", field: "launch_pad_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_launch_pad_holds_its_queue, disable: AdvancedAi::disable_launch_pad_holds_its_queue },
-    // `launch-commits-the-endgame`: live civvis-20261101T075446Z (assigned
-    // Religion) tied the tree 77-77 and led every launch, then lost the
-    // Exoplanet leg by four turns: the science endgame admits a launched seat
-    // only while it has no assigned lane, so its schedule never ran. Our own
-    // Earth Satellite now commits any lane but Domination. See
-    // `advanced/launch_commits_endgame.rs`.
-    Gene { tag: "launch-commits-the-endgame", field: "launch_commits_the_endgame", kind: Kind::OptIn, enable: AdvancedAi::enable_launch_commits_the_endgame, disable: AdvancedAi::disable_launch_commits_the_endgame },
     // `culture-seat-theater-first-2`: version one balanced against the
     // Campuses: a city claims its first Theater only while the empire's
     // Theaters (standing or queued) trail its Campuses, or one. Live King
@@ -3766,12 +3266,6 @@ pub const GENES: &[Gene] = &[
     // drive beside the assigned lane. Needs `science-victory-drive` and
     // `science-drive-answers-the-launch`. See `advanced/science_victory_drive.rs`.
     Gene { tag: "science-drive-leads-beside-the-lane", field: "science_drive_leads_beside_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_science_drive_leads_beside_the_lane, disable: AdvancedAi::disable_science_drive_leads_beside_the_lane },
-    // Native King Domination seats lost to rival Culture behind a declared
-    // friendship: 30700000 accepted France's offer at t128 and t149, 30700004
-    // offered Gaul at t105 and t126; every counter read "barred: we are
-    // declared friends". A racer's offer is refused, and culture alone counts
-    // as racing. See `advanced/protective_friendship.rs`.
-    Gene { tag: "friendship-refuses-the-racer", field: "friendship_refuses_the_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_friendship_refuses_the_racer, disable: AdvancedAi::disable_friendship_refuses_the_racer },
     // Live Emperor/King 11-01: 144 of 262 near-rival deterrents (55%)
     // targeted a declared friend, and a declared friend declared war within
     // ten turns on 1.0 per 100 rival-turns (vs 8.0 unfriendly, 10.3 friendly).
@@ -3828,16 +3322,6 @@ pub const GENES: &[Gene] = &[
     // rival capital at standard turn 180 (live t120) retargets to Science.
     // See `advanced/stalled_conquest_takes_science.rs`.
     Gene { tag: "stalled-conquest-takes-science", field: "stalled_conquest_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_conquest_takes_science, disable: AdvancedAi::disable_stalled_conquest_takes_science },
-    // Operator 11-02, live Lv 6 civvis-20261102T163456Z (Inca): the air-surge
-    // beeline reached Flight t127 / Advanced Flight t138 while Iron Working
-    // waited to t116 and Machinery to t139, so the seat bought 12 Warriors
-    // (t81-114) and 12 Archers (t121-138) in the Renaissance and Industrial
-    // eras and still fielded both in the Information era. Under the gene the
-    // research slot takes, ahead of the air surge and every lane beeline, the
-    // technology our land army waits on to upgrade once the world has left
-    // its era, then any technology two eras behind the world. See
-    // `advanced/old_techs_before_the_beeline.rs`.
-    Gene { tag: "old-techs-before-the-beeline", field: "old_techs_before_the_beeline", kind: Kind::OptIn, enable: AdvancedAi::enable_old_techs_before_the_beeline, disable: AdvancedAi::disable_old_techs_before_the_beeline },
     // `saved-work-is-seen`: live, the host keeps a switched item's progress
     // (382 of 383 resumed Buildings in 38 Emperor/Immortal games on
     // 2026-11-02 restarted from it), but the menu export carried `pr` for
@@ -3899,12 +3383,6 @@ pub const GENES: &[Gene] = &[
     // Shrine, Spaceport, Wonder or project. See
     // `advanced/near_done_work_finishes.rs`.
     Gene { tag: "near-done-work-finishes", field: "near_done_work_finishes", kind: Kind::OptIn, enable: AdvancedAi::enable_near_done_work_finishes, disable: AdvancedAi::disable_near_done_work_finishes },
-    // Live, both Māori seats (11-01 King, 11-03 Immortal): the Settler started
-    // embarked on ocean, knew no land, and stood until the defeat "no cities
-    // remain" at turn 6; the mirror's fog priors give a land unit at sea no
-    // route. Under the gene it sails toward the edge of the known sea. See
-    // `advanced/maori_founds_from_the_sea.rs`.
-    Gene { tag: "founding-voyage", field: "founding_voyage", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage, disable: AdvancedAi::disable_founding_voyage },
     Gene { tag: "anvil-follows-the-defense", field: "anvil_follows_the_defense", kind: Kind::OptIn, enable: AdvancedAi::enable_anvil_follows_the_defense, disable: AdvancedAi::disable_anvil_follows_the_defense },
     // Live Immortal Standard 012627Z: the Siege of Chucuito sat in Stage
     // from turn 222 to 309 while the army went 16 to 5, 44 of 55 losses
@@ -3925,12 +3403,6 @@ pub const GENES: &[Gene] = &[
     // two with every member of a Defend or Relieve task force left free to
     // close on the attackers. See `advanced/guns_stay_out_of_reach.rs`.
     Gene { tag: "guns-stay-out-of-reach-3", field: "guns_stay_out_of_reach_3", kind: Kind::OptIn, enable: AdvancedAi::enable_guns_stay_out_of_reach_3, disable: AdvancedAi::disable_guns_stay_out_of_reach_3 },
-    // 60 live Immortal runs: the finishing volley made 766 kills and refused
-    // 272 lines on the lowest roll, while 694 enemy units were left alive at
-    // 30 health or less. A ranged blow draws no return damage, so under the
-    // gene a line whose every attacker is ranged commits on its centre roll;
-    // melee lines keep the floor. See `advanced/ranged_finish.rs`.
-    Gene { tag: "ranged-finish-on-the-mean", field: "ranged_finish_on_the_mean", kind: Kind::OptIn, enable: AdvancedAi::enable_ranged_finish_on_the_mean, disable: AdvancedAi::disable_ranged_finish_on_the_mean },
     // Gran Colombia receives a Comandante General every era: +5 Combat
     // Strength and +1 Movement to land units within 2 tiles, in every era.
     // The live bridge retired each one the turn it arrived (live GC games
@@ -3952,13 +3424,6 @@ pub const GENES: &[Gene] = &[
     // turn fewer than the speed's opening walk budget. Russia and Canada are
     // exempt. See `advanced/frost_capital.rs`.
     Gene { tag: "capital-leaves-the-frost", field: "capital_leaves_the_frost", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_leaves_the_frost, disable: AdvancedAi::disable_capital_leaves_the_frost },
-    // Live Lv 7 Standard, Gran Colombia 2026-11-04T015124Z, eliminated at turn
-    // 18: Vietnam at 4.6x our power stood within 8 tiles from turn 15, the
-    // answer was Masonry, the only Warrior explored ten tiles away and the
-    // capital held no soldier. Under the gene a stronger major's soldier near
-    // a city with no soldier drafts the nearest idle one home. See
-    // `ai/garrison_before_the_surprise.rs`.
-    Gene { tag: "garrison-before-the-surprise", field: "garrison_before_the_surprise", kind: Kind::OptIn, enable: AdvancedAi::enable_garrison_before_the_surprise, disable: AdvancedAi::disable_garrison_before_the_surprise },
     // Live Lv 7 Immortal Standard (11-03/04): Gold sat at 100-190 through
     // t20-t45 because Standard prices put a Warrior at 160 and a Builder near
     // 200, while a border tile costs 50-75; the purchase phase wants
@@ -3983,17 +3448,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "slots-survive-the-roll", field: "slots_survive_the_roll", kind: Kind::OptIn, enable: AdvancedAi::enable_slots_survive_the_roll, disable: AdvancedAi::disable_slots_survive_the_roll },
     // Only the existing free-slot Campus claim; default OFF, Online no-op.
     Gene { tag: "free-slot-campus-clock", field: "free_slot_campus_clock", kind: Kind::OptIn, enable: AdvancedAi::enable_free_slot_campus_clock, disable: AdvancedAi::disable_free_slot_campus_clock },
-    // Live Lv 7 Immortal (83 runs, 11-03/04): 50 seats entered the first
-    // Dark Age, 30 of them 1-3 Era Score short of the Normal threshold, and
-    // in 14 of those a barbarian camp stood on our own board at the era's end
-    // with a force of one to three units. A cleared camp is a Historic Moment
-    // worth 2 (3 beside our city) through the Medieval era. At Standard the
-    // near-misses held 4.5 cities at turn 200 against 7.5 for the near-makes,
-    // with 0.79 loyalty flips a game against 0.12 (-af). Under the gene a seat
-    // 1-6 short raises its ClearCamp rows by an Age's worth, asks two bodies
-    // of each, and dates them to the era's end. See
-    // `advanced/camps_close_the_age.rs`.
-    Gene { tag: "camps-close-the-age", field: "camps_close_the_age", kind: Kind::OptIn, enable: AdvancedAi::enable_camps_close_the_age, disable: AdvancedAi::disable_camps_close_the_age },
     // Version three (live Lv 8 Deity Korea Online, 11-04, -af's sizing):
     // barbarians outclass our line from turns 9-17, and the camps within
     // eight of our cities stood 32-36 turns with no force on ~60% of their
@@ -4019,24 +3473,8 @@ pub const GENES: &[Gene] = &[
     // shorted stays home so the slot reaches the strategic ask. See
     // `advanced/luxury_asks_pay_in_strategics.rs`.
     Gene { tag: "luxury-asks-pay-in-strategics-2", field: "luxury_asks_pay_in_strategics_2", kind: Kind::OptIn, enable: AdvancedAi::enable_luxury_asks_pay_in_strategics_2, disable: AdvancedAi::disable_luxury_asks_pay_in_strategics_2 },
-    // Live alliances were only ever of the lane's own kind, and never off the
-    // Diplomatic/Culture/Science lanes. Under the gene the seat holds a
-    // Military Alliance with the empire fighting our enemy (+5 combat strength
-    // against it) or the strongest neighbour at our border (no war with it,
-    // and the alliance's Defensive Pact against anyone else). See
-    // `military_alliance_shield.rs`.
-    Gene { tag: "military-alliance-shield", field: "military_alliance_shield", kind: Kind::OptIn, enable: AdvancedAi::enable_military_alliance_shield, disable: AdvancedAi::disable_military_alliance_shield },
     // A new district pays for the Science lost at neighboring owned Seowons.
     Gene { tag: "districts-protect-seowon-science", field: "districts_protect_seowon_science", kind: Kind::OptIn, enable: AdvancedAi::enable_districts_protect_seowon_science, disable: AdvancedAi::disable_districts_protect_seowon_science },
-    // Operator rule 11-04 (#4435): losing the capital or either of the next
-    // two cities restarts the game. Of 173 live second and third cities
-    // (Immortal and Deity, 11-03/04), those founded 5-6 tiles from a charted
-    // rival city were lost 56% of the time, 7-8 tiles 40%, 9-11 23%, 12 or
-    // more 8%; the site value priced only a border within three tiles. Under
-    // the gene, while the empire holds fewer than three cities, a site loses
-    // 8 a tile inside ten of the nearest charted rival city. See
-    // `advanced/early_city_distance.rs`.
-    Gene { tag: "early-cities-keep-their-distance", field: "early_cities_keep_their_distance", kind: Kind::OptIn, enable: AdvancedAi::enable_early_cities_keep_their_distance, disable: AdvancedAi::disable_early_cities_keep_their_distance },
     // `denial-spies-count-their-losses`: live Lv 8 Deity Korea Online,
     // 11-04/05: every science seat past t100 fed 13-23 Spies to counter-
     // espionage (lifetimes 1-16 turns), about 5.4-9.7% of all Production
@@ -4045,19 +3483,6 @@ pub const GENES: &[Gene] = &[
     // Spies (stock valuation and denial claim) until they age out.
     // See `advanced/denial_spies_count_their_losses.rs`.
     Gene { tag: "denial-spies-count-their-losses", field: "denial_spies_count_their_losses", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_spies_count_their_losses, disable: AdvancedAi::disable_denial_spies_count_their_losses },
-    // A two-city Science seat finishes Writing before optional Astrology or
-    // luxury research, behind all urgent defensive and committed launch goals.
-    Gene { tag: "science-writing-before-the-luxury", field: "science_writing_before_the_luxury", kind: Kind::OptIn, enable: AdvancedAi::enable_science_writing_before_the_luxury, disable: AdvancedAi::disable_science_writing_before_the_luxury },
-    // Live Lv 8 Deity Korea Online, 11-05 (play-it-out policy): 3 of 11
-    // games since 02:01Z ended in our elimination. In 033244Z, from turn
-    // 150, 29 of our units died, all healthy and none inside a city, 21 of
-    // them to Machine Guns, most from two tiles: the Defend force held a
-    // nine-unit ring around Seoul, and defenders-hold-the-walls keeps a
-    // threatened city's healthy defenders off the rotation, so Ancient
-    // Warriors and Archers stood where one blow removed them. A ring
-    // defender whose own tile is one-blow lethal at the top of the roll is
-    // no longer held. See `advanced/defenders_hold_the_walls.rs`.
-    Gene { tag: "walls-release-the-one-blow", field: "walls_release_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_walls_release_the_one_blow, disable: AdvancedAi::disable_walls_release_the_one_blow },
     // `holdable-land-keeps-settling`: past the opening floor (t60 Online),
     // the soonest unthreatened city queues one Settler while the plan wants
     // more cities and a seat we can very likely hold lies in reach: the
@@ -4089,13 +3514,6 @@ pub const GENES: &[Gene] = &[
     // a major fielding 1.5x our power keeps its queues while the treasury
     // covers the deficit for 15 turns. See `war_defense_spends_the_runway.rs`.
     Gene { tag: "war-defense-spends-the-runway", field: "war_defense_spends_the_runway", kind: Kind::OptIn, enable: AdvancedAi::enable_war_defense_spends_the_runway, disable: AdvancedAi::disable_war_defense_spends_the_runway },
-    // A Science seat's Government Plaza takes the Ancestral Hall (+50% Settler
-    // Production in its city, a free Builder per new city) and the
-    // Intelligence Agency (a Spy, a Spy slot, likelier operations) instead of
-    // the Warlord's Throne (pays only on captures) and the Grand Master's
-    // Chapel. Live Deity: 9 of 17 Science games built Throne + Chapel, none the
-    // Agency. See `BasicAi::plaza_building_item_for`.
-    Gene { tag: "plaza-serves-the-scientist", field: "plaza_serves_the_scientist", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_serves_the_scientist, disable: AdvancedAi::disable_plaza_serves_the_scientist },
     // Version two of `parity-upgrades-before-it-buys`: the base controller's
     // wartime and declaration-window defender purchases bought Ancient
     // bodies late (46 Heavy Chariots in 33 live Deity games, 34 after turn
@@ -4123,9 +3541,6 @@ pub const GENES: &[Gene] = &[
     // `builders-cover-the-worked-backlog`. See
     // `ai/prod_tiles_call_the_builders.rs`.
     Gene { tag: "prod-tiles-call-the-builders", field: "prod_tiles_call_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_prod_tiles_call_the_builders, disable: AdvancedAi::disable_prod_tiles_call_the_builders },
-    // Native 002152 legacy t133: five Universities, no Chemistry, while the
-    // tank path held research through t142. Bounded foundation experiment.
-    Gene { tag: "science-foundation-before-backlog", field: "science_foundation_before_backlog", kind: Kind::OptIn, enable: AdvancedAi::enable_science_foundation_before_backlog, disable: AdvancedAi::disable_science_foundation_before_backlog },
     Gene { tag: "science-chain-crosses-window", field: "science_chain_crosses_window", kind: Kind::OptIn, enable: AdvancedAi::enable_science_chain_crosses_window, disable: AdvancedAi::disable_science_chain_crosses_window },
     // Native Indonesia offered a five-turn first Campus while a repeated
     // Settler needed eight turns and another was walking. Unpriced opt-in.
@@ -4177,8 +3592,6 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "settler-shelters-from-the-war-3", field: "settler_shelters_from_the_war_3", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_shelters_from_the_war_3, disable: AdvancedAi::disable_settler_shelters_from_the_war_3 },
     // Native 103825 t179: Smart Materials revealed; the earlier AI path still runs.
     Gene { tag: "revealed-launch-tech-takes-the-slot", field: "revealed_launch_tech_takes_the_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_revealed_launch_tech_takes_the_slot, disable: AdvancedAi::disable_revealed_launch_tech_takes_the_slot },
-    // Independently price the first launch job without changing rated Pingala v1.
-    Gene { tag: "pingala-follows-research-2", field: "pingala_follows_research_2", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_follows_research_2, disable: AdvancedAi::disable_pingala_follows_research_2 },
     // From t40 to t120 the backlog Builder claim put a Builder ahead of a
     // Library, University or Seowon 288 times in 87 live Deity Korea games
     // (27% of its claims, 3.3 a game), in a seat that loses on rival
@@ -4542,10 +3955,6 @@ pub const GENES: &[Gene] = &[
     // claims, a digger that idled beside a site. Carries
     // `culture-digs-one-museum`. Opt-in; see `advanced/culture_digs_every_site.rs`.
     Gene { tag: "culture-digs-every-site", field: "culture_digs_every_site", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_digs_every_site, disable: AdvancedAi::disable_culture_digs_every_site },
-    // Live Deity Kristina 11-10: Pingala held Curator in a city with no Great
-    // Works for 30-55 turns while 3-5 stood elsewhere. Opt-in; see
-    // `advanced/curator_sits_with_the_works.rs`.
-    Gene { tag: "curator-sits-with-the-works", field: "curator_sits_with_the_works", kind: Kind::OptIn, enable: AdvancedAi::enable_curator_sits_with_the_works, disable: AdvancedAi::disable_curator_sits_with_the_works },
     // `culture-bank-holds-the-counterweight`: from Nationalism a Culture seat
     // buys no counterweight Missionary unless the threat faith is at match
     // point. Live Deity Kristina 11-10: 21 bought from Nationalism on in 5
@@ -4575,11 +3984,6 @@ pub const GENES: &[Gene] = &[
     // Site t60, Shrine t69, Temple t92, next Holy Site t121) and made 12
     // Faith a turn at t100. Opt-in; see `advanced/culture_faith_sources.rs`.
     Gene { tag: "culture-faith-site-per-theater-2", field: "culture_faith_site_per_theater_2", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_faith_site_per_theater_2, disable: AdvancedAi::disable_culture_faith_site_per_theater_2 },
-    // Live Deity Kristina 11-10: 13 science-denial wars at 0.04-0.88 of the
-    // target's power took 13 of our cities and delayed no launch. Off
-    // Domination the war needs the launcher counter's edge and spares a
-    // friend. Opt-in; see `advanced/denial_war_needs_the_lane_edge.rs`.
-    Gene { tag: "denial-war-needs-the-lane-edge", field: "denial_war_needs_the_lane_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_war_needs_the_lane_edge, disable: AdvancedAi::disable_denial_war_needs_the_lane_edge },
     // `culture-keeps-pingala-home`: a Culture target's seated Pingala answers a
     // Loyalty emergency only in a city flipping within twelve standard turns.
     // Live Kristina 11-10: 9 of 20 Pingala moves went to a city 3+ citizens
@@ -4648,14 +4052,6 @@ pub const GENES: &[Gene] = &[
     // that unlocks its own largest Culture source first, with its Builders
     // ready. Opt-in; see `advanced/culture_unique_first.rs`.
     Gene { tag: "culture-road-takes-the-unique-first", field: "culture_road_takes_the_unique_first", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_road_takes_the_unique_first, disable: AdvancedAi::disable_culture_road_takes_the_unique_first },
-    // `culture-seat-monuments-2`: version one, and the war holds the
-    // Monument claim only in a threatened city, while a Monument three Online
-    // turns from done (or half built) goes first. Live Deity Culture seats
-    // 11-10: a non-capital city waited a median 48 turns for its Monument;
-    // the war gates held 1,147 Monument-less city-turns empire-wide, and
-    // 1,331 sat with a near-done Monument behind another head. Opt-in; see
-    // `advanced/culture_monuments.rs`.
-    Gene { tag: "culture-seat-monuments-2", field: "culture_seat_monuments_2", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_seat_monuments_2, disable: AdvancedAi::disable_culture_seat_monuments_2 },
     // `culture-faith-site-per-theater-3`: version two without the caps of six
     // Holy Sites and 160 Faith, a Theater city's last free district slot kept
     // for its Holy Site, and Astrology ahead of the production technologies.
@@ -4663,11 +4059,6 @@ pub const GENES: &[Gene] = &[
     // Industrial Zones in those slots; the Holy Sites came 16-68 turns later.
     // Opt-in; see `advanced/culture_faith_sources.rs`.
     Gene { tag: "culture-faith-site-per-theater-3", field: "culture_faith_site_per_theater_3", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_faith_site_per_theater_3, disable: AdvancedAi::disable_culture_faith_site_per_theater_3 },
-    // `denial-spies-fill-every-slot`: a Culture or Domination seat trains a
-    // Spy for every free slot from its first slot, side by side, in the
-    // cities that finish one soonest. Opt-in; see
-    // `advanced/denial_spies_fill_every_slot.rs`.
-    Gene { tag: "denial-spies-fill-every-slot", field: "denial_spies_fill_every_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_spies_fill_every_slot, disable: AdvancedAi::disable_denial_spies_fill_every_slot },
     // Live Deity Gran Colombia, 28 games of 2026-11-11/12: a median 0
     // Commercial Hubs at t100 (none by the game's end in 14) and trade
     // capacity 1-2, net Gold 11 against the best rival's 89. The Hub step only
@@ -4715,13 +4106,6 @@ pub const GENES: &[Gene] = &[
     // forecast capture by the soldiers in reach. See
     // `advanced/declaration_needs_a_capture.rs`.
     Gene { tag: "declaration-needs-a-capture", field: "declaration_needs_a_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_declaration_needs_a_capture, disable: AdvancedAi::disable_declaration_needs_a_capture },
-    // Live Deity Pericles Culture game 2026-11-15 (`civvis-20261115T071444Z`):
-    // 27 specialty slots against 20 districts at turn 100 and 47 against 39
-    // at 175, 500 city-turns with a free slot and a Campus or Commercial Hub
-    // on offer while the city built a Builder, a Neighborhood or an
-    // Amphitheater; Science 186 against the best rival's 488. See
-    // `advanced/culture_fills_its_slots.rs`.
-    Gene { tag: "culture-seat-fills-its-district-slots", field: "culture_seat_fills_its_district_slots", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_seat_fills_its_district_slots, disable: AdvancedAi::disable_culture_seat_fills_its_district_slots },
     // Live Immortal civvis-20261115T192831Z (Sweden, version one armed):
     // Spain at 2.3-3.7x, a Warrior two tiles from Stockholm at t11, declared
     // at t26 and took it at t30 with its Walls at 35 of 40; the 3.5x legs
@@ -4737,21 +4121,6 @@ pub const GENES: &[Gene] = &[
     // Spy before any gets a second. See
     // `advanced/denial_spies_cover_every_racer.rs`.
     Gene { tag: "denial-spies-cover-every-racer", field: "denial_spies_cover_every_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_spies_cover_every_racer, disable: AdvancedAi::disable_denial_spies_cover_every_racer },
-    // Operator 2026-11-15: the live focus is a Score win, and a rival's
-    // Science Victory ends most Score games early. Version two of
-    // `denial-spies-fill-every-slot` fills the Spy slots on a Score aim as
-    // well as a Culture or Domination one; otherwise identical. See
-    // `advanced/denial_spies_fill_every_slot.rs`.
-    Gene { tag: "denial-spies-fill-every-slot-2", field: "denial_spies_fill_every_slot_2", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_spies_fill_every_slot_2, disable: AdvancedAi::disable_denial_spies_fill_every_slot_2 },
-    // Live Deity Kongo civvis-20261118T045850Z (Science lane): against Canada
-    // at 6.6x our power at t39 and 1.0-1.9x from t59, a city within ten
-    // tiles, the deterrent trained a unit 26 times from t39 to t78. The unit
-    // bill went 3 to 16 Gold on a gross income of 5-15, income read -1 at
-    // t68 and -10 at t84 on 45-90 Gold, and the drain disbanded three Archers
-    // and a Galley at t84-85. Under the gene a deterrent whose upkeep would
-    // put income under Recovery's line waits. See
-    // `advanced/deterrence_waits_for_the_income.rs`.
-    Gene { tag: "deterrence-waits-for-the-income", field: "deterrence_waits_for_the_income", kind: Kind::OptIn, enable: AdvancedAi::enable_deterrence_waits_for_the_income, disable: AdvancedAi::disable_deterrence_waits_for_the_income },
     // Live Deity Rome 11-13, five Diplomatic games ending on 11-19 of twenty
     // points: Civil Engineering came 36 and 41 turns after Mercantilism, last
     // of the seven steps toward Class Struggle, and the Statue of Liberty (four
@@ -4773,25 +4142,12 @@ pub const GENES: &[Gene] = &[
     // queue. A Diplomatic seat lends one city to the competition's project.
     // See `advanced/diplo_competition_claim.rs`.
     Gene { tag: "diplo-seat-claims-the-competition", field: "diplo_seat_claims_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_claims_the_competition, disable: AdvancedAi::disable_diplo_seat_claims_the_competition },
-    // Live Deity Rome 11-13, six Diplomatic games ending on 11-19 of twenty
-    // points: Favor income 3-8 a turn sized every claim that lost, the seat
-    // held 1.5 declared friends a turn and 0.04 allies, and each alliance is
-    // one Favor a turn. A Diplomatic seat asks every declared friend for an
-    // alliance, a different kind each. See
-    // `advanced/diplo_allies_every_friend.rs`.
-    Gene { tag: "diplo-seat-allies-every-friend", field: "diplo_seat_allies_every_friend", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_allies_every_friend, disable: AdvancedAi::disable_diplo_seat_allies_every_friend },
     // Live Deity 6p Continents 11-18, 22 Science seats: Chemistry has 22
     // ancestors but landed with 41-44 techs held; 40% of the beakers between
     // Education and Chemistry went to Rocketry's Radio half, which the
     // Rocketry beeline took first. A straight line was a median 12 turns
     // sooner. See `advanced/chemistry_before_the_rocket.rs`.
     Gene { tag: "chemistry-before-the-rocket", field: "chemistry_before_the_rocket", kind: Kind::OptIn, enable: AdvancedAi::enable_chemistry_before_the_rocket, disable: AdvancedAi::disable_chemistry_before_the_rocket },
-    // Live Deity 6p Continents 11-18/19, 30 Culture seats to t150: neither
-    // Literary Tradition nor Frescoes was slotted on any turn; the ordinary
-    // deck prices Great Person points at zero. Weak seats took 0-3 Great
-    // Writers by t150 to the rivals' 15-24. See
-    // `advanced/culture_great_person_cards.rs`.
-    Gene { tag: "culture-deck-seats-the-great-person-cards", field: "culture_deck_seats_the_great_person_cards", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_deck_seats_the_great_person_cards, disable: AdvancedAi::disable_culture_deck_seats_the_great_person_cards },
     // Live Deity 6p Continents 11-18/19, 30 Culture seats to t175: a city
     // ready for its Museum built it on 11.6% of 7,349 waiting city-turns
     // (median wait 30-50 turns); a third of those turns went to Campus,
@@ -4928,16 +4284,6 @@ pub const GENES: &[Gene] = &[
     // power, the duel wall goal takes Castles up to eight turns out with no
     // siege gun in sight. Opt-in; see `advanced/duel_war_learns_the_castle.rs`.
     Gene { tag: "duel-war-learns-the-castle", field: "duel_war_learns_the_castle", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle, disable: AdvancedAi::disable_duel_war_learns_the_castle },
-    // T11 civvis-t11-20261211T050021Z (Lv 8 Culture, Byzantium): at t102
-    // `declaration-needs-a-capture` passed on Gondar (walls 0, 85% within 7
-    // turns) and the seat declared on Ethiopia at 1073 v 250, but the first
-    // objective stayed Lalibela (walls 100): Siege Lalibela sat at stage
-    // t102-t116 with 13-18 units and 0 breakers, no Siege Gondar row, no city
-    // taken. 010236Z t192 likewise (gate Gadir, objective Ziz). The gate's
-    // city is the first objective through its window, released on capture,
-    // walls the corps cannot open or a reading under the bar. Opt-in; see
-    // `advanced/declaration_needs_a_capture/declared_objective.rs`.
-    Gene { tag: "declared-capture-is-the-objective", field: "declared_capture_is_the_objective", kind: Kind::OptIn, enable: AdvancedAi::enable_declared_capture_is_the_objective, disable: AdvancedAi::disable_declared_capture_is_the_objective },
     // Version two keeps version one. In a game with Diplomatic Victory on, a
     // Science, Culture or Religious seat also takes the Statue's road from
     // turn 135 standard: the Harbor, Civil Engineering, the Statue claim.
@@ -5021,12 +4367,6 @@ pub const GENES: &[Gene] = &[
     // Culture seat strikes no rival 10 or more techs ahead. Opt-in; see
     // `advanced/faith_strike.rs`.
     Gene { tag: "faith-strike-fears-the-tech-lead", field: "faith_strike_fears_the_tech_lead", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_strike_fears_the_tech_lead, disable: AdvancedAi::disable_faith_strike_fears_the_tech_lead },
-    // Operator 11-10 and 11-11: civs stop at the shared ten. Site world, 40
-    // swapped pairs a width: 12 read Science +7.7% and Production +11.6% at
-    // t150 at no cost in wins; 20 lost Science and wins. Each major draws
-    // 11-18. civvis.ai seats it (`advanced/site_deployment.rs`).
-    // Opt-in; see `advanced/each_civ_draws_its_width.rs`.
-    Gene { tag: "each-civ-draws-its-width", field: "each_civ_draws_its_width", kind: Kind::OptIn, enable: AdvancedAi::enable_each_civ_draws_its_width, disable: AdvancedAi::disable_each_civ_draws_its_width },
     // Live Deity 4-player Pangaea civvis-20261111T040245Z: the Netherlands'
     // Protestantism held a second major from t51 ("religion race reads 50%")
     // and won at t83; the faith war on it was held at t52 on power alone (199
@@ -5307,14 +4647,6 @@ pub const GENES: &[Gene] = &[
     // objective and the front, the war is kept while the capture stands, and
     // its siege goes. Opt-in; see `advanced/open_city_objective.rs`.
     Gene { tag: "open-city-is-the-objective", field: "open_city_is_the_objective", kind: Kind::OptIn, enable: AdvancedAi::enable_open_city_is_the_objective, disable: AdvancedAi::disable_open_city_is_the_objective },
-    // Each unit has one owner per turn, and a dozen claim sets each honoured
-    // by only some steps: the siege's taker was ordered by battle planner
-    // versions one and two and the immediate kills, a Settler's guard by the
-    // immediate kills and condemnation, the battle plan's units by every
-    // pre-pass after it. A step that would cross a claim does not order the
-    // unit; the owner's own step keeps it. Opt-in; see
-    // `advanced/unit_owner.rs`.
-    Gene { tag: "one-owner-per-unit", field: "one_owner_per_unit", kind: Kind::OptIn, enable: AdvancedAi::enable_one_owner_per_unit, disable: AdvancedAi::disable_one_owner_per_unit },
     // Live Deity 11-12/13, 115 games: a city's strike is the best ranged
     // strength its owner ever owned (93% of 12,374 rows, upgrades count), yet
     // from turn 30 the best melee ever owned sat 10+ below what was unlocked on
@@ -5573,9 +4905,6 @@ pub const GENES: &[Gene] = &[
     // never and claimed the Statue too late to land it. See
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "racer-seat-statue-civic-first", field: "racer_seat_statue_civic_first", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_seat_statue_civic_first, disable: AdvancedAi::disable_racer_seat_statue_civic_first },
-    // A Religion-target founder beelines Reformed Church after Theology. Unpriced, off.
-    Gene { tag: "religion-seat-reaches-reformed-church", field: "religion_seat_reaches_reformed_church", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_reaches_reformed_church, disable: AdvancedAi::disable_religion_seat_reaches_reformed_church },
-    Gene { tag: "religion-denial-needs-the-edge", field: "religion_denial_needs_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_denial_needs_the_edge, disable: AdvancedAi::disable_religion_denial_needs_the_edge },
     Gene { tag: "religion-seat-slots-the-orders", field: "religion_seat_slots_the_orders", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_slots_the_orders, disable: AdvancedAi::disable_religion_seat_slots_the_orders },
     Gene { tag: "religion-seat-keeps-the-guard", field: "religion_seat_keeps_the_guard", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_keeps_the_guard, disable: AdvancedAi::disable_religion_seat_keeps_the_guard },
     // A Religion-target founder claims a Holy Site in each idle city. Unpriced, off.
@@ -5796,14 +5125,6 @@ pub const GENES: &[Gene] = &[
     // 6 or less is held while a Governor is free to go, and a pressed colony
     // takes it at once. Opt-in; see `ai/pressed_site_sends_the_governor.rs`.
     Gene { tag: "pressed-site-sends-the-governor", field: "pressed_site_sends_the_governor", kind: Kind::OptIn, enable: AdvancedAi::enable_pressed_site_sends_the_governor, disable: AdvancedAi::disable_pressed_site_sends_the_governor },
-    // `peace-upgrade-waits-for-writing` (2026-12-13): live Deity Science
-    // civvis-t12-20261213T084615Z and 162503Z: version 1 walked the upgrade's
-    // path (Bronze Working, Iron Working, Engineering, Machinery) from t32-t33
-    // and Writing came at t60 and t71; the first Campus came at t98 and t76.
-    // Writing came after t40 in 9 of 55 Emperor-Deity games, 7 of them behind
-    // version 1. The peace arm names Writing before the upgrade while the seat
-    // does not know it. See `advanced/peace_upgrade_waits_for_writing.rs`.
-    Gene { tag: "peace-upgrade-waits-for-writing", field: "peace_upgrade_waits_for_writing", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_upgrade_waits_for_writing, disable: AdvancedAi::disable_peace_upgrade_waits_for_writing },
     // Version 2 of `religious-veto-defence`: fixes frozen idle Inquisitors to
     // actively patrol and intercept enemy spreaders inside or near our cities
     // (+35 home territory CS), opens last-source protection to every lane, and
@@ -5940,14 +5261,6 @@ pub const GENES: &[Gene] = &[
     // existed; 72 "stops short of its post" lines, the city never fell. See
     // `advanced/siege_train/reachable_post.rs`.
     Gene { tag: "siege-guns-take-a-reachable-post", field: "siege_guns_take_a_reachable_post", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_guns_take_a_reachable_post, disable: AdvancedAi::disable_siege_guns_take_a_reachable_post },
-    // Version 2 of `score-seat-sprints-to-the-tally`. Live Immortal Rome
-    // civvis-20261116T102757Z (v1 armed, limit 180) lost the tally 1,196 to
-    // 1,242, 53 of it Era Score; its Gold saved for a Merchant priced at five
-    // points. A Great Person is priced with its Historic Moment (3 when the
-    // coins pay over half, else 1), each class goes to the idle currency that
-    // reaches it, and patronage opens at turn 150. See
-    // `advanced/score_sprints_to_the_tally.rs`.
-    Gene { tag: "score-seat-sprints-to-the-tally-2", field: "score_seat_sprints_to_the_tally_2", kind: Kind::OptIn, enable: AdvancedAi::enable_score_seat_sprints_to_the_tally_2, disable: AdvancedAi::disable_score_seat_sprints_to_the_tally_2 },
     // Live Deity 6p Continents 11-18: eight of 29 games lost the original
     // capital. In six a siege gun stood two or three tiles from the centre
     // for one to four turns; we owned four to eight shooters and fired on a
@@ -6405,7 +5718,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "air-surge-holds-its-queue",
     "air-surge-needs-the-edge",
     "air-volley-needs-a-road",
-    "aluminum-ask-tops-up-gold",
     "amani-follows-suzerainty",
     "amenity-district-path",
     "amenity-project-preemption",
@@ -6413,6 +5725,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "amphibious-siege-train",
     "anvil-follows-the-defense",
     "apostle-promotion-by-role",
+    "army-target-weighs-enemy",
     "asks-go-once-a-turn",
     "assault-forecast-is-read",
     "astrology-before-the-second-city",
@@ -6519,7 +5832,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "denial-needs-a-road",
     "denial-spies-count-their-losses",
     "denial-spies-fill-every-slot-3",
-    "denial-war-needs-the-lane-edge",
     "denounce-only-to-declare",
     "deterrence-trusts-a-friend",
     "dialogue-never-declares-war",
@@ -6530,7 +5842,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "diplomacy-lane-outlasts-the-denial",
     "diplomat-budgets-the-congress",
     "diplomatic-contender-eliminated",
-    "diplomatic-contender-kept",
     "disrupt-from-the-first-landing",
     "disrupt-waits-for-the-match-point",
     "district-planning-3",
@@ -6562,7 +5873,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "encampment-seals-the-pass",
     "engine-faith-price",
     "engineering-for-capped-fresh-water",
-    "enter-the-prophet-race-2",
     "envoy-building-dividends",
     "escort-cap-holds",
     "escort-unstick",
@@ -6574,11 +5884,11 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "expansion-scales-with-difficulty",
     "faith-bank-raises-the-chapel",
     "faith-counter-needs-the-edge",
-    "faith-strike-fears-the-tech-lead",
     "faith-war-at-match-point",
     "faith-war-before-the-flip-2",
     "faith-war-needs-the-edge",
     "falling-city-calls-the-takers",
+    "falling-city-outranks-the-heal",
     "favor-bought-before-congress",
     "fire-plan",
     "first-builder-reserve",
@@ -6594,8 +5904,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "founding-voyage-2",
     "free-shot-is-taken",
     "fresh-war-holds-the-home",
-    "front-finishes-its-capital",
-    "front-needs-a-declarable-rival",
     "front-weighted-floor",
     "frontier-walls-before-the-surprise",
     "fuel-units-wait-for-the-income",
@@ -6626,7 +5934,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "idle-sea-scout-within-reach",
     "immortal-skips-the-prophet-race",
     "improvement-upgrades-count",
-    "industrial-chain-debt",
     "industrial-hub",
     "industrial-zone-claims-the-factory",
     "industrial-zone-claims-the-producer-queue",
@@ -6657,12 +5964,14 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "maintenance-aware-deck",
     "march-uses-its-moves",
     "match-point-interception-ignores-power",
+    "medina-quarter-houses-the-districts",
     "medina-spares-the-lane-multipliers",
     "medina-yields-to-the-amenities",
     "merchant-confederation-earns-its-slot",
     "military-alliance-shield-2",
     "missionary-evades-raiders",
     "mobilization-hears-the-declaration",
+    "modernize-before-spending",
     "napoleon-arms-support-each-other",
     "napoleon-camps-protect-each-other",
     "napoleon-establishments-before-the-army",
@@ -6688,9 +5997,10 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "overdue-clock-counts-the-held-turns",
     "overdue-settler-founds-what-it-reaches",
     "overwhelming-power-declares",
+    "own-column-is-not-a-refusal",
     "palace-makes-room-for-the-music",
     "pantheon-board",
-    "parity-upgrades-before-it-buys-3",
+    "parity-upgrades-before-it-buys-2",
     "passage-waits-past-the-opening",
     "paused-district-finishes",
     "peace-asks-a-city",
@@ -6734,12 +6044,9 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "religion-seat-seeks-the-unseen-rival",
     "religion-seat-slots-the-orders",
     "religion-seat-spends-the-bank",
-    "religion-seat-takes-the-debater",
     "religion-seat-third-city-first",
     "religious-veto-defence",
     "revealed-launch-tech-takes-the-slot",
-    "risk-is-priced",
-    "rout-spares-the-counter",
     "royal-society-feeds-the-launch",
     "runaway-expander-counter",
     "russia-settles-the-tundra",
@@ -6756,13 +6063,13 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "science-drive-answers-the-launch",
     "science-drive-leads-beside-the-lane",
     "science-expansion-phase",
+    "science-gold-buys-the-library",
     "science-lane-outlasts-the-futile-counter",
     "science-multiplier-payoff",
     "science-road-earns-its-eurekas",
     "science-seat-builds-the-statue",
     "science-seat-monuments",
     "science-suppression-hits-the-pads",
-    "science-threat-denial",
     "science-victory-drive-2",
     "score-seat-founds-early",
     "score-seat-holds-its-faith-strikes",
@@ -6771,7 +6078,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "scout-first-opening",
     "sea-scout-claims-the-queue",
     "second-city-closes-the-book",
-    "second-front-waits-for-its-war",
     "settlement-gap-target",
     "settler-backlog-brake",
     "settler-brake-counts-the-wanderer",
@@ -6791,6 +6097,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "siege-goes-on-the-forecast",
     "siege-guns-take-a-reachable-post",
     "siege-holds-a-breach",
+    "siege-is-progress-2",
     "siege-members-use-their-moves",
     "siege-positive-damage-budget",
     "siege-promotions-open-the-walls",
@@ -6805,6 +6112,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "spears-answer-the-horse",
     "spies-price-the-science-head",
     "spreader-steps-out-of-the-apostle",
+    "spreaders-spread-before-they-chart",
     "stacked-shooter-steps-out",
     "stacked-soldiers-step-apart",
     "stage-march-keeps-to-land",
@@ -6812,6 +6120,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "stalled-conquest-takes-science",
     "stalled-peace-spares-the-counter",
     "stalled-settler-keeps-its-safe-site",
+    "stalled-settler-takes-a-safe-site",
     "stalled-surge-takes-the-peace",
     "standing-still-is-a-risk",
     "statue-civic-before-the-match-point",
@@ -6885,40 +6194,29 @@ pub(super) const OPERATOR_DEFAULT_ON: &[&str] = &[
 /// because it did not meet the explicit selection criterion.
 #[rustfmt::skip]
 pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
-    "age-closer",
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
     "blind-objective-strength",
     "bombers-fly-on-a-small-stock",
     "bombers-open-the-siege-walls",
     "breaker-to-the-fastest",
-    "builder-before-the-army-3",
     "builder-supply-floor",
-    "campus-through-expansion",
     "capital-campaign-router",
     "capital-prey-opens-a-front-2",
     "chain-payback-window",
-    "coastal-city-sites",
     "commercial-hub-and-traders",
-    "counter-out-of-reach-takes-the-weak",
     "counterweight-from-the-first-convert",
-    "counterweight-spends-the-bank",
     "culture-seat-allies",
-    "diplomatic-lane-forecast",
     "domination-ignores-city-states",
-    "early-cities-keep-their-distance",
     "first-builder-reserve-2",
     "founder-defends-its-cities",
     "founder-keeps-two-sources",
-    "friendship-spares-the-prey",
     "lane-great-people",
     "launcher-war-fights-the-faster-racer",
     "launcher-war-ignores-the-edge",
     "naval-recon-2",
     "naval-threat-triage",
     "never-an-empty-queue-2",
-    "pass-picket",
-    "pingala-follows-research-2",
     "plant-reads-the-grid",
     "prod-tiles-call-the-builders",
     "quest-production",
@@ -6928,8 +6226,6 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "recovery-keeps-a-winning-war",
     "recovery-needs-the-deficit",
     "research-alliance-first",
-    "research-building-catchup",
-    "science-denial-war",
     "settle-sooner",
     "settler-before-the-navy",
     "settler-walk-deadline",
@@ -6937,7 +6233,6 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "siege-needs-a-breaker",
     "siege-target-needs-a-road",
     "siege-train",
-    "siege-train-scales-with-walls",
     "tower-assault",
     "trade-production-to-launch",
     "walls-after-districts",
@@ -6951,977 +6246,863 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
 /// this reporting-only publication retains the selected defaults.
 #[rustfmt::skip]
 pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
-    ("acropolis-before-the-deterrent", [Some(-10), Some(2), Some(0)]),
-    ("adaptive-and-diplomat-monuments", [Some(4), Some(-6), Some(2)]),
-    ("adaptive-early-victory", [Some(7), Some(13), Some(18)]),
-    ("age-closer", [Some(-2), Some(1), Some(3)]),
-    ("age-closer-2", [Some(5), Some(0), Some(-5)]),
-    ("age-closer-spends-the-reserve", [Some(4), Some(10), Some(-9)]),
-    ("air-fire-counts-on-the-city", [Some(-6), Some(15), Some(-4)]),
-    ("air-surge-2", [Some(9), Some(2), Some(1)]),
-    ("air-surge-holds-its-queue", [Some(-4), Some(-2), Some(0)]),
-    ("air-surge-needs-the-edge", [Some(13), Some(-5), Some(3)]),
-    ("air-surge-strikes-through-urgency", [Some(1), Some(0), Some(-7)]),
-    ("air-volley-needs-a-road", [Some(8), Some(5), Some(1)]),
-    ("air-wing-grows-with-the-aluminum", [Some(1), Some(8), Some(-4)]),
-    ("alliance-remembers-the-refusal", [Some(-9), Some(-1), Some(1)]),
-    ("aluminum-ask-tops-up-gold", [Some(-12), Some(-15), Some(2)]),
-    ("amani-follows-suzerainty", [Some(-8), Some(15), Some(3)]),
-    ("amenity-district-path", [Some(-11), Some(-3), Some(6)]),
-    ("amenity-project-preemption", [Some(9), Some(6), Some(7)]),
-    ("amenity-project-preemption-2", [Some(0), Some(-1), Some(9)]),
-    ("amenity-stages-match-the-shortage", [Some(-5), Some(-1), Some(3)]),
-    ("amphibious-siege-train", [Some(9), Some(-4), Some(-9)]),
-    ("amphibious-siege-train-2", [Some(-5), Some(5), Some(0)]),
-    ("amphibious-siege-train-3", [Some(-5), Some(3), Some(-2)]),
-    ("anvil", [Some(5), Some(-3), Some(-8)]),
-    ("anvil-follows-the-defense", [Some(4), Some(1), Some(0)]),
-    ("anvil-spares-the-one-blow", [Some(7), Some(7), Some(-7)]),
-    ("apostle-evangelizes-unspent", [Some(-11), Some(-5), Some(8)]),
-    ("apostle-promotion-by-role", [Some(1), Some(1), Some(-5)]),
-    ("apostle-transit-keeps-the-cover", [Some(-9), Some(-8), Some(-3)]),
-    ("aqueduct-claims-the-capped-queue", [Some(3), Some(-5), Some(1)]),
-    ("army-edge-raids-the-neighbour", [Some(-9), Some(-10), Some(1)]),
-    ("army-target-weighs-enemy", [Some(15), Some(2), Some(-9)]),
-    ("army-upgrade-materials", [Some(8), Some(-2), Some(1)]),
-    ("asks-go-once-a-turn", [Some(-3), Some(2), Some(1)]),
-    ("assault-forecast-is-read", [Some(0), Some(17), Some(7)]),
-    ("astrology-before-the-second-city", [Some(2), Some(15), Some(4)]),
-    ("attack-goes-once-a-turn", [Some(-5), Some(3), Some(0)]),
-    ("backlog-builder-takes-the-queue", [Some(3), Some(9), Some(3)]),
-    ("band-bank-bars-people-under-fire", [Some(-17), Some(3), Some(-10)]),
-    ("band-plays-at-level-three", [Some(-5), Some(2), Some(12)]),
-    ("band-plays-its-stage", [Some(-4), Some(-6), Some(-1)]),
-    ("band-plays-the-stage-at-hand", [Some(3), Some(0), Some(-9)]),
-    ("band-plays-what-it-can-reach", [Some(1), Some(1), Some(1)]),
-    ("band-stall-bars-no-host", [Some(5), Some(4), Some(6)]),
-    ("bands-draw-from-the-bar", [Some(6), Some(-7), Some(10)]),
-    ("bands-wait-at-the-door", [Some(0), Some(8), Some(-6)]),
-    ("banked-settler-resumes", [Some(-2), Some(0), Some(-2)]),
-    ("bankruptcy-exits-the-drain", [Some(-2), Some(-3), Some(4)]),
-    ("bankruptcy-exits-the-drain-2", [Some(-7), Some(7), Some(3)]),
-    ("barbarian-bargain", [Some(-10), Some(3), Some(-7)]),
-    ("barbarian-ranged-answer", [Some(-1), Some(-8), Some(8)]),
-    ("barbarian-research-prices-the-field", [Some(3), Some(7), Some(3)]),
-    ("barbarian-scouts-are-scouts", [Some(13), Some(4), Some(12)]),
-    ("barbarian-settler-capture", [Some(-2), Some(11), Some(9)]),
-    ("battle-planner", [Some(5), Some(0), Some(-8)]),
-    ("battle-planner-2", [Some(-2), Some(13), Some(-4)]),
-    ("battle-planner-3", [Some(13), Some(10), Some(28)]),
-    ("beeline-orders-by-value", [Some(11), Some(4), Some(-3)]),
-    ("befriend-the-strongest", [Some(7), Some(9), Some(9)]),
-    ("besieged-capital-holds-the-chest", [Some(-3), Some(-6), Some(5)]),
-    ("bleeding-capital-loyalty", [Some(5), Some(-5), Some(-5)]),
-    ("blind-objective-strength", [Some(-7), Some(4), Some(6)]),
-    ("blind-objective-units", [Some(-3), Some(3), Some(-3)]),
-    ("blocker-becomes-the-target", [Some(8), Some(-1), Some(3)]),
-    ("board-ignores-the-faith-war", [Some(4), Some(-6), Some(1)]),
-    ("bombed-city-raises-its-anti-air", [Some(-1), Some(11), Some(-8)]),
-    ("bombers-fly-on-a-small-stock", [Some(8), Some(-5), Some(-5)]),
-    ("bombers-open-the-siege-walls", [Some(-1), Some(-8), Some(-10)]),
-    ("boost-first-research", [Some(-5), Some(-7), Some(-10)]),
-    ("boost-unlock-research", [Some(-7), Some(-1), Some(-7)]),
-    ("boost-wait-research-2", [Some(2), Some(0), Some(-1)]),
-    ("boosted-bargain-first-2", [Some(-4), Some(1), Some(9)]),
-    ("border-cities-wall-against-the-stronger", [Some(-8), Some(-3), Some(-2)]),
-    ("border-parity-3", [Some(7), Some(-6), Some(-7)]),
-    ("bounded-recovery", [Some(4), Some(-3), Some(2)]),
-    ("breach-assault", [Some(-11), Some(-7), Some(1)]),
-    ("breach-assault-closes-in", [Some(-4), Some(3), Some(2)]),
-    ("breach-counts-nearby-guns", [Some(-2), Some(4), Some(0)]),
-    ("breach-reads-the-air", [Some(-1), Some(-5), Some(4)]),
-    ("breach-support-reads-the-wall-tier", [Some(0), Some(-2), Some(1)]),
-    ("breaker-before-the-war", [Some(6), Some(0), Some(5)]),
-    ("breaker-keeps-its-queue", [Some(1), Some(-8), Some(-14)]),
-    ("breaker-reads-the-march", [Some(3), Some(7), Some(4)]),
-    ("breaker-research-first", [Some(-10), Some(4), Some(3)]),
-    ("breaker-supply-scales-2", [Some(-7), Some(-8), Some(-14)]),
-    ("breaker-to-the-fastest", [Some(6), Some(7), Some(-1)]),
-    ("breakers-match-the-walls", [Some(-4), Some(-4), Some(-1)]),
-    ("build-what-cards-boost", [Some(-5), Some(-1), Some(11)]),
-    ("builder-barbarian-safety", [Some(-3), Some(-8), Some(-1)]),
-    ("builder-before-the-army", [Some(2), Some(11), Some(-1)]),
-    ("builder-before-the-army-2", [Some(4), Some(4), Some(-7)]),
-    ("builder-before-the-army-3", [Some(-4), Some(-4), Some(-1)]),
-    ("builder-charge-window", [Some(2), Some(-12), Some(-9)]),
-    ("builder-prices-travel-in-turns", [Some(19), Some(12), Some(23)]),
-    ("builder-supply-floor", [Some(-3), Some(5), Some(6)]),
-    ("builder-workforce-recovery", [Some(0), Some(-2), Some(-3)]),
-    ("builder-workforce-recovery-2", [Some(2), Some(-6), Some(0)]),
-    ("builder-workforce-recovery-3", [Some(0), Some(0), Some(5)]),
-    ("builders-cover-the-worked-backlog", [Some(18), Some(16), Some(14)]),
-    ("builders-dodge-the-war-reach", [Some(-9), Some(3), Some(-10)]),
-    ("builders-improve-the-worked-for-production", [Some(-8), Some(5), Some(12)]),
-    ("builders-route-around-mountains", [Some(-1), Some(3), Some(5)]),
-    ("builders-work-through-raiders", [Some(60), Some(70), Some(57)]),
-    ("buildings-before-projects", [Some(2), Some(5), Some(4)]),
-    ("byzantium-plays-its-lane", [Some(0), Some(-3), Some(0)]),
-    ("camp-party", [Some(8), Some(5), Some(-7)]),
-    ("camp-stall-goes-home", [Some(-4), Some(-4), Some(-7)]),
-    ("camp-tile-buyout", [Some(-15), Some(6), Some(0)]),
-    ("campaign-weighs-the-tourism-leader", [Some(-15), Some(14), Some(12)]),
-    ("camps-close-the-age", [Some(11), Some(-6), Some(-6)]),
-    ("camps-close-the-age-3", [Some(-6), Some(0), Some(3)]),
-    ("campus-above-the-sea", [Some(9), Some(-1), Some(0)]),
-    ("campus-adjacency-threshold", [Some(7), Some(-4), Some(6)]),
-    ("campus-adjacency-threshold-2", [Some(8), Some(2), Some(1)]),
-    ("campus-before-the-army", [Some(-7), Some(-5), Some(-11)]),
-    ("campus-before-the-army-2", [Some(3), Some(5), Some(8)]),
-    ("campus-before-the-army-3", [Some(-4), Some(-6), Some(0)]),
-    ("campus-building-claims-the-queue", [Some(-3), Some(4), Some(0)]),
-    ("campus-buildings-first", [Some(9), Some(6), Some(-4)]),
-    ("campus-claims-the-free-slot-2", [Some(-12), Some(-9), Some(-6)]),
-    ("campus-through-expansion", [Some(-3), Some(-5), Some(-7)]),
-    ("campus-unlock-every-lane", [Some(8), Some(10), Some(-5)]),
-    ("capital-archers-before-the-surprise-2", [Some(6), Some(-14), Some(9)]),
-    ("capital-breach-reads-wing-and-robot", [Some(2), Some(3), Some(-5)]),
-    ("capital-campaign-router", [Some(4), Some(4), Some(-1)]),
-    ("capital-campus-before-the-plaza", [Some(-11), Some(-6), Some(-3)]),
-    ("capital-defense-holds", [Some(1), Some(-2), Some(2)]),
-    ("capital-founds-before-it-flees", [Some(2), Some(13), Some(6)]),
-    ("capital-leaves-the-frost", [Some(-1), Some(-6), Some(0)]),
-    ("capital-prey-opens-a-front", [Some(-2), Some(-6), Some(11)]),
-    ("capital-prey-opens-a-front-2", [Some(6), Some(6), Some(-2)]),
-    ("capital-prey-scales-the-walls", [Some(-7), Some(6), Some(-3)]),
-    ("capital-settler-after-completion", [Some(-18), Some(11), Some(5)]),
-    ("capital-walls-at-any-ratio", [Some(-4), Some(-2), Some(-2)]),
-    ("capital-walls-before-the-surprise", [Some(-3), Some(7), Some(5)]),
-    ("capped-city-leans-on-production", [Some(-3), Some(1), Some(-5)]),
-    ("captives-come-home", [Some(1), Some(3), Some(0)]),
-    ("captives-come-home-2", [Some(2), Some(-6), Some(-7)]),
-    ("captives-come-home-3", [Some(-3), Some(7), Some(1)]),
-    ("capture-go-or-stand-down", [Some(-2), Some(-9), Some(-15)]),
-    ("capture-hold-chain", [Some(12), Some(-5), Some(-12)]),
-    ("capture-holds-the-ring", [Some(-2), Some(-3), Some(-1)]),
-    ("chain-payback-window", [Some(-7), Some(15), Some(-4)]),
-    ("chain-payback-window-2", [Some(7), Some(-13), Some(3)]),
-    ("chase-every-boost-2", [Some(-9), Some(-1), Some(4)]),
-    ("chemistry-before-the-rocket", [Some(-15), Some(-2), Some(-5)]),
-    ("chokepoint-siting", [Some(2), Some(-24), Some(-3)]),
-    ("chop-feeds-the-long-build", [Some(-7), Some(-4), Some(-9)]),
-    ("chop-feeds-the-space-race", [Some(-3), Some(1), Some(0)]),
-    ("chop-for-expansion", [Some(-6), Some(-16), Some(-13)]),
-    ("chop-spares-the-worked-tile", [Some(8), Some(8), Some(11)]),
-    ("city-campaign", [Some(-1), Some(3), Some(12)]),
-    ("city-campaign-2", [Some(-11), Some(-3), Some(4)]),
-    ("city-campaign-3", [Some(-1), Some(5), Some(-3)]),
-    ("city-state-harvest", [Some(-8), Some(3), Some(7)]),
-    ("city-strike-takes-the-gun", [Some(4), Some(1), Some(-1)]),
-    ("city-target-meets-the-map", [Some(12), Some(2), Some(4)]),
-    ("civic-awaits-its-inspiration", [Some(0), Some(-8), Some(6)]),
-    ("close-as-a-body", [Some(8), Some(-10), Some(-1)]),
-    ("coalition-before-war", [Some(0), Some(16), Some(0)]),
-    ("coalition-before-war-2", [Some(1), Some(-6), Some(-9)]),
-    ("coastal-city-sites", [Some(2), Some(-8), Some(-1)]),
-    ("coastal-city-sites-2", [Some(-3), Some(2), Some(7)]),
-    ("cold-war-before-conservation", [Some(-8), Some(-13), Some(6)]),
-    ("cold-war-then-heritage", [Some(1), Some(6), Some(12)]),
-    ("colonization-earns-its-slot", [Some(10), Some(2), Some(-6)]),
-    ("colonization-earns-its-slot-2", [Some(-2), Some(5), Some(9)]),
-    ("come-ashore", [Some(-12), Some(-15), Some(-16)]),
-    ("commercial-hub-and-traders", [Some(-7), Some(-9), Some(9)]),
-    ("commercial-hub-claims-a-peace-queue", [Some(5), Some(5), Some(-7)]),
-    ("commercial-hub-in-the-strategic-queue", [Some(-5), Some(-1), Some(10)]),
-    ("commitment-owner-acts", [Some(3), Some(0), Some(0)]),
-    ("competition-victory-points", [Some(3), Some(-3), Some(-4)]),
-    ("congress-cartography-leads-the-beeline", [Some(5), Some(-9), Some(-4)]),
-    ("congress-cartography-outranks-the-plan", [Some(-1), Some(12), Some(0)]),
-    ("congress-guards-the-leader", [Some(-11), Some(-1), Some(2)]),
-    ("congress-seat-charts-the-rivals", [Some(0), Some(-7), Some(10)]),
-    ("connect-the-luxury", [Some(21), Some(21), Some(25)]),
-    ("connect-the-luxury-2", [Some(0), Some(9), Some(-11)]),
-    ("contact-fleet", [Some(-8), Some(-3), Some(-5)]),
-    ("contender-at-peace-is-the-target", [Some(-6), Some(9), Some(-2)]),
-    ("contested-land-first", [Some(-6), Some(-5), Some(-8)]),
-    ("conversion-majority-alarm", [Some(1), Some(3), Some(13)]),
-    ("conversion-majority-alarm-2", [Some(5), Some(-8), Some(-4)]),
-    ("coordinated-finish", [Some(-7), Some(-2), Some(6)]),
-    ("corps-comes-home-alive", [Some(-4), Some(7), Some(9)]),
-    ("counter-culture-by-conquest", [Some(5), Some(3), Some(-2)]),
-    ("counter-out-of-reach-takes-the-weak", [Some(2), Some(-8), Some(-5)]),
-    ("counterfaith-leaves-two-holdouts", [Some(3), Some(14), Some(-1)]),
-    ("counterweight-defends-the-diplomat", [Some(6), Some(-3), Some(-2)]),
-    ("counterweight-faith-is-no-threat", [Some(-2), Some(6), Some(-3)]),
-    ("counterweight-finishes-one-shrine", [Some(-2), Some(1), Some(11)]),
-    ("counterweight-from-the-first-convert", [Some(10), Some(-7), Some(8)]),
-    ("counterweight-spends-the-bank", [Some(0), Some(-5), Some(-8)]),
-    ("culture-and-religion-build-the-statue", [Some(10), Some(8), Some(11)]),
-    ("culture-and-religion-race-the-congress", [Some(-2), Some(3), Some(3)]),
-    ("culture-bank-holds-the-counterweight", [Some(-3), Some(1), Some(3)]),
-    ("culture-bank-opens-at-nationalism", [Some(12), Some(0), Some(9)]),
-    ("culture-banks-for-the-bands", [Some(4), Some(4), Some(3)]),
-    ("culture-building-catchup", [Some(-4), Some(-6), Some(-3)]),
-    ("culture-building-catchup-2", [Some(9), Some(3), Some(2)]),
-    ("culture-building-catchup-3", [Some(-7), Some(-1), Some(0)]),
-    ("culture-building-debt", [Some(1), Some(4), Some(2)]),
-    ("culture-cold-war-window", [Some(6), Some(-1), Some(-11)]),
-    ("culture-core-ends-expansion", [Some(12), Some(-1), Some(10)]),
-    ("culture-counter-declares", [Some(2), Some(-6), Some(2)]),
-    ("culture-deck-seats-the-great-person-cards", [Some(-7), Some(-3), Some(-1)]),
-    ("culture-digs-every-site", [Some(2), Some(-3), Some(-2)]),
-    ("culture-digs-one-museum", [Some(-1), Some(10), Some(-5)]),
-    ("culture-faith-braves-the-barbarians", [Some(-11), Some(7), Some(-1)]),
-    ("culture-faith-opens-at-the-theaters", [Some(10), Some(3), Some(5)]),
-    ("culture-faith-patronizes-the-creators", [Some(-12), Some(-15), Some(-7)]),
-    ("culture-faith-reservation", [Some(-7), Some(12), Some(3)]),
-    ("culture-faith-site-per-theater-2", [Some(-3), Some(9), Some(1)]),
-    ("culture-faith-site-per-theater-3", [Some(9), Some(7), Some(7)]),
-    ("culture-finish-at-the-observed-bar", [Some(-3), Some(10), Some(-1)]),
-    ("culture-floor", [Some(-5), Some(-5), Some(-1)]),
-    ("culture-gold-buys-the-shrines", [Some(-5), Some(6), Some(-6)]),
-    ("culture-keeps-every-border-open", [Some(26), Some(16), Some(25)]),
-    ("culture-keeps-every-border-open-2", [Some(-2), Some(6), Some(-19)]),
-    ("culture-keeps-its-aesthetics", [Some(-7), Some(12), Some(-1)]),
-    ("culture-keeps-pingala-home", [Some(-6), Some(-5), Some(1)]),
-    ("culture-reads-the-engine-clock", [Some(-9), Some(-6), Some(-10)]),
-    ("culture-road-builds-its-triggers", [Some(-2), Some(5), Some(19)]),
-    ("culture-road-earns-its-inspirations", [Some(5), Some(1), Some(4)]),
-    ("culture-road-takes-the-unique-first", [Some(-3), Some(-1), Some(2)]),
-    ("culture-routes-reach-every-rival", [Some(9), Some(-6), Some(-3)]),
-    ("culture-seat-allies", [Some(12), Some(10), Some(3)]),
-    ("culture-seat-appoints-pingala-first", [Some(7), Some(3), Some(9)]),
-    ("culture-seat-builds-past-the-deterrent", [Some(-8), Some(-3), Some(-5)]),
-    ("culture-seat-drama-before-government", [Some(16), Some(-11), Some(15)]),
-    ("culture-seat-drama-first", [Some(-4), Some(4), Some(-9)]),
-    ("culture-seat-fills-its-district-slots", [Some(4), Some(-7), Some(-8)]),
-    ("culture-seat-monuments", [Some(3), Some(-7), Some(1)]),
-    ("culture-seat-monuments-2", [Some(-2), Some(4), Some(-5)]),
-    ("culture-seat-theater-first-2", [Some(15), Some(3), Some(22)]),
-    ("culture-theater-buildings-pass-the-claims", [Some(17), Some(0), Some(5)]),
-    ("culture-trade-district-follows-the-theater", [Some(-8), Some(12), Some(4)]),
-    ("curator-sits-with-the-works", [Some(-17), Some(2), Some(8)]),
-    ("deals-at-the-ceiling", [Some(10), Some(9), Some(-4)]),
-    ("deals-for-our-gain", [Some(7), Some(0), Some(5)]),
-    ("decisive-window", [Some(-2), Some(-1), Some(-2)]),
-    ("deck-follows-the-queue", [Some(20), Some(26), Some(28)]),
-    ("deck-prices-growth", [Some(7), Some(-7), Some(0)]),
-    ("declaration-needs-a-capture", [Some(13), Some(2), Some(-4)]),
-    ("declaration-needs-production-parity", [Some(9), Some(0), Some(8)]),
-    ("declaration-waits-for-the-breach", [Some(-8), Some(-6), Some(-1)]),
-    ("declaration-waits-for-the-breaker", [Some(-7), Some(-7), Some(1)]),
-    ("declared-capture-is-the-objective", [Some(-8), Some(-7), Some(-1)]),
-    ("defeated-majors-leave-the-board", [Some(-1), Some(6), Some(-2)]),
-    ("defence-holds-under-fire", [Some(-6), Some(2), Some(-13)]),
-    ("defend-force-holds-the-city-2", [Some(-5), Some(-3), Some(3)]),
-    ("defend-where-you-stand", [Some(-2), Some(-5), Some(-6)]),
-    ("defender-gold-outlasts-the-full-garrison", [Some(5), Some(-3), Some(0)]),
-    ("defenders-hold-the-walls", [Some(12), Some(-15), Some(-4)]),
-    ("defenders-keep-the-city-in-reach", [Some(2), Some(-3), Some(0)]),
-    ("delegated-settler-asks-the-walker", [Some(-4), Some(12), Some(14)]),
-    ("delegations-reach-every-rival", [Some(5), Some(0), Some(3)]),
-    ("denial-charts-the-racer", [Some(3), Some(0), Some(-12)]),
-    ("denial-keeps-its-rival", [Some(-1), Some(-5), Some(7)]),
-    ("denial-nearest-finish", [Some(2), Some(6), Some(5)]),
-    ("denial-needs-a-road", [Some(-2), Some(5), Some(10)]),
-    ("denial-spies-count-their-losses", [Some(3), Some(3), Some(-3)]),
-    ("denial-spies-cover-every-racer", [Some(11), Some(-8), Some(5)]),
-    ("denial-spies-fill-every-slot", [Some(3), Some(-3), Some(18)]),
-    ("denial-spies-fill-every-slot-2", [Some(3), Some(-5), Some(-12)]),
-    ("denial-spies-fill-every-slot-3", [Some(-12), Some(11), Some(-5)]),
-    ("denial-spies-skip-the-upkeep-wait", [Some(-3), Some(-5), Some(3)]),
-    ("denial-war-needs-the-lane-edge", [Some(4), Some(-5), Some(0)]),
-    ("denounce-only-to-declare", [Some(-9), Some(1), Some(-2)]),
-    ("deterrence-trusts-a-friend", [Some(4), Some(-1), Some(-2)]),
-    ("deterrence-waits-for-the-income", [Some(-7), Some(-1), Some(-11)]),
-    ("dialogue-never-declares-war", [Some(-10), Some(-5), Some(-1)]),
-    ("diplo-match-point-beelines-the-points", [Some(3), Some(-5), Some(-2)]),
-    ("diplo-seat-allies-every-friend", [Some(11), Some(-2), Some(-8)]),
-    ("diplo-seat-claims-the-competition", [Some(0), Some(-11), Some(6)]),
-    ("diplo-seat-statue-civic-first", [Some(-11), Some(4), Some(6)]),
-    ("diplo-seat-statue-harbor", [Some(-7), Some(-12), Some(4)]),
-    ("diplo-seat-statue-harbor-2", [Some(21), Some(15), Some(18)]),
-    ("diplo-seat-statue-is-the-finisher", [Some(-9), Some(-9), Some(-20)]),
-    ("diplo-seat-wonder-claim", [Some(47), Some(46), Some(55)]),
-    ("diplo-wonder-leans-on-production", [Some(-3), Some(2), Some(6)]),
-    ("diplo-wonder-takes-skyscrapers", [Some(4), Some(6), Some(-1)]),
-    ("diplo-wonder-takes-the-chops", [Some(2), Some(-3), Some(2)]),
-    ("diplomacy-lane-outlasts-the-denial", [Some(-9), Some(4), Some(2)]),
-    ("diplomat-budgets-the-congress", [Some(-1), Some(16), Some(17)]),
-    ("diplomat-saves-for-the-apostle", [Some(4), Some(2), Some(-10)]),
-    ("diplomatic-contender-eliminated", [Some(-2), Some(4), Some(4)]),
-    ("diplomatic-contender-kept", [Some(3), Some(5), Some(-2)]),
-    ("diplomatic-lane-forecast", [Some(-3), Some(10), Some(7)]),
-    ("disrupt-before-the-sources", [Some(8), Some(-14), Some(2)]),
-    ("disrupt-from-the-first-landing", [Some(1), Some(-1), Some(-4)]),
-    ("disrupt-waits-for-the-match-point", [Some(-6), Some(-1), Some(-6)]),
-    ("district-buildings-first", [Some(-14), Some(-8), Some(-9)]),
-    ("district-coverage", [Some(-9), Some(-1), Some(9)]),
-    ("district-planning-3", [Some(7), Some(1), Some(4)]),
-    ("districts-price-the-improvement", [Some(-9), Some(8), Some(8)]),
-    ("districts-protect-seowon-science", [Some(4), Some(-12), Some(-8)]),
-    ("domination-capital-focus", [Some(12), Some(13), Some(-8)]),
-    ("domination-charts-every-capital", [Some(7), Some(-7), Some(-4)]),
-    ("domination-finish-holds-the-front", [Some(0), Some(4), Some(3)]),
-    ("domination-ignores-city-states", [Some(-5), Some(-2), Some(0)]),
-    ("domination-joins-the-race", [Some(-4), Some(0), Some(5)]),
-    ("domination-lane-hands-over", [Some(9), Some(6), Some(0)]),
-    ("domination-seat-appoints-pingala-first", [Some(1), Some(-7), Some(8)]),
-    ("domination-seat-raises-its-culture", [Some(13), Some(6), Some(8)]),
-    ("domination-specializes-earlier", [Some(-6), Some(6), Some(-8)]),
-    ("domination-target-gets-its-breaker", [Some(-2), Some(-3), Some(2)]),
-    ("doomed-blow-veto", [Some(-6), Some(3), Some(-1)]),
-    ("doomed-blow-veto-2", [Some(10), Some(-6), Some(1)]),
-    ("doomed-capture-reads-the-host", [Some(5), Some(1), Some(2)]),
-    ("dry-road-outlasts-a-blocked-step", [Some(3), Some(-1), Some(3)]),
-    ("duel-capital-calls-the-garrisons", [Some(2), Some(-9), Some(6)]),
-    ("duel-capital-keeps-the-guard", [Some(5), Some(0), Some(-4)]),
-    ("duel-capital-ring-holds-the-one-blow", [Some(-3), Some(9), Some(3)]),
-    ("duel-lead-hands-over-the-lane", [Some(-2), Some(2), Some(7)]),
-    ("duel-lead-holds-the-handed-lane", [Some(-6), Some(0), Some(-4)]),
-    ("duel-lead-keeps-the-offensive", [Some(8), Some(4), Some(3)]),
-    ("duel-peace-takes-the-bargain-wonders", [Some(-1), Some(0), Some(0)]),
-    ("duel-scout-charts-the-rival", [Some(5), Some(18), Some(-10)]),
-    ("duel-war-learns-the-castle", [Some(-12), Some(0), Some(-6)]),
-    ("duel-war-learns-the-castle-3", [Some(11), Some(-5), Some(12)]),
-    ("dvp-leader-is-the-front", [Some(2), Some(-5), Some(5)]),
-    ("each-civ-draws-its-width", [Some(-7), Some(0), Some(-10)]),
-    ("early-archers", [Some(12), Some(-9), Some(0)]),
-    ("early-cities-keep-their-distance", [Some(9), Some(9), Some(-1)]),
-    ("early-project-restraint", [Some(-4), Some(-1), Some(-12)]),
-    ("early-route-feeds-production", [Some(-5), Some(8), Some(4)]),
-    ("early-settler-floor", [Some(-18), Some(2), Some(4)]),
-    ("edge-unit-rushes-from-the-capital", [Some(5), Some(-10), Some(9)]),
-    ("education-follows-the-library", [Some(5), Some(13), Some(-2)]),
-    ("elective-war-in-reach", [Some(2), Some(7), Some(-1)]),
-    ("elective-war-yields-to-a-lane", [Some(-3), Some(2), Some(1)]),
-    ("elimination-waits-on-the-clock", [Some(4), Some(0), Some(-1)]),
-    ("elimination-yields-to-a-launch", [Some(-3), Some(-8), Some(1)]),
-    ("elimination-yields-to-a-launch-2", [Some(2), Some(5), Some(-1)]),
-    ("embassy-finds-the-capital", [Some(13), Some(-2), Some(-7)]),
-    ("embassy-finds-the-capital-2", [Some(-7), Some(-3), Some(6)]),
-    ("emptied-camp-is-taken", [Some(-7), Some(-6), Some(-9)]),
-    ("encampment-seals-the-pass", [Some(0), Some(8), Some(-2)]),
-    ("endgame-army-takes-the-queue", [Some(-17), Some(-7), Some(-8)]),
-    ("engine-faith-price", [Some(-4), Some(-1), Some(10)]),
-    ("engineering-for-capped-fresh-water", [Some(-5), Some(3), Some(2)]),
-    ("enter-the-prophet-race-2", [Some(-11), Some(-5), Some(1)]),
-    ("envoy-building-dividends", [Some(1), Some(3), Some(10)]),
-    ("escort-cap-holds", [Some(9), Some(8), Some(0)]),
-    ("escort-unstick", [Some(7), Some(-5), Some(-5)]),
-    ("eureka-chasing-builder-2", [Some(9), Some(2), Some(-6)]),
-    ("every-pad-holds-its-queue", [Some(8), Some(5), Some(4)]),
-    ("every-shooter-at-the-walls", [Some(0), Some(1), Some(-2)]),
-    ("exalted-goddess-buys-the-coastal-guard", [Some(-5), Some(0), Some(-1)]),
-    ("exchange-is-the-engines", [Some(0), Some(7), Some(5)]),
-    ("expansion-best-idle-city-2", [Some(3), Some(-7), Some(1)]),
-    ("expansion-hall-district", [Some(-1), Some(20), Some(7)]),
-    ("expansion-scales-with-difficulty", [Some(9), Some(3), Some(6)]),
-    ("expansion-schedule", [Some(3), Some(3), Some(0)]),
-    ("faith-bank-raises-the-chapel", [Some(6), Some(-1), Some(4)]),
-    ("faith-counter-needs-the-edge", [Some(1), Some(-3), Some(-9)]),
-    ("faith-counter-waits-for-match-point", [Some(0), Some(-4), Some(7)]),
-    ("faith-strike-at-a-quiet-parity", [Some(-13), Some(1), Some(-1)]),
-    ("faith-strike-fears-the-tech-lead", [Some(-11), Some(-5), Some(1)]),
-    ("faith-strike-wipes-the-spreaders", [Some(-12), Some(-9), Some(5)]),
-    ("faith-war-at-match-point", [Some(10), Some(0), Some(5)]),
-    ("faith-war-at-match-point-2", [Some(-11), Some(0), Some(4)]),
-    ("faith-war-before-the-flip-2", [Some(2), Some(7), Some(2)]),
-    ("faith-war-is-no-front", [Some(7), Some(-15), Some(1)]),
-    ("faith-war-needs-the-edge", [Some(12), Some(6), Some(3)]),
-    ("faith-war-on-a-small-world", [Some(0), Some(4), Some(-8)]),
-    ("falling-city-calls-the-takers", [Some(5), Some(5), Some(-3)]),
-    ("falling-city-outranks-the-heal", [Some(2), Some(12), Some(4)]),
-    ("favor-bought-before-congress", [Some(11), Some(5), Some(-10)]),
-    ("favor-spares-the-surprise-war", [Some(-6), Some(-2), Some(7)]),
-    ("find-the-capital", [Some(1), Some(-13), Some(-1)]),
-    ("fire-plan", [Some(16), Some(-4), Some(2)]),
-    ("first-builder-reserve", [Some(5), Some(16), Some(3)]),
-    ("first-builder-reserve-2", [Some(-2), Some(-12), Some(-3)]),
-    ("first-campus-before-the-settler", [Some(-2), Some(-10), Some(-10)]),
-    ("first-district-first", [Some(-4), Some(0), Some(4)]),
-    ("first-granary-reserve", [Some(13), Some(3), Some(4)]),
-    ("first-granary-reserve-3", [Some(-3), Some(4), Some(3)]),
-    ("first-launch-keeps-research", [Some(-7), Some(3), Some(-6)]),
-    ("first-luxury-first-2", [Some(-3), Some(2), Some(-10)]),
-    ("first-pad-calls-the-builders", [Some(7), Some(-16), Some(-3)]),
-    ("first-pad-in-the-forge", [Some(11), Some(2), Some(0)]),
-    ("first-ship-closes-the-dark-age", [Some(-13), Some(-3), Some(-16)]),
-    ("flipped-capital-finishes", [Some(5), Some(3), Some(-3)]),
-    ("fog-yields-to-a-stranded-settler", [Some(-12), Some(-5), Some(2)]),
-    ("fog-yields-to-a-stranded-settler-2", [Some(20), Some(0), Some(-5)]),
-    ("food-focus-grows-the-small-city", [Some(-1), Some(6), Some(-4)]),
-    ("foreign-site-buys-the-open-border", [Some(3), Some(2), Some(-2)]),
-    ("formations-heed-refusals", [Some(8), Some(2), Some(0)]),
-    ("fortify-waits-a-turn", [Some(1), Some(3), Some(-6)]),
-    ("forward-airfield-project", [Some(7), Some(-3), Some(-5)]),
-    ("found-against-a-rival-faith", [Some(0), Some(-1), Some(-1)]),
-    ("founder-converts-its-own-cities", [Some(6), Some(-11), Some(-2)]),
-    ("founder-defends-its-cities", [Some(23), Some(1), Some(6)]),
-    ("founder-funds-the-inquisition", [Some(3), Some(0), Some(-9)]),
-    ("founder-holds-the-holy-city", [Some(6), Some(-2), Some(8)]),
-    ("founder-keeps-two-sources", [Some(3), Some(4), Some(1)]),
-    ("founder-spreads-only-its-faith", [Some(-1), Some(5), Some(-7)]),
-    ("founding-voyage", [Some(-4), Some(-2), Some(0)]),
-    ("founding-voyage-2", [Some(-2), Some(14), Some(-4)]),
-    ("founding-voyage-3", [Some(4), Some(-10), Some(-2)]),
-    ("founding-waits-out-the-raiders", [Some(4), Some(8), Some(1)]),
-    ("four-faces-bars-the-surprise", [Some(3), Some(0), Some(-12)]),
-    ("free-shot-is-taken", [Some(8), Some(0), Some(6)]),
-    ("free-slot-campus-clock", [Some(-13), Some(-8), Some(-2)]),
-    ("fresh-war-holds-the-home", [Some(-10), Some(5), Some(-5)]),
-    ("friendship-ends-at-the-race", [Some(10), Some(-14), Some(-2)]),
-    ("friendship-keeps-the-peace", [Some(-13), Some(-19), Some(0)]),
-    ("friendship-only-with-the-stronger", [Some(-7), Some(9), Some(-15)]),
-    ("friendship-refuses-the-racer", [Some(-5), Some(-2), Some(1)]),
-    ("friendship-spares-the-converter", [Some(-7), Some(-5), Some(-10)]),
-    ("friendship-spares-the-prey", [Some(-8), Some(-5), Some(1)]),
-    ("front-finishes-its-capital", [Some(-4), Some(-12), Some(-3)]),
-    ("front-needs-a-declarable-rival", [Some(-11), Some(14), Some(-1)]),
-    ("front-weighted-floor", [Some(9), Some(10), Some(-7)]),
-    ("frontier-walls-before-the-surprise", [Some(-5), Some(12), Some(5)]),
-    ("fuel-units-wait-for-the-income", [Some(-3), Some(-3), Some(3)]),
-    ("futile-siege-stands-down", [Some(5), Some(-6), Some(-5)]),
-    ("garrison-before-the-surprise", [Some(-1), Some(0), Some(12)]),
-    ("garrison-under-fire", [Some(14), Some(18), Some(-2)]),
-    ("generals-lead-the-army", [Some(18), Some(19), Some(7)]),
-    ("gold-buys-the-backlog-builder", [Some(16), Some(-1), Some(9)]),
-    ("gold-buys-the-idle-trader", [Some(17), Some(25), Some(16)]),
-    ("gold-buys-the-opening-builder", [Some(-6), Some(-11), Some(-4)]),
-    ("gold-buys-the-production-tile", [Some(31), Some(36), Some(46)]),
-    ("gold-income-floor", [Some(-8), Some(-8), Some(1)]),
-    ("gold-unit-buys-read-the-host-quote", [Some(-11), Some(1), Some(-6)]),
-    ("golden-dedication-serves-the-conquest", [Some(8), Some(11), Some(13)]),
-    ("good-land-lifts-the-city-target", [Some(-5), Some(-7), Some(-4)]),
-    ("government-ladder", [Some(4), Some(-12), Some(-21)]),
-    ("government-ladder-2", [Some(29), Some(35), Some(29)]),
-    ("government-ladder-3", [Some(7), Some(6), Some(15)]),
-    ("granary-before-the-army-2", [Some(3), Some(6), Some(-6)]),
-    ("granary-claims-the-bound-queue", [Some(-11), Some(3), Some(-1)]),
-    ("great-person-housing", [Some(20), Some(23), Some(22)]),
-    ("great-works-never-wait", [Some(6), Some(0), Some(1)]),
-    ("growth-to-settle", [Some(-11), Some(-6), Some(6)]),
-    ("gun-queue-follows-the-road", [Some(-9), Some(-4), Some(15)]),
-    ("gun-queues-behind-the-column", [Some(5), Some(5), Some(-5)]),
-    ("guns-grind-the-walls", [Some(1), Some(1), Some(4)]),
-    ("guns-keep-the-oil", [Some(-3), Some(14), Some(-9)]),
-    ("guns-stay-out-of-reach", [Some(-16), Some(11), Some(-2)]),
-    ("guns-stay-out-of-reach-3", [Some(15), Some(-10), Some(-3)]),
-    ("guru-heals-the-corps-2", [Some(-3), Some(-1), Some(-9)]),
-    ("guru-walks-to-the-wounded", [Some(5), Some(10), Some(-2)]),
-    ("heritage-tourism-takes-the-held-art", [Some(1), Some(-3), Some(-1)]),
-    ("hidden-border-yields-to-our-pressure", [Some(9), Some(4), Some(5)]),
-    ("hidden-goal-opens-the-future-tree", [Some(1), Some(9), Some(-1)]),
-    ("hint-runs-the-claims", [Some(9), Some(-2), Some(-10)]),
-    ("holdable-land-keeps-settling", [Some(2), Some(6), Some(-2)]),
-    ("holdable-land-outwaits-the-queue", [Some(2), Some(14), Some(12)]),
-    ("holdout-keeps-the-faith-war", [Some(6), Some(-10), Some(-3)]),
-    ("holdout-keeps-the-faith-war-2", [Some(1), Some(3), Some(7)]),
-    ("hopeless-duel-plays-for-score", [Some(4), Some(4), Some(1)]),
-    ("hostile-memory-3", [Some(8), Some(6), Some(3)]),
-    ("housing-bound-city-builds-its-granary", [Some(-7), Some(-8), Some(4)]),
-    ("housing-cap-builds-the-aqueduct", [Some(-20), Some(9), Some(5)]),
-    ("housing-research", [Some(-15), Some(4), Some(1)]),
-    ("housing-research-2", [Some(-5), Some(1), Some(-1)]),
-    ("idle-faith-patronage", [Some(-9), Some(5), Some(2)]),
-    ("idle-sea-scout-within-reach", [Some(15), Some(-6), Some(8)]),
-    ("immortal-skips-the-prophet-race", [Some(-11), Some(-8), Some(11)]),
-    ("improvement-upgrades-count", [Some(-1), Some(1), Some(4)]),
-    ("industrial-chain-debt", [Some(-7), Some(0), Some(2)]),
-    ("industrial-hub", [Some(-4), Some(4), Some(8)]),
-    ("industrial-zone-claims-the-factory", [Some(6), Some(3), Some(1)]),
-    ("industrial-zone-claims-the-producer-queue", [Some(14), Some(8), Some(14)]),
-    ("industrial-zone-in-the-producers", [Some(-2), Some(9), Some(6)]),
-    ("industry-before-the-army", [Some(-3), Some(6), Some(8)]),
-    ("industry-before-the-army-2", [Some(12), Some(7), Some(7)]),
-    ("industry-before-the-army-3", [Some(-5), Some(-10), Some(-6)]),
-    ("industry-in-the-district-list", [Some(12), Some(16), Some(16)]),
-    ("inquisition-answers-a-rival-majority", [Some(10), Some(-5), Some(-8)]),
-    ("inquisition-defends-the-diplomat", [Some(8), Some(17), Some(-6)]),
-    ("invest-keeps-its-cavalry", [Some(-14), Some(-4), Some(-20)]),
-    ("korea-mines-beside-the-seowon", [Some(-8), Some(-9), Some(0)]),
-    ("kristina-builds-the-bibliotheque", [Some(-8), Some(0), Some(-2)]),
-    ("kristina-fills-to-theme", [Some(3), Some(11), Some(6)]),
-    ("land-army-asks-the-host-price", [Some(-4), Some(-3), Some(-6)]),
-    ("lane-culture-spending", [Some(0), Some(-7), Some(2)]),
-    ("lane-delegates-production-2", [Some(94), Some(90), Some(88)]),
-    ("lane-great-people", [Some(-5), Some(-2), Some(-17)]),
-    ("lane-release-when-hopeless", [Some(-7), Some(-3), Some(1)]),
-    ("lane-space-race", [Some(2), Some(-5), Some(1)]),
-    ("lane-votes-its-favor", [Some(-4), Some(0), Some(13)]),
-    ("last-capital-war-kept", [Some(-9), Some(9), Some(11)]),
-    ("last-charge-joins-the-army", [Some(-2), Some(3), Some(5)]),
-    ("launch-commits-the-endgame", [Some(-3), Some(10), Some(2)]),
-    ("launch-pad-holds-its-queue", [Some(5), Some(3), Some(9)]),
-    ("launch-pad-keeps-its-rung", [Some(-8), Some(5), Some(-1)]),
-    ("launched-racer-yields-the-capital", [Some(14), Some(3), Some(8)]),
-    ("launcher-war-fights-the-faster-racer", [Some(-2), Some(-2), Some(4)]),
-    ("launcher-war-ignores-the-edge", [Some(-3), Some(3), Some(6)]),
-    ("launcher-war-serves-every-lane", [Some(3), Some(-2), Some(-13)]),
-    ("launcher-war-skips-the-reserve", [Some(-1), Some(-1), Some(2)]),
-    ("liang-follows-builders", [Some(-2), Some(-1), Some(6)]),
-    ("liberation-funds-the-congress", [Some(1), Some(-11), Some(6)]),
-    ("long-road-names-the-blocker", [Some(-4), Some(2), Some(-5)]),
-    ("losing-war-skips-expansion", [Some(3), Some(9), Some(4)]),
-    ("loyalty-rate-alarm", [Some(-8), Some(-1), Some(-4)]),
-    ("luxury-asks-pay-in-strategics", [Some(-5), Some(0), Some(12)]),
-    ("luxury-asks-pay-in-strategics-2", [Some(-10), Some(9), Some(-3)]),
-    ("luxury-buy-asks", [Some(-3), Some(1), Some(5)]),
-    ("luxury-swap-asks", [Some(5), Some(8), Some(11)]),
-    ("luxury-swap-asks-2", [Some(-4), Some(-2), Some(-13)]),
-    ("magnus-follows-settlers", [Some(-1), Some(5), Some(1)]),
-    ("maintenance-aware-deck", [Some(17), Some(8), Some(19)]),
-    ("march-uses-its-moves", [Some(-1), Some(6), Some(-5)]),
-    ("match-point-interception-ignores-power", [Some(5), Some(3), Some(2)]),
-    ("medina-quarter-houses-the-districts", [Some(4), Some(16), Some(4)]),
-    ("medina-spares-the-lane-multipliers", [Some(-19), Some(0), Some(-2)]),
-    ("medina-yields-to-the-amenities", [Some(-2), Some(-9), Some(3)]),
-    ("merchant-confederation-earns-its-slot", [Some(11), Some(3), Some(4)]),
-    ("merchant-confederation-earns-its-slot-2", [Some(-2), Some(3), Some(-4)]),
-    ("military-alliance-shield", [Some(-1), Some(-4), Some(-16)]),
-    ("military-alliance-shield-2", [Some(6), Some(10), Some(2)]),
-    ("missionary-evades-raiders", [Some(2), Some(6), Some(-6)]),
-    ("missionary-last-charge-explores", [Some(4), Some(9), Some(9)]),
-    ("mobilization-hears-the-declaration", [Some(2), Some(-13), Some(-7)]),
-    ("modernize-before-spending", [Some(8), Some(5), Some(-5)]),
-    ("monument-first", [Some(-15), Some(-17), Some(-15)]),
-    ("napoleon-a-well-organised-system", [Some(-9), Some(-4), Some(3)]),
-    ("napoleon-arms-support-each-other", [Some(6), Some(7), Some(-9)]),
-    ("napoleon-camps-away-from-the-enemy", [Some(-1), Some(10), Some(2)]),
-    ("napoleon-camps-protect-each-other", [Some(-1), Some(1), Some(5)]),
-    ("napoleon-carries-the-entrenching-tool", [Some(-8), Some(3), Some(-3)]),
-    ("napoleon-checks-the-report", [Some(-5), Some(0), Some(-6)]),
-    ("napoleon-collects-when-surrounded", [Some(-2), Some(-6), Some(3)]),
-    ("napoleon-cool-head", [Some(-9), Some(4), Some(-3)]),
-    ("napoleon-determined-courage", [Some(1), Some(1), Some(-4)]),
-    ("napoleon-establishments-before-the-army", [Some(1), Some(5), Some(-8)]),
-    ("napoleon-flank-premortem", [Some(0), Some(-21), Some(-3)]),
-    ("napoleon-fortresses-spare-the-army", [Some(14), Some(1), Some(9)]),
-    ("napoleon-frontier-rests-on-nature", [Some(-4), Some(-6), Some(-6)]),
-    ("napoleon-inferior-avoids-the-battle", [Some(-2), Some(-11), Some(-2)]),
-    ("napoleon-keeps-one-line", [Some(4), Some(-3), Some(-3)]),
-    ("napoleon-keeps-pushing", [Some(-9), Some(-5), Some(2)]),
-    ("napoleon-leaves-no-intervals", [Some(2), Some(-5), Some(-7)]),
-    ("napoleon-makes-no-flank-march", [Some(-1), Some(-9), Some(-14)]),
-    ("napoleon-marches-to-meet-it", [Some(1), Some(-6), Some(-1)]),
-    ("napoleon-masses-before-the-walls", [Some(-6), Some(-14), Some(0)]),
-    ("napoleon-objects-to-the-lost-blow", [Some(-9), Some(-10), Some(7)]),
-    ("napoleon-one-chief", [Some(-2), Some(-2), Some(-11)]),
-    ("napoleon-rallies-in-the-rear", [Some(4), Some(-7), Some(0)]),
-    ("napoleon-refuses-prepared-ground", [Some(0), Some(-2), Some(-2)]),
-    ("napoleon-reserves-every-chance", [Some(5), Some(1), Some(4)]),
-    ("napoleon-sallies-from-the-lines", [Some(0), Some(-4), Some(-6)]),
-    ("napoleon-studies-the-great-captains", [Some(-1), Some(-9), Some(-3)]),
-    ("napoleon-sustains-the-offensive", [Some(9), Some(7), Some(-6)]),
-    ("napoleon-turns-to-the-attack-with-care", [Some(1), Some(-4), Some(15)]),
-    ("napoleon-war-needs-its-objective", [Some(11), Some(4), Some(-11)]),
-    ("native-emergency-purchase-2", [Some(9), Some(5), Some(-7)]),
-    ("naval-crossing-keeps-going", [Some(-7), Some(-3), Some(1)]),
-    ("naval-recon", [Some(4), Some(8), Some(18)]),
-    ("naval-recon-2", [Some(3), Some(1), Some(7)]),
-    ("naval-recon-3", [Some(6), Some(7), Some(0)]),
-    ("naval-threat-triage", [Some(6), Some(4), Some(3)]),
-    ("near-done-work-finishes", [Some(1), Some(7), Some(9)]),
-    ("near-rival-deterrence", [Some(0), Some(-14), Some(-1)]),
-    ("near-rival-deterrence-opens-early", [Some(8), Some(-9), Some(-4)]),
-    ("nearly-built-keeps-its-queue", [Some(9), Some(-4), Some(-6)]),
-    ("never-an-empty-queue", [Some(3), Some(1), Some(2)]),
-    ("never-an-empty-queue-2", [Some(0), Some(6), Some(-6)]),
-    ("no-city-limit", [Some(-6), Some(-22), Some(-3)]),
-    ("nuclear-goal-needs-a-launcher", [Some(-5), Some(11), Some(6)]),
-    ("nusantara-reads-the-coast", [Some(3), Some(17), Some(-1)]),
-    ("nusantara-settles-the-shore", [Some(2), Some(-3), Some(-7)]),
-    ("objective-board", [Some(-1), Some(-3), Some(-2)]),
-    ("old-techs-before-the-beeline", [Some(-14), Some(-7), Some(-2)]),
-    ("one-launch-pad", [Some(7), Some(-5), Some(13)]),
-    ("one-owner-per-unit", [Some(-7), Some(-2), Some(3)]),
-    ("one-shot-recovery", [Some(6), Some(5), Some(4)]),
-    ("one-upgrade-lifts-every-city", [Some(13), Some(10), Some(16)]),
-    ("one-war-at-a-time", [Some(-5), Some(-4), Some(-4)]),
-    ("one-war-swaps-a-stalled-front", [Some(6), Some(2), Some(-5)]),
-    ("open-city-draws-the-front", [Some(-10), Some(-2), Some(1)]),
-    ("open-city-is-the-objective", [Some(-5), Some(4), Some(-2)]),
-    ("opening-builder-after-the-first-settler", [Some(1), Some(2), Some(2)]),
-    ("opening-defense-preempts-once", [Some(1), Some(1), Some(-6)]),
-    ("opening-defense-spares-the-holy-site", [Some(-2), Some(1), Some(-1)]),
-    ("opening-escort-stays-with-the-settler", [Some(3), Some(-11), Some(-9)]),
-    ("opening-ranged-support", [Some(10), Some(15), Some(-5)]),
-    ("opening-warrior-recon-2", [Some(10), Some(0), Some(-4)]),
-    ("opportunistic-war", [Some(0), Some(10), Some(-3)]),
-    ("opportunistic-war-2", [Some(2), Some(-2), Some(5)]),
-    ("order-retry", [Some(0), Some(4), Some(-7)]),
-    ("outclassed-siege-stands-down", [Some(9), Some(-7), Some(0)]),
-    ("outgrown-hold-lets-the-first-campus-through", [Some(-1), Some(0), Some(-2)]),
-    ("outmatched-war-prices-the-army", [Some(6), Some(11), Some(-11)]),
-    ("overdue-clock-counts-the-held-turns", [Some(-2), Some(1), Some(1)]),
-    ("overdue-settler-founds-what-it-reaches", [Some(3), Some(3), Some(7)]),
-    ("overwhelming-power-declares", [Some(15), Some(1), Some(6)]),
-    ("own-column-is-not-a-refusal", [Some(3), Some(12), Some(-1)]),
-    ("own-price-answers-the-deal", [Some(-4), Some(3), Some(-8)]),
-    ("own-price-proposes-the-deal", [Some(-13), Some(-3), Some(3)]),
-    ("palace-makes-room-for-the-music", [Some(13), Some(-1), Some(4)]),
-    ("pantheon-board", [Some(5), Some(2), Some(4)]),
-    ("parity-reads-the-front", [Some(-6), Some(2), Some(4)]),
-    ("parity-upgrades-before-it-buys-2", [Some(1), Some(18), Some(-6)]),
-    ("parity-upgrades-before-it-buys-3", [Some(-9), Some(-8), Some(4)]),
-    ("pass-picket", [Some(0), Some(9), Some(-1)]),
-    ("pass-picket-2", [Some(-1), Some(-5), Some(-3)]),
-    ("passage-waits-past-the-opening", [Some(-1), Some(0), Some(4)]),
-    ("paused-district-finishes", [Some(-4), Some(6), Some(0)]),
-    ("peace-asks-a-city", [Some(1), Some(-9), Some(1)]),
-    ("peace-upgrade-waits-for-writing", [Some(-3), Some(-3), Some(7)]),
-    ("peace-waits-for-the-host-minimum", [Some(1), Some(-10), Some(-7)]),
-    ("peace-when-the-war-does-not-pay", [Some(-5), Some(0), Some(2)]),
-    ("peacetime-classical-republic", [Some(10), Some(3), Some(4)]),
-    ("peacetime-deterrence", [Some(-16), Some(-14), Some(-13)]),
-    ("person-units-threaten-civilians", [Some(13), Some(2), Some(0)]),
-    ("phantom-capture-keeps-the-siege", [Some(5), Some(2), Some(-10)]),
-    ("pillaged-districts-repair-first", [Some(13), Some(-3), Some(8)]),
-    ("pingala-earns-the-launch", [Some(6), Some(7), Some(7)]),
-    ("pingala-follows-research", [Some(4), Some(0), Some(-1)]),
-    ("pingala-follows-research-2", [Some(2), Some(1), Some(-5)]),
-    ("pingala-runway-reads-the-rate", [Some(-1), Some(4), Some(-10)]),
-    ("plant-reads-the-grid", [Some(5), Some(-2), Some(1)]),
-    ("plaza-serves-the-scientist", [Some(8), Some(-4), Some(-3)]),
-    ("plaza-serves-the-scientist-3", [Some(-17), Some(1), Some(6)]),
-    ("plaza-waits-for-the-backlog-builder", [Some(1), Some(3), Some(0)]),
-    ("policy-deck-hysteresis", [Some(-3), Some(2), Some(11)]),
-    ("policy-deck-hysteresis-2", [Some(2), Some(9), Some(-5)]),
-    ("policy-swap-keeps-the-army-paid", [Some(1), Some(-1), Some(6)]),
-    ("power-the-laboratory", [Some(7), Some(-1), Some(11)]),
-    ("power-the-laboratory-2", [Some(-4), Some(-4), Some(1)]),
-    ("praetorium-holds-until-loyal", [Some(-6), Some(-10), Some(1)]),
-    ("pressed-site-sends-the-governor", [Some(1), Some(6), Some(1)]),
-    ("prey-reads-a-steady-power", [Some(-9), Some(8), Some(4)]),
-    ("prey-war-is-kept", [Some(-3), Some(-7), Some(4)]),
-    ("price-the-suzerainty", [Some(6), Some(-9), Some(6)]),
-    ("prod-tiles-call-the-builders", [Some(5), Some(10), Some(-7)]),
-    ("promote-when-wounded", [Some(-1), Some(0), Some(-10)]),
-    ("prophet-builds-its-site", [Some(-7), Some(9), Some(-1)]),
-    ("prophet-race-earns-its-points", [Some(-3), Some(11), Some(-2)]),
-    ("prophet-race-holds-the-queue", [Some(19), Some(2), Some(17)]),
-    ("prophet-race-takes-a-district-slot", [Some(4), Some(2), Some(5)]),
-    ("prophet-race-takes-a-district-slot-2", [Some(3), Some(-4), Some(-15)]),
-    ("prophet-race-takes-divine-spark", [Some(-1), Some(7), Some(-1)]),
-    ("purchases-and-founds-go-once-a-turn", [Some(6), Some(0), Some(2)]),
-    ("quest-boost", [Some(-4), Some(-7), Some(0)]),
-    ("quest-camp-errand", [Some(4), Some(6), Some(8)]),
-    ("quest-production", [Some(-14), Some(0), Some(-8)]),
-    ("quest-trade-route", [Some(0), Some(3), Some(2)]),
-    ("racer-blocker-declares", [Some(2), Some(9), Some(13)]),
-    ("racer-chart-buys-the-passage", [Some(3), Some(3), Some(4)]),
-    ("racer-keeps-the-spies", [Some(1), Some(-14), Some(8)]),
-    ("racer-seat-claims-the-competition", [Some(4), Some(15), Some(5)]),
-    ("racer-seat-statue-civic-first", [Some(13), Some(-8), Some(-4)]),
-    ("racer-spies-search-for-the-pad", [Some(-3), Some(0), Some(-1)]),
-    ("raid-pillage-prizes", [Some(4), Some(-3), Some(7)]),
-    ("raided-city-builds-its-walls", [Some(-1), Some(2), Some(-10)]),
-    ("raiders-holding-a-settler-are-hunted", [Some(-11), Some(-6), Some(-1)]),
-    ("raids-cut-tourism", [Some(-10), Some(11), Some(-1)]),
-    ("ranged-before-melee", [Some(3), Some(0), Some(-6)]),
-    ("ranged-finish-on-the-mean", [Some(3), Some(4), Some(7)]),
-    ("ranged-hp-reserve", [Some(7), Some(3), Some(3)]),
-    ("rapid-city-expansion-2", [Some(14), Some(26), Some(23)]),
-    ("raze-a-doomed-capture", [Some(-1), Some(-5), Some(10)]),
-    ("recon-replacement", [Some(-4), Some(-1), Some(2)]),
-    ("recorded-tactical-step", [Some(10), Some(2), Some(-2)]),
-    ("recovery-holds-the-muster", [Some(2), Some(-1), Some(4)]),
-    ("recovery-keeps-a-winning-war", [Some(11), Some(0), Some(1)]),
-    ("recovery-needs-the-deficit", [Some(5), Some(3), Some(2)]),
-    ("recovery-peace-waits", [Some(-7), Some(7), Some(5)]),
-    ("recovery-reads-the-war", [Some(-3), Some(3), Some(6)]),
-    ("recovery-reads-the-war-2", [Some(6), Some(-3), Some(6)]),
-    ("refused-friendship-waits", [Some(-2), Some(-10), Some(9)]),
-    ("reinforce-before-stall", [Some(-6), Some(0), Some(3)]),
-    ("relief-column-marches", [Some(-3), Some(-1), Some(4)]),
-    ("relief-targets-the-siege", [Some(-8), Some(-10), Some(5)]),
-    ("religion-denial-needs-the-edge", [Some(-10), Some(-7), Some(-6)]),
-    ("religion-finishes-majorities", [Some(5), Some(0), Some(3)]),
-    ("religion-lane-hands-over", [Some(-12), Some(-6), Some(-13)]),
-    ("religion-lane-spreads-from-founding", [Some(-11), Some(-1), Some(1)]),
-    ("religion-race-is-closed", [Some(6), Some(-6), Some(3)]),
-    ("religion-seat-builds-holy-sites", [Some(12), Some(13), Some(0)]),
-    ("religion-seat-builds-the-worship-house", [Some(-1), Some(7), Some(-6)]),
-    ("religion-seat-charts-the-rivals", [Some(7), Some(3), Some(2)]),
-    ("religion-seat-claims-the-mahabodhi", [Some(10), Some(10), Some(-2)]),
-    ("religion-seat-counts-the-pressure", [Some(1), Some(4), Some(5)]),
-    ("religion-seat-defends-its-faith", [Some(-1), Some(15), Some(0)]),
-    ("religion-seat-earns-its-prophet", [Some(5), Some(2), Some(4)]),
-    ("religion-seat-enhances-before-the-inquisition", [Some(-11), Some(-2), Some(-5)]),
-    ("religion-seat-fields-apostles", [Some(-8), Some(1), Some(-2)]),
-    ("religion-seat-first-shrine", [Some(-3), Some(1), Some(-14)]),
-    ("religion-seat-founds-first", [Some(6), Some(-8), Some(3)]),
-    ("religion-seat-guards-the-race", [Some(-9), Some(12), Some(-11)]),
-    ("religion-seat-keeps-the-guard", [Some(8), Some(-5), Some(4)]),
-    ("religion-seat-presses-the-campaign", [Some(-2), Some(1), Some(15)]),
-    ("religion-seat-reaches-reformed-church", [Some(-4), Some(-5), Some(2)]),
-    ("religion-seat-second-city-first", [Some(0), Some(-4), Some(3)]),
-    ("religion-seat-seeks-the-unseen-rival", [Some(9), Some(4), Some(-4)]),
-    ("religion-seat-slots-the-orders", [Some(2), Some(3), Some(2)]),
-    ("religion-seat-spends-the-bank", [Some(1), Some(6), Some(3)]),
-    ("religion-seat-takes-the-debater", [Some(-15), Some(-2), Some(8)]),
-    ("religion-seat-takes-the-faith-beliefs", [Some(-3), Some(5), Some(-6)]),
-    ("religion-seat-third-city-first", [Some(-8), Some(3), Some(5)]),
-    ("religion-sues-peace", [Some(12), Some(0), Some(-1)]),
-    ("religious-defence-scales", [Some(14), Some(-6), Some(-17)]),
-    ("religious-match-point-defence", [Some(0), Some(1), Some(4)]),
-    ("religious-seat-dedicates-to-the-evangelists", [Some(10), Some(8), Some(-10)]),
-    ("religious-threat-spares-the-front", [Some(10), Some(6), Some(4)]),
-    ("religious-veto-defence", [Some(-2), Some(10), Some(6)]),
-    ("religious-veto-defence-2", [Some(3), Some(-6), Some(1)]),
-    ("research-alliance-first", [Some(2), Some(6), Some(-2)]),
-    ("research-building-catchup", [Some(-1), Some(1), Some(-10)]),
-    ("research-building-catchup-2", [Some(3), Some(-6), Some(10)]),
-    ("research-building-catchup-3", [Some(-5), Some(5), Some(4)]),
-    ("research-tier-premium", [Some(0), Some(-3), Some(-9)]),
-    ("retainers-garrison-the-short-cities", [Some(-6), Some(0), Some(-5)]),
-    ("retainers-leads-an-amenity-crisis", [Some(-2), Some(-3), Some(-12)]),
-    ("retainers-prices-the-coming-garrisons", [Some(-5), Some(11), Some(-11)]),
-    ("revealed-launch-tech-takes-the-slot", [Some(18), Some(-4), Some(-4)]),
-    ("reyna-follows-revenue", [Some(12), Some(-5), Some(3)]),
-    ("risk-is-priced", [Some(4), Some(-11), Some(10)]),
-    ("rout-spares-a-stronger-army", [Some(6), Some(-4), Some(4)]),
-    ("rout-spares-the-counter", [Some(-4), Some(1), Some(4)]),
-    ("royal-society-feeds-the-launch", [Some(10), Some(15), Some(23)]),
-    ("runaway-expander-counter", [Some(0), Some(-10), Some(1)]),
-    ("russia-settles-the-tundra", [Some(8), Some(13), Some(-8)]),
-    ("safe-capital-yields-the-falling-city", [Some(-6), Some(5), Some(1)]),
-    ("safest-stand", [Some(4), Some(-6), Some(-3)]),
-    ("sanctuary-yields-a-held-queue", [Some(-2), Some(4), Some(-5)]),
-    ("satellite-holds-the-pad", [Some(0), Some(6), Some(-4)]),
-    ("saved-envoys-work-the-takeover", [Some(-11), Some(11), Some(2)]),
-    ("saved-work-is-seen", [Some(-3), Some(2), Some(7)]),
-    ("science-building-first", [Some(1), Some(7), Some(-1)]),
-    ("science-campus-and-library-pass-the-claims", [Some(-8), Some(-4), Some(-10)]),
-    ("science-campus-before-repeat-settler", [Some(-7), Some(-3), Some(4)]),
-    ("science-chain-alarm", [Some(14), Some(2), Some(6)]),
-    ("science-chain-crosses-window", [Some(6), Some(-2), Some(5)]),
-    ("science-denial-every-pad", [Some(-5), Some(-1), Some(-10)]),
-    ("science-denial-spy-reads-the-leader", [Some(10), Some(8), Some(19)]),
-    ("science-denial-trains-spies", [Some(-2), Some(-3), Some(0)]),
-    ("science-denial-war", [Some(-11), Some(21), Some(0)]),
-    ("science-denounce-names-the-leader", [Some(5), Some(-2), Some(2)]),
-    ("science-denounce-waits-for-the-race", [Some(-1), Some(8), Some(-9)]),
-    ("science-drive-answers-from-the-pad-2", [Some(-3), Some(10), Some(-4)]),
-    ("science-drive-answers-the-launch", [Some(10), Some(16), Some(8)]),
-    ("science-drive-leads-beside-the-lane", [Some(-8), Some(-5), Some(-14)]),
-    ("science-expansion-phase", [Some(-1), Some(-4), Some(-5)]),
-    ("science-foundation-before-backlog", [Some(-2), Some(9), Some(1)]),
-    ("science-gold-buys-the-library", [Some(3), Some(6), Some(-6)]),
-    ("science-heads-keep-their-queue", [Some(2), Some(10), Some(5)]),
-    ("science-ladder-takes-the-merchant-republic", [Some(-7), Some(7), Some(-7)]),
-    ("science-lane-outlasts-the-futile-counter", [Some(2), Some(-3), Some(-3)]),
-    ("science-leader-is-the-target", [Some(3), Some(18), Some(-2)]),
-    ("science-multiplier-payoff", [Some(-3), Some(3), Some(5)]),
-    ("science-power-buys-fuel", [Some(-1), Some(-7), Some(6)]),
-    ("science-road-builds-its-eurekas", [Some(-14), Some(11), Some(11)]),
-    ("science-road-earns-its-eurekas", [Some(-3), Some(-10), Some(4)]),
-    ("science-seat-allies", [Some(-1), Some(-7), Some(-4)]),
-    ("science-seat-builds-the-statue", [Some(21), Some(18), Some(15)]),
-    ("science-seat-campus-before-the-settler", [Some(0), Some(-2), Some(-9)]),
-    ("science-seat-monuments", [Some(0), Some(5), Some(-4)]),
-    ("science-seat-races-the-congress", [Some(-13), Some(9), Some(2)]),
-    ("science-seat-writes-first", [Some(-4), Some(-3), Some(4)]),
-    ("science-specializes-earlier", [Some(11), Some(-4), Some(2)]),
-    ("science-suppression-hits-the-pads", [Some(1), Some(-8), Some(-5)]),
-    ("science-threat-denial", [Some(-4), Some(-5), Some(3)]),
-    ("science-victory-drive", [Some(10), Some(-6), Some(8)]),
-    ("science-victory-drive-2", [Some(3), Some(10), Some(0)]),
-    ("science-writing-before-the-luxury", [Some(-5), Some(-3), Some(13)]),
-    ("score-seat-builds-the-bath", [Some(-4), Some(3), Some(-8)]),
-    ("score-seat-fills-its-district-slots", [Some(-9), Some(1), Some(1)]),
-    ("score-seat-founds-early", [Some(16), Some(21), Some(26)]),
-    ("score-seat-holds-its-faith-strikes", [Some(-8), Some(5), Some(-6)]),
-    ("score-seat-keeps-friends", [Some(-12), Some(4), Some(6)]),
-    ("score-seat-raises-wonders-2", [Some(-5), Some(-4), Some(-2)]),
-    ("score-seat-raises-wonders-3", [Some(-10), Some(-6), Some(-5)]),
-    ("score-seat-sprints-to-the-tally-2", [Some(-8), Some(0), Some(-3)]),
-    ("score-seat-takes-what-pays", [Some(-18), Some(-13), Some(-4)]),
-    ("score-seat-takes-what-pays-2", [Some(13), Some(10), Some(7)]),
-    ("scout-first-opening", [Some(9), Some(2), Some(-6)]),
-    ("scout-scout-opening", [Some(-1), Some(-5), Some(0)]),
-    ("sea-scout-claims-the-queue", [Some(-19), Some(11), Some(-1)]),
-    ("sea-scout-claims-the-queue-2", [Some(7), Some(-1), Some(-5)]),
-    ("second-city-closes-the-book", [Some(-9), Some(4), Some(21)]),
-    ("second-front-keeps-its-war", [Some(9), Some(-2), Some(-10)]),
-    ("second-front-kept-when-winning", [Some(-8), Some(-5), Some(4)]),
-    ("second-front-waits-for-its-war", [Some(1), Some(2), Some(-13)]),
-    ("seen-pad-starts-the-denial", [Some(-5), Some(0), Some(-9)]),
-    ("settle-sooner", [Some(10), Some(4), Some(7)]),
-    ("settlement-gap-target", [Some(-14), Some(-5), Some(-4)]),
-    ("settler-backlog-brake", [Some(-10), Some(10), Some(-13)]),
-    ("settler-backlog-brake-2", [Some(3), Some(-11), Some(4)]),
-    ("settler-before-the-navy", [Some(9), Some(-16), Some(-10)]),
-    ("settler-brake-counts-the-wanderer", [Some(-7), Some(11), Some(11)]),
-    ("settler-brake-counts-the-wanderer-2", [Some(11), Some(-6), Some(-3)]),
-    ("settler-card-needs-a-settler", [Some(8), Some(4), Some(0)]),
-    ("settler-claims-ask-the-site-gate", [Some(-4), Some(15), Some(-11)]),
-    ("settler-detour-stays-near", [Some(14), Some(4), Some(-4)]),
-    ("settler-factory-coordination", [Some(19), Some(-3), Some(0)]),
-    ("settler-fallback-takes-seen-ground", [Some(5), Some(10), Some(18)]),
-    ("settler-founds-under-raiders", [Some(0), Some(-3), Some(-3)]),
-    ("settler-guard-holds", [Some(3), Some(0), Some(1)]),
-    ("settler-keeps-its-named-site", [Some(4), Some(8), Some(3)]),
-    ("settler-marches-alone-when-clear", [Some(0), Some(3), Some(3)]),
-    ("settler-never-idles", [Some(46), Some(35), Some(45)]),
-    ("settler-pump-leans-on-production", [Some(7), Some(-4), Some(-6)]),
-    ("settler-shelters-from-the-war-2", [Some(-6), Some(-3), Some(4)]),
-    ("settler-shelters-from-the-war-3", [Some(0), Some(-12), Some(-1)]),
-    ("settler-site-gate", [Some(2), Some(7), Some(-5)]),
-    ("settler-stall-counts-turns", [Some(0), Some(16), Some(-4)]),
-    ("settler-threat-detour", [Some(-17), Some(-2), Some(2)]),
-    ("settler-walk-deadline", [Some(7), Some(4), Some(8)]),
-    ("settler-walks-to-the-better-site", [Some(-10), Some(-1), Some(0)]),
-    ("shared-danger", [Some(-6), Some(0), Some(2)]),
-    ("shooters-man-the-capital", [Some(1), Some(-10), Some(8)]),
-    ("siege-at-the-walls-dies-first", [Some(5), Some(7), Some(-3)]),
-    ("siege-budget-counts-the-ram", [Some(6), Some(-8), Some(8)]),
-    ("siege-budget-counts-what-fires", [Some(1), Some(-6), Some(4)]),
-    ("siege-buys-the-gun-resource", [Some(-1), Some(-3), Some(3)]),
-    ("siege-buys-the-passage", [Some(10), Some(0), Some(-1)]),
-    ("siege-commitment", [Some(-3), Some(-12), Some(6)]),
-    ("siege-counts-posted-shooters", [Some(6), Some(5), Some(-8)]),
-    ("siege-force-keeps-its-members", [Some(-6), Some(-4), Some(7)]),
-    ("siege-goes-on-the-forecast", [Some(1), Some(5), Some(-1)]),
-    ("siege-guns-take-a-reachable-post", [Some(-6), Some(5), Some(-9)]),
-    ("siege-holds-a-breach", [Some(-9), Some(1), Some(4)]),
-    ("siege-is-progress-2", [Some(9), Some(4), Some(-1)]),
-    ("siege-is-progress-3", [Some(0), Some(-10), Some(5)]),
-    ("siege-members-use-their-moves", [Some(1), Some(2), Some(-6)]),
-    ("siege-needs-a-breaker", [Some(2), Some(-6), Some(7)]),
-    ("siege-positive-damage-budget", [Some(-6), Some(4), Some(-4)]),
-    ("siege-preempts-the-queue", [Some(-9), Some(-9), Some(-18)]),
-    ("siege-promotions-open-the-walls", [Some(11), Some(-1), Some(6)]),
-    ("siege-rally-holds", [Some(1), Some(-1), Some(4)]),
-    ("siege-ranged-floor", [Some(-1), Some(-5), Some(-4)]),
-    ("siege-target-needs-a-road", [Some(4), Some(-6), Some(-1)]),
-    ("siege-train", [Some(-8), Some(-5), Some(-17)]),
-    ("siege-train-scales-with-walls", [Some(1), Some(-6), Some(11)]),
-    ("siege-train-upgrades-first", [Some(2), Some(7), Some(3)]),
-    ("skip-the-prophet-race-2", [Some(5), Some(5), Some(-5)]),
-    ("slot-kind-tiebreak", [Some(3), Some(9), Some(6)]),
-    ("slots-survive-the-roll", [Some(2), Some(3), Some(-5)]),
-    ("solvency-first-trade-slot", [Some(-5), Some(-12), Some(3)]),
-    ("solvent-or-hold", [Some(6), Some(6), Some(-4)]),
-    ("space-city-leans-on-production", [Some(0), Some(-3), Some(-8)]),
-    ("space-denial-spies-from-rocketry", [Some(-10), Some(5), Some(1)]),
-    ("space-people-call-the-projects", [Some(7), Some(-4), Some(-12)]),
-    ("space-person-is-worth-the-wait", [Some(3), Some(-9), Some(5)]),
-    ("spaceport-above-the-sea", [Some(9), Some(6), Some(-4)]),
-    ("spared-soldiers-come-to-every-city-2", [Some(0), Some(1), Some(-8)]),
-    ("spared-soldiers-come-to-the-capital", [Some(0), Some(-5), Some(8)]),
-    ("spears-answer-the-horse", [Some(-4), Some(-8), Some(-2)]),
-    ("spies-price-the-science-head", [Some(1), Some(-2), Some(-16)]),
-    ("spreader-steps-out-of-the-apostle", [Some(4), Some(-3), Some(5)]),
-    ("spreaders-spread-before-they-chart", [Some(6), Some(7), Some(-5)]),
-    ("stacked-great-people-step-apart", [Some(-12), Some(5), Some(-6)]),
-    ("stacked-shooter-steps-out", [Some(-4), Some(-3), Some(-8)]),
-    ("stacked-soldiers-step-apart", [Some(-9), Some(-2), Some(18)]),
-    ("stage-march-keeps-to-land", [Some(9), Some(8), Some(7)]),
-    ("staged-siege-keeps-its-breakers", [Some(13), Some(1), Some(4)]),
-    ("staging-column-passes-through", [Some(-1), Some(1), Some(-8)]),
-    ("staging-gun-reads-the-shared-danger", [Some(-8), Some(14), Some(9)]),
-    ("staging-gun-remembers-hostiles", [Some(3), Some(-2), Some(14)]),
-    ("staging-gun-trusts-its-escort", [Some(1), Some(-4), Some(-1)]),
-    ("staging-gun-trusts-its-escort-2", [Some(3), Some(-7), Some(0)]),
-    ("staging-reaches-the-border", [Some(-6), Some(2), Some(1)]),
-    ("stale-swap-reads-the-march", [Some(-5), Some(3), Some(-4)]),
-    ("stall-rebases-on-new-walls", [Some(2), Some(-11), Some(0)]),
-    ("stall-waits-for-the-breach", [Some(1), Some(9), Some(3)]),
-    ("stalled-conquest-takes-science", [Some(44), Some(42), Some(30)]),
-    ("stalled-expansion-hands-over-the-lane", [Some(3), Some(-4), Some(1)]),
-    ("stalled-peace-spares-the-counter", [Some(8), Some(12), Some(-4)]),
-    ("stalled-settler-keeps-its-safe-site", [Some(5), Some(2), Some(1)]),
-    ("stalled-settler-takes-a-safe-site", [Some(13), Some(8), Some(-4)]),
-    ("stalled-spreader-braves-the-march", [Some(8), Some(2), Some(4)]),
-    ("stalled-surge-takes-the-peace", [Some(-7), Some(-3), Some(-6)]),
-    ("standing-still-is-a-risk", [Some(7), Some(-5), Some(13)]),
-    ("statue-civic-before-the-match-point", [Some(-1), Some(4), Some(-7)]),
-    ("statue-civic-skips-the-tier-two-wait", [Some(0), Some(7), Some(6)]),
-    ("statue-claim-counts-to-twenty", [Some(1), Some(-2), Some(-1)]),
-    ("statue-outranks-the-lost-race", [Some(9), Some(-9), Some(1)]),
-    ("statue-road-takes-celestial-navigation", [Some(12), Some(-7), Some(-1)]),
-    ("stranded-scientist-frees-the-queue", [Some(-2), Some(1), Some(-4)]),
-    ("stranded-scientist-passes-the-claim", [Some(-10), Some(5), Some(14)]),
-    ("stranded-scientist-passes-the-claim-2", [Some(4), Some(4), Some(-5)]),
-    ("stranded-settler-discount", [Some(-2), Some(-9), Some(5)]),
-    ("stranded-settler-leaves-the-corridor", [Some(-10), Some(3), Some(2)]),
-    ("strategic-deposit-prey", [Some(8), Some(4), Some(-4)]),
-    ("strategic-wonders", [Some(8), Some(11), Some(-9)]),
-    ("strike-reach", [Some(-4), Some(4), Some(2)]),
-    ("stuck-trade-slot-reclaims-the-market", [Some(-4), Some(-1), Some(5)]),
-    ("surge-arm-yields-to-the-capture", [Some(-14), Some(1), Some(-1)]),
-    ("surprise-war-mobilization", [Some(-7), Some(7), Some(-6)]),
-    ("swap-rotation", [Some(2), Some(-3), Some(1)]),
-    ("sweden-builds-open-air-museums", [Some(15), Some(3), Some(1)]),
-    ("tagma-timing-needs-the-edge", [Some(-6), Some(-1), Some(-4)]),
-    ("taken-settler-is-retaken", [Some(-3), Some(1), Some(-8)]),
-    ("the-giant-gets-the-peace-offer", [Some(-6), Some(-4), Some(7)]),
-    ("the-worked-backlog-gets-its-builder-first", [Some(-6), Some(2), Some(0)]),
-    ("theology-fights-count-the-host-edge", [Some(-6), Some(-4), Some(-3)]),
-    ("theology-fights-only-to-win", [Some(5), Some(-6), Some(5)]),
-    ("threatened-city-buys-its-defender-2", [Some(-5), Some(-10), Some(4)]),
-    ("threatened-city-reserve", [Some(-4), Some(-3), Some(-1)]),
-    ("threatened-city-reserve-2", [Some(4), Some(-9), Some(18)]),
-    ("tier-gap-priced-once", [Some(1), Some(1), Some(7)]),
-    ("tier-gap-reads-the-fielded-line", [Some(8), Some(-7), Some(-4)]),
-    ("tourism-land-reservation", [Some(8), Some(-8), Some(-1)]),
-    ("tower-assault", [Some(12), Some(12), Some(-8)]),
-    ("trade-building-before-bankruptcy", [Some(-10), Some(-8), Some(-14)]),
-    ("trade-building-before-bankruptcy-2", [Some(6), Some(8), Some(-5)]),
-    ("trade-district-before-the-library", [Some(18), Some(25), Some(19)]),
-    ("trade-district-follows-the-campus", [Some(9), Some(4), Some(-1)]),
-    ("trade-growth-to-district", [Some(-1), Some(-3), Some(6)]),
-    ("trade-production-to-launch", [Some(3), Some(-1), Some(5)]),
-    ("trade-quotes-pay-the-lump", [Some(-1), Some(6), Some(12)]),
-    ("trade-route-network", [Some(1), Some(3), Some(7)]),
-    ("trader-braves-the-far-raid", [Some(3), Some(25), Some(12)]),
-    ("trader-fills-the-idle-route", [Some(22), Some(13), Some(31)]),
-    ("treasury-at-work-2", [Some(-3), Some(3), Some(10)]),
-    ("treasury-at-work-2-2", [Some(-4), Some(4), Some(-3)]),
-    ("tribute-and-friendship-land", [Some(-1), Some(0), Some(-14)]),
-    ("tribute-buys-the-friendship", [Some(4), Some(7), Some(-9)]),
-    ("tribute-buys-the-friendship-2", [Some(-1), Some(0), Some(1)]),
-    ("tribute-warms-the-neighbour", [Some(-14), Some(5), Some(0)]),
-    ("unbreachable-capital-yields-the-front", [Some(-9), Some(0), Some(-5)]),
-    ("unchosen-war-keeps-the-lane", [Some(7), Some(10), Some(3)]),
-    ("unchosen-war-takes-the-first-peace", [Some(1), Some(7), Some(-1)]),
-    ("unfriendly-soldiers-make-a-neighbour", [Some(10), Some(3), Some(4)]),
-    ("unique-improvement-closes-the-dark-age", [Some(8), Some(8), Some(3)]),
-    ("unique-unit-preference", [Some(6), Some(-4), Some(3)]),
-    ("unit-cost-efficiency", [Some(3), Some(-6), Some(1)]),
-    ("unseen-capital-is-unseen", [Some(0), Some(-15), Some(9)]),
-    ("unwalled-target-declares-into-the-strike", [Some(-1), Some(2), Some(6)]),
-    ("upkeep-reserve", [Some(-4), Some(-1), Some(4)]),
-    ("upkeep-spares-the-amenity-repair", [Some(7), Some(14), Some(-4)]),
-    ("upkeep-waits-for-the-income", [Some(-4), Some(-5), Some(-12)]),
-    ("urban-planning-fills-the-slot", [Some(4), Some(17), Some(22)]),
-    ("urgent-denial-needs-the-edge", [Some(-5), Some(4), Some(17)]),
-    ("veterans-withdraw-early", [Some(-9), Some(2), Some(-20)]),
-    ("victory-deadline-budget", [Some(-5), Some(4), Some(8)]),
-    ("victory-portfolio", [Some(-12), Some(-26), Some(-13)]),
-    ("wall-sortie-skips-the-encampment", [Some(4), Some(1), Some(-9)]),
-    ("walls-after-districts", [Some(2), Some(-3), Some(-2)]),
-    ("walls-for-the-war-front", [Some(1), Some(15), Some(11)]),
-    ("walls-release-the-one-blow", [Some(-5), Some(0), Some(2)]),
-    ("wanted-deposit-outruns-the-near-job", [Some(8), Some(9), Some(3)]),
-    ("war-bill-prices-the-tier-gap", [Some(-2), Some(-3), Some(-9)]),
-    ("war-defense-spends-the-runway", [Some(-6), Some(0), Some(7)]),
-    ("war-economy", [Some(-4), Some(0), Some(7)]),
-    ("war-faith-buys-the-army", [Some(-6), Some(-2), Some(14)]),
-    ("war-in-hand-buys-the-gun-resource", [Some(7), Some(-6), Some(-13)]),
-    ("war-kills-the-bands-2", [Some(-1), Some(-3), Some(0)]),
-    ("war-learns-the-castle", [Some(-16), Some(-2), Some(5)]),
-    ("war-needs-a-treasury", [Some(-9), Some(6), Some(-1)]),
-    ("war-policy-via-board", [Some(10), Some(0), Some(-14)]),
-    ("war-raids-the-pads", [Some(7), Some(-4), Some(2)]),
-    ("war-reinforcement", [Some(-12), Some(12), Some(-3)]),
-    ("war-target-prices-the-walls", [Some(0), Some(10), Some(9)]),
-    ("watched-capital-keeps-its-defender-gold", [Some(-1), Some(-1), Some(5)]),
-    ("watched-capital-trains-its-defender", [Some(-17), Some(1), Some(-4)]),
-    ("weather-damage-is-not-a-siege", [Some(-2), Some(9), Some(13)]),
-    ("whole-turn-backtrack-guard", [Some(-2), Some(7), Some(10)]),
-    ("wide-map-capacity", [Some(23), Some(21), Some(23)]),
-    ("wing-capital-spotting", [Some(12), Some(-2), Some(16)]),
-    ("wonder-adjacent-sites-2", [Some(1), Some(3), Some(1)]),
-    ("wonder-ring-recon", [Some(-1), Some(-1), Some(2)]),
-    ("wonder-score-tally", [Some(11), Some(-1), Some(-1)]),
-    ("world-leader-outvotes-the-self-votes", [Some(-4), Some(8), Some(-12)]),
-    ("world-religion-condemns-the-faith", [Some(-3), Some(-10), Some(-3)]),
-    ("world-religion-condemns-the-faith-2", [Some(5), Some(-4), Some(-3)]),
-    ("wounded-ship-sails-on", [Some(1), Some(-4), Some(-2)]),
-    ("wounded-spreader-spends-far-from-home", [Some(12), Some(2), Some(-6)]),
-    ("wounded-taker-finishes-the-breach", [Some(3), Some(7), Some(6)]),
-    ("wounded-walks-home-to-heal", [Some(-7), Some(9), Some(1)]),
+    ("acropolis-before-the-deterrent", [Some(-1), Some(-10), Some(2)]),
+    ("adaptive-and-diplomat-monuments", [Some(3), Some(4), Some(-6)]),
+    ("adaptive-early-victory", [Some(8), Some(7), Some(13)]),
+    ("age-closer-2", [Some(4), Some(5), Some(0)]),
+    ("air-fire-counts-on-the-city", [Some(-11), Some(-6), Some(15)]),
+    ("air-surge-2", [Some(4), Some(9), Some(2)]),
+    ("air-surge-holds-its-queue", [Some(1), Some(-4), Some(-2)]),
+    ("air-surge-needs-the-edge", [Some(-12), Some(13), Some(-5)]),
+    ("air-surge-strikes-through-urgency", [Some(14), Some(1), Some(0)]),
+    ("air-volley-needs-a-road", [Some(12), Some(8), Some(5)]),
+    ("air-wing-grows-with-the-aluminum", [Some(11), Some(1), Some(8)]),
+    ("alliance-remembers-the-refusal", [Some(-7), Some(-9), Some(-1)]),
+    ("aluminum-ask-tops-up-gold", [Some(3), Some(-12), Some(-15)]),
+    ("amani-follows-suzerainty", [Some(-12), Some(-8), Some(15)]),
+    ("amenity-district-path", [Some(-3), Some(-11), Some(-3)]),
+    ("amenity-project-preemption", [Some(6), Some(9), Some(6)]),
+    ("amenity-project-preemption-2", [Some(-1), Some(0), Some(-1)]),
+    ("amenity-stages-match-the-shortage", [Some(-12), Some(-5), Some(-1)]),
+    ("amphibious-siege-train", [Some(-4), Some(9), Some(-4)]),
+    ("amphibious-siege-train-3", [Some(4), Some(-5), Some(3)]),
+    ("anvil", [Some(6), Some(5), Some(-3)]),
+    ("anvil-follows-the-defense", [Some(-8), Some(4), Some(1)]),
+    ("anvil-spares-the-one-blow", [Some(1), Some(7), Some(7)]),
+    ("apostle-evangelizes-unspent", [Some(-9), Some(-11), Some(-5)]),
+    ("apostle-promotion-by-role", [Some(0), Some(1), Some(1)]),
+    ("apostle-transit-keeps-the-cover", [Some(-1), Some(-9), Some(-8)]),
+    ("aqueduct-claims-the-capped-queue", [Some(4), Some(3), Some(-5)]),
+    ("army-edge-raids-the-neighbour", [Some(4), Some(-9), Some(-10)]),
+    ("army-target-weighs-enemy", [Some(9), Some(15), Some(2)]),
+    ("army-upgrade-materials", [Some(-14), Some(8), Some(-2)]),
+    ("asks-go-once-a-turn", [Some(-1), Some(-3), Some(2)]),
+    ("assault-forecast-is-read", [Some(-2), Some(0), Some(17)]),
+    ("astrology-before-the-second-city", [Some(6), Some(2), Some(15)]),
+    ("attack-goes-once-a-turn", [Some(3), Some(-5), Some(3)]),
+    ("backlog-builder-takes-the-queue", [Some(10), Some(3), Some(9)]),
+    ("band-bank-bars-people-under-fire", [Some(-1), Some(-17), Some(3)]),
+    ("band-plays-at-level-three", [Some(2), Some(-5), Some(2)]),
+    ("band-plays-its-stage", [Some(-2), Some(-4), Some(-6)]),
+    ("band-plays-the-stage-at-hand", [Some(-4), Some(3), Some(0)]),
+    ("band-plays-what-it-can-reach", [Some(-3), Some(1), Some(1)]),
+    ("band-stall-bars-no-host", [Some(-10), Some(5), Some(4)]),
+    ("bands-draw-from-the-bar", [Some(-1), Some(6), Some(-7)]),
+    ("bands-wait-at-the-door", [Some(1), Some(0), Some(8)]),
+    ("banked-settler-resumes", [Some(-1), Some(-2), Some(0)]),
+    ("bankruptcy-exits-the-drain", [Some(-6), Some(-2), Some(-3)]),
+    ("bankruptcy-exits-the-drain-2", [Some(-2), Some(-7), Some(7)]),
+    ("barbarian-bargain", [Some(-15), Some(-10), Some(3)]),
+    ("barbarian-ranged-answer", [Some(-7), Some(-1), Some(-8)]),
+    ("barbarian-research-prices-the-field", [Some(-5), Some(3), Some(7)]),
+    ("barbarian-scouts-are-scouts", [Some(-9), Some(13), Some(4)]),
+    ("barbarian-settler-capture", [Some(0), Some(-2), Some(11)]),
+    ("battle-planner", [Some(10), Some(5), Some(0)]),
+    ("battle-planner-2", [Some(9), Some(-2), Some(13)]),
+    ("battle-planner-3", [Some(4), Some(13), Some(10)]),
+    ("beeline-orders-by-value", [Some(3), Some(11), Some(4)]),
+    ("befriend-the-strongest", [Some(-1), Some(7), Some(9)]),
+    ("besieged-capital-holds-the-chest", [Some(14), Some(-3), Some(-6)]),
+    ("bleeding-capital-loyalty", [Some(-6), Some(5), Some(-5)]),
+    ("blind-objective-strength", [Some(-11), Some(-7), Some(4)]),
+    ("blind-objective-units", [Some(7), Some(-3), Some(3)]),
+    ("blocker-becomes-the-target", [Some(-12), Some(8), Some(-1)]),
+    ("board-ignores-the-faith-war", [Some(-2), Some(4), Some(-6)]),
+    ("bombed-city-raises-its-anti-air", [Some(0), Some(-1), Some(11)]),
+    ("bombers-fly-on-a-small-stock", [Some(3), Some(8), Some(-5)]),
+    ("bombers-open-the-siege-walls", [Some(-9), Some(-1), Some(-8)]),
+    ("boost-first-research", [Some(6), Some(-5), Some(-7)]),
+    ("boost-unlock-research", [Some(-6), Some(-7), Some(-1)]),
+    ("boost-wait-research-2", [Some(-18), Some(2), Some(0)]),
+    ("boosted-bargain-first-2", [Some(-1), Some(-4), Some(1)]),
+    ("border-cities-wall-against-the-stronger", [Some(2), Some(-8), Some(-3)]),
+    ("bounded-recovery", [Some(2), Some(4), Some(-3)]),
+    ("breach-assault", [Some(-8), Some(-11), Some(-7)]),
+    ("breach-assault-closes-in", [Some(1), Some(-4), Some(3)]),
+    ("breach-counts-nearby-guns", [Some(-2), Some(-2), Some(4)]),
+    ("breach-reads-the-air", [Some(1), Some(-1), Some(-5)]),
+    ("breach-support-reads-the-wall-tier", [Some(1), Some(0), Some(-2)]),
+    ("breaker-before-the-war", [Some(-2), Some(6), Some(0)]),
+    ("breaker-reads-the-march", [Some(6), Some(3), Some(7)]),
+    ("breaker-research-first", [Some(-16), Some(-10), Some(4)]),
+    ("breaker-supply-scales-2", [Some(-12), Some(-7), Some(-8)]),
+    ("breaker-to-the-fastest", [Some(3), Some(6), Some(7)]),
+    ("breakers-match-the-walls", [Some(5), Some(-4), Some(-4)]),
+    ("build-what-cards-boost", [Some(5), Some(-5), Some(-1)]),
+    ("builder-before-the-army", [Some(-17), Some(2), Some(11)]),
+    ("builder-before-the-army-2", [Some(8), Some(4), Some(4)]),
+    ("builder-charge-window", [Some(-5), Some(2), Some(-12)]),
+    ("builder-prices-travel-in-turns", [Some(18), Some(19), Some(12)]),
+    ("builder-supply-floor", [Some(2), Some(-3), Some(5)]),
+    ("builder-workforce-recovery", [Some(-4), Some(0), Some(-2)]),
+    ("builders-cover-the-worked-backlog", [Some(22), Some(18), Some(16)]),
+    ("builders-dodge-the-war-reach", [Some(0), Some(-9), Some(3)]),
+    ("builders-improve-the-worked-for-production", [Some(8), Some(-8), Some(5)]),
+    ("builders-route-around-mountains", [Some(-8), Some(-1), Some(3)]),
+    ("builders-work-through-raiders", [Some(76), Some(60), Some(70)]),
+    ("buildings-before-projects", [Some(-7), Some(2), Some(5)]),
+    ("byzantium-plays-its-lane", [Some(4), Some(0), Some(-3)]),
+    ("camp-party", [Some(5), Some(8), Some(5)]),
+    ("camp-stall-goes-home", [Some(10), Some(-4), Some(-4)]),
+    ("camp-tile-buyout", [Some(3), Some(-15), Some(6)]),
+    ("campaign-weighs-the-tourism-leader", [Some(-8), Some(-15), Some(14)]),
+    ("camps-close-the-age-3", [Some(1), Some(-6), Some(0)]),
+    ("campus-above-the-sea", [Some(1), Some(9), Some(-1)]),
+    ("campus-adjacency-threshold", [Some(7), Some(7), Some(-4)]),
+    ("campus-adjacency-threshold-2", [Some(-3), Some(8), Some(2)]),
+    ("campus-before-the-army-2", [Some(-2), Some(3), Some(5)]),
+    ("campus-building-claims-the-queue", [Some(0), Some(-3), Some(4)]),
+    ("campus-buildings-first", [Some(8), Some(9), Some(6)]),
+    ("campus-unlock-every-lane", [Some(-1), Some(8), Some(10)]),
+    ("capital-archers-before-the-surprise-2", [Some(2), Some(6), Some(-14)]),
+    ("capital-breach-reads-wing-and-robot", [Some(8), Some(2), Some(3)]),
+    ("capital-campaign-router", [Some(8), Some(4), Some(4)]),
+    ("capital-campus-before-the-plaza", [Some(2), Some(-11), Some(-6)]),
+    ("capital-defense-holds", [Some(-10), Some(1), Some(-2)]),
+    ("capital-founds-before-it-flees", [Some(-5), Some(2), Some(13)]),
+    ("capital-leaves-the-frost", [Some(-2), Some(-1), Some(-6)]),
+    ("capital-prey-opens-a-front", [Some(-10), Some(-2), Some(-6)]),
+    ("capital-prey-opens-a-front-2", [Some(-6), Some(6), Some(6)]),
+    ("capital-prey-scales-the-walls", [Some(-6), Some(-7), Some(6)]),
+    ("capital-settler-after-completion", [Some(-1), Some(-18), Some(11)]),
+    ("capital-walls-at-any-ratio", [Some(11), Some(-4), Some(-2)]),
+    ("capital-walls-before-the-surprise", [Some(7), Some(-3), Some(7)]),
+    ("capped-city-leans-on-production", [Some(-6), Some(-3), Some(1)]),
+    ("captives-come-home", [Some(7), Some(1), Some(3)]),
+    ("captives-come-home-2", [Some(-8), Some(2), Some(-6)]),
+    ("captives-come-home-3", [Some(2), Some(-3), Some(7)]),
+    ("capture-go-or-stand-down", [Some(1), Some(-2), Some(-9)]),
+    ("capture-hold-chain", [Some(3), Some(12), Some(-5)]),
+    ("capture-holds-the-ring", [Some(-6), Some(-2), Some(-3)]),
+    ("chain-payback-window", [Some(1), Some(-7), Some(15)]),
+    ("chain-payback-window-2", [Some(-1), Some(7), Some(-13)]),
+    ("chase-every-boost-2", [Some(3), Some(-9), Some(-1)]),
+    ("chemistry-before-the-rocket", [Some(-9), Some(-15), Some(-2)]),
+    ("chop-feeds-the-long-build", [Some(-9), Some(-7), Some(-4)]),
+    ("chop-feeds-the-space-race", [Some(-7), Some(-3), Some(1)]),
+    ("chop-spares-the-worked-tile", [Some(-7), Some(8), Some(8)]),
+    ("city-campaign-2", [Some(5), Some(-11), Some(-3)]),
+    ("city-campaign-3", [Some(6), Some(-1), Some(5)]),
+    ("city-state-harvest", [Some(-8), Some(-8), Some(3)]),
+    ("city-strike-takes-the-gun", [Some(0), Some(4), Some(1)]),
+    ("civic-awaits-its-inspiration", [Some(-4), Some(0), Some(-8)]),
+    ("close-as-a-body", [Some(7), Some(8), Some(-10)]),
+    ("coalition-before-war-2", [Some(-7), Some(1), Some(-6)]),
+    ("coastal-city-sites-2", [Some(4), Some(-3), Some(2)]),
+    ("cold-war-before-conservation", [Some(5), Some(-8), Some(-13)]),
+    ("cold-war-then-heritage", [Some(-7), Some(1), Some(6)]),
+    ("colonization-earns-its-slot", [Some(10), Some(10), Some(2)]),
+    ("colonization-earns-its-slot-2", [Some(4), Some(-2), Some(5)]),
+    ("come-ashore", [Some(-9), Some(-12), Some(-15)]),
+    ("commercial-hub-and-traders", [Some(-4), Some(-7), Some(-9)]),
+    ("commercial-hub-claims-a-peace-queue", [Some(4), Some(5), Some(5)]),
+    ("commercial-hub-in-the-strategic-queue", [Some(1), Some(-5), Some(-1)]),
+    ("commitment-owner-acts", [Some(-3), Some(3), Some(0)]),
+    ("competition-victory-points", [Some(8), Some(3), Some(-3)]),
+    ("congress-cartography-leads-the-beeline", [Some(-4), Some(5), Some(-9)]),
+    ("congress-cartography-outranks-the-plan", [Some(0), Some(-1), Some(12)]),
+    ("congress-guards-the-leader", [Some(2), Some(-11), Some(-1)]),
+    ("congress-seat-charts-the-rivals", [Some(-6), Some(0), Some(-7)]),
+    ("connect-the-luxury", [Some(17), Some(21), Some(21)]),
+    ("connect-the-luxury-2", [Some(-3), Some(0), Some(9)]),
+    ("contact-fleet", [Some(-4), Some(-8), Some(-3)]),
+    ("contender-at-peace-is-the-target", [Some(-5), Some(-6), Some(9)]),
+    ("conversion-majority-alarm", [Some(5), Some(1), Some(3)]),
+    ("conversion-majority-alarm-2", [Some(-7), Some(5), Some(-8)]),
+    ("corps-comes-home-alive", [Some(-6), Some(-4), Some(7)]),
+    ("counter-culture-by-conquest", [Some(0), Some(5), Some(3)]),
+    ("counterfaith-leaves-two-holdouts", [Some(-1), Some(3), Some(14)]),
+    ("counterweight-finishes-one-shrine", [Some(-10), Some(-2), Some(1)]),
+    ("counterweight-from-the-first-convert", [Some(-5), Some(10), Some(-7)]),
+    ("culture-and-religion-build-the-statue", [Some(9), Some(10), Some(8)]),
+    ("culture-and-religion-race-the-congress", [Some(-4), Some(-2), Some(3)]),
+    ("culture-bank-holds-the-counterweight", [Some(-4), Some(-3), Some(1)]),
+    ("culture-bank-opens-at-nationalism", [Some(11), Some(12), Some(0)]),
+    ("culture-banks-for-the-bands", [Some(-4), Some(4), Some(4)]),
+    ("culture-building-catchup-3", [Some(-11), Some(-7), Some(-1)]),
+    ("culture-building-debt", [Some(-5), Some(1), Some(4)]),
+    ("culture-cold-war-window", [Some(8), Some(6), Some(-1)]),
+    ("culture-core-ends-expansion", [Some(-5), Some(12), Some(-1)]),
+    ("culture-counter-declares", [Some(-4), Some(2), Some(-6)]),
+    ("culture-digs-every-site", [Some(5), Some(2), Some(-3)]),
+    ("culture-digs-one-museum", [Some(-7), Some(-1), Some(10)]),
+    ("culture-faith-braves-the-barbarians", [Some(5), Some(-11), Some(7)]),
+    ("culture-faith-opens-at-the-theaters", [Some(4), Some(10), Some(3)]),
+    ("culture-faith-patronizes-the-creators", [Some(-2), Some(-12), Some(-15)]),
+    ("culture-faith-site-per-theater-2", [Some(-6), Some(-3), Some(9)]),
+    ("culture-faith-site-per-theater-3", [Some(-3), Some(9), Some(7)]),
+    ("culture-finish-at-the-observed-bar", [Some(8), Some(-3), Some(10)]),
+    ("culture-floor", [Some(8), Some(-5), Some(-5)]),
+    ("culture-gold-buys-the-shrines", [Some(9), Some(-5), Some(6)]),
+    ("culture-keeps-every-border-open", [Some(14), Some(26), Some(16)]),
+    ("culture-keeps-every-border-open-2", [Some(0), Some(-2), Some(6)]),
+    ("culture-keeps-its-aesthetics", [Some(1), Some(-7), Some(12)]),
+    ("culture-keeps-pingala-home", [Some(7), Some(-6), Some(-5)]),
+    ("culture-reads-the-engine-clock", [Some(-8), Some(-9), Some(-6)]),
+    ("culture-road-builds-its-triggers", [Some(-10), Some(-2), Some(5)]),
+    ("culture-road-earns-its-inspirations", [Some(2), Some(5), Some(1)]),
+    ("culture-road-takes-the-unique-first", [Some(-8), Some(-3), Some(-1)]),
+    ("culture-routes-reach-every-rival", [Some(16), Some(9), Some(-6)]),
+    ("culture-seat-allies", [Some(-9), Some(12), Some(10)]),
+    ("culture-seat-appoints-pingala-first", [Some(17), Some(7), Some(3)]),
+    ("culture-seat-builds-past-the-deterrent", [Some(-4), Some(-8), Some(-3)]),
+    ("culture-seat-drama-before-government", [Some(-5), Some(16), Some(-11)]),
+    ("culture-seat-drama-first", [Some(2), Some(-4), Some(4)]),
+    ("culture-seat-monuments", [Some(-9), Some(3), Some(-7)]),
+    ("culture-seat-theater-first-2", [Some(11), Some(15), Some(3)]),
+    ("culture-theater-buildings-pass-the-claims", [Some(-7), Some(17), Some(0)]),
+    ("culture-trade-district-follows-the-theater", [Some(2), Some(-8), Some(12)]),
+    ("deals-at-the-ceiling", [Some(-4), Some(10), Some(9)]),
+    ("deals-for-our-gain", [Some(5), Some(7), Some(0)]),
+    ("decisive-window", [Some(-2), Some(-2), Some(-1)]),
+    ("deck-follows-the-queue", [Some(18), Some(20), Some(26)]),
+    ("deck-prices-growth", [Some(0), Some(7), Some(-7)]),
+    ("declaration-needs-a-capture", [Some(-1), Some(13), Some(2)]),
+    ("declaration-needs-production-parity", [Some(-6), Some(9), Some(0)]),
+    ("declaration-waits-for-the-breach", [Some(-5), Some(-8), Some(-6)]),
+    ("declaration-waits-for-the-breaker", [Some(6), Some(-7), Some(-7)]),
+    ("defeated-majors-leave-the-board", [Some(-8), Some(-1), Some(6)]),
+    ("defence-holds-under-fire", [Some(7), Some(-6), Some(2)]),
+    ("defend-force-holds-the-city-2", [Some(5), Some(-5), Some(-3)]),
+    ("defend-where-you-stand", [Some(6), Some(-2), Some(-5)]),
+    ("defender-gold-outlasts-the-full-garrison", [Some(10), Some(5), Some(-3)]),
+    ("defenders-hold-the-walls", [Some(-2), Some(12), Some(-15)]),
+    ("defenders-keep-the-city-in-reach", [Some(3), Some(2), Some(-3)]),
+    ("delegated-settler-asks-the-walker", [Some(6), Some(-4), Some(12)]),
+    ("delegations-reach-every-rival", [Some(1), Some(5), Some(0)]),
+    ("denial-charts-the-racer", [Some(5), Some(3), Some(0)]),
+    ("denial-keeps-its-rival", [Some(-1), Some(-1), Some(-5)]),
+    ("denial-nearest-finish", [Some(0), Some(2), Some(6)]),
+    ("denial-needs-a-road", [Some(-2), Some(-2), Some(5)]),
+    ("denial-spies-count-their-losses", [Some(-8), Some(3), Some(3)]),
+    ("denial-spies-cover-every-racer", [Some(-3), Some(11), Some(-8)]),
+    ("denial-spies-fill-every-slot-3", [Some(9), Some(-12), Some(11)]),
+    ("denial-spies-skip-the-upkeep-wait", [Some(6), Some(-3), Some(-5)]),
+    ("denounce-only-to-declare", [Some(-8), Some(-9), Some(1)]),
+    ("deterrence-trusts-a-friend", [Some(4), Some(4), Some(-1)]),
+    ("dialogue-never-declares-war", [Some(3), Some(-10), Some(-5)]),
+    ("diplo-match-point-beelines-the-points", [Some(-1), Some(3), Some(-5)]),
+    ("diplo-seat-claims-the-competition", [Some(17), Some(0), Some(-11)]),
+    ("diplo-seat-statue-civic-first", [Some(2), Some(-11), Some(4)]),
+    ("diplo-seat-statue-harbor-2", [Some(14), Some(21), Some(15)]),
+    ("diplo-seat-statue-is-the-finisher", [Some(-6), Some(-9), Some(-9)]),
+    ("diplo-seat-wonder-claim", [Some(46), Some(47), Some(46)]),
+    ("diplo-wonder-leans-on-production", [Some(4), Some(-3), Some(2)]),
+    ("diplo-wonder-takes-skyscrapers", [Some(-9), Some(4), Some(6)]),
+    ("diplo-wonder-takes-the-chops", [Some(2), Some(2), Some(-3)]),
+    ("diplomacy-lane-outlasts-the-denial", [Some(-17), Some(-9), Some(4)]),
+    ("diplomat-budgets-the-congress", [Some(8), Some(-1), Some(16)]),
+    ("diplomat-saves-for-the-apostle", [Some(-10), Some(4), Some(2)]),
+    ("diplomatic-contender-eliminated", [Some(2), Some(-2), Some(4)]),
+    ("disrupt-before-the-sources", [Some(-7), Some(8), Some(-14)]),
+    ("disrupt-from-the-first-landing", [Some(5), Some(1), Some(-1)]),
+    ("disrupt-waits-for-the-match-point", [Some(-1), Some(-6), Some(-1)]),
+    ("district-buildings-first", [Some(-5), Some(-14), Some(-8)]),
+    ("district-coverage", [Some(11), Some(-9), Some(-1)]),
+    ("district-planning-3", [Some(-6), Some(7), Some(1)]),
+    ("districts-price-the-improvement", [Some(-2), Some(-9), Some(8)]),
+    ("districts-protect-seowon-science", [Some(9), Some(4), Some(-12)]),
+    ("domination-capital-focus", [Some(14), Some(12), Some(13)]),
+    ("domination-charts-every-capital", [Some(7), Some(7), Some(-7)]),
+    ("domination-finish-holds-the-front", [Some(2), Some(0), Some(4)]),
+    ("domination-ignores-city-states", [Some(14), Some(-5), Some(-2)]),
+    ("domination-joins-the-race", [Some(0), Some(-4), Some(0)]),
+    ("domination-lane-hands-over", [Some(-1), Some(9), Some(6)]),
+    ("domination-seat-appoints-pingala-first", [Some(3), Some(1), Some(-7)]),
+    ("domination-seat-raises-its-culture", [Some(13), Some(13), Some(6)]),
+    ("domination-specializes-earlier", [Some(4), Some(-6), Some(6)]),
+    ("domination-target-gets-its-breaker", [Some(-8), Some(-2), Some(-3)]),
+    ("doomed-blow-veto", [Some(8), Some(-6), Some(3)]),
+    ("doomed-blow-veto-2", [Some(6), Some(10), Some(-6)]),
+    ("doomed-capture-reads-the-host", [Some(2), Some(5), Some(1)]),
+    ("dry-road-outlasts-a-blocked-step", [Some(-8), Some(3), Some(-1)]),
+    ("duel-capital-calls-the-garrisons", [Some(6), Some(2), Some(-9)]),
+    ("duel-capital-keeps-the-guard", [Some(6), Some(5), Some(0)]),
+    ("duel-capital-ring-holds-the-one-blow", [Some(0), Some(-3), Some(9)]),
+    ("duel-lead-hands-over-the-lane", [Some(0), Some(-2), Some(2)]),
+    ("duel-lead-holds-the-handed-lane", [Some(4), Some(-6), Some(0)]),
+    ("duel-lead-keeps-the-offensive", [Some(0), Some(8), Some(4)]),
+    ("duel-peace-takes-the-bargain-wonders", [Some(0), Some(-1), Some(0)]),
+    ("duel-scout-charts-the-rival", [Some(-3), Some(5), Some(18)]),
+    ("duel-war-learns-the-castle", [Some(-10), Some(-12), Some(0)]),
+    ("duel-war-learns-the-castle-3", [Some(1), Some(11), Some(-5)]),
+    ("dvp-leader-is-the-front", [Some(7), Some(2), Some(-5)]),
+    ("early-archers", [Some(1), Some(12), Some(-9)]),
+    ("early-project-restraint", [Some(6), Some(-4), Some(-1)]),
+    ("early-route-feeds-production", [Some(7), Some(-5), Some(8)]),
+    ("early-settler-floor", [Some(8), Some(-18), Some(2)]),
+    ("edge-unit-rushes-from-the-capital", [Some(-4), Some(5), Some(-10)]),
+    ("education-follows-the-library", [Some(10), Some(5), Some(13)]),
+    ("elective-war-in-reach", [Some(-2), Some(2), Some(7)]),
+    ("elective-war-yields-to-a-lane", [Some(-3), Some(-3), Some(2)]),
+    ("elimination-waits-on-the-clock", [Some(-1), Some(4), Some(0)]),
+    ("elimination-yields-to-a-launch", [Some(-3), Some(-3), Some(-8)]),
+    ("elimination-yields-to-a-launch-2", [Some(0), Some(2), Some(5)]),
+    ("embassy-finds-the-capital", [Some(-4), Some(13), Some(-2)]),
+    ("embassy-finds-the-capital-2", [Some(2), Some(-7), Some(-3)]),
+    ("emptied-camp-is-taken", [Some(-3), Some(-7), Some(-6)]),
+    ("encampment-seals-the-pass", [Some(0), Some(0), Some(8)]),
+    ("endgame-army-takes-the-queue", [Some(1), Some(-17), Some(-7)]),
+    ("engine-faith-price", [Some(-6), Some(-4), Some(-1)]),
+    ("engineering-for-capped-fresh-water", [Some(-7), Some(-5), Some(3)]),
+    ("enter-the-prophet-race-2", [Some(-10), Some(-11), Some(-5)]),
+    ("envoy-building-dividends", [Some(6), Some(1), Some(3)]),
+    ("escort-cap-holds", [Some(1), Some(9), Some(8)]),
+    ("escort-unstick", [Some(-2), Some(7), Some(-5)]),
+    ("eureka-chasing-builder-2", [Some(-2), Some(9), Some(2)]),
+    ("every-pad-holds-its-queue", [Some(9), Some(8), Some(5)]),
+    ("every-shooter-at-the-walls", [Some(-4), Some(0), Some(1)]),
+    ("exalted-goddess-buys-the-coastal-guard", [Some(-1), Some(-5), Some(0)]),
+    ("expansion-best-idle-city-2", [Some(2), Some(3), Some(-7)]),
+    ("expansion-hall-district", [Some(7), Some(-1), Some(20)]),
+    ("expansion-scales-with-difficulty", [Some(14), Some(9), Some(3)]),
+    ("expansion-schedule", [Some(2), Some(3), Some(3)]),
+    ("faith-bank-raises-the-chapel", [Some(6), Some(6), Some(-1)]),
+    ("faith-counter-needs-the-edge", [Some(-1), Some(1), Some(-3)]),
+    ("faith-counter-waits-for-match-point", [Some(-5), Some(0), Some(-4)]),
+    ("faith-strike-at-a-quiet-parity", [Some(-5), Some(-13), Some(1)]),
+    ("faith-strike-fears-the-tech-lead", [Some(-10), Some(-11), Some(-5)]),
+    ("faith-strike-wipes-the-spreaders", [Some(-2), Some(-12), Some(-9)]),
+    ("faith-war-at-match-point", [Some(-8), Some(10), Some(0)]),
+    ("faith-war-at-match-point-2", [Some(10), Some(-11), Some(0)]),
+    ("faith-war-before-the-flip-2", [Some(-4), Some(2), Some(7)]),
+    ("faith-war-needs-the-edge", [Some(-10), Some(12), Some(6)]),
+    ("faith-war-on-a-small-world", [Some(-5), Some(0), Some(4)]),
+    ("falling-city-calls-the-takers", [Some(-7), Some(5), Some(5)]),
+    ("falling-city-outranks-the-heal", [Some(9), Some(2), Some(12)]),
+    ("favor-bought-before-congress", [Some(0), Some(11), Some(5)]),
+    ("favor-spares-the-surprise-war", [Some(-7), Some(-6), Some(-2)]),
+    ("find-the-capital", [Some(-1), Some(1), Some(-13)]),
+    ("fire-plan", [Some(-6), Some(16), Some(-4)]),
+    ("first-builder-reserve", [Some(4), Some(5), Some(16)]),
+    ("first-builder-reserve-2", [Some(-5), Some(-2), Some(-12)]),
+    ("first-campus-before-the-settler", [Some(4), Some(-2), Some(-10)]),
+    ("first-district-first", [Some(-6), Some(-4), Some(0)]),
+    ("first-granary-reserve", [Some(1), Some(13), Some(3)]),
+    ("first-launch-keeps-research", [Some(0), Some(-7), Some(3)]),
+    ("first-luxury-first-2", [Some(-2), Some(-3), Some(2)]),
+    ("first-pad-calls-the-builders", [Some(8), Some(7), Some(-16)]),
+    ("first-pad-in-the-forge", [Some(2), Some(11), Some(2)]),
+    ("first-ship-closes-the-dark-age", [Some(-2), Some(-13), Some(-3)]),
+    ("flipped-capital-finishes", [Some(4), Some(5), Some(3)]),
+    ("fog-yields-to-a-stranded-settler", [Some(-3), Some(-12), Some(-5)]),
+    ("fog-yields-to-a-stranded-settler-2", [Some(8), Some(20), Some(0)]),
+    ("food-focus-grows-the-small-city", [Some(15), Some(-1), Some(6)]),
+    ("foreign-site-buys-the-open-border", [Some(-2), Some(3), Some(2)]),
+    ("formations-heed-refusals", [Some(9), Some(8), Some(2)]),
+    ("fortify-waits-a-turn", [Some(-8), Some(1), Some(3)]),
+    ("forward-airfield-project", [Some(1), Some(7), Some(-3)]),
+    ("found-against-a-rival-faith", [Some(-8), Some(0), Some(-1)]),
+    ("founder-converts-its-own-cities", [Some(-10), Some(6), Some(-11)]),
+    ("founder-defends-its-cities", [Some(-8), Some(23), Some(1)]),
+    ("founder-funds-the-inquisition", [Some(-2), Some(3), Some(0)]),
+    ("founder-holds-the-holy-city", [Some(5), Some(6), Some(-2)]),
+    ("founder-keeps-two-sources", [Some(-5), Some(3), Some(4)]),
+    ("founder-spreads-only-its-faith", [Some(1), Some(-1), Some(5)]),
+    ("founding-voyage-2", [Some(11), Some(-2), Some(14)]),
+    ("founding-voyage-3", [Some(0), Some(4), Some(-10)]),
+    ("founding-waits-out-the-raiders", [Some(2), Some(4), Some(8)]),
+    ("four-faces-bars-the-surprise", [Some(4), Some(3), Some(0)]),
+    ("free-shot-is-taken", [Some(12), Some(8), Some(0)]),
+    ("free-slot-campus-clock", [Some(-1), Some(-13), Some(-8)]),
+    ("fresh-war-holds-the-home", [Some(-5), Some(-10), Some(5)]),
+    ("friendship-ends-at-the-race", [Some(16), Some(10), Some(-14)]),
+    ("friendship-keeps-the-peace", [Some(5), Some(-13), Some(-19)]),
+    ("friendship-only-with-the-stronger", [Some(0), Some(-7), Some(9)]),
+    ("friendship-spares-the-converter", [Some(-6), Some(-7), Some(-5)]),
+    ("front-weighted-floor", [Some(-2), Some(9), Some(10)]),
+    ("frontier-walls-before-the-surprise", [Some(4), Some(-5), Some(12)]),
+    ("fuel-units-wait-for-the-income", [Some(-1), Some(-3), Some(-3)]),
+    ("futile-siege-stands-down", [Some(8), Some(5), Some(-6)]),
+    ("garrison-under-fire", [Some(12), Some(14), Some(18)]),
+    ("generals-lead-the-army", [Some(-1), Some(18), Some(19)]),
+    ("gold-buys-the-backlog-builder", [Some(4), Some(16), Some(-1)]),
+    ("gold-buys-the-idle-trader", [Some(14), Some(17), Some(25)]),
+    ("gold-buys-the-opening-builder", [Some(-5), Some(-6), Some(-11)]),
+    ("gold-buys-the-production-tile", [Some(40), Some(31), Some(36)]),
+    ("gold-income-floor", [Some(3), Some(-8), Some(-8)]),
+    ("gold-unit-buys-read-the-host-quote", [Some(-1), Some(-11), Some(1)]),
+    ("golden-dedication-serves-the-conquest", [Some(-3), Some(8), Some(11)]),
+    ("good-land-lifts-the-city-target", [Some(3), Some(-5), Some(-7)]),
+    ("government-ladder", [Some(-4), Some(4), Some(-12)]),
+    ("government-ladder-2", [Some(26), Some(29), Some(35)]),
+    ("government-ladder-3", [Some(11), Some(7), Some(6)]),
+    ("granary-before-the-army-2", [Some(2), Some(3), Some(6)]),
+    ("granary-claims-the-bound-queue", [Some(10), Some(-11), Some(3)]),
+    ("great-person-housing", [Some(0), Some(20), Some(23)]),
+    ("great-works-never-wait", [Some(-7), Some(6), Some(0)]),
+    ("growth-to-settle", [Some(-4), Some(-11), Some(-6)]),
+    ("gun-queue-follows-the-road", [Some(5), Some(-9), Some(-4)]),
+    ("gun-queues-behind-the-column", [Some(-11), Some(5), Some(5)]),
+    ("guns-grind-the-walls", [Some(4), Some(1), Some(1)]),
+    ("guns-keep-the-oil", [Some(-1), Some(-3), Some(14)]),
+    ("guns-stay-out-of-reach-3", [Some(4), Some(15), Some(-10)]),
+    ("guru-heals-the-corps-2", [Some(14), Some(-3), Some(-1)]),
+    ("guru-walks-to-the-wounded", [Some(-3), Some(5), Some(10)]),
+    ("heritage-tourism-takes-the-held-art", [Some(10), Some(1), Some(-3)]),
+    ("hidden-border-yields-to-our-pressure", [Some(17), Some(9), Some(4)]),
+    ("hidden-goal-opens-the-future-tree", [Some(6), Some(1), Some(9)]),
+    ("hint-runs-the-claims", [Some(-9), Some(9), Some(-2)]),
+    ("holdable-land-keeps-settling", [Some(1), Some(2), Some(6)]),
+    ("holdable-land-outwaits-the-queue", [Some(-1), Some(2), Some(14)]),
+    ("hopeless-duel-plays-for-score", [Some(-6), Some(4), Some(4)]),
+    ("housing-bound-city-builds-its-granary", [Some(11), Some(-7), Some(-8)]),
+    ("housing-cap-builds-the-aqueduct", [Some(-7), Some(-20), Some(9)]),
+    ("housing-research", [Some(3), Some(-15), Some(4)]),
+    ("idle-faith-patronage", [Some(7), Some(-9), Some(5)]),
+    ("idle-sea-scout-within-reach", [Some(17), Some(15), Some(-6)]),
+    ("immortal-skips-the-prophet-race", [Some(10), Some(-11), Some(-8)]),
+    ("improvement-upgrades-count", [Some(-3), Some(-1), Some(1)]),
+    ("industrial-chain-debt", [Some(-18), Some(-7), Some(0)]),
+    ("industrial-hub", [Some(4), Some(-4), Some(4)]),
+    ("industrial-zone-claims-the-factory", [Some(-3), Some(6), Some(3)]),
+    ("industrial-zone-claims-the-producer-queue", [Some(18), Some(14), Some(8)]),
+    ("industrial-zone-in-the-producers", [Some(1), Some(-2), Some(9)]),
+    ("industry-before-the-army", [Some(9), Some(-3), Some(6)]),
+    ("industry-before-the-army-3", [Some(4), Some(-5), Some(-10)]),
+    ("industry-in-the-district-list", [Some(12), Some(12), Some(16)]),
+    ("inquisition-answers-a-rival-majority", [Some(2), Some(10), Some(-5)]),
+    ("inquisition-defends-the-diplomat", [Some(3), Some(8), Some(17)]),
+    ("invest-keeps-its-cavalry", [Some(-1), Some(-14), Some(-4)]),
+    ("korea-mines-beside-the-seowon", [Some(14), Some(-8), Some(-9)]),
+    ("kristina-builds-the-bibliotheque", [Some(-5), Some(-8), Some(0)]),
+    ("kristina-fills-to-theme", [Some(7), Some(3), Some(11)]),
+    ("land-army-asks-the-host-price", [Some(-9), Some(-4), Some(-3)]),
+    ("lane-delegates-production-2", [Some(90), Some(94), Some(90)]),
+    ("lane-great-people", [Some(0), Some(-5), Some(-2)]),
+    ("lane-release-when-hopeless", [Some(-7), Some(-7), Some(-3)]),
+    ("lane-space-race", [Some(-7), Some(2), Some(-5)]),
+    ("lane-votes-its-favor", [Some(-5), Some(-4), Some(0)]),
+    ("last-capital-war-kept", [Some(-1), Some(-9), Some(9)]),
+    ("last-charge-joins-the-army", [Some(-4), Some(-2), Some(3)]),
+    ("launch-pad-holds-its-queue", [Some(8), Some(5), Some(3)]),
+    ("launch-pad-keeps-its-rung", [Some(-6), Some(-8), Some(5)]),
+    ("launched-racer-yields-the-capital", [Some(2), Some(14), Some(3)]),
+    ("launcher-war-fights-the-faster-racer", [Some(-12), Some(-2), Some(-2)]),
+    ("launcher-war-ignores-the-edge", [Some(-6), Some(-3), Some(3)]),
+    ("launcher-war-serves-every-lane", [Some(-5), Some(3), Some(-2)]),
+    ("liberation-funds-the-congress", [Some(14), Some(1), Some(-11)]),
+    ("long-road-names-the-blocker", [Some(13), Some(-4), Some(2)]),
+    ("losing-war-skips-expansion", [Some(7), Some(3), Some(9)]),
+    ("loyalty-rate-alarm", [Some(-4), Some(-8), Some(-1)]),
+    ("luxury-asks-pay-in-strategics", [Some(0), Some(-5), Some(0)]),
+    ("luxury-asks-pay-in-strategics-2", [Some(6), Some(-10), Some(9)]),
+    ("luxury-buy-asks", [Some(2), Some(-3), Some(1)]),
+    ("luxury-swap-asks", [Some(-2), Some(5), Some(8)]),
+    ("luxury-swap-asks-2", [Some(10), Some(-4), Some(-2)]),
+    ("magnus-follows-settlers", [Some(-6), Some(-1), Some(5)]),
+    ("maintenance-aware-deck", [Some(5), Some(17), Some(8)]),
+    ("march-uses-its-moves", [Some(1), Some(-1), Some(6)]),
+    ("match-point-interception-ignores-power", [Some(0), Some(5), Some(3)]),
+    ("medina-quarter-houses-the-districts", [Some(3), Some(4), Some(16)]),
+    ("medina-spares-the-lane-multipliers", [Some(18), Some(-19), Some(0)]),
+    ("medina-yields-to-the-amenities", [Some(-5), Some(-2), Some(-9)]),
+    ("merchant-confederation-earns-its-slot", [Some(-2), Some(11), Some(3)]),
+    ("merchant-confederation-earns-its-slot-2", [Some(-2), Some(-2), Some(3)]),
+    ("military-alliance-shield-2", [Some(-2), Some(6), Some(10)]),
+    ("missionary-evades-raiders", [Some(0), Some(2), Some(6)]),
+    ("missionary-last-charge-explores", [Some(-3), Some(4), Some(9)]),
+    ("mobilization-hears-the-declaration", [Some(6), Some(2), Some(-13)]),
+    ("modernize-before-spending", [Some(13), Some(8), Some(5)]),
+    ("monument-first", [Some(-2), Some(-15), Some(-17)]),
+    ("napoleon-a-well-organised-system", [Some(0), Some(-9), Some(-4)]),
+    ("napoleon-arms-support-each-other", [Some(3), Some(6), Some(7)]),
+    ("napoleon-camps-away-from-the-enemy", [Some(-7), Some(-1), Some(10)]),
+    ("napoleon-camps-protect-each-other", [Some(6), Some(-1), Some(1)]),
+    ("napoleon-carries-the-entrenching-tool", [Some(2), Some(-8), Some(3)]),
+    ("napoleon-checks-the-report", [Some(2), Some(-5), Some(0)]),
+    ("napoleon-collects-when-surrounded", [Some(-15), Some(-2), Some(-6)]),
+    ("napoleon-cool-head", [Some(13), Some(-9), Some(4)]),
+    ("napoleon-determined-courage", [Some(0), Some(1), Some(1)]),
+    ("napoleon-establishments-before-the-army", [Some(4), Some(1), Some(5)]),
+    ("napoleon-flank-premortem", [Some(-10), Some(0), Some(-21)]),
+    ("napoleon-fortresses-spare-the-army", [Some(0), Some(14), Some(1)]),
+    ("napoleon-frontier-rests-on-nature", [Some(1), Some(-4), Some(-6)]),
+    ("napoleon-inferior-avoids-the-battle", [Some(-4), Some(-2), Some(-11)]),
+    ("napoleon-keeps-one-line", [Some(7), Some(4), Some(-3)]),
+    ("napoleon-keeps-pushing", [Some(6), Some(-9), Some(-5)]),
+    ("napoleon-leaves-no-intervals", [Some(-5), Some(2), Some(-5)]),
+    ("napoleon-makes-no-flank-march", [Some(-9), Some(-1), Some(-9)]),
+    ("napoleon-marches-to-meet-it", [Some(3), Some(1), Some(-6)]),
+    ("napoleon-masses-before-the-walls", [Some(7), Some(-6), Some(-14)]),
+    ("napoleon-objects-to-the-lost-blow", [Some(6), Some(-9), Some(-10)]),
+    ("napoleon-one-chief", [Some(-8), Some(-2), Some(-2)]),
+    ("napoleon-rallies-in-the-rear", [Some(2), Some(4), Some(-7)]),
+    ("napoleon-refuses-prepared-ground", [Some(-4), Some(0), Some(-2)]),
+    ("napoleon-reserves-every-chance", [Some(8), Some(5), Some(1)]),
+    ("napoleon-sallies-from-the-lines", [Some(-7), Some(0), Some(-4)]),
+    ("napoleon-studies-the-great-captains", [Some(-4), Some(-1), Some(-9)]),
+    ("napoleon-sustains-the-offensive", [Some(-1), Some(9), Some(7)]),
+    ("napoleon-turns-to-the-attack-with-care", [Some(6), Some(1), Some(-4)]),
+    ("napoleon-war-needs-its-objective", [Some(-9), Some(11), Some(4)]),
+    ("native-emergency-purchase-2", [Some(-3), Some(9), Some(5)]),
+    ("naval-crossing-keeps-going", [Some(-15), Some(-7), Some(-3)]),
+    ("naval-recon", [Some(21), Some(4), Some(8)]),
+    ("naval-recon-2", [Some(6), Some(3), Some(1)]),
+    ("naval-recon-3", [Some(3), Some(6), Some(7)]),
+    ("naval-threat-triage", [Some(1), Some(6), Some(4)]),
+    ("near-done-work-finishes", [Some(9), Some(1), Some(7)]),
+    ("near-rival-deterrence", [Some(-21), Some(0), Some(-14)]),
+    ("near-rival-deterrence-opens-early", [Some(13), Some(8), Some(-9)]),
+    ("nearly-built-keeps-its-queue", [Some(-4), Some(9), Some(-4)]),
+    ("never-an-empty-queue-2", [Some(-1), Some(0), Some(6)]),
+    ("no-city-limit", [Some(-13), Some(-6), Some(-22)]),
+    ("nuclear-goal-needs-a-launcher", [Some(16), Some(-5), Some(11)]),
+    ("nusantara-reads-the-coast", [Some(-3), Some(3), Some(17)]),
+    ("nusantara-settles-the-shore", [Some(-15), Some(2), Some(-3)]),
+    ("objective-board", [Some(-5), Some(-1), Some(-3)]),
+    ("one-launch-pad", [Some(1), Some(7), Some(-5)]),
+    ("one-upgrade-lifts-every-city", [Some(6), Some(13), Some(10)]),
+    ("open-city-is-the-objective", [Some(13), Some(-5), Some(4)]),
+    ("opening-defense-preempts-once", [Some(-11), Some(1), Some(1)]),
+    ("opening-defense-spares-the-holy-site", [Some(-5), Some(-2), Some(1)]),
+    ("opening-escort-stays-with-the-settler", [Some(-2), Some(3), Some(-11)]),
+    ("opening-ranged-support", [Some(7), Some(10), Some(15)]),
+    ("opening-warrior-recon-2", [Some(4), Some(10), Some(0)]),
+    ("opportunistic-war", [Some(8), Some(0), Some(10)]),
+    ("opportunistic-war-2", [Some(10), Some(2), Some(-2)]),
+    ("order-retry", [Some(-5), Some(0), Some(4)]),
+    ("outclassed-siege-stands-down", [Some(-12), Some(9), Some(-7)]),
+    ("outgrown-hold-lets-the-first-campus-through", [Some(9), Some(-1), Some(0)]),
+    ("outmatched-war-prices-the-army", [Some(2), Some(6), Some(11)]),
+    ("overdue-clock-counts-the-held-turns", [Some(12), Some(-2), Some(1)]),
+    ("overdue-settler-founds-what-it-reaches", [Some(1), Some(3), Some(3)]),
+    ("overwhelming-power-declares", [Some(4), Some(15), Some(1)]),
+    ("own-column-is-not-a-refusal", [Some(11), Some(3), Some(12)]),
+    ("own-price-answers-the-deal", [Some(3), Some(-4), Some(3)]),
+    ("own-price-proposes-the-deal", [Some(-1), Some(-13), Some(-3)]),
+    ("palace-makes-room-for-the-music", [Some(-6), Some(13), Some(-1)]),
+    ("pantheon-board", [Some(1), Some(5), Some(2)]),
+    ("parity-reads-the-front", [Some(-6), Some(-6), Some(2)]),
+    ("parity-upgrades-before-it-buys-2", [Some(6), Some(1), Some(18)]),
+    ("parity-upgrades-before-it-buys-3", [Some(-9), Some(-9), Some(-8)]),
+    ("pass-picket-2", [Some(-3), Some(-1), Some(-5)]),
+    ("passage-waits-past-the-opening", [Some(7), Some(-1), Some(0)]),
+    ("paused-district-finishes", [Some(0), Some(-4), Some(6)]),
+    ("peace-asks-a-city", [Some(14), Some(1), Some(-9)]),
+    ("peace-waits-for-the-host-minimum", [Some(-4), Some(1), Some(-10)]),
+    ("peace-when-the-war-does-not-pay", [Some(-2), Some(-5), Some(0)]),
+    ("peacetime-classical-republic", [Some(-8), Some(10), Some(3)]),
+    ("peacetime-deterrence", [Some(-8), Some(-16), Some(-14)]),
+    ("person-units-threaten-civilians", [Some(9), Some(13), Some(2)]),
+    ("phantom-capture-keeps-the-siege", [Some(0), Some(5), Some(2)]),
+    ("pillaged-districts-repair-first", [Some(5), Some(13), Some(-3)]),
+    ("pingala-earns-the-launch", [Some(9), Some(6), Some(7)]),
+    ("pingala-follows-research", [Some(8), Some(4), Some(0)]),
+    ("pingala-runway-reads-the-rate", [Some(-6), Some(-1), Some(4)]),
+    ("plant-reads-the-grid", [Some(1), Some(5), Some(-2)]),
+    ("plaza-serves-the-scientist-3", [Some(7), Some(-17), Some(1)]),
+    ("plaza-waits-for-the-backlog-builder", [Some(-10), Some(1), Some(3)]),
+    ("policy-deck-hysteresis", [Some(2), Some(-3), Some(2)]),
+    ("policy-deck-hysteresis-2", [Some(-3), Some(2), Some(9)]),
+    ("policy-swap-keeps-the-army-paid", [Some(7), Some(1), Some(-1)]),
+    ("power-the-laboratory-2", [Some(6), Some(-4), Some(-4)]),
+    ("praetorium-holds-until-loyal", [Some(-2), Some(-6), Some(-10)]),
+    ("pressed-site-sends-the-governor", [Some(-6), Some(1), Some(6)]),
+    ("prey-reads-a-steady-power", [Some(11), Some(-9), Some(8)]),
+    ("prey-war-is-kept", [Some(1), Some(-3), Some(-7)]),
+    ("price-the-suzerainty", [Some(3), Some(6), Some(-9)]),
+    ("prod-tiles-call-the-builders", [Some(5), Some(5), Some(10)]),
+    ("promote-when-wounded", [Some(9), Some(-1), Some(0)]),
+    ("prophet-builds-its-site", [Some(-8), Some(-7), Some(9)]),
+    ("prophet-race-earns-its-points", [Some(-4), Some(-3), Some(11)]),
+    ("prophet-race-holds-the-queue", [Some(9), Some(19), Some(2)]),
+    ("prophet-race-takes-a-district-slot", [Some(3), Some(4), Some(2)]),
+    ("prophet-race-takes-divine-spark", [Some(-9), Some(-1), Some(7)]),
+    ("purchases-and-founds-go-once-a-turn", [Some(-5), Some(6), Some(0)]),
+    ("quest-camp-errand", [Some(7), Some(4), Some(6)]),
+    ("quest-production", [Some(-6), Some(-14), Some(0)]),
+    ("quest-trade-route", [Some(6), Some(0), Some(3)]),
+    ("racer-blocker-declares", [Some(-21), Some(2), Some(9)]),
+    ("racer-chart-buys-the-passage", [Some(-2), Some(3), Some(3)]),
+    ("racer-keeps-the-spies", [Some(-4), Some(1), Some(-14)]),
+    ("racer-seat-claims-the-competition", [Some(7), Some(4), Some(15)]),
+    ("racer-seat-statue-civic-first", [Some(0), Some(13), Some(-8)]),
+    ("racer-spies-search-for-the-pad", [Some(7), Some(-3), Some(0)]),
+    ("raid-pillage-prizes", [Some(-2), Some(4), Some(-3)]),
+    ("raided-city-builds-its-walls", [Some(-16), Some(-1), Some(2)]),
+    ("raiders-holding-a-settler-are-hunted", [Some(3), Some(-11), Some(-6)]),
+    ("raids-cut-tourism", [Some(-6), Some(-10), Some(11)]),
+    ("ranged-before-melee", [Some(-4), Some(3), Some(0)]),
+    ("ranged-hp-reserve", [Some(-7), Some(7), Some(3)]),
+    ("rapid-city-expansion-2", [Some(20), Some(14), Some(26)]),
+    ("raze-a-doomed-capture", [Some(-2), Some(-1), Some(-5)]),
+    ("recon-replacement", [Some(-14), Some(-4), Some(-1)]),
+    ("recorded-tactical-step", [Some(0), Some(10), Some(2)]),
+    ("recovery-holds-the-muster", [Some(5), Some(2), Some(-1)]),
+    ("recovery-keeps-a-winning-war", [Some(9), Some(11), Some(0)]),
+    ("recovery-needs-the-deficit", [Some(-3), Some(5), Some(3)]),
+    ("recovery-peace-waits", [Some(9), Some(-7), Some(7)]),
+    ("recovery-reads-the-war", [Some(-4), Some(-3), Some(3)]),
+    ("refused-friendship-waits", [Some(-1), Some(-2), Some(-10)]),
+    ("relief-column-marches", [Some(8), Some(-3), Some(-1)]),
+    ("relief-targets-the-siege", [Some(16), Some(-8), Some(-10)]),
+    ("religion-finishes-majorities", [Some(8), Some(5), Some(0)]),
+    ("religion-lane-hands-over", [Some(-1), Some(-12), Some(-6)]),
+    ("religion-lane-spreads-from-founding", [Some(0), Some(-11), Some(-1)]),
+    ("religion-race-is-closed", [Some(7), Some(6), Some(-6)]),
+    ("religion-seat-builds-holy-sites", [Some(-13), Some(12), Some(13)]),
+    ("religion-seat-builds-the-worship-house", [Some(9), Some(-1), Some(7)]),
+    ("religion-seat-charts-the-rivals", [Some(13), Some(7), Some(3)]),
+    ("religion-seat-claims-the-mahabodhi", [Some(4), Some(10), Some(10)]),
+    ("religion-seat-counts-the-pressure", [Some(9), Some(1), Some(4)]),
+    ("religion-seat-defends-its-faith", [Some(-7), Some(-1), Some(15)]),
+    ("religion-seat-earns-its-prophet", [Some(-2), Some(5), Some(2)]),
+    ("religion-seat-enhances-before-the-inquisition", [Some(9), Some(-11), Some(-2)]),
+    ("religion-seat-fields-apostles", [Some(-3), Some(-8), Some(1)]),
+    ("religion-seat-first-shrine", [Some(-1), Some(-3), Some(1)]),
+    ("religion-seat-founds-first", [Some(-8), Some(6), Some(-8)]),
+    ("religion-seat-guards-the-race", [Some(-5), Some(-9), Some(12)]),
+    ("religion-seat-keeps-the-guard", [Some(-2), Some(8), Some(-5)]),
+    ("religion-seat-presses-the-campaign", [Some(-9), Some(-2), Some(1)]),
+    ("religion-seat-second-city-first", [Some(4), Some(0), Some(-4)]),
+    ("religion-seat-seeks-the-unseen-rival", [Some(6), Some(9), Some(4)]),
+    ("religion-seat-slots-the-orders", [Some(7), Some(2), Some(3)]),
+    ("religion-seat-spends-the-bank", [Some(17), Some(1), Some(6)]),
+    ("religion-seat-takes-the-debater", [Some(-6), Some(-15), Some(-2)]),
+    ("religion-seat-takes-the-faith-beliefs", [Some(-5), Some(-3), Some(5)]),
+    ("religion-seat-third-city-first", [Some(-3), Some(-8), Some(3)]),
+    ("religion-sues-peace", [Some(7), Some(12), Some(0)]),
+    ("religious-defence-scales", [Some(0), Some(14), Some(-6)]),
+    ("religious-match-point-defence", [Some(-6), Some(0), Some(1)]),
+    ("religious-seat-dedicates-to-the-evangelists", [Some(-3), Some(10), Some(8)]),
+    ("religious-veto-defence", [Some(-6), Some(-2), Some(10)]),
+    ("religious-veto-defence-2", [Some(1), Some(3), Some(-6)]),
+    ("research-alliance-first", [Some(-1), Some(2), Some(6)]),
+    ("retainers-garrison-the-short-cities", [Some(5), Some(-6), Some(0)]),
+    ("retainers-leads-an-amenity-crisis", [Some(-16), Some(-2), Some(-3)]),
+    ("retainers-prices-the-coming-garrisons", [Some(1), Some(-5), Some(11)]),
+    ("revealed-launch-tech-takes-the-slot", [Some(-4), Some(18), Some(-4)]),
+    ("risk-is-priced", [Some(-14), Some(4), Some(-11)]),
+    ("royal-society-feeds-the-launch", [Some(15), Some(10), Some(15)]),
+    ("runaway-expander-counter", [Some(14), Some(0), Some(-10)]),
+    ("russia-settles-the-tundra", [Some(-3), Some(8), Some(13)]),
+    ("safe-capital-yields-the-falling-city", [Some(2), Some(-6), Some(5)]),
+    ("safest-stand", [Some(13), Some(4), Some(-6)]),
+    ("sanctuary-yields-a-held-queue", [Some(17), Some(-2), Some(4)]),
+    ("satellite-holds-the-pad", [Some(-4), Some(0), Some(6)]),
+    ("saved-envoys-work-the-takeover", [Some(4), Some(-11), Some(11)]),
+    ("saved-work-is-seen", [Some(-13), Some(-3), Some(2)]),
+    ("science-building-first", [Some(2), Some(1), Some(7)]),
+    ("science-campus-and-library-pass-the-claims", [Some(-6), Some(-8), Some(-4)]),
+    ("science-campus-before-repeat-settler", [Some(-1), Some(-7), Some(-3)]),
+    ("science-chain-alarm", [Some(-6), Some(14), Some(2)]),
+    ("science-chain-crosses-window", [Some(-4), Some(6), Some(-2)]),
+    ("science-denial-every-pad", [Some(2), Some(-5), Some(-1)]),
+    ("science-denial-spy-reads-the-leader", [Some(-3), Some(10), Some(8)]),
+    ("science-denial-trains-spies", [Some(4), Some(-2), Some(-3)]),
+    ("science-denounce-names-the-leader", [Some(-7), Some(5), Some(-2)]),
+    ("science-denounce-waits-for-the-race", [Some(14), Some(-1), Some(8)]),
+    ("science-drive-answers-from-the-pad-2", [Some(-3), Some(-3), Some(10)]),
+    ("science-drive-answers-the-launch", [Some(15), Some(10), Some(16)]),
+    ("science-drive-leads-beside-the-lane", [Some(-4), Some(-8), Some(-5)]),
+    ("science-expansion-phase", [Some(-7), Some(-1), Some(-4)]),
+    ("science-gold-buys-the-library", [Some(16), Some(3), Some(6)]),
+    ("science-heads-keep-their-queue", [Some(4), Some(2), Some(10)]),
+    ("science-ladder-takes-the-merchant-republic", [Some(-4), Some(-7), Some(7)]),
+    ("science-lane-outlasts-the-futile-counter", [Some(10), Some(2), Some(-3)]),
+    ("science-multiplier-payoff", [Some(11), Some(-3), Some(3)]),
+    ("science-power-buys-fuel", [Some(3), Some(-1), Some(-7)]),
+    ("science-road-builds-its-eurekas", [Some(-4), Some(-14), Some(11)]),
+    ("science-road-earns-its-eurekas", [Some(5), Some(-3), Some(-10)]),
+    ("science-seat-allies", [Some(3), Some(-1), Some(-7)]),
+    ("science-seat-builds-the-statue", [Some(8), Some(21), Some(18)]),
+    ("science-seat-campus-before-the-settler", [Some(-6), Some(0), Some(-2)]),
+    ("science-seat-monuments", [Some(9), Some(0), Some(5)]),
+    ("science-seat-races-the-congress", [Some(-12), Some(-13), Some(9)]),
+    ("science-seat-writes-first", [Some(3), Some(-4), Some(-3)]),
+    ("science-specializes-earlier", [Some(6), Some(11), Some(-4)]),
+    ("science-suppression-hits-the-pads", [Some(0), Some(1), Some(-8)]),
+    ("science-threat-denial", [Some(-16), Some(-4), Some(-5)]),
+    ("science-victory-drive", [Some(8), Some(10), Some(-6)]),
+    ("science-victory-drive-2", [Some(2), Some(3), Some(10)]),
+    ("score-seat-builds-the-bath", [Some(-9), Some(-4), Some(3)]),
+    ("score-seat-fills-its-district-slots", [Some(-3), Some(-9), Some(1)]),
+    ("score-seat-founds-early", [Some(18), Some(16), Some(21)]),
+    ("score-seat-holds-its-faith-strikes", [Some(10), Some(-8), Some(5)]),
+    ("score-seat-keeps-friends", [Some(-6), Some(-12), Some(4)]),
+    ("score-seat-raises-wonders-2", [Some(12), Some(-5), Some(-4)]),
+    ("score-seat-raises-wonders-3", [Some(4), Some(-10), Some(-6)]),
+    ("score-seat-takes-what-pays", [Some(0), Some(-18), Some(-13)]),
+    ("score-seat-takes-what-pays-2", [Some(3), Some(13), Some(10)]),
+    ("scout-first-opening", [Some(-12), Some(9), Some(2)]),
+    ("sea-scout-claims-the-queue", [Some(1), Some(-19), Some(11)]),
+    ("sea-scout-claims-the-queue-2", [Some(-8), Some(7), Some(-1)]),
+    ("second-city-closes-the-book", [Some(4), Some(-9), Some(4)]),
+    ("seen-pad-starts-the-denial", [Some(15), Some(-5), Some(0)]),
+    ("settle-sooner", [Some(14), Some(10), Some(4)]),
+    ("settlement-gap-target", [Some(0), Some(-14), Some(-5)]),
+    ("settler-backlog-brake", [Some(4), Some(-10), Some(10)]),
+    ("settler-before-the-navy", [Some(-15), Some(9), Some(-16)]),
+    ("settler-brake-counts-the-wanderer", [Some(3), Some(-7), Some(11)]),
+    ("settler-brake-counts-the-wanderer-2", [Some(0), Some(11), Some(-6)]),
+    ("settler-card-needs-a-settler", [Some(4), Some(8), Some(4)]),
+    ("settler-claims-ask-the-site-gate", [Some(-8), Some(-4), Some(15)]),
+    ("settler-detour-stays-near", [Some(1), Some(14), Some(4)]),
+    ("settler-factory-coordination", [Some(0), Some(19), Some(-3)]),
+    ("settler-fallback-takes-seen-ground", [Some(17), Some(5), Some(10)]),
+    ("settler-founds-under-raiders", [Some(6), Some(0), Some(-3)]),
+    ("settler-guard-holds", [Some(7), Some(3), Some(0)]),
+    ("settler-keeps-its-named-site", [Some(9), Some(4), Some(8)]),
+    ("settler-never-idles", [Some(55), Some(46), Some(35)]),
+    ("settler-pump-leans-on-production", [Some(4), Some(7), Some(-4)]),
+    ("settler-shelters-from-the-war-2", [Some(3), Some(-6), Some(-3)]),
+    ("settler-shelters-from-the-war-3", [Some(0), Some(0), Some(-12)]),
+    ("settler-stall-counts-turns", [Some(5), Some(0), Some(16)]),
+    ("settler-threat-detour", [Some(-5), Some(-17), Some(-2)]),
+    ("settler-walk-deadline", [Some(-4), Some(7), Some(4)]),
+    ("settler-walks-to-the-better-site", [Some(-6), Some(-10), Some(-1)]),
+    ("shared-danger", [Some(-11), Some(-6), Some(0)]),
+    ("shooters-man-the-capital", [Some(6), Some(1), Some(-10)]),
+    ("siege-at-the-walls-dies-first", [Some(1), Some(5), Some(7)]),
+    ("siege-budget-counts-the-ram", [Some(-6), Some(6), Some(-8)]),
+    ("siege-budget-counts-what-fires", [Some(1), Some(1), Some(-6)]),
+    ("siege-buys-the-gun-resource", [Some(-1), Some(-1), Some(-3)]),
+    ("siege-buys-the-passage", [Some(-6), Some(10), Some(0)]),
+    ("siege-commitment", [Some(4), Some(-3), Some(-12)]),
+    ("siege-counts-posted-shooters", [Some(6), Some(6), Some(5)]),
+    ("siege-force-keeps-its-members", [Some(-4), Some(-6), Some(-4)]),
+    ("siege-goes-on-the-forecast", [Some(3), Some(1), Some(5)]),
+    ("siege-guns-take-a-reachable-post", [Some(-1), Some(-6), Some(5)]),
+    ("siege-holds-a-breach", [Some(5), Some(-9), Some(1)]),
+    ("siege-is-progress-2", [Some(15), Some(9), Some(4)]),
+    ("siege-is-progress-3", [Some(9), Some(0), Some(-10)]),
+    ("siege-members-use-their-moves", [Some(-5), Some(1), Some(2)]),
+    ("siege-needs-a-breaker", [Some(5), Some(2), Some(-6)]),
+    ("siege-positive-damage-budget", [Some(14), Some(-6), Some(4)]),
+    ("siege-promotions-open-the-walls", [Some(-15), Some(11), Some(-1)]),
+    ("siege-rally-holds", [Some(7), Some(1), Some(-1)]),
+    ("siege-target-needs-a-road", [Some(-2), Some(4), Some(-6)]),
+    ("siege-train", [Some(3), Some(-8), Some(-5)]),
+    ("siege-train-upgrades-first", [Some(-1), Some(2), Some(7)]),
+    ("slot-kind-tiebreak", [Some(5), Some(3), Some(9)]),
+    ("slots-survive-the-roll", [Some(-2), Some(2), Some(3)]),
+    ("solvency-first-trade-slot", [Some(10), Some(-5), Some(-12)]),
+    ("solvent-or-hold", [Some(0), Some(6), Some(6)]),
+    ("space-city-leans-on-production", [Some(-13), Some(0), Some(-3)]),
+    ("space-denial-spies-from-rocketry", [Some(9), Some(-10), Some(5)]),
+    ("space-people-call-the-projects", [Some(9), Some(7), Some(-4)]),
+    ("space-person-is-worth-the-wait", [Some(-3), Some(3), Some(-9)]),
+    ("spaceport-above-the-sea", [Some(-4), Some(9), Some(6)]),
+    ("spared-soldiers-come-to-every-city-2", [Some(9), Some(0), Some(1)]),
+    ("spared-soldiers-come-to-the-capital", [Some(2), Some(0), Some(-5)]),
+    ("spears-answer-the-horse", [Some(3), Some(-4), Some(-8)]),
+    ("spies-mass-on-the-leading-racer", [Some(7), None, None]),
+    ("spies-price-the-science-head", [Some(-6), Some(1), Some(-2)]),
+    ("spreader-steps-out-of-the-apostle", [Some(7), Some(4), Some(-3)]),
+    ("spreaders-spread-before-they-chart", [Some(12), Some(6), Some(7)]),
+    ("stacked-great-people-step-apart", [Some(-3), Some(-12), Some(5)]),
+    ("stacked-shooter-steps-out", [Some(-10), Some(-4), Some(-3)]),
+    ("stacked-soldiers-step-apart", [Some(-3), Some(-9), Some(-2)]),
+    ("stage-march-keeps-to-land", [Some(-7), Some(9), Some(8)]),
+    ("staged-siege-keeps-its-breakers", [Some(2), Some(13), Some(1)]),
+    ("staging-column-passes-through", [Some(-2), Some(-1), Some(1)]),
+    ("staging-gun-reads-the-shared-danger", [Some(-10), Some(-8), Some(14)]),
+    ("staging-gun-remembers-hostiles", [Some(-6), Some(3), Some(-2)]),
+    ("staging-gun-trusts-its-escort", [Some(1), Some(1), Some(-4)]),
+    ("staging-gun-trusts-its-escort-2", [Some(1), Some(3), Some(-7)]),
+    ("staging-reaches-the-border", [Some(-10), Some(-6), Some(2)]),
+    ("stale-swap-reads-the-march", [Some(8), Some(-5), Some(3)]),
+    ("stall-rebases-on-new-walls", [Some(6), Some(2), Some(-11)]),
+    ("stall-waits-for-the-breach", [Some(-7), Some(1), Some(9)]),
+    ("stalled-conquest-takes-science", [Some(58), Some(44), Some(42)]),
+    ("stalled-expansion-hands-over-the-lane", [Some(10), Some(3), Some(-4)]),
+    ("stalled-peace-spares-the-counter", [Some(1), Some(8), Some(12)]),
+    ("stalled-settler-keeps-its-safe-site", [Some(-7), Some(5), Some(2)]),
+    ("stalled-settler-takes-a-safe-site", [Some(7), Some(13), Some(8)]),
+    ("stalled-spreader-braves-the-march", [Some(-7), Some(8), Some(2)]),
+    ("stalled-surge-takes-the-peace", [Some(-4), Some(-7), Some(-3)]),
+    ("standing-still-is-a-risk", [Some(-9), Some(7), Some(-5)]),
+    ("statue-civic-before-the-match-point", [Some(8), Some(-1), Some(4)]),
+    ("statue-civic-skips-the-tier-two-wait", [Some(10), Some(0), Some(7)]),
+    ("statue-claim-counts-to-twenty", [Some(-6), Some(1), Some(-2)]),
+    ("statue-outranks-the-lost-race", [Some(4), Some(9), Some(-9)]),
+    ("statue-road-takes-celestial-navigation", [Some(-2), Some(12), Some(-7)]),
+    ("stranded-scientist-frees-the-queue", [Some(-4), Some(-2), Some(1)]),
+    ("stranded-scientist-passes-the-claim", [Some(-1), Some(-10), Some(5)]),
+    ("stranded-scientist-passes-the-claim-2", [Some(-8), Some(4), Some(4)]),
+    ("stranded-settler-discount", [Some(-6), Some(-2), Some(-9)]),
+    ("stranded-settler-leaves-the-corridor", [Some(-6), Some(-10), Some(3)]),
+    ("strategic-deposit-prey", [Some(7), Some(8), Some(4)]),
+    ("strategic-wonders", [Some(4), Some(8), Some(11)]),
+    ("strike-reach", [Some(15), Some(-4), Some(4)]),
+    ("stuck-trade-slot-reclaims-the-market", [Some(9), Some(-4), Some(-1)]),
+    ("surge-arm-yields-to-the-capture", [Some(1), Some(-14), Some(1)]),
+    ("surprise-war-mobilization", [Some(-4), Some(-7), Some(7)]),
+    ("swap-rotation", [Some(-14), Some(2), Some(-3)]),
+    ("sweden-builds-open-air-museums", [Some(0), Some(15), Some(3)]),
+    ("tagma-timing-needs-the-edge", [Some(-6), Some(-6), Some(-1)]),
+    ("taken-settler-is-retaken", [Some(3), Some(-3), Some(1)]),
+    ("the-giant-gets-the-peace-offer", [Some(-1), Some(-6), Some(-4)]),
+    ("the-worked-backlog-gets-its-builder-first", [Some(0), Some(-6), Some(2)]),
+    ("theology-fights-count-the-host-edge", [Some(8), Some(-6), Some(-4)]),
+    ("theology-fights-only-to-win", [Some(9), Some(5), Some(-6)]),
+    ("threatened-city-buys-its-defender-2", [Some(12), Some(-5), Some(-10)]),
+    ("threatened-city-reserve", [Some(10), Some(-4), Some(-3)]),
+    ("tier-gap-priced-once", [Some(10), Some(1), Some(1)]),
+    ("tier-gap-reads-the-fielded-line", [Some(0), Some(8), Some(-7)]),
+    ("tourism-land-reservation", [Some(3), Some(8), Some(-8)]),
+    ("tower-assault", [Some(0), Some(12), Some(12)]),
+    ("trade-building-before-bankruptcy-2", [Some(7), Some(6), Some(8)]),
+    ("trade-district-before-the-library", [Some(6), Some(18), Some(25)]),
+    ("trade-district-follows-the-campus", [Some(8), Some(9), Some(4)]),
+    ("trade-growth-to-district", [Some(2), Some(-1), Some(-3)]),
+    ("trade-production-to-launch", [Some(4), Some(3), Some(-1)]),
+    ("trade-quotes-pay-the-lump", [Some(-1), Some(-1), Some(6)]),
+    ("trade-route-network", [Some(-1), Some(1), Some(3)]),
+    ("trader-braves-the-far-raid", [Some(7), Some(3), Some(25)]),
+    ("trader-fills-the-idle-route", [Some(28), Some(22), Some(13)]),
+    ("treasury-at-work-2", [Some(-4), Some(-3), Some(3)]),
+    ("tribute-and-friendship-land", [Some(8), Some(-1), Some(0)]),
+    ("tribute-buys-the-friendship", [Some(16), Some(4), Some(7)]),
+    ("tribute-buys-the-friendship-2", [Some(-11), Some(-1), Some(0)]),
+    ("tribute-warms-the-neighbour", [Some(4), Some(-14), Some(5)]),
+    ("unbreachable-capital-yields-the-front", [Some(5), Some(-9), Some(0)]),
+    ("unchosen-war-takes-the-first-peace", [Some(8), Some(1), Some(7)]),
+    ("unfriendly-soldiers-make-a-neighbour", [Some(-7), Some(10), Some(3)]),
+    ("unique-improvement-closes-the-dark-age", [Some(-2), Some(8), Some(8)]),
+    ("unique-unit-preference", [Some(2), Some(6), Some(-4)]),
+    ("unit-cost-efficiency", [Some(5), Some(3), Some(-6)]),
+    ("unseen-capital-is-unseen", [Some(-7), Some(0), Some(-15)]),
+    ("unwalled-target-declares-into-the-strike", [Some(8), Some(-1), Some(2)]),
+    ("upkeep-reserve", [Some(0), Some(-4), Some(-1)]),
+    ("upkeep-spares-the-amenity-repair", [Some(1), Some(7), Some(14)]),
+    ("upkeep-waits-for-the-income", [Some(5), Some(-4), Some(-5)]),
+    ("urban-planning-fills-the-slot", [Some(15), Some(4), Some(17)]),
+    ("urgent-denial-needs-the-edge", [Some(-6), Some(-5), Some(4)]),
+    ("veterans-withdraw-early", [Some(-6), Some(-9), Some(2)]),
+    ("victory-portfolio", [Some(-20), Some(-12), Some(-26)]),
+    ("wall-sortie-skips-the-encampment", [Some(1), Some(4), Some(1)]),
+    ("walls-after-districts", [Some(-2), Some(2), Some(-3)]),
+    ("walls-for-the-war-front", [Some(8), Some(1), Some(15)]),
+    ("wanted-deposit-outruns-the-near-job", [Some(2), Some(8), Some(9)]),
+    ("war-bill-prices-the-tier-gap", [Some(5), Some(-2), Some(-3)]),
+    ("war-defense-spends-the-runway", [Some(-1), Some(-6), Some(0)]),
+    ("war-economy", [Some(9), Some(-4), Some(0)]),
+    ("war-faith-buys-the-army", [Some(7), Some(-6), Some(-2)]),
+    ("war-in-hand-buys-the-gun-resource", [Some(-6), Some(7), Some(-6)]),
+    ("war-kills-the-bands-2", [Some(0), Some(-1), Some(-3)]),
+    ("war-learns-the-castle", [Some(-3), Some(-16), Some(-2)]),
+    ("war-policy-via-board", [Some(-7), Some(10), Some(0)]),
+    ("war-raids-the-pads", [Some(-5), Some(7), Some(-4)]),
+    ("war-reinforcement", [Some(1), Some(-12), Some(12)]),
+    ("war-target-prices-the-walls", [Some(1), Some(0), Some(10)]),
+    ("watched-capital-keeps-its-defender-gold", [Some(4), Some(-1), Some(-1)]),
+    ("watched-capital-trains-its-defender", [Some(-3), Some(-17), Some(1)]),
+    ("weather-damage-is-not-a-siege", [Some(-6), Some(-2), Some(9)]),
+    ("whole-turn-backtrack-guard", [Some(11), Some(-2), Some(7)]),
+    ("wide-map-capacity", [Some(23), Some(23), Some(21)]),
+    ("wing-capital-spotting", [Some(-16), Some(12), Some(-2)]),
+    ("wonder-adjacent-sites-2", [Some(-2), Some(1), Some(3)]),
+    ("wonder-ring-recon", [Some(3), Some(-1), Some(-1)]),
+    ("wonder-score-tally", [Some(0), Some(11), Some(-1)]),
+    ("world-leader-outvotes-the-self-votes", [Some(-2), Some(-4), Some(8)]),
+    ("world-religion-condemns-the-faith", [Some(-8), Some(-3), Some(-10)]),
+    ("world-religion-condemns-the-faith-2", [Some(4), Some(5), Some(-4)]),
+    ("wounded-ship-sails-on", [Some(-17), Some(1), Some(-4)]),
+    ("wounded-spreader-spends-far-from-home", [Some(-4), Some(12), Some(2)]),
+    ("wounded-taker-finishes-the-breach", [Some(-14), Some(3), Some(7)]),
+    ("wounded-walks-home-to-heal", [Some(11), Some(-7), Some(9)]),
 ];
 
 #[rustfmt::skip]
@@ -7929,20 +7110,18 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "amenity-district-path", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(9), wins_prior_10k: Some(17), win_diff_pp: Some(0.220736), posterior_pp: Some(11.500915), posterior_se_pp: Some(8.515459), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.343, win_z: 0.778, share_delta_pp: 0.086, share_z: 0.944, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "amenity-project-preemption", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(26), wins_prior_10k: Some(-34), win_diff_pp: Some(-0.037946), posterior_pp: Some(-0.579866), posterior_se_pp: Some(12.814024), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.515, win_z: 1.347, share_delta_pp: 0.062, share_z: 0.787, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "apostle-promotion-by-role", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(12), wins_prior_10k: Some(16), win_diff_pp: Some(0.133468), posterior_pp: Some(6.102099), posterior_se_pp: Some(10.821961), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.488, win_z: 1.11, share_delta_pp: 0.009, share_z: 0.1, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "army-target-weighs-enemy", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-1), wins_prior_10k: Some(18), win_diff_pp: Some(0.098436), posterior_pp: Some(4.708189), posterior_se_pp: Some(10.494744), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.026, win_z: -0.058, share_delta_pp: -0.071, share_z: -0.77, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
+    GeneVerdict { tag: "army-target-weighs-enemy", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(-1), wins_prior_10k: Some(18), win_diff_pp: Some(0.098436), posterior_pp: Some(4.708189), posterior_se_pp: Some(10.494744), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.026, win_z: -0.058, share_delta_pp: -0.071, share_z: -0.77, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "barbarian-bargain", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(22), wins_prior_10k: Some(10), win_diff_pp: Some(0.322761), posterior_pp: Some(16.41034), posterior_se_pp: Some(10.942339), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.879, win_z: 2.013, share_delta_pp: 0.131, share_z: 1.474, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "barbarian-ranged-answer", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(-2), wins_prior_10k: Some(17), win_diff_pp: Some(0.194468), posterior_pp: Some(10.931114), posterior_se_pp: Some(10.506421), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.095, win_z: -0.216, share_delta_pp: -0.008, share_z: -0.093, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "barbarian-scouts-are-scouts", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(1), wins_prior_10k: Some(12), win_diff_pp: Some(0.542033), posterior_pp: Some(29.535753), posterior_se_pp: Some(11.143814), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.037, win_z: 0.085, share_delta_pp: 0.131, share_z: 1.443, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "blind-objective-strength", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-23), wins_prior_10k: Some(0), win_diff_pp: Some(0.185599), posterior_pp: Some(10.786338), posterior_se_pp: Some(10.431471), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.458, win_z: -1.197, share_delta_pp: 0.042, share_z: 0.546, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "blind-objective-units", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(2), wins_prior_10k: Some(0), win_diff_pp: Some(0.009017), posterior_pp: Some(0.293538), posterior_se_pp: Some(8.178949), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.031, win_z: 0.083, share_delta_pp: -0.095, share_z: -1.209, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "bounded-recovery", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(23), wins_prior_10k: Some(29), win_diff_pp: Some(0.602307), posterior_pp: Some(31.029126), posterior_se_pp: Some(8.476105), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.904, win_z: 2.094, share_delta_pp: 0.296, share_z: 3.353, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "builder-barbarian-safety", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(13), wins_prior_10k: Some(-10), win_diff_pp: Some(0.077422), posterior_pp: Some(3.322829), posterior_se_pp: Some(10.068339), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.255, win_z: 0.67, share_delta_pp: 0.023, share_z: 0.295, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "buildings-before-projects", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(13), wins_prior_10k: Some(61), win_diff_pp: Some(0.567693), posterior_pp: Some(28.304902), posterior_se_pp: Some(11.64753), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.534, win_z: 1.214, share_delta_pp: 0.059, share_z: 0.654, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "camp-party", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(28), wins_prior_10k: Some(-15), win_diff_pp: Some(0.398999), posterior_pp: Some(22.420326), posterior_se_pp: Some(12.741517), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.566, win_z: 1.481, share_delta_pp: 0.059, share_z: 0.746, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "campus-adjacency-threshold", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(21), wins_prior_10k: Some(-18), win_diff_pp: Some(-0.007025), posterior_pp: Some(0.159571), posterior_se_pp: Some(19.440709), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.425, win_z: 1.115, share_delta_pp: 0.016, share_z: 0.208, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "come-ashore", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-3), wins_prior_10k: Some(5), win_diff_pp: Some(0.124668), posterior_pp: Some(7.026062), posterior_se_pp: Some(8.597676), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.102, win_z: -0.232, share_delta_pp: -0.035, share_z: -0.381, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "competition-victory-points", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(35), wins_prior_10k: Some(0), win_diff_pp: Some(0.309119), posterior_pp: Some(15.760591), posterior_se_pp: Some(17.698531), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.702, win_z: 1.841, share_delta_pp: 0.037, share_z: 0.463, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "coordinated-finish", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(0), wins_prior_10k: None, win_diff_pp: Some(-0.008735), posterior_pp: Some(-0.436761), posterior_se_pp: Some(19.047677), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.009, win_z: -0.023, share_delta_pp: 0.074, share_z: 0.943, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "culture-building-debt", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(15), wins_prior_10k: Some(24), win_diff_pp: Some(0.486116), posterior_pp: Some(25.813208), posterior_se_pp: Some(12.82409), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.58, win_z: 1.328, share_delta_pp: 0.087, share_z: 0.957, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "district-coverage", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(14), wins_prior_10k: Some(-22), win_diff_pp: Some(0.008266), posterior_pp: Some(0.19452), posterior_se_pp: Some(10.3006), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.28, win_z: 0.736, share_delta_pp: 0.166, share_z: 2.158, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "engine-faith-price", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(63), wins_prior_10k: None, win_diff_pp: Some(1.259609), posterior_pp: Some(62.980433), posterior_se_pp: Some(19.232589), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.26, win_z: 3.275, share_delta_pp: 0.089, share_z: 1.125, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
@@ -7951,18 +7130,15 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "great-person-housing", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(38), wins_prior_10k: Some(94), win_diff_pp: Some(1.583612), posterior_pp: Some(84.173107), posterior_se_pp: Some(10.509873), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.499, win_z: 3.464, share_delta_pp: 0.375, share_z: 4.121, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "housing-research", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-5), wins_prior_10k: Some(-17), win_diff_pp: Some(-0.009393), posterior_pp: Some(0.465459), posterior_se_pp: Some(11.264612), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.107, win_z: -0.282, share_delta_pp: -0.004, share_z: -0.048, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "idle-faith-patronage", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-1), wins_prior_10k: Some(39), win_diff_pp: Some(0.505304), posterior_pp: Some(25.778142), posterior_se_pp: Some(7.31643), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.056, win_z: -0.127, share_delta_pp: 0.148, share_z: 1.622, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "lane-culture-spending", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(9), wins_prior_10k: Some(8), win_diff_pp: Some(0.172513), posterior_pp: Some(8.564803), posterior_se_pp: Some(12.159394), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.187, win_z: 0.486, share_delta_pp: -0.01, share_z: -0.13, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-great-people", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(33), wins_prior_10k: Some(-3), win_diff_pp: Some(0.262286), posterior_pp: Some(13.24308), posterior_se_pp: Some(17.90329), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.66, win_z: 1.717, share_delta_pp: 0.1, share_z: 1.261, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-space-race", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(-12), wins_prior_10k: Some(11), win_diff_pp: Some(0.010148), posterior_pp: Some(1.30902), posterior_se_pp: Some(12.141457), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.239, win_z: -0.632, share_delta_pp: -0.104, share_z: -1.317, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "loyalty-rate-alarm", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(5), wins_prior_10k: Some(38), win_diff_pp: Some(0.752269), posterior_pp: Some(39.929305), posterior_se_pp: Some(9.323774), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.207, win_z: 0.473, share_delta_pp: 0.188, share_z: 2.083, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "maintenance-aware-deck", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(61), wins_prior_10k: None, win_diff_pp: Some(1.229909), posterior_pp: Some(61.49546), posterior_se_pp: Some(19.045342), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.23, win_z: 3.229, share_delta_pp: 0.341, share_z: 4.381, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "naval-recon", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(17), wins_prior_10k: Some(-20), win_diff_pp: Some(-0.045836), posterior_pp: Some(-3.061334), posterior_se_pp: Some(8.280916), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.353, win_z: 0.917, share_delta_pp: 0.066, share_z: 0.83, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "one-launch-pad", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(19), wins_prior_10k: Some(-11), win_diff_pp: Some(0.235943), posterior_pp: Some(11.406528), posterior_se_pp: Some(8.259198), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.374, win_z: 0.97, share_delta_pp: 0.031, share_z: 0.395, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "one-shot-recovery", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(8), wins_prior_10k: Some(-8), win_diff_pp: Some(-0.022638), posterior_pp: Some(-1.894908), posterior_se_pp: Some(12.019236), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.159, win_z: 0.418, share_delta_pp: 0.053, share_z: 0.671, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "opportunistic-war", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(39), wins_prior_10k: Some(49), win_diff_pp: Some(0.904992), posterior_pp: Some(48.055552), posterior_se_pp: Some(14.27792), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.531, win_z: 3.564, share_delta_pp: 0.482, share_z: 5.452, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "pantheon-board", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(5), wins_prior_10k: None, win_diff_pp: Some(0.106576), posterior_pp: Some(5.328802), posterior_se_pp: Some(19.058715), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.107, win_z: 0.28, share_delta_pp: 0.013, share_z: 0.169, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "peacetime-deterrence", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(16), wins_prior_10k: Some(21), win_diff_pp: Some(0.349649), posterior_pp: Some(18.012148), posterior_se_pp: Some(8.565639), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.617, win_z: 1.413, share_delta_pp: 0.039, share_z: 0.427, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "power-the-laboratory", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(14), wins_prior_10k: Some(-8), win_diff_pp: Some(0.035908), posterior_pp: Some(0.603865), posterior_se_pp: Some(11.964935), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.29, win_z: 0.762, share_delta_pp: 0.054, share_z: 0.695, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "price-the-suzerainty", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(55), wins_prior_10k: None, win_diff_pp: Some(1.11297), posterior_pp: Some(55.648484), posterior_se_pp: Some(19.144988), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.113, win_z: 2.907, share_delta_pp: 0.337, share_z: 4.293, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "promote-when-wounded", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(7), wins_prior_10k: None, win_diff_pp: Some(0.143269), posterior_pp: Some(7.163433), posterior_se_pp: Some(19.219865), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.143, win_z: 0.373, share_delta_pp: 0.025, share_z: 0.317, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "raid-pillage-prizes", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(43), wins_prior_10k: Some(53), win_diff_pp: Some(1.016339), posterior_pp: Some(53.890257), posterior_se_pp: Some(14.608934), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.698, win_z: 3.94, share_delta_pp: 0.407, share_z: 4.569, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
@@ -7971,7 +7147,6 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "relief-targets-the-siege", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(18), wins_prior_10k: Some(6), win_diff_pp: Some(0.191188), posterior_pp: Some(9.598962), posterior_se_pp: Some(8.511735), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.71, win_z: 1.628, share_delta_pp: 0.013, share_z: 0.138, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "religion-sues-peace", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(5), wins_prior_10k: Some(-18), win_diff_pp: Some(0.120977), posterior_pp: Some(6.548389), posterior_se_pp: Some(8.778382), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.091, win_z: 0.238, share_delta_pp: -0.006, share_z: -0.074, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "religious-defence-scales", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(12), wins_prior_10k: Some(-8), win_diff_pp: Some(0.01249), posterior_pp: Some(-0.269738), posterior_se_pp: Some(12.17978), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.238, win_z: 0.619, share_delta_pp: -0.063, share_z: -0.802, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "research-tier-premium", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(29), wins_prior_10k: Some(-6), win_diff_pp: Some(0.191249), posterior_pp: Some(9.651653), posterior_se_pp: Some(17.243946), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.575, win_z: 1.503, share_delta_pp: 0.079, share_z: 1.01, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "science-multiplier-payoff", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(23), wins_prior_10k: Some(-8), win_diff_pp: Some(0.120995), posterior_pp: Some(5.644704), posterior_se_pp: Some(15.161652), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.459, win_z: 1.206, share_delta_pp: 0.076, share_z: 0.964, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "settle-sooner", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(19), wins_prior_10k: Some(28), win_diff_pp: Some(0.654906), posterior_pp: Some(34.563276), posterior_se_pp: Some(10.399355), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.764, win_z: 1.748, share_delta_pp: 0.123, share_z: 1.352, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "settlement-gap-target", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(14), wins_prior_10k: None, win_diff_pp: Some(0.286513), posterior_pp: Some(14.32565), posterior_se_pp: Some(18.969806), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.287, win_z: 0.755, share_delta_pp: 0.055, share_z: 0.707, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },

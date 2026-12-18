@@ -139,16 +139,10 @@ fn a_built_monument_is_not_claimed_again() {
         .is_some());
 }
 
-fn seat_v2() -> AdvancedAi {
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_culture_seat_monuments_2();
-    ai
-}
-
 #[test]
 fn culture_seat_monuments_2_is_opt_in() {
-    super::super::test_support::opt_in_off_in_both_controllers("culture-seat-monuments-2", |ai| {
-        ai.culture_seat_monuments_2
+    super::super::test_support::opt_in_off_in_both_controllers("culture-seat-monuments", |ai| {
+        ai.culture_seat_monuments
     });
 }
 
@@ -214,121 +208,6 @@ fn at_war_with_a_soldier_beside_one_city() -> (Game, Vec<u32>, Item) {
             .insert(Game::item_progress_key(&monument), 50.0);
     }
     (game, vec![capital, second_city], monument)
-}
-
-/// At war with a major, version one claims nothing anywhere; version two
-/// claims the capital's Monument and holds the second city, which has the
-/// rival's soldier beside it.
-#[test]
-fn version_two_claims_through_the_war_outside_the_soldiers_reach() {
-    let (game, cities, monument) = at_war_with_a_soldier_beside_one_city();
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 6,
-        assessed_turn: 0,
-        rush: false,
-    };
-
-    let mut v1 = game.clone();
-    seat(VictoryTarget::Culture, true).claim_culture_monuments(&mut v1, 0, &plan);
-    for cid in &cities {
-        assert_eq!(
-            v1.cities[cid].queue.first(),
-            Some(&unit("scout")),
-            "v1 holds at war"
-        );
-    }
-
-    let ai = seat_v2();
-    let mut v2 = game.clone();
-    ai.claim_culture_monuments(&mut v2, 0, &plan);
-    assert_eq!(
-        v2.cities[&cities[0]].queue.first(),
-        Some(&monument),
-        "the capital, out of the soldier's reach, claims its Monument"
-    );
-    assert!(ai.culture_monument_holds(&v2, 0, cities[0], &plan, &monument));
-    assert_eq!(
-        v2.cities[&cities[1]].queue.first(),
-        Some(&unit("scout")),
-        "the city with the soldier beside it keeps its queue"
-    );
-    assert!(ai.culture_monument_item(&v2, 0, cities[1], &plan).is_none());
-}
-
-/// A near-done Monument goes before a Shrine that version one keeps; Walls
-/// keep their place under either version.
-#[test]
-fn a_near_done_monument_goes_before_a_kept_head() {
-    let (game, cities, monument) = two_cities();
-    let shrine = Item::Building {
-        building: crate::name!("shrine"),
-    };
-    let walls = Item::Building {
-        building: crate::name!("walls"),
-    };
-    let mut busy = game.clone();
-    busy.cities.get_mut(&cities[0]).unwrap().queue = vec![shrine.clone()];
-    busy.cities.get_mut(&cities[1]).unwrap().queue = vec![walls.clone()];
-
-    let mut v1 = busy.clone();
-    claim(&seat(VictoryTarget::Culture, true), &mut v1);
-    assert_eq!(
-        v1.cities[&cities[0]].queue.first(),
-        Some(&shrine),
-        "v1 keeps the Shrine"
-    );
-
-    let ai = seat_v2();
-    let plan = ai.assess(&busy, 0);
-    assert!(ai.culture_monument_finishes_first(&busy, 0, cities[0], &plan, &monument));
-    assert!(!seat(VictoryTarget::Culture, true)
-        .culture_monument_finishes_first(&busy, 0, cities[0], &plan, &monument));
-    let mut v2 = busy.clone();
-    claim(&ai, &mut v2);
-    assert_eq!(
-        v2.cities[&cities[0]].queue.first(),
-        Some(&monument),
-        "the near-done Monument goes first"
-    );
-    assert_eq!(
-        v2.cities[&cities[1]].queue.first(),
-        Some(&walls),
-        "Walls keep their place"
-    );
-}
-
-/// A Monument far from done is no near-done Monument: version two keeps
-/// version one's holds for it.
-#[test]
-fn a_young_monument_keeps_version_ones_holds() {
-    let (mut game, cities, monument) = two_cities();
-    let ai = seat_v2();
-    let key = Game::item_progress_key(&monument);
-    let young = (1..30).rev().find(|banked| {
-        game.cities
-            .get_mut(&cities[0])
-            .unwrap()
-            .production_progress
-            .insert(key.clone(), *banked as f64);
-        let plan = ai.assess(&game, 0);
-        ai.culture_monument_item(&game, 0, cities[0], &plan)
-            .is_some()
-            && !ai.culture_monument_finishes_first(&game, 0, cities[0], &plan, &monument)
-    });
-    assert!(
-        young.is_some(),
-        "fixture: a claimable Monument far from done"
-    );
-    let shrine = Item::Building {
-        building: crate::name!("shrine"),
-    };
-    game.cities.get_mut(&cities[0]).unwrap().queue = vec![shrine.clone()];
-    claim(&ai, &mut game);
-    assert_eq!(game.cities[&cities[0]].queue.first(), Some(&shrine));
 }
 
 // ---- `science-seat-monuments` ----------------------------------------------
@@ -513,26 +392,6 @@ fn science_settlers_and_walls_keep_a_science_seats_queue() {
     );
 }
 
-/// Version two's near-done pass stays the Culture seat's: a Science seat
-/// with both genes keeps its Library ahead of a near-done Monument.
-#[test]
-fn the_near_done_pass_stays_on_the_culture_seat() {
-    let (mut game, cities, monument) = three_cities();
-    game.cities.get_mut(&cities[0]).unwrap().queue = vec![building("library")];
-    let mut ai = science_seat(true);
-    ai.enable_culture_seat_monuments_2();
-    let plan = ai.assess(&game, 0);
-    assert!(ai
-        .culture_monument_item(&game, 0, cities[0], &plan)
-        .is_some());
-    assert!(!ai.culture_monument_finishes_first(&game, 0, cities[0], &plan, &monument));
-    claim(&ai, &mut game);
-    assert_eq!(
-        game.cities[&cities[0]].queue.first(),
-        Some(&building("library"))
-    );
-}
-
 /// A Culture seat plays as before with the Science gene on: the same heads
 /// after the claim on an open board and at war, and no claim through the war
 /// for version one.
@@ -559,7 +418,7 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
     for v2 in [false, true] {
         let mut culture = seat(VictoryTarget::Culture, true);
         if v2 {
-            culture.enable_culture_seat_monuments_2();
+            culture.enable_culture_seat_monuments();
         }
         let mut both = culture.clone();
         both.enable_science_seat_monuments();

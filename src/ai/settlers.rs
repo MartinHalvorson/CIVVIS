@@ -213,9 +213,7 @@ impl BasicAi {
     /// oscillating between two — and in all three cases it is not going to
     /// found a city on its own.
     pub(super) fn refresh_settler_idle(&mut self, g: &Game, pid: usize) {
-        if !(self.settler_strand_discount
-            || self.settler_backlog_brake
-            || self.settler_backlog_brake_2)
+        if !(self.settler_strand_discount || self.settler_backlog_brake)
             || self.settler_idle_turn == Some(g.turn)
         {
             return;
@@ -1072,14 +1070,12 @@ impl BasicAi {
         // twelve turns so its replacement may start — and the replacement
         // refuses the same sites. See `settler_backlog_brake`.
         let v1_scope = self.settler_backlog_brake && n_cities >= Self::SETTLER_BACKLOG_MIN_CITIES;
-        let v2_scope =
-            self.settler_backlog_brake_2 && n_cities >= Self::SETTLER_BACKLOG_V2_MIN_CITIES;
-        let parked = if v1_scope || v2_scope {
+        let parked = if v1_scope {
             self.parked_settlers(g, pid, Self::SETTLER_BACKLOG_IDLE_TURNS)
         } else {
             0
         };
-        let parked_brake = (v1_scope || v2_scope) && parked > 0;
+        let parked_brake = v1_scope && parked > 0;
         let none_in_flight = !parked_brake
             && !self.delegated_wanderer_hold
             && settlers.saturating_sub(stranded) < pipeline;

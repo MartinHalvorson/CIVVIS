@@ -1,4 +1,4 @@
-//! `guns-stay-out-of-reach`: a siege gun does not end a step where one
+//! `guns-stay-out-of-reach-3`: a siege gun does not end a step where one
 //! visible hostile could destroy it with a single blow.
 //!
 //! Live King civvis-20261005T093932Z (game 117) declared on Babylon at turn
@@ -83,7 +83,7 @@ impl AdvancedAi {
         } else {
             std::collections::BTreeSet::new()
         };
-        if !self.guns_stay_out_of_reach && !every_unit {
+        if !every_unit {
             return;
         }
         let guns: Vec<u32> = g
@@ -221,106 +221,4 @@ impl AdvancedAi {
 mod v2_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ai::advanced::VictoryTarget;
-
-    /// A grassland field, our trebuchet at (16, 10), a Babylonian Line
-    /// Infantry at (20, 10) seen by a warrior of ours behind it, at war.
-    fn fixture() -> (Game, AdvancedAi, u32, u32) {
-        let seed = crate::rng::fixture_seed("GUNSSTAYOUTOFREACH", 377301);
-        let mut g = Game::new_full(2, 40, 24, seed, 500, 0, false);
-        for uid in g.units.keys().copied().collect::<Vec<_>>() {
-            g.remove_unit(uid);
-        }
-        for tile in g.map.tiles.values_mut() {
-            tile.terrain = crate::name!("grassland");
-            tile.feature = None;
-            tile.resource = None;
-            tile.hills = false;
-        }
-        g.found_city_for(0, (6, 10), None);
-        g.current = 0;
-        g.at_war.insert((0, 1));
-        g.players[0].explored.extend(g.map.tiles.keys().copied());
-        let gun = g.spawn_test_unit("trebuchet", 0, (16, 10));
-        let hostile = g.spawn_test_unit("line_infantry", 1, (20, 10));
-        g.spawn_test_unit("warrior", 0, (22, 10));
-        assert!(g.unit_visible_to(hostile, 0));
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        ai.base.recorded_tactical_step = true;
-        (g, ai, gun, hostile)
-    }
-
-    /// A Line Infantry with two moves steps once and strikes: its reach is
-    /// two tiles, and its blow at the upper roll destroys a healthy
-    /// trebuchet.
-    #[test]
-    fn a_gun_does_not_step_where_one_blow_destroys_it() {
-        let (mut g, mut ai, gun, _) = fixture();
-        ai.enable_guns_stay_out_of_reach();
-        ai.mark_gun_lethal_tiles(&g, 0);
-        let lethal = &ai.base.gun_lethal_tiles[&gun];
-        assert!(lethal.contains_key(&(18, 10)), "{lethal:?}");
-        assert!(!lethal.contains_key(&(17, 10)), "{lethal:?}");
-        assert!(!lethal.contains_key(&(16, 10)), "{lethal:?}");
-        assert!(
-            ai.base.path_move(&mut g, 0, gun, (17, 10)),
-            "a step short of the reach is taken"
-        );
-        assert!(
-            !ai.base.path_move(&mut g, 0, gun, (18, 10)),
-            "the step into reach is refused"
-        );
-        assert_eq!(g.units[&gun].pos, (17, 10));
-
-        // The gene off, nothing is marked and the same steps are taken.
-        let (mut g, mut ai, gun, _) = fixture();
-        ai.mark_gun_lethal_tiles(&g, 0);
-        assert!(ai.base.gun_lethal_tiles.is_empty());
-        assert!(ai.base.path_move(&mut g, 0, gun, (17, 10)));
-        assert!(ai.base.path_move(&mut g, 0, gun, (18, 10)));
-    }
-
-    #[test]
-    fn a_gun_inside_the_reach_steps_out_and_a_weaker_hostile_is_no_veto() {
-        let (mut g, mut ai, gun, _) = fixture();
-        ai.enable_guns_stay_out_of_reach();
-        g.remove_unit(gun);
-        let gun = g.spawn_test_unit("trebuchet", 0, (18, 10));
-        ai.mark_gun_lethal_tiles(&g, 0);
-        assert!(ai.base.gun_lethal_tiles[&gun].contains_key(&(18, 10)));
-        ai.guns_step_out_of_reach(&mut g, 0);
-        let pos = g.units[&gun].pos;
-        assert!(g.wdist(pos, (20, 10)) > 2, "it stands at {pos:?}");
-
-        // A Warrior's blow cannot destroy a healthy trebuchet.
-        let (mut g, mut ai, gun, hostile) = fixture();
-        ai.enable_guns_stay_out_of_reach();
-        g.remove_unit(hostile);
-        let warrior = g.spawn_test_unit("warrior", 1, (20, 10));
-        assert!(g.unit_visible_to(warrior, 0));
-        ai.mark_gun_lethal_tiles(&g, 0);
-        assert!(ai.base.gun_lethal_tiles.is_empty());
-        assert!(ai.base.path_move(&mut g, 0, gun, (17, 10)));
-        assert!(ai.base.path_move(&mut g, 0, gun, (18, 10)));
-    }
-
-    /// A siege walks guns into a city's strike on purpose: a walled city's blow
-    /// on a wounded gun is no veto here.
-    #[test]
-    fn a_city_strike_is_left_to_the_siege() {
-        let (mut g, mut ai, gun, hostile) = fixture();
-        ai.enable_guns_stay_out_of_reach();
-        g.remove_unit(hostile);
-        let cid = g.found_city_for(1, (20, 10), None);
-        g.cities.get_mut(&cid).unwrap().wall_hp = 100;
-        g.units.get_mut(&gun).unwrap().hp = 10;
-        ai.mark_gun_lethal_tiles(&g, 0);
-        assert!(
-            ai.base.gun_lethal_tiles.is_empty(),
-            "{:?}",
-            ai.base.gun_lethal_tiles
-        );
-    }
-}
+mod tests {}

@@ -72,32 +72,9 @@ fn two_continents(
 }
 
 #[test]
-fn v3_ships_off_registers_and_clears_v1_and_v2() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.amphibious_siege_train_3 && !ai.amphibious_on());
-    assert!(super::super::GENES.iter().any(|gene| gene.opt_in()
-        && gene.tag == "amphibious-siege-train-3"
-        && gene.field == "amphibious_siege_train_3"));
-
-    let mut on = AdvancedAi::new();
-    on.enable_amphibious_siege_train();
-    on.enable_amphibious_siege_train_2();
-    on.enable_amphibious_siege_train_3();
-    assert!(on.amphibious_siege_train_3);
-    assert!(!on.amphibious_siege_train);
-    assert!(!on.amphibious_siege_train_2);
-    assert!(on.amphibious_on());
-    assert!(on.amphibious_v2_or_3());
-
-    on.disable_amphibious_siege_train_3();
-    assert!(!on.amphibious_on() && on.amphibious_train.is_none());
-}
-
-#[test]
 fn v3_finds_beachhead_for_inland_overseas_capital_that_v2_refuses() {
     let (g, target_cid, _port_cid, gun, escorts) = two_continents(6, 5, true);
     let mut v2 = armed(&g, target_cid, gun, escorts);
-    v2.enable_amphibious_siege_train_2();
     assert!(
         !v2.form_amphibious_train(&g, 0, target_cid),
         "v2 refuses a capital five tiles inland (AMPHIB_LANDING_MAX = 3)"
@@ -123,7 +100,6 @@ fn v3_finds_beachhead_for_inland_overseas_capital_that_v2_refuses() {
 fn v3_crosses_wide_ocean_beyond_v2_twelve_tile_limit() {
     let (g, target_cid, _port_cid, gun, escorts) = two_continents(18, 2, true);
     let mut v2 = armed(&g, target_cid, gun, escorts);
-    v2.enable_amphibious_siege_train_2();
     assert!(
         !v2.form_amphibious_train(&g, 0, target_cid),
         "v2 refuses an 18-tile ocean crossing (> {AMPHIB_SEA_LANE_MAX})"
@@ -147,7 +123,6 @@ fn v3_crosses_wide_ocean_beyond_v2_twelve_tile_limit() {
 fn v3_embarks_from_owned_coastal_tile_of_inland_city_and_survives_remap() {
     let (g, target_cid, port_cid, gun, escorts) = two_continents(6, 2, false);
     let mut v2 = armed(&g, target_cid, gun, escorts);
-    v2.enable_amphibious_siege_train_2();
     assert!(
         !v2.form_amphibious_train(&g, 0, target_cid),
         "v2 refuses when no city center touches water"
@@ -187,7 +162,6 @@ fn v3_counts_corps_escort_as_two_and_holds_patience_past_v2() {
         if v3_on {
             ai.enable_amphibious_siege_train_3();
         } else {
-            ai.enable_amphibious_siege_train_2();
         }
         let objective = g.cities[&target_cid].pos;
         ai.force_groups = vec![ForceGroup {

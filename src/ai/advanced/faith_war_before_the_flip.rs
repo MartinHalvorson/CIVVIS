@@ -481,16 +481,6 @@ impl AdvancedAi {
         if Self::our_cities_falling(g, pid) {
             holds.push(("falling", "a city of ours is falling".to_string()));
         }
-        if !small_world && !self.war_is_affordable(g, pid) {
-            let reserve = 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
-            holds.push((
-                "treasury",
-                format!(
-                    "the treasury reserve: {:.0} gold of {reserve:.0} needed",
-                    g.players[pid].gold
-                ),
-            ));
-        }
         let per_turn = g.players[pid].gold_per_turn;
         if !small_world && per_turn < 0.0 {
             holds.push(("income", format!("our income is {per_turn:.1} gold a turn")));

@@ -50,9 +50,6 @@
 //! to a declaration on a major passes here. Off, nothing reads it and every
 //! opening is what it was.
 
-mod declared_objective;
-pub(crate) use declared_objective::DeclaredCapture;
-
 use super::assault_forecast::{AssaultCorps, ShortOf, CALIBRATED_FROM, HIGH_BIN_TAKEN};
 use super::AdvancedAi;
 use crate::game::Game;
@@ -112,9 +109,6 @@ pub(crate) struct CaptureMemo {
     turn: u32,
     windows: BTreeMap<usize, Option<usize>>,
     reported_runway: BTreeSet<usize>,
-    /// `declared-capture-is-the-objective`: this turn's Go readings, by
-    /// target. See `declaration_needs_a_capture/declared_objective.rs`.
-    go: BTreeMap<usize, CaptureReading>,
 }
 
 /// The raw reading whose calibrated value is `bar` against `walls`.
@@ -150,18 +144,6 @@ fn pool_member(g: &Game, pid: usize, uid: u32) -> bool {
         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
         && ((spec.class == "military" && (spec.is_melee_capable() || spec.has_ranged_attack()))
             || SUPPORT_KINDS.contains(&unit.kind.as_str()))
-}
-
-/// Our pool members within [`POOL_TURNS`] turns of their moves of `pos`.
-fn pool_in_reach(g: &Game, pid: usize, pos: Pos) -> Vec<u32> {
-    g.player_unit_ids(pid)
-        .into_iter()
-        .filter(|uid| pool_member(g, pid, *uid))
-        .filter(|uid| {
-            let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
-            g.wdist(g.units[uid].pos, pos) <= reach
-        })
-        .collect()
 }
 
 /// Whether `uid` can open the walls of `cid`: a land siege gun, or a Ram or
@@ -216,10 +198,8 @@ impl AdvancedAi {
                 memo.turn = g.turn;
                 memo.windows.clear();
                 memo.reported_runway.clear();
-                memo.go.clear();
             }
             memo.windows.insert(target, window);
-            declared_objective::remember_go(&mut memo, target, &verdict);
             window
         });
         let Some(window) = window else { return true };
@@ -415,16 +395,6 @@ impl AdvancedAi {
                    corps.members.len(), pool.len(); city.pos);
             chance >= DECLARE_P
         })
-    }
-
-    fn capture_reading(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        pool: &[u32],
-    ) -> Option<CaptureReading> {
-        self.capture_reading_inner(g, pid, cid, pool, true)
     }
 
     fn capture_reading_inner(

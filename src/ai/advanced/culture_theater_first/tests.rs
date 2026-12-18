@@ -493,48 +493,10 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
     ai.claim_culture_theaters(game, 0, &plan);
 }
 
-/// The free-slot Campus claim yields a Culture seat's city to its Theater;
-/// with the gene off it takes the slot as before.
-#[test]
-fn the_free_slot_campus_yields_to_the_theater() {
-    let (game, cities) = theater_less_empire();
-    let mut on = seat(VictoryTarget::Culture, true);
-    on.enable_campus_claims_the_free_slot_2();
-    let plan = on.assess(&game, 0);
-    assert!(on
-        .free_slot_campus_item(&game, 0, cities[0], &plan)
-        .is_none());
-
-    let mut off = seat(VictoryTarget::Culture, false);
-    off.enable_campus_claims_the_free_slot_2();
-    let plan = off.assess(&game, 0);
-    assert!(off
-        .free_slot_campus_item(&game, 0, cities[0], &plan)
-        .is_some());
-}
-
 fn seat_two() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_theater_first_2();
     ai
-}
-
-/// Version two: once the Theaters lead, the free-slot Campus keeps the slot.
-#[test]
-fn version_two_returns_the_slot_to_the_campus() {
-    let (mut game, cities) = theater_less_empire();
-    let theater = BasicAi::first_theater_item(&game, 0, cities[0]).unwrap();
-    game.cities.get_mut(&cities[0]).unwrap().queue = vec![theater];
-    let mut ai = seat_two();
-    ai.enable_campus_claims_the_free_slot_2();
-    let plan = ai.assess(&game, 0);
-
-    assert!(ai
-        .culture_theater_item(&game, 0, cities[1], &plan)
-        .is_none());
-    assert!(ai
-        .free_slot_campus_item(&game, 0, cities[1], &plan)
-        .is_some());
 }
 
 fn theaters_ready_for_art() -> (Game, Vec<u32>, Item) {

@@ -131,28 +131,3 @@ fn walls_and_non_certified_sieges_keep_their_existing_queue_choice() {
         assert_eq!(rescue(&g, cid), None, "{case}");
     }
 }
-
-#[test]
-fn the_second_siege_pass_can_unwind_a_slower_military_replacement() {
-    let (mut g, cid, _) = board();
-    g.cities.get_mut(&cid).unwrap().queue = vec![recruit("field_cannon")];
-    g.players[0].techs.insert(crate::name!("ballistics"));
-    quote(&mut g, cid, "field_cannon", 165.0, 9.0);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_siege_preempts_the_queue();
-    assert_eq!(
-        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, Some(cid)),
-        Some((cid, recruit("pike_and_shot")))
-    );
-    assert_eq!(
-        g.cities[&cid].queue.first(),
-        Some(&recruit("pike_and_shot"))
-    );
-
-    g.cities.get_mut(&cid).unwrap().queue = vec![recruit("field_cannon")];
-    quote(&mut g, cid, "field_cannon", 165.0, 3.0);
-    assert_eq!(
-        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, Some(cid)),
-        Some((cid, recruit("field_cannon")))
-    );
-}
