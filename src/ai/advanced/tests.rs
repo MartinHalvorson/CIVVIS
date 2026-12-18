@@ -7764,8 +7764,9 @@ fn ships_do_not_satisfy_a_domination_land_army_target() {
     for _ in 0..4 {
         game.spawn_test_unit("warrior", 1, muster);
     }
+    game.at_war.insert((0, 1));
     let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
-    domination.enable_peacetime_deterrence();
+    domination.enable_army_target_weighs_the_enemy();
     let ground_target = domination.enemy_weighted_army_target(&game, 0, 12);
     assert!(ground_target > 12);
     let land_power = game.land_military_power(0);
@@ -7790,7 +7791,7 @@ fn ships_do_not_satisfy_a_domination_land_army_target() {
     );
 
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
-    science.enable_peacetime_deterrence();
+    science.enable_army_target_weighs_the_enemy();
     assert_eq!(science.enemy_weighted_army_target(&game, 0, 12), 12);
 }
 

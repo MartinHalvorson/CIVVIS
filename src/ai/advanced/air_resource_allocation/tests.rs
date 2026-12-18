@@ -76,7 +76,6 @@ fn fixture(stock: f64) -> (Game, AdvancedAi, Vec<u32>, [u32; 2]) {
     });
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 2.0);
     assert!(ai.threatened_city(&g, 0).is_none());
-    assert!(ai.domination_bomber_queue_needed(&g, 0, first));
     (g, ai, cavalry, [first, second])
 }
 

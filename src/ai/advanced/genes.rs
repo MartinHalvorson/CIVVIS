@@ -241,16 +241,6 @@ pub const GENES: &[Gene] = &[
     // Sizing the army against the rival rather than against our own city
     // count, before as well as during the war.
     Gene { tag: "army-target-weighs-enemy", field: "army_target_weighs_enemy", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_army_target_weighs_the_enemy, disable: AdvancedAi::disable_army_target_weighs_the_enemy },
-    // ⚠ And the wartime repair above still wakes up only once the war has
-    // started. Measured on run `civvis-20260803T220954Z` (Rome, 250 turns):
-    // seven cities founded by t123, Mali declared at t157 holding **894
-    // military against our 481**, and six of the seven were taken at
-    // loyalty 100 — sieges, not revolts — including Rome itself at t225.
-    // We issued zero war orders and sixteen refused peace requests. A
-    // target that asks "who could kill me" only after the declaration is
-    // asking too late; this floor asks it of the strongest MET major in
-    // peacetime, under its own far smaller ceiling.
-    Gene { tag: "peacetime-deterrence", field: "peacetime_deterrence", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_peacetime_deterrence, disable: AdvancedAi::disable_peacetime_deterrence },
     // ⚠⚠ WARS ARE REACHED BUT NEVER CONVERTED. Across the fifteen live
     // Settler games of 2026-08-07/08 the ledger records four war
     // declarations and ZERO city captures, and the score losses (639-1317,
