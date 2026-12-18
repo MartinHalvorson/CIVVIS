@@ -291,7 +291,7 @@ mod tests {
             ..still
         };
         assert!(strike_probability(&best) < 0.8);
-        assert!(STRIKE_RATE_MAJOR < STRIKE_RATE_BARBARIAN);
+        const { assert!(STRIKE_RATE_MAJOR < STRIKE_RATE_BARBARIAN) };
     }
 
     #[test]
