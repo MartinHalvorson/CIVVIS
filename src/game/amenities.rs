@@ -1070,6 +1070,26 @@ struct LuxuryAllocBoardKey {
     garrison_sig: u64,
 }
 
+/// ★ One step of [`LuxuryAllocBoardKey`]'s folds: multiply, then shift the
+/// high bits down. Multiplying by an odd constant carries a difference only
+/// toward the high bits, so two inputs that differ only at the top cancel:
+/// two cities whose Power went from 0.0 to 2.0 on one turn (bit 62 of each
+/// `f64`) left the seat's key unchanged, and a split kept from before the
+/// plants came on answered after it (`CIVVIS_AMENITY_CACHE_AUDIT`, 10
+/// players, turn 150). The shift spreads each difference into bits the next
+/// multiplication carries.
+trait KeyMix {
+    fn key_mix(self) -> u64;
+}
+
+impl KeyMix for u64 {
+    #[inline(always)]
+    fn key_mix(self) -> u64 {
+        let state = self.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        state ^ (state >> 29)
+    }
+}
+
 struct LuxuryAllocBoardSlot {
     key: LuxuryAllocBoardKey,
     rules_weak: Weak<crate::rules::Rules>,
@@ -3357,11 +3377,10 @@ impl Game {
         cities: &[&City],
         tables: &AmenityRuleTables,
     ) -> Option<LuxuryAllocBoardKey> {
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
         let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let player = &self.players[pid];
         let mix_str = |acc: &mut u64, s: &str| {
-            *acc = (*acc ^ hash_bytes_fast(s.as_bytes())).wrapping_mul(MUL);
+            *acc = (*acc ^ hash_bytes_fast(s.as_bytes())).key_mix();
         };
         let mut player_sig = (tech_bits as u64)
             ^ ((tech_bits >> 64) as u64).rotate_left(13)
@@ -3373,7 +3392,7 @@ impl Game {
                 | (u64::from(player.is_minor) << 61)
                 | (u64::from(player.is_barbarian) << 62)
                 | (u64::from(player.is_free_city) << 63)))
-            .wrapping_mul(MUL);
+            .key_mix();
         mix_str(&mut player_sig, player.civ.as_str());
         if let Some(gov) = player.government.as_deref() {
             mix_str(&mut player_sig, gov);
@@ -3384,36 +3403,36 @@ impl Game {
         if let Some(rel) = player.religion.as_deref() {
             mix_str(&mut player_sig, rel);
         }
-        player_sig = (player_sig ^ (player.governors.len() as u64)).wrapping_mul(MUL);
+        player_sig = (player_sig ^ (player.governors.len() as u64)).key_mix();
         for &gcid in &player.governors {
-            player_sig = (player_sig ^ u64::from(gcid)).wrapping_mul(MUL);
+            player_sig = (player_sig ^ u64::from(gcid)).key_mix();
         }
-        player_sig = (player_sig ^ (player.governor_roster.len() as u64)).wrapping_mul(MUL);
+        player_sig = (player_sig ^ (player.governor_roster.len() as u64)).key_mix();
         for (gname, gstate) in &player.governor_roster {
             let established = self
                 .established_roster_governor(pid, *gname, gstate)
                 .unwrap_or(u32::MAX);
             let active = self.turn >= gstate.disabled_until;
-            player_sig = (player_sig ^ u64::from(gname.id())).wrapping_mul(MUL);
+            player_sig = (player_sig ^ u64::from(gname.id())).key_mix();
             player_sig = (player_sig
                 ^ ((u64::from(gstate.city.unwrap_or(u32::MAX)) << 32)
                     | u64::from(established)
                     | (u64::from(active) << 63)))
-                .wrapping_mul(MUL);
+                .key_mix();
             for promo in &gstate.promotions {
                 mix_str(&mut player_sig, promo.as_str());
             }
         }
-        player_sig = (player_sig ^ (player.city_power.len() as u64)).wrapping_mul(MUL);
+        player_sig = (player_sig ^ (player.city_power.len() as u64)).key_mix();
         for (&pcid, &pwr) in &player.city_power {
-            player_sig = (player_sig ^ ((u64::from(pcid) << 32) ^ pwr.to_bits())).wrapping_mul(MUL);
+            player_sig = (player_sig ^ ((u64::from(pcid) << 32) ^ pwr.to_bits())).key_mix();
         }
         player_sig ^= player_sig >> 29;
         let mut wdp = (self.wars.len() as u64)
-            .wrapping_mul(MUL)
+            .key_mix()
             .wrapping_add(self.at_war.len() as u64);
         for &(a, b) in &self.at_war {
-            wdp = (wdp ^ (((a as u64) << 32) | (b as u64))).wrapping_mul(MUL);
+            wdp = (wdp ^ (((a as u64) << 32) | (b as u64))).key_mix();
         }
         let mut active_deals = 0u64;
         for deal in &self.active_trade_deals {
@@ -3422,22 +3441,22 @@ impl Game {
                 let mut d = ((deal.from as u64) << 16) ^ (deal.to as u64);
                 for (res, &amt) in &deal.offer.resources {
                     let rh = hash_bytes_fast(res.as_bytes());
-                    d = (d ^ rh ^ (amt as u64)).wrapping_mul(MUL);
+                    d = (d ^ rh ^ (amt as u64)).key_mix();
                 }
                 for (res, &amt) in &deal.request.resources {
                     let rh = hash_bytes_fast(res.as_bytes());
-                    d = (d ^ rh ^ ((amt as u64).rotate_left(17))).wrapping_mul(MUL);
+                    d = (d ^ rh ^ ((amt as u64).rotate_left(17))).key_mix();
                 }
-                wdp = (wdp ^ d).wrapping_mul(MUL);
+                wdp = (wdp ^ d).key_mix();
             }
         }
-        wdp = (wdp ^ active_deals ^ (u64::from(player.anarchy_turns > 0) << 63)).wrapping_mul(MUL);
-        wdp = (wdp ^ (self.war_weariness_amenity_loss(pid) as u64)).wrapping_mul(MUL);
-        wdp = (wdp ^ (player.policies.len() as u64)).wrapping_mul(MUL);
+        wdp = (wdp ^ active_deals ^ (u64::from(player.anarchy_turns > 0) << 63)).key_mix();
+        wdp = (wdp ^ (self.war_weariness_amenity_loss(pid) as u64)).key_mix();
+        wdp = (wdp ^ (player.policies.len() as u64)).key_mix();
         let mut has_garrison_policy = false;
         for &p in &player.policies {
             let pid_u = p.id() as usize;
-            wdp = (wdp ^ (pid_u as u64)).wrapping_mul(MUL);
+            wdp = (wdp ^ (pid_u as u64)).key_mix();
             if player.anarchy_turns == 0 && tables.policy_has_garrison_amenity(p) {
                 has_garrison_policy = true;
             }
@@ -3455,7 +3474,7 @@ impl Game {
 
         let city_stamps = self.cities.vision_stamps();
         let has_roster = !player.governor_roster.is_empty();
-        let mut other_sig = self.game_speed.scale(100.0).to_bits().wrapping_mul(MUL)
+        let mut other_sig = self.game_speed.scale(100.0).to_bits().key_mix()
             ^ city_stamps.owned(pid).rotate_left(13);
         mix_str(&mut other_sig, self.base_ruleset.id());
         let check_amenity_rel = !tables.belief_amenity_two_specialty_cards.is_empty();
@@ -3470,9 +3489,9 @@ impl Game {
                     ^ ((p.id as u64) << 48)
                     ^ (u64::from(p.alive) << 40)
                     ^ (suz_u << 16))
-                    .wrapping_mul(MUL);
+                    .key_mix();
                 if suz == Some(pid) || (has_roster && p.alive) {
-                    other_sig = (other_sig ^ city_stamps.owned(p.id)).wrapping_mul(MUL);
+                    other_sig = (other_sig ^ city_stamps.owned(p.id)).key_mix();
                     mix_str(&mut other_sig, p.civ.as_str());
                 }
                 if p.alive && (suz == Some(pid) || (has_alliances && suz.is_some())) {
@@ -3493,11 +3512,11 @@ impl Game {
                     ^ ((p.id as u64) << 16)
                     ^ (p.religion_beliefs.len() as u64)
                     ^ 0x5555_0001)
-                    .wrapping_mul(MUL);
+                    .key_mix();
                 mix_str(&mut other_sig, rel);
                 for &belief in &p.religion_beliefs {
                     let bid = belief.id() as usize;
-                    other_sig = (other_sig ^ (bid as u64)).wrapping_mul(MUL);
+                    other_sig = (other_sig ^ (bid as u64)).key_mix();
                     if check_amenity_rel
                         && !any_amenity_religion
                         && tables.belief_has_amenity_two_specialty(belief)
@@ -3526,7 +3545,7 @@ impl Game {
             if (cs_candidate_mask & 8) != 0 && self.grants_city_state_unique_bonus(pid, "Muscat") {
                 cs_bits |= 8;
             }
-            other_sig = (other_sig ^ (cs_bits << 56)).wrapping_mul(MUL);
+            other_sig = (other_sig ^ (cs_bits << 56)).key_mix();
         }
         other_sig ^= other_sig >> 29;
 
@@ -3536,59 +3555,58 @@ impl Game {
                 ^ ((u64::from(c.id) << 32)
                     | (u64::from(c.pop as u32) << 16)
                     | (u64::from(c.is_capital) << 62)))
-                .wrapping_mul(MUL);
+                .key_mix();
             oc = (oc
                 ^ (((c.pos.0 as i64 as u64) << 32)
                     | (c.pos.1 as u32 as u64)
                     | (u64::from(c.encampment_pillaged) << 63)))
-                .wrapping_mul(MUL);
-            oc = (oc ^ (c.original_owner as u64)).wrapping_mul(MUL);
+                .key_mix();
+            oc = (oc ^ (c.original_owner as u64)).key_mix();
             let proj_id = match c.queue.first() {
                 Some(Item::Project { project }) => project.id(),
                 _ => u32::MAX,
             };
-            oc = (oc ^ u64::from(proj_id)).wrapping_mul(MUL);
+            oc = (oc ^ u64::from(proj_id)).key_mix();
             let mut dist_count = 0u64;
             for &(d, ref positions) in &c.districts.0 {
                 let did = u64::from(d.id());
                 dist_count += positions.len() as u64;
                 for &p in positions {
-                    oc = (oc ^ (did ^ ((p.0 as u64) << 16) ^ (p.1 as u64))).wrapping_mul(MUL);
+                    oc = (oc ^ (did ^ ((p.0 as u64) << 16) ^ (p.1 as u64))).key_mix();
                 }
             }
-            oc = (oc ^ dist_count).wrapping_mul(MUL);
+            oc = (oc ^ dist_count).key_mix();
             let mut bldg_count = 0u64;
             if !c.buildings.is_empty() {
                 for &b in &c.buildings {
                     if tables.building_affects_luxury_alloc(b) {
                         bldg_count += 1;
-                        oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                        oc = (oc ^ u64::from(b.id())).key_mix();
                     }
                 }
             }
-            oc = (oc ^ bldg_count).wrapping_mul(MUL);
+            oc = (oc ^ bldg_count).key_mix();
             let mut pillaged_count = 0u64;
             if !c.pillaged_buildings.is_empty() {
                 for &b in &c.pillaged_buildings {
                     if tables.building_affects_luxury_alloc(b) {
                         pillaged_count += 1;
-                        oc = (oc ^ u64::from(b.id())).wrapping_mul(MUL);
+                        oc = (oc ^ u64::from(b.id())).key_mix();
                     }
                 }
             }
-            oc = (oc ^ pillaged_count).wrapping_mul(MUL);
-            oc = (oc ^ (c.wonders.len() as u64)).wrapping_mul(MUL);
+            oc = (oc ^ pillaged_count).key_mix();
+            oc = (oc ^ (c.wonders.len() as u64)).key_mix();
             if !c.wonders.is_empty() {
                 for (&w, p) in &c.wonders {
-                    oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64)))
-                        .wrapping_mul(MUL);
+                    oc = (oc ^ (u64::from(w.id()) ^ ((p.0 as u64) << 16) ^ (p.1 as u64))).key_mix();
                 }
             }
             if any_amenity_religion && !c.pressure.is_empty() {
                 if let Some(rel) = self.city_religion(c) {
                     mix_str(&mut oc, rel);
                 } else {
-                    oc = oc.wrapping_mul(MUL);
+                    oc = oc.key_mix();
                 }
             }
         }
@@ -3604,7 +3622,7 @@ impl Game {
                             .unit_is_military(o.kind)
                             .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
                 });
-                gsig = (gsig ^ ((u64::from(c.id) << 1) | u64::from(garrison))).wrapping_mul(MUL);
+                gsig = (gsig ^ ((u64::from(c.id) << 1) | u64::from(garrison))).key_mix();
             }
             gsig
         } else {
