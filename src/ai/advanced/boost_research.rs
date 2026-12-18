@@ -137,11 +137,11 @@ pub(super) const BOOST_WAIT_V2_FACTOR: f64 = 0.2;
 
 impl AdvancedAi {
     /// The whole boost-related term in `tech_value` (`techs`) or `civic_value`
-    /// (`!techs`) for `node`: the credit for a boost in hand, the wait for one
-    /// nearly earned, and the credit for the boosts this node makes chaseable.
+    /// (`!techs`) for `node`: the credit for a boost in hand, or the wait for
+    /// one nearly earned.
     ///
-    /// With all three genes off this is `BOOST_IN_HAND_FLAT_VALUE` for a
-    /// boosted node and zero otherwise — the pre-gene expression exactly.
+    /// With the genes off this is `BOOST_IN_HAND_FLAT_VALUE` for a boosted
+    /// node and zero otherwise — the pre-gene expression exactly.
     pub(super) fn boost_research_value(
         &self,
         g: &Game,
@@ -149,14 +149,13 @@ impl AdvancedAi {
         node: &str,
         techs: bool,
     ) -> f64 {
-        let value = if Self::boost_in_hand(g, pid, node, techs) {
+        if Self::boost_in_hand(g, pid, node, techs) {
             // Held: nothing left to wait for, and the discount itself is
             // `boost_in_hand_scale`'s business, below the divisor.
             BOOST_IN_HAND_FLAT_VALUE
         } else {
             -self.boost_wait_penalty(g, pid, node, techs)
-        };
-        value
+        }
     }
 
     /// `boost_first_research`: what to multiply a finished `tech_value` /
