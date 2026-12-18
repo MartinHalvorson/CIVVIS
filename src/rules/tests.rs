@@ -401,10 +401,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // otherwise, so no shipped rule changed.
     // 2026-12-17: Seastead and Vampire Castle cannot touch their own kind.
     // 2026-12-18: Floodplains and Volcanic Soil stay under districts and
-    // wonders (`Features_XP2.ValidDistrictPlacement`).
+    // wonders (`Features_XP2.ValidDistrictPlacement`), and a river floods as
+    // often as the three flood rows of `RandomEvent_Frequencies` say.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:901c0783ebe350e9"
+        "fnv1a64:20dad6dd5f244973"
     );
 }
 
