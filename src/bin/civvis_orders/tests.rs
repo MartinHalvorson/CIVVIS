@@ -584,7 +584,7 @@ fn a_live_treatment_can_be_withheld_by_name() {
 /// hand-written names against a 68-row table, and its usage string was a
 /// third, shorter copy again. `deny_while_targeted`,
 /// `live_religious_purchase`, `live_trader_route`,
-/// `loyalty_policy_defence`, `peacetime_deterrence`, `ranged_line_of_sight`,
+/// `loyalty_policy_defence`, `peacetime_deterrence` (since removed), `ranged_line_of_sight`,
 /// `recorded_tactical_step`, `slot_kind_tiebreak` and `strike_opening` were
 /// unwithholdable — including the religious-purchase repair, on the lane
 /// this engine finishes fastest.
