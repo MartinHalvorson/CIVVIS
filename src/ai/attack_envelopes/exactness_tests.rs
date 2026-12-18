@@ -251,3 +251,61 @@ fn no_unit_outside_the_sensitive_tiles_changes_a_reach() {
     }
     assert!(checked > 0, "the boards must hold units to remove");
 }
+
+/// ★ An enemy's reach reads what its owner knows: with Cartography a Galley
+/// enters the Ocean beside it. A kept envelope must not be handed to a board
+/// on which its owner knows something else. A fog-honest decision view shows
+/// a rival without the technology the board it came from gives it, over the
+/// same tiles and units, so nothing the envelope keeps itself by moves
+/// (`CIVVIS_DANGER_FIELD_AUDIT`: a city-state Spearman kept four tiles past
+/// the coast on a view that gave its owner no technology, 8-player Deity
+/// small continents, turn 126).
+#[test]
+fn an_envelope_is_kept_only_while_its_owner_knows_the_same() {
+    let (mut g, enemy, ours) = board();
+    let centre = g.units[&enemy].pos;
+    let far = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| g.wdist(*pos, centre) >= 8)
+        .unwrap();
+    g.relocate(ours, far);
+    let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in positions {
+        let d = g.wdist(pos, centre);
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        if d <= 1 {
+            tile.terrain = crate::name!("coast");
+        } else if d <= 4 {
+            tile.terrain = crate::name!("ocean");
+        }
+    }
+    g.remove_unit(enemy);
+    let galley = g.spawn_test_unit("galley", 1, centre);
+    let reach_on = |ai: &BasicAi, g: &Game| {
+        ai.enemy_attack_envelopes(g, 0)
+            .iter()
+            .find(|(id, _)| *id == galley)
+            .map(|(_, reach)| std::sync::Arc::clone(reach))
+            .expect("the galley is in the table")
+    };
+    let mut sailing = g.clone();
+    sailing.players[1].techs.insert(crate::name!("cartography"));
+    let coastal = EnvelopeReach::from_tiles(g.attack_reach(galley));
+    let oceanic = EnvelopeReach::from_tiles(sailing.attack_reach(galley));
+    assert_ne!(
+        coastal, oceanic,
+        "fixture: Cartography takes the Galley out"
+    );
+
+    let ai = BasicAi::new();
+    assert_eq!(*reach_on(&ai, &sailing), oceanic);
+    assert_eq!(
+        *reach_on(&ai, &g),
+        coastal,
+        "a board whose rival lacks Cartography gets its own reach"
+    );
+    assert_eq!(*reach_on(&ai, &sailing), oceanic);
+}

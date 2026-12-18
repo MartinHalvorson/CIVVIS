@@ -1429,6 +1429,12 @@ struct EnemyEnvelope {
     /// so it is kept exactly while the three stand. `None` for every other
     /// unit, which is kept by `sensitive` and `sight` instead.
     air: Option<(u32, Pos, i32)>,
+    /// How many technologies and civics the unit's owner knew when the reach
+    /// was derived: what it may embark on, cross and climb comes from its
+    /// trees. Two boards can agree on every tile and unit and still differ
+    /// here, because a fog-honest decision view models a rival's trees for
+    /// itself. See [`BasicAi::envelope_owner_knows`].
+    owner_knows: (usize, usize),
 }
 
 /// The multiplier and the seed the three envelope fingerprints mix with — the

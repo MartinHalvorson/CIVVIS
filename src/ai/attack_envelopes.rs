@@ -942,7 +942,24 @@ impl BasicAi {
         mix(units_fold);
         mix(g.cities.len() as u64);
         mix(city_fp);
+        // ★ What every owner knows: a reach reads its owner's trees (what it
+        // may embark on or cross), and a fog-honest decision view models a
+        // rival's trees for itself over the same tiles and units. Without
+        // this a table derived where a city-state knew Shipbuilding was
+        // handed to a view that gave it no technology
+        // (`CIVVIS_DANGER_FIELD_AUDIT`, 8-player Deity, turn 126).
+        for player in g.players.iter() {
+            mix(((player.techs.len() as u64) << 32) | player.civics.len() as u64);
+        }
         hash
+    }
+
+    /// What [`EnemyEnvelope::owner_knows`] keeps.
+    #[inline]
+    fn envelope_owner_knows(g: &Game, unit: &crate::game::Unit) -> (usize, usize) {
+        g.players
+            .get(unit.owner)
+            .map_or((0, 0), |owner| (owner.techs.len(), owner.civics.len()))
     }
 
     /// The units' part of [`Self::attack_envelope_fingerprint`]: every unit
@@ -1976,6 +1993,12 @@ impl BasicAi {
         if removed && !g.units.contains_key(id) {
             return false;
         }
+        if g.units
+            .get(id)
+            .is_some_and(|unit| Self::envelope_owner_knows(g, unit) != entry.owner_knows)
+        {
+            return false;
+        }
         if entry.air.is_some() {
             return true;
         }
@@ -2134,6 +2157,7 @@ impl BasicAi {
         store.insert(
             unit.id,
             EnemyEnvelope {
+                owner_knows: Self::envelope_owner_knows(g, unit),
                 sight,
                 air,
                 reach: std::sync::Arc::clone(&reach),
