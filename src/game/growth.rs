@@ -68,6 +68,14 @@ impl Game {
         }
         let city = &self.cities[&cid];
         let mut surplus = food - 2.0 * city.pop as f64;
+        // An occupied city does not grow: Civ VI multiplies a positive surplus
+        // by `CITY_GROWTH_OCCUPATION_MULTIPLIER`, which is 0.0, and the city
+        // panel reads "Occupied: no growth" (`CityPanelOverview_Expansion1`).
+        // A deficit still starves it. Peace or the former owner's elimination
+        // ends the occupation.
+        if surplus > 0.0 && city.occupied_from.is_some() {
+            return 0.0;
+        }
         if surplus > 0.0 {
             let headroom = housing - city.pop as f64;
             let hf = Self::housing_growth_mult(headroom);
