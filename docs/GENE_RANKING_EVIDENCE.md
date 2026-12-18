@@ -150,6 +150,15 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
 
+## Awaiting measurement
+
+These screenable genes have no on/off result, so they receive no rank. Their displayed default remains the retained selection rather than an inference from this reporting batch.
+
+| Gene | Default | Description | Best version \| Total versions |
+|---|---|---|---:|
+| `culture-lane-hands-over-to-a-near-rival` | off (unmeasured) | Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a rival city near its capital in the opening takes Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`. | 1 \| 1 |
+| `deity-culture-lane-takes-science` | off (unmeasured) | Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture seat takes Science on its first turn; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`. | 1 \| 1 |
+
 ## Removed from the code
 
 Genes whose code has left the repository (operator directive: the bottom of the table leaves the code), listed from their last measurement:

@@ -1,0 +1,6892 @@
+{
+  "batch": {
+    "complete_games": 12,
+    "complete_seats": 12,
+    "completion": 1.0,
+    "partial": false,
+    "read": "screen complete · 12 of 12 intended seats (100.0%) · seeds 2026121812000..2026121812011 reserved",
+    "seed_window": [
+      2026121812000,
+      2026121812011
+    ],
+    "seed_window_played": [
+      2026121812000,
+      2026121812011
+    ],
+    "target_games": 12,
+    "target_seats": 12
+  },
+  "cost_clock": "cpu",
+  "cost_method": {
+    "compute": "log of CPU seconds per completed turn, per game",
+    "fit": "OLS on how many seats had each screened gene on, with an intercept; one observation per game with HC1 robust errors",
+    "time": "log of whole-game CPU seconds, per game",
+    "unit": "percent change per enabled major seat; positive is slower"
+  },
+  "difficulty": null,
+  "drift": {
+    "batch": {
+      "culture": 0.0,
+      "diplomatic": 0.0,
+      "domination": 0.0,
+      "religious": 0.0,
+      "science": 1.0,
+      "score": 0.0,
+      "unfinished": 0.0
+    },
+    "games": 12,
+    "live_ladder": {
+      "games": 304,
+      "shares": {
+        "culture": 0.27631578947368424,
+        "diplomatic": 0.10197368421052631,
+        "religious": 0.14144736842105263,
+        "science": 0.2894736842105263,
+        "score": 0.19078947368421054
+      },
+      "source": "docs/civ6_ladder.json"
+    },
+    "live_loss_census": {
+      "games": 72,
+      "shares": {
+        "culture": 0.375,
+        "diplomatic": 0.4444444444444444,
+        "domination": 0.013888888888888888,
+        "religious": 0.1111111111111111,
+        "science": 0.05555555555555555
+      },
+      "source": "docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-diplomacy-game.md"
+    },
+    "unit": "share of games ended by each condition"
+  },
+  "endings": {
+    "by_kind": {
+      "science": {
+        "games": 12,
+        "median_turn": 192,
+        "seats": 12,
+        "share": 1.0,
+        "won_by_field": 12
+      }
+    },
+    "by_mask_target": null,
+    "by_target": {
+      "culture": {
+        "seats": 12,
+        "win": 0.0,
+        "wins": 0,
+        "won_by": {}
+      }
+    },
+    "games": 12,
+    "lanes": {
+      "domestic_mean": 181.0,
+      "dvp_mean": 13.5,
+      "dvp_required": 20,
+      "rival_dvp_mean": 14.0,
+      "rival_tourists_mean": 83.58333333333333,
+      "seats_where_somebody_reached_the_threshold": 0.08333333333333333,
+      "tourists_mean": 115.91666666666667
+    },
+    "lost_to": {
+      "culture": 0.0,
+      "diplomatic": 0.0,
+      "religious": 0.0,
+      "science": 1.0
+    },
+    "unit": "games, and the seats of those games",
+    "won_by_field": 12
+  },
+  "families": [
+    {
+      "base": "naval-recon",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "naval-recon",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "naval-recon-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "naval-recon-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "naval-recon",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "naval-recon-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "naval-recon-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "naval-recon",
+          "b": "naval-recon-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "naval-recon-2",
+          "b": "naval-recon-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "naval-recon",
+        "naval-recon-2",
+        "naval-recon-3"
+      ]
+    },
+    {
+      "base": "amenity-project-preemption",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "amenity-project-preemption",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "amenity-project-preemption-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "amenity-project-preemption",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "amenity-project-preemption-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "amenity-project-preemption",
+          "b": "amenity-project-preemption-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "amenity-project-preemption",
+        "amenity-project-preemption-2"
+      ]
+    },
+    {
+      "base": "housing-research",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "housing-research",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "housing-research-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "housing-research",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "housing-research-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "housing-research",
+          "b": "housing-research-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "housing-research",
+        "housing-research-2"
+      ]
+    },
+    {
+      "base": "opportunistic-war",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "opportunistic-war",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "opportunistic-war-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "opportunistic-war",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "opportunistic-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "opportunistic-war",
+          "b": "opportunistic-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "opportunistic-war",
+        "opportunistic-war-2"
+      ]
+    },
+    {
+      "base": "recovery-reads-the-war",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "recovery-reads-the-war",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "recovery-reads-the-war-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "recovery-reads-the-war",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "recovery-reads-the-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "recovery-reads-the-war",
+          "b": "recovery-reads-the-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "recovery-reads-the-war",
+        "recovery-reads-the-war-2"
+      ]
+    },
+    {
+      "base": "conversion-majority-alarm",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "conversion-majority-alarm",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "conversion-majority-alarm-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "conversion-majority-alarm",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "conversion-majority-alarm-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "conversion-majority-alarm",
+          "b": "conversion-majority-alarm-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "conversion-majority-alarm",
+        "conversion-majority-alarm-2"
+      ]
+    },
+    {
+      "base": "power-the-laboratory",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "power-the-laboratory",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "power-the-laboratory-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "power-the-laboratory",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "power-the-laboratory-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "power-the-laboratory",
+          "b": "power-the-laboratory-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "power-the-laboratory",
+        "power-the-laboratory-2"
+      ]
+    },
+    {
+      "base": "campus-adjacency-threshold",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "campus-adjacency-threshold",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "campus-adjacency-threshold-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "campus-adjacency-threshold",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "campus-adjacency-threshold-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "campus-adjacency-threshold",
+          "b": "campus-adjacency-threshold-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "campus-adjacency-threshold",
+        "campus-adjacency-threshold-2"
+      ]
+    },
+    {
+      "base": "religious-veto-defence",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "religious-veto-defence",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "religious-veto-defence-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "religious-veto-defence",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "religious-veto-defence-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "religious-veto-defence",
+          "b": "religious-veto-defence-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "religious-veto-defence",
+        "religious-veto-defence-2"
+      ]
+    },
+    {
+      "base": "pass-picket",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "pass-picket",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "pass-picket-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "pass-picket",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "pass-picket-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "pass-picket",
+          "b": "pass-picket-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "pass-picket",
+        "pass-picket-2"
+      ]
+    },
+    {
+      "base": "city-campaign",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "city-campaign",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "city-campaign-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "city-campaign-3",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "city-campaign",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "city-campaign-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "city-campaign-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "city-campaign",
+          "b": "city-campaign-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "city-campaign-2",
+          "b": "city-campaign-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "city-campaign",
+        "city-campaign-2",
+        "city-campaign-3"
+      ]
+    },
+    {
+      "base": "science-victory-drive",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "science-victory-drive",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "science-victory-drive-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "science-victory-drive",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "science-victory-drive-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "science-victory-drive",
+          "b": "science-victory-drive-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "science-victory-drive",
+        "science-victory-drive-2"
+      ]
+    },
+    {
+      "base": "coalition-before-war",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "coalition-before-war",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "coalition-before-war-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "coalition-before-war",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "coalition-before-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "coalition-before-war",
+          "b": "coalition-before-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "coalition-before-war",
+        "coalition-before-war-2"
+      ]
+    },
+    {
+      "base": "government-ladder",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "government-ladder",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "government-ladder-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "government-ladder-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "government-ladder",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "government-ladder-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "government-ladder-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "government-ladder",
+          "b": "government-ladder-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "government-ladder-2",
+          "b": "government-ladder-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "government-ladder",
+        "government-ladder-2",
+        "government-ladder-3"
+      ]
+    },
+    {
+      "base": "chain-payback-window",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "chain-payback-window",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "chain-payback-window-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "chain-payback-window",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "chain-payback-window-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "chain-payback-window",
+          "b": "chain-payback-window-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "chain-payback-window",
+        "chain-payback-window-2"
+      ]
+    },
+    {
+      "base": "never-an-empty-queue",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "never-an-empty-queue",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "never-an-empty-queue-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "never-an-empty-queue",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "never-an-empty-queue-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "never-an-empty-queue",
+          "b": "never-an-empty-queue-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "never-an-empty-queue",
+        "never-an-empty-queue-2"
+      ]
+    },
+    {
+      "base": "first-builder-reserve",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "first-builder-reserve",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "first-builder-reserve-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "first-builder-reserve",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "first-builder-reserve-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "first-builder-reserve",
+          "b": "first-builder-reserve-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "first-builder-reserve",
+        "first-builder-reserve-2"
+      ]
+    },
+    {
+      "base": "treasury-at-work-2",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "treasury-at-work-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "treasury-at-work-2-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "treasury-at-work-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "treasury-at-work-2-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "treasury-at-work-2",
+          "b": "treasury-at-work-2-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "treasury-at-work-2",
+        "treasury-at-work-2-2"
+      ]
+    },
+    {
+      "base": "coastal-city-sites",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "coastal-city-sites",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "coastal-city-sites-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "coastal-city-sites",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "coastal-city-sites-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "coastal-city-sites",
+          "b": "coastal-city-sites-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "coastal-city-sites",
+        "coastal-city-sites-2"
+      ]
+    },
+    {
+      "base": "threatened-city-reserve",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "threatened-city-reserve",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "threatened-city-reserve-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "threatened-city-reserve",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "threatened-city-reserve-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "threatened-city-reserve",
+          "b": "threatened-city-reserve-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "threatened-city-reserve",
+        "threatened-city-reserve-2"
+      ]
+    },
+    {
+      "base": "settler-backlog-brake",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "settler-backlog-brake",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "settler-backlog-brake-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "settler-backlog-brake",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "settler-backlog-brake-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "settler-backlog-brake",
+          "b": "settler-backlog-brake-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "settler-backlog-brake",
+        "settler-backlog-brake-2"
+      ]
+    },
+    {
+      "base": "first-granary-reserve",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "first-granary-reserve",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "first-granary-reserve-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "first-granary-reserve",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "first-granary-reserve-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "first-granary-reserve",
+          "b": "first-granary-reserve-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "first-granary-reserve",
+        "first-granary-reserve-3"
+      ]
+    },
+    {
+      "base": "connect-the-luxury",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "connect-the-luxury",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "connect-the-luxury-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "connect-the-luxury",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "connect-the-luxury-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "connect-the-luxury",
+          "b": "connect-the-luxury-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "connect-the-luxury",
+        "connect-the-luxury-2"
+      ]
+    },
+    {
+      "base": "age-closer",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "age-closer",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "age-closer-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "age-closer",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "age-closer-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "age-closer",
+          "b": "age-closer-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "age-closer",
+        "age-closer-2"
+      ]
+    },
+    {
+      "base": "battle-planner",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "battle-planner",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "battle-planner-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "battle-planner-3",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "battle-planner",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "battle-planner-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "battle-planner-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "battle-planner",
+          "b": "battle-planner-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "battle-planner-2",
+          "b": "battle-planner-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "battle-planner",
+        "battle-planner-2",
+        "battle-planner-3"
+      ]
+    },
+    {
+      "base": "doomed-blow-veto",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "doomed-blow-veto",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "doomed-blow-veto-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "doomed-blow-veto",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "doomed-blow-veto-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "doomed-blow-veto",
+          "b": "doomed-blow-veto-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "doomed-blow-veto",
+        "doomed-blow-veto-2"
+      ]
+    },
+    {
+      "base": "builder-workforce-recovery",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "builder-workforce-recovery",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "builder-workforce-recovery-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "builder-workforce-recovery-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "builder-workforce-recovery",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "builder-workforce-recovery-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "builder-workforce-recovery-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "builder-workforce-recovery",
+          "b": "builder-workforce-recovery-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "builder-workforce-recovery-2",
+          "b": "builder-workforce-recovery-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "builder-workforce-recovery",
+        "builder-workforce-recovery-2",
+        "builder-workforce-recovery-3"
+      ]
+    },
+    {
+      "base": "culture-building-catchup",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "culture-building-catchup",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "culture-building-catchup-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "culture-building-catchup-3",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "culture-building-catchup",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "culture-building-catchup-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "culture-building-catchup-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "culture-building-catchup",
+          "b": "culture-building-catchup-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "culture-building-catchup-2",
+          "b": "culture-building-catchup-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "culture-building-catchup",
+        "culture-building-catchup-2",
+        "culture-building-catchup-3"
+      ]
+    },
+    {
+      "base": "research-building-catchup",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "research-building-catchup",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "research-building-catchup-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "research-building-catchup-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "research-building-catchup",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "research-building-catchup-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "research-building-catchup-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "research-building-catchup",
+          "b": "research-building-catchup-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "research-building-catchup-2",
+          "b": "research-building-catchup-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "research-building-catchup",
+        "research-building-catchup-2",
+        "research-building-catchup-3"
+      ]
+    },
+    {
+      "base": "trade-building-before-bankruptcy",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "trade-building-before-bankruptcy",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "trade-building-before-bankruptcy-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "trade-building-before-bankruptcy",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "trade-building-before-bankruptcy-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "trade-building-before-bankruptcy",
+          "b": "trade-building-before-bankruptcy-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "trade-building-before-bankruptcy",
+        "trade-building-before-bankruptcy-2"
+      ]
+    },
+    {
+      "base": "pingala-follows-research",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "pingala-follows-research",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "pingala-follows-research-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "pingala-follows-research",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "pingala-follows-research-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "pingala-follows-research",
+          "b": "pingala-follows-research-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "pingala-follows-research",
+        "pingala-follows-research-2"
+      ]
+    },
+    {
+      "base": "policy-deck-hysteresis",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "policy-deck-hysteresis",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "policy-deck-hysteresis-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "policy-deck-hysteresis",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "policy-deck-hysteresis-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "policy-deck-hysteresis",
+          "b": "policy-deck-hysteresis-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "policy-deck-hysteresis",
+        "policy-deck-hysteresis-2"
+      ]
+    },
+    {
+      "base": "builder-before-the-army",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "builder-before-the-army",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "builder-before-the-army-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "builder-before-the-army-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "builder-before-the-army",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "builder-before-the-army-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "builder-before-the-army-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "builder-before-the-army",
+          "b": "builder-before-the-army-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "builder-before-the-army-2",
+          "b": "builder-before-the-army-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "builder-before-the-army",
+        "builder-before-the-army-2",
+        "builder-before-the-army-3"
+      ]
+    },
+    {
+      "base": "campus-before-the-army",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "campus-before-the-army",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "campus-before-the-army-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "campus-before-the-army-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "campus-before-the-army",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "campus-before-the-army-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "campus-before-the-army-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "campus-before-the-army",
+          "b": "campus-before-the-army-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "campus-before-the-army-2",
+          "b": "campus-before-the-army-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "campus-before-the-army",
+        "campus-before-the-army-2",
+        "campus-before-the-army-3"
+      ]
+    },
+    {
+      "base": "industry-before-the-army",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "industry-before-the-army",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "industry-before-the-army-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "industry-before-the-army-3",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "industry-before-the-army",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "industry-before-the-army-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "industry-before-the-army-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "industry-before-the-army",
+          "b": "industry-before-the-army-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "industry-before-the-army-2",
+          "b": "industry-before-the-army-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "industry-before-the-army",
+        "industry-before-the-army-2",
+        "industry-before-the-army-3"
+      ]
+    },
+    {
+      "base": "colonization-earns-its-slot",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "colonization-earns-its-slot",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "colonization-earns-its-slot-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "colonization-earns-its-slot",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "colonization-earns-its-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "colonization-earns-its-slot",
+          "b": "colonization-earns-its-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "colonization-earns-its-slot",
+        "colonization-earns-its-slot-2"
+      ]
+    },
+    {
+      "base": "staging-gun-trusts-its-escort",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "staging-gun-trusts-its-escort",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "staging-gun-trusts-its-escort-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "staging-gun-trusts-its-escort",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "staging-gun-trusts-its-escort-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "staging-gun-trusts-its-escort",
+          "b": "staging-gun-trusts-its-escort-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "staging-gun-trusts-its-escort",
+        "staging-gun-trusts-its-escort-2"
+      ]
+    },
+    {
+      "base": "prophet-race-takes-a-district-slot",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "prophet-race-takes-a-district-slot",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "prophet-race-takes-a-district-slot-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "prophet-race-takes-a-district-slot",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "prophet-race-takes-a-district-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "prophet-race-takes-a-district-slot",
+          "b": "prophet-race-takes-a-district-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "prophet-race-takes-a-district-slot",
+        "prophet-race-takes-a-district-slot-2"
+      ]
+    },
+    {
+      "base": "capital-prey-opens-a-front",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "capital-prey-opens-a-front",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "capital-prey-opens-a-front-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "capital-prey-opens-a-front",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "capital-prey-opens-a-front-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "capital-prey-opens-a-front",
+          "b": "capital-prey-opens-a-front-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "capital-prey-opens-a-front",
+        "capital-prey-opens-a-front-2"
+      ]
+    },
+    {
+      "base": "guns-stay-out-of-reach",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "guns-stay-out-of-reach",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "guns-stay-out-of-reach-3",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "guns-stay-out-of-reach",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "guns-stay-out-of-reach-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "guns-stay-out-of-reach",
+          "b": "guns-stay-out-of-reach-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "guns-stay-out-of-reach",
+        "guns-stay-out-of-reach-3"
+      ]
+    },
+    {
+      "base": "luxury-swap-asks",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "luxury-swap-asks",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "luxury-swap-asks-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "luxury-swap-asks",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "luxury-swap-asks-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "luxury-swap-asks",
+          "b": "luxury-swap-asks-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "luxury-swap-asks",
+        "luxury-swap-asks-2"
+      ]
+    },
+    {
+      "base": "amphibious-siege-train",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "amphibious-siege-train",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "amphibious-siege-train-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "amphibious-siege-train-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "amphibious-siege-train",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "amphibious-siege-train-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "amphibious-siege-train-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "amphibious-siege-train",
+          "b": "amphibious-siege-train-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "amphibious-siege-train-2",
+          "b": "amphibious-siege-train-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "amphibious-siege-train",
+        "amphibious-siege-train-2",
+        "amphibious-siege-train-3"
+      ]
+    },
+    {
+      "base": "elimination-yields-to-a-launch",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "elimination-yields-to-a-launch",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "elimination-yields-to-a-launch-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "elimination-yields-to-a-launch",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "elimination-yields-to-a-launch-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "elimination-yields-to-a-launch",
+          "b": "elimination-yields-to-a-launch-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "elimination-yields-to-a-launch",
+        "elimination-yields-to-a-launch-2"
+      ]
+    },
+    {
+      "base": "embassy-finds-the-capital",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "embassy-finds-the-capital",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "embassy-finds-the-capital-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "embassy-finds-the-capital",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "embassy-finds-the-capital-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "embassy-finds-the-capital",
+          "b": "embassy-finds-the-capital-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "embassy-finds-the-capital",
+        "embassy-finds-the-capital-2"
+      ]
+    },
+    {
+      "base": "holdout-keeps-the-faith-war",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "holdout-keeps-the-faith-war",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "holdout-keeps-the-faith-war-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "holdout-keeps-the-faith-war",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "holdout-keeps-the-faith-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "holdout-keeps-the-faith-war",
+          "b": "holdout-keeps-the-faith-war-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "holdout-keeps-the-faith-war",
+        "holdout-keeps-the-faith-war-2"
+      ]
+    },
+    {
+      "base": "merchant-confederation-earns-its-slot",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "merchant-confederation-earns-its-slot",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "merchant-confederation-earns-its-slot-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "merchant-confederation-earns-its-slot",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "merchant-confederation-earns-its-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "merchant-confederation-earns-its-slot",
+          "b": "merchant-confederation-earns-its-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "merchant-confederation-earns-its-slot",
+        "merchant-confederation-earns-its-slot-2"
+      ]
+    },
+    {
+      "base": "bankruptcy-exits-the-drain",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "bankruptcy-exits-the-drain",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "bankruptcy-exits-the-drain-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "bankruptcy-exits-the-drain",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "bankruptcy-exits-the-drain-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "bankruptcy-exits-the-drain",
+          "b": "bankruptcy-exits-the-drain-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "bankruptcy-exits-the-drain",
+        "bankruptcy-exits-the-drain-2"
+      ]
+    },
+    {
+      "base": "culture-seat-monuments",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "culture-seat-monuments",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "culture-seat-monuments-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "culture-seat-monuments",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "culture-seat-monuments-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "culture-seat-monuments",
+          "b": "culture-seat-monuments-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "culture-seat-monuments",
+        "culture-seat-monuments-2"
+      ]
+    },
+    {
+      "base": "culture-keeps-every-border-open",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "culture-keeps-every-border-open",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "culture-keeps-every-border-open-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "culture-keeps-every-border-open",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "culture-keeps-every-border-open-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "culture-keeps-every-border-open",
+          "b": "culture-keeps-every-border-open-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "culture-keeps-every-border-open",
+        "culture-keeps-every-border-open-2"
+      ]
+    },
+    {
+      "base": "diplo-seat-statue-harbor",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "diplo-seat-statue-harbor",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "diplo-seat-statue-harbor-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "diplo-seat-statue-harbor",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "diplo-seat-statue-harbor-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "diplo-seat-statue-harbor",
+          "b": "diplo-seat-statue-harbor-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "diplo-seat-statue-harbor",
+        "diplo-seat-statue-harbor-2"
+      ]
+    },
+    {
+      "base": "fog-yields-to-a-stranded-settler",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "fog-yields-to-a-stranded-settler",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "fog-yields-to-a-stranded-settler-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "fog-yields-to-a-stranded-settler",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "fog-yields-to-a-stranded-settler-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "fog-yields-to-a-stranded-settler",
+          "b": "fog-yields-to-a-stranded-settler-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "fog-yields-to-a-stranded-settler",
+        "fog-yields-to-a-stranded-settler-2"
+      ]
+    },
+    {
+      "base": "founding-voyage",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "founding-voyage",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "founding-voyage-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "founding-voyage-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "founding-voyage",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "founding-voyage-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "founding-voyage-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "founding-voyage",
+          "b": "founding-voyage-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "founding-voyage-2",
+          "b": "founding-voyage-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "founding-voyage",
+        "founding-voyage-2",
+        "founding-voyage-3"
+      ]
+    },
+    {
+      "base": "camps-close-the-age",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "camps-close-the-age",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "camps-close-the-age-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "camps-close-the-age",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "camps-close-the-age-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "camps-close-the-age",
+          "b": "camps-close-the-age-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "camps-close-the-age",
+        "camps-close-the-age-3"
+      ]
+    },
+    {
+      "base": "luxury-asks-pay-in-strategics",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "luxury-asks-pay-in-strategics",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "luxury-asks-pay-in-strategics-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "luxury-asks-pay-in-strategics",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "luxury-asks-pay-in-strategics-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "luxury-asks-pay-in-strategics",
+          "b": "luxury-asks-pay-in-strategics-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "luxury-asks-pay-in-strategics",
+        "luxury-asks-pay-in-strategics-2"
+      ]
+    },
+    {
+      "base": "military-alliance-shield",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "military-alliance-shield",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "military-alliance-shield-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "military-alliance-shield",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "military-alliance-shield-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "military-alliance-shield",
+          "b": "military-alliance-shield-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "military-alliance-shield",
+        "military-alliance-shield-2"
+      ]
+    },
+    {
+      "base": "plaza-serves-the-scientist",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "plaza-serves-the-scientist",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "plaza-serves-the-scientist-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "plaza-serves-the-scientist",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "plaza-serves-the-scientist-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "plaza-serves-the-scientist",
+          "b": "plaza-serves-the-scientist-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "plaza-serves-the-scientist",
+        "plaza-serves-the-scientist-3"
+      ]
+    },
+    {
+      "base": "captives-come-home",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "captives-come-home",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "captives-come-home-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "captives-come-home-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "captives-come-home",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "captives-come-home-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "captives-come-home-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "captives-come-home",
+          "b": "captives-come-home-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "captives-come-home-2",
+          "b": "captives-come-home-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "captives-come-home",
+        "captives-come-home-2",
+        "captives-come-home-3"
+      ]
+    },
+    {
+      "base": "tribute-buys-the-friendship",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "tribute-buys-the-friendship",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "tribute-buys-the-friendship-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "tribute-buys-the-friendship",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "tribute-buys-the-friendship-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "tribute-buys-the-friendship",
+          "b": "tribute-buys-the-friendship-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "tribute-buys-the-friendship",
+        "tribute-buys-the-friendship-2"
+      ]
+    },
+    {
+      "base": "world-religion-condemns-the-faith",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "world-religion-condemns-the-faith",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "world-religion-condemns-the-faith-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "world-religion-condemns-the-faith",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "world-religion-condemns-the-faith-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "world-religion-condemns-the-faith",
+          "b": "world-religion-condemns-the-faith-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "world-religion-condemns-the-faith",
+        "world-religion-condemns-the-faith-2"
+      ]
+    },
+    {
+      "base": "sea-scout-claims-the-queue",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "sea-scout-claims-the-queue",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "sea-scout-claims-the-queue-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "sea-scout-claims-the-queue",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "sea-scout-claims-the-queue-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "sea-scout-claims-the-queue",
+          "b": "sea-scout-claims-the-queue-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "sea-scout-claims-the-queue",
+        "sea-scout-claims-the-queue-2"
+      ]
+    },
+    {
+      "base": "denial-spies-fill-every-slot",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "denial-spies-fill-every-slot",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "denial-spies-fill-every-slot-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "denial-spies-fill-every-slot-3",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "denial-spies-fill-every-slot",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "denial-spies-fill-every-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "denial-spies-fill-every-slot-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "denial-spies-fill-every-slot",
+          "b": "denial-spies-fill-every-slot-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "denial-spies-fill-every-slot-2",
+          "b": "denial-spies-fill-every-slot-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "denial-spies-fill-every-slot",
+        "denial-spies-fill-every-slot-2",
+        "denial-spies-fill-every-slot-3"
+      ]
+    },
+    {
+      "base": "duel-war-learns-the-castle",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "duel-war-learns-the-castle",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "duel-war-learns-the-castle-3",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "duel-war-learns-the-castle",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "duel-war-learns-the-castle-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "duel-war-learns-the-castle",
+          "b": "duel-war-learns-the-castle-3",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "duel-war-learns-the-castle",
+        "duel-war-learns-the-castle-3"
+      ]
+    },
+    {
+      "base": "faith-war-at-match-point",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "faith-war-at-match-point",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "faith-war-at-match-point-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "faith-war-at-match-point",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "faith-war-at-match-point-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "faith-war-at-match-point",
+          "b": "faith-war-at-match-point-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "faith-war-at-match-point",
+        "faith-war-at-match-point-2"
+      ]
+    },
+    {
+      "base": "score-seat-takes-what-pays",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "score-seat-takes-what-pays",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "score-seat-takes-what-pays-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "score-seat-takes-what-pays",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "score-seat-takes-what-pays-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "score-seat-takes-what-pays",
+          "b": "score-seat-takes-what-pays-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "score-seat-takes-what-pays",
+        "score-seat-takes-what-pays-2"
+      ]
+    },
+    {
+      "base": "settler-brake-counts-the-wanderer",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "settler-brake-counts-the-wanderer",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        },
+        {
+          "label": "settler-brake-counts-the-wanderer-2",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "settler-brake-counts-the-wanderer",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "settler-brake-counts-the-wanderer-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "settler-brake-counts-the-wanderer",
+          "b": "settler-brake-counts-the-wanderer-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "settler-brake-counts-the-wanderer",
+        "settler-brake-counts-the-wanderer-2"
+      ]
+    },
+    {
+      "base": "stranded-scientist-passes-the-claim",
+      "cells": [
+        {
+          "label": "off",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "stranded-scientist-passes-the-claim",
+          "seats": 0,
+          "share": 0.0,
+          "win": 0.0
+        },
+        {
+          "label": "stranded-scientist-passes-the-claim-2",
+          "seats": 12,
+          "share": 0.1404471305956083,
+          "win": 0.0
+        }
+      ],
+      "contrasts": [
+        {
+          "a": "off",
+          "b": "stranded-scientist-passes-the-claim",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "off",
+          "b": "stranded-scientist-passes-the-claim-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        },
+        {
+          "a": "stranded-scientist-passes-the-claim",
+          "b": "stranded-scientist-passes-the-claim-2",
+          "share_delta_pp": 0.0,
+          "share_se_pp": null,
+          "share_z": 0.0,
+          "win_delta_pp": 0.0,
+          "win_se_pp": null,
+          "win_z": 0.0
+        }
+      ],
+      "versions": [
+        "stranded-scientist-passes-the-claim",
+        "stranded-scientist-passes-the-claim-2"
+      ]
+    }
+  ],
+  "family_wise_z": 1.9599628032746734,
+  "games": 12,
+  "genes": [
+    {
+      "adjusted_pp": 0.0,
+      "adjusted_se_pp": 0.0,
+      "civics_inspired_share_pp": {
+        "diff": -12.82024549065315,
+        "n_off": 11,
+        "n_on": 1,
+        "se": 1.7676825583715285,
+        "z": -7.252572261879281
+      },
+      "compute_cost_pct": null,
+      "compute_cost_se_pct": null,
+      "cost_games": null,
+      "done_delta_pp": 11.058131366243963,
+      "done_se_pp": 1.6384662940389305,
+      "edge_ledger": {
+        "blows_struck": {
+          "diff": -4.363636363636374,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 18.01590718466211,
+          "z": -0.24221019340904282
+        },
+        "blows_struck_high": {
+          "diff": -1.9090909090909065,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 5.896866509323589,
+          "z": -0.3237466722491387
+        },
+        "blows_struck_low": {
+          "diff": 6.727272727272748,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 6.837942813595309,
+          "z": 0.9838152951348869
+        },
+        "kills_struck_high": {
+          "diff": 1.0000000000000142,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 4.086223211626678,
+          "z": 0.24472476127948128
+        },
+        "lost_to_major_blows_10": {
+          "diff": -2.90909090909091,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 1.3050526243406193,
+          "z": -2.229098547317764
+        },
+        "major_blows_taken": {
+          "diff": -10.181818181818173,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 4.839391673374022,
+          "z": -2.103945881842503
+        },
+        "major_blows_taken_10": {
+          "diff": -8.727272727272727,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 3.1120064887966437,
+          "z": -2.804387702497177
+        }
+      },
+      "forgotten_delta_pp": -5.6310578383045655,
+      "forgotten_se_pp": 4.686860671020714,
+      "n_off": 11,
+      "n_on": 1,
+      "read": "~",
+      "science_end": {
+        "diff": -16.05590909090904,
+        "n_off": 11,
+        "n_on": 1,
+        "se": 29.48240186284835,
+        "z": -0.5445929800971057
+      },
+      "science_pace": {
+        "diff": -0.9090909090908781,
+        "n_off": 11,
+        "n_on": 1,
+        "se": 0.5447027125052591,
+        "z": -1.6689671048445545
+      },
+      "seats": 12,
+      "share_delta_pp": -1.9582712992920581,
+      "share_resolves_pp": 5.438269426246513,
+      "share_se_pp": 1.942239080802326,
+      "share_z": -1.0082545030878018,
+      "tag": "culture-lane-hands-over-to-a-near-rival",
+      "techs_boosted_share_pp": {
+        "diff": -9.433793690763508,
+        "n_off": 11,
+        "n_on": 1,
+        "se": 1.6818000861737603,
+        "z": -5.609343089181426
+      },
+      "techs_end": {
+        "diff": -5.909090909090878,
+        "n_off": 11,
+        "n_on": 1,
+        "se": 3.5002317290368787,
+        "z": -1.6881999154715448
+      },
+      "time_cost_pct": null,
+      "time_cost_se_pct": null,
+      "unit_ledger": {
+        "cities_lost": {
+          "diff": -2.1818181818181817,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 1.0642882665788607,
+          "z": -2.0500255901830102
+        },
+        "cities_taken": {
+          "diff": 0.0,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 0.0,
+          "z": 0.0
+        },
+        "civilians_lost": {
+          "diff": -4.090909090909086,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 1.843401351613994,
+          "z": -2.219217799383342
+        },
+        "loyalty_revolts": {
+          "diff": -0.7272727272727271,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 0.3575753331038673,
+          "z": -2.033900719492503
+        },
+        "units_killed": {
+          "diff": -1.1818181818181301,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 10.600442145338157,
+          "z": -0.11148763095111726
+        },
+        "units_lost": {
+          "diff": -11.090909090909093,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 2.574058454620926,
+          "z": -4.308724641042551
+        },
+        "units_lost_to_barbarians": {
+          "diff": -3.1818181818181834,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 0.8257848592923496,
+          "z": -3.853083700934914
+        },
+        "units_lost_to_majors": {
+          "diff": -7.454545454545453,
+          "n_off": 11,
+          "n_on": 1,
+          "se": 2.3846376714267143,
+          "z": -3.126070490233195
+        }
+      },
+      "win_delta_pp": 0.0,
+      "win_off": 0.0,
+      "win_on": 0.0,
+      "win_resolves_pp": 0.0,
+      "win_se_pp": 0.0,
+      "win_tranches": [
+        {
+          "games": 12,
+          "position": "latest",
+          "seats": 12,
+          "win_delta_pp": 0.0,
+          "win_se_pp": 0.0,
+          "win_z": 0.0
+        }
+      ],
+      "win_z": 0.0
+    }
+  ],
+  "genes_by_mask": null,
+  "kind": "gene_screen_analysis",
+  "overall_share": 0.1404471305956083,
+  "overall_win": 0.0,
+  "profile": {
+    "all_seats": true,
+    "barbarian_difficulty": "deity",
+    "baseline": "best",
+    "batch": {
+      "seed_first": 2026121812000,
+      "seed_last": 2026121812011,
+      "target_games": 12,
+      "target_seats": 12
+    },
+    "build": {
+      "binary_sha256": "81c12ecd5f273e5e7c0b11a0826d2e22bd2b17f27e3cdcf1a99fad30f0cbb862",
+      "commit": "446ee9621f97f3f2f813989613a8fff3801cda22",
+      "commit_source": "build-tree",
+      "dirty": false,
+      "genes_sha256": "557f1cc5139c3516f2e35b86d7ce4e1f59821b57d87b71a3a30c467530815997"
+    },
+    "city_states": 9,
+    "contested_field": "",
+    "contested_field_genes": "",
+    "design": "independent",
+    "difficulty": "deity",
+    "difficulty_rotate": "",
+    "families": [
+      [
+        "naval-recon",
+        "naval-recon-2",
+        "naval-recon-3"
+      ],
+      [
+        "amenity-project-preemption",
+        "amenity-project-preemption-2"
+      ],
+      [
+        "housing-research",
+        "housing-research-2"
+      ],
+      [
+        "opportunistic-war",
+        "opportunistic-war-2"
+      ],
+      [
+        "recovery-reads-the-war",
+        "recovery-reads-the-war-2"
+      ],
+      [
+        "conversion-majority-alarm",
+        "conversion-majority-alarm-2"
+      ],
+      [
+        "power-the-laboratory",
+        "power-the-laboratory-2"
+      ],
+      [
+        "campus-adjacency-threshold",
+        "campus-adjacency-threshold-2"
+      ],
+      [
+        "religious-veto-defence",
+        "religious-veto-defence-2"
+      ],
+      [
+        "pass-picket",
+        "pass-picket-2"
+      ],
+      [
+        "city-campaign",
+        "city-campaign-2",
+        "city-campaign-3"
+      ],
+      [
+        "science-victory-drive",
+        "science-victory-drive-2"
+      ],
+      [
+        "coalition-before-war",
+        "coalition-before-war-2"
+      ],
+      [
+        "government-ladder",
+        "government-ladder-2",
+        "government-ladder-3"
+      ],
+      [
+        "chain-payback-window",
+        "chain-payback-window-2"
+      ],
+      [
+        "never-an-empty-queue",
+        "never-an-empty-queue-2"
+      ],
+      [
+        "first-builder-reserve",
+        "first-builder-reserve-2"
+      ],
+      [
+        "treasury-at-work-2",
+        "treasury-at-work-2-2"
+      ],
+      [
+        "coastal-city-sites",
+        "coastal-city-sites-2"
+      ],
+      [
+        "threatened-city-reserve",
+        "threatened-city-reserve-2"
+      ],
+      [
+        "settler-backlog-brake",
+        "settler-backlog-brake-2"
+      ],
+      [
+        "first-granary-reserve",
+        "first-granary-reserve-3"
+      ],
+      [
+        "connect-the-luxury",
+        "connect-the-luxury-2"
+      ],
+      [
+        "age-closer",
+        "age-closer-2"
+      ],
+      [
+        "battle-planner",
+        "battle-planner-2",
+        "battle-planner-3"
+      ],
+      [
+        "doomed-blow-veto",
+        "doomed-blow-veto-2"
+      ],
+      [
+        "builder-workforce-recovery",
+        "builder-workforce-recovery-2",
+        "builder-workforce-recovery-3"
+      ],
+      [
+        "culture-building-catchup",
+        "culture-building-catchup-2",
+        "culture-building-catchup-3"
+      ],
+      [
+        "research-building-catchup",
+        "research-building-catchup-2",
+        "research-building-catchup-3"
+      ],
+      [
+        "trade-building-before-bankruptcy",
+        "trade-building-before-bankruptcy-2"
+      ],
+      [
+        "pingala-follows-research",
+        "pingala-follows-research-2"
+      ],
+      [
+        "policy-deck-hysteresis",
+        "policy-deck-hysteresis-2"
+      ],
+      [
+        "builder-before-the-army",
+        "builder-before-the-army-2",
+        "builder-before-the-army-3"
+      ],
+      [
+        "campus-before-the-army",
+        "campus-before-the-army-2",
+        "campus-before-the-army-3"
+      ],
+      [
+        "industry-before-the-army",
+        "industry-before-the-army-2",
+        "industry-before-the-army-3"
+      ],
+      [
+        "colonization-earns-its-slot",
+        "colonization-earns-its-slot-2"
+      ],
+      [
+        "staging-gun-trusts-its-escort",
+        "staging-gun-trusts-its-escort-2"
+      ],
+      [
+        "prophet-race-takes-a-district-slot",
+        "prophet-race-takes-a-district-slot-2"
+      ],
+      [
+        "capital-prey-opens-a-front",
+        "capital-prey-opens-a-front-2"
+      ],
+      [
+        "guns-stay-out-of-reach",
+        "guns-stay-out-of-reach-3"
+      ],
+      [
+        "luxury-swap-asks",
+        "luxury-swap-asks-2"
+      ],
+      [
+        "amphibious-siege-train",
+        "amphibious-siege-train-2",
+        "amphibious-siege-train-3"
+      ],
+      [
+        "elimination-yields-to-a-launch",
+        "elimination-yields-to-a-launch-2"
+      ],
+      [
+        "embassy-finds-the-capital",
+        "embassy-finds-the-capital-2"
+      ],
+      [
+        "holdout-keeps-the-faith-war",
+        "holdout-keeps-the-faith-war-2"
+      ],
+      [
+        "merchant-confederation-earns-its-slot",
+        "merchant-confederation-earns-its-slot-2"
+      ],
+      [
+        "bankruptcy-exits-the-drain",
+        "bankruptcy-exits-the-drain-2"
+      ],
+      [
+        "culture-seat-monuments",
+        "culture-seat-monuments-2"
+      ],
+      [
+        "culture-keeps-every-border-open",
+        "culture-keeps-every-border-open-2"
+      ],
+      [
+        "diplo-seat-statue-harbor",
+        "diplo-seat-statue-harbor-2"
+      ],
+      [
+        "fog-yields-to-a-stranded-settler",
+        "fog-yields-to-a-stranded-settler-2"
+      ],
+      [
+        "founding-voyage",
+        "founding-voyage-2",
+        "founding-voyage-3"
+      ],
+      [
+        "camps-close-the-age",
+        "camps-close-the-age-3"
+      ],
+      [
+        "luxury-asks-pay-in-strategics",
+        "luxury-asks-pay-in-strategics-2"
+      ],
+      [
+        "military-alliance-shield",
+        "military-alliance-shield-2"
+      ],
+      [
+        "plaza-serves-the-scientist",
+        "plaza-serves-the-scientist-3"
+      ],
+      [
+        "captives-come-home",
+        "captives-come-home-2",
+        "captives-come-home-3"
+      ],
+      [
+        "tribute-buys-the-friendship",
+        "tribute-buys-the-friendship-2"
+      ],
+      [
+        "world-religion-condemns-the-faith",
+        "world-religion-condemns-the-faith-2"
+      ],
+      [
+        "sea-scout-claims-the-queue",
+        "sea-scout-claims-the-queue-2"
+      ],
+      [
+        "denial-spies-fill-every-slot",
+        "denial-spies-fill-every-slot-2",
+        "denial-spies-fill-every-slot-3"
+      ],
+      [
+        "duel-war-learns-the-castle",
+        "duel-war-learns-the-castle-3"
+      ],
+      [
+        "faith-war-at-match-point",
+        "faith-war-at-match-point-2"
+      ],
+      [
+        "score-seat-takes-what-pays",
+        "score-seat-takes-what-pays-2"
+      ],
+      [
+        "settler-brake-counts-the-wanderer",
+        "settler-brake-counts-the-wanderer-2"
+      ],
+      [
+        "stranded-scientist-passes-the-claim",
+        "stranded-scientist-passes-the-claim-2"
+      ]
+    ],
+    "genes": [
+      "war-reinforcement",
+      "come-ashore",
+      "recorded-tactical-step",
+      "whole-turn-backtrack-guard",
+      "blind-objective-strength",
+      "blind-objective-units",
+      "relief-targets-the-siege",
+      "army-target-weighs-enemy",
+      "peacetime-deterrence",
+      "war-economy",
+      "bounded-recovery",
+      "siege-commitment",
+      "garrison-under-fire",
+      "recon-replacement",
+      "barbarian-scouts-are-scouts",
+      "barbarian-bargain",
+      "barbarian-ranged-answer",
+      "naval-recon",
+      "camp-party",
+      "religion-sues-peace",
+      "escort-unstick",
+      "buildings-before-projects",
+      "settler-guard-holds",
+      "stranded-settler-discount",
+      "wide-map-capacity",
+      "amenity-project-preemption",
+      "amenity-district-path",
+      "housing-research",
+      "district-coverage",
+      "slot-kind-tiebreak",
+      "loyalty-rate-alarm",
+      "one-launch-pad",
+      "culture-building-debt",
+      "strategic-wonders",
+      "builder-barbarian-safety",
+      "apostle-promotion-by-role",
+      "idle-faith-patronage",
+      "religious-defence-scales",
+      "great-person-housing",
+      "opportunistic-war",
+      "opportunistic-war-2",
+      "raid-pillage-prizes",
+      "settler-threat-detour",
+      "settle-sooner",
+      "science-multiplier-payoff",
+      "research-tier-premium",
+      "one-shot-recovery",
+      "lane-great-people",
+      "lane-culture-spending",
+      "lane-space-race",
+      "competition-victory-points",
+      "elective-war-in-reach",
+      "recovery-reads-the-war",
+      "unchosen-war-keeps-the-lane",
+      "elective-war-yields-to-a-lane",
+      "science-chain-alarm",
+      "conversion-majority-alarm",
+      "culture-cold-war-window",
+      "diplomatic-lane-forecast",
+      "power-the-laboratory",
+      "campus-adjacency-threshold",
+      "coordinated-finish",
+      "pantheon-board",
+      "maintenance-aware-deck",
+      "unit-cost-efficiency",
+      "settlement-gap-target",
+      "price-the-suzerainty",
+      "engine-faith-price",
+      "promote-when-wounded",
+      "wonder-score-tally",
+      "missionary-last-charge-explores",
+      "missionary-evades-raiders",
+      "religious-veto-defence",
+      "deals-for-our-gain",
+      "deals-at-the-ceiling",
+      "one-war-at-a-time",
+      "pass-picket",
+      "pass-picket-2",
+      "solvency-first-trade-slot",
+      "city-campaign",
+      "settler-factory-coordination",
+      "naval-threat-triage",
+      "surprise-war-mobilization",
+      "science-victory-drive",
+      "expansion-schedule",
+      "growth-to-settle",
+      "order-retry",
+      "opening-warrior-recon-2",
+      "coalition-before-war",
+      "amenity-project-preemption-2",
+      "campus-adjacency-threshold-2",
+      "guru-heals-the-corps-2",
+      "naval-recon-2",
+      "power-the-laboratory-2",
+      "siege-is-progress-2",
+      "government-ladder",
+      "chain-payback-window",
+      "never-an-empty-queue",
+      "builder-supply-floor",
+      "chain-payback-window-2",
+      "never-an-empty-queue-2",
+      "first-builder-reserve",
+      "first-builder-reserve-2",
+      "camp-tile-buyout",
+      "wonder-adjacent-sites-2",
+      "wonder-ring-recon",
+      "contested-land-first",
+      "build-what-cards-boost",
+      "native-emergency-purchase-2",
+      "quest-production",
+      "quest-trade-route",
+      "quest-camp-errand",
+      "quest-boost",
+      "science-building-first",
+      "boost-first-research",
+      "boost-unlock-research",
+      "chokepoint-siting",
+      "encampment-seals-the-pass",
+      "government-ladder-2",
+      "science-ladder-takes-the-merchant-republic",
+      "lane-release-when-hopeless",
+      "war-needs-a-treasury",
+      "peace-when-the-war-does-not-pay",
+      "city-target-meets-the-map",
+      "lane-votes-its-favor",
+      "religion-race-is-closed",
+      "treasury-at-work-2",
+      "fire-plan",
+      "close-as-a-body",
+      "barbarian-settler-capture",
+      "exchange-is-the-engines",
+      "defend-where-you-stand",
+      "swap-rotation",
+      "coastal-city-sites",
+      "coastal-city-sites-2",
+      "culture-floor",
+      "gold-income-floor",
+      "early-archers",
+      "capture-go-or-stand-down",
+      "relief-column-marches",
+      "threatened-city-reserve",
+      "settler-never-idles",
+      "settler-backlog-brake",
+      "settler-backlog-brake-2",
+      "first-granary-reserve",
+      "connect-the-luxury",
+      "age-closer",
+      "boosted-bargain-first-2",
+      "first-district-first",
+      "walls-after-districts",
+      "escort-cap-holds",
+      "science-expansion-phase",
+      "science-victory-drive-2",
+      "capital-settler-after-completion",
+      "early-project-restraint",
+      "settler-site-gate",
+      "district-planning-3",
+      "air-surge-2",
+      "commitment-owner-acts",
+      "campus-through-expansion",
+      "trade-route-network",
+      "industrial-chain-debt",
+      "skip-the-prophet-race-2",
+      "siege-preempts-the-queue",
+      "rapid-city-expansion-2",
+      "naval-recon-3",
+      "boost-wait-research-2",
+      "coalition-before-war-2",
+      "settler-walk-deadline",
+      "battle-planner",
+      "chase-every-boost-2",
+      "battle-planner-2",
+      "siege-train",
+      "anvil",
+      "eureka-chasing-builder-2",
+      "border-parity-3",
+      "conversion-majority-alarm-2",
+      "enter-the-prophet-race-2",
+      "modernize-before-spending",
+      "veterans-withdraw-early",
+      "objective-board",
+      "war-policy-via-board",
+      "battle-planner-3",
+      "siege-is-progress-3",
+      "recovery-reads-the-war-2",
+      "city-campaign-2",
+      "strike-reach",
+      "safest-stand",
+      "doomed-blow-veto",
+      "standing-still-is-a-risk",
+      "envoy-building-dividends",
+      "builder-workforce-recovery",
+      "culture-building-catchup",
+      "research-building-catchup",
+      "trade-building-before-bankruptcy",
+      "builder-workforce-recovery-2",
+      "culture-building-catchup-2",
+      "expansion-best-idle-city-2",
+      "research-building-catchup-2",
+      "trade-building-before-bankruptcy-2",
+      "doomed-blow-veto-2",
+      "scout-first-opening",
+      "scout-scout-opening",
+      "amani-follows-suzerainty",
+      "liang-follows-builders",
+      "magnus-follows-settlers",
+      "pingala-follows-research",
+      "reyna-follows-revenue",
+      "expansion-scales-with-difficulty",
+      "science-threat-denial",
+      "science-denial-war",
+      "research-alliance-first",
+      "chop-for-expansion",
+      "counter-culture-by-conquest",
+      "ranged-hp-reserve",
+      "domination-lane-hands-over",
+      "domination-capital-focus",
+      "expansion-hall-district",
+      "capture-hold-chain",
+      "capital-campaign-router",
+      "culture-faith-reservation",
+      "reinforce-before-stall",
+      "siege-positive-damage-budget",
+      "tourism-land-reservation",
+      "victory-deadline-budget",
+      "builder-charge-window",
+      "trade-growth-to-district",
+      "trade-production-to-launch",
+      "hostile-memory-3",
+      "connect-the-luxury-2",
+      "housing-research-2",
+      "victory-portfolio",
+      "treasury-at-work-2-2",
+      "threatened-city-reserve-2",
+      "builder-workforce-recovery-3",
+      "government-ladder-3",
+      "culture-building-catchup-3",
+      "research-building-catchup-3",
+      "age-closer-2",
+      "lane-delegates-production-2",
+      "builders-work-through-raiders",
+      "beeline-orders-by-value",
+      "settler-detour-stays-near",
+      "befriend-the-strongest",
+      "domination-ignores-city-states",
+      "domination-specializes-earlier",
+      "district-buildings-first",
+      "first-granary-reserve-3",
+      "monument-first",
+      "shared-danger",
+      "upkeep-reserve",
+      "policy-deck-hysteresis",
+      "strategic-deposit-prey",
+      "denial-nearest-finish",
+      "siege-train-scales-with-walls",
+      "siege-rally-holds",
+      "policy-deck-hysteresis-2",
+      "raze-a-doomed-capture",
+      "builder-before-the-army",
+      "builder-before-the-army-2",
+      "campus-before-the-army",
+      "siege-holds-a-breach",
+      "stall-rebases-on-new-walls",
+      "siege-ranged-floor",
+      "denial-needs-a-road",
+      "campus-before-the-army-2",
+      "campus-before-the-army-3",
+      "front-weighted-floor",
+      "breaker-keeps-its-queue",
+      "breaker-to-the-fastest",
+      "settler-before-the-navy",
+      "siege-budget-counts-what-fires",
+      "siege-needs-a-breaker",
+      "siege-force-keeps-its-members",
+      "industry-before-the-army",
+      "industry-before-the-army-2",
+      "industry-in-the-district-list",
+      "builder-before-the-army-3",
+      "colonization-earns-its-slot",
+      "staging-gun-trusts-its-escort",
+      "runaway-expander-counter",
+      "improvement-upgrades-count",
+      "industry-before-the-army-3",
+      "industrial-hub",
+      "colonization-earns-its-slot-2",
+      "granary-before-the-army-2",
+      "decisive-window",
+      "unique-unit-preference",
+      "raids-cut-tourism",
+      "breaker-before-the-war",
+      "breach-assault",
+      "breach-assault-closes-in",
+      "breaker-supply-scales-2",
+      "second-front-kept-when-winning",
+      "sanctuary-yields-a-held-queue",
+      "prophet-race-takes-a-district-slot",
+      "found-against-a-rival-faith",
+      "recovery-keeps-a-winning-war",
+      "one-war-swaps-a-stalled-front",
+      "rout-spares-a-stronger-army",
+      "culture-counter-declares",
+      "last-capital-war-kept",
+      "formations-heed-refusals",
+      "diplomatic-contender-kept",
+      "siege-counts-posted-shooters",
+      "capital-defense-holds",
+      "staging-column-passes-through",
+      "stalled-peace-spares-the-counter",
+      "prophet-race-takes-a-district-slot-2",
+      "staging-gun-remembers-hostiles",
+      "war-bill-prices-the-tier-gap",
+      "dialogue-never-declares-war",
+      "declaration-waits-for-the-breaker",
+      "capital-prey-opens-a-front",
+      "front-needs-a-declarable-rival",
+      "front-finishes-its-capital",
+      "religious-threat-spares-the-front",
+      "denial-keeps-its-rival",
+      "culture-finish-at-the-observed-bar",
+      "own-column-is-not-a-refusal",
+      "stage-march-keeps-to-land",
+      "breach-counts-nearby-guns",
+      "peace-asks-a-city",
+      "capital-prey-opens-a-front-2",
+      "air-surge-strikes-through-urgency",
+      "bleeding-capital-loyalty",
+      "liberation-funds-the-congress",
+      "breach-reads-the-air",
+      "culture-reads-the-engine-clock",
+      "rout-spares-the-counter",
+      "age-closer-spends-the-reserve",
+      "find-the-capital",
+      "capture-holds-the-ring",
+      "air-volley-needs-a-road",
+      "guns-stay-out-of-reach",
+      "capital-prey-scales-the-walls",
+      "faith-counter-waits-for-match-point",
+      "prey-reads-a-steady-power",
+      "second-front-keeps-its-war",
+      "counterweight-faith-is-no-threat",
+      "recovery-peace-waits",
+      "favor-spares-the-surprise-war",
+      "favor-bought-before-congress",
+      "stale-swap-reads-the-march",
+      "overwhelming-power-declares",
+      "luxury-buy-asks",
+      "science-denounce-waits-for-the-race",
+      "ranged-before-melee",
+      "tower-assault",
+      "breaker-reads-the-march",
+      "diplomatic-contender-eliminated",
+      "domination-finish-holds-the-front",
+      "recovery-needs-the-deficit",
+      "campaign-weighs-the-tourism-leader",
+      "contender-at-peace-is-the-target",
+      "march-uses-its-moves",
+      "siege-members-use-their-moves",
+      "guns-grind-the-walls",
+      "tier-gap-priced-once",
+      "breaker-research-first",
+      "breach-support-reads-the-wall-tier",
+      "second-front-waits-for-its-war",
+      "golden-dedication-serves-the-conquest",
+      "prophet-race-earns-its-points",
+      "faith-counter-needs-the-edge",
+      "stall-waits-for-the-breach",
+      "counterfaith-leaves-two-holdouts",
+      "flipped-capital-finishes",
+      "siege-target-needs-a-road",
+      "stranded-settler-leaves-the-corridor",
+      "blocker-becomes-the-target",
+      "staging-gun-reads-the-shared-danger",
+      "urgent-denial-needs-the-edge",
+      "bombers-open-the-siege-walls",
+      "air-fire-counts-on-the-city",
+      "tier-gap-reads-the-fielded-line",
+      "religious-match-point-defence",
+      "founder-spreads-only-its-faith",
+      "science-leader-is-the-target",
+      "unwalled-target-declares-into-the-strike",
+      "invest-keeps-its-cavalry",
+      "siege-train-upgrades-first",
+      "siege-buys-the-passage",
+      "wounded-taker-finishes-the-breach",
+      "declaration-waits-for-the-breach",
+      "counterweight-spends-the-bank",
+      "housing-bound-city-builds-its-granary",
+      "declaration-needs-production-parity",
+      "commercial-hub-and-traders",
+      "parity-reads-the-front",
+      "founder-keeps-two-sources",
+      "founder-funds-the-inquisition",
+      "campus-buildings-first",
+      "industrial-zone-in-the-producers",
+      "science-denial-spy-reads-the-leader",
+      "commercial-hub-in-the-strategic-queue",
+      "urban-planning-fills-the-slot",
+      "breakers-match-the-walls",
+      "siege-buys-the-gun-resource",
+      "science-power-buys-fuel",
+      "spaceport-above-the-sea",
+      "prophet-builds-its-site",
+      "counterweight-from-the-first-convert",
+      "long-road-names-the-blocker",
+      "stalled-settler-takes-a-safe-site",
+      "gun-queues-behind-the-column",
+      "housing-cap-builds-the-aqueduct",
+      "builders-cover-the-worked-backlog",
+      "builders-improve-the-worked-for-production",
+      "founder-defends-its-cities",
+      "luxury-swap-asks",
+      "staging-reaches-the-border",
+      "science-denial-every-pad",
+      "dvp-leader-is-the-front",
+      "congress-guards-the-leader",
+      "counter-out-of-reach-takes-the-weak",
+      "science-denial-trains-spies",
+      "science-suppression-hits-the-pads",
+      "defeated-majors-leave-the-board",
+      "elimination-waits-on-the-clock",
+      "early-settler-floor",
+      "war-raids-the-pads",
+      "war-kills-the-bands-2",
+      "match-point-interception-ignores-power",
+      "counterweight-finishes-one-shrine",
+      "falling-city-outranks-the-heal",
+      "near-rival-deterrence",
+      "launcher-war-ignores-the-edge",
+      "wall-sortie-skips-the-encampment",
+      "unseen-capital-is-unseen",
+      "peacetime-classical-republic",
+      "bombers-fly-on-a-small-stock",
+      "settler-walks-to-the-better-site",
+      "granary-claims-the-bound-queue",
+      "capital-campus-before-the-plaza",
+      "trader-fills-the-idle-route",
+      "civic-awaits-its-inspiration",
+      "backlog-builder-takes-the-queue",
+      "falling-city-calls-the-takers",
+      "space-denial-spies-from-rocketry",
+      "opening-defense-preempts-once",
+      "first-luxury-first-2",
+      "theology-fights-only-to-win",
+      "founder-holds-the-holy-city",
+      "founder-converts-its-own-cities",
+      "spreader-steps-out-of-the-apostle",
+      "settler-marches-alone-when-clear",
+      "aqueduct-claims-the-capped-queue",
+      "engineering-for-capped-fresh-water",
+      "paused-district-finishes",
+      "industrial-zone-claims-the-producer-queue",
+      "campus-building-claims-the-queue",
+      "amphibious-siege-train",
+      "industrial-zone-claims-the-factory",
+      "dry-road-outlasts-a-blocked-step",
+      "amphibious-siege-train-2",
+      "luxury-swap-asks-2",
+      "elimination-yields-to-a-launch",
+      "builders-route-around-mountains",
+      "war-target-prices-the-walls",
+      "embassy-finds-the-capital",
+      "embassy-finds-the-capital-2",
+      "aluminum-ask-tops-up-gold",
+      "racer-keeps-the-spies",
+      "capital-walls-before-the-surprise",
+      "gun-queue-follows-the-road",
+      "phantom-capture-keeps-the-siege",
+      "holdout-keeps-the-faith-war",
+      "launched-racer-yields-the-capital",
+      "army-upgrade-materials",
+      "racer-blocker-declares",
+      "astrology-before-the-second-city",
+      "prophet-race-takes-divine-spark",
+      "merchant-confederation-earns-its-slot",
+      "open-city-draws-the-front",
+      "faith-war-before-the-flip-2",
+      "holdout-keeps-the-faith-war-2",
+      "medina-quarter-houses-the-districts",
+      "solvent-or-hold",
+      "bankruptcy-exits-the-drain",
+      "merchant-confederation-earns-its-slot-2",
+      "frontier-walls-before-the-surprise",
+      "siege-promotions-open-the-walls",
+      "siege-budget-counts-the-ram",
+      "campus-claims-the-free-slot-2",
+      "gold-buys-the-idle-trader",
+      "threatened-city-buys-its-defender-2",
+      "air-wing-grows-with-the-aluminum",
+      "friendship-ends-at-the-race",
+      "friendship-only-with-the-stronger",
+      "delegations-reach-every-rival",
+      "faith-war-is-no-front",
+      "friendship-spares-the-prey",
+      "staging-gun-trusts-its-escort-2",
+      "prey-war-is-kept",
+      "defenders-hold-the-walls",
+      "war-faith-buys-the-army",
+      "elimination-yields-to-a-launch-2",
+      "faith-war-needs-the-edge",
+      "wing-capital-spotting",
+      "the-giant-gets-the-peace-offer",
+      "launcher-war-skips-the-reserve",
+      "nuclear-goal-needs-a-launcher",
+      "forward-airfield-project",
+      "friendship-spares-the-converter",
+      "disrupt-before-the-sources",
+      "disrupt-waits-for-the-match-point",
+      "unchosen-war-takes-the-first-peace",
+      "upkeep-waits-for-the-income",
+      "food-focus-grows-the-small-city",
+      "diplo-seat-wonder-claim",
+      "science-drive-answers-the-launch",
+      "inquisition-defends-the-diplomat",
+      "culture-seat-monuments",
+      "diplo-match-point-beelines-the-points",
+      "statue-civic-before-the-match-point",
+      "culture-keeps-every-border-open",
+      "inquisition-answers-a-rival-majority",
+      "diplo-seat-statue-harbor",
+      "hidden-border-yields-to-our-pressure",
+      "diplomat-saves-for-the-apostle",
+      "culture-routes-reach-every-rival",
+      "trade-quotes-pay-the-lump",
+      "counterweight-defends-the-diplomat",
+      "racer-spies-search-for-the-pad",
+      "launcher-war-serves-every-lane",
+      "culture-seat-allies",
+      "opening-builder-after-the-first-settler",
+      "settler-founds-under-raiders",
+      "contact-fleet",
+      "immortal-skips-the-prophet-race",
+      "religion-lane-spreads-from-founding",
+      "religion-finishes-majorities",
+      "board-ignores-the-faith-war",
+      "naval-crossing-keeps-going",
+      "builder-prices-travel-in-turns",
+      "religion-lane-hands-over",
+      "early-route-feeds-production",
+      "stalled-spreader-braves-the-march",
+      "defence-holds-under-fire",
+      "science-seat-allies",
+      "capital-walls-at-any-ratio",
+      "religion-seat-defends-its-faith",
+      "religion-seat-founds-first",
+      "religion-seat-earns-its-prophet",
+      "science-denounce-names-the-leader",
+      "deck-prices-growth",
+      "friendship-keeps-the-peace",
+      "retainers-garrison-the-short-cities",
+      "pillaged-districts-repair-first",
+      "launcher-war-fights-the-faster-racer",
+      "apostle-transit-keeps-the-cover",
+      "culture-keeps-every-border-open-2",
+      "fog-yields-to-a-stranded-settler",
+      "fog-yields-to-a-stranded-settler-2",
+      "launch-pad-keeps-its-rung",
+      "culture-digs-one-museum",
+      "science-drive-answers-from-the-pad-2",
+      "launch-pad-holds-its-queue",
+      "launch-commits-the-endgame",
+      "culture-seat-theater-first-2",
+      "domination-joins-the-race",
+      "alliance-remembers-the-refusal",
+      "science-drive-leads-beside-the-lane",
+      "friendship-refuses-the-racer",
+      "deterrence-trusts-a-friend",
+      "campus-unlock-every-lane",
+      "gold-buys-the-opening-builder",
+      "first-pad-in-the-forge",
+      "satellite-holds-the-pad",
+      "first-launch-keeps-research",
+      "stalled-conquest-takes-science",
+      "old-techs-before-the-beeline",
+      "saved-work-is-seen",
+      "gold-buys-the-backlog-builder",
+      "deck-follows-the-queue",
+      "city-state-harvest",
+      "science-specializes-earlier",
+      "near-done-work-finishes",
+      "founding-voyage",
+      "anvil-follows-the-defense",
+      "outclassed-siege-stands-down",
+      "guns-stay-out-of-reach-3",
+      "ranged-finish-on-the-mean",
+      "generals-lead-the-army",
+      "capital-leaves-the-frost",
+      "garrison-before-the-surprise",
+      "gold-buys-the-production-tile",
+      "spears-answer-the-horse",
+      "slots-survive-the-roll",
+      "free-slot-campus-clock",
+      "camps-close-the-age",
+      "camps-close-the-age-3",
+      "luxury-asks-pay-in-strategics",
+      "luxury-asks-pay-in-strategics-2",
+      "military-alliance-shield",
+      "districts-protect-seowon-science",
+      "early-cities-keep-their-distance",
+      "denial-spies-count-their-losses",
+      "science-writing-before-the-luxury",
+      "walls-release-the-one-blow",
+      "holdable-land-keeps-settling",
+      "medina-yields-to-the-amenities",
+      "medina-spares-the-lane-multipliers",
+      "war-defense-spends-the-runway",
+      "plaza-serves-the-scientist",
+      "parity-upgrades-before-it-buys-2",
+      "anvil-spares-the-one-blow",
+      "prod-tiles-call-the-builders",
+      "science-foundation-before-backlog",
+      "science-chain-crosses-window",
+      "science-campus-before-repeat-settler",
+      "outmatched-war-prices-the-army",
+      "korea-mines-beside-the-seowon",
+      "hint-runs-the-claims",
+      "bankruptcy-exits-the-drain-2",
+      "captives-come-home",
+      "settler-shelters-from-the-war-2",
+      "settler-shelters-from-the-war-3",
+      "revealed-launch-tech-takes-the-slot",
+      "pingala-follows-research-2",
+      "science-heads-keep-their-queue",
+      "denounce-only-to-declare",
+      "military-alliance-shield-2",
+      "districts-price-the-improvement",
+      "captives-come-home-2",
+      "nusantara-reads-the-coast",
+      "tribute-buys-the-friendship",
+      "world-religion-condemns-the-faith",
+      "plaza-serves-the-scientist-3",
+      "sea-scout-claims-the-queue-2",
+      "space-people-call-the-projects",
+      "campus-above-the-sea",
+      "defenders-keep-the-city-in-reach",
+      "plant-reads-the-grid",
+      "sea-scout-claims-the-queue",
+      "pingala-earns-the-launch",
+      "wounded-ship-sails-on",
+      "science-seat-races-the-congress",
+      "nusantara-settles-the-shore",
+      "spies-price-the-science-head",
+      "science-seat-builds-the-statue",
+      "amphibious-siege-train-3",
+      "adaptive-and-diplomat-monuments",
+      "adaptive-early-victory",
+      "army-edge-raids-the-neighbour",
+      "bombed-city-raises-its-anti-air",
+      "barbarian-research-prices-the-field",
+      "band-plays-its-stage",
+      "acropolis-before-the-deterrent",
+      "apostle-evangelizes-unspent",
+      "bands-draw-from-the-bar",
+      "band-plays-what-it-can-reach",
+      "bands-wait-at-the-door",
+      "band-plays-at-level-three",
+      "band-bank-bars-people-under-fire",
+      "band-stall-bars-no-host",
+      "assault-forecast-is-read",
+      "band-plays-the-stage-at-hand",
+      "asks-go-once-a-turn",
+      "attack-goes-once-a-turn",
+      "border-cities-wall-against-the-stronger",
+      "byzantium-plays-its-lane",
+      "amenity-stages-match-the-shortage",
+      "air-surge-holds-its-queue",
+      "banked-settler-resumes",
+      "builders-dodge-the-war-reach",
+      "air-surge-needs-the-edge",
+      "besieged-capital-holds-the-chest",
+      "diplomat-budgets-the-congress",
+      "diplo-wonder-takes-skyscrapers",
+      "diplo-wonder-takes-the-chops",
+      "duel-capital-keeps-the-guard",
+      "duel-peace-takes-the-bargain-wonders",
+      "capped-city-leans-on-production",
+      "diplo-wonder-leans-on-production",
+      "culture-and-religion-build-the-statue",
+      "culture-and-religion-race-the-congress",
+      "corps-comes-home-alive",
+      "culture-seat-drama-first",
+      "culture-seat-drama-before-government",
+      "culture-keeps-its-aesthetics",
+      "culture-banks-for-the-bands",
+      "culture-faith-opens-at-the-theaters",
+      "chop-feeds-the-long-build",
+      "chop-feeds-the-space-race",
+      "chop-spares-the-worked-tile",
+      "cold-war-before-conservation",
+      "culture-bank-opens-at-nationalism",
+      "culture-seat-builds-past-the-deterrent",
+      "culture-digs-every-site",
+      "curator-sits-with-the-works",
+      "culture-bank-holds-the-counterweight",
+      "culture-gold-buys-the-shrines",
+      "culture-seat-appoints-pingala-first",
+      "culture-road-earns-its-inspirations",
+      "culture-faith-site-per-theater-2",
+      "denial-war-needs-the-lane-edge",
+      "culture-keeps-pingala-home",
+      "culture-road-builds-its-triggers",
+      "culture-faith-braves-the-barbarians",
+      "city-strike-takes-the-gun",
+      "domination-charts-every-capital",
+      "denial-charts-the-racer",
+      "congress-seat-charts-the-rivals",
+      "congress-cartography-outranks-the-plan",
+      "congress-cartography-leads-the-beeline",
+      "domination-target-gets-its-breaker",
+      "cold-war-then-heritage",
+      "culture-road-takes-the-unique-first",
+      "culture-seat-monuments-2",
+      "culture-faith-site-per-theater-3",
+      "denial-spies-fill-every-slot",
+      "commercial-hub-claims-a-peace-queue",
+      "domination-seat-appoints-pingala-first",
+      "denial-spies-skip-the-upkeep-wait",
+      "domination-seat-raises-its-culture",
+      "defend-force-holds-the-city-2",
+      "declaration-needs-a-capture",
+      "culture-seat-fills-its-district-slots",
+      "capital-archers-before-the-surprise-2",
+      "denial-spies-cover-every-racer",
+      "denial-spies-fill-every-slot-2",
+      "deterrence-waits-for-the-income",
+      "diplo-seat-statue-civic-first",
+      "diplo-seat-statue-is-the-finisher",
+      "diplo-seat-claims-the-competition",
+      "diplo-seat-allies-every-friend",
+      "chemistry-before-the-rocket",
+      "culture-deck-seats-the-great-person-cards",
+      "culture-theater-buildings-pass-the-claims",
+      "culture-faith-patronizes-the-creators",
+      "culture-trade-district-follows-the-theater",
+      "denial-spies-fill-every-slot-3",
+      "city-campaign-3",
+      "camp-stall-goes-home",
+      "capital-founds-before-it-flees",
+      "culture-core-ends-expansion",
+      "duel-lead-keeps-the-offensive",
+      "duel-lead-hands-over-the-lane",
+      "duel-capital-calls-the-garrisons",
+      "duel-capital-ring-holds-the-one-blow",
+      "diplomacy-lane-outlasts-the-denial",
+      "disrupt-from-the-first-landing",
+      "defender-gold-outlasts-the-full-garrison",
+      "duel-lead-holds-the-handed-lane",
+      "duel-scout-charts-the-rival",
+      "duel-war-learns-the-castle",
+      "declared-capture-is-the-objective",
+      "diplo-seat-statue-harbor-2",
+      "doomed-capture-reads-the-host",
+      "captives-come-home-3",
+      "delegated-settler-asks-the-walker",
+      "duel-war-learns-the-castle-3",
+      "capital-breach-reads-wing-and-robot",
+      "culture-lane-hands-over-to-a-near-rival",
+      "exalted-goddess-buys-the-coastal-guard",
+      "faith-strike-wipes-the-spreaders",
+      "faith-strike-at-a-quiet-parity",
+      "every-shooter-at-the-walls",
+      "faith-strike-fears-the-tech-lead",
+      "each-civ-draws-its-width",
+      "faith-war-on-a-small-world",
+      "education-follows-the-library",
+      "first-campus-before-the-settler",
+      "faith-war-at-match-point",
+      "endgame-army-takes-the-queue",
+      "edge-unit-rushes-from-the-capital",
+      "four-faces-bars-the-surprise",
+      "emptied-camp-is-taken",
+      "first-ship-closes-the-dark-age",
+      "foreign-site-buys-the-open-border",
+      "fresh-war-holds-the-home",
+      "founding-voyage-2",
+      "fortify-waits-a-turn",
+      "founding-voyage-3",
+      "futile-siege-stands-down",
+      "every-pad-holds-its-queue",
+      "free-shot-is-taken",
+      "faith-bank-raises-the-chapel",
+      "first-pad-calls-the-builders",
+      "founding-waits-out-the-raiders",
+      "fuel-units-wait-for-the-income",
+      "faith-war-at-match-point-2",
+      "heritage-tourism-takes-the-held-art",
+      "idle-sea-scout-within-reach",
+      "guru-walks-to-the-wounded",
+      "good-land-lifts-the-city-target",
+      "kristina-builds-the-bibliotheque",
+      "kristina-fills-to-theme",
+      "great-works-never-wait",
+      "gold-unit-buys-read-the-host-quote",
+      "guns-keep-the-oil",
+      "hidden-goal-opens-the-future-tree",
+      "hopeless-duel-plays-for-score",
+      "holdable-land-outwaits-the-queue",
+      "land-army-asks-the-host-price",
+      "last-charge-joins-the-army",
+      "opening-ranged-support",
+      "no-city-limit",
+      "open-city-is-the-objective",
+      "one-owner-per-unit",
+      "one-upgrade-lifts-every-city",
+      "near-rival-deterrence-opens-early",
+      "mobilization-hears-the-declaration",
+      "nearly-built-keeps-its-queue",
+      "opening-defense-spares-the-holy-site",
+      "own-price-answers-the-deal",
+      "own-price-proposes-the-deal",
+      "opening-escort-stays-with-the-settler",
+      "losing-war-skips-expansion",
+      "overdue-settler-founds-what-it-reaches",
+      "overdue-clock-counts-the-held-turns",
+      "napoleon-checks-the-report",
+      "napoleon-cool-head",
+      "napoleon-determined-courage",
+      "napoleon-flank-premortem",
+      "napoleon-keeps-pushing",
+      "napoleon-masses-before-the-walls",
+      "napoleon-objects-to-the-lost-blow",
+      "napoleon-one-chief",
+      "napoleon-refuses-prepared-ground",
+      "napoleon-war-needs-its-objective",
+      "napoleon-a-well-organised-system",
+      "napoleon-arms-support-each-other",
+      "napoleon-camps-away-from-the-enemy",
+      "napoleon-camps-protect-each-other",
+      "napoleon-carries-the-entrenching-tool",
+      "napoleon-collects-when-surrounded",
+      "napoleon-establishments-before-the-army",
+      "napoleon-fortresses-spare-the-army",
+      "napoleon-frontier-rests-on-nature",
+      "napoleon-inferior-avoids-the-battle",
+      "napoleon-keeps-one-line",
+      "napoleon-leaves-no-intervals",
+      "napoleon-makes-no-flank-march",
+      "napoleon-marches-to-meet-it",
+      "napoleon-rallies-in-the-rear",
+      "napoleon-reserves-every-chance",
+      "napoleon-sallies-from-the-lines",
+      "napoleon-studies-the-great-captains",
+      "napoleon-sustains-the-offensive",
+      "napoleon-turns-to-the-attack-with-care",
+      "outgrown-hold-lets-the-first-campus-through",
+      "royal-society-feeds-the-launch",
+      "plaza-waits-for-the-backlog-builder",
+      "praetorium-holds-until-loyal",
+      "prophet-race-holds-the-queue",
+      "retainers-prices-the-coming-garrisons",
+      "purchases-and-founds-go-once-a-turn",
+      "racer-seat-statue-civic-first",
+      "religion-seat-reaches-reformed-church",
+      "religion-denial-needs-the-edge",
+      "religion-seat-slots-the-orders",
+      "religion-seat-keeps-the-guard",
+      "religion-seat-builds-holy-sites",
+      "religion-seat-fields-apostles",
+      "religion-seat-presses-the-campaign",
+      "religion-seat-takes-the-faith-beliefs",
+      "parity-upgrades-before-it-buys-3",
+      "russia-settles-the-tundra",
+      "religion-seat-first-shrine",
+      "religion-seat-guards-the-race",
+      "religion-seat-counts-the-pressure",
+      "religion-seat-takes-the-debater",
+      "religion-seat-charts-the-rivals",
+      "religion-seat-spends-the-bank",
+      "peace-waits-for-the-host-minimum",
+      "policy-swap-keeps-the-army-paid",
+      "risk-is-priced",
+      "passage-waits-past-the-opening",
+      "religion-seat-seeks-the-unseen-rival",
+      "religion-seat-second-city-first",
+      "religious-seat-dedicates-to-the-evangelists",
+      "raiders-holding-a-settler-are-hunted",
+      "recovery-holds-the-muster",
+      "religion-seat-third-city-first",
+      "refused-friendship-waits",
+      "person-units-threaten-civilians",
+      "pingala-runway-reads-the-rate",
+      "palace-makes-room-for-the-music",
+      "raided-city-builds-its-walls",
+      "racer-chart-buys-the-passage",
+      "racer-seat-claims-the-competition",
+      "religion-seat-claims-the-mahabodhi",
+      "retainers-leads-an-amenity-crisis",
+      "religion-seat-builds-the-worship-house",
+      "religion-seat-enhances-before-the-inquisition",
+      "pressed-site-sends-the-governor",
+      "peace-upgrade-waits-for-writing",
+      "religious-veto-defence-2",
+      "space-person-is-worth-the-wait",
+      "statue-outranks-the-lost-race",
+      "sweden-builds-open-air-museums",
+      "siege-at-the-walls-dies-first",
+      "settler-stall-counts-turns",
+      "second-city-closes-the-book",
+      "siege-goes-on-the-forecast",
+      "score-seat-takes-what-pays",
+      "score-seat-takes-what-pays-2",
+      "score-seat-raises-wonders-2",
+      "score-seat-raises-wonders-3",
+      "score-seat-founds-early",
+      "score-seat-builds-the-bath",
+      "score-seat-fills-its-district-slots",
+      "score-seat-keeps-friends",
+      "score-seat-holds-its-faith-strikes",
+      "settler-keeps-its-named-site",
+      "spared-soldiers-come-to-the-capital",
+      "spared-soldiers-come-to-every-city-2",
+      "siege-guns-take-a-reachable-post",
+      "score-seat-sprints-to-the-tally-2",
+      "shooters-man-the-capital",
+      "settler-fallback-takes-seen-ground",
+      "staged-siege-keeps-its-breakers",
+      "science-seat-campus-before-the-settler",
+      "settler-brake-counts-the-wanderer",
+      "settler-brake-counts-the-wanderer-2",
+      "seen-pad-starts-the-denial",
+      "spreaders-spread-before-they-chart",
+      "stacked-shooter-steps-out",
+      "science-seat-monuments",
+      "settler-pump-leans-on-production",
+      "stacked-soldiers-step-apart",
+      "science-seat-writes-first",
+      "stalled-expansion-hands-over-the-lane",
+      "science-road-earns-its-eurekas",
+      "science-road-builds-its-eurekas",
+      "science-campus-and-library-pass-the-claims",
+      "science-gold-buys-the-library",
+      "stalled-settler-keeps-its-safe-site",
+      "stuck-trade-slot-reclaims-the-market",
+      "space-city-leans-on-production",
+      "saved-envoys-work-the-takeover",
+      "stranded-scientist-frees-the-queue",
+      "stacked-great-people-step-apart",
+      "statue-road-takes-celestial-navigation",
+      "stranded-scientist-passes-the-claim",
+      "science-lane-outlasts-the-futile-counter",
+      "stranded-scientist-passes-the-claim-2",
+      "stalled-surge-takes-the-peace",
+      "surge-arm-yields-to-the-capture",
+      "statue-claim-counts-to-twenty",
+      "settler-claims-ask-the-site-gate",
+      "safe-capital-yields-the-falling-city",
+      "settler-card-needs-a-settler",
+      "statue-civic-skips-the-tier-two-wait",
+      "spies-mass-on-the-leading-racer",
+      "trader-braves-the-far-raid",
+      "unbreachable-capital-yields-the-front",
+      "theology-fights-count-the-host-edge",
+      "tribute-warms-the-neighbour",
+      "the-worked-backlog-gets-its-builder-first",
+      "trade-district-follows-the-campus",
+      "tribute-buys-the-friendship-2",
+      "tribute-and-friendship-land",
+      "trade-district-before-the-library",
+      "watched-capital-keeps-its-defender-gold",
+      "tagma-timing-needs-the-edge",
+      "wounded-spreader-spends-far-from-home",
+      "watched-capital-trains-its-defender",
+      "walls-for-the-war-front",
+      "weather-damage-is-not-a-siege",
+      "taken-settler-is-retaken",
+      "unfriendly-soldiers-make-a-neighbour",
+      "wounded-walks-home-to-heal",
+      "war-learns-the-castle",
+      "war-in-hand-buys-the-gun-resource",
+      "unique-improvement-closes-the-dark-age",
+      "wanted-deposit-outruns-the-near-job",
+      "upkeep-spares-the-amenity-repair",
+      "world-religion-condemns-the-faith-2",
+      "world-leader-outvotes-the-self-votes"
+    ],
+    "handicap": "rivals",
+    "height": 46,
+    "kind": "header",
+    "map": "continents",
+    "native_competitions": true,
+    "p_default_on": 0.75,
+    "p_on": 0.25,
+    "player_contract": "observed-player-v1",
+    "players": 6,
+    "prior": [
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.25,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      0.0,
+      0.0
+    ],
+    "randomize_civs": true,
+    "rival_chairs": 5,
+    "rival_games": {
+      "oldguard": 12
+    },
+    "rival_war_pace": 100,
+    "rivals": "oldguard",
+    "screened": [
+      "culture-lane-hands-over-to-a-near-rival"
+    ],
+    "speed": "online",
+    "start_seed": 2026121812000,
+    "target_mix": "culture",
+    "turns": 250,
+    "victories": "science,culture,domination,score",
+    "victory_mask": "",
+    "width": 74
+  },
+  "reproducibility": {
+    "target_seats_per_window": 20000,
+    "unit": "seats",
+    "windows": "newest first; whole games only"
+  },
+  "resolution": {
+    "alpha": 0.05,
+    "expected_flags_by_chance": 0.0455,
+    "genes": 1,
+    "power": 0.8,
+    "read": "the smallest Δ this run could resolve at 80% power; a Δ below it is inside the run's own noise",
+    "share_pp": 5.438269426246513,
+    "win_pp": 0.0
+  },
+  "rival_mix": {
+    "family_wise_z": 1.9599628032746734,
+    "genes_past_the_bar": [],
+    "graded": {
+      "cities_taken_mean": 0.0,
+      "eliminations": 2,
+      "games_with_capture": 0,
+      "measured_seats": 12,
+      "our_win_turn_median": null,
+      "our_wins_by_victory": {},
+      "rival_science_turn_median": 192,
+      "rival_win_turn_median": 192,
+      "rival_wins_by_victory": {
+        "science": 10
+      },
+      "score_ratio_losses_median": 0.5873212622027788,
+      "score_ratio_median": 0.5873212622027788,
+      "score_ratio_wins_median": null,
+      "wins": 0
+    },
+    "handicap": "rivals",
+    "kinds": [
+      {
+        "games": 12,
+        "kind": "oldguard",
+        "rival_won": 12
+      }
+    ],
+    "rival_chairs": 5,
+    "rivals": "oldguard"
+  },
+  "seats": 12,
+  "shape": "legacy",
+  "victory_masks": null
+}
