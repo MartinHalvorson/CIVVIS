@@ -394,7 +394,7 @@ offer(4, { { kind = DealItemTypes.RESOURCES, from = 2, value = 30, amount = 1, d
 turn = turn + 5
 check("an AI's peace for our Silk is not offered back", order("peace", 4) ~= "peace_offered_back", true)
 check("a CIVVIS seat's offer is not this helper's", aiPeace(player, 2, 1, turn), false)
-check("and the deal order still answers no AI", order("deal", 4, "ACCEPT"), "deal_not_human")
+check("and the deal order leaves an AI at war to the peace arm", order("deal", 4, "ACCEPT"), "deal_at_war")
 
 -- Turn 153: Arabia's peace for 5 Niter of ours, with 7 Gold and 1 a turn
 -- of its own. Our Niter is offered back; their Gold is left out.
