@@ -1229,10 +1229,6 @@ impl AdvancedAi {
         /// counting only our own cities. Native tournament games leave this
         /// disabled so their recorded ladders stay comparable.
         army_target_weighs_the_enemy => enable_army_target_weighs_the_enemy, disable_army_target_weighs_the_enemy;
-        /// Let the strongest met major raise the army target in peacetime, so
-        /// deterrence exists before any declaration. Native tournament games leave
-        /// this disabled so their recorded ladders stay comparable.
-        peacetime_deterrence => enable_peacetime_deterrence, disable_peacetime_deterrence;
         /// Credit the envoy scorer with the resources, bonuses and points a
         /// suzerainty pays, amortised over envoys still needed. See
         /// [`super::SUZERAIN_PRIZE`]. Off on the anchor, so a comparison against it

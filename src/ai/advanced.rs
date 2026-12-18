@@ -149,16 +149,6 @@ const PROMOTE_HEAL_HP_CEILING: i32 = 75;
 /// 24 land units rather than 12 when it is being outweighed two to one, and
 /// stops there however far ahead the rival runs.
 const WARTIME_ARMY_CEILING: f64 = 2.0;
-/// Most the PEACETIME army target may be multiplied by when the strongest met
-/// major outweighs us, used by [`AdvancedAi::enemy_weighted_army_target`].
-/// Deterrence wants a standing army, not a war footing: run
-/// `civvis-20260803T220954Z` was declared on at 894 against 481 and lost six
-/// of seven cities at loyalty 100, so the peacetime target must move before
-/// the declaration — but it fires in nearly every game (someone met is almost
-/// always stronger), so its ceiling is deliberately far below
-/// [`WARTIME_ARMY_CEILING`]'s doubling. 1.5 asks a six-city empire at peace to
-/// hold 9 land units rather than 6 while it is outweighed, and stops there.
-const PEACETIME_DETERRENCE_CEILING: f64 = 1.5;
 /// Radius `threatened_city` scores hostiles in. A group already inside it is
 /// part of the defence rather than a column marching to it.
 const THREAT_RELIEF_RADIUS: i32 = 6;
@@ -2547,15 +2537,6 @@ pub struct AdvancedAi {
     /// `bounded_recovery`. See [`AdvancedAi::enemy_weighted_army_target`] for the
     /// 94-of-188-turns measurement behind it.
     pub army_target_weighs_the_enemy: bool,
-    /// Let the strongest MET major weigh on the army target in peacetime, so
-    /// deterrence exists before a declaration instead of the target waking up
-    /// only once the war has started.
-    ///
-    /// **Off by default, live-bridge only**, on the same footing as
-    /// `bounded_recovery`. See [`AdvancedAi::enemy_weighted_army_target`] for
-    /// the collapse this answers: both army targets were blind until the war
-    /// started, and the leader declared at nearly two to one.
-    pub peacetime_deterrence: bool,
     /// Price a fogged objective city from this controller's last sighting of
     /// it, instead of scoring it as absent.
     ///
@@ -18357,48 +18338,11 @@ impl AdvancedAi {
             && self.advanced_support_production(g, pid, plan)
     }
 
-    /// The live peacetime deterrence target is normally a small multiplier of
-    /// the ordinary one-unit-per-city floor. Return its raised target only
-    /// while the empire is peacefully short of it: Conquest and Recovery own
-    /// their stronger wartime redirects below, and an unmet rival must remain
-    /// invisible through [`Self::enemy_weighted_army_target`].
-    fn peacetime_deterrence_force_gap(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &StrategicPlan,
-    ) -> Option<usize> {
-        if !self.peacetime_deterrence
-            || matches!(
-                plan.strategy,
-                GrandStrategy::Conquest | GrandStrategy::Recovery
-            )
-            || g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            })
-        {
-            return None;
-        }
-        let city_count = g.player_city_ids(pid).len();
-        let desired = self.enemy_weighted_army_target(g, pid, city_count);
-        let counts = self.counts(g, pid);
-        let land = counts
-            .military
-            .saturating_sub(counts.naval + counts.aircraft);
-        (desired > city_count && land < desired).then_some(desired)
-    }
-
     /// A live strategic pivot must reach city queues, not only policies and
     /// unit orders. Pause repeatable economic projects when Conquest or
     /// Recovery has a real land-force gap; item progress remains banked and
-    /// can resume after the emergency. The same direct handoff applies to the
-    /// live-only peacetime deterrence floor, which may claim an idle city
-    /// before the adaptive Science governor fills it. One-off and victory
-    /// projects are never interrupted here.
+    /// can resume after the emergency. One-off and victory projects are never
+    /// interrupted here.
     fn redirect_repeatable_projects_for_force_gap(
         &self,
         g: &mut Game,
@@ -18408,16 +18352,14 @@ impl AdvancedAi {
         if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid)) {
             return;
         }
-        let peacetime_target = self.peacetime_deterrence_force_gap(g, pid, plan);
         if !matches!(
             plan.strategy,
             GrandStrategy::Conquest | GrandStrategy::Recovery
-        ) && peacetime_target.is_none()
-        {
+        ) {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        let desired_land = peacetime_target.unwrap_or(2 * city_ids.len());
+        let desired_land = 2 * city_ids.len();
         for cid in city_ids {
             let counts = self.counts(g, pid);
             let land = counts
@@ -18431,12 +18373,6 @@ impl AdvancedAi {
                     let spec = &g.rules.projects[project];
                     spec.repeatable
                         && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty())
-                }
-                // This branch is intentionally limited to the pre-war target.
-                // Wartime production still enters through its ordinary plan,
-                // rather than seizing every empty queue after a declaration.
-                None => {
-                    peacetime_target.is_some() && !self.domination_bomber_queue_needed(g, pid, cid)
                 }
                 _ => false,
             };
@@ -18524,81 +18460,6 @@ impl AdvancedAi {
             }
             _ => Self::active_queue_is_defensive(g, item),
         }
-    }
-
-    /// The normal siege picker waits for damage before returning a queue item.
-    /// That is correct for a passing patrol, but a plan that has already named
-    /// this city while a major war is active has stronger evidence: the contact
-    /// is a locally competitive hostile force, not merely a scout. Reuse the
-    /// same wall-first/local-land-defender order as the damage path so the
-    /// threatened city can reclaim a Settler before the first hit lands. If a
-    /// visible hostile can already execute an attack on the City Center, put
-    /// the local defender first unless the host says Ancient Walls finish no
-    /// later. Both require production time; imminence does not make a unit
-    /// immediate, and a completed first wall also unlocks city bombardment.
-    fn culture_border_siege_walls_item(
-        &self,
-        g: &Game,
-        pid: usize,
-        city: u32,
-        plan: &StrategicPlan,
-    ) -> Option<Item> {
-        if !self.peacetime_deterrence
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || matches!(
-                plan.strategy,
-                GrandStrategy::Conquest | GrandStrategy::Recovery
-            )
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
-        {
-            return None;
-        }
-        let wall = Item::Building {
-            building: crate::name!("walls"),
-        };
-        if !g.can_produce(pid, city, &wall) {
-            return None;
-        }
-        let visible = g.player_vision_frame(pid);
-        let center = g.cities[&city].pos;
-        for other in &g.players {
-            if other.id == pid
-                || !other.alive
-                || other.is_minor
-                || other.is_barbarian
-                || !g.has_met(pid, other.id)
-                || g.same_team(pid, other.id)
-                || g.are_friends(pid, other.id)
-                || g.alliance_with(pid, other.id).is_some()
-            {
-                continue;
-            }
-            let mut troops = 0;
-            let mut siege = false;
-            for unit in g.units.values().filter(|unit| unit.owner == other.id) {
-                let spec = &g.rules.units[unit.kind];
-                if spec.class != "military"
-                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    || g.wdist(center, unit.pos) > 4
-                    || !g.sees(&visible, unit.pos)
-                    || !g.unit_visible_to(unit.id, pid)
-                {
-                    continue;
-                }
-                troops += 1;
-                siege |= spec.siege;
-            }
-            if troops >= 3 && siege {
-                return Some(wall);
-            }
-        }
-        None
     }
 
     /// Restore the exact defense selected before diplomacy and production had
@@ -19200,29 +19061,6 @@ impl AdvancedAi {
             // Frozen historical controllers retain their original census.
             if self.victory_planning || self.active_victory_target(g).is_some() {
                 counts = self.counts_without_city_queue(g, pid, cid);
-            }
-            // Pharsalos started a twelve-turn Campus beside a visible Roman
-            // siege party; five-turn walls were requested only after war began.
-            if let Some(wall) = self.culture_border_siege_walls_item(g, pid, cid, plan) {
-                if g.cities[&cid]
-                    .queue
-                    .first()
-                    .is_some_and(|item| Self::active_queue_is_defensive(g, item))
-                {
-                    continue;
-                }
-                if g.apply(
-                    pid,
-                    &Action::Produce {
-                        city: cid,
-                        item: wall,
-                    },
-                )
-                .is_ok()
-                {
-                    self.clear_idle_production_streak(cid);
-                    continue;
-                }
             }
             // What this city is already committed to, and what that is worth
             // *now*. Without preemption a non-empty queue is skipped outright,
@@ -20485,18 +20323,6 @@ impl AdvancedAi {
     /// target arbitrarily high and the empire builds nothing but units, which
     /// is the failure `civvis-civ6-all-army-no-economy` records. #962's
     /// affordability gate bounds the *purchase* side; this bounds the *want*.
-    ///
-    /// The wartime term alone left the target blind until the declaration.
-    /// Run `civvis-20260803T220954Z` founded seven cities, Mali declared at
-    /// t157 holding 894 military against our 481, and six cities fell at
-    /// loyalty 100 — the army target read satisfied right up to the war it
-    /// could no longer win. `peacetime_deterrence` adds the missing regime:
-    /// the strongest MET major weighs on the target in peace, under
-    /// [`PEACETIME_DETERRENCE_CEILING`], far below the wartime doubling,
-    /// because deterrence wants a standing army rather than a war footing.
-    /// Met-gated so fog stays honest: a rival this seat has never met cannot
-    /// size its army. The two terms combine by `max`, never by product, so
-    /// the overall bound stays [`WARTIME_ARMY_CEILING`].
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
         // The target below sizes LAND bodies. In a Domination campaign a
         // Caravel on another coast cannot make a nearby field army safe, even
@@ -20507,46 +20333,28 @@ impl AdvancedAi {
             g.military_power(pid)
         }
         .max(1.0);
-        let strongest_ratio = |at_war_only: bool, ceiling: f64| -> f64 {
-            let strongest = g
-                .players
-                .iter()
-                .filter(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_barbarian
-                        && !player.is_minor
-                        && if at_war_only {
-                            g.is_at_war(pid, player.id)
-                        } else {
-                            // ⚠ `has_met` answers `true` for a TEAMMATE, so
-                            // without this an ally's army would size ours.
-                            // The wartime arm excludes them for free, because
-                            // a team is never at war with itself.
-                            g.has_met(pid, player.id) && !g.same_team(pid, player.id)
-                        }
-                })
-                // Rival units can be hidden by fog. Keep their reported total
-                // as a conservative bound; only our roster can be split by domain.
-                .map(|player| g.military_power(player.id))
-                .fold(0.0_f64, f64::max);
-            if strongest <= 0.0 {
-                1.0
-            } else {
-                (strongest / ours).clamp(1.0, ceiling)
-            }
-        };
-        let wartime = if self.army_target_weighs_the_enemy {
-            strongest_ratio(true, WARTIME_ARMY_CEILING)
-        } else {
+        if !self.army_target_weighs_the_enemy {
+            return shipped;
+        }
+        let strongest = g
+            .players
+            .iter()
+            .filter(|player| {
+                player.id != pid
+                    && player.alive
+                    && !player.is_barbarian
+                    && !player.is_minor
+                    && g.is_at_war(pid, player.id)
+            })
+            // Rival units can be hidden by fog. Keep their reported total
+            // as a conservative bound; only our roster can be split by domain.
+            .map(|player| g.military_power(player.id))
+            .fold(0.0_f64, f64::max);
+        let ratio = if strongest <= 0.0 {
             1.0
-        };
-        let deterrence = if self.peacetime_deterrence {
-            strongest_ratio(false, PEACETIME_DETERRENCE_CEILING)
         } else {
-            1.0
+            (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING)
         };
-        let ratio = wartime.max(deterrence);
         ((shipped as f64) * ratio).ceil() as usize
     }
 

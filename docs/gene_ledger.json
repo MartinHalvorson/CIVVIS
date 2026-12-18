@@ -3450,11 +3450,6 @@
         -8,
         10
       ],
-      "peacetime-deterrence": [
-        -15,
-        -8,
-        -16
-      ],
       "person-units-threaten-civilians": [
         1,
         9,
@@ -5574,7 +5569,6 @@
       "peace-waits-for-the-host-minimum": "off",
       "peace-when-the-war-does-not-pay": "off",
       "peacetime-classical-republic": "off",
-      "peacetime-deterrence": "off",
       "person-units-threaten-civilians": "on",
       "phantom-capture-keeps-the-siege": "off",
       "pillaged-districts-repair-first": "on",
@@ -7200,7 +7194,7 @@
   "counts": {
     "helps": 15,
     "hurts": 0,
-    "unresolved": 39,
+    "unresolved": 38,
     "default_on": 467
   },
   "genes": [
@@ -8595,51 +8589,6 @@
             "win_delta_pp": 0.037,
             "win_z": 0.067,
             "win_se_pp": 0.549
-          }
-        ]
-      }
-    },
-    {
-      "tag": "peacetime-deterrence",
-      "verdict": "unresolved",
-      "default_on": false,
-      "wins_last_10k": 16,
-      "wins_prior_10k": 21,
-      "wins_third_10k": 1,
-      "win_diff_pp": 0.349649,
-      "posterior_pp": 18.012148,
-      "posterior_se_pp": 8.565639,
-      "posterior_screens": 5,
-      "posterior_tau_pp": 0.0,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 28570,
-        "n_off": 9590,
-        "win_delta_pp": 0.617,
-        "win_z": 1.413,
-        "share_delta_pp": 0.039,
-        "share_z": 0.427,
-        "read": "~",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": 1.053,
-            "win_z": 1.763,
-            "win_se_pp": 0.597
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.137,
-            "win_z": 0.213,
-            "win_se_pp": 0.641
           }
         ]
       }
