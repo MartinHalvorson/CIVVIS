@@ -207,7 +207,9 @@ fn no_unit_outside_the_sensitive_tiles_changes_a_reach() {
     use crate::ai::run_game;
     use crate::game::GameOptions;
     let mut checked = 0;
-    for seed in [3_770_101, 3_770_102, 3_770_103, 3_770_104, 3_770_105, 3_770_106] {
+    for seed in [
+        3_770_101, 3_770_102, 3_770_103, 3_770_104, 3_770_105, 3_770_106,
+    ] {
         let mut g = Game::new_with(GameOptions {
             speed: "online".to_string(),
             ..GameOptions::new(4, 44, 28, seed, 40, 3)
