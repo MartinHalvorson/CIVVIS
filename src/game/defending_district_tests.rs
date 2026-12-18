@@ -367,3 +367,56 @@ fn district_strike_rejects_another_citys_source_and_a_pillaged_source() {
         )
         .is_err());
 }
+
+/// ★ An Oppidum seen before its city was known reaches the memory the next
+/// time it is in sight. A city remembered for the first time is drawn from
+/// that pass's sight alone; the turn's wider sight still held the Oppidum's
+/// tile from the earlier pass, so the next pass that saw it again found no
+/// new district in sight and skipped the cities.
+#[test]
+fn an_oppidum_seen_before_its_city_was_known_reaches_the_memory() {
+    let (mut g, city, _, opp) = fixture();
+    let center = g.cities[&city].pos;
+    g.track_fog_memory = true;
+    let place = |g: &mut Game, at: Pos| {
+        g.visibility_suppressed = true;
+        let unit = g.spawn_unit("warrior", 1, at);
+        g.visibility_suppressed = false;
+        unit
+    };
+    let lift = |g: &mut Game, unit: u32| {
+        g.visibility_suppressed = true;
+        g.remove_unit(unit);
+        g.visibility_suppressed = false;
+    };
+    let sees = |g: &Game, pos: Pos| g.sees(&g.player_vision_frame(1), pos);
+    // Seat 1 sees the Oppidum from two tiles east of it, not the centre.
+    let east = crate::hex::offset_to_axial(15, 10);
+    let watcher = place(&mut g, east);
+    g.refresh_player_visibility(1);
+    assert!(sees(&g, opp) && !sees(&g, center));
+    assert!(!g.players[1].remembered_cities.contains_key(&city));
+    // A scout west of the city sees the centre, not the Oppidum: the city is
+    // remembered without it.
+    lift(&mut g, watcher);
+    let scout = place(&mut g, crate::hex::offset_to_axial(8, 10));
+    g.refresh_player_visibility(1);
+    assert!(sees(&g, center) && !sees(&g, opp));
+    assert!(g.players[1].remembered_cities[&city]
+        .defending_districts
+        .is_empty());
+    // The watcher is back: the Oppidum is in sight again.
+    lift(&mut g, scout);
+    place(&mut g, east);
+    g.refresh_player_visibility(1);
+    assert!(sees(&g, opp) && !sees(&g, center));
+    assert_eq!(
+        g.players[1].remembered_cities[&city]
+            .defending_districts
+            .iter()
+            .map(|d| d.pos)
+            .collect::<Vec<_>>(),
+        vec![opp],
+        "the Oppidum in sight is remembered"
+    );
+}
