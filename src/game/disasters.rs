@@ -406,6 +406,9 @@ impl Game {
         // and the warming came to. At one, the shipped game, the product is
         // the same number bit for bit.
         let frequency = self.disaster_frequency();
+        if let Some(tiers) = spec.per_intensity_tiers.get(setting) {
+            return tiers.iter().sum::<f64>() * climate * frequency;
+        }
         // A class with the shipped per-setting rows reads them as written: the
         // fires' 4, 6, 10 and 15 are not the generic ladder's 3, 6, 10.5 and
         // 16.5.
@@ -428,14 +431,23 @@ impl Game {
 
     /// Severity is weighted toward the mild end, and each climate phase moves
     /// weight toward the severe one.
-    fn roll_severity(&self, spec: &DisasterSpec, rng: &mut Rng) -> u8 {
+    pub(super) fn roll_severity(&self, spec: &DisasterSpec, rng: &mut Rng) -> u8 {
         let tiers = spec.severities.max(1);
         if tiers == 1 {
             return 1;
         }
         let bias = CLIMATE_SEVERITY_BIAS * f64::from(self.climate_phase);
+        // The shipped rows' shares where the class has them, else weighted
+        // toward the mild end (3:2:1, 2:1).
+        let shipped = spec
+            .per_intensity_tiers
+            .get(self.disaster_intensity() as usize)
+            .filter(|row| row.len() == tiers as usize && row.iter().sum::<f64>() > 0.0);
         let weights: Vec<f64> = (0..tiers)
-            .map(|tier| f64::from(tiers - tier) * (1.0 + bias * f64::from(tier)))
+            .map(|tier| {
+                let base = shipped.map_or(f64::from(tiers - tier), |row| row[tier as usize]);
+                base * (1.0 + bias * f64::from(tier))
+            })
             .collect();
         let total: f64 = weights.iter().sum();
         let mut roll = rng.f64() * total;

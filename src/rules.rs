@@ -2584,6 +2584,15 @@ pub struct DisasterSpec {
     /// ladder; an absent list keeps that ladder.
     #[serde(default)]
     pub per_intensity: Vec<f64>,
+    /// The shipped `RandomEvent_Frequencies` rows one by one: at each
+    /// `--disasters` setting (indexed as [`Self::per_intensity`]), the
+    /// expected occurrences per game of each severity, mildest first. A class
+    /// with these rows takes its rate from their sum and its severity from
+    /// their shares, in place of `per_intensity` and the generic weighting
+    /// toward the mild end: Gathering Storm's Moderate setting has 15
+    /// Category 4 hurricanes to 3 Category 5, not 2 to 1.
+    #[serde(default)]
+    pub per_intensity_tiers: Vec<Vec<f64>>,
     #[serde(default = "one_u8")]
     pub severities: u8,
     /// HP removed from every unit caught in the affected area.

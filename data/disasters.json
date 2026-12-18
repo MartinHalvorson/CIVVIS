@@ -1,9 +1,10 @@
 {
   "volcanic_eruption": {
     "per_game": 3.0,
+    "per_intensity_tiers": [[0.0, 0.0, 0.0], [3.0, 2.0, 1.0], [4.0, 2.5, 1.5], [6.0, 4.0, 2.0], [2.0, 4.0, 6.0]],
     "severities": 3,
     "unit_damage": 25.0,
-    "pillage_chance": [0.4, 0.7, 1.0],
+    "pillage_chance": [1.0, 1.0, 1.0],
     "fertility_chance": [0.35, 0.5, 0.75],
     "fertility_production_chance": [0.15, 0.25, 0.35],
     "population_loss": [0, 1, 2],
@@ -11,7 +12,7 @@
   },
   "river_flood": {
     "per_game": 12.0,
-    "per_intensity": [0.0, 3.1, 4.5, 6.5, 6.5],
+    "per_intensity_tiers": [[0.0, 0.0, 0.0], [1.5, 1.0, 0.6], [2.0, 1.5, 1.0], [3.0, 2.0, 1.5], [1.5, 2.0, 3.0]],
     "severities": 3,
     "unit_damage": 20.0,
     "pillage_chance": [0.5, 0.8, 1.0],
@@ -22,6 +23,7 @@
   },
   "drought": {
     "per_game": 5.0,
+    "per_intensity_tiers": [[0.0, 0.0], [15.0, 3.0], [23.0, 5.0], [30.0, 15.0], [15.0, 30.0]],
     "severities": 2,
     "unit_damage": 0.0,
     "pillage_chance": [1.0, 1.0],
@@ -33,9 +35,10 @@
   },
   "hurricane": {
     "per_game": 8.0,
+    "per_intensity_tiers": [[0.0, 0.0], [10.0, 2.0], [15.0, 3.0], [20.0, 10.0], [10.0, 20.0]],
     "severities": 2,
     "unit_damage": 30.0,
-    "pillage_chance": [0.5, 0.9],
+    "pillage_chance": [0.5, 1.0],
     "fertility_chance": [0.3, 0.45],
     "fertility_production_chance": [0.0, 0.15],
     "population_loss": [0, 1],
@@ -45,9 +48,10 @@
   },
   "tornado": {
     "per_game": 6.0,
+    "per_intensity_tiers": [[0.0, 0.0], [10.0, 2.0], [15.0, 3.0], [20.0, 10.0], [10.0, 20.0]],
     "severities": 2,
     "unit_damage": 30.0,
-    "pillage_chance": [0.5, 0.9],
+    "pillage_chance": [0.75, 1.0],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
     "population_loss": [0, 1],
@@ -57,9 +61,10 @@
   },
   "blizzard": {
     "per_game": 6.0,
+    "per_intensity_tiers": [[0.0, 0.0], [5.0, 1.0], [8.0, 2.0], [10.0, 5.0], [5.0, 10.0]],
     "severities": 2,
     "unit_damage": 20.0,
-    "pillage_chance": [0.3, 0.6],
+    "pillage_chance": [0.5, 1.0],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.0, 0.0],
     "population_loss": [0, 0],
@@ -69,9 +74,10 @@
   },
   "dust_storm": {
     "per_game": 6.0,
+    "per_intensity_tiers": [[0.0, 0.0], [5.0, 1.0], [8.0, 2.0], [10.0, 5.0], [5.0, 10.0]],
     "severities": 2,
     "unit_damage": 20.0,
-    "pillage_chance": [0.3, 0.6],
+    "pillage_chance": [0.75, 1.0],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.2, 0.3],
     "population_loss": [0, 0],
