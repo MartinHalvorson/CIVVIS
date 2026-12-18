@@ -14,6 +14,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::key_mix::KeyMix;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
@@ -954,21 +955,20 @@ impl Game {
         {
             return None;
         }
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
         let tiles = self.map.tiles.values().as_slice();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         let by_table = super::BuildingYieldTable::get(&self.rules);
-        let mut sig = (pid as u64).wrapping_mul(MUL) ^ u64::from(palace_cid);
+        let mut sig = (pid as u64).key_mix() ^ u64::from(palace_cid);
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
-                sig = (sig ^ (cids.len() as u64)).wrapping_mul(MUL);
+                sig = (sig ^ (cids.len() as u64)).key_mix();
                 for &cid in cids {
                     let city = &self.cities[&cid];
                     let flags = u64::from(city.is_capital)
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
-                    sig = (sig ^ (u64::from(cid) << 32) ^ flags).wrapping_mul(MUL);
+                    sig = (sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
                     if !city.buildings.is_empty() {
                         let mut has_gw_building = false;
                         let mut has_non_cc_gw_building = false;
@@ -977,15 +977,14 @@ impl Game {
                             if (bf & BT_HAS_GW_SLOTS) != 0 {
                                 has_gw_building = true;
                                 has_non_cc_gw_building |= (bf & BT_GW_NEEDS_DISTRICT) != 0;
-                                sig = (sig ^ (1u64 << 48) ^ u64::from(b.id())).wrapping_mul(MUL);
+                                sig = (sig ^ (1u64 << 48) ^ u64::from(b.id())).key_mix();
                             }
                         }
                         if has_gw_building {
                             if !city.pillaged_buildings.is_empty() {
                                 for &b in city.pillaged_buildings.iter() {
                                     if (tables.building_flags(b) & BT_HAS_GW_SLOTS) != 0 {
-                                        sig = (sig ^ (2u64 << 48) ^ u64::from(b.id()))
-                                            .wrapping_mul(MUL);
+                                        sig = (sig ^ (2u64 << 48) ^ u64::from(b.id())).key_mix();
                                     }
                                 }
                             }
@@ -1007,8 +1006,8 @@ impl Game {
                                         ^ (3u64 << 48)
                                         ^ (tile_pillaged << 56)
                                         ^ u64::from(d.id()))
-                                    .wrapping_mul(MUL);
-                                    sig = (sig ^ pword).wrapping_mul(MUL);
+                                    .key_mix();
+                                    sig = (sig ^ pword).key_mix();
                                 }
                             }
                         }
@@ -1016,7 +1015,7 @@ impl Game {
                     if has_any_wonder && !city.wonders.is_empty() {
                         for &w in city.wonders.keys() {
                             if tables.wonder_slots(w) {
-                                sig = (sig ^ (4u64 << 48) ^ u64::from(w.id())).wrapping_mul(MUL);
+                                sig = (sig ^ (4u64 << 48) ^ u64::from(w.id())).key_mix();
                             }
                         }
                     }
@@ -1054,19 +1053,18 @@ impl Game {
         let (tech_bits, civic_bits) = self.player_tech_civic_bits(pid)?;
         let world_era_modern = self.world_era >= 5;
         let names = TourismNames::get();
-        const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
         let mut extra_sig =
             ((player.policies.len() as u64) << 1) | u64::from(player.anarchy_turns == 0);
-        extra_sig = extra_sig.wrapping_mul(MUL);
+        extra_sig = extra_sig.key_mix();
         for &pol in &player.policies {
-            extra_sig = (extra_sig ^ u64::from(pol.id())).wrapping_mul(MUL);
+            extra_sig = (extra_sig ^ u64::from(pol.id())).key_mix();
         }
         if let Some(gov) = player.government.as_deref() {
             let mut gh = 0xcbf2_9ce4_8422_2325u64 ^ (gov.len() as u64);
             for &b in gov.as_bytes() {
                 gh = (gh ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
-            extra_sig = (extra_sig ^ gh).wrapping_mul(MUL);
+            extra_sig = (extra_sig ^ gh).key_mix();
         }
         if !self.active_congress_effects.is_empty() {
             for eff in &self.active_congress_effects {
@@ -1078,11 +1076,11 @@ impl Game {
                     } else {
                         3u64
                     };
-                    let mut th = opt.wrapping_mul(MUL);
+                    let mut th = opt.key_mix();
                     for &b in eff.target.as_bytes() {
                         th = (th ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
                     }
-                    extra_sig = (extra_sig ^ th).wrapping_mul(MUL);
+                    extra_sig = (extra_sig ^ th).key_mix();
                 }
             }
         }
@@ -1091,7 +1089,7 @@ impl Game {
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         let by_table = super::BuildingYieldTable::get(&self.rules);
         let check_relics = counts[3] > 0 || legacy_artists > 0;
-        let mut slots_sig = (pid as u64).wrapping_mul(MUL) ^ u64::from(palace_cid);
+        let mut slots_sig = (pid as u64).key_mix() ^ u64::from(palace_cid);
         with_tourism_tables(&self.rules, |tables| {
             let any_reliquaries = check_relics
                 && !tables.reliquaries_beliefs.is_empty()
@@ -1102,13 +1100,13 @@ impl Game {
                             .any(|b| tables.reliquaries_beliefs.contains(b))
                 });
             self.cities.with_ids_for_owner(pid, |cids| {
-                slots_sig = (slots_sig ^ (cids.len() as u64)).wrapping_mul(MUL);
+                slots_sig = (slots_sig ^ (cids.len() as u64)).key_mix();
                 for &cid in cids {
                     let city = &self.cities[&cid];
                     let flags = u64::from(city.is_capital)
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
-                    slots_sig = (slots_sig ^ (u64::from(cid) << 32) ^ flags).wrapping_mul(MUL);
+                    slots_sig = (slots_sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
                     let mut city_has_gw_slot =
                         cid == palace_cid || (palace_cid == u32::MAX && city.is_capital);
                     let mut has_modern = false;
@@ -1121,8 +1119,8 @@ impl Game {
                                 has_gw_building = true;
                                 city_has_gw_slot = true;
                                 has_non_cc_gw_building |= (bf & BT_GW_NEEDS_DISTRICT) != 0;
-                                slots_sig = (slots_sig ^ (1u64 << 48) ^ u64::from(b.id()))
-                                    .wrapping_mul(MUL);
+                                slots_sig =
+                                    (slots_sig ^ (1u64 << 48) ^ u64::from(b.id())).key_mix();
                             }
                             if world_era_modern && (bf & BT_MODERN_TOURISM) != 0 {
                                 has_modern = true;
@@ -1131,14 +1129,14 @@ impl Game {
                                     ^ (u64::from(cid) << 32)
                                     ^ (u64::from(b.id()) << 1)
                                     ^ pill)
-                                    .wrapping_mul(MUL);
+                                    .key_mix();
                             }
                         }
                         if has_gw_building && !city.pillaged_buildings.is_empty() {
                             for &b in city.pillaged_buildings.iter() {
                                 if (tables.building_flags(b) & BT_HAS_GW_SLOTS) != 0 {
-                                    slots_sig = (slots_sig ^ (2u64 << 48) ^ u64::from(b.id()))
-                                        .wrapping_mul(MUL);
+                                    slots_sig =
+                                        (slots_sig ^ (2u64 << 48) ^ u64::from(b.id())).key_mix();
                                 }
                             }
                         }
@@ -1164,16 +1162,16 @@ impl Game {
                                         ^ (3u64 << 48)
                                         ^ (tile_pillaged << 56)
                                         ^ u64::from(d.id()))
-                                    .wrapping_mul(MUL);
-                                    slots_sig = (slots_sig ^ pword).wrapping_mul(MUL);
+                                    .key_mix();
+                                    slots_sig = (slots_sig ^ pword).key_mix();
                                 }
                                 if want_modern {
                                     extra_sig = (extra_sig
                                         ^ (5u64 << 48)
                                         ^ (tile_pillaged << 56)
                                         ^ u64::from(d.id()))
-                                    .wrapping_mul(MUL);
-                                    extra_sig = (extra_sig ^ pword).wrapping_mul(MUL);
+                                    .key_mix();
+                                    extra_sig = (extra_sig ^ pword).key_mix();
                                 }
                             }
                         }
@@ -1182,8 +1180,8 @@ impl Game {
                         for &w in city.wonders.keys() {
                             if tables.wonder_slots(w) {
                                 city_has_gw_slot = true;
-                                slots_sig = (slots_sig ^ (4u64 << 48) ^ u64::from(w.id()))
-                                    .wrapping_mul(MUL);
+                                slots_sig =
+                                    (slots_sig ^ (4u64 << 48) ^ u64::from(w.id())).key_mix();
                             }
                         }
                     }
@@ -1200,7 +1198,7 @@ impl Game {
                             ^ (u64::from(cid) << 32)
                             ^ u64::from(has_st_basil)
                             ^ relic_pct.to_bits())
-                        .wrapping_mul(MUL);
+                        .key_mix();
                     }
                 }
             });

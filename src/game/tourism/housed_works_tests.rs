@@ -363,3 +363,61 @@ fn great_work_housing_answers_as_before_on_every_board() {
         );
     }
 }
+
+/// ★ Any two Theater Squares pillaged between two reads change the seat's
+/// great-work slot and housing keys. The pillage flag sits at bit 56 of its fold step,
+/// and a fold that only multiplied carried each flag's difference upward
+/// alone, so about one pair in 256 cancelled and the slots kept from before
+/// both were pillaged answered after.
+#[test]
+fn any_two_pillaged_theater_squares_change_the_slot_key() {
+    let (mut game, cities) = museum_towns(51_917);
+    let _shared_rules = Arc::clone(&game.rules);
+    let taken: BTreeSet<Pos> = game
+        .cities
+        .values()
+        .flat_map(|city| {
+            std::iter::once(city.pos).chain(city.districts.iter().map(|(_, &pos)| pos))
+        })
+        .collect();
+    let squares: Vec<Pos> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| !taken.contains(pos))
+        .take(64)
+        .collect();
+    let theater = Name::new("theater_square");
+    for &pos in &squares {
+        game.cities
+            .get_mut(&cities[0])
+            .unwrap()
+            .districts
+            .insert(theater, pos);
+    }
+    let keys = |game: &Game| {
+        let slots = game.gw_slots_board_key(0).expect("the seat has a slot key");
+        let housed = game
+            .housed_gw_board_key(0, [0; 6], 0)
+            .expect("the seat has a housing key");
+        (slots, housed)
+    };
+    let (slots_before, housed_before) = keys(&game);
+    let set_pillaged = |game: &mut Game, pos: Pos, pillaged: bool| {
+        game.map.tiles.get_mut(&pos).unwrap().pillaged = pillaged;
+    };
+    for (i, &first) in squares.iter().enumerate() {
+        for &second in &squares[i + 1..] {
+            set_pillaged(&mut game, first, true);
+            set_pillaged(&mut game, second, true);
+            let (slots, housed) = keys(&game);
+            assert!(
+                slots != slots_before && housed != housed_before,
+                "Theater Squares at {first:?} and {second:?} pillaged together"
+            );
+            set_pillaged(&mut game, first, false);
+            set_pillaged(&mut game, second, false);
+        }
+    }
+}

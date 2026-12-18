@@ -13,6 +13,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock, Weak};
 
+use super::key_mix::KeyMix;
 use super::*;
 use crate::shared_sort::SharedSort;
 
@@ -1068,26 +1069,6 @@ struct LuxuryAllocBoardKey {
     war_deals_pol_sig: u64,
     owner_cities_sig: u64,
     garrison_sig: u64,
-}
-
-/// ★ One step of [`LuxuryAllocBoardKey`]'s folds: multiply, then shift the
-/// high bits down. Multiplying by an odd constant carries a difference only
-/// toward the high bits, so two inputs that differ only at the top cancel:
-/// two cities whose Power went from 0.0 to 2.0 on one turn (bit 62 of each
-/// `f64`) left the seat's key unchanged, and a split kept from before the
-/// plants came on answered after it (`CIVVIS_AMENITY_CACHE_AUDIT`, 10
-/// players, turn 150). The shift spreads each difference into bits the next
-/// multiplication carries.
-trait KeyMix {
-    fn key_mix(self) -> u64;
-}
-
-impl KeyMix for u64 {
-    #[inline(always)]
-    fn key_mix(self) -> u64 {
-        let state = self.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        state ^ (state >> 29)
-    }
 }
 
 struct LuxuryAllocBoardSlot {
