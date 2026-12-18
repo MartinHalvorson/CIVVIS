@@ -8310,6 +8310,53 @@ CivvisHotseatFaithRefused = function(pid, unit, verb)
 	return majority ~= nil and faiths[majority] == true;
 end;
 
+-- ★★ HOTSEAT: A SEAT OFF THE RELIGIOUS LANE BUYS ONLY A FELLOW SEAT'S
+-- SPREADERS. A bought Missionary or Apostle carries the majority religion of
+-- the city it is bought in (`TrackReligion`, Units.xml), so a seat that is not
+-- on the religious lane, buying in a city that follows its own or an RHAI
+-- rival's faith, pays Faith for a unit that can only work against the
+-- religion a fellow seat is winning with. The culture seat bought
+-- Missionaries and Apostles in every match of the hotseat series (3 CIVVIS
+-- seats against 3 RHAI v5.2 rivals): 13 in rhai5-match-20261217T013828Z, 26
+-- in rhai5-match-20261217T100113Z, 24 in rhai5-match-20261217T191328Z, 15 in
+-- rhai5-match-20261218T020803Z (86 of its spreads there refused as a fellow
+-- seat's faith). In
+-- rhai5-match-20261218T075324Z TouristTrap (Mapuche) bought 5 Catholic
+-- Missionaries at turns 54 to 88 while HolyRoller's Buddhism took its
+-- cities. Their spreads were refused 27 times as a fellow seat's faith, and
+-- for dozens of turns they held "outside a rival Apostle's reach", the
+-- rival being HolyRoller's. So a seat off the religious lane (`VictoryLane`)
+-- buys a Missionary or Apostle only in a city whose majority follows a
+-- religion a fellow seat founded: that unit spreads the team's faith. While
+-- no fellow seat has founded one, nothing changes; the religious seat buys
+-- as before, and Inquisitors and Gurus are not this rule's. Off with
+-- `HotseatSparesSeatFaith = false` (the rule above) or
+-- `HotseatBuysSeatFaith = false`.
+CivvisHotseatSpreaderRefused = function(pid, city, verb)
+	if cfg.Hotseat ~= true or cfg.HotseatSparesSeatFaith == false or cfg.HotseatBuysSeatFaith == false then
+		return false;
+	end
+	if verb ~= "UNIT_MISSIONARY" and verb ~= "UNIT_APOSTLE" then return false; end
+	if cfg.VictoryLane == "religious" then return false; end
+	pid = tonumber(pid);
+	local faiths, mine = {}, false;
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		seat = tonumber(seat);
+		if seat ~= nil and seat == pid then
+			mine = true;
+		elseif seat ~= nil then
+			local created = tonumber(try(function()
+				return Players[seat]:GetReligion():GetReligionTypeCreated();
+			end, nil));
+			if created ~= nil and created >= 0 then faiths[created] = true; end
+		end
+	end
+	if not mine or next(faiths) == nil then return false; end
+	local majority = tonumber(try(function() return city:GetReligion():GetMajorityReligion(); end, nil));
+	if majority == nil then return false; end
+	return faiths[majority] ~= true;
+end;
+
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
 -- purchase city even when a running Spy stands on its target district.
 -- Only our own Spy crosses; no foreign agent or unobserved city is sampled.
@@ -21894,6 +21941,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if city == nil then return false, "no_city"; end
 		local row2, resolved = resolveType(GameInfo.Types, verb);
 		if row2 == nil then return false, "unknown_" .. verb; end
+		-- See `CivvisHotseatSpreaderRefused`: nothing is asked of the engine.
+		if CivvisHotseatSpreaderRefused(pid, city, resolved) then
+			emit("faith_refused", { turn = turn, city = subject, verb = verb, teammate = true, purchase = true });
+			return false, "hotseat_teammate_faith";
+		end
 		local params = {};
 		local formationForCost = nil;
 		if row2.Kind == "KIND_UNIT" then
