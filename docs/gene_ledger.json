@@ -1497,6 +1497,11 @@
         4,
         -2
       ],
+      "come-ashore": [
+        -10,
+        -9,
+        -12
+      ],
       "commercial-hub-and-traders": [
         -7,
         -4,
@@ -5137,6 +5142,7 @@
       "cold-war-then-heritage": "off",
       "colonization-earns-its-slot": "off",
       "colonization-earns-its-slot-2": "off",
+      "come-ashore": "off",
       "commercial-hub-and-traders": "off",
       "commercial-hub-claims-a-peace-queue": "on",
       "commercial-hub-in-the-strategic-queue": "off",
@@ -7128,7 +7134,7 @@
   "counts": {
     "helps": 15,
     "hurts": 0,
-    "unresolved": 38,
+    "unresolved": 39,
     "default_on": 462
   },
   "genes": [
@@ -7713,6 +7719,51 @@
             "win_delta_pp": -0.22,
             "win_z": -0.4,
             "win_se_pp": 0.55
+          }
+        ]
+      }
+    },
+    {
+      "tag": "come-ashore",
+      "verdict": "unresolved",
+      "default_on": false,
+      "wins_last_10k": -3,
+      "wins_prior_10k": 5,
+      "wins_third_10k": 11,
+      "win_diff_pp": 0.124668,
+      "posterior_pp": 7.026062,
+      "posterior_se_pp": 8.597676,
+      "posterior_screens": 5,
+      "posterior_tau_pp": 0.0,
+      "family_wise": false,
+      "conflict": false,
+      "screen": {
+        "seats": 38160,
+        "pairs": 19080,
+        "n_on": 28604,
+        "n_off": 9556,
+        "win_delta_pp": -0.102,
+        "win_z": -0.232,
+        "share_delta_pp": -0.035,
+        "share_z": -0.381,
+        "read": "~",
+        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
+        "win_tranches": [
+          {
+            "position": "latest",
+            "seats": 19998,
+            "pairs": 9999,
+            "win_delta_pp": -0.23,
+            "win_z": -0.376,
+            "win_se_pp": 0.611
+          },
+          {
+            "position": "previous",
+            "seats": 18162,
+            "pairs": 9081,
+            "win_delta_pp": 0.039,
+            "win_z": 0.062,
+            "win_se_pp": 0.637
           }
         ]
       }

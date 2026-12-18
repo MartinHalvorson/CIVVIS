@@ -10,7 +10,7 @@ This is a reporting-only publication: the selected deployment genome is decided 
 
 ### What the posterior resolves
 
-Of 53 priced genes the interval clears zero for **18 upward** and **0 downward**; **35 straddle zero**. Those are evidence states, not automatic deployment calls.
+Of 54 priced genes the interval clears zero for **18 upward** and **0 downward**; **36 straddle zero**. Those are evidence states, not automatic deployment calls.
 
 | Gene | Posterior (95% CI) | P(>0) | Screens | Default | Evidence call |
 |---|---:|---:|---:|---|---|
@@ -39,8 +39,8 @@ Of 53 priced genes the interval clears zero for **18 upward** and **0 downward**
 
 | Shape | Sources | Player seats | Genes priced |
 |---|---:|---:|---:|
-| standard | 3 | 92,604 | 53 |
-| legacy | 7 | 132,440 | 39 |
+| standard | 3 | 92,604 | 54 |
+| legacy | 7 | 132,440 | 40 |
 
 Genes priced at both shapes. **A row whose two intervals do not overlap is not a gene with one number; it is two instruments disagreeing**, and the pooled column beside it should be read as a warning rather than an answer.
 
@@ -58,6 +58,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `bounded-recovery` | +28 [+6, +51] | +34 [+10, +59] | +31 [+14, +48] | 0 | yes |
 | `buildings-before-projects` | +14 [-8, +36] | +48 [+14, +81] | +28 [+5, +51] | 18 | yes |
 | `camp-party` | +35 [+10, +60] | +5 [-37, +48] | +22 [-3, +47] | 21 | yes |
+| `come-ashore` | +11 [-18, +40] | +1 [-24, +27] | +7 [-10, +24] | 0 | yes |
 | `district-coverage` | +5 [-23, +34] | -6 [-41, +29] | +0 [-20, +20] | 14 | yes |
 | `escort-unstick` | +27 [-20, +74] | +37 [+13, +61] | +32 [+8, +57] | 21 | yes |
 | `garrison-under-fire` | +26 [-16, +68] | +1 [-56, +58] | +15 [-17, +48] | 32 | yes |
@@ -103,6 +104,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `stranded-settler-discount` | +11 [-5, +27] | 90.8% | off | +11.0 | 93,635 |
 | `blind-objective-strength` | +11 [-10, +31] | 84.9% | off | +10.8 | 131,056 |
 | `relief-targets-the-siege` | +10 [-7, +26] | 87.0% | off | +9.6 | 153,392 |
+| `come-ashore` | +7 [-10, +24] | 79.3% | off | +7.0 | 353,593 |
 | `religion-sues-peace` | +7 [-11, +24] | 77.2% | off | +6.6 | 421,343 |
 | `campus-adjacency-threshold` | +0 [-38, +38] | 50.3% | off | +4.5 | 829,756,465 |
 | `naval-recon` | -3 [-19, +13] | 35.6% | on | +3.2 | 2,174,265 |
@@ -348,7 +350,6 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `campus-claims-the-free-slot-2` | -36 | 16.31% | 16.79% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `diplomatic-lane-forecast` | -37 | 16.30% | 16.79% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `research-building-catchup-3` | -37 | 16.30% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `come-ashore` | -39 | 16.28% | 16.80% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `siege-role` | -39 | 16.27% | 17.06% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `research-floor-holds` | -40 | 16.27% | 17.07% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `chop-for-expansion` | -43 | 16.23% | 16.81% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
