@@ -1678,6 +1678,13 @@ struct Row {
     /// without the flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_war_turns: Vec<u32>,
+    /// ⭐ `--rival-war-pace`: the friendship census of the rival chairs with
+    /// this seat, per raw-turn band of [`rival_war_pace::BOND_BANDS`] (1-30
+    /// … 151 on): chair-turns met and at peace, and of those the turns they
+    /// were friends. The live Deity shares are 1/13/37/46/46/38% (see
+    /// [`rival_war_pace`]). Empty — and absent — without the flag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rival_friend_census: Vec<[u32; 2]>,
     /// ⭐ `--trace` or `--rival-war-pace`: the turns this seat entered a war
     /// with another major, whoever declared it — the live ladder's war
     /// census, for calibrating the knob. Empty — and absent — otherwise.
@@ -3783,6 +3790,7 @@ fn play_game_with_target(
         note_statue_marks(&mut statue_marks, g, &majors);
     };
     let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
+    let mut rival_friend_census: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
     // ⭐ `--rival-host-tactics` / `--chair-tactics-census`: the chairs play
     // inside `HostTacticsSeat`, which reads their turns and, with the switch,
     // governs their soldiers near a measured seat. Without either flag
@@ -3829,6 +3837,14 @@ fn play_game_with_target(
         for seat in &mut paced {
             for &(turn, _, target) in &seat.declared {
                 rival_war_turns[target].push(turn);
+            }
+            for (&target, bands) in &seat.bond_census {
+                let census = &mut rival_friend_census[target];
+                census.resize(bands.len(), [0; 2]);
+                for (cell, band) in census.iter_mut().zip(bands) {
+                    cell[0] += band[0];
+                    cell[1] += band[1];
+                }
             }
         }
         ais = paced.into_iter().map(|seat| seat.ai).collect();
@@ -3896,6 +3912,7 @@ fn play_game_with_target(
             row.edge_marks = std::mem::take(&mut edge_marks[seat]);
             row.project_turns = std::mem::take(&mut project_turns[seat]);
             row.rival_war_turns = std::mem::take(&mut rival_war_turns[seat]);
+            row.rival_friend_census = std::mem::take(&mut rival_friend_census[seat]);
             if war_census && this_rival.is_none() {
                 row.war_starts = std::mem::take(&mut war_starts[seat]);
                 row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
@@ -4073,6 +4090,7 @@ fn row_for_seat(
         trace: Vec::new(),
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
+        rival_friend_census: Vec::new(),
         war_starts: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
@@ -10174,6 +10192,7 @@ mod tests {
             trace: Vec::new(),
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
+            rival_friend_census: Vec::new(),
             war_starts: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
