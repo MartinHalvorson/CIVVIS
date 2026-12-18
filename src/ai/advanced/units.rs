@@ -2522,9 +2522,6 @@ impl AdvancedAi {
         // Observes only: see `advanced/last_orders.rs`.
         self.open_unit_orders(g, pid);
         self.builder_support.clear();
-        // `risk-is-priced`: the last frame's reading goes before anything
-        // moves; this frame's is read below, once the kills are settled.
-        self.clear_priced_risk();
         self.base.begin_movement_turn(g, pid);
         self.refresh_wonder_clearance(g, pid);
         // In a native game a Trader has walking movement and the ordinary unit
@@ -2765,19 +2762,10 @@ impl AdvancedAi {
             // first. Empty with the gene off. See `advanced/fire_plan.rs`.
             self.plan_fire(g, pid);
         }
-        // `risk-is-priced` reads its frame first: each covered unit's
-        // mission, allowance, price and death chance on every tile it can
-        // reach, which the guns' veto then leaves alone; a siege gun over its
-        // allowance steps out (credited with the guns' own step-out).
-        // Nothing with the gene off. See `advanced/priced_risk.rs`.
-        self.mark_priced_risk(g, pid, plan);
         self.mark_gun_lethal_tiles(g, pid);
-        if !self.base.gun_lethal_tiles.is_empty()
-            || (self.risk_is_priced && !self.base.priced_risk.is_empty())
-        {
+        if !self.base.gun_lethal_tiles.is_empty() {
             self.owned_pass(g, OrderStep::GunsOutOfReach, |ai, g| {
                 ai.guns_step_out_of_reach(g, pid);
-                ai.priced_risk_guns_step_out(g, pid);
             });
         } else {
             self.credit_orders(g, OrderStep::GunsOutOfReach);

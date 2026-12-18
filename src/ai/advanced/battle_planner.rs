@@ -1552,9 +1552,7 @@ impl DangerField {
     /// Every blow [`Self::contributions_at_hp`] reads, before the roll: a
     /// movement hazard's planning damage, or each strike's two strengths as
     /// the engine resolves them (the striker's through its own wound, ours
-    /// through the wound at `hp`). Same sources, same order. Uncached; the
-    /// `risk-is-priced` reading (`priced_risk.rs`) takes the whole damage
-    /// distribution from these pairs where the field takes the centre.
+    /// through the wound at `hp`). Same sources, same order. Uncached.
     pub(super) fn blow_pairs_at_hp(
         &mut self,
         tile: Pos,
@@ -1789,58 +1787,6 @@ impl DangerField {
                 unit.hp = saved_hp;
             }
         }
-    }
-
-    /// Whether any visible hostile's strike reach holds `tile` — the only
-    /// tiles where a unit blow can land at all.
-    #[inline]
-    pub(super) fn has_unit_reaches(&self) -> bool {
-        !self.reaches.is_empty()
-    }
-
-    #[inline]
-    pub(super) fn has_any_combat_threat(&self) -> bool {
-        !self.reaches.is_empty() || !self.hostile_structures.is_empty()
-    }
-
-    /// Sound distance filter: returns `false` only when no hostile unit reach
-    /// and no hostile firing structure can possibly touch any tile within `max_steps` hexes of `origin`.
-    pub(super) fn may_threaten_within(&self, g: &Game, origin: Pos, max_steps: i32) -> bool {
-        let structure_limit = max_steps.saturating_add(2);
-        let structure_cap = structure_limit.saturating_add(1);
-        for structure in &self.hostile_structures {
-            if g.wdist_capped(origin, structure.pos, structure_cap) <= structure_limit {
-                return true;
-            }
-        }
-        if self.reaches.is_empty() {
-            return false;
-        }
-        if max_steps == 0 {
-            return self.reaches_tile(origin);
-        }
-        let flat_rows = g.map.sphere().is_none()
-            && matches!(
-                g.map.topology,
-                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-            );
-        let tile_cap = max_steps.saturating_add(1);
-        for (_, entry) in &self.reaches {
-            if flat_rows {
-                let (_, _, min_r, max_r) = entry.bounds;
-                if origin.1.saturating_add(max_steps) < min_r
-                    || origin.1.saturating_sub(max_steps) > max_r
-                {
-                    continue;
-                }
-            }
-            for &tile in entry.tiles() {
-                if g.wdist_capped(origin, tile, tile_cap) <= max_steps {
-                    return true;
-                }
-            }
-        }
-        false
     }
 
     pub(super) fn reaches_tile(&self, tile: Pos) -> bool {

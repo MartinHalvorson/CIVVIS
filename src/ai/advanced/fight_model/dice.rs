@@ -107,6 +107,37 @@ impl VolleyDist {
 /// after its own wound penalty and the defence that blow meets before the
 /// target's wound penalty, since a melee blow and a shot read different
 /// defences. Exact, including the target's wound penalty after each hit.
+/// The chance a unit at `hp` is dead before our next turn: `hazard` lands
+/// first, then each `(att, def_base, p)` blow lands with probability `p`,
+/// independently, through the exact roll distribution with the wound penalty
+/// compounding (`dice::VolleyDist`). With every `p` one this is
+/// `dice::kill_probability` of the hazard-wounded unit.
+pub(crate) fn death_chance(hp: i32, hazard: f64, blows: &[(f32, f32, f64)]) -> f64 {
+    let start = hp - hazard.round() as i32;
+    if start <= 0 {
+        return 1.0;
+    }
+    if blows.is_empty() {
+        return 0.0;
+    }
+    let mut dist = VolleyDist::new(start);
+    for &(att, def_base, p) in blows {
+        if p == 0.0 {
+            continue;
+        }
+        if p == 1.0 {
+            dist.strike(att, def_base);
+            continue;
+        }
+        let mut struck = dist.clone();
+        struck.strike(att, def_base);
+        for (stood, hit) in dist.hp.iter_mut().zip(struck.hp.iter()) {
+            *stood = (1.0 - p) * *stood + p * *hit;
+        }
+    }
+    dist.p_killed()
+}
+
 #[cfg(test)]
 pub fn kill_probability(hp: i32, blows: &[(f32, f32)]) -> f64 {
     let mut dist = VolleyDist::new(hp);
@@ -182,5 +213,45 @@ mod tests {
             .map(|(_, p)| p)
             .sum();
         assert!(p > 0.0 && p < 1.0, "{p}");
+    }
+
+    /// With every blow certain the reading is `dice`'s own volley
+    /// kill chance; below that it is the mixture over which sources land.
+    #[test]
+    fn the_death_chance_is_the_dice_kill_probability() {
+        let a = (40.0_f32, 30.0_f32);
+        let b = (36.0_f32, 30.0_f32);
+        let with = |blow: (f32, f32), p: f64| (blow.0, blow.1, p);
+        for hp in [100, 70, 45, 12] {
+            let one = kill_probability(hp, &[a]);
+            let both = kill_probability(hp, &[a, b]);
+            assert!(
+                (death_chance(hp, 0.0, &[with(a, 1.0)]) - one).abs() < 1e-12,
+                "{hp}"
+            );
+            assert!(
+                (death_chance(hp, 0.0, &[with(a, 1.0), with(b, 1.0)]) - both).abs() < 1e-12,
+                "{hp}"
+            );
+            let (p, q) = (0.43, 0.11);
+            assert!(
+                (death_chance(hp, 0.0, &[with(a, p)]) - p * one).abs() < 1e-12,
+                "{hp}"
+            );
+            // Each subset of sources, weighted by its chance.
+            let mixture =
+                p * (1.0 - q) * one + (1.0 - p) * q * kill_probability(hp, &[b]) + p * q * both;
+            let read = death_chance(hp, 0.0, &[with(a, p), with(b, q)]);
+            assert!(
+                (read - mixture).abs() < 1e-12,
+                "{hp}: {read} against {mixture}"
+            );
+        }
+        // A known hazard lands first, at its planning damage.
+        assert!(
+            (death_chance(100, 30.0, &[with(a, 1.0)]) - kill_probability(70, &[a])).abs() < 1e-12
+        );
+        assert_eq!(death_chance(40, 75.0, &[]), 1.0);
+        assert_eq!(death_chance(100, 0.0, &[]), 0.0);
     }
 }
