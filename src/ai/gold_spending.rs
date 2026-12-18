@@ -12,8 +12,6 @@
 
 use super::*;
 
-mod native_defender_bank;
-
 impl BasicAi {
     pub(super) fn buy_gold_unit(
         &self,
@@ -105,9 +103,6 @@ impl BasicAi {
         if budget <= 0.0 {
             return false;
         }
-        let technology_era = self
-            .obsolete_buys_read_our_techs
-            .then(|| Self::newest_owned_tech_era(g, pid));
         let choose = |role: Option<bool>| -> Option<(u32, String)> {
             let mut best: Option<(f64, f64, String, u32)> = None;
             for cid in city_ids {
@@ -126,13 +121,6 @@ impl BasicAi {
                     }
                     // `parity-upgrades-before-it-buys-2`: no obsolete body.
                     if self.obsolete_military_buys_barred && Self::obsolete_buy(g, name.as_str()) {
-                        continue;
-                    }
-                    // `parity-upgrades-before-it-buys-3`: obsolete by our own
-                    // technology, not by the world era's clock.
-                    if technology_era
-                        .is_some_and(|era| Self::obsolete_by_tech_era(g, name.as_str(), era))
-                    {
                         continue;
                     }
                     // Current controllers budget the actual purchase quote.
@@ -198,19 +186,6 @@ impl BasicAi {
         g.unit_era(unit) + OBSOLETE_BUY_ERAS_BEHIND <= g.world_era
     }
 
-    fn newest_owned_tech_era(g: &Game, pid: usize) -> usize {
-        g.players[pid]
-            .techs
-            .iter()
-            .filter_map(|tech| g.rules.techs.get(tech).map(|spec| spec.era))
-            .max()
-            .unwrap_or(0)
-    }
-
-    fn obsolete_by_tech_era(g: &Game, unit: &str, newest: usize) -> bool {
-        g.unit_era(unit) + OBSOLETE_BUY_TECH_ERAS_BEHIND <= newest
-    }
-
     pub(super) fn buy_gold_infrastructure(
         &self,
         g: &mut Game,
@@ -218,13 +193,12 @@ impl BasicAi {
         city_ids: &[u32],
         reserve: f64,
         at_major_war: bool,
-        defender_bank: f64,
     ) -> bool {
         if self.barb {
             return false;
         }
         let budget = g.players[pid].gold - reserve;
-        let discretionary_budget = g.players[pid].gold - reserve.max(defender_bank);
+        let discretionary_budget = g.players[pid].gold - reserve.max(0.0);
         if budget <= 0.0 {
             return false;
         }
@@ -505,20 +479,14 @@ impl BasicAi {
             return true;
         }
 
-        let defender_bank = if at_major_war && military < wartime_military {
-            self.native_wartime_defender_bank(g, pid, city_ids, reserve)
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        if self.buy_gold_infrastructure(g, pid, city_ids, reserve, at_major_war, defender_bank) {
+        if self.buy_gold_infrastructure(g, pid, city_ids, reserve, at_major_war) {
             return true;
         }
 
         // Plots are a surplus investment after concrete unit and building
         // gaps are filled. Keep another 200 Gold above the ordinary reserve
         // so border appetite cannot crowd out next turn's Builder or upgrade.
-        if self.buy_gold_plot(g, pid, reserve.max(defender_bank) + 200.0) {
+        if self.buy_gold_plot(g, pid, reserve.max(0.0) + 200.0) {
             return true;
         }
 

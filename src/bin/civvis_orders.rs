@@ -7288,7 +7288,7 @@ fn decide(
             pos: None,
         });
     }
-    // `world-religion-condemns-the-faith`: the same lease for the World
+    // `world-religion-condemns-the-faith-2`: the same lease for the World
     // Religion ballot.
     if ai.world_religion_condemns_the_faith_enabled() {
         orders.push(Order {

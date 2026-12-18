@@ -4979,10 +4979,6 @@ pub struct AdvancedAi {
     /// strike this turn, count toward the assault and step in for it. See
     /// `siege_train::closing_in`. Off by default.
     breach_assault_closes_in: bool,
-    /// `breaker-supply-scales-2`: an original capital Domination needs is
-    /// supplied with guns in parallel, without displacing a building under
-    /// way. See `siege_production::SUPPLY_STRENGTH_WINDOW`. Off by default.
-    breaker_supply_scales_2: bool,
     /// `breaker-before-the-war`: the first wall breaker is reserved for the
     /// Conquest plan's walled target while the army stages, not only once the
     /// war is on. See `siege_production::breaker_war_with`. Off by default.
@@ -5538,10 +5534,6 @@ pub struct AdvancedAi {
     /// `DENIAL_FINISH_HORIZON` turns, ranked by how soon. See
     /// `AdvancedAi::nearest_finish_culture_clock`. Off by default.
     denial_nearest_finish: bool,
-    /// A standing district's first building before the delegated city
-    /// governor opens another district. Opt-in gene `district-buildings-first`;
-    /// see `BasicAi::district_buildings_first`.
-    district_buildings_first: bool,
     /// `domination-specializes-earlier`: an assigned Domination lane's
     /// development half ends at [`DOMINATION_SPECIALIZATION_PERCENT`] of the
     /// clock (turn 100 of 250) instead of halfway, so it turns to Conquest
@@ -6267,8 +6259,6 @@ pub struct AdvancedAi {
     /// `embassy-finds-the-capital-2`: version one, and a Science aim sends
     /// the capital-revealing Embassy too. See `advanced/embassy_capital.rs`.
     embassy_finds_the_capital_2: bool,
-    /// Scale only the free-slot Campus claim’s build-time budget. Opt-in.
-    free_slot_campus_clock: bool,
     /// Keep the first Science launch on its research path. Opt-in.
     first_launch_keeps_research: bool,
     /// `first-pad-in-the-forge`: the empire's first Spaceport only in a city
@@ -6800,10 +6790,6 @@ pub struct AdvancedAi {
     /// and an escort may shoot one. See
     /// `advanced/siege_at_the_walls_dies_first.rs`. Off by default.
     every_shooter_at_the_walls: bool,
-    /// `faith-strike-fears-the-tech-lead`: a Culture seat strikes no rival
-    /// that leads it by 10 or more techs. See `advanced/faith_strike.rs`.
-    /// Opt-in.
-    faith_strike_fears_the_tech_lead: bool,
     /// `faith-war-on-a-small-world`: on a world of four living majors or
     /// fewer, the faith war on a founder whose faith already holds another
     /// major (or whose race reads 50%) opens without the power floor, the
@@ -7994,11 +7980,6 @@ pub struct AdvancedAi {
     /// behind the world. See
     /// `advanced/parity_upgrades_before_it_buys.rs`.
     parity_upgrades_before_it_buys_2: bool,
-    /// `parity-upgrades-before-it-buys-3`: version one, with a unit obsolete
-    /// by our own technology (not the world era's clock), on the parity path
-    /// and the base wartime defender purchases. See
-    /// `advanced/parity_upgrades_before_it_buys.rs`.
-    parity_upgrades_before_it_buys_3: bool,
     /// `pillaged-districts-repair-first`: a pillaged district's repair claims its
     /// city after every other claim. See `advanced/pillaged_repairs_first.rs`.
     /// Off by default.
@@ -9339,10 +9320,6 @@ pub struct AdvancedAi {
     /// soldier or camp within three tiles of its origin, not the home ring's
     /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
     trader_braves_the_far_raid: bool,
-    /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
-    /// World Religion's option B names, at peace, and the agent's ballot asks
-    /// for it. See `advanced/world_religion_condemns.rs`. Off by default.
-    world_religion_condemns_the_faith: bool,
     /// `wounded-ship-sails-on`: a wounded sea scout with no healing water in
     /// reach keeps charting instead of fortifying where it can never recover.
     /// See `advanced/wounded_ship_sails_on.rs`. Off by default.
@@ -10932,7 +10909,6 @@ mod first_launch_research;
 /// `founder-converts-its-own-cities`: a founder's spreaders convert our own
 /// cities before any foreign one. See `advanced/founder_home.rs`.
 mod founder_home;
-mod free_slot_campus_clock;
 /// `fresh-water-prices-the-site`: see `advanced/fresh_water_site.rs`.
 mod fresh_water_site;
 /// `generals-lead-the-army`: the live bridge keeps a General with each front
@@ -11375,8 +11351,8 @@ mod worked_production;
 /// `builders-cover-the-worked-backlog`: the backlog's Builder claims an idle
 /// queue ahead of the routine claims. See `advanced/worked_backlog_claim.rs`.
 mod worked_backlog_claim;
-/// `world-religion-condemns-the-faith`: see
-/// `advanced/world_religion_condemns.rs`.
+/// The peacetime condemnation `world-religion-condemns-the-faith-2` carries:
+/// see `advanced/world_religion_condemns.rs`.
 mod world_religion_condemns;
 /// `world-religion-condemns-the-faith-2`: see `advanced/world_religion_condemns_2.rs`.
 mod world_religion_condemns_2;
@@ -12057,7 +12033,6 @@ impl AdvancedAi {
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,
-            parity_upgrades_before_it_buys_3: false,
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
@@ -12076,7 +12051,6 @@ impl AdvancedAi {
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
             trader_braves_the_far_raid: false,
-            world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
             world_religion_condemns_the_faith_2: false,
@@ -25085,7 +25059,6 @@ impl AdvancedAi {
         // `parity-upgrades-before-it-buys-2`: the base defender purchases
         // read this. See `advanced/parity_upgrades_before_it_buys.rs`.
         self.base.obsolete_military_buys_barred = self.obsolete_military_buys_barred();
-        self.base.obsolete_buys_read_our_techs = self.obsolete_buys_read_our_techs();
         // `plaza-serves-the-scientist` (and version 2, which carries it): the
         // Plaza's tier list reads this.
         self.base.plaza_serves_science =

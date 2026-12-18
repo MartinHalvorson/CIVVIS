@@ -1528,11 +1528,6 @@ struct EnvelopeChange {
 /// more behind the world era is obsolete to buy.
 pub(crate) const OBSOLETE_BUY_ERAS_BEHIND: usize = 2;
 
-/// `parity-upgrades-before-it-buys-3`: a unit this many eras or more behind
-/// the newest technology we know is obsolete to buy. Three, not two: a Science
-/// beeline reaches one high-era technology long before the rest of the tree.
-pub(crate) const OBSOLETE_BUY_TECH_ERAS_BEHIND: usize = 3;
-
 #[derive(Clone)]
 pub struct BasicAi {
     minor: bool,
@@ -2050,24 +2045,12 @@ pub struct BasicAi {
     /// Set from `AdvancedAi` by the opt-in gene
     /// `industrial-zone-in-the-producers`.
     pub(crate) industrial_zone_in_the_producers: bool,
-    /// A standing district's first building before the city opens another
-    /// district. This governor tried every district the city still lacked
-    /// before any building, so a district stood without the building that
-    /// makes it pay until the city ran out of district slots. Live King
-    /// 2026-10-01/02, turn 100: 15 of 45 Campuses without a Library, 13 of
-    /// 19 Commercial Hubs without a Market, 4 of 4 Industrial Zones without
-    /// a Workshop; turn 120: 23 of 41 Hubs, 8 of 13 Entertainment Complexes
-    /// without an Arena. Science per citizen trailed about 0.9 against the
-    /// rivals' 2.0.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first`.
-    pub(crate) district_buildings_first: bool,
     /// A city whose standing Campus can build its next building -- the
     /// Library, else the University, else the Research Lab, each within
     /// `campus_buildings::CAMPUS_BUILDING_MAX_TURNS` -- builds it before the
     /// city opens another district or takes an ordinary building or a
-    /// repeatable project: the step stands just ahead of
-    /// `district-buildings-first`, the Harbor and the district list, behind
+    /// repeatable project: the step stands just ahead of the Harbor and the
+    /// district list, behind
     /// the military floor and every step above it (local defence, the
     /// housing Granary, the Prophet race's Holy Site, the industrial hub),
     /// the Settler step, the housing reserve, the Builders, the Trader, the
@@ -2887,11 +2870,6 @@ pub struct BasicAi {
     /// [`OBSOLETE_BUY_ERAS_BEHIND`] or more eras behind the world. False
     /// otherwise and on a bare `BasicAi`.
     pub(crate) obsolete_military_buys_barred: bool,
-    /// `parity-upgrades-before-it-buys-3`: set by `AdvancedAi` each turn
-    /// while the gene is on. `buy_gold_military` then buys no unit
-    /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind our newest
-    /// technology. False otherwise and on a bare `BasicAi`.
-    pub(crate) obsolete_buys_read_our_techs: bool,
     /// `plaza-serves-the-scientist`: set by `AdvancedAi` each turn while the
     /// gene is on and the seat aims at Science; the Government Plaza's tier
     /// buildings are then the Ancestral Hall and the Intelligence Agency
@@ -4192,7 +4170,6 @@ impl BasicAi {
             kristina_fills_to_theme: false,
             industrial_hub: false,
             industrial_zone_in_the_producers: false,
-            district_buildings_first: false,
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
             lent_military_floor_base: None,
@@ -4281,7 +4258,6 @@ impl BasicAi {
             four_faces_bars_the_surprise: false,
             spy_training_paused: false,
             obsolete_military_buys_barred: false,
-            obsolete_buys_read_our_techs: false,
             plaza_serves_science: false,
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,

@@ -1379,13 +1379,6 @@ impl BasicAi {
         if let Some(item) = self.campus_buildings_first_item(g, pid, cid) {
             return Some(item);
         }
-        // `district-buildings-first`: the building that makes a standing
-        // district pay before the city opens another district.
-        if self.district_buildings_first && !self.minor && !self.barb {
-            if let Some(item) = Self::district_building_item(g, pid, cid) {
-                return Some(item);
-            }
-        }
         // Coastal infrastructure is part of the water strategy, not an
         // accidental fallback after every land district. A harbor also gives
         // later naval production somewhere sensible to concentrate.
@@ -2353,56 +2346,6 @@ impl BasicAi {
             return None;
         }
         Some(builder)
-    }
-
-    /// District families whose first building `district_buildings_first`
-    /// raises ahead of a new district, in the order it takes them. Science
-    /// first; the Arena before the Theater because a city short of Amenities
-    /// loses a tenth of every yield; the Encampment last, as a soldier's
-    /// building rather than an economy's.
-    const DISTRICT_BUILDING_ORDER: [&'static str; 8] = [
-        "campus",
-        "commercial_hub",
-        "industrial_zone",
-        "entertainment_complex",
-        "theater_square",
-        "harbor",
-        "holy_site",
-        "encampment",
-    ];
-
-    /// See `district_buildings_first`: the first building of a district the
-    /// city already holds — one that requires no other building, so a
-    /// Library and never a University — in `DISTRICT_BUILDING_ORDER`.
-    pub(crate) fn district_building_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
-        let city = &g.cities[&cid];
-        Self::DISTRICT_BUILDING_ORDER
-            .iter()
-            .filter(|family| g.city_has_district_family(city, Name::new(family)))
-            .find_map(|family| {
-                let mut tier_one: Vec<(i64, Name)> = g
-                    .rules
-                    .buildings
-                    .iter()
-                    .filter(|(_, spec)| {
-                        !spec.wonder
-                            && spec.requires.is_empty()
-                            && spec.requires_any.is_empty()
-                            && spec
-                                .district
-                                .is_some_and(|district| g.district_family(district) == *family)
-                    })
-                    .map(|(name, spec)| (spec.cost as i64, *name))
-                    .filter(|(_, name)| {
-                        g.can_produce(pid, cid, &Item::Building { building: *name })
-                    })
-                    .collect();
-                tier_one.sort();
-                tier_one
-                    .into_iter()
-                    .next()
-                    .map(|(_, building)| Item::Building { building })
-            })
     }
 
     pub(crate) fn housing_reserve_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
