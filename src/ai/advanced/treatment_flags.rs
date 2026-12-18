@@ -1381,9 +1381,6 @@ impl AdvancedAi {
         /// Let only one city at a time claim the 3,000-point first Spaceport bonus,
         /// instead of every city at once. See `one_launch_pad`.
         one_launch_pad => enable_one_launch_pad, disable_one_launch_pad;
-        /// Rank loyalty emergencies by turns until the city flips rather than by
-        /// its current loyalty level. Native tournament games leave this disabled.
-        base.loyalty_rate_alarm => enable_loyalty_rate_alarm, disable_loyalty_rate_alarm;
         /// Buy a soldier with Faith only when the treasury can also pay its Gold
         /// upkeep.
         solvent_faith_army => enable_solvent_faith_army, disable_solvent_faith_army;

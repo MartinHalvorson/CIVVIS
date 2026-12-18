@@ -12,18 +12,18 @@ page is the current inventory and live-bridge snapshot.
 | inventory | count |
 |---|---:|
 | Built-in agents | 9 |
-| Live-bridge treatments | 69 |
+| Live-bridge treatments | 68 |
 | Firaxis-only treatments | 35 |
-| Native engine-repair treatments | 34 |
-| Withholdable live treatments | 34 |
+| Native engine-repair treatments | 33 |
+| Withholdable live treatments | 33 |
 
 ## Bundle coverage
 
 How much of the shipped live-bridge bundle the evaluation evidence has
 ever *named* — `docs/EVAL.md` plus every round under `docs/eval/`.
 
-- Withholdable live treatments: **34**
-- Named somewhere in the evidence: **34**
+- Withholdable live treatments: **33**
+- Named somewhere in the evidence: **33**
 - **Never named in any round: 0**
 
 ⚠ This is deliberately the weaker half of the question. Whether a
@@ -48,8 +48,8 @@ How much of the controller the genome instrument can vary at all.
 genes". The denominators change on every gene pull request, so they
 are not committed: `python3 tools/eval_manifest.py --counts` prints them.
 
-- Measured by at least one screen: **51**
-- Resolved by the ledger (helps or hurts): **15**
+- Measured by at least one screen: **50**
+- Resolved by the ledger (helps or hurts): **14**
 - **Unreachable by any screen: 43**
 
 ⚠ This is the mirror of the section above and it errs the other way.

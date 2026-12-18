@@ -1497,7 +1497,7 @@ impl AdvancedAi {
             }
         }
         let science_targeted = self.active_victory_target(g) == Some(super::VictoryTarget::Science);
-        let verdict = if self.base.loyalty_rate_alarm || science_targeted {
+        let verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, site)
         } else {
             self.settle_site_frontier_loyalty_verdict(g, pid, site)

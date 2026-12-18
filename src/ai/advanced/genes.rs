@@ -404,25 +404,6 @@ pub const GENES: &[Gene] = &[
     // gated-off flag here would be dead code of the `culture_focus` kind.
     Gene { tag: "district-coverage", field: "district_coverage", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_district_coverage, disable: AdvancedAi::disable_district_coverage },
     Gene { tag: "slot-kind-tiebreak", field: "slot_kind_tiebreak", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_slot_kind_tiebreak, disable: AdvancedAi::disable_slot_kind_tiebreak },
-    // ⚠ Faith buys the soldier; GOLD pays for it every turn forever, and
-    // `military_faith_spending` never asks about gold — it gates on the faith
-    // bank alone. Measured on run `civvis-20260803T014330Z`: faith military
-    // purchases walked down the gold curve (t124 at 60 gold, t141 at 48, t165 at
-    // 51), the treasury hit zero on t168, Civilization VI disbanded the army
-    // from 29 units to 19 by t173, and on t174 — at FIVE gold, one turn after
-    // losing a third of the army — CIVVIS bought another Field Cannon. The
-    // tournament controller stays frozen so its recorded ladders stay
-    // comparable.
-    // ⚠ Loyalty is the LARGEST single cause of city loss and the AI was
-    // reading only the level. Classified over every recorded run, 125 city
-    // losses: 52 (41.6%) below loyalty 50, 37 (29.6%) loyal-and-damaged, and
-    // 36 (28.8%) gone from FULL health and full loyalty in one round. 66 of
-    // the 125 were carrying a negative loyalty rate when last seen, and
-    // `Game::city_loyalty_per_turn` — mirrored from Civilization VI all along
-    // — had zero consumers in the whole AI. The tournament controller stays
-    // frozen so its recorded ladders remain comparable.
-    // Keeping it loyal.
-    Gene { tag: "loyalty-rate-alarm", field: "loyalty_rate_alarm", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_loyalty_rate_alarm, disable: AdvancedAi::disable_loyalty_rate_alarm },
     // And the race that does fit needs one launch pad, not one per city.
     // See `one_launch_pad`.
     // And the race that does fit needs one launch pad, not one per city.
@@ -4885,7 +4866,8 @@ pub const GENES: &[Gene] = &[
     // state. No-op unless a rival carries the host's `person` mark (hotseat
     // only). Opt-in; see `advanced/person_units_threaten_civilians.rs`.
     Gene { tag: "person-units-threaten-civilians", field: "person_units_threaten_civilians", kind: Kind::OptIn, enable: AdvancedAi::enable_person_units_threaten_civilians, disable: AdvancedAi::disable_person_units_threaten_civilians },
-    // `pingala-runway-reads-the-rate`: with `loyalty-rate-alarm` withheld, the
+    // `pingala-runway-reads-the-rate`: with `loyalty-rate-alarm` withheld (since
+    // removed), the
     // `culture-keeps-pingala-home` runway (about 8 Online turns) was compared
     // with the Loyalty LEVEL, so Pingala left only below 8 Loyalty, a turn
     // before the flip (Mediolanum t43, Damascus t62, both lost 2026-11-28).
@@ -4957,8 +4939,8 @@ pub const GENES: &[Gene] = &[
     // Live Standard 2026-12-10..13: 97 distinct sites refused before t100
     // for a forecast Loyalty loss of 8 or less a turn (31 at 4 or less), in
     // 38 of 63 games, while the forecast never counts the Governor every seat
-    // has by about t30 and loyalty-rate-alarm (live) sends to the city that
-    // flips soonest. Immortal 171044Z refused -3.0 sites ("revolting in about
+    // has by about t30 and the base Loyalty pass sends to a city under the
+    // level alarm. Immortal 171044Z refused -3.0 sites ("revolting in about
     // 34 turns") with a Settler beside its capital t18-57 and two cities at
     // t60 against the rivals' seven; lost to Science. With the gene a loss of
     // 6 or less is held while a Governor is free to go, and a pressed colony
@@ -6479,7 +6461,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("launcher-war-serves-every-lane", [Some(-2), Some(-5), Some(3)]),
     ("liberation-funds-the-congress", [Some(6), Some(14), Some(1)]),
     ("losing-war-skips-expansion", [Some(-7), Some(7), Some(3)]),
-    ("loyalty-rate-alarm", [Some(-2), Some(-4), Some(-8)]),
     ("luxury-asks-pay-in-strategics", [Some(-2), Some(0), Some(-5)]),
     ("luxury-asks-pay-in-strategics-2", [Some(4), Some(6), Some(-10)]),
     ("luxury-buy-asks", [Some(-6), Some(2), Some(-3)]),
@@ -6914,7 +6895,6 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "idle-faith-patronage", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-1), wins_prior_10k: Some(39), win_diff_pp: Some(0.505304), posterior_pp: Some(25.778142), posterior_se_pp: Some(7.31643), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.056, win_z: -0.127, share_delta_pp: 0.148, share_z: 1.622, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-great-people", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(33), wins_prior_10k: Some(-3), win_diff_pp: Some(0.262286), posterior_pp: Some(13.24308), posterior_se_pp: Some(17.90329), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.66, win_z: 1.717, share_delta_pp: 0.1, share_z: 1.261, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-space-race", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(-12), wins_prior_10k: Some(11), win_diff_pp: Some(0.010148), posterior_pp: Some(1.30902), posterior_se_pp: Some(12.141457), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.239, win_z: -0.632, share_delta_pp: -0.104, share_z: -1.317, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "loyalty-rate-alarm", verdict: Verdict::Helps, default_on: false, wins_last_10k: Some(5), wins_prior_10k: Some(38), win_diff_pp: Some(0.752269), posterior_pp: Some(39.929305), posterior_se_pp: Some(9.323774), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.207, win_z: 0.473, share_delta_pp: 0.188, share_z: 2.083, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "maintenance-aware-deck", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(61), wins_prior_10k: None, win_diff_pp: Some(1.229909), posterior_pp: Some(61.49546), posterior_se_pp: Some(19.045342), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.23, win_z: 3.229, share_delta_pp: 0.341, share_z: 4.381, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "naval-recon", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(17), wins_prior_10k: Some(-20), win_diff_pp: Some(-0.045836), posterior_pp: Some(-3.061334), posterior_se_pp: Some(8.280916), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.353, win_z: 0.917, share_delta_pp: 0.066, share_z: 0.83, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "one-launch-pad", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(19), wins_prior_10k: Some(-11), win_diff_pp: Some(0.235943), posterior_pp: Some(11.406528), posterior_se_pp: Some(8.259198), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.374, win_z: 0.97, share_delta_pp: 0.031, share_z: 0.395, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },

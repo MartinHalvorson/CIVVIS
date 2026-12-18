@@ -201,19 +201,8 @@ fn governor_city(game: &Game) -> Option<u32> {
 
 fn alarmed(on: bool) -> BasicAi {
     let mut ai = BasicAi::new();
-    ai.loyalty_rate_alarm = true;
     ai.pressed_site_sends_the_governor = on;
     ai
-}
-
-#[test]
-fn a_pressed_colony_takes_the_seated_governor_at_once() {
-    let (mut game, capital, colony) = colony_board();
-    // The ordinary rule waits for a 20-Loyalty gap.
-    assert!(!alarmed(false).reassign_governor_for_loyalty(&mut game, 0));
-    assert_eq!(governor_city(&game), Some(capital));
-    assert!(alarmed(true).reassign_governor_for_loyalty(&mut game, 0));
-    assert_eq!(governor_city(&game), Some(colony));
 }
 
 #[test]

@@ -16,7 +16,7 @@
 //! for the run that motivated it, and none was ever charged for the turns
 //! it costs, because every one of the holds that matter is gated on a
 //! host-only gene (`frontier-loyalty`, `live-formationless-settler-shadow`)
-//! or on `loyalty-rate-alarm`, and the screen cannot price host-only genes
+//! or on `loyalty-rate-alarm` (since removed), and the screen cannot price host-only genes
 //! (`docs/AI_GAPS.md`, "the settler-idling lane cannot be screened at all").
 //! Worst of all, when every preferred site is refused the code *held*
 //! (`return false`) instead of asking a wider question — and every refused
@@ -620,8 +620,8 @@ impl AdvancedAi {
         // native/evaluator controllers.
         let live_fallback_safety = self.live_settler_capture_lessons && self.settlement_safety;
         let science_targeted = self.science_targeted(g);
-        let live_fallback_loyalty = science_targeted
-            || (live_fallback_safety && (self.base.loyalty_rate_alarm || self.frontier_loyalty));
+        let live_fallback_loyalty =
+            science_targeted || (live_fallback_safety && self.frontier_loyalty);
         let detail_logging = self.journal().wants(crate::reasoning::Level::Detail);
         // Deferring `settle_site_loyalty_verdict` out of the full-map filter
         // pass into the sorted reachable loop avoids running hundreds of

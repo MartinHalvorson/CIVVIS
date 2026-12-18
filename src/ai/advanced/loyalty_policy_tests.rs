@@ -66,7 +66,6 @@ fn emergency() -> (Game, AdvancedAi, u32) {
             },
         );
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    ai.base.loyalty_rate_alarm = true;
     ai.research_economy = true;
     ai.merchant_confederation_earns_its_slot_2 = true;
     ai.urban_planning_fills_the_slot = true;
@@ -78,28 +77,8 @@ fn has(g: &Game, card: &str) -> bool {
 }
 
 #[test]
-fn loyalty_repair_takes_the_wanted_diplomatic_seat_and_stays_there() {
-    let (mut g, ai, _) = emergency();
-    assert!(ai.loyalty_policy_needed(&g, 0));
-    let before = g.players[0].policies.clone();
-    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
-    assert!(has(&g, "praetorium"));
-    assert!(!has(&g, "merchant_confederation"));
-    let mut expected = before;
-    expected.remove(&crate::name!("merchant_confederation"));
-    expected.insert(crate::name!("praetorium"));
-    assert_eq!(g.players[0].policies, expected);
-    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
-    assert_eq!(
-        g.players[0].policies, expected,
-        "the paying envoy card must not undo the repair"
-    );
-}
-
-#[test]
 fn frozen_loyalty_repair_keeps_the_wanted_envoy_card() {
-    let (mut g, mut ai, _) = emergency();
-    ai.base.loyalty_rate_alarm = false;
+    let (mut g, ai, _) = emergency();
     ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
     assert!(has(&g, "merchant_confederation"));
     assert!(!has(&g, "praetorium"));
@@ -110,8 +89,7 @@ fn frozen_loyalty_repair_keeps_the_wanted_envoy_card() {
 /// only the native host's last-city observation.
 #[test]
 fn observed_last_city_spends_the_free_window_on_praetorium_without_the_broad_alarm() {
-    let (mut g, mut ai, cid) = emergency();
-    ai.base.loyalty_rate_alarm = false;
+    let (mut g, ai, cid) = emergency();
     let city = g.cities.get_mut(&cid).unwrap();
     city.loyalty = 9.92188;
     g.host_observed = std::sync::Arc::new([city.pos].into_iter().collect());
@@ -232,26 +210,6 @@ fn the_repair_does_not_borrow_an_ordinary_lanes_wildcard_seat() {
     ));
     ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
     assert!(!has(&g, "praetorium"));
-}
-
-#[test]
-fn the_existing_unwanted_wildcard_fallback_still_works() {
-    let (mut g, ai, _) = emergency();
-    g.players[0].government = Some("oligarchy".into());
-    g.players[0].policies = ["discipline", "feudal_contract", "scripture", "god_king"]
-        .into_iter()
-        .map(Name::new)
-        .collect();
-    assert!(AdvancedAi::policy_swap_fits(
-        &g,
-        0,
-        &crate::name!("god_king"),
-        "praetorium"
-    ));
-    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
-    assert!(has(&g, "praetorium"));
-    assert!(!has(&g, "god_king"));
-    assert!(has(&g, "scripture"));
 }
 
 #[test]

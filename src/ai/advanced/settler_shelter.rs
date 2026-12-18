@@ -24,9 +24,6 @@ impl AdvancedAi {
         if !reach.covers(g, here)
             || self.settler_site_is_dead(uid, here)
             || self.settle_site_loyalty_verdict(g, pid, here).is_some()
-            || self
-                .live_stalled_settlement_is_unsupported_frontline(g, pid, here)
-                .is_some()
         {
             return false;
         }

@@ -286,18 +286,10 @@ impl AdvancedAi {
     }
 
     /// Whether a governed city should use the Governor-specific policy card.
-    /// The general rate alarm remains independently armable. Even off, the
-    /// host's last city may use an already free window rather than spending
-    /// it on ordinary cards while the observed revolt would end the game.
+    /// The host's last city may use an already free window rather than
+    /// spending it on ordinary cards while the observed revolt would end the
+    /// game.
     pub(super) fn loyalty_policy_needed(&self, g: &Game, pid: usize) -> bool {
-        if self.base.loyalty_rate_alarm {
-            return g.player_city_ids(pid).into_iter().any(|city| {
-                self.base
-                    .loyalty_emergency(g, city)
-                    .is_some_and(|turns| turns.is_finite() && turns <= LOYALTY_POLICY_TRIGGER_TURNS)
-                    && g.governor_effect(pid, city, "loyalty") > 0.0
-            });
-        }
         if g.host_policy_change_window(pid) != Some(true) {
             return false;
         }

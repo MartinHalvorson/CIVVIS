@@ -2882,11 +2882,6 @@
         7,
         3
       ],
-      "loyalty-rate-alarm": [
-        -2,
-        -4,
-        -8
-      ],
       "luxury-asks-pay-in-strategics": [
         -2,
         0,
@@ -5339,7 +5334,6 @@
       "launcher-war-serves-every-lane": "off",
       "liberation-funds-the-congress": "on",
       "losing-war-skips-expansion": "off",
-      "loyalty-rate-alarm": "off",
       "luxury-asks-pay-in-strategics": "off",
       "luxury-asks-pay-in-strategics-2": "off",
       "luxury-buy-asks": "off",
@@ -7012,7 +7006,7 @@
     }
   ],
   "counts": {
-    "helps": 15,
+    "helps": 14,
     "hurts": 0,
     "unresolved": 36,
     "default_on": 462
@@ -8094,51 +8088,6 @@
             "win_delta_pp": -0.015,
             "win_z": -0.026,
             "win_se_pp": 0.554
-          }
-        ]
-      }
-    },
-    {
-      "tag": "loyalty-rate-alarm",
-      "verdict": "helps",
-      "default_on": false,
-      "wins_last_10k": 5,
-      "wins_prior_10k": 38,
-      "wins_third_10k": 40,
-      "win_diff_pp": 0.752269,
-      "posterior_pp": 39.929305,
-      "posterior_se_pp": 9.323774,
-      "posterior_screens": 5,
-      "posterior_tau_pp": 8.587287,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 28440,
-        "n_off": 9720,
-        "win_delta_pp": 0.207,
-        "win_z": 0.473,
-        "share_delta_pp": 0.188,
-        "share_z": 2.083,
-        "read": "share helps *",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": 0.382,
-            "win_z": 0.63,
-            "win_se_pp": 0.606
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.019,
-            "win_z": 0.03,
-            "win_se_pp": 0.632
           }
         ]
       }
