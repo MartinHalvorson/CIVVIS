@@ -15,6 +15,8 @@ fn two_fronts() -> (Game, AdvancedAi) {
         g.found_city_for(owner, (x, 12), None);
         if owner != 0 {
             g.record_contact(0, owner);
+            // Scouted: a seat ranges only on cities it has explored.
+            g.players[0].explored.insert((x, 12));
         }
     }
     for _ in 0..4 {
