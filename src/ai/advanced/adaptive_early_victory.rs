@@ -24,7 +24,6 @@ impl AdvancedAi {
             || !self.victory_planning
             || self.victory_target.is_some()
             || self.forced_target_player.is_some()
-            || self.victory_portfolio
             || g.world_era > 1
             || g.is_arena()
         {

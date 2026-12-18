@@ -13,12 +13,9 @@ use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-const REVIEW_STANDARD_TURNS: u32 = 10;
-const HOLD_STANDARD_TURNS: u32 = 20;
 const TRACE_LIMIT: usize = 96;
 /// Below this share of the speed's stock clock an empire is too young for its
 /// growth so far to say anything about the road ahead, so the curve is anchored
@@ -186,36 +183,6 @@ impl VictoryEstimate {
             self.confidence = confidence.clamp(0.0, 1.0);
         }
     }
-
-    /// Bounded decision utility, deliberately not labelled probability. A
-    /// functioning finish carries more evidence than an attractive yield.
-    fn utility(&self, turn: u32, deadline: f64) -> f64 {
-        let left = (deadline - f64::from(turn)).max(1.0);
-        let timing = self.finish_turn.map_or(0.0, |finish| {
-            let eta = (finish - f64::from(turn)).max(1.0);
-            (left / (left + eta)).clamp(0.0, 1.0) * if finish <= deadline { 1.0 } else { 0.55 }
-        });
-        0.18 * self.readiness + timing * (0.45 + 0.55 * self.confidence)
-    }
-
-    fn keeps_incumbent(
-        &self,
-        challenger: &Self,
-        turn: u32,
-        deadline: f64,
-        age: u32,
-        minimum_hold: u32,
-    ) -> bool {
-        let can_escape = self.finish_turn.is_none_or(|finish| finish > deadline)
-            && challenger
-                .finish_turn
-                .is_some_and(|finish| finish <= deadline)
-            && challenger.confidence >= 0.45;
-        let margin = if self.committed { 0.12 } else { 0.06 };
-        !can_escape
-            && (age < minimum_hold
-                || challenger.utility(turn, deadline) <= self.utility(turn, deadline) + margin)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,11 +191,6 @@ pub struct PortfolioTrace {
     pub posture: String,
     pub phase: DevelopmentPhase,
     pub primary: Option<VictoryTarget>,
-    pub secondary: Option<VictoryTarget>,
-    pub reason: String,
-    pub expected_finish: Option<f64>,
-    pub rival_finish: Option<f64>,
-    pub bottleneck: Option<String>,
     pub cities: usize,
     pub science: f64,
     pub culture: f64,
@@ -248,7 +210,6 @@ pub struct PortfolioTrace {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProductionAllocation {
     pub primary: f64,
-    pub secondary: f64,
     pub other: f64,
     pub idle: f64,
     /// A subset of `other`, kept separately to expose late expansion spending.
@@ -257,57 +218,30 @@ pub struct ProductionAllocation {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PortfolioReport {
-    pub enabled: bool,
     pub assigned_target: Option<VictoryTarget>,
     pub primary: Option<VictoryTarget>,
-    pub secondary: Option<VictoryTarget>,
     pub phase: DevelopmentPhase,
-    /// A smooth preference strength, not a compulsory resource quota.
-    pub focus: f64,
     pub committed_turn: Option<u32>,
     pub first_commitment_turn: Option<u32>,
     pub primary_switches: u32,
-    pub secondary_switches: u32,
-    pub rival_finish: Option<f64>,
-    pub reason: String,
-    pub forecasts: Vec<VictoryEstimate>,
     pub trace: Vec<PortfolioTrace>,
     /// Number omitted from the bounded trace; aggregate counters never reset.
     pub dropped_trace_points: usize,
 }
 
+/// The posture trace, copy-on-write so tactical/rehearsal `AdvancedAi::clone`
+/// calls share it in O(1) without cloning it.
 #[derive(Clone, Debug)]
-struct Pace {
-    turn: u32,
-    yields: Yields,
-    visitors: i64,
-    dvp: i64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(super) struct PortfolioStateInner {
-    pub report: PortfolioReport,
-    pub(super) reviewed: Option<u32>,
-    pub(super) sampled: Option<u32>,
-    pub(super) seat: Option<usize>,
-    pub(super) faith_opening: Option<(u32, f64)>,
-    samples: BTreeMap<usize, VecDeque<Pace>>,
-    pub(super) last_signature: Option<(usize, usize, usize, i64, Option<VictoryTarget>, u8)>,
-}
-
-/// Copy-on-write portfolio state so tactical/rehearsal `AdvancedAi::clone`
-/// calls share the bounded trace and pace history in O(1) without cloning them.
-#[derive(Clone, Debug)]
-pub(super) struct PortfolioState(Arc<PortfolioStateInner>);
+pub(super) struct PortfolioState(Arc<PortfolioReport>);
 
 impl Default for PortfolioState {
     fn default() -> Self {
-        Self(Arc::new(PortfolioStateInner::default()))
+        Self(Arc::new(PortfolioReport::default()))
     }
 }
 
 impl Deref for PortfolioState {
-    type Target = PortfolioStateInner;
+    type Target = PortfolioReport;
 
     #[inline]
     fn deref(&self) -> &Self::Target {
@@ -356,34 +290,9 @@ fn finite_clock(g: &Game) -> Option<f64> {
         .map(f64::from)
 }
 
-fn development_clock(g: &Game) -> f64 {
-    finite_clock(g)
-        .unwrap_or(f64::from(g.game_speed.turn_limit()))
-        .min(f64::from(g.game_speed.turn_limit()))
-}
-
-fn old_sample(samples: Option<&VecDeque<Pace>>, turn: u32, gap: u32) -> Option<&Pace> {
-    samples?
-        .iter()
-        .find(|sample| turn.saturating_sub(sample.turn) >= gap)
-}
-
 impl AdvancedAi {
-    /// Screen the complete decision policy against the existing controller.
-    pub fn enable_victory_portfolio(&mut self) {
-        self.victory_portfolio = true;
-        self.portfolio.reviewed = None;
-        self.plan = None;
-    }
-
-    pub fn disable_victory_portfolio(&mut self) {
-        self.victory_portfolio = false;
-        self.portfolio = PortfolioState::default();
-        self.plan = None;
-    }
-
     pub fn victory_portfolio_report(&self) -> PortfolioReport {
-        self.portfolio.report.clone()
+        (*self.portfolio).clone()
     }
 
     /// Live frames carry the current decision; the screen writes the full
@@ -397,42 +306,36 @@ impl AdvancedAi {
     /// Forecast from the supplied observed board. Used by macro search as well
     /// as the acting controller; callers must not supply hidden opponent facts.
     pub fn victory_forecasts(g: &Game, pid: usize) -> Vec<VictoryEstimate> {
-        Self::forecast_portfolio(g, pid, None, YieldGrowth::FLAT)
+        Self::forecast_portfolio(g, pid, YieldGrowth::FLAT)
     }
 
     /// The clocks the standings publish: the same roads as
     /// [`Self::victory_forecasts`], read with the economy still growing.
     /// Display only, so the planner's choices do not move with it.
     pub fn victory_clocks(g: &Game, pid: usize) -> Vec<VictoryEstimate> {
-        Self::forecast_portfolio(g, pid, None, YieldGrowth::EXPECTED)
+        Self::forecast_portfolio(g, pid, YieldGrowth::EXPECTED)
     }
 
     /// Every lane's clock with income rising by the power `k`. For replay
     /// audits of the growth a published clock should assume.
     #[cfg(feature = "developer-tools")]
     pub fn victory_forecasts_growing(g: &Game, pid: usize, k: f64) -> Vec<VictoryEstimate> {
-        Self::forecast_portfolio(g, pid, None, YieldGrowth::uniform(k))
+        Self::forecast_portfolio(g, pid, YieldGrowth::uniform(k))
     }
 
-    fn forecast_portfolio(
-        g: &Game,
-        pid: usize,
-        samples: Option<&VecDeque<Pace>>,
-        growth: YieldGrowth,
-    ) -> Vec<VictoryEstimate> {
+    fn forecast_portfolio(g: &Game, pid: usize, growth: YieldGrowth) -> Vec<VictoryEstimate> {
         let _memo = g.query_memo();
         let yields = empire_yields(g, pid);
-        let old = old_sample(samples, g.turn, g.standard_duration(10).max(3));
         let mut result = Vec::new();
         for target in VictoryTarget::ALL {
             if !g.victory_conditions.is_enabled(target.as_str()) {
                 continue;
             }
             result.push(match target {
-                VictoryTarget::Science => Self::forecast_science(g, pid, yields, old, growth),
-                VictoryTarget::Culture => Self::forecast_culture(g, pid, yields, old, growth),
+                VictoryTarget::Science => Self::forecast_science(g, pid, yields, growth),
+                VictoryTarget::Culture => Self::forecast_culture(g, pid, yields, growth),
                 VictoryTarget::Religion => Self::forecast_religion(g, pid, yields, growth),
-                VictoryTarget::Diplomacy => Self::forecast_diplomacy(g, pid, old, growth),
+                VictoryTarget::Diplomacy => Self::forecast_diplomacy(g, pid, growth),
                 VictoryTarget::Domination => Self::forecast_domination(g, pid, growth),
                 VictoryTarget::Score => Self::forecast_score(g, pid),
             });
@@ -496,7 +399,6 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         yields: Yields,
-        old: Option<&Pace>,
         growth: YieldGrowth,
     ) -> VictoryEstimate {
         let player = &g.players[pid];
@@ -537,11 +439,6 @@ impl AdvancedAi {
         let science = yields.science;
         let origin = growth_origin(g);
         let grown = |flat: f64, delay: f64| grown_turns(flat, delay, growth.economy, origin);
-        // A measured increase can widen the optimistic bound, but never invent
-        // a faster central estimate or erase a missing project prerequisite.
-        let observed_rise = old.map_or(1.0, |before| {
-            (science / before.yields.science.max(1.0)).clamp(1.0, 1.5)
-        });
         let pad = crate::name!("spaceport");
         let mut production_ready: f64 = 0.0;
         if !Self::city_has_spaceport(g, cid) {
@@ -625,11 +522,8 @@ impl AdvancedAi {
             ),
             0.6,
         );
-        forecast.optimistic_finish_turn = Some(
-            f64::from(g.turn)
-                + production_ready / observed_rise
-                + g.science_victory_points_needed(pid) / 2.0,
-        );
+        forecast.optimistic_finish_turn =
+            Some(f64::from(g.turn) + production_ready + g.science_victory_points_needed(pid) / 2.0);
         forecast
     }
 
@@ -637,7 +531,6 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         _yields: Yields,
-        old: Option<&Pace>,
         growth: YieldGrowth,
     ) -> VictoryEstimate {
         let rivals = opponents(g, pid);
@@ -673,13 +566,7 @@ impl AdvancedAi {
             })
             .sum::<f64>()
             / (starting as f64 * crate::game::TOURISM_PER_VISITOR);
-        let rate = old
-            .map(|before| {
-                (visitors - before.visitors as f64)
-                    / f64::from(g.turn.saturating_sub(before.turn).max(1))
-            })
-            .filter(|rate| *rate > 0.0)
-            .map_or(native_rate, |observed| 0.5 * (observed + native_rate));
+        let rate = native_rate;
         if rate <= 0.0 {
             return forecast;
         }
@@ -703,7 +590,7 @@ impl AdvancedAi {
         // The visitors and the bar they must clear rise on one curve, so the
         // gap closes on it too.
         let eta = grown_turns(eta, 0.0, growth.tourism, growth_origin(g));
-        forecast.finish(g.turn, eta, if old.is_some() { 0.7 } else { 0.45 });
+        forecast.finish(g.turn, eta, 0.45);
         forecast
     }
 
@@ -798,12 +685,7 @@ impl AdvancedAi {
         forecast
     }
 
-    fn forecast_diplomacy(
-        g: &Game,
-        pid: usize,
-        old: Option<&Pace>,
-        growth: YieldGrowth,
-    ) -> VictoryEstimate {
+    fn forecast_diplomacy(g: &Game, pid: usize, growth: YieldGrowth) -> VictoryEstimate {
         let points = g.players[pid].dvp.max(0);
         let required = crate::game::DIPLOMATIC_VICTORY_POINTS;
         let mut forecast = VictoryEstimate::new(
@@ -816,36 +698,20 @@ impl AdvancedAi {
             forecast.finish(g.turn, 0.0, 0.95);
             return forecast;
         }
-        let Some(before) = old.filter(|before| points > before.dvp) else {
-            // With no observed pace, a published clock reads the points earned
-            // so far as a power of the turn: Congress sessions, competitions
-            // and wonders all pay more as the game goes on.
-            if let Some(power) = growth.diplomacy_power.filter(|_| points > 0) {
-                let turn = f64::from(g.turn.max(1));
-                let share = points as f64 / required as f64;
-                forecast.bottleneck = "congress_and_competitions".into();
-                forecast.committed = points >= required / 2;
-                forecast.finish(
-                    g.turn,
-                    turn * (libm::pow(1.0 / share, 1.0 / power) - 1.0),
-                    0.4,
-                );
-            }
-            return forecast;
-        };
-        let period = f64::from(g.standard_duration(30).max(1));
-        // Banked Favor is not a victory point. Only observed point production
-        // supports a central clock, capped at the current Congress cadence.
-        let rate = ((points - before.dvp) as f64
-            / f64::from(g.turn.saturating_sub(before.turn).max(1)))
-        .min(if g.world_era >= 5 { 4.0 } else { 2.0 } / period);
-        let sessions = (left / (rate * period).max(0.01)).ceil();
-        let first = g.congress.as_ref().map_or(period, |session| {
-            f64::from(session.closes.saturating_sub(g.turn))
-        });
-        forecast.bottleneck = "congress_and_competitions".into();
-        forecast.committed = points >= required / 2;
-        forecast.finish(g.turn, first + (sessions - 1.0).max(0.0) * period, 0.4);
+        // With no observed pace, a published clock reads the points earned
+        // so far as a power of the turn: Congress sessions, competitions
+        // and wonders all pay more as the game goes on.
+        if let Some(power) = growth.diplomacy_power.filter(|_| points > 0) {
+            let turn = f64::from(g.turn.max(1));
+            let share = points as f64 / required as f64;
+            forecast.bottleneck = "congress_and_competitions".into();
+            forecast.committed = points >= required / 2;
+            forecast.finish(
+                g.turn,
+                turn * (libm::pow(1.0 / share, 1.0 / power) - 1.0),
+                0.4,
+            );
+        }
         forecast
     }
 
@@ -954,331 +820,9 @@ impl AdvancedAi {
         forecast
     }
 
-    pub(super) fn maintain_victory_portfolio(&mut self, g: &Game, pid: usize) {
-        if !self.victory_planning || g.players[pid].is_minor || g.players[pid].is_barbarian {
-            return;
-        }
-        if !self.victory_portfolio {
-            return;
-        }
-        if self.portfolio.seat != Some(pid)
-            || self.portfolio.sampled.is_some_and(|turn| turn > g.turn)
-        {
-            self.portfolio = PortfolioState::default();
-            self.portfolio.seat = Some(pid);
-        }
-        if self
-            .portfolio
-            .faith_opening
-            .is_none_or(|(turn, _)| turn != g.turn)
-        {
-            self.portfolio.faith_opening = Some((g.turn, g.players[pid].faith));
-        }
-        let target = self.active_victory_target(g);
-        let mask = VictoryTarget::ALL
-            .iter()
-            .enumerate()
-            .fold(0u8, |mask, (index, lane)| {
-                mask | (u8::from(g.victory_conditions.is_enabled(lane.as_str())) << index)
-            });
-        let signature = (
-            g.player_city_ids(pid).len(),
-            g.players[pid].techs.len(),
-            g.players[pid].science_projects.len(),
-            g.players[pid].dvp,
-            target,
-            mask,
-        );
-        let due = self.portfolio.reviewed.is_none_or(|turn| {
-            g.turn.saturating_sub(turn) >= g.standard_duration(REVIEW_STANDARD_TURNS).max(1)
-        }) || self.portfolio.last_signature != Some(signature);
-        if self.portfolio.sampled != Some(g.turn) {
-            for other in opponents(g, pid).into_iter().chain(std::iter::once(pid)) {
-                let history = self.portfolio.samples.entry(other).or_default();
-                history.push_back(Pace {
-                    turn: g.turn,
-                    yields: empire_yields(g, other),
-                    visitors: g.foreign_tourists(other),
-                    dvp: g.players[other].dvp,
-                });
-                while history.front().is_some_and(|sample| {
-                    g.turn.saturating_sub(sample.turn) > g.standard_duration(60).max(20)
-                }) {
-                    history.pop_front();
-                }
-            }
-            self.portfolio.sampled = Some(g.turn);
-        }
-        if !due {
-            return;
-        }
-        let forecasts =
-            Self::forecast_portfolio(g, pid, self.portfolio.samples.get(&pid), YieldGrowth::FLAT);
-        let rival_finish = opponents(g, pid)
-            .into_iter()
-            .flat_map(|other| {
-                Self::forecast_portfolio(
-                    g,
-                    other,
-                    self.portfolio.samples.get(&other),
-                    YieldGrowth::FLAT,
-                )
-            })
-            .filter(|forecast| {
-                forecast.confidence >= 0.35 && forecast.target != VictoryTarget::Score
-            })
-            .filter_map(|forecast| forecast.finish_turn)
-            .min_by(f64::total_cmp);
-        let deadline = rival_finish
-            .unwrap_or(development_clock(g))
-            .min(finite_clock(g).unwrap_or(f64::INFINITY));
-        let previous = self.portfolio.report.primary;
-        let mut primary = target.or_else(|| {
-            forecasts
-                .iter()
-                .filter(|forecast| {
-                    forecast.target != VictoryTarget::Score
-                        || f64::from(g.turn) >= development_clock(g) * 0.65
-                })
-                .max_by(|a, b| {
-                    a.utility(g.turn, deadline)
-                        .total_cmp(&b.utility(g.turn, deadline))
-                })
-                .map(|forecast| forecast.target)
-        });
-        let mut reason = if target.is_some() {
-            "assigned_target"
-        } else {
-            "best_supported_finish"
-        };
-        if target.is_none() && previous != primary {
-            if let (Some(incumbent), Some(challenger)) = (
-                forecasts
-                    .iter()
-                    .find(|forecast| Some(forecast.target) == previous),
-                forecasts
-                    .iter()
-                    .find(|forecast| Some(forecast.target) == primary),
-            ) {
-                let age = self
-                    .portfolio
-                    .report
-                    .committed_turn
-                    .map_or(u32::MAX, |turn| g.turn.saturating_sub(turn));
-                if incumbent.keeps_incumbent(
-                    challenger,
-                    g.turn,
-                    deadline,
-                    age,
-                    g.standard_duration(HOLD_STANDARD_TURNS).max(1),
-                ) {
-                    primary = previous;
-                    reason = "retain_invested_plan";
-                } else {
-                    reason = if incumbent.finish_turn.is_none_or(|finish| finish > deadline) {
-                        "incumbent_bottleneck"
-                    } else {
-                        "better_finish_clears_switch_cost"
-                    };
-                }
-            }
-        }
-        let secondary = primary.and_then(|primary| {
-            let main = forecasts
-                .iter()
-                .find(|forecast| forecast.target == primary)?;
-            forecasts
-                .iter()
-                .filter(|forecast| {
-                    forecast.target != primary && Self::compatible_backup(primary, forecast.target)
-                })
-                .filter(|forecast| {
-                    forecast.readiness >= 0.35
-                        && forecast.finish_turn.is_some_and(|finish| {
-                            finish <= deadline + f64::from(g.standard_duration(20))
-                        })
-                })
-                .filter(|forecast| {
-                    forecast.preparation_turns
-                        <= f64::from(g.standard_duration(30)).min(
-                            main.finish_turn.map_or(30.0, |finish| {
-                                (finish - f64::from(g.turn)).max(0.0) * 0.25
-                            }),
-                        )
-                })
-                .max_by(|a, b| {
-                    a.utility(g.turn, deadline)
-                        .total_cmp(&b.utility(g.turn, deadline))
-                })
-                .map(|forecast| forecast.target)
-        });
-        let chosen = forecasts
-            .iter()
-            .find(|forecast| Some(forecast.target) == primary);
-        let city_count = g.player_city_ids(pid).len();
-        let matured = city_count >= 4 || g.world_era >= 4;
-        let clock_fraction = f64::from(g.turn) / development_clock(g).max(1.0);
-        let preparation = chosen.map_or(0.0, |forecast| forecast.preparation_turns);
-        let approaching =
-            deadline - f64::from(g.turn) <= preparation + f64::from(g.standard_duration(100));
-        let durable =
-            chosen.is_some_and(|forecast| forecast.committed && forecast.readiness >= 0.5);
-        let buildup = matured && (approaching || durable || clock_fraction >= 0.35);
-        let mut focus = if buildup {
-            ((clock_fraction - 0.25) * 1.5
-                + if approaching { 0.2 } else { 0.0 }
-                + if durable { 0.2 } else { 0.0 })
-            .clamp(0.2, 1.0)
-        } else {
-            0.0
-        };
-        let phase = if focus >= 0.75
-            || chosen.is_some_and(|forecast| {
-                forecast.finish_turn.is_some_and(|finish| {
-                    finish - f64::from(g.turn) <= f64::from(g.standard_duration(50))
-                }) && forecast.confidence >= 0.6
-            }) {
-            focus = focus.max(0.85);
-            DevelopmentPhase::Finish
-        } else if buildup {
-            DevelopmentPhase::Buildup
-        } else {
-            DevelopmentPhase::Foundation
-        };
-        let report = &mut self.portfolio.report;
-        if primary != previous {
-            report.primary_switches += u32::from(previous.is_some());
-            report.committed_turn = None;
-        }
-        if primary.is_some()
-            && phase != DevelopmentPhase::Foundation
-            && report.committed_turn.is_none()
-        {
-            report.committed_turn = Some(g.turn);
-            report.first_commitment_turn.get_or_insert(g.turn);
-        }
-        report.secondary_switches +=
-            u32::from(report.secondary != secondary && report.secondary.is_some());
-        let changed =
-            report.primary != primary || report.secondary != secondary || report.phase != phase;
-        report.enabled = self.victory_portfolio;
-        report.assigned_target = target;
-        report.primary = primary;
-        report.secondary = secondary;
-        report.phase = phase;
-        report.focus = focus;
-        report.rival_finish = rival_finish;
-        report.reason = reason.into();
-        report.forecasts = forecasts;
-        self.portfolio.reviewed = Some(g.turn);
-        self.portfolio.last_signature = Some(signature);
-        if self.victory_portfolio && changed {
-            self.plan = None;
-        }
-    }
-
-    fn compatible_backup(primary: VictoryTarget, secondary: VictoryTarget) -> bool {
-        use VictoryTarget::*;
-        matches!(
-            (primary, secondary),
-            (Science, Culture | Diplomacy)
-                | (Culture, Science | Diplomacy | Religion)
-                | (Diplomacy, Science | Culture)
-                | (Religion, Culture)
-                | (Domination, Science)
-                | (Score, Science | Culture | Diplomacy)
-        )
-    }
-
-    pub(super) fn portfolio_target(&self) -> Option<VictoryTarget> {
-        self.victory_portfolio
-            .then_some(self.portfolio.report.primary)
-            .flatten()
-    }
-
-    pub(super) fn portfolio_specializing(&self) -> Option<bool> {
-        (self.victory_portfolio && self.portfolio.reviewed.is_some())
-            .then_some(self.portfolio.report.phase != DevelopmentPhase::Foundation)
-    }
-
-    /// A war/defense posture owns urgent choices. During foundation, ordinary
-    /// economy choices remain general; the durable objective is still stored.
-    pub(super) fn portfolio_objective(&self, posture: GrandStrategy) -> GrandStrategy {
-        if matches!(posture, GrandStrategy::Recovery | GrandStrategy::Conquest)
-            || self.portfolio_specializing() != Some(true)
-        {
-            return posture;
-        }
-        self.portfolio_target()
-            .map_or(posture, VictoryTarget::strategy)
-    }
-
+    /// The lane a decision serves: the assigned target's, else the posture.
     pub(super) fn decision_objective(&self, posture: GrandStrategy) -> GrandStrategy {
-        if self.victory_portfolio {
-            self.portfolio_objective(posture)
-        } else {
-            self.victory_target.map_or(posture, VictoryTarget::strategy)
-        }
-    }
-
-    /// A fallback may spend only a small part of an existing Faith bank.
-    /// Foundation and defensive postures keep the ordinary spending rules.
-    pub(super) fn portfolio_culture_budget(&self, faith: f64) -> f64 {
-        if self.victory_portfolio && self.portfolio.report.primary != Some(VictoryTarget::Culture) {
-            if self.portfolio_supports(VictoryTarget::Culture) {
-                let opening = self.portfolio.faith_opening.map_or(faith, |(_, bank)| bank);
-                (opening * 0.2 - (opening - faith).max(0.0))
-                    .max(0.0)
-                    .min(faith)
-            } else {
-                0.0
-            }
-        } else {
-            faith
-        }
-    }
-
-    pub(super) fn portfolio_tech_bonus(&self, g: &Game, pid: usize, tech: &str) -> f64 {
-        if !self.victory_portfolio
-            || self.portfolio_specializing() != Some(true)
-            || self.plan.as_ref().is_some_and(|plan| {
-                matches!(
-                    plan.strategy,
-                    GrandStrategy::Recovery | GrandStrategy::Conquest
-                )
-            })
-        {
-            return 0.0;
-        }
-        let goal = |target| match target {
-            VictoryTarget::Science => Self::science_drive_milestone(g, pid),
-            VictoryTarget::Culture => ["printing", "computers"]
-                .into_iter()
-                .find(|goal| !g.players[pid].techs.contains(&Name::new(goal))),
-            _ => None,
-        };
-        let primary = self
-            .portfolio
-            .report
-            .primary
-            .and_then(goal)
-            .is_some_and(|goal| self.tech_leads_to(g, tech, goal));
-        let backup = self
-            .portfolio
-            .report
-            .secondary
-            .and_then(goal)
-            .is_some_and(|goal| self.tech_leads_to(g, tech, goal))
-            && g.tech_cost(tech) / empire_yields(g, pid).science.max(1.0)
-                <= f64::from(g.standard_duration(8).max(1));
-        self.portfolio.report.focus
-            * if primary {
-                180.0
-            } else if backup {
-                25.0
-            } else {
-                0.0
-            }
+        self.victory_target.map_or(posture, VictoryTarget::strategy)
     }
 
     /// Near-term victory conversion can outweigh score at rollout endpoints.
@@ -1316,20 +860,13 @@ impl AdvancedAi {
         economic + 0.65 * confidence * (race - economic)
     }
 
-    pub(super) fn portfolio_supports(&self, target: VictoryTarget) -> bool {
-        self.victory_portfolio
-            && self.portfolio_specializing() == Some(true)
-            && (self.portfolio.report.primary == Some(target)
-                || self.portfolio.report.secondary == Some(target))
-    }
-
     pub(super) fn record_portfolio_trace(&mut self, g: &Game, pid: usize, plan: &StrategicPlan) {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         if !self.victory_planning {
             return;
         }
-        if !self.victory_portfolio {
+        {
             let focus = self.victory_focus(g, pid).strategy;
             let primary = self.active_victory_target(g).or_else(|| {
                 VictoryTarget::ALL
@@ -1341,7 +878,7 @@ impl AdvancedAi {
             } else {
                 DevelopmentPhase::Foundation
             };
-            let report = &mut self.portfolio.report;
+            let report = &mut *self.portfolio;
             if primary != report.primary {
                 report.primary_switches += u32::from(report.primary.is_some());
                 report.committed_turn = None;
@@ -1356,13 +893,11 @@ impl AdvancedAi {
             report.primary = primary;
             report.assigned_target = self.victory_target;
             report.phase = phase;
-            report.reason = "legacy_focus".into();
         }
-        let report = &mut self.portfolio.report;
+        let report = &mut *self.portfolio;
         let changed = report.trace.last().is_none_or(|last| {
             last.phase != report.phase
                 || last.primary != report.primary
-                || last.secondary != report.secondary
                 || last.posture != plan.strategy.as_str()
         });
         if !changed
@@ -1372,10 +907,6 @@ impl AdvancedAi {
         {
             return;
         }
-        let estimate = report
-            .forecasts
-            .iter()
-            .find(|forecast| Some(forecast.target) == report.primary);
         let yields = empire_yields(g, pid);
         let mut allocation = ProductionAllocation::default();
         for cid in g.player_city_ids(pid) {
@@ -1389,11 +920,6 @@ impl AdvancedAi {
                 .is_some_and(|target| Self::item_lane_affinity(g, item, target) > 0.0)
             {
                 allocation.primary += production;
-            } else if report
-                .secondary
-                .is_some_and(|target| Self::item_lane_affinity(g, item, target) > 0.0)
-            {
-                allocation.secondary += production;
             } else {
                 allocation.other += production;
                 if matches!(item, Item::Unit { unit } if unit == "settler" || unit == "builder") {
@@ -1406,11 +932,6 @@ impl AdvancedAi {
             posture: plan.strategy.as_str().into(),
             phase: report.phase,
             primary: report.primary,
-            secondary: report.secondary,
-            reason: report.reason.clone(),
-            expected_finish: estimate.and_then(|forecast| forecast.finish_turn),
-            rival_finish: report.rival_finish,
-            bottleneck: estimate.map(|forecast| forecast.bottleneck.clone()),
             cities: g.player_city_ids(pid).len(),
             science: yields.science,
             culture: yields.culture,
@@ -1473,87 +994,6 @@ impl AdvancedAi {
             | (VictoryTarget::Domination, Some("campus" | "industrial_zone")) => 0.4,
             _ => 0.0,
         }
-    }
-
-    pub(super) fn portfolio_production_adjustment(
-        &self,
-        g: &Game,
-        pid: usize,
-        item: &Item,
-        plan: &StrategicPlan,
-        quote: super::victory_conversion::ProductionQuote,
-    ) -> f64 {
-        let super::victory_conversion::ProductionQuote { raw, turns } = quote;
-        if !self.victory_portfolio
-            || raw <= 0.0
-            || matches!(
-                plan.strategy,
-                GrandStrategy::Recovery | GrandStrategy::Conquest
-            )
-            || plan.threatened_city.is_some()
-        {
-            return 0.0;
-        }
-        let report = &self.portfolio.report;
-        let Some(primary) = report.primary else {
-            return 0.0;
-        };
-        // An extra city must repay its launch, walk and development before the
-        // finish. This is a bounded discount, never a production refusal.
-        if matches!(item, Item::Unit { unit } if unit == "settler" || unit == "builder") {
-            let left = report.rival_finish.unwrap_or(development_clock(g)) - f64::from(g.turn);
-            return if report.phase == DevelopmentPhase::Finish
-                && turns + f64::from(g.standard_duration(40)) > left
-            {
-                -raw * 0.4
-            } else {
-                0.0
-            };
-        }
-        // Military safety and finite opening opportunities retain their bids.
-        if matches!(item, Item::Unit { .. } | Item::Formation { .. }) {
-            return 0.0;
-        }
-        if let Item::Building { building } = item {
-            let spec = &g.rules.buildings[building];
-            if spec.yields.gold > 0.0
-                && g.players[pid].gold_per_turn < 2.0 * g.player_city_ids(pid).len() as f64
-            {
-                return 0.0;
-            }
-            if spec.housing > 0.0 || spec.amenity > 0.0 || building.contains("walls") {
-                return 0.0;
-            }
-        }
-        let affinity = Self::item_lane_affinity(g, item, primary);
-        // A backup finishes installed infrastructure; it cannot reserve a new
-        // district or launch a second empire-wide construction program.
-        let backup = if matches!(item, Item::Building { .. }) {
-            report
-                .secondary
-                .map_or(0.0, |target| Self::item_lane_affinity(g, item, target))
-                * 0.15
-        } else {
-            0.0
-        };
-        let left = report.rival_finish.unwrap_or(development_clock(g)) - f64::from(g.turn);
-        let useful = turns + f64::from(g.standard_duration(15)) < left;
-        let terminal = matches!(item, Item::Project { project } if g.rules.projects[project].district.as_deref() == Some("spaceport"));
-        let premium = if useful || terminal {
-            affinity * 0.55 + backup
-        } else {
-            0.0
-        };
-        let late_detour = if report.phase == DevelopmentPhase::Finish
-            && affinity == 0.0
-            && backup == 0.0
-            && !useful
-        {
-            0.4
-        } else {
-            0.0
-        };
-        raw * report.focus * (premium - late_detour)
     }
 }
 

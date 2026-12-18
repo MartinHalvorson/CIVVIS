@@ -137,7 +137,7 @@ class TheRealTree(unittest.TestCase):
     def test_a_turn_has_its_known_steps_in_order(self):
         names = [name for _, name, _ in codemap.turn_order()]
         self.assertGreater(len(names), 50)
-        self.assertLess(names.index("maintain_victory_portfolio"), names.index("advanced_research"))
+        self.assertLess(names.index("assess"), names.index("advanced_research"))
 
     def test_a_search_finds_the_turn_loop(self):
         ranked = codemap.search(["take_turn_inner"], codemap.index())

@@ -871,4 +871,3 @@
 | 854 | `come-ashore` | Keep land units out of the water: no water exploration goals, and disembark units already at sea. | 1 \| 1 | off | 0.1% | -9 | -12 | -15 | 16.18% (n=45,006) | 16.83% (n=134,994) | -0.64% | -0.25% ±0.13% | -0.28% ±0.19% |
 | 855 | `peacetime-deterrence` | Let the strongest met major raise the army target in peacetime, so deterrence exists before any declaration. | 1 \| 1 | off | 0.0% | -8 | -16 | -14 | 16.16% (n=44,964) | 16.84% (n=135,036) | -0.68% | +0.18% ±0.12% | +0.16% ±0.19% |
 | 856 | `no-city-limit` | Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`. | 1 \| 1 | off | 0.2% | -13 | -6 | -22 | 16.12% (n=45,321) | 16.85% (n=134,679) | -0.72% | +0.72% ±0.13% | +0.83% ±0.20% |
-| 857 | `victory-portfolio` | Preserve victory objectives across temporary expansion and war postures. | 1 \| 1 | off | 0.0% | -20 | -12 | -26 | 15.89% (n=44,923) | 16.92% (n=135,077) | -1.03% | +0.42% ±0.13% | +0.46% ±0.20% |

@@ -61,7 +61,6 @@ impl AdvancedAi {
             || v.religious
             || v.diplomatic
             || self.forced_target_player.is_some()
-            || self.victory_portfolio
             || self.war_plan.is_some()
             || g.is_arena()
         {
