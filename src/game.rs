@@ -8974,8 +8974,6 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "raid_wars"
                 | "score_wonder_finishes"
                 | "score_wonder_losses"
-                | "score_wonder_rear_starts"
-                | "score_wonder_rear_turns"
                 | "score_wonder_starts"
                 | "sea_scout_claims"
                 | "seen_pad_disrupts"
