@@ -249,7 +249,8 @@ fn version_2_holds_the_lanes_for_expansion_before_turn_80() {
     let monument = Item::Building {
         building: crate::name!("monument"),
     };
-    for mut ai in [seat_v2()] {
+    {
+        let mut ai = seat_v2();
         let (mut g, capital) = three_cities(60);
         g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone()];
         ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan_wanting(60, 8), true);
@@ -287,7 +288,8 @@ fn version_2_spares_the_settler_city_and_pauses_a_held_race() {
     };
     // Turn 90, target met: the capital, a Settler queued behind its Monument,
     // is skipped.
-    for mut ai in [seat_v2()] {
+    {
+        let mut ai = seat_v2();
         let (mut g, capital) = three_cities(90);
         g.cities.get_mut(&capital).unwrap().queue = vec![monument.clone(), settler.clone()];
         ai.claim_queue_for_the_score_wonder(&mut g, 0, &plan_wanting(90, 3), true);
