@@ -1,18 +1,18 @@
 {
   "coverage": {
-    "named": 35,
+    "named": 34,
     "never_named": 0,
     "never_named_treatments": [],
-    "withholdable": 35
+    "withholdable": 34
   },
   "derived": {
     "firaxis_only_count": 35,
-    "live_bridge_count": 70,
-    "native_engine_repair_count": 35,
-    "withholdable_live_count": 35
+    "live_bridge_count": 69,
+    "native_engine_repair_count": 34,
+    "withholdable_live_count": 34
   },
   "genome_coverage": {
-    "measured_by_a_screen": 52,
+    "measured_by_a_screen": 51,
     "resolved_by_a_screen": 15,
     "unreachable_by_any_screen": 43,
     "unreachable_toggles": [
@@ -127,7 +127,7 @@
       ]
     },
     "ENGINE_REPAIR_ECONOMY_TREATMENTS": {
-      "declared_count": 13,
+      "declared_count": 12,
       "items": [
         "escort-unstick",
         "buildings-before-projects",
@@ -136,7 +136,6 @@
         "wide-map-capacity",
         "amenity-project-preemption",
         "amenity-district-path",
-        "housing-research",
         "district-coverage",
         "slot-kind-tiebreak",
         "loyalty-rate-alarm",
@@ -145,7 +144,7 @@
       ]
     },
     "ENGINE_REPAIR_TREATMENTS": {
-      "declared_count": 35,
+      "declared_count": 34,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -173,7 +172,6 @@
         "wide-map-capacity",
         "amenity-project-preemption",
         "amenity-district-path",
-        "housing-research",
         "district-coverage",
         "slot-kind-tiebreak",
         "loyalty-rate-alarm",
@@ -252,7 +250,7 @@
       ]
     },
     "LIVE_BRIDGE_TREATMENTS": {
-      "declared_count": 70,
+      "declared_count": 69,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -280,7 +278,6 @@
         "wide-map-capacity",
         "amenity-project-preemption",
         "amenity-district-path",
-        "housing-research",
         "district-coverage",
         "slot-kind-tiebreak",
         "loyalty-rate-alarm",

@@ -389,12 +389,6 @@ pub const GENES: &[Gene] = &[
     // completes.
     Gene { tag: "amenity-project-preemption", field: "amenity_project_preemption", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_amenity_project_preemption, disable: AdvancedAi::disable_amenity_project_preemption },
     Gene { tag: "amenity-district-path", field: "amenity_district_path", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_amenity_district_path, disable: AdvancedAi::disable_amenity_district_path },
-    // ⚠⚠ AND THE REPAIR IS BEHIND A TECH THE ARGMAX NEVER AIMS AT. Over 94
-    // live runs the median empire ends on **30 techs of 77**, `engineering`
-    // is reached by only **73%** and at a median turn **116** — which is why
-    // the live median Aqueduct order lands at turn 164. Making the district
-    // reachable in the build lists cannot beat the tech that gates it.
-    Gene { tag: "housing-research", field: "housing_research", kind: Kind::Repair(Axis::Economy), enable: AdvancedAi::enable_housing_research, disable: AdvancedAi::disable_housing_research },
     // ⚠ PENDING MEASUREMENT. First arm at deployment shape (74x46, 9 city-states,
     // 16 games, 200 turns) read +35 Elo (CI -61..+130), direction 7-2, sign
     // p=0.1797 — inconclusive, the promotion gate did not fire, terminal score
@@ -792,13 +786,6 @@ pub const GENES: &[Gene] = &[
     // genuinely cannot build, because the unscoped version of this idea
     // (`city_strategy`) measured Elo -53 by building a smaller empire.
     Gene { tag: "growth-to-settle", field: "growth_to_settle", kind: Kind::OptIn, enable: AdvancedAi::enable_growth_to_settle, disable: AdvancedAi::disable_growth_to_settle },
-    // 37.8% of recorded turns carry at least one refused order (`produce`
-    // 24.9%, `trade` 67.3%) while the seat's judgement at matched states is
-    // intact — it loses by not landing orders. Of the ~137 sites that discard
-    // an `apply` error, not one tries an alternative. This is the repair
-    // `docs/AI_GAPS.md` names after `fog-honest-2` lost with the ambitious
-    // one: skip only the refused decision, no re-plan and no early EndTurn.
-    Gene { tag: "order-retry", field: "order_retry", kind: Kind::OptIn, enable: AdvancedAi::enable_order_retry, disable: AdvancedAi::disable_order_retry },
     // Version two pays for only an actual opening escort's fresh vision and
     // leaves the normal settlement candidate filter intact. It replaces v1
     // within a seat, so a screen can compare their distinct mechanisms.
@@ -2561,11 +2548,6 @@ pub const GENES: &[Gene] = &[
     // Spy-turns with Disrupt Rocketry offered against the win's 33. See
     // `advanced/embassy_capital.rs`.
     Gene { tag: "embassy-finds-the-capital-2", field: "embassy_finds_the_capital_2", kind: Kind::OptIn, enable: AdvancedAi::enable_embassy_finds_the_capital_2, disable: AdvancedAi::disable_embassy_finds_the_capital_2 },
-    // `aluminum-ask-tops-up-gold`: the air wing's Aluminum ask carries a Gold
-    // ceiling for the host's counter. 10-13/14: 7 of 91 answered Aluminum
-    // asks closed, every one at ceiling 0, against 38% for luxury swaps. See
-    // `aluminum_ask_ceiling` in `civvis_orders`.
-    Gene { tag: "aluminum-ask-tops-up-gold", field: "aluminum_ask_tops_up_gold", kind: Kind::OptIn, enable: AdvancedAi::enable_aluminum_ask_tops_up_gold, disable: AdvancedAi::disable_aluminum_ask_tops_up_gold },
     // Live Immortal 050758Z lost to Gaul's Science Victory: our two Spies
     // ran Foment Unrest in London (the war plan's capital) after Gaul's
     // Rocketry, both were captured, and the host kept their slots while the
@@ -2870,14 +2852,6 @@ pub const GENES: &[Gene] = &[
     // our own cities press the site (population times closeness, 20 or more).
     // See `advanced/hidden_border_reach.rs`.
     Gene { tag: "hidden-border-yields-to-our-pressure", field: "hidden_border_yields_to_our_pressure", kind: Kind::OptIn, enable: AdvancedAi::enable_hidden_border_yields_to_our_pressure, disable: AdvancedAi::disable_hidden_border_yields_to_our_pressure },
-    // The founder's Inquisition reserve holds only while the Apostle is five
-    // turns of Faith away; live Immortal civvis-20261030T171157Z (Diplomatic,
-    // 16 DVP to the rivals' 3-6) earned +11-13 a turn, sat 124-184 short of
-    // the Apostle each review, bought five Missionaries t60-94 while its Holy
-    // City held Catholicism with Temple, Shrine and Holy Site, and lost to
-    // Religion at t168. A Diplomatic founder whose Holy City still follows its
-    // faith now saves over fifteen turns. See `advanced/founder_defence.rs`.
-    Gene { tag: "diplomat-saves-for-the-apostle", field: "diplomat_saves_for_the_apostle", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomat_saves_for_the_apostle, disable: AdvancedAi::disable_diplomat_saves_for_the_apostle },
     // `culture-routes-reach-every-rival`: an international route of ours is
     // +25% on the tourism pressure banked against its owner, and a native
     // Immortal culture census found routes to about half the rivals at turns
@@ -4183,14 +4157,6 @@ pub const GENES: &[Gene] = &[
     // and below a development of 50. Razes on the host's own reading under
     // any plan. See `advanced/doomed_capture_reads_the_host.rs`.
     Gene { tag: "doomed-capture-reads-the-host", field: "doomed_capture_reads_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_capture_reads_the_host, disable: AdvancedAi::disable_doomed_capture_reads_the_host },
-    // `captives-come-home-3`: version 2 of `captives-come-home` (which it
-    // carries), and while a rival races to space the ransom ceiling also
-    // counts Gold a turn. Live Emperor-Deity 12-11..13: 196 asks for our
-    // captured Spies in 38 games, 5 closed; the captors named a median 990
-    // in the race (95 Gold and 36 a turn) against the 200 cap, and their
-    // captives held the Spy slots for the rest of the game. See
-    // `advanced/captives_come_home.rs`.
-    Gene { tag: "captives-come-home-3", field: "captives_come_home_3", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_3, disable: AdvancedAi::disable_captives_come_home_3 },
     // `delegated-settler-asks-the-walker` (2026-12-13): 166 of the 172 live
     // Settlers started from t60 on (12-12..13) came from the delegated city
     // governor, whose only site test is any legal tile within eight steps, or
@@ -5557,13 +5523,6 @@ pub const GENES: &[Gene] = &[
     // hunts and pursues condemned spreaders at peace across every lane (+25
     // Favor per kill). See `advanced/world_religion_condemns_2.rs`.
     Gene { tag: "world-religion-condemns-the-faith-2", field: "world_religion_condemns_the_faith_2", kind: Kind::OptIn, enable: AdvancedAi::enable_world_religion_condemns_the_faith_2, disable: AdvancedAi::disable_world_religion_condemns_the_faith_2 },
-    // Calibrated Deity proxy 2026-12-16 (Diplomatic lane, today's live
-    // genome, 240 games): World Leader paid winning seats 2.74 points a game
-    // and losing seats 0.68. Below sixteen points the field votes `A` for
-    // itself, about five votes each, yet the budgeted ballot priced a `B`
-    // bloc and kept a reserve, and rode a losing `B` with 60-82 Favor in
-    // hand. See `advanced/world_leader_outvotes_the_self_votes.rs`.
-    Gene { tag: "world-leader-outvotes-the-self-votes", field: "world_leader_outvotes_the_self_votes", kind: Kind::OptIn, enable: AdvancedAi::enable_world_leader_outvotes_the_self_votes, disable: AdvancedAi::disable_world_leader_outvotes_the_self_votes },
 ];
 
 // ═══ GENERATED BY tools/genes.py — THE VERDICTS. Do not edit below: `python3 tools/genes.py write` ═══
@@ -6125,7 +6084,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("air-volley-needs-a-road", [Some(-4), Some(12), Some(8)]),
     ("air-wing-grows-with-the-aluminum", [Some(-2), Some(11), Some(1)]),
     ("alliance-remembers-the-refusal", [Some(3), Some(-7), Some(-9)]),
-    ("aluminum-ask-tops-up-gold", [Some(2), Some(3), Some(-12)]),
     ("amenity-district-path", [Some(0), Some(-3), Some(-11)]),
     ("amenity-project-preemption", [Some(1), Some(6), Some(9)]),
     ("amenity-project-preemption-2", [Some(10), Some(-1), Some(0)]),
@@ -6231,7 +6189,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("capped-city-leans-on-production", [Some(8), Some(-6), Some(-3)]),
     ("captives-come-home", [Some(5), Some(7), Some(1)]),
     ("captives-come-home-2", [Some(7), Some(-8), Some(2)]),
-    ("captives-come-home-3", [Some(-7), Some(2), Some(-3)]),
     ("capture-go-or-stand-down", [Some(7), Some(1), Some(-2)]),
     ("capture-hold-chain", [Some(3), Some(3), Some(12)]),
     ("capture-holds-the-ring", [Some(0), Some(-6), Some(-2)]),
@@ -6353,7 +6310,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("diplo-wonder-takes-the-chops", [Some(7), Some(2), Some(2)]),
     ("diplomacy-lane-outlasts-the-denial", [Some(0), Some(-17), Some(-9)]),
     ("diplomat-budgets-the-congress", [Some(10), Some(8), Some(-1)]),
-    ("diplomat-saves-for-the-apostle", [Some(-6), Some(-10), Some(4)]),
     ("diplomatic-contender-eliminated", [Some(-1), Some(2), Some(-2)]),
     ("disrupt-before-the-sources", [Some(6), Some(-7), Some(8)]),
     ("disrupt-from-the-first-landing", [Some(-14), Some(5), Some(1)]),
@@ -6503,7 +6459,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("hopeless-duel-plays-for-score", [Some(-3), Some(-6), Some(4)]),
     ("housing-bound-city-builds-its-granary", [Some(1), Some(11), Some(-7)]),
     ("housing-cap-builds-the-aqueduct", [Some(-2), Some(-7), Some(-20)]),
-    ("housing-research", [Some(1), Some(3), Some(-15)]),
     ("idle-faith-patronage", [Some(5), Some(7), Some(-9)]),
     ("idle-sea-scout-within-reach", [Some(3), Some(17), Some(15)]),
     ("immortal-skips-the-prophet-race", [Some(0), Some(10), Some(-11)]),
@@ -6614,7 +6569,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("opening-warrior-recon-2", [Some(-4), Some(4), Some(10)]),
     ("opportunistic-war", [Some(3), Some(8), Some(0)]),
     ("opportunistic-war-2", [Some(1), Some(10), Some(2)]),
-    ("order-retry", [Some(-5), Some(-5), Some(0)]),
     ("outclassed-siege-stands-down", [Some(-9), Some(-12), Some(9)]),
     ("outgrown-hold-lets-the-first-campus-through", [Some(-3), Some(9), Some(-1)]),
     ("outmatched-war-prices-the-army", [Some(-2), Some(2), Some(6)]),
@@ -6942,7 +6896,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("wonder-adjacent-sites-2", [Some(6), Some(-2), Some(1)]),
     ("wonder-ring-recon", [Some(7), Some(3), Some(-1)]),
     ("wonder-score-tally", [Some(-10), Some(0), Some(11)]),
-    ("world-leader-outvotes-the-self-votes", [Some(-1), Some(-2), Some(-4)]),
     ("world-religion-condemns-the-faith-2", [Some(5), Some(4), Some(5)]),
     ("wounded-ship-sails-on", [Some(1), Some(-17), Some(1)]),
     ("wounded-spreader-spends-far-from-home", [Some(1), Some(-4), Some(12)]),
@@ -6973,7 +6926,6 @@ pub(super) const VERDICTS: &[GeneVerdict] = &[
     GeneVerdict { tag: "escort-unstick", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(38), wins_prior_10k: Some(36), win_diff_pp: Some(0.665374), posterior_pp: Some(32.078711), posterior_se_pp: Some(12.520561), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.767, win_z: 2.017, share_delta_pp: 0.197, share_z: 2.463, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "garrison-under-fire", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(31), wins_prior_10k: Some(-27), win_diff_pp: Some(0.234065), posterior_pp: Some(15.397499), posterior_se_pp: Some(16.420664), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.617, win_z: 1.615, share_delta_pp: 0.118, share_z: 1.499, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "great-person-housing", verdict: Verdict::Helps, default_on: true, wins_last_10k: Some(38), wins_prior_10k: Some(94), win_diff_pp: Some(1.583612), posterior_pp: Some(84.173107), posterior_se_pp: Some(10.509873), family_wise: true, screen: Some(Measure { pairs: 19080, win_delta_pp: 1.499, win_z: 3.464, share_delta_pp: 0.375, share_z: 4.121, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
-    GeneVerdict { tag: "housing-research", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-5), wins_prior_10k: Some(-17), win_diff_pp: Some(-0.009393), posterior_pp: Some(0.465459), posterior_se_pp: Some(11.264612), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.107, win_z: -0.282, share_delta_pp: -0.004, share_z: -0.048, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "idle-faith-patronage", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(-1), wins_prior_10k: Some(39), win_diff_pp: Some(0.505304), posterior_pp: Some(25.778142), posterior_se_pp: Some(7.31643), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.056, win_z: -0.127, share_delta_pp: 0.148, share_z: 1.622, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-great-people", verdict: Verdict::Unresolved, default_on: false, wins_last_10k: Some(33), wins_prior_10k: Some(-3), win_diff_pp: Some(0.262286), posterior_pp: Some(13.24308), posterior_se_pp: Some(17.90329), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: 0.66, win_z: 1.717, share_delta_pp: 0.1, share_z: 1.261, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },
     GeneVerdict { tag: "lane-space-race", verdict: Verdict::Unresolved, default_on: true, wins_last_10k: Some(-12), wins_prior_10k: Some(11), win_diff_pp: Some(0.010148), posterior_pp: Some(1.30902), posterior_se_pp: Some(12.141457), family_wise: false, screen: Some(Measure { pairs: 19080, win_delta_pp: -0.239, win_z: -0.632, share_delta_pp: -0.104, share_z: -1.317, source: "2026-08-24-standard-continuous-38160-total-seats.json" }) },

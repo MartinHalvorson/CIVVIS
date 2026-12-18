@@ -4737,11 +4737,6 @@ pub struct AdvancedAi {
     /// Off in [`AdvancedAi::legacy`] and in the test-only `pre_policy_envoy` so an
     /// evaluator control can measure it; on in the promoted production agent.
     pub research_economy: bool,
-    /// Let the research chooser aim at the tech that raises the housing ceiling.
-    /// See `unreachable_housing_tech`: 27% of live runs never unlock
-    /// `engineering` at all and the rest reach it at a median turn 116. Off for
-    /// the frozen native controllers.
-    pub housing_research: bool,
 
     /// This turn's floor on the science weight, refreshed by
     /// [`AdvancedAi::refresh_research_weight`] once per decision.
@@ -4850,11 +4845,6 @@ pub struct AdvancedAi {
     /// waiting for the second city that admits the Holy Site. See
     /// `advanced/astrology_before_the_second_city.rs`. Off by default.
     astrology_before_the_second_city: bool,
-    /// `aluminum-ask-tops-up-gold`: the air wing's Aluminum ask carries a
-    /// Gold ceiling, so the host's counter may price the block in Gold on top
-    /// of the barter (`aluminum_ask_ceiling` in `civvis_orders`). Off by
-    /// default.
-    aluminum_ask_tops_up_gold: bool,
     /// `builders-route-around-mountains`: our Builders route as the host moves
     /// them, never onto a mountain. See
     /// `Game::observed_builders_avoid_mountains`.
@@ -5796,11 +5786,6 @@ pub struct AdvancedAi {
     /// Skyscrapers first. See `advanced/diplo_wonder_takes_skyscrapers.rs`.
     /// Opt-in.
     diplo_wonder_takes_skyscrapers: bool,
-    /// `diplomat-saves-for-the-apostle`: a Diplomatic founder whose Holy City
-    /// still follows its faith saves for the Inquisition's next unit over
-    /// `DIPLOMAT_SAVE_TURNS` (15) turns of Faith, not five. See
-    /// `advanced/founder_defence.rs`. Off by default.
-    diplomat_saves_for_the_apostle: bool,
     /// `culture-seat-allies`: a seat aiming at Culture allies a safe
     /// neighbour, never the science racer or the rival that sets our culture
     /// bar, and the live binary passes its alliances to the host. See
@@ -6190,11 +6175,6 @@ pub struct AdvancedAi {
     /// razed under any plan and at any size. See
     /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
     doomed_capture_reads_the_host: bool,
-    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
-    /// and 2. While a rival races to space, the ransom ceiling counts half our
-    /// net Gold a turn at the mod's 25-turn book. See
-    /// `advanced/captives_come_home.rs`. Off by default.
-    captives_come_home_3: bool,
     /// `delegated-settler-asks-the-walker`: the delegated city governor
     /// starts a Settler only from a city the site gate would admit one from.
     /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
@@ -7474,10 +7454,6 @@ pub struct AdvancedAi {
     /// time. Opt-in gene `native-emergency-purchase-2`; see
     /// `advanced/gold_and_cards.rs`.
     native_emergency_purchase_2: bool,
-    /// A refused order falls through to the next-best candidate the planner
-    /// already ranked, instead of losing the turn. Opt-in gene `order-retry`;
-    /// see `advanced/order_retry.rs`.
-    order_retry: bool,
     /// A selective rewrite of the opening reconnaissance pass: only a Warrior
     /// escorting the initial Settler acts first, while normal settlement
     /// candidate filtering stays in force. Opt-in gene
@@ -9581,11 +9557,6 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
-    /// `world-leader-outvotes-the-self-votes`: below the field's veto line a
-    /// Diplomatic seat takes World Leader with one vote more than the
-    /// field's largest self-vote, when it can afford it. See
-    /// `advanced/world_leader_outvotes_the_self_votes.rs`. Opt-in.
-    world_leader_outvotes_the_self_votes: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -9859,10 +9830,6 @@ const URBAN_PLANNING_ORPHANED_TIMED_CARDS: [&str; 5] = [
     "colonization",
     "expropriation",
 ];
-
-/// The headroom below which a city is worth spending a policy slot on.
-/// The engine pays full growth at 2 and halves it below that break-even.
-const HOUSING_CARD_HEADROOM: f64 = 2.0;
 
 /// Every treatment the live Civilization VI seat turns on: the identity its
 /// withholding arm is published under, the provenance tag, and the call that
@@ -10216,9 +10183,6 @@ mod statue_civic_before_the_match_point;
 /// `statue-civic-skips-the-tier-two-wait`; see
 /// `advanced/statue_civic_skips_the_tier_two_wait.rs`.
 mod statue_civic_skips_the_tier_two_wait;
-/// `world-leader-outvotes-the-self-votes`; see
-/// `advanced/world_leader_outvotes_the_self_votes.rs`.
-mod world_leader_outvotes_the_self_votes;
 
 #[cfg(test)]
 mod artifact_activation_tests;
@@ -10682,11 +10646,6 @@ mod theology_fights;
 /// build a Settler, the citizens work food. One opt-in gene; see
 /// `advanced/growth_to_settle.rs`.
 mod growth_to_settle;
-
-/// `order-retry`: a refused order falls through to the next-best candidate
-/// the planner already ranked. One opt-in gene; see
-/// `advanced/order_retry.rs`.
-mod order_retry;
 
 /// `buy-what-cards-cannot-boost`, `build-what-cards-boost`,
 /// `native-emergency-purchase`: which currency pays for an item, from the
@@ -12167,13 +12126,6 @@ impl AdvancedAi {
     /// in `civvis_orders`).
     pub fn siege_buys_the_gun_resource_enabled(&self) -> bool {
         self.siege_buys_the_gun_resource
-    }
-
-    /// Whether `aluminum-ask-tops-up-gold` is on; the live bridge raises the
-    /// Aluminum ask's Gold ceiling (`aluminum_ask_ceiling` in
-    /// `civvis_orders`).
-    pub fn aluminum_ask_tops_up_gold_enabled(&self) -> bool {
-        self.aluminum_ask_tops_up_gold
     }
 
     /// The treasury a discretionary purchase leaves
@@ -16895,32 +16847,16 @@ impl AdvancedAi {
                 }
                 break;
             }
-            // `order_retry`: this loop used to `break` on a refusal, which
-            // abandoned the ENTIRE remaining purchase budget for the turn
-            // rather than the one item the treasury could not buy. Walk the
-            // ranked candidates instead; with the gene off exactly the argmax
-            // is tried, and a refusal ends the turn's spending as before.
-            let keep = 1 + self.order_retry_budget();
-            let mut ranked: Vec<(f64, std::cmp::Reverse<String>, Action)> = if keep > 1 {
-                candidates.sort_by_shared(|left, right| {
-                    right
-                        .0
-                        .total_cmp(&left.0)
-                        .then_with(|| right.1.cmp(&left.1))
-                });
-                candidates.truncate(keep);
-                candidates
-            } else {
-                candidates
-                    .into_iter()
-                    .max_by(|left, right| {
-                        left.0
-                            .total_cmp(&right.0)
-                            .then_with(|| left.1.cmp(&right.1))
-                    })
-                    .into_iter()
-                    .collect()
-            };
+            // Only the argmax is tried; a refusal ends the turn's spending.
+            let mut ranked: Vec<(f64, std::cmp::Reverse<String>, Action)> = candidates
+                .into_iter()
+                .max_by(|left, right| {
+                    left.0
+                        .total_cmp(&right.0)
+                        .then_with(|| left.1.cmp(&right.1))
+                })
+                .into_iter()
+                .collect();
             let mut applied = None;
             for (score, _, action) in ranked.drain(..) {
                 let before = g.players[pid].gold;
@@ -19612,10 +19548,7 @@ impl AdvancedAi {
                     }
                 }
             }
-            // `order_retry`: the menu is RANKED rather than reduced to its
-            // argmax, so a refused item falls through to the next-best without
-            // scoring anything a second time. With the gene off only the argmax
-            // is ever kept and the choice is the shipped one, item for item.
+            // Only the menu's argmax is kept; a refused item is not retried.
             let ranked: Vec<(f64, String, Item)> = {
                 let _memo = g.query_memo();
                 let mut items =
@@ -19663,33 +19596,19 @@ impl AdvancedAi {
                     .into_iter()
                     .zip(scores)
                     .map(|(item, score)| (score, format!("{item:?}"), item));
-                let keep = 1 + self.order_retry_budget();
-                if keep > 1 {
-                    let mut menu: Vec<(f64, String, Item)> = menu.collect();
-                    menu.sort_by_shared(|left, right| {
-                        right
-                            .0
-                            .total_cmp(&left.0)
-                            .then_with(|| left.1.cmp(&right.1))
-                    });
-                    menu.truncate(keep);
-                    menu
-                } else {
-                    let mut best: Option<(f64, String, Item)> = None;
-                    for (score, key, item) in menu {
-                        let replace = best
-                            .as_ref()
-                            .map(|(old, old_key, _): &(f64, String, Item)| {
-                                score > *old + 1e-9
-                                    || ((score - *old).abs() < 1e-9 && key < *old_key)
-                            })
-                            .unwrap_or(true);
-                        if replace {
-                            best = Some((score, key, item));
-                        }
+                let mut best: Option<(f64, String, Item)> = None;
+                for (score, key, item) in menu {
+                    let replace = best
+                        .as_ref()
+                        .map(|(old, old_key, _): &(f64, String, Item)| {
+                            score > *old + 1e-9 || ((score - *old).abs() < 1e-9 && key < *old_key)
+                        })
+                        .unwrap_or(true);
+                    if replace {
+                        best = Some((score, key, item));
                     }
-                    best.into_iter().collect()
                 }
+                best.into_iter().collect()
             };
             // The item this city actually started, which is the one the census
             // and the journal below have to name — a retry that landed a

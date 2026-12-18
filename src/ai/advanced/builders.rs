@@ -923,11 +923,8 @@ impl AdvancedAi {
                 return acted;
             }
             self.builder_targets.remove(&uid);
-            // `order_retry`: `worthwhile_improvements` is already ranked and
-            // only its head was ever attempted, so a tile that refuses the
-            // best improvement spent the Builder's whole turn. With the gene
-            // off this tries the head alone, exactly as before.
-            for improvement in here.iter().take(1 + self.order_retry_budget()) {
+            // `worthwhile_improvements` is ranked; only its head is attempted.
+            for improvement in here.iter().take(1) {
                 think!(self.journal(), Expansion, Detail,
                        "Building a {} at {current:?}", plain(improvement);
                        "worth {:.1} to the {} plan, best of {} that fit this tile",

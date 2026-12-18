@@ -842,11 +842,6 @@
         -7,
         -9
       ],
-      "aluminum-ask-tops-up-gold": [
-        2,
-        3,
-        -12
-      ],
       "amenity-district-path": [
         0,
         -3,
@@ -1371,11 +1366,6 @@
         7,
         -8,
         2
-      ],
-      "captives-come-home-3": [
-        -7,
-        2,
-        -3
       ],
       "capture-go-or-stand-down": [
         7,
@@ -1981,11 +1971,6 @@
         10,
         8,
         -1
-      ],
-      "diplomat-saves-for-the-apostle": [
-        -6,
-        -10,
-        4
       ],
       "diplomatic-contender-eliminated": [
         -1,
@@ -2732,11 +2717,6 @@
         -7,
         -20
       ],
-      "housing-research": [
-        1,
-        3,
-        -15
-      ],
       "idle-faith-patronage": [
         5,
         7,
@@ -3286,11 +3266,6 @@
         1,
         10,
         2
-      ],
-      "order-retry": [
-        -5,
-        -5,
-        0
       ],
       "outclassed-siege-stands-down": [
         -9,
@@ -4927,11 +4902,6 @@
         0,
         11
       ],
-      "world-leader-outvotes-the-self-votes": [
-        -1,
-        -2,
-        -4
-      ],
       "world-religion-condemns-the-faith-2": [
         5,
         4,
@@ -4971,7 +4941,6 @@
       "air-volley-needs-a-road": "off",
       "air-wing-grows-with-the-aluminum": "off",
       "alliance-remembers-the-refusal": "off",
-      "aluminum-ask-tops-up-gold": "off",
       "amenity-district-path": "off",
       "amenity-project-preemption": "on",
       "amenity-project-preemption-2": "off",
@@ -5077,7 +5046,6 @@
       "capped-city-leans-on-production": "off",
       "captives-come-home": "on",
       "captives-come-home-2": "off",
-      "captives-come-home-3": "off",
       "capture-go-or-stand-down": "off",
       "capture-hold-chain": "on",
       "capture-holds-the-ring": "off",
@@ -5199,7 +5167,6 @@
       "diplo-wonder-takes-the-chops": "on",
       "diplomacy-lane-outlasts-the-denial": "off",
       "diplomat-budgets-the-congress": "off",
-      "diplomat-saves-for-the-apostle": "off",
       "diplomatic-contender-eliminated": "off",
       "disrupt-before-the-sources": "off",
       "disrupt-from-the-first-landing": "off",
@@ -5349,7 +5316,6 @@
       "hopeless-duel-plays-for-score": "off",
       "housing-bound-city-builds-its-granary": "off",
       "housing-cap-builds-the-aqueduct": "off",
-      "housing-research": "off",
       "idle-faith-patronage": "off",
       "idle-sea-scout-within-reach": "on",
       "immortal-skips-the-prophet-race": "off",
@@ -5460,7 +5426,6 @@
       "opening-warrior-recon-2": "off",
       "opportunistic-war": "off",
       "opportunistic-war-2": "on",
-      "order-retry": "off",
       "outclassed-siege-stands-down": "off",
       "outgrown-hold-lets-the-first-campus-through": "off",
       "outmatched-war-prices-the-army": "off",
@@ -5788,7 +5753,6 @@
       "wonder-adjacent-sites-2": "off",
       "wonder-ring-recon": "off",
       "wonder-score-tally": "off",
-      "world-leader-outvotes-the-self-votes": "off",
       "world-religion-condemns-the-faith-2": "on",
       "wounded-ship-sails-on": "off",
       "wounded-spreader-spends-far-from-home": "off",
@@ -6385,8 +6349,7 @@
         "ships": "captives-come-home-2",
         "versions": {
           "captives-come-home": null,
-          "captives-come-home-2": null,
-          "captives-come-home-3": null
+          "captives-come-home-2": null
         }
       },
       "chain-payback-window": {
@@ -7063,7 +7026,7 @@
   "counts": {
     "helps": 15,
     "hurts": 0,
-    "unresolved": 37,
+    "unresolved": 36,
     "default_on": 462
   },
   "genes": [
@@ -8008,51 +7971,6 @@
             "win_delta_pp": 1.417,
             "win_z": 2.257,
             "win_se_pp": 0.628
-          }
-        ]
-      }
-    },
-    {
-      "tag": "housing-research",
-      "verdict": "unresolved",
-      "default_on": false,
-      "wins_last_10k": -5,
-      "wins_prior_10k": -17,
-      "wins_third_10k": 13,
-      "win_diff_pp": -0.009393,
-      "posterior_pp": 0.465459,
-      "posterior_se_pp": 11.264612,
-      "posterior_screens": 5,
-      "posterior_tau_pp": 16.823364,
-      "family_wise": false,
-      "conflict": false,
-      "screen": {
-        "seats": 38160,
-        "pairs": 19080,
-        "n_on": 19039,
-        "n_off": 19121,
-        "win_delta_pp": -0.107,
-        "win_z": -0.282,
-        "share_delta_pp": -0.004,
-        "share_z": -0.048,
-        "read": "~",
-        "source": "2026-08-24-standard-continuous-38160-total-seats.json",
-        "win_tranches": [
-          {
-            "position": "latest",
-            "seats": 19998,
-            "pairs": 9999,
-            "win_delta_pp": -0.723,
-            "win_z": -1.395,
-            "win_se_pp": 0.519
-          },
-          {
-            "position": "previous",
-            "seats": 18162,
-            "pairs": 9081,
-            "win_delta_pp": 0.573,
-            "win_z": 1.036,
-            "win_se_pp": 0.553
           }
         ]
       }

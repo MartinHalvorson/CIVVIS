@@ -2130,16 +2130,6 @@ const RANSOM_FAVOR_MIN: i64 = 20;
 const RANSOM_FAVOR_VOTE_RESERVE: i64 = 120;
 /// A rival this near a Diplomatic Victory keeps the whole bank for Congress.
 const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
-/// `captives-come-home-3`: the share of our net Gold a turn a ransom may take
-/// while a rival races to space. The captors' race asks were a median 36 a
-/// turn against a median 168 of income.
-const RANSOM_RACE_INCOME_SHARE: f64 = 0.5;
-/// The mod's book for Gold a turn in a buy: lump plus 25 times the per-turn
-/// amount (`CivvisControlAgent.lua`, the deal answer's `pay`).
-const RANSOM_PER_TURN_BOOK: i64 = 25;
-/// The most a Spy is worth back during a space race, Gold-equivalent. The
-/// captors' race asks were a median 990; this closes about half of them.
-const RANSOM_RACE_CEILING_MAX: i64 = 1200;
 
 /// `captives-come-home`: ask one captor at peace with us for one of our
 /// captured Spies (`buy CAPTIVE`), Gold up to the ceiling. The captor is the
@@ -2154,38 +2144,12 @@ const RANSOM_RACE_CEILING_MAX: i64 = 1200;
 /// too (`CAPTIVE;FAVOR=n`), so the price can be met where the Gold alone
 /// cannot; with Favor offered, a treasury under the Gold floor asks anyway
 /// at whatever Gold it can add.
-#[cfg(test)]
 fn append_captive_ransom_order(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<Order>,
     favor: Option<u32>,
 ) -> Option<&'static str> {
-    append_captive_ransom_order_priced(state, orders, favor, false)
-}
-
-/// `captives-come-home-3`: [`append_captive_ransom_order`], and with `race`
-/// (`AdvancedAi::captives_come_home_prices_the_race`) the ceiling adds
-/// [`RANSOM_RACE_INCOME_SHARE`] of our net Gold a turn at the mod's
-/// [`RANSOM_PER_TURN_BOOK`], capped at [`RANSOM_RACE_CEILING_MAX`]. A per-turn
-/// ask inside that ceiling takes at most that share of the income, plus the
-/// version-1 Gold over its reserve spread over the book. An unread or negative
-/// income adds nothing.
-fn append_captive_ransom_order_priced(
-    state: &civvis::mirror::StateSnapshot,
-    orders: &mut Vec<Order>,
-    favor: Option<u32>,
-    race: bool,
-) -> Option<&'static str> {
-    let per_turn = if race {
-        state
-            .gold_per_turn
-            .filter(|income| income.is_finite())
-            .map(|income| (income * RANSOM_RACE_INCOME_SHARE).floor().max(0.0) as i64)
-            .unwrap_or(0)
-    } else {
-        0
-    };
-    append_captive_ransom_inner(state, orders, favor, state.gold, per_turn)
+    append_captive_ransom_inner(state, orders, favor, state.gold)
 }
 
 fn append_captive_ransom_at_budget(
@@ -2194,7 +2158,7 @@ fn append_captive_ransom_at_budget(
     favor: Option<u32>,
     remaining_gold: i64,
 ) -> Option<&'static str> {
-    append_captive_ransom_inner(state, orders, favor, remaining_gold, 0)
+    append_captive_ransom_inner(state, orders, favor, remaining_gold)
 }
 
 fn append_captive_ransom_inner(
@@ -2202,7 +2166,6 @@ fn append_captive_ransom_inner(
     orders: &mut Vec<Order>,
     favor: Option<u32>,
     remaining_gold: i64,
-    per_turn: i64,
 ) -> Option<&'static str> {
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
@@ -2214,16 +2177,9 @@ fn append_captive_ransom_inner(
     let Some(captor) = captor else {
         return Some("ransom_hold:no_captor");
     };
-    let banked = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
+    let ceiling = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
         .min(RANSOM_CEILING_MAX as i64)
-        .max(0);
-    let ceiling = if per_turn > 0 {
-        (banked + per_turn * RANSOM_PER_TURN_BOOK)
-            .min(RANSOM_RACE_CEILING_MAX)
-            .max(banked)
-    } else {
-        banked
-    } as i32;
+        .max(0) as i32;
     if ceiling < RANSOM_CEILING_MIN && favor.is_none() {
         return Some("ransom_hold:treasury");
     }
@@ -3169,36 +3125,6 @@ const GUN_RESOURCE_BUY_INCOME_FLOOR: f64 = 4.0;
 const GUN_RESOURCE_BUY_CEILING_MIN: i32 =
     civvis::ai::AdvancedAi::NATIVE_RESOURCE_CASH_QUOTE_MINIMUM;
 const GUN_RESOURCE_BUY_CEILING_MAX: i32 = 900;
-/// `aluminum-ask-tops-up-gold`: the Gold a unit of the air wing's Aluminum
-/// ask may cost on top of its barter, the most the host's counter is let to
-/// ask (`aluminum_ask_ceiling`).
-const ALUMINUM_ASK_GOLD_PER_UNIT: i64 = 8;
-
-/// `aluminum-ask-tops-up-gold`: the Gold ceiling an Aluminum buy order
-/// carries, or `None` when `order` is not one or its ceiling already stands
-/// at or above the top-up. The order's Gold is the ceiling the Lua ask
-/// registers: the host's counter (`EQUALIZE`) may add our Gold to the deal up
-/// to it, and the answer closes only at or under it. The top-up is
-/// [`ALUMINUM_ASK_GOLD_PER_UNIT`] a unit asked, never more than the treasury
-/// above `floor`. Over 10-13/14 every Aluminum ask carried a ceiling of 0 and
-/// 7 of 91 answered closed, against 38% of luxury swaps.
-fn aluminum_ask_ceiling(order: &Order, gold: i64, floor: i64) -> Option<i32> {
-    if order.kind != "buy" {
-        return None;
-    }
-    let verb = order.verb.as_deref()?;
-    let amount: i64 = verb
-        .strip_prefix("RESOURCE_ALUMINUM=")?
-        .split(';')
-        .next()?
-        .parse()
-        .ok()?;
-    let current = i64::from(order.pos.map_or(0, |(gold, _)| gold));
-    let ceiling = (ALUMINUM_ASK_GOLD_PER_UNIT * amount)
-        .min((gold - floor).max(0))
-        .min(i64::from(GUN_RESOURCE_BUY_CEILING_MAX));
-    (ceiling > current).then_some(ceiling as i32)
-}
 
 /// `siege-buys-the-gun-resource`: drop every sale that would give away a
 /// strategic in `held` (`AdvancedAi::siege_gun_resources_held`, host names)
@@ -5972,7 +5898,7 @@ fn decide(
         }
     }
     // `captives-come-home`: our captured Spies bought back while the network
-    // is short of its slots. See `append_captive_ransom_order_priced`.
+    // is short of its slots. See `append_captive_ransom_order`.
     if ai.captives_come_home_enabled() {
         let held = state
             .units
@@ -6001,10 +5927,7 @@ fn decide(
             .then(|| state.favor.unwrap_or(0.0).floor() as i64 - reserve)
             .filter(|points| *points >= RANSOM_FAVOR_MIN)
             .map(|points| points.min(RANSOM_FAVOR_CAP) as u32);
-            // `captives-come-home-3`: a space race prices Gold a turn too.
-            let race = ai.captives_come_home_prices_the_race(&mirror_state.game, 0);
-            match append_captive_ransom_order_priced(state, &mut orders, favor, race) {
-                None if race => note_bits.push("captive_ransom=1 ransom_race=1".to_string()),
+            match append_captive_ransom_order(state, &mut orders, favor) {
                 None => note_bits.push("captive_ransom=1".to_string()),
                 Some(why) if why != "ransom_hold:no_captor" => note_bits.push(why.to_string()),
                 Some(_) => {}
@@ -6087,21 +6010,6 @@ fn decide(
                 });
                 if cash_retry {
                     note_bits.push("aluminum_barter_short_cash_retry=1".to_string());
-                }
-                // `aluminum-ask-tops-up-gold`: let the host's counter price
-                // the Aluminum block in Gold, up to the ceiling journalled
-                // here; the deal events carry the ceiling and the outcome.
-                if !cash_retry && ai.aluminum_ask_tops_up_gold_enabled() {
-                    let floor = (ai
-                        .purchase_upkeep_floor_reading(&mirror_state.game, 0)
-                        .ceil() as i64)
-                        .max(GUN_RESOURCE_BUY_GOLD_RESERVE);
-                    if let Some(order) = orders.last_mut() {
-                        if let Some(ceiling) = aluminum_ask_ceiling(order, state.gold, floor) {
-                            order.pos = Some((ceiling, 0));
-                            note_bits.push(format!("aluminum_ask_ceiling={ceiling}"));
-                        }
-                    }
                 }
             }
             Some(why) => {
