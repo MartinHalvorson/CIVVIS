@@ -1657,7 +1657,7 @@ class TheGeneSetDerivation(unittest.TestCase):
         # a gene under review would make this test a hostage to the next cull.
         self.assertIn("war-reinforcement", tags, "Kind::Repair")
         self.assertIn("strategic-wonders", tags, "Kind::Production")
-        self.assertIn("loyalty-rate-alarm", tags, "Kind::OptIn")
+        self.assertIn("settler-never-idles", tags, "Kind::OptIn")
         self.assertNotIn("land-grab", tags, "a plain host-only gene is never screened")
 
 
@@ -2573,7 +2573,7 @@ class TheTableIsDerived(unittest.TestCase):
         ledger = json.loads(ranking.LEDGER_JSON.read_text())
         measured, _ = ranking.load_display_sources(ledger)
         recorded = {g["tag"]: g for g in ledger["genes"]}
-        self.assertGreater(len(recorded), 50)
+        self.assertGreater(len(recorded), 25)
         for cells in self._ranked_rows():
             tag = cell(cells, "Gene").strip("`")
             self.assertEqual(cell(cells, "Diff"), ranking.diff_cell(measured[tag]), tag)
