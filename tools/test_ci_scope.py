@@ -3,12 +3,56 @@
 
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_scope
+
+REPO = Path(__file__).resolve().parent.parent
+
+#: What is between two double quotes on one line of Rust.
+QUOTED = re.compile(rb'"([^"\\\n]+)"')
+
+
+def rust_sources(root: Path) -> list[Path]:
+    """Every Rust file cargo can build something from: the library and the
+    binaries, the integration tests, and the build script."""
+    found = [root / "build.rs"] if (root / "build.rs").is_file() else []
+    for folder in ("src", "tests", "benches", "examples"):
+        found += sorted((root / folder).rglob("*.rs"))
+    return found
+
+
+def read_by_rust(root: Path) -> dict[str, list[str]]:
+    """The files the fast lane would pass for their folder that a Rust source
+    names, each with the sources that name it.
+
+    A source names a file when a string in it is that file's path: from the
+    directory the source is in, which is how `include_str!` and
+    `include_bytes!` name one, or from the root (with or without a leading
+    `/`), which is how a test that opens a file names it. A path put
+    together piece by piece (`root.join("tools").join(name)`) is not seen."""
+    found: dict[str, list[str]] = {}
+    for source in rust_sources(root):
+        here = source.parent.relative_to(root).as_posix()
+        name = source.relative_to(root).as_posix()
+        for quoted in sorted(set(QUOTED.findall(source.read_bytes()))):
+            text = quoted.decode("utf-8", "replace")
+            if len(text) > 300 or "\0" in text:
+                continue
+            for spelled in {text.lstrip("/"), os.path.normpath(os.path.join(here, text)).replace(os.sep, "/")}:
+                try:
+                    there = ci_scope.fast_by_its_folder(spelled) and (root / spelled).is_file()
+                except (OSError, ValueError):
+                    there = False
+                if there and name not in found.setdefault(spelled, []):
+                    found[spelled].append(name)
+    return found
 
 
 class CiScopeTests(unittest.TestCase):
@@ -17,9 +61,75 @@ class CiScopeTests(unittest.TestCase):
             "docs/FIDELITY.md",
             "docs/eval_manifest.json",
             "tools/civ6_play.py",
-            "tools/civ6_control/mod/CivvisControlAgent.lua",
-            "GENE_HEURISTIC_RANKING.md",
+            "tools/civ6_control/mod/CivvisControlAgent_test.lua",
+            "ROADMAP.md",
         ]))
+
+    def test_a_file_rust_reads_runs_the_rust_suite_whatever_folder_it_is_in(self):
+        """The engine is built with `tools/civ6_control/vocab.json` and
+        `docs/gene_ledger.json`, and a test of `civvis_orders` reads the
+        control mod's Lua. A change to one of those alone took the fast
+        lane: nothing built the engine with it before it merged."""
+        for path in ("tools/civ6_control/vocab.json", "docs/gene_ledger.json", "GENE_HEURISTIC_RANKING.md",
+                     "tools/civ6_control/mod/CivvisControlAgent.lua", "docs/SIM_DEBUGGER.md"):
+            with self.subTest(path=path):
+                self.assertTrue(ci_scope.fast_by_its_folder(path))
+                self.assertTrue(ci_scope.requires_rust_gate([path]))
+                self.assertTrue(ci_scope.requires_rust_gate(["docs/FIDELITY.md", path, "tools/civ6_play.py"]))
+        # However it is spelled; and its neighbours are as fast as they were.
+        self.assertTrue(ci_scope.requires_rust_gate(["docs//gene_ledger.json"]))
+        self.assertTrue(ci_scope.requires_rust_gate(["docs/./gene_ledger.json"]))
+        self.assertTrue(ci_scope.requires_rust_gate(["tools\\civ6_control\\vocab.json"]))
+        self.assertFalse(ci_scope.requires_rust_gate(["docs/gene_ledger.md", "tools/civ6_control/vocab.py"]))
+        for path in ci_scope.READ_BY_RUST:
+            with self.subTest(path=path):
+                self.assertTrue(ci_scope.fast_by_its_folder(path), "it needed no line: its folder is not fast")
+                self.assertFalse(ci_scope.is_fast_path(path))
+
+    def test_the_list_of_what_rust_reads_is_what_rust_reads(self):
+        """`READ_BY_RUST` against the tree: every Rust source, read for the
+        fast-lane files it names."""
+        found = read_by_rust(REPO)
+        new = sorted(set(found) - ci_scope.READ_BY_RUST)
+        gone = sorted(ci_scope.READ_BY_RUST - set(found))
+        said = []
+        if new:
+            said.append("A Rust source reads a file that a pull request could change without the Rust suite running. "
+                        "Add to READ_BY_RUST in tools/ci_scope.py:\n"
+                        + "\n".join(f'    "{path}",   # read by {", ".join(found[path])}' for path in new))
+        if gone:
+            said.append("No Rust source reads these any more (or they are gone). Take them out of READ_BY_RUST in "
+                        "tools/ci_scope.py:\n" + "\n".join(f'    "{path}",' for path in gone))
+        self.assertFalse(said, "\n" + "\n".join(said))
+        self.assertEqual(list(ci_scope.READ_BY_RUST and sorted(ci_scope.READ_BY_RUST)), sorted(found))
+
+    def test_what_reads_a_file_is_found_however_it_is_named(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as where:
+            root = Path(where)
+            for name, data in {
+                "docs/a.md": "", "docs/b.json": "", "docs/c.md": "", "docs/d.md": "", "docs/unread.md": "",
+                "tools/e.lua": "", "tools/sub/f.json": "", "TOP.md": "", "web/app.js": "", "data/units.json": "",
+                "build.rs": 'fn main() { println!("cargo:rerun-if-changed=docs/d.md"); let _ = "docs/d.md"; }\n',
+                "src/lib.rs": 'const A: &str = include_str!("../docs/a.md");\nconst T: &str = include_str!("../TOP.md");\n'
+                              'const W: &str = include_str!("../web/app.js");\n',
+                "src/deep/inner/tests.rs": 'const B: &[u8] = include_bytes!(\n    "../../../docs/b.json"\n);\n'
+                                           '// docs/unread.md in a comment, and in a longer string: "see docs/unread.md"\n',
+                "src/bin/tool.rs": 'fn f() { std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/e.lua")); }\n',
+                "tests/integration/one.rs": 'fn g() { std::fs::read("tools/sub/f.json"); let _ = ("docs", "tools/sub", "f.json"); }\n',
+                "docs/example.rs": 'const C: &str = include_str!("c.md");\n',
+                "src/names_what_is_not_there.rs": 'const N: &str = "docs/never_written.md"; const U: &str = "data/units.json";\n',
+            }.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(data, encoding="utf-8")
+            self.assertEqual(read_by_rust(root), {
+                "TOP.md": ["src/lib.rs"], "docs/a.md": ["src/lib.rs"], "docs/b.json": ["src/deep/inner/tests.rs"],
+                "docs/d.md": ["build.rs"], "tools/e.lua": ["src/bin/tool.rs"],
+                "tools/sub/f.json": ["tests/integration/one.rs"]})
+            # A comment that quotes a path whole is taken for a string, which errs toward the Rust suite.
+            (root / "src/comment.rs").write_text('// see "docs/unread.md"\n', encoding="utf-8")
+            self.assertEqual(read_by_rust(root)["docs/unread.md"], ["src/comment.rs"])
 
     def test_runtime_and_workflow_inputs_keep_the_full_rust_suite(self):
         for path in (
@@ -89,9 +199,30 @@ class CiScopeTests(unittest.TestCase):
 
     def test_empty_and_malformed_paths_fail_closed(self):
         self.assertTrue(ci_scope.requires_rust_gate([]))
-        for path in ("", "/src/lib.rs", "../src/lib.rs", "tools/../src/lib.rs"):
+        for path in ("", "/src/lib.rs", "../src/lib.rs", "tools/../src/lib.rs", "docs/..", "tools/sub/..",
+                     "docs/a.md\0src/lib.rs"):
             with self.subTest(path=path):
                 self.assertTrue(ci_scope.requires_rust_gate([path]))
+
+    def test_the_command_says_what_the_gate_reads(self):
+        """One line, `rust_gate=true` or `rust_gate=false`: the gate's `scope`
+        job appends it to its outputs as it is."""
+        def said(data: bytes, *arguments: str):
+            done = subprocess.run([sys.executable, "-B", str(REPO / "tools" / "ci_scope.py"), *arguments],
+                                  input=data, capture_output=True, check=False)
+            return done.returncode, done.stdout.decode(), done.stderr.decode()
+
+        self.assertEqual(said(b"docs/a.md\0tools/b.py\0", "--paths0"), (0, "rust_gate=false\n", ""))
+        self.assertEqual(said(b"docs/a.md\0src/lib.rs\0", "--paths0"), (0, "rust_gate=true\n", ""))
+        self.assertEqual(said(b"docs/a.md\0docs/gene_ledger.json\0", "--paths0"), (0, "rust_gate=true\n", ""))
+        self.assertEqual(said(b"docs/a.md\ntools/b.py\n"), (0, "rust_gate=false\n", ""))
+        self.assertEqual(said(b"docs/a.md\nsrc/lib.rs\n"), (0, "rust_gate=true\n", ""))
+        # Nothing listed is not a change to documentation.
+        self.assertEqual(said(b"", "--paths0"), (0, "rust_gate=true\n", ""))
+        # A name with a line break in it is one name; and a NUL-delimited
+        # list read as lines is one path that is not a path, not a fast one.
+        self.assertEqual(said(b"docs/a\nb.md\0", "--paths0"), (0, "rust_gate=false\n", ""))
+        self.assertEqual(said(b"docs/a.md\0src/lib.rs\0"), (0, "rust_gate=true\n", ""))
 
     def test_nul_delimited_git_paths_round_trip(self):
         self.assertEqual(
