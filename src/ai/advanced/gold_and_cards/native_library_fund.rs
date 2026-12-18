@@ -33,7 +33,7 @@ impl AdvancedAi {
         use NativeLibraryFund::{Bought, Off, Saving};
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
-            || !(self.treasury_at_work_2 || self.treasury_at_work_2_2)
+            || !self.treasury_at_work_2
             || g.host_observed.is_empty()
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online

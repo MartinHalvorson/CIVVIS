@@ -66,7 +66,6 @@ fn armed(gene: bool) -> AdvancedAi {
     ai.enable_near_rival_deterrence();
     ai.enable_capital_walls_before_the_surprise();
     ai.enable_frontier_walls_before_the_surprise();
-    ai.enable_garrison_before_the_surprise();
     if gene {
         ai.enable_four_faces_bars_the_surprise();
     }
@@ -74,31 +73,24 @@ fn armed(gene: bool) -> AdvancedAi {
 }
 
 /// What the readers say of the rival this turn: the deterrence neighbour,
-/// the capital's wall threat, the frontier's wall threat, the soldiers that
-/// call a garrison, and the cities they call it to.
+/// the capital's wall threat and the frontier's wall threat.
 #[derive(Debug, PartialEq)]
 struct Reading {
     deterrence: bool,
     capital_walls: bool,
     frontier_walls: bool,
-    soldiers: usize,
-    called_cities: usize,
 }
 
 const ALL: Reading = Reading {
     deterrence: true,
     capital_walls: true,
     frontier_walls: true,
-    soldiers: 2,
-    called_cities: 2,
 };
 
 const NONE: Reading = Reading {
     deterrence: false,
     capital_walls: false,
     frontier_walls: false,
-    soldiers: 0,
-    called_cities: 0,
 };
 
 fn read(gene: bool, game: &Game) -> Reading {
@@ -111,8 +103,6 @@ fn read(gene: bool, game: &Game) -> Reading {
             .is_some_and(|(rival, _)| rival == 1),
         capital_walls: ai.capital_walls_threat(game, 0).is_some(),
         frontier_walls: ai.frontier_walls_research_threat(game, 0).is_some(),
-        soldiers: ai.base.surprise_soldiers(game, 0).len(),
-        called_cities: ai.base.garrison_called_cities(game, 0).len(),
     }
 }
 

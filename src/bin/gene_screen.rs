@@ -748,7 +748,6 @@ const CONTESTED_FIELD: &[&str] = &["diplomatic", "culture"];
 /// them.
 const CONTESTED_FIELD_GENES: &[&str] = &[
     "lane-great-people",
-    "lane-culture-spending",
     "lane-space-race",
     "competition-victory-points",
 ];
@@ -2022,7 +2021,7 @@ struct Row {
     denial_wars: i64,
     #[serde(default)]
     denial_pillages: i64,
-    /// The `city-campaign` gene's plans drawn, wars found open under a plan,
+    /// The `city-campaign-3` gene's plans drawn, wars found open under a plan,
     /// and planned cities taken, and the `campaign-pillage` gene's pillages
     /// (`campaign:*`, 2026-08-24).
     #[serde(default)]
@@ -7449,12 +7448,10 @@ fn mask_line(header: &Header) -> String {
 /// ⭐ WHICH LANE A LANE GENE IS FOR, so the mask can read it with that lane
 /// open against closed. The registry's own words (`src/ai/advanced/genes.rs`):
 /// `competition-victory-points` prices the points a scored competition pays,
-/// the culture spending pass and the space race are their lanes by name. The
-/// remaining `lane-*` genes substitute WHICHEVER lane the seat is racing at one
+/// and the space race is its lane by name. The remaining `lane-*` genes substitute WHICHEVER lane the seat is racing at one
 /// decider, so they belong to no single lane and are read on all five.
-const LANE_GENE_LANES: [(&str, &str); 3] = [
+const LANE_GENE_LANES: [(&str, &str); 2] = [
     ("competition-victory-points", "diplomatic"),
-    ("lane-culture-spending", "culture"),
     ("lane-space-race", "science"),
 ];
 
@@ -9991,51 +9988,6 @@ mod tests {
         );
         assert!(genes[1].default_on);
         assert!(live_genome_tags(r#"{"forced":[]}"#).is_err());
-    }
-
-    #[test]
-    fn live_header_keeps_the_recorded_winners_and_independent_generations() {
-        let header = r#"{"treatments":[
-            "first-granary-reserve", "first-granary-reserve-3",
-            "builder-before-the-army-2", "builder-before-the-army-3",
-            "bankruptcy-exits-the-drain", "bankruptcy-exits-the-drain-2"],
-            "forced":["first-granary-reserve",
-                "builder-before-the-army-2","builder-before-the-army-3",
-                "bankruptcy-exits-the-drain","absent"]}"#;
-        let tags = live_genome_tags(header).unwrap();
-        assert_eq!(
-            tags.keys().map(String::as_str).collect::<Vec<_>>(),
-            [
-                "bankruptcy-exits-the-drain",
-                "bankruptcy-exits-the-drain-2",
-                "builder-before-the-army-3",
-                "first-granary-reserve",
-            ]
-        );
-        assert_eq!(tags["bankruptcy-exits-the-drain"], Some(3));
-    }
-
-    #[test]
-    fn live_header_restores_only_a_drawn_bit_after_its_one_way_sibling() {
-        let mut genes = gene_table();
-        let tags = live_genome_tags(
-            r#"{"treatments":["power-the-laboratory","power-the-laboratory-2"],"forced":["power-the-laboratory"]}"#,
-        )
-        .unwrap();
-        assert!(apply_live_genome(&mut genes, &tags).is_empty());
-        let mut bits: Vec<_> = genes.iter().map(|gene| gene.default_on).collect();
-        assert!(seat_with_genome(&genes, &bits).power_the_laboratory);
-        assert!(!seat_from_bits(&genes, &bits, false).power_the_laboratory);
-        let first = genes
-            .iter()
-            .position(|gene| gene.tag == "power-the-laboratory")
-            .unwrap();
-        bits[first] = false;
-        assert!(!seat_with_genome(&genes, &bits).power_the_laboratory);
-        let literal = live_genome_tags("power-the-laboratory,power-the-laboratory-2").unwrap();
-        apply_live_genome(&mut genes, &literal);
-        bits[first] = true;
-        assert!(!seat_with_genome(&genes, &bits).power_the_laboratory);
     }
 
     #[test]
@@ -14128,10 +14080,7 @@ mod tests {
     #[test]
     fn lane_genes_map_to_their_lanes() {
         assert_eq!(lane_gene_lanes("lane-space-race"), Some(vec!["science"]));
-        assert_eq!(
-            lane_gene_lanes("lane-culture-spending-2"),
-            Some(vec!["culture"])
-        );
+        assert_eq!(lane_gene_lanes("lane-space-race-2"), Some(vec!["science"]));
         assert_eq!(
             lane_gene_lanes("competition-victory-points"),
             Some(vec!["diplomatic"])

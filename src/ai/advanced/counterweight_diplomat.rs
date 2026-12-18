@@ -36,7 +36,7 @@ impl AdvancedAi {
     pub(super) fn counterweight_lane(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
-            Some(VictoryTarget::Diplomacy) => self.counterweight_defends_the_diplomat,
+            Some(VictoryTarget::Diplomacy) => false,
             _ => false,
         }
     }
@@ -71,9 +71,7 @@ impl AdvancedAi {
         let Some(own) = g.players[pid].religion.as_deref() else {
             return true;
         };
-        let allowed = (self.counterweight_defends_the_diplomat
-            && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy))
-            || self.religious_veto_v2_counterweight_lane(g, pid);
+        let allowed = self.religious_veto_v2_counterweight_lane(g, pid);
         allowed
             && !g
                 .player_city_ids(pid)

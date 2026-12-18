@@ -471,13 +471,7 @@ struct ForecastScratch {
     fast_keys: Vec<(f64, u32, u16, u16)>,
 }
 
-type SettleValueScan<'a> = (
-    &'a SiteThreats<'a>,
-    Option<i32>,
-    f64,
-    FlatDist,
-    Option<usize>,
-);
+type SettleValueScan<'a> = (&'a SiteThreats<'a>, Option<i32>);
 
 impl ForecastScratch {
     const fn new() -> Self {
@@ -539,11 +533,8 @@ pub(super) struct SiteThreats<'a> {
     has_foreign_major_cities: bool,
     is_menelik: bool,
     has_closed_camp_stalls: bool,
-    contested_active: bool,
-    narrows_pass_tbl: Option<Arc<super::chokepoints::RulesPassableTable>>,
     border_queries: std::cell::Cell<u32>,
     foreign_border_counts: std::cell::OnceCell<Arc<Vec<u8>>>,
-    early_rival_cities: Vec<Pos>,
     napoleon_unfriendly_cities: Vec<(Pos, f64)>,
 }
 
@@ -2211,11 +2202,6 @@ impl AdvancedAi {
         }
         let mut has_foreign_major_cities = false;
         let mut support = Vec::new();
-        let mut early_rival_cities = Vec::new();
-        let want_early_rivals = self.early_cities_keep_their_distance;
-        let seat_explored = want_early_rivals
-            .then(|| g.players.get(pid).map(|seat| &seat.explored))
-            .flatten();
         for city in g.cities.values() {
             if city.owner == pid {
                 support.push(city.pos);
@@ -2224,16 +2210,8 @@ impl AdvancedAi {
                     if self.settlement_safety {
                         has_foreign_major_cities = true;
                     }
-                    if let Some(explored) = seat_explored {
-                        if explored.contains(&city.pos) {
-                            early_rival_cities.push(city.pos);
-                        }
-                    }
                 }
             }
-        }
-        if support.len() >= super::early_city_distance::EARLY_CITY_COUNT {
-            early_rival_cities.clear();
         }
         let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
         let is_menelik = !support.is_empty()
@@ -2249,11 +2227,6 @@ impl AdvancedAi {
                 stall.closed_until.is_some_and(|until| g.turn < until)
                     && g.barb_camps.contains_key(camp)
             });
-        let contested_active = self.base.contested_land_first
-            && !self.base.minor
-            && !self.base.barb
-            && self.contested_land_frame(g, pid).posture;
-        let narrows_pass_tbl = self.prepare_narrows_for_scan(g, pid);
         let posts: Vec<(Pos, f64)> = Self::settlement_posts(g, pid, visible).collect();
         let flat_row_index = g.map.sphere().is_none()
             && matches!(
@@ -2306,11 +2279,8 @@ impl AdvancedAi {
             has_foreign_major_cities,
             is_menelik,
             has_closed_camp_stalls,
-            contested_active,
-            narrows_pass_tbl,
             border_queries: std::cell::Cell::new(0),
             foreign_border_counts: std::cell::OnceCell::new(),
-            early_rival_cities,
             napoleon_unfriendly_cities,
         }
     }
@@ -2409,12 +2379,6 @@ impl AdvancedAi {
             }
             value
         });
-        let contested = if threats.contested_active {
-            self.contested_land_front(g, pid, pos)
-                .map(|(_, credit)| credit)
-        } else {
-            None
-        };
         let safety = self.site_safety_penalty_for_scan(
             g,
             pid,
@@ -2423,23 +2387,9 @@ impl AdvancedAi {
             risk,
             distance,
             threats,
-            contested.is_some(),
             shared_border_counts,
         );
-        self.settle_value_with_safety_and_scan(
-            g,
-            pid,
-            pos,
-            base,
-            safety,
-            Some((
-                threats,
-                distance,
-                contested.unwrap_or(0.0),
-                flat_dist,
-                pos_idx,
-            )),
-        )
+        self.settle_value_with_safety_and_scan(g, pid, pos, base, safety, Some((threats, distance)))
     }
 
     fn settle_value_with_safety(
@@ -2463,75 +2413,24 @@ impl AdvancedAi {
         safety: f64,
         scan: Option<SettleValueScan<'_>>,
     ) -> f64 {
-        let flat_dist = match scan {
-            Some((_, _, _, fd, _)) => fd,
-            None => FlatDist::of(&g.map),
-        };
         value -= safety;
-        // `early-cities-keep-their-distance`: zero with the gene off and from
-        // the third city on. See `advanced/early_city_distance.rs`.
-        value -= match scan {
-            Some((threats, _, _, _, _)) => {
-                if !self.early_cities_keep_their_distance || threats.early_rival_cities.is_empty() {
-                    0.0
-                } else {
-                    threats
-                        .early_rival_cities
-                        .iter()
-                        .map(|&rival| {
-                            flat_dist.dist_capped(
-                                g,
-                                rival,
-                                pos,
-                                super::early_city_distance::EARLY_CITY_RIVAL_BUFFER,
-                            )
-                        })
-                        .min()
-                        .map_or(0.0, |distance| {
-                            f64::from(
-                                (super::early_city_distance::EARLY_CITY_RIVAL_BUFFER - distance)
-                                    .max(0),
-                            ) * super::early_city_distance::EARLY_CITY_TILE_PENALTY
-                        })
-                }
-            }
-            None => self.early_city_rival_penalty(g, pid, pos),
-        };
         // `capital-leaves-the-frost`: the first city's frozen ground. Zero
         // with the gene off and once the empire holds a city.
         value -= match scan {
-            Some((threats, _, _, _, _)) if !threats.support.is_empty() => 0.0,
+            Some((threats, _)) if !threats.support.is_empty() => 0.0,
             _ => self.frost_capital_penalty(g, pid, pos),
         };
         // `camp-stall-goes-home`: a camp the army gave up clearing. Zero
         // with the gene off. See `advanced/camp_stall_goes_home.rs`.
         value -= match scan {
-            Some((threats, _, _, _, _)) if !threats.has_closed_camp_stalls => 0.0,
+            Some((threats, _)) if !threats.has_closed_camp_stalls => 0.0,
             _ => self.camp_stall_site_penalty(g, pos),
         };
-        // `contested_land_first`: the ground between us and a neighbour,
-        // while the army can hold it. Zero with the gene off.
-        value += match scan {
-            Some((_, _, credit, _, _)) => credit,
-            None => self.contested_land_credit(g, pid, pos),
-        };
-        // `chokepoint-siting`: the gates this city's own ground would hold.
-        // 0.0 with the gene off. See `advanced/chokepoints.rs`.
-        match scan {
-            Some((threats, _, _, _, pos_idx)) => {
-                if let Some(pass_tbl) = threats.narrows_pass_tbl.as_deref() {
-                    value += self.chokepoint_site_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
-                }
-            }
-            None => {
-                value += self.chokepoint_site_bonus(g, pid, pos);
-            }
-        }
         // `napoleon-camps-protect-each-other` and
         // `napoleon-camps-away-from-the-enemy`: zero with both off. See
         // `advanced/napoleon_campaign.rs`.
         value += match scan {
-            Some((threats, distance, _, _, _)) => self.napoleon_site_credit_for_scan(
+            Some((threats, distance)) => self.napoleon_site_credit_for_scan(
                 g,
                 pos,
                 distance,
@@ -2540,7 +2439,7 @@ impl AdvancedAi {
             None => self.napoleon_site_credit(g, pid, pos),
         };
         match scan {
-            Some((threats, _, _, _, _)) if !threats.is_menelik => value,
+            Some((threats, _)) if !threats.is_menelik => value,
             _ => value + Self::menelik_hill_site_credit(g, pid, pos),
         }
     }
@@ -2731,9 +2630,7 @@ impl AdvancedAi {
         // only by a unit standing ON it.
         let civilian_mover = uid.and_then(|unit| g.units.get(&unit)).is_some_and(|unit| {
             let civilian = g.rules.units[unit.kind].class != "military";
-            civilian
-                && (self.live_formationless_settler_shadow
-                    || (self.builder_barbarian_safety && unit.kind == "builder"))
+            civilian && self.live_formationless_settler_shadow
         });
         let escort_reach = if civilian_mover { 0 } else { 1 };
         // A stacked guard mirrors the settler's step (`stacked_guard_step`
@@ -3451,43 +3348,40 @@ impl AdvancedAi {
         risk: f64,
         support_distance: Option<i32>,
         threats: &SiteThreats<'_>,
-        provocation_waived: bool,
         shared_border_counts: Option<&std::cell::OnceCell<Arc<Vec<u8>>>>,
     ) -> f64 {
         let isolation = support_distance
             .filter(|distance| *distance > 6)
             .map(|distance| (distance - 6).min(8) as f64 * 3.5)
             .unwrap_or(0.0);
-        let provocation =
-            if self.settlement_safety && threats.has_foreign_major_cities && !provocation_waived {
-                // Short scans (such as `settle_site_exists`, ~1.4 sites on average)
-                // evaluate far fewer tiles directly than a full-map foreign border
-                // sweep touches; build the map-wide table lazily only once a scan
-                // actually queries many sites.
-                const LAZY_BORDER_TABLE_THRESHOLD: u32 = 16;
-                let border_cell = shared_border_counts.unwrap_or(&threats.foreign_border_counts);
-                let queries = threats.border_queries.get();
-                if let Some(counts) = border_cell.get() {
-                    match pos_idx {
-                        Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
-                            .min(FOREIGN_BORDER_PENALTY_CAP),
-                        None => self.foreign_border_pressure(g, pid, pos),
-                    }
-                } else if queries < LAZY_BORDER_TABLE_THRESHOLD {
-                    threats.border_queries.set(queries + 1);
-                    self.foreign_border_pressure(g, pid, pos)
-                } else {
-                    let counts =
-                        border_cell.get_or_init(|| Self::build_foreign_border_counts(g, pid));
-                    match pos_idx {
-                        Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
-                            .min(FOREIGN_BORDER_PENALTY_CAP),
-                        None => self.foreign_border_pressure(g, pid, pos),
-                    }
+        let provocation = if self.settlement_safety && threats.has_foreign_major_cities {
+            // Short scans (such as `settle_site_exists`, ~1.4 sites on average)
+            // evaluate far fewer tiles directly than a full-map foreign border
+            // sweep touches; build the map-wide table lazily only once a scan
+            // actually queries many sites.
+            const LAZY_BORDER_TABLE_THRESHOLD: u32 = 16;
+            let border_cell = shared_border_counts.unwrap_or(&threats.foreign_border_counts);
+            let queries = threats.border_queries.get();
+            if let Some(counts) = border_cell.get() {
+                match pos_idx {
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
+                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    None => self.foreign_border_pressure(g, pid, pos),
                 }
+            } else if queries < LAZY_BORDER_TABLE_THRESHOLD {
+                threats.border_queries.set(queries + 1);
+                self.foreign_border_pressure(g, pid, pos)
             } else {
-                0.0
-            };
+                let counts = border_cell.get_or_init(|| Self::build_foreign_border_counts(g, pid));
+                match pos_idx {
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
+                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    None => self.foreign_border_pressure(g, pid, pos),
+                }
+            }
+        } else {
+            0.0
+        };
         risk + isolation + provocation
     }
 
@@ -3515,15 +3409,11 @@ impl AdvancedAi {
         // value knew a border was there — the loyalty forecast asks about
         // cities, and the cities were in fog. The border is visible ground.
         // Behind `settlement_safety`, the live seat's settler-survival gate.
-        // `contested_land_first`: pressing a neighbour's border is the point
-        // where the ground is contested and the army can hold it. See
-        // `advanced/contested_land.rs`.
-        let provocation =
-            if self.settlement_safety && !self.contested_land_waives_provocation(g, pid, pos) {
-                self.foreign_border_pressure(g, pid, pos)
-            } else {
-                0.0
-            };
+        let provocation = if self.settlement_safety {
+            self.foreign_border_pressure(g, pid, pos)
+        } else {
+            0.0
+        };
         risk + isolation + provocation
     }
 

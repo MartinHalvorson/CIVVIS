@@ -18,7 +18,7 @@ use super::*;
 /// said which rivals were fighting EACH OTHER, so on the live seat every
 /// rival read as at peace with every other major. A desk that wants an ally
 /// already fighting our enemy (`coalition-before-war-3`,
-/// `military-alliance-shield`: a Military Alliance's +5 combat strength holds
+/// `military-alliance-shield-2`: a Military Alliance's +5 combat strength holds
 /// against "units of players at war with you and your ally",
 /// Expansion1_InGameText.xml `LOC_ALLIANCE_LV1_MILITARY_EFFECT_1`) therefore
 /// never found one. Each rival's `at_war_with` names the met majors it is at

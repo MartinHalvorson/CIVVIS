@@ -279,16 +279,6 @@ pub const DEFEND_MARGIN: f64 = 1.2;
 pub const BREAKER_GUNS_MAX: usize = 3;
 /// A Siege row's requirement is the campaign bill times this.
 pub const SIEGE_MARGIN: f64 = 1.25;
-/// `siege-ranged-floor`: the ranged bodies a Siege row asks for whatever its
-/// bill. The bill prices the defenders, not the city: live King
-/// 2026-10-03T115745Z sieged unwalled Pest on a bill of 31-79 with two to
-/// four bodies while ten held in reserve at home, landed one Archer shot a
-/// turn (11-14 damage, below the city's heal), and Pest walled at turn 78
-/// with the city at 183 of 200. Three shooters out-damage the heal.
-pub const SIEGE_RANGED_FLOOR: usize = 3;
-/// `siege-ranged-floor`: the field bodies a Siege row asks for, the shooters
-/// and a melee taker with a spare.
-pub const SIEGE_BODY_FLOOR: usize = 5;
 
 /// A camp's requirement is its guard's strength times this.
 pub const CAMP_MARGIN: f64 = 1.5;
@@ -944,7 +934,7 @@ impl AdvancedAi {
     /// Our field units: military and support, land and sea, not air, not a
     /// scout with somewhere to explore except one admitted for a capital
     /// hunt, not a guard bound to a settler, not a member of the crossing in
-    /// hand under `amphibious-siege-train-2`, not a Religion founder's
+    /// hand under `amphibious-siege-train-3`, not a Religion founder's
     /// charting ship.
     pub(super) fn board_pool(&self, g: &Game, pid: usize) -> Vec<u32> {
         // A free explorer can do the capital hunt itself. Excluding every
@@ -1226,21 +1216,16 @@ impl AdvancedAi {
             Self::campaign_strength_of(g, &army) / army.len() as f64
         };
         let bill = self.campaign_city_requirement(g, pid, cid, &appraisal, average_body);
-        let (ranged, bodies) = if self.siege_ranged_floor {
-            (SIEGE_RANGED_FLOOR, SIEGE_BODY_FLOOR)
-        } else {
-            (0, 0)
-        };
         ForceNeed {
             strength: bill.strength * SIEGE_MARGIN,
             melee: 1,
-            ranged,
+            ranged: 0,
             siege: if self.siege_needs_a_breaker {
                 breaker_guns_wanted(city)
             } else {
                 usize::from(city.wall_hp > 0)
             },
-            bodies,
+            bodies: 0,
         }
     }
 
@@ -3118,7 +3103,7 @@ impl AdvancedAi {
                 hostile_seats.push(barb);
             }
         }
-        let objective_enemies = self.one_war_objective_enemies(g, plan.threatened_city, &enemies);
+        let objective_enemies = self.one_war_objective_enemies(&enemies);
         let arena = g.is_arena();
         let muster_radius = self.base.w.muster_radius.round().max(1.0) as i32;
         // Pre-filter observed hostile military units once outside the per-force
@@ -3993,23 +3978,6 @@ mod tests {
             .force_groups
             .iter()
             .any(|group| group.objective == g.cities[&target].pos));
-    }
-
-    /// `siege-ranged-floor`: the Siege row asks three shooters and five
-    /// bodies whatever its bill; off, the shipped requirement stands.
-    #[test]
-    fn the_ranged_floor_asks_three_shooters_of_a_siege() {
-        let mut g = flat_board(9, &[at(6, 8), at(20, 8)], false);
-        war(&mut g, 0, 1);
-        let target = city_of(&g, 1, at(20, 8));
-        let mut ai = on();
-        assert_eq!(ai.siege_requirement(&g, 0, target).ranged, 0);
-        assert_eq!(ai.siege_requirement(&g, 0, target).bodies, 0);
-        ai.enable_siege_ranged_floor();
-        let need = ai.siege_requirement(&g, 0, target);
-        assert_eq!(need.ranged, SIEGE_RANGED_FLOOR);
-        assert_eq!(need.bodies, SIEGE_BODY_FLOOR);
-        assert_eq!(need.melee, 1, "the taker stays");
     }
 
     /// A Defend whose deadline is inside the relief time outranks a Siege of

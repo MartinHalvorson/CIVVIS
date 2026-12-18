@@ -70,7 +70,6 @@ impl AdvancedAi {
             return false;
         }
         let mut targets: BTreeSet<usize> = BTreeSet::new();
-        targets.extend(self.one_war_front());
         targets.extend(self.plan.as_ref().and_then(|plan| plan.target_player));
         targets.extend(
             self.actionable_victory_denial(g, pid)
@@ -297,7 +296,6 @@ mod tests {
             rush: false,
         });
         assert!(ai.war_holds_the_road(&g, 0, 1));
-        assert!(ai.second_front_war_kept(&g, 0, 1));
         // `stalled-peace-spares-the-counter`: nor is it offered the fatigue
         // clause's stall peace (game 101, Korea before the Maya, turn 184).
         assert!(!ai.stalled_peace_spares(&g, 0, 1), "off without the gene");

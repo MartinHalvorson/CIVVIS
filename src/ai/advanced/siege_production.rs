@@ -21,7 +21,6 @@ pub(super) const SHORTFALL_SIEGE_CAP: usize = 3;
 /// to breach against 5.2 turns of endurance. Its reservation had stopped at
 /// three guns.
 pub(super) const HEAVY_WALL_HP: i32 = 300;
-pub(super) const HEAVY_WALL_SIEGE_CAP: usize = 5;
 
 /// `breaker-supply-scales`: a target whose full walls reach this many hit
 /// points (Medieval Walls or better) is supplied with guns in parallel.
@@ -481,12 +480,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[g.units[id].kind];
             spec.is_melee_capable() && spec.ranged_strength == 0.0 && spec.bombard_strength == 0.0
         });
-        let siege_cap =
-            if self.siege_train_scales_with_walls && g.city_max_wall_hp(target) >= HEAVY_WALL_HP {
-                HEAVY_WALL_SIEGE_CAP
-            } else {
-                SHORTFALL_SIEGE_CAP
-            };
+        let siege_cap = SHORTFALL_SIEGE_CAP;
         // `breakers-match-the-walls`: the campaign target's walls ask the guns
         // that breach and take it within the train's endurance; the cap and
         // the parallel supply follow that count.

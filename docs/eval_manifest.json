@@ -12,7 +12,7 @@
     "withholdable_live_count": 36
   },
   "genome_coverage": {
-    "measured_by_a_screen": 60,
+    "measured_by_a_screen": 54,
     "resolved_by_a_screen": 15,
     "unreachable_by_any_screen": 43,
     "unreachable_toggles": [

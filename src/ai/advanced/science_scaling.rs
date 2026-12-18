@@ -47,7 +47,7 @@
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use crate::ai::advanced::GENES;
+
     use crate::Pos;
 
     fn found_capital(game: &mut Game, pid: usize) -> u32 {
@@ -74,49 +74,6 @@ mod tests {
     }
 
     #[test]
-    fn retained_science_genes_are_native_opt_ins_that_ship_off() {
-        for (tag, read) in [
-            (
-                "science-multiplier-payoff",
-                (|ai: &AdvancedAi| ai.science_multiplier_payoff) as fn(&AdvancedAi) -> bool,
-            ),
-            ("research-tier-premium", |ai: &AdvancedAi| {
-                ai.research_tier_premium
-            }),
-            ("power-the-laboratory", |ai: &AdvancedAi| {
-                ai.power_the_laboratory
-            }),
-            ("campus-adjacency-threshold", |ai: &AdvancedAi| {
-                ai.campus_adjacency_threshold
-            }),
-        ] {
-            let mut ai = AdvancedAi::new();
-            ai.enable_live_bridge_universe();
-            assert!(!read(&ai), "{tag} ships off even under the live bridge");
-            let enable = GENES
-                .iter()
-                .find(|gene| gene.tag == tag)
-                .unwrap_or_else(|| panic!("{tag} has an opt-in row"))
-                .enable;
-            enable(&mut ai);
-            assert!(read(&ai), "{tag} turns on");
-        }
-        let mut ai = AdvancedAi::new();
-        ai.enable_science_multiplier_payoff();
-        ai.enable_research_tier_premium();
-        ai.enable_power_the_laboratory();
-        ai.enable_campus_adjacency_threshold();
-        ai.disable_science_multiplier_payoff();
-        ai.disable_research_tier_premium();
-        ai.disable_power_the_laboratory();
-        ai.disable_campus_adjacency_threshold();
-        assert!(!ai.science_multiplier_payoff);
-        assert!(!ai.research_tier_premium);
-        assert!(!ai.power_the_laboratory);
-        assert!(!ai.campus_adjacency_threshold);
-    }
-
-    #[test]
     fn the_science_economy_uses_the_standard_taper() {
         let mut g = Game::new_full(2, 28, 18, 91_779, 250, 0, false);
         g.turn = 150;
@@ -130,147 +87,6 @@ mod tests {
             "the standard floor at t150/250: {}",
             ai.research_weight
         );
-    }
-
-    /// The rungs of the research chain are 2, 4 and 3-plus-5, and the debt
-    /// that buys them is flat. This is what the gene changes and what it
-    /// deliberately does not.
-    #[test]
-    fn the_research_debt_follows_the_rung_it_is_buying() {
-        let mut game = Game::new_full(1, 24, 16, 91_989, 200, 0, false);
-        let city = found_capital(&mut game, 0);
-        let site = game.cities[&city]
-            .owned_tiles
-            .iter()
-            .copied()
-            .find(|position| *position != game.cities[&city].pos)
-            .unwrap();
-        set_district(&mut game, city, site, "campus");
-        let shipped = AdvancedAi::new();
-        let mut treated = AdvancedAi::new();
-        treated.enable_research_tier_premium();
-        let weight = |ai: &AdvancedAi, g: &Game, name: &str| {
-            ai.research_tier_weight(g, &g.cities[&city], &g.rules.buildings[name])
-        };
-
-        // Off, the debt is flat: every rung reads 1.0, which is the shipped
-        // `RESEARCH_BUILDING_DEBT * horizon` recovered exactly.
-        for rung in ["library", "university", "research_lab"] {
-            assert_eq!(weight(&shipped, &game, rung), 1.0, "{rung} off");
-        }
-
-        // On, the first rung is still 1.0 — this is not a blanket raise — and
-        // the University is owed twice it, off its own printed 4 against 2.
-        assert_eq!(weight(&treated, &game, "library"), 1.0);
-        assert_eq!(weight(&treated, &game, "university"), 2.0);
-
-        // The Research Lab is the rung the whole gene is about: its printed 3
-        // is the SMALLER half of what it earns, because `powered_science` adds
-        // **5** more than any other Campus building earns at all. The debt has
-        // to see that or the 3%-coverage rung stays last forever.
-        let powered = game.rules.buildings["research_lab"]
-            .effects
-            .get("powered_science")
-            .copied()
-            .unwrap();
-        assert_eq!(powered, 5.0, "the Lab's power yield is what the gene reads");
-        // ⚠ `city_is_powered` is `demand <= 0 || supply >= demand`, so a city
-        // with nothing that CONSUMES power reads powered — and `city_yields`
-        // pays the Lab its 5 there on exactly that test. The gene reads the
-        // same predicate rather than a stricter one of its own, so the price
-        // and the payment agree; a first draft asserted the fixture was
-        // unpowered and was wrong about the model, not about the code.
-        assert!(game.city_is_powered(&game.cities[&city]));
-        assert_eq!(weight(&treated, &game, "research_lab"), 4.0);
-        // (3 + 5) / 2 lands exactly on the cap, which is how the cap was sized.
-        assert_eq!(
-            (game.rules.buildings["research_lab"].yields.science + powered) / 2.0,
-            super::super::RESEARCH_TIER_PREMIUM_CAP
-        );
-        // And the cap really binds rather than merely being met: a rung worth
-        // ten Library-equivalents is still only ever owed four.
-        let mut runaway = game.rules.buildings["research_lab"].clone();
-        runaway.yields.science = 100.0;
-        assert_eq!(
-            treated.research_tier_weight(&game, &game.cities[&city], &runaway),
-            super::super::RESEARCH_TIER_PREMIUM_CAP
-        );
-    }
-
-    /// The switch, and the three cities where flipping it buys nothing.
-    ///
-    /// A Research Lab prints 3 Science and carries `powered_science` 5 — more
-    /// than any other Campus building earns in total — and the model pays that
-    /// 5 only while the city is powered. Nothing in the controller bought the
-    /// switch.
-    #[test]
-    fn a_power_plant_is_worth_the_laboratory_it_switches_on() {
-        let mut game = Game::new_full(1, 24, 16, 91_989, 200, 0, false);
-        let city = found_capital(&mut game, 0);
-        let site = game.cities[&city]
-            .owned_tiles
-            .iter()
-            .copied()
-            .find(|position| *position != game.cities[&city].pos)
-            .unwrap();
-        set_district(&mut game, city, site, "campus");
-        let plant = game.rules.buildings["coal_power_plant"].clone();
-        let generated = plant.effects["power_generated"];
-        assert_eq!(generated, 4.0, "the plant the fixture leans on");
-
-        // A city with nothing that CONSUMES power is already "powered" by
-        // `demand <= 0`, so the plant switches nothing on. Every city before
-        // the Industrial era is this city.
-        assert!(game.city_is_powered(&game.cities[&city]));
-        assert_eq!(
-            AdvancedAi::power_switched_on(&game, &game.cities[&city], &plant).science,
-            0.0,
-            "no demand, nothing to switch"
-        );
-
-        // Now stand the laboratory. It draws power, so the city goes dark and
-        // its 5 Science is off.
-        game.cities
-            .get_mut(&city)
-            .unwrap()
-            .buildings
-            .push(crate::name!("research_lab"));
-        let demand = game.city_power_demand(&game.cities[&city]);
-        assert!(demand > 0.0, "a Research Lab draws power");
-        assert!(
-            !game.city_is_powered(&game.cities[&city]),
-            "and the city is dark"
-        );
-        let switched = AdvancedAi::power_switched_on(&game, &game.cities[&city], &plant);
-        assert_eq!(
-            switched.science, game.rules.buildings["research_lab"].effects["powered_science"],
-            "the plant is worth exactly the beakers it turns on"
-        );
-
-        // A plant too small to meet the demand buys nothing: the yields stay
-        // off and the production is spent for a switch that does not flip.
-        let mut token = plant.clone();
-        token
-            .effects
-            .insert("power_generated".to_string(), demand / 2.0);
-        assert_eq!(
-            AdvancedAi::power_switched_on(&game, &game.cities[&city], &token).science,
-            0.0,
-            "half the demand is not half the yield, it is none of it"
-        );
-
-        // A building that generates no power is never credited, whatever the
-        // city holds.
-        let library = game.rules.buildings["library"].clone();
-        assert_eq!(
-            AdvancedAi::power_switched_on(&game, &game.cities[&city], &library),
-            Yields::default()
-        );
-
-        // And with the gene off nothing above reaches a price: the flag is
-        // what gates the term, and it ships off.
-        let shipped = AdvancedAi::new();
-        assert!(!shipped.power_the_laboratory);
     }
 
     /// The threshold, pinned to the engine that enforces it.
@@ -518,26 +334,6 @@ mod tests {
         // Strip the Campus and the whole goal goes away.
         game.cities.get_mut(&city).unwrap().districts.clear();
         assert_eq!(shipped.unreachable_science_building_tech(&game, 0), None);
-    }
-
-    /// A constant standing in for a ruleset value has to be pinned to the
-    /// ruleset, or a data change leaves the price quietly wrong.
-    #[test]
-    fn research_tier_premium_is_priced_against_the_shipped_library() {
-        let rules = crate::rules::Rules::embedded();
-        assert_eq!(
-            rules.buildings["library"].yields.science,
-            super::super::RESEARCH_CHAIN_FIRST_RUNG_SCIENCE,
-            "the first rung of the Campus chain"
-        );
-        // And it really is the first rung: nothing in the family is cheaper.
-        let campus_cost = |name: &str| rules.buildings[name].cost;
-        for rung in ["university", "research_lab"] {
-            assert!(
-                campus_cost(rung) > campus_cost("library"),
-                "{rung} comes after the Library"
-            );
-        }
     }
 
     /// The helper is checked against `Game::city_yields` itself, not against a

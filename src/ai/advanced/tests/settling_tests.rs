@@ -3211,60 +3211,6 @@ fn settlement_safety_remembers_a_revealed_city_states_sixth_ring() {
     );
 }
 
-/// The credit pays the ground BETWEEN us and a met neighbour, more the
-/// nearer the neighbour, and nothing behind us, beyond them, or outside
-/// the ring their Settlers reach — and it reaches the site value.
-#[test]
-fn contested_land_credit_pays_the_ground_between_us_and_a_met_neighbour() {
-    use super::super::contested_land::{
-        CONTESTED_LAND_BASE, CONTESTED_LAND_CAP, CONTESTED_LAND_PER_TILE,
-    };
-    let game = a_neighbour_twelve_tiles_east(true);
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_contested_land_first();
-
-    let between = (16, 10); // six from each capital
-    let behind = (4, 10); // six from ours, eighteen from theirs
-    let beyond = (28, 10); // six from theirs, eighteen from ours
-    assert_eq!(
-        shipped.contested_land_credit(&game, 0, between),
-        0.0,
-        "the shipped agent pays nothing"
-    );
-    let credit = ai.contested_land_credit(&game, 0, between);
-    let expected = (CONTESTED_LAND_BASE + 6.0 * CONTESTED_LAND_PER_TILE).min(CONTESTED_LAND_CAP);
-    assert!((credit - expected).abs() < 1e-9, "{credit} vs {expected}");
-    assert_eq!(
-        ai.contested_land_credit(&game, 0, behind),
-        0.0,
-        "the land at our back waits"
-    );
-    assert_eq!(
-        ai.contested_land_credit(&game, 0, beyond),
-        0.0,
-        "the far side of the neighbour is not between us"
-    );
-    assert!(
-        ai.contested_land_credit(&game, 0, (17, 10)) > ai.contested_land_credit(&game, 0, (15, 10)),
-        "the nearer the neighbour, the more contested"
-    );
-    assert_eq!(
-        ai.contested_land_credit(&game, 0, (13, 10)),
-        0.0,
-        "nine tiles from their city is outside the ring their Settlers reach"
-    );
-    assert!(
-        ai.settle_value(&game, 0, between) > shipped.settle_value(&game, 0, between),
-        "the credit reaches the site value"
-    );
-    assert_eq!(
-        ai.settle_value(&game, 0, behind),
-        shipped.settle_value(&game, 0, behind),
-        "and only where the ground is contested"
-    );
-}
-
 /// ★★★★ THE THIRD CITY'S SETTLER IS STANDING STILL. The ladder abandons a
 /// King game without three cities by turn 32 -- 39 of 87 King games -- and
 /// across the 33 opening deaths of 2026-08-26, thirty still had a settler

@@ -361,35 +361,6 @@ impl AdvancedAi {
             && !self.rival_reachable_by_land(g, pid, rival)
     }
 
-    /// `blocker-becomes-the-target`: whether the second front `rival`, still
-    /// at peace, is displaced from the plan by a war the plan keeps: the
-    /// plan's target is another rival already at war with us, so neither the
-    /// plan nor `second_front_waits_*`'s waiting declaration would ever open
-    /// the second front. The declaration desk then declares on it as on a
-    /// waiting one. The elimination front (`diplomatic_contender_to_eliminate`)
-    /// ranks ahead of the second front in `assess`, and a second front that
-    /// does not wait (an urgent clock, the road blocker) was left with no
-    /// declaration at all. Live King civvis-20261005T215912Z (game 167) read
-    /// "Eliminating Maori" from turn 200 while the Ottomans, the second front
-    /// from 201 (an urgent science clock, then the road blocker of five
-    /// stood-down Maori sieges), stood at peace at 516-1,234 power against our
-    /// 2,870-4,711 until they won on Science at 249; the gene's road blocker
-    /// was named every turn and never declared on. Off with the gene.
-    pub(crate) fn second_front_displaced(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        plan: &super::StrategicPlan,
-    ) -> bool {
-        // `closed-border-blocker-declares` opens its own weak blocker the same way.
-        self.blocker_becomes_the_target
-            && !g.is_at_war(pid, rival)
-            && plan
-                .target_player
-                .is_some_and(|target| target != rival && g.is_at_war(pid, target))
-    }
-
     /// `blocker-becomes-the-target`: the stood-down siege's blocker
     /// (`stood_down_blocker_front`), else, under
     /// `closed-border-blocker-declares`, the weak blocker of a held one

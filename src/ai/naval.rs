@@ -316,7 +316,7 @@ impl BasicAi {
             enemy.id != pid
                 && enemy.alive
                 && !enemy.is_minor
-                && (!enemy.is_barbarian || self.sea_answers)
+                && !enemy.is_barbarian
                 && g.is_at_war(pid, enemy.id)
                 && (by_owner.get(enemy.id).is_some_and(|ids| {
                     ids.iter().any(|id| {

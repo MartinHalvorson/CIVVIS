@@ -59,7 +59,7 @@
 
 use super::open_city_front::{OPEN_CITY_MARCH, OPEN_CITY_ROAD_STEPS, OPEN_CITY_TIER_MARGIN};
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
-use super::{one_war, AdvancedAi, CITY_MAX_HP};
+use super::{AdvancedAi, CITY_MAX_HP};
 use crate::game::{effective_strength, expected_damage, Game};
 use crate::shared_sort::SharedSort;
 use crate::think;
@@ -371,40 +371,6 @@ impl AdvancedAi {
         self.open_city_take_of(g, pid, rival).is_some()
     }
 
-    /// `one_war_choose_front`: the enemy whose open city our takers can
-    /// take, while `current` offers none. `None` with the gene off.
-    pub(crate) fn open_city_front_swap(
-        &self,
-        g: &Game,
-        pid: usize,
-        current: Option<usize>,
-        enemies: &[usize],
-    ) -> Option<usize> {
-        if !self.open_city_objective_on(g)
-            || Self::our_cities_falling(g, pid)
-            || current.is_some_and(|front| self.open_city_take_of(g, pid, front).is_some())
-        {
-            return None;
-        }
-        let take = enemies
-            .iter()
-            .filter_map(|rival| self.open_city_take_of(g, pid, *rival))
-            .min_by_key(|take| (take.turns, take.city))?;
-        if current != Some(take.rival) {
-            if let Some(city) = g.cities.get(&take.city) {
-                think!(self.journal(), Strategy, Strategy,
-                       "Front turns to {}", g.players[take.rival].civ;
-                       "open-city-is-the-objective: {} has no walls and {} taker(s) take it in {} turn(s); {}",
-                       city.name, take.takers, take.turns,
-                       current.map_or_else(
-                           || "no front was chosen".to_string(),
-                           |front| format!("{} offers no open city in reach", g.players[front].civ));
-                       city.pos);
-            }
-        }
-        Some(take.rival)
-    }
-
     /// The peace desk: whether the war with `rival` is kept for its open
     /// city — the capture stands, no city of ours is falling and our power
     /// is at least [`OPEN_CITY_PEACE_POWER`] times theirs. `false` with the
@@ -414,20 +380,6 @@ impl AdvancedAi {
             && !Self::our_cities_falling(g, pid)
             && g.military_power(pid) >= OPEN_CITY_PEACE_POWER * g.military_power(rival)
             && self.open_city_take_of(g, pid, rival).is_some()
-    }
-
-    /// Whether a one-war peace reason still closes a war the gene keeps: a
-    /// victory threat, a settled capital and a rout do.
-    pub(crate) fn open_city_yields_to(peace: Option<one_war::OneWarPeace>) -> bool {
-        matches!(
-            peace,
-            Some(
-                one_war::OneWarPeace::VictoryThreat
-                    | one_war::OneWarPeace::CapitalSecured
-                    | one_war::OneWarPeace::CapitalElsewhere
-                    | one_war::OneWarPeace::Rout
-            )
-        )
     }
 
     /// The journal line of a peace the gene withholds or refuses.

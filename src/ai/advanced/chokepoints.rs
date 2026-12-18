@@ -1,53 +1,14 @@
-//! Chokepoint control: five opt-in genes for hard power over the map — the
-//! narrow water passage, the strip of land that joins two seas, the mountain
-//! pass, and what a city, a border, a district and a soldier each do with one.
+//! `encampment-seals-the-pass`: the Encampment goes on the mountain pass.
 //!
-//! Operator goal (2026-08-25): *"a gene for considering control over
-//! chokepoints — controlling with territory an important narrow water
-//! passageway. placing a city on a single wide strip of land to connect 2
-//! bodies of water (through the city, for only me), controlling important
-//! mountain passageways … we want to exercise this hard power control over
-//! the map … add in other considerations too that i did not list."*
-//!
-//! ## The engine facts every gene here rests on
-//!
-//! 1. **A city center IS a canal, and only its owner may use it.**
-//!    `Game::class_can_traverse` lets a naval traversal class stand on
-//!    `water || self.city_at(tile.pos).is_some() || …naval_passage…`, so a
-//!    city on a one-tile land bridge joins the two seas it touches. And
-//!    `can_enter_past` ends with `if let Some(cid) = self.city_at(pos) { if
-//!    self.cities[&cid].owner != u.owner { return false } }` — a foreign hull
-//!    may never enter it, at peace **or** at war (it can only attack the
-//!    city). That is exactly the operator's "through the city, for only me",
-//!    and it is `canal-city` below.
-//! 2. **Mountains are the only impassable terrain** (`data/terrains.json`,
-//!    plus the `ice`/`volcano`/`impact_zone` features), so a pass is a tile
-//!    whose closure lengthens or breaks the land walk around it — the same
-//!    fact `pass-picket` reads, priced here in the steps it costs rather than
-//!    only found.
-//! 3. **Territory is a wall at peace.** `can_enter_past` refuses a tile whose
-//!    `territory_owner_at` is a player the mover has no access to
-//!    (`unit_has_territory_access`: owner, open borders, war, or one of the
-//!    four unit kinds that ignore closed borders). The check reads
-//!    `tile.owner_city` and asks nothing about the terrain, so **owning the
-//!    water of a strait closes it** to every rival without Open Borders, the
-//!    same way owning the land of a pass does. That is what "controlling with
-//!    territory" buys, and `chokepoint-claim` is the only lever the seat has
-//!    over it: `expand_borders` is the engine's own influence-cost picker and
-//!    takes no advice, while `BuyPlot` names a tile (`plot_purchase_cost`:
-//!    unowned, explored, adjacent to the city's own ground, ring ≤ 3).
-//! 4. **An Encampment is a permanent wall.** The same function ends
-//!    `if let Some(cid) = self.encampment_at(pos) { if owner != u.owner {
-//!    return false } }`, and unlike the territory arm there is no war,
-//!    alliance or Open Borders exception — a foreign unit can never stand on
-//!    our unpillaged Encampment. A pass carrying one is shut for the rest of
-//!    the game. That is `encampment-seals-the-pass`.
-//! 5. **A body on the tile is the wall the army has to break.** The stacking
-//!    loop refuses any tile a foreign *military* unit stands on, war or
-//!    peace, so one unit in a one-tile pass is a gate: at peace nothing may
-//!    pass at all, at war the whole column has to kill it first, and it
-//!    fortifies on our own ground where `healing_location` pays the friendly
-//!    rate. That is `chokepoint-garrison`.
+//! **An Encampment is a permanent wall.** `can_enter_past` ends
+//! `if let Some(cid) = self.encampment_at(pos) { if owner != u.owner { return
+//! false } }`, and unlike its territory arm there is no war, alliance or Open
+//! Borders exception: a foreign unit can never stand on our unpillaged
+//! Encampment. Mountains are the only impassable terrain (`data/terrains.json`,
+//! plus the `ice`/`volcano`/`impact_zone` features), so a pass carrying one is
+//! shut for the rest of the game. [`AdvancedAi::encampment_seal_bonus`] is a
+//! term on the Encampment's production value at a gate tile, so the district
+//! lands on the pass instead of on the next free plot.
 //!
 //! ## Reading a chokepoint: arcs, then the detour it costs
 //!
@@ -66,11 +27,8 @@
 //! a detour infinite. A group whose own body inside the window is smaller
 //! than [`MIN_BODY`] is a pond or a spur and is not a side at all.
 //!
-//! The same primitive answers all three questions by swapping the domain:
-//! the land groups around a land tile are a **pass**, the water groups around
-//! a water tile are a **strait**, and the water groups around a *land* tile
-//! are a **canal** — the sea detour a city center standing there would save
-//! us and no one else.
+//! The land groups around a land tile are a **pass**; the water groups around
+//! a water tile are a **strait**.
 //!
 //! ⚠ **Fog-honest, and passability-honest.** A tile whose own ring is not
 //! fully explored is not classified at all: unknown ground reads as a wall,
@@ -80,62 +38,6 @@
 //! `is_water` would read the polar cap as open ocean and call every gap in it
 //! a strait. The values are cached per turn in [`NarrowsAtlas`]; a controller
 //! clone starts empty.
-//!
-//! ## The five genes
-//!
-//! - **`chokepoint-siting`** — [`AdvancedAi::chokepoint_site_bonus`]: a
-//!   settle site is worth more when the ground its own borders will cover
-//!   holds a pass or a strait, weighted by the ring the gate sits in (1.0 out
-//!   to ring 1, which foundation grants; 0.6 and 0.35 for the rings a buy can
-//!   still reach) and capped so it never outbids food.
-//! - **`canal-city`** — [`AdvancedAi::canal_city_bonus`]: fact 1, priced in
-//!   the sea detour the city center saves.
-//! - **`chokepoint-claim`** — [`AdvancedAi::chokepoint_plot_bonus`]: fact 3,
-//!   a term on the Gold plot shortlist for the tile that closes a passage
-//!   somebody else could use.
-//! - **`encampment-seals-the-pass`** — [`AdvancedAi::encampment_seal_bonus`]:
-//!   fact 4, a term on the Encampment's production value at a gate tile, so
-//!   the district lands on the pass instead of on the next free plot.
-//! - **`chokepoint-garrison`** — [`AdvancedAi::chokepoint_garrison_step`]:
-//!   fact 5, a surplus soldier (or a hull, for a strait) holds the gate on
-//!   the approach to one of our cities and fortifies there.
-//!
-//! ⚠ **The garrison holds ground in peace and never in a major war.** A
-//! stand-still posture screened NEGATIVELY at 38,160 seats (the ranking's
-//! *Removed from the code* table records the unit-tactics trio) — "a unit
-//! that stands still in a major war is a unit that is not at the siege, and
-//! the whole regime is decided by tempo". So the step sits exactly where
-//! `pass-picket`'s does, on the peacetime tail of
-//! `advanced_military_step_with_decline`, after every raider, camp, village,
-//! staging and home-return order: a unit reaches it only when nothing above
-//! it wanted it. What it buys there is real anyway — at peace the gate is
-//! shut to rival Settlers and armies outright, and a surprise declaration
-//! finds it already held. A wartime version of this is the versioned sibling
-//! to try next, not this gene.
-//!
-//! ## What was considered and left out
-//!
-//! - **The Canal district** (`data/districts.json`: `naval_passage`, Steam
-//!   Power) cuts the same passage without a city, and `production_value`
-//!   already pays 75–150 for the effect. It arrives around the industrial era
-//!   in a 250-turn screen, so the city center — available from turn one — is
-//!   where the operator's ask actually pays. `canal-city` leaves the district
-//!   arm alone.
-//! - **Culture border growth toward a gate.** `Game::expand_borders` is the
-//!   shipped `PLOT_INFLUENCE_*` picker and takes no advice from any
-//!   controller; the buy is the whole lever, so it is the whole gene.
-//! - **River crossings and high ground.** Real chokepoints in Civilization VI,
-//!   but the engine prices them as a combat modifier on an ordinary tile, not
-//!   as ground that may or may not be entered. They belong to the tactical
-//!   arm, not to map control.
-//! - **Blockading a rival's strait far from home.** Everything here is scoped
-//!   to ground our own cities can reach, because the seat cannot hold what it
-//!   cannot supply, and because a unit posted across the map is a unit that
-//!   is not at home.
-//!
-//! All five are off in `AdvancedAi::new()` and `legacy()`, `Kind::OptIn` rows
-//! in `genes.rs`, and read nothing when off: every entry point returns before
-//! it touches the board. Fires probes under `docs/gene_screens/fires/`.
 
 use super::AdvancedAi;
 use crate::fast_map::FastMap;
@@ -160,25 +62,6 @@ const MIN_DETOUR: f64 = 3.0;
 /// end — not somewhere anything comes from, and not worth sealing off.
 const MIN_BODY: usize = 8;
 
-/// Rings of a candidate site the siting gene reads for gates.
-const SITE_RINGS: i32 = 3;
-/// How much of a gate's worth a site collects, by the ring it sits in.
-/// Foundation grants ring 1; rings 2 and 3 are what `BuyPlot` can still
-/// reach (`Game::plot_purchase_cost`), so they are discounted rather than
-/// refused.
-const SITE_RING_WEIGHT: [f64; 4] = [1.0, 1.0, 0.6, 0.35];
-/// A land pass fully inside the new city's own ground, in site value.
-const SITE_LAND_GATE: f64 = 6.0;
-/// The same for a strait: worth less because closing it needs the water tile
-/// itself to be bought, and because a hull has more ways round than a column.
-const SITE_SEA_GATE: f64 = 4.0;
-/// How many gates one site may collect. Two, so a genuinely commanding neck
-/// scores above a single pass without the disk's every narrow tile adding up.
-const SITE_TILES: usize = 2;
-/// The most the siting gene may add. The scan admits a site at 12 and a good
-/// one runs 30–60, so a gate is a strong tiebreak and never a site on its own.
-const SITE_MAX: f64 = 10.0;
-
 /// A passage nobody else can reach is scenery. Somebody else's city or camp
 /// has to be within this many tiles of the tile before its closure is worth
 /// Gold.
@@ -201,7 +84,6 @@ struct CachedNarrows {
 const FLAG_PASSABLE: u8 = 1 << 0;
 const FLAG_WATER: u8 = 1 << 1;
 const FLAG_EXPLORED: u8 = 1 << 2;
-const FLAG_OWNED: u8 = 1 << 3;
 
 const TERRAIN_WATER: u8 = 1 << 0;
 const TERRAIN_PASSABLE: u8 = 1 << 1;
@@ -341,9 +223,7 @@ pub(super) struct NarrowsAtlas {
     explored: crate::explored_set::ExploredSnapshot,
     tile_flags: Vec<u8>,
     tiles: Vec<Option<CachedNarrows>>,
-    sites: Vec<Option<f64>>,
     overflow_tiles: FastMap<Pos, CachedNarrows>,
-    overflow_sites: FastMap<Pos, f64>,
 }
 
 impl Clone for NarrowsAtlas {
@@ -379,8 +259,6 @@ impl NarrowsAtlas {
 
             let mut changed_narrows: Vec<Pos> = Vec::new();
             let mut too_many_narrows = false;
-            let mut changed_owned: Vec<Pos> = Vec::new();
-            let mut too_many_owned = false;
 
             if let Some(written) = g.map.tiles.writes_since(self.last_write_chain) {
                 for wpos in written {
@@ -391,25 +269,14 @@ impl NarrowsAtlas {
                     let t = &tiles_slice[widx];
                     let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
                         | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                    let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
                     let old = self.tile_flags[widx];
                     if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                        self.tile_flags[widx] =
-                            (old & !(FLAG_PASSABLE | FLAG_WATER | FLAG_OWNED)) | new_pw | new_own;
+                        self.tile_flags[widx] = (old & !(FLAG_PASSABLE | FLAG_WATER)) | new_pw;
                         if !too_many_narrows {
                             if changed_narrows.len() < 64 {
                                 changed_narrows.push(wpos);
                             } else {
                                 too_many_narrows = true;
-                            }
-                        }
-                    } else if (old & FLAG_OWNED) != new_own {
-                        self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
-                        if !too_many_owned {
-                            if changed_owned.len() < 64 {
-                                changed_owned.push(wpos);
-                            } else {
-                                too_many_owned = true;
                             }
                         }
                     }
@@ -442,13 +309,12 @@ impl NarrowsAtlas {
                     let old = self.tile_flags[idx];
                     let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
                         | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                    let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
                     let new_exp = if same_explored {
                         old & FLAG_EXPLORED
                     } else {
                         u8::from(cur_explored.contains(&t.pos)) * FLAG_EXPLORED
                     };
-                    let next = new_pw | new_exp | new_own;
+                    let next = new_pw | new_exp;
                     if next != old {
                         self.tile_flags[idx] = next;
                         if ((old ^ next) & (FLAG_PASSABLE | FLAG_WATER | FLAG_EXPLORED)) != 0 {
@@ -459,12 +325,6 @@ impl NarrowsAtlas {
                                     too_many_narrows = true;
                                 }
                             }
-                        } else if !too_many_owned {
-                            if changed_owned.len() < 64 {
-                                changed_owned.push(t.pos);
-                            } else {
-                                too_many_owned = true;
-                            }
                         }
                     }
                 }
@@ -472,9 +332,7 @@ impl NarrowsAtlas {
 
             if too_many_narrows {
                 self.tiles.fill(None);
-                self.sites.fill(None);
                 self.overflow_tiles.clear();
-                self.overflow_sites.clear();
             } else {
                 if !changed_narrows.is_empty() {
                     for cpos in &changed_narrows {
@@ -483,27 +341,8 @@ impl NarrowsAtlas {
                                 self.tiles[i] = None;
                             }
                         });
-                        g.map.for_each_disk(*cpos, WINDOW + SITE_RINGS, |p| {
-                            if let Some(i) = g.map.tiles.index_of(p) {
-                                self.sites[i] = None;
-                            }
-                        });
                     }
                     self.overflow_tiles.clear();
-                    self.overflow_sites.clear();
-                }
-                if too_many_owned {
-                    self.sites.fill(None);
-                    self.overflow_sites.clear();
-                } else if !changed_owned.is_empty() {
-                    for opos in &changed_owned {
-                        g.map.for_each_disk(*opos, SITE_RINGS, |p| {
-                            if let Some(i) = g.map.tiles.index_of(p) {
-                                self.sites[i] = None;
-                            }
-                        });
-                    }
-                    self.overflow_sites.clear();
                 }
             }
             if !same_explored {
@@ -549,134 +388,11 @@ impl NarrowsAtlas {
             if cur_explored.contains(&t.pos) {
                 f |= FLAG_EXPLORED;
             }
-            if t.owner_city.is_some() {
-                f |= FLAG_OWNED;
-            }
             self.tile_flags.push(f);
         }
         self.tiles.clear();
         self.tiles.resize(tile_count, None);
-        self.sites.clear();
-        self.sites.resize(tile_count, None);
         self.overflow_tiles.clear();
-        self.overflow_sites.clear();
-    }
-
-    /// Keep site bonuses across writes that do not touch `owner_city` (or
-    /// terrain passability/water) when the seat's explored set is unchanged.
-    fn sync_ground(&mut self, g: &Game, pid: usize, pass_tbl: &RulesPassableTable) {
-        if self
-            .ground
-            .as_ref()
-            .is_some_and(|ground| ground.matches(&g.map.tiles))
-        {
-            return;
-        }
-        let cur_wc = g.map.tiles.write_chain();
-        let tiles_slice = g.map.tiles.values().as_slice();
-        if !self.explored.matches(&g.players[pid].explored) {
-            self.sites.fill(None);
-            self.overflow_sites.clear();
-            for (idx, t) in tiles_slice.iter().enumerate() {
-                if t.owner_city.is_some() {
-                    self.tile_flags[idx] |= FLAG_OWNED;
-                } else {
-                    self.tile_flags[idx] &= !FLAG_OWNED;
-                }
-            }
-            self.ground_write_chain = cur_wc;
-            self.ground = Some(g.map.tiles.weak_token());
-            return;
-        }
-        if let Some(written) = g.map.tiles.writes_since(self.ground_write_chain) {
-            let mut full_clear = false;
-            let mut any_own_changed = false;
-            for wpos in written {
-                let Some(widx) = g.map.tiles.index_of(wpos) else {
-                    full_clear = true;
-                    break;
-                };
-                let t = &tiles_slice[widx];
-                let old = self.tile_flags[widx];
-                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
-                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                    full_clear = true;
-                    break;
-                }
-                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
-                if (old & FLAG_OWNED) != new_own {
-                    self.tile_flags[widx] = (old & !FLAG_OWNED) | new_own;
-                    any_own_changed = true;
-                    g.map.for_each_disk(wpos, SITE_RINGS, |p| {
-                        if let Some(i) = g.map.tiles.index_of(p) {
-                            self.sites[i] = None;
-                        }
-                    });
-                }
-            }
-            if full_clear {
-                self.sites.fill(None);
-                self.overflow_sites.clear();
-                for (idx, t) in tiles_slice.iter().enumerate() {
-                    if t.owner_city.is_some() {
-                        self.tile_flags[idx] |= FLAG_OWNED;
-                    } else {
-                        self.tile_flags[idx] &= !FLAG_OWNED;
-                    }
-                }
-            } else if any_own_changed {
-                self.overflow_sites.clear();
-            }
-        } else {
-            // Different decision view within the same turn: keep cached site
-            // bonuses where `owner_city` and passability/water still match.
-            let mut full_clear = false;
-            let mut changed_owned: Vec<Pos> = Vec::new();
-            let mut too_many_owned = false;
-            for (idx, t) in tiles_slice.iter().enumerate() {
-                let old = self.tile_flags[idx];
-                let new_pw = (u8::from(pass_tbl.is_passable(t)) * FLAG_PASSABLE)
-                    | (u8::from(pass_tbl.is_water(t)) * FLAG_WATER);
-                if (old & (FLAG_PASSABLE | FLAG_WATER)) != new_pw {
-                    full_clear = true;
-                    break;
-                }
-                let new_own = u8::from(t.owner_city.is_some()) * FLAG_OWNED;
-                if (old & FLAG_OWNED) != new_own {
-                    self.tile_flags[idx] = (old & !FLAG_OWNED) | new_own;
-                    if !too_many_owned {
-                        if changed_owned.len() < 64 {
-                            changed_owned.push(t.pos);
-                        } else {
-                            too_many_owned = true;
-                        }
-                    }
-                }
-            }
-            if full_clear || too_many_owned {
-                self.sites.fill(None);
-                self.overflow_sites.clear();
-                for (idx, t) in tiles_slice.iter().enumerate() {
-                    if t.owner_city.is_some() {
-                        self.tile_flags[idx] |= FLAG_OWNED;
-                    } else {
-                        self.tile_flags[idx] &= !FLAG_OWNED;
-                    }
-                }
-            } else if !changed_owned.is_empty() {
-                for opos in &changed_owned {
-                    g.map.for_each_disk(*opos, SITE_RINGS, |p| {
-                        if let Some(i) = g.map.tiles.index_of(p) {
-                            self.sites[i] = None;
-                        }
-                    });
-                }
-                self.overflow_sites.clear();
-            }
-        }
-        self.ground_write_chain = cur_wc;
-        self.ground = Some(g.map.tiles.weak_token());
     }
 
     #[inline]
@@ -930,135 +646,6 @@ impl AdvancedAi {
     // chokepoint-siting
     // ------------------------------------------------------------------
 
-    /// Sync `narrows_atlas` once for an immutable settlement scan so per-site
-    /// chokepoint and canal lookups avoid repeated TLS rule-table lookups and
-    /// `sync_turn` / `sync_ground` checks.
-    pub(super) fn prepare_narrows_for_scan(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> Option<std::sync::Arc<RulesPassableTable>> {
-        if !self.chokepoint_siting {
-            return None;
-        }
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        if self.chokepoint_siting {
-            atlas.sync_ground(g, pid, &pass_tbl);
-        }
-        Some(pass_tbl)
-    }
-
-    /// Read both `chokepoint_site_bonus` and `canal_city_bonus` against an
-    /// already-synced `narrows_atlas` (prepared by `prepare_narrows_for_scan`).
-    /// [`Self::chokepoint_site_bonus`] for a site scan whose atlas is already
-    /// in step with the board.
-    #[inline]
-    pub(super) fn chokepoint_site_bonus_synced(
-        &self,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pos_idx: Option<usize>,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        if !self.chokepoint_siting {
-            return 0.0;
-        }
-        if let Some(bonus) = pos_idx.and_then(|idx| self.narrows_atlas.borrow().sites[idx]) {
-            return bonus;
-        }
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        if pos_idx.is_none() {
-            if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-                return bonus;
-            }
-        }
-        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, pass_tbl);
-        match pos_idx {
-            Some(idx) => atlas.sites[idx] = Some(bonus),
-            None => {
-                atlas.overflow_sites.insert(pos, bonus);
-            }
-        }
-        bonus
-    }
-
-    /// What the gates inside a candidate city's own ground are worth to its
-    /// site value. Zero with the gene off, and zero for a gate somebody
-    /// already owns — a tile inside a border is already held or already lost.
-    pub(super) fn chokepoint_site_bonus(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        if !self.chokepoint_siting {
-            return 0.0;
-        }
-        // A settle scan prices every candidate, and every settler and every
-        // frame scans again: thirty-seven readings a site each time, 1.4 to
-        // 2.4% of a gene-screen game with the gene drawn (2026-11-22).
-        let pass_tbl = RulesPassableTable::for_rules(&g.rules);
-        let mut atlas = self.narrows_atlas.borrow_mut();
-        atlas.sync_turn(g, pid, &pass_tbl);
-        atlas.sync_ground(g, pid, &pass_tbl);
-        let pos_idx = g.map.tiles.index_of(pos);
-        if let Some(idx) = pos_idx {
-            if let Some(bonus) = atlas.sites[idx] {
-                return bonus;
-            }
-        } else if let Some(&bonus) = atlas.overflow_sites.get(&pos) {
-            return bonus;
-        }
-        let bonus = Self::chokepoint_site_bonus_in_atlas(&mut atlas, g, pid, pos, &pass_tbl);
-        if let Some(idx) = pos_idx {
-            atlas.sites[idx] = Some(bonus);
-        } else {
-            atlas.overflow_sites.insert(pos, bonus);
-        }
-        bonus
-    }
-
-    fn chokepoint_site_bonus_in_atlas(
-        atlas: &mut NarrowsAtlas,
-        g: &Game,
-        pid: usize,
-        pos: Pos,
-        pass_tbl: &RulesPassableTable,
-    ) -> f64 {
-        debug_assert_eq!(SITE_TILES, 2);
-        let tiles_slice = g.map.tiles.values().as_slice();
-        let mut top1 = 0.0f64;
-        let mut top2 = 0.0f64;
-        let mut visit = |tile_pos: Pos| {
-            let Some(tidx) = g.map.tiles.index_of(tile_pos) else {
-                return;
-            };
-            if tiles_slice[tidx].owner_city.is_some() {
-                return;
-            }
-            let ring = g.wdist(pos, tile_pos).clamp(0, SITE_RINGS) as usize;
-            let (land, sea) = atlas.get_or_read_land_sea(g, pid, tile_pos, pass_tbl);
-            let value = (land / CUT_DETOUR * SITE_LAND_GATE + sea / CUT_DETOUR * SITE_SEA_GATE)
-                * SITE_RING_WEIGHT[ring];
-            if value > top1 {
-                top2 = top1;
-                top1 = value;
-            } else if value > top2 {
-                top2 = value;
-            }
-        };
-        let direct_disk = g.map.sphere().is_some()
-            || (!g.map.topology.wraps_east_west()
-                && g.map.topology != crate::world::Topology::Mobius)
-            || g.map.width > 2 * SITE_RINGS;
-        if direct_disk {
-            g.map.for_each_disk(pos, SITE_RINGS, visit);
-        } else {
-            for tile_pos in g.wdisk(pos, SITE_RINGS) {
-                visit(tile_pos);
-            }
-        }
-        (top1 + top2).min(SITE_MAX)
-    }
-
     // ------------------------------------------------------------------
     // canal-city
     // ------------------------------------------------------------------
@@ -1098,84 +685,12 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::opt_in_off_in_both_controllers;
-    use super::*;
-    use crate::game::Game;
-    use crate::name;
-
-    #[test]
-    fn chokepoint_siting_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("chokepoint-siting", |ai| ai.chokepoint_siting);
-    }
 
     #[test]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass
         });
-    }
-
-    /// The board every fixture below paints on: two majors who have met, a
-    /// flat fully-explored world of grassland, no units and no camps. The
-    /// hex metric, the wrap and the map's own neighbour lists are the real
-    /// ones — only the terrain is ours.
-    fn flat_board(seed: u64) -> Game {
-        let mut game = Game::new_full(2, 28, 18, seed, 1_000, 0, false);
-        for unit in game.units.keys().copied().collect::<Vec<_>>() {
-            game.remove_unit(unit);
-        }
-        game.barb_camps.clear();
-        game.barb_naval_camps.clear();
-        for tile in game.map.tiles.values_mut() {
-            tile.terrain = name!("grassland");
-            tile.feature = None;
-            tile.hills = false;
-            tile.resource = None;
-            tile.improvement = None;
-            tile.owner_city = None;
-            tile.district = None;
-        }
-        for pid in 0..2 {
-            game.players[pid]
-                .explored
-                .extend(game.map.tiles.keys().copied());
-        }
-        game.players[0].met.insert(1);
-        game.players[1].met.insert(0);
-        game.turn = 60;
-        game.current = 0;
-        game
-    }
-
-    /// The tile at an offset column and row of the fixture board.
-    fn at(game: &Game, col: i32, row: i32) -> Pos {
-        let pos = crate::hex::offset_to_axial(col, row);
-        assert!(
-            game.map.tiles.contains_key(&pos),
-            "the fixture board has no tile at column {col}, row {row}"
-        );
-        pos
-    }
-
-    fn paint(game: &mut Game, pos: Pos, terrain: &str) {
-        let tile = game.map.tiles.get_mut(&pos).expect("a painted tile exists");
-        tile.terrain = crate::name::Name::new(terrain);
-        tile.hills = false;
-        tile.feature = None;
-    }
-
-    /// A wall of mountains down one column of every row, with a single gap:
-    /// the mountain pass. Returns the board and the gap.
-    fn mountain_wall(seed: u64, col: i32, gap_row: i32) -> (Game, Pos) {
-        let mut game = flat_board(seed);
-        for row in 0..18 {
-            if row == gap_row {
-                continue;
-            }
-            let pos = at(&game, col, row);
-            paint(&mut game, pos, "mountain");
-        }
-        let gap = at(&game, col, gap_row);
-        (game, gap)
     }
 
     // ------------------------------------------------------------------
@@ -1185,47 +700,4 @@ mod tests {
     // ------------------------------------------------------------------
     // the genes
     // ------------------------------------------------------------------
-
-    #[test]
-    fn a_site_beside_the_pass_outscores_one_in_open_ground() {
-        let (game, gap) = mountain_wall(717_005, 14, 9);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let beside = at(&game, 13, 9);
-        let open = at(&game, 5, 3);
-        let commanding = ai.chokepoint_site_bonus(&game, 0, beside);
-        assert!(
-            commanding > 0.0 && commanding <= SITE_MAX,
-            "a site whose first ring covers the pass is worth {commanding}"
-        );
-        assert_eq!(ai.chokepoint_site_bonus(&game, 0, open), 0.0);
-        // Ring 3 still counts, at its own weight.
-        let far = at(&game, 11, 9);
-        let distant = ai.chokepoint_site_bonus(&game, 0, far);
-        assert!(
-            distant > 0.0 && distant < commanding,
-            "ring 3 is worth {distant} against {commanding} at ring 1"
-        );
-        // A gate already inside somebody's border is not a prize.
-        let mut owned = game.clone();
-        owned.found_city_for(1, gap, None);
-        assert_eq!(ai.chokepoint_site_bonus(&owned, 0, beside), 0.0);
-    }
-
-    #[test]
-    fn the_site_bonuses_reach_the_settle_value_the_scan_ranks() {
-        let (game, _) = mountain_wall(717_007, 14, 9);
-        let beside = at(&game, 13, 9);
-        let plain = AdvancedAi::new();
-        let visible = plain.battlefront_visibility(&game, 0);
-        let before = plain.settle_value_visible(&game, 0, beside, &visible);
-        let mut ai = AdvancedAi::new();
-        ai.enable_chokepoint_siting();
-        let after = ai.settle_value_visible(&game, 0, beside, &visible);
-        assert!(
-            after > before,
-            "the gene has to reach the value the site scan ranks: {before} -> {after}"
-        );
-        assert!((after - before - ai.chokepoint_site_bonus(&game, 0, beside)).abs() < 1e-9);
-    }
 }

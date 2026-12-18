@@ -909,7 +909,8 @@ impl Game {
         None
     }
 
-    pub(crate) fn district_housing(&self, district: &str, position: Pos) -> f64 {
+    #[cfg(test)]
+    pub(in crate::game) fn district_housing(&self, district: &str, position: Pos) -> f64 {
         let river_goddess =
             self.pantheon_river_holy_site(district, position, "river_holy_site_housing");
         let spec = &self.rules.districts[district];

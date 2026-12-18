@@ -13,7 +13,6 @@ fn field() -> (Game, AdvancedAi, Pos) {
         tile.hills = false;
     }
     let mut ai = AdvancedAi::new();
-    ai.enable_hostile_memory_3();
     ai.hostile_last_seen.insert(
         999_999,
         RememberedHostile {
@@ -24,31 +23,6 @@ fn field() -> (Game, AdvancedAi, Pos) {
         },
     );
     (g, ai, center)
-}
-
-#[test]
-fn hostile_memory_v3_keeps_a_sighting_when_any_forecast_tile_is_still_fogged() {
-    let (mut g, mut ai, center) = field();
-    let mut visible: BTreeSet<Pos> = g.wdisk(center, 3).into_iter().collect();
-    let fog = g
-        .wdisk(center, 3)
-        .into_iter()
-        .find(|pos| g.wdist(center, *pos) == 3)
-        .unwrap();
-    visible.remove(&fog);
-    g.host_observed = Arc::new(visible);
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(ai.hostile_last_seen.contains_key(&999_999));
-    assert!(ai.barbarian_reach(&g, 0, center, 10).covers(&g, center));
-}
-
-#[test]
-fn hostile_memory_v3_does_not_clear_a_current_turn_sighting_after_a_planning_kill() {
-    let (mut g, mut ai, center) = field();
-    g.host_observed = Arc::new(g.wdisk(center, 3).into_iter().collect());
-    ai.hostile_last_seen.get_mut(&999_999).unwrap().when = g.turn;
-    ai.observe_turn_start_hostiles(&g, 0);
-    assert!(ai.barbarian_reach(&g, 0, center, 10).covers(&g, center));
 }
 
 #[test]
