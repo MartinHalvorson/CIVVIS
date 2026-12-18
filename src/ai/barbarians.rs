@@ -320,7 +320,7 @@ impl BasicAi {
         pid: usize,
         camp_radius: i32,
     ) -> bool {
-        Self::barbarian_presence_at_home_inner(g, pid, camp_radius, false)
+        Self::barbarian_presence_at_home_inner(g, pid, camp_radius, false, false)
     }
 
     pub(super) fn barbarian_presence_at_home_inner(
@@ -328,10 +328,16 @@ impl BasicAi {
         pid: usize,
         camp_radius: i32,
         naval_threat_triage: bool,
+        fog_honest: bool,
     ) -> bool {
         let Some(_barb) = g.barb_pid else {
             return false;
         };
+        // A fog-honest seat (`fog_honest_targets`) is alarmed only by camps on
+        // ground it has explored and raiders in its sight: the live board
+        // holds no other.
+        let explored = &g.players[pid].explored;
+        let visible = fog_honest.then(|| g.player_vision_frame(pid));
         let my_cities: Vec<Pos> = g
             .cities
             .values()
@@ -345,13 +351,16 @@ impl BasicAi {
             |pos: Pos, radius: i32| my_cities.iter().any(|city| g.wdist(pos, *city) <= radius);
         if g.barb_camps
             .keys()
-            .any(|camp| near_home(*camp, camp_radius))
+            .any(|camp| near_home(*camp, camp_radius) && (!fog_honest || explored.contains(camp)))
         {
             return true;
         }
         g.units.values().any(|unit| {
             Self::is_barbarian_raider(g, unit)
                 && near_home(unit.pos, HOME_THREAT_RADIUS)
+                && visible.as_ref().is_none_or(|visible| {
+                    g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)
+                })
                 && (!naval_threat_triage
                     || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
         })
