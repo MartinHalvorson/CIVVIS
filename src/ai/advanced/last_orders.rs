@@ -66,8 +66,6 @@ pub enum OrderStep {
     Commitment,
     Escort,
     Breaker,
-    /// The amphibious siege train's crossing in hand.
-    Amphibious,
     Condemn,
     SwapRotation,
     Healing,
@@ -102,7 +100,7 @@ pub enum OrderStep {
 
 impl OrderStep {
     /// Every step, in the order the census prints them.
-    pub const ALL: [OrderStep; 46] = [
+    pub const ALL: [OrderStep; 45] = [
         OrderStep::Other,
         OrderStep::Unordered,
         OrderStep::TurnStart,
@@ -121,7 +119,6 @@ impl OrderStep {
         OrderStep::Commitment,
         OrderStep::Escort,
         OrderStep::Breaker,
-        OrderStep::Amphibious,
         OrderStep::Condemn,
         OrderStep::SwapRotation,
         OrderStep::Healing,
@@ -172,7 +169,6 @@ impl OrderStep {
             OrderStep::Commitment => "commitment",
             OrderStep::Escort => "escort",
             OrderStep::Breaker => "breaker",
-            OrderStep::Amphibious => "amphibious",
             OrderStep::Condemn => "condemn",
             OrderStep::SwapRotation => "swap_rotation",
             OrderStep::Healing => "healing",

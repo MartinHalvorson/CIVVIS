@@ -1833,26 +1833,6 @@ const BORDER_BUY_CEILING_MAX: i32 = 180;
 const BORDER_BUY_CADENCE: u32 = 6;
 const BORDER_BUY_PHASE: u32 = 1;
 const BORDER_BUY_EXPLORER_APPROACH: i32 = 4;
-/// `siege-buys-the-passage`: the Gold a siege's passage is worth to the
-/// purchase, under `BORDER_BUY_CEILING_MAX`; a train held short of closed
-/// borders for 4-37 turns costs more than this in lost turns.
-const SIEGE_PASSAGE_GOLD: f64 = 150.0;
-/// `siege-buys-the-passage`: the explorer count a siege's blocker is ranked
-/// at, so its passage comes before any exploration gate.
-const SIEGE_PASSAGE_PRIORITY: usize = 1_000;
-
-/// `siege-buys-the-passage`: rank each major whose closed borders hold a
-/// siege march ahead of every exploration gate, whether or not an explorer
-/// stands by it.
-fn add_siege_passage_targets(
-    targets: &mut std::collections::BTreeMap<usize, BorderExplorationPriority>,
-    blockers: &std::collections::BTreeSet<usize>,
-) {
-    for seat in blockers {
-        let priority = targets.entry(*seat).or_default();
-        priority.explorers = priority.explorers.max(SIEGE_PASSAGE_PRIORITY);
-    }
-}
 const BORDER_BUY_FRONTIER_RADIUS: i32 = 5;
 
 /// The evidence that one rival's closed border is a useful exploration gate.
@@ -2029,22 +2009,14 @@ fn append_border_buy_order(
                 std::cmp::Reverse(rival.player),
             )
         });
-    let Some((seat, rival, _, priority)) = worst else {
+    let Some((seat, rival, _, _)) = worst else {
         return Some(if has_sealable_border {
             "border_buy_hold:no_exploration_need"
         } else {
             "border_buy_hold:no_seal"
         });
     };
-    // `siege-buys-the-passage`: a siege's passage is asked on any turn; the
-    // mod's own retry cooldown still meters re-asks. A train holds short of
-    // closed borders a median 4.5 turns, under the six-turn cadence: live
-    // Emperor civvis-20261007T074538Z held short of Macedon's borders turns
-    // 177-180, and the one phase turn in that run came when the treasury
-    // read 60.
-    if priority.explorers < SIEGE_PASSAGE_PRIORITY
-        && state.turn % BORDER_BUY_CADENCE != BORDER_BUY_PHASE
-    {
+    if state.turn % BORDER_BUY_CADENCE != BORDER_BUY_PHASE {
         return Some("border_buy_hold:cadence");
     }
     // The host refuses the agreement item itself without Early Empire on both
@@ -5923,16 +5895,8 @@ fn decide(
     // we have never seen is worth more than the tourism book (28 Gold for a
     // seat with no tourism, under the lane's 30 Gold minimum ask). See
     // `AdvancedAi::find_the_capital_passage_gold`.
-    // `siege-buys-the-passage`: the majors whose closed borders hold a
-    // siege march this turn or last. See `AdvancedAi::siege_passage_blockers`.
-    let siege_blockers = ai.siege_passage_blockers(&mirror_state.game, 0);
     let passage_value = |seat: usize| {
         let book = mirror_state.game.passage_gold_value(0);
-        let book = if siege_blockers.contains(&seat) {
-            book.max(SIEGE_PASSAGE_GOLD)
-        } else {
-            book
-        };
         ai.find_the_capital_passage_gold(&mirror_state.game, 0, seat)
             .map_or(book, |floor| book.max(floor))
     };
@@ -5942,7 +5906,6 @@ fn decide(
         &mirror_state.game,
         &mirror_state.game.sealed_border_owners,
     );
-    add_siege_passage_targets(&mut exploration_targets, &siege_blockers);
     // `unseen-capital-is-unseen`: the lane asks one rival a cadence, the one
     // with the most explorers at its border, and a rival the book prices
     // under the 30 Gold minimum ask can only ever hold. Keep the rivals it
@@ -5959,13 +5922,8 @@ fn decide(
     // `AdvancedAi::passage_hold`.
     if ai.passage_waits_past_the_opening_enabled() {
         let asking = state.turn % BORDER_BUY_CADENCE == BORDER_BUY_PHASE;
-        exploration_targets.retain(|seat, priority| {
-            !ai.passage_withheld_on_the_bridge(
-                &mirror_state.game,
-                0,
-                *seat,
-                asking || priority.explorers >= SIEGE_PASSAGE_PRIORITY,
-            )
+        exploration_targets.retain(|seat, _| {
+            !ai.passage_withheld_on_the_bridge(&mirror_state.game, 0, *seat, asking)
         });
     }
     let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))

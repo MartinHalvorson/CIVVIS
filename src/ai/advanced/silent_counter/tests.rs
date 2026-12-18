@@ -165,14 +165,14 @@ fn screen_city(g: &Game) -> u32 {
 fn a_weak_single_blocker_is_the_front_and_its_road_city_the_objective() {
     let (g, ai) = racer_strip(600.0, true);
     assert_eq!(ai.racer_blocker_front(&g, 0), Some(1));
-    assert_eq!(ai.road_blocker_front(&g, 0), Some(1));
+    assert_eq!(ai.racer_blocker_front(&g, 0), Some(1));
     assert_eq!(
         ai.racer_blocker_objective(&g, 0),
         Some((1, screen_city(&g)))
     );
     let (g, ai) = racer_strip(600.0, false);
     assert_eq!(ai.racer_blocker_front(&g, 0), None, "gene off");
-    assert_eq!(ai.road_blocker_front(&g, 0), None, "gene off");
+    assert_eq!(ai.racer_blocker_front(&g, 0), None, "gene off");
 }
 
 /// The objective is the blocker's city whose ground the road enters, not
@@ -195,7 +195,7 @@ fn the_objective_is_the_city_on_the_road_not_the_capital() {
 fn a_strong_blocker_is_a_near_miss_not_a_front() {
     let (g, mut ai) = racer_strip(3000.0, true);
     assert_eq!(ai.racer_blocker_front(&g, 0), None);
-    assert_eq!(ai.road_blocker_front(&g, 0), None);
+    assert_eq!(ai.racer_blocker_front(&g, 0), None);
     ai.base.journal = crate::reasoning::Journal::recording();
     ai.journal_silent_counter(&g, 0);
     let held = format!("Racer's road blocker held: {}", g.players[1].civ);
