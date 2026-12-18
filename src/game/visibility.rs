@@ -1159,6 +1159,9 @@ impl Game {
         if self.map.turns_over() {
             return self.map.mobius_toward(from, to);
         }
+        if self.map.topology == crate::world::Topology::Rectangle {
+            return (to, hex::distance(from, to));
+        }
         let width = self.map.width;
         let d0 = hex::distance(from, to);
         if d0 * 2 < width {
@@ -1184,6 +1187,26 @@ impl Game {
     /// enough to know whether the tile just passed was an interior one — so a
     /// sight ray costs no allocation at all.
     #[allow(clippy::too_many_arguments)]
+    /// Where a point of a flat sight line lies: folded across a strip's seam,
+    /// wrapped on a cylinder, and left where it is on a map that does not
+    /// wrap, where a point past the wall reads no tile and so gives no cover.
+    ///
+    /// ★ A Rectangle used to be wrapped like a cylinder, so a ray on its east
+    /// edge read cover from a tile on the far west edge, and a ray kept from
+    /// before that tile changed outlived the change, because the ray cache
+    /// rightly counts the far edge as out of reach (`CIVVIS_RAY_CACHE_AUDIT`,
+    /// 6-player Deity Inland Sea, turn 160).
+    #[inline]
+    fn sight_line_cell(&self, p: Pos) -> Pos {
+        if self.map.turns_over() {
+            self.map.folded(p)
+        } else if self.map.topology == crate::world::Topology::Rectangle {
+            p
+        } else {
+            hex::canon(p, self.map.width)
+        }
+    }
+
     fn corridor_is_clear(
         &self,
         heights: &mut HeightField,
@@ -1195,8 +1218,6 @@ impl Game {
         target_height: i32,
         see_through_woods: bool,
     ) -> bool {
-        let width = self.map.width;
-        let strip = self.map.turns_over();
         let from_cube = (from.0 as f64, from.1 as f64, (-from.0 - from.1) as f64);
         let to_cube = (to.0 as f64, to.1 as f64, (-to.0 - to.1) as f64);
         let mut previous: Option<Pos> = None;
@@ -1206,11 +1227,7 @@ impl Game {
             let q = from_cube.0 + (to_cube.0 - from_cube.0) * t + nudge.0;
             let r = from_cube.1 + (to_cube.1 - from_cube.1) * t + nudge.1;
             let s = from_cube.2 + (to_cube.2 - from_cube.2) * t + nudge.2;
-            let position = if strip {
-                self.map.folded(cube_round(q, r, s))
-            } else {
-                hex::canon(cube_round(q, r, s), width)
-            };
+            let position = self.sight_line_cell(cube_round(q, r, s));
             if previous == Some(position) {
                 continue;
             }
@@ -1561,15 +1578,9 @@ impl Game {
         if distance == 2 && self.map.width > 3 {
             let dq = unwrapped.0 - from.0;
             let dr = unwrapped.1 - from.1;
-            let strip = self.map.turns_over();
-            let width = self.map.width;
             let clear_at = |heights: &mut HeightField, p: Pos| {
-                let canonical = if strip {
-                    self.map.folded(p)
-                } else {
-                    hex::canon(p, width)
-                };
-                let blocker = self.blocker_height_via(heights, canonical, see_through_woods);
+                let blocker =
+                    self.blocker_height_via(heights, self.sight_line_cell(p), see_through_woods);
                 !(blocker > viewer_height && blocker >= target_height)
             };
             if (dq & 1) == 0 && (dr & 1) == 0 {
