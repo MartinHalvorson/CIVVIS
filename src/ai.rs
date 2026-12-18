@@ -4117,13 +4117,6 @@ impl BasicAi {
         self.barbarian_ranged_answer = false;
     }
 
-    /// A raider on the doorstep is answered before anything else is built,
-    /// bought when no defender exists, and a Scout is not a defender. See
-    /// `siege_preempts_the_queue` and `advanced/siege_response.rs`.
-    pub fn enable_siege_preempts_the_queue(&mut self) {}
-
-    pub fn disable_siege_preempts_the_queue(&mut self) {}
-
     /// Price a raider's life below a major's. See `barbarian_bargain`.
     pub fn enable_barbarian_bargain(&mut self) {
         self.barbarian_bargain = true;
