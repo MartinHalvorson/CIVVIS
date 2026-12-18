@@ -19,8 +19,9 @@
 //! capped fresh-water city-turns at Immortal and 1,241 at Emperor (1,115 and
 //! 1,934 counting every capped city with its Granary) sat at the host's ×0.25
 //! or ×0.5 housing growth for want of a technology a turn or two away.
-//! `housing-research` reads only when nothing else holds the slot and
-//! `housing-research-2` sits last in the chain, so neither reached it.
+//! `housing-research` read only when nothing else held the slot and
+//! `housing-research-2` sat last in the chain, so neither reached it (both
+//! since removed).
 //!
 //! The rule is one-shot by construction — the technology, once known, ends it
 //! — and cheap by gate: a path dearer than the cap leaves the beeline alone.
