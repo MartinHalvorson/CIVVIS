@@ -1,5 +1,6 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::ai::advanced::GrandStrategy;
 
 const TAG: &str = "space-person-is-worth-the-wait";
 const ENGINEER: &str = "GREAT_PERSON_CLASS_ENGINEER";
@@ -122,15 +123,108 @@ fn the_wait_ends_when_both_space_people_are_gone() {
     // A frame without the field: von Braun is not marked gone.
     g.players[0].live_great_person_offer_individuals.clear();
     assert!(ai.space_person_waits(&g, 0).is_empty());
-    assert!(ai.space_person_ahead("engineer"));
+    assert!(!ai.space_people_gone.contains("wernher_von_braun"));
     // Von Braun claimed: Joseph Paxton is the class's next, and recruitable.
     offer(&mut g, "engineer", "joseph_paxton", true);
+    assert_eq!(ai.waited_space_offer(&g, 0, "engineer"), None);
     assert!(ai.space_person_waits(&g, 0).is_empty());
-    assert!(!ai.space_person_ahead("engineer"));
+    assert!(ai.space_people_gone.contains("wernher_von_braun"));
     // The scientists' memory is separate.
     offer(&mut g, "scientist", "mary_leakey", true);
     assert_eq!(
         ai.space_person_waits(&g, 0),
         vec![pass(SCIENTIST, "MARY_LEAKEY", true)]
     );
+}
+
+#[test]
+fn a_scientist_can_advance_the_launch_before_the_specialists_are_offered() {
+    use crate::game::HostResearchQuote;
+    let mut g = board();
+    let mut ai = seat(VictoryTarget::Science, true);
+    offer(&mut g, "scientist", "erwin_schrodinger", true);
+    // Without the prices the normal pass stands.
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(SCIENTIST, "ERWIN_SCHRODINGER", true)]
+    );
+    let quote = HostResearchQuote {
+        cost: Some(900.0),
+        progress: Some(0.0),
+    };
+    let quotes = g.rules.techs.keys().map(|&tech| (tech, quote)).collect();
+    std::sync::Arc::make_mut(&mut g.host_research_quotes).insert(0, quotes);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    // One target in the whole pool is too unlikely on a draw of three.
+    let last = crate::name!("satellites");
+    std::sync::Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .retain(|&tech, _| tech == last);
+    assert!(ai.waited_space_offer(&g, 0, "scientist").is_some());
+    // Salam reaches it for certain, even when the claim would cost Faith.
+    offer(&mut g, "scientist", "abdus_salam", false);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    g.players[0].boosted_techs.insert(last);
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(SCIENTIST, "ABDUS_SALAM", false)]
+    );
+    g.players[0].boosted_techs.remove(&last);
+    std::sync::Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .get_mut(&last)
+        .unwrap()
+        .progress = Some(899.0);
+    assert!(ai.waited_space_offer(&g, 0, "scientist").is_some());
+}
+
+#[test]
+fn planning_preserves_the_treasury_until_the_specialist_or_the_end_of_the_wait() {
+    for use_faith in [false, true] {
+        let mut g = board();
+        g.players[0].live_great_person_offers =
+            Some(["scientist".to_string()].into_iter().collect());
+        let price = g.gp_cost(0, "scientist");
+        let funds = if use_faith {
+            (0.0, 5_000.0)
+        } else {
+            (5_000.0, 0.0)
+        };
+        g.players[0].gold = funds.0;
+        g.players[0].faith = funds.1;
+        offer(&mut g, "scientist", "janaki_ammal", false);
+        g.players[0].gpp.insert("scientist".into(), price - 1.0);
+        let mut control = g.clone();
+        seat(VictoryTarget::Science, false).advanced_great_people(
+            &mut control,
+            0,
+            GrandStrategy::Science,
+        );
+        assert_eq!(control.players[0].gp_claimed["scientist"], 1);
+
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.advanced_great_people(&mut g, 0, GrandStrategy::Science);
+        assert_eq!((g.players[0].gold, g.players[0].faith), funds);
+        assert_eq!(g.players[0].gpp["scientist"], price - 1.0);
+        assert_eq!(
+            ai.space_person_waits(&g, 0),
+            vec![pass(SCIENTIST, "JANAKI_AMMAL", false)]
+        );
+        for person in ["carl_sagan", "stephanie_kwolek"] {
+            offer(&mut g, "scientist", person, false);
+            assert!(ai.space_person_waits(&g, 0).is_empty());
+            let mut buy = g.clone();
+            buy.players[0].gpp.insert("scientist".into(), price - 1.0);
+            ai.advanced_great_people(&mut buy, 0, GrandStrategy::Science);
+            assert_eq!(buy.players[0].gp_claimed["scientist"], 1);
+        }
+        // Kwolek left this frame. Planning sees that before the bridge
+        // records the replacement.
+        offer(&mut g, "scientist", "abdus_salam", false);
+        g.players[0].gpp.insert("scientist".into(), price - 1.0);
+        ai.advanced_great_people(&mut g, 0, GrandStrategy::Science);
+        assert_eq!(g.players[0].gp_claimed["scientist"], 1);
+    }
 }

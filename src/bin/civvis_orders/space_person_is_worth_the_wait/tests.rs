@@ -39,21 +39,24 @@ fn the_waited_out_engineer_is_passed_and_never_recruited() {
     );
 }
 
-/// Patronage pays Gold or Faith and keeps the bank: it stays, and that frame
-/// sends no pass for the person it is buying.
 #[test]
-fn patronage_keeps_the_bank_and_sends_no_pass() {
-    let mut orders = vec![gp("gp_patronize", "GREAT_PERSON_CLASS_ENGINEER")];
-    let decisions = vec![(
-        "GREAT_PERSON_CLASS_ENGINEER",
-        "GREAT_PERSON_INDIVIDUAL_JOHN_A_ROEBLING".to_string(),
-        true,
-    )];
-    assert_eq!(apply(decisions, &mut orders), (0, 0));
-    assert_eq!(
-        kinds(&orders),
-        vec![("gp_patronize", "GREAT_PERSON_CLASS_ENGINEER".to_string())]
-    );
+fn patronage_spends_the_points_so_both_currencies_wait_only_for_that_class() {
+    for kind in ["gp_patronize", "gp_patronize_faith"] {
+        let mut orders = vec![
+            gp(kind, "GREAT_PERSON_CLASS_ENGINEER"),
+            gp(kind, "GREAT_PERSON_CLASS_SCIENTIST"),
+        ];
+        let decisions = vec![(
+            "GREAT_PERSON_CLASS_ENGINEER",
+            "GREAT_PERSON_INDIVIDUAL_JOSEPH_PAXTON".to_string(),
+            false,
+        )];
+        assert_eq!(apply(decisions, &mut orders), (1, 0));
+        assert_eq!(
+            kinds(&orders),
+            vec![(kind, "GREAT_PERSON_CLASS_SCIENTIST".to_string())]
+        );
+    }
 }
 
 /// Short of the claim: the recruit still stops and no pass pays the reject
