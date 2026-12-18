@@ -4173,13 +4173,14 @@ impl Game {
         let can_skip_cities = check_skip_cities && !saw_city_or_district;
         let cities_gen_before = self.cities.generation();
         let tiles_epoch_before = self.map.tiles.epoch();
-        let (mutated, seen_owners_opt) = self.refresh_visibility_snapshot_inner(
-            pid,
-            visible,
-            &fresh,
-            tracks_tile_memory && !marked_this_turn,
-            can_skip_cities.then_some(&under.sight),
-        );
+        let (mutated, seen_owners_opt, remembered_a_new_city) = self
+            .refresh_visibility_snapshot_inner(
+                pid,
+                visible,
+                &fresh,
+                tracks_tile_memory && !marked_this_turn,
+                can_skip_cities.then_some(&under.sight),
+            );
         fresh.clear();
         FRESH_VIS_SCRATCH.with(|cell| {
             let mut slot = cell.borrow_mut();
@@ -4196,6 +4197,13 @@ impl Game {
             && (!tracks_tile_memory || has_reconciled)
             && self.cities.generation() == cities_gen_before
             && self.map.tiles.epoch() == tiles_epoch_before
+            // ★ A city remembered for the first time is drawn from this
+            // pass's sight alone. A district of it seen on an earlier pass
+            // of the turn, before the city was known, is in the wider sight
+            // but not in the memory, so keeping the wider sight would let the
+            // next pass that sees the district again skip the cities and
+            // never record it (CIVVIS_MEMORY_AUDIT: a Gaul's Oppidum at Deity).
+            && !remembered_a_new_city
             && !under.sight.is_subset_of(visible);
         if preserved_wider_sight {
             under.sight.union_with_span(visible, span.0, span.1);
@@ -5640,7 +5648,7 @@ impl Game {
         fresh: &[(u32, Pos)],
         mark_all_seen: bool,
         skip_cities_prev_sight: Option<&TileBits>,
-    ) -> (bool, Option<u64>) {
+    ) -> (bool, Option<u64>, bool) {
         // The tiles of `fresh` the seat has not explored, in `fresh`'s own
         // (position) order: what `BTreeSet::difference` yields, asked of the
         // explored set's hashed index. ★ The ordered difference merges the two
@@ -5674,6 +5682,7 @@ impl Game {
         let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
+        let mut remembered_a_new_city = false;
         if self.track_fog_memory && observed_seat {
             let turn = self.turn;
             let mut tiles: Vec<(Pos, RememberedTile)> = Vec::new();
@@ -5843,6 +5852,7 @@ impl Game {
                     }
                     let memory = self.remember_city_for_viewer(city, pid, visible);
                     if previous.is_none_or(|prev| prev != &memory) {
+                        remembered_a_new_city |= previous.is_none();
                         cities.push(memory);
                     }
                 }
@@ -5965,7 +5975,7 @@ impl Game {
                     }
                 });
             }
-            return (mutated, seen_city_owners);
+            return (mutated, seen_city_owners, remembered_a_new_city);
         }
 
         let mut continent_mask: u64 = 0;
@@ -6086,7 +6096,7 @@ impl Game {
                 }
             }
         }
-        (true, seen_city_owners)
+        (true, seen_city_owners, remembered_a_new_city)
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of
