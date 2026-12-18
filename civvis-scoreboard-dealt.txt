@@ -458,3 +458,4 @@ civvis-t12-20261218T054055Z -> religious c6ndr DIFFICULTY_DEITY rhai-5
 civvis-t12-20261218T074120Z -> science c6 DIFFICULTY_DEITY rhai-5
 civvis-t12-20261218T094201Z -> domination duel DIFFICULTY_IMMORTAL rhai-5
 civvis-t12-20261218T114312Z -> domination duel DIFFICULTY_DEITY rhai-5
+civvis-t12-20261218T134524Z -> religious c6ndr DIFFICULTY_DEITY rhai-5
