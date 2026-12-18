@@ -126,8 +126,7 @@ fn pingala_stays_home_only_on_a_culture_seat_with_the_gene() {
 
 /// `pingala-runway-reads-the-rate`: our capital with Pingala seated at 100
 /// Loyalty and a new city at `loyalty` changing by `rate` a turn (the host's
-/// measured figure), on a Culture seat keeping her home, with
-/// `loyalty-rate-alarm` off as the live tourney runs it.
+/// measured figure), on a Culture seat keeping her home.
 fn runway_board(loyalty: f64, rate: f64) -> (Game, AdvancedAi, u32, u32) {
     use crate::game::GovernorState;
     use std::sync::Arc;
@@ -168,7 +167,6 @@ fn runway_board(loyalty: f64, rate: f64) -> (Game, AdvancedAi, u32, u32) {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_keeps_pingala_home();
     ai.base.pingala_loyalty_runway = ai.culture_pingala_stays_home(&g).map(|(_, runway)| runway);
-    assert!(!ai.base.loyalty_rate_alarm);
     (g, ai, capital, frontier)
 }
 

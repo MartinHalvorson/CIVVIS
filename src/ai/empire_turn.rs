@@ -615,30 +615,17 @@ impl BasicAi {
     /// recovering — it just is not the MOST urgent one if something else is
     /// visibly bleeding out faster.
     ///
-    /// Returns `None` when the flag is off, so a frozen controller keeps the old
-    /// level-only behaviour exactly.
+    /// The level threshold alone: the rate-ranked reading (`loyalty-rate-alarm`)
+    /// was removed on 2026-12-18 after it lost in the tournament.
     pub(crate) fn loyalty_emergency(&self, g: &Game, cid: u32) -> Option<f64> {
         let city = g.cities.get(&cid)?;
-        if !self.loyalty_rate_alarm {
-            // Frozen behaviour: the level threshold alone, exactly as before.
-            return (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(city.loyalty);
-        }
-        let rate = g.city_loyalty_per_turn(city);
-        if rate < -f64::EPSILON {
-            // Turns of headroom left at the current rate.
-            return Some((city.loyalty / -rate).max(0.0));
-        }
-        // Stable or recovering: only the old level threshold still flags it, and
-        // it ranks behind anything actually falling.
-        (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(f64::MAX / 2.0)
+        (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(city.loyalty)
     }
 
     /// The turns a spared Governor's runway is measured against: the turns
     /// until `cid` flips.
     ///
-    /// [`Self::loyalty_emergency`] returns turns only while
-    /// `loyalty_rate_alarm` is on. The live tourney withholds that gene, and
-    /// then it returns the Loyalty LEVEL, so `culture-keeps-pingala-home`'s
+    /// [`Self::loyalty_emergency`] returns the Loyalty LEVEL, so `culture-keeps-pingala-home`'s
     /// runway of about eight Online turns read as "leave below 8 Loyalty":
     /// Pingala reached Mediolanum at 6.6 Loyalty (t43, flipped t49) and
     /// Damascus at 4.5 (t62, flipped t64), each bleeding 6-11 a turn for

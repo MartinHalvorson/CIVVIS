@@ -1,19 +1,19 @@
 {
   "coverage": {
-    "named": 34,
+    "named": 33,
     "never_named": 0,
     "never_named_treatments": [],
-    "withholdable": 34
+    "withholdable": 33
   },
   "derived": {
     "firaxis_only_count": 35,
-    "live_bridge_count": 69,
-    "native_engine_repair_count": 34,
-    "withholdable_live_count": 34
+    "live_bridge_count": 68,
+    "native_engine_repair_count": 33,
+    "withholdable_live_count": 33
   },
   "genome_coverage": {
-    "measured_by_a_screen": 51,
-    "resolved_by_a_screen": 15,
+    "measured_by_a_screen": 50,
+    "resolved_by_a_screen": 14,
     "unreachable_by_any_screen": 43,
     "unreachable_toggles": [
       "activation_keeps_its_building",
@@ -127,7 +127,7 @@
       ]
     },
     "ENGINE_REPAIR_ECONOMY_TREATMENTS": {
-      "declared_count": 12,
+      "declared_count": 11,
       "items": [
         "escort-unstick",
         "buildings-before-projects",
@@ -138,13 +138,12 @@
         "amenity-district-path",
         "district-coverage",
         "slot-kind-tiebreak",
-        "loyalty-rate-alarm",
         "one-launch-pad",
         "culture-building-debt"
       ]
     },
     "ENGINE_REPAIR_TREATMENTS": {
-      "declared_count": 34,
+      "declared_count": 33,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -174,7 +173,6 @@
         "amenity-district-path",
         "district-coverage",
         "slot-kind-tiebreak",
-        "loyalty-rate-alarm",
         "one-launch-pad",
         "culture-building-debt",
         "barbarian-settler-capture",
@@ -250,7 +248,7 @@
       ]
     },
     "LIVE_BRIDGE_TREATMENTS": {
-      "declared_count": 69,
+      "declared_count": 68,
       "items": [
         "war-reinforcement",
         "come-ashore",
@@ -280,7 +278,6 @@
         "amenity-district-path",
         "district-coverage",
         "slot-kind-tiebreak",
-        "loyalty-rate-alarm",
         "one-launch-pad",
         "culture-building-debt",
         "live-trader-route",

@@ -2424,7 +2424,6 @@ class TheTableIsDerived(unittest.TestCase):
         desc = ranking.descriptions()
         self.assertGreater(len(desc), 50)
         self.assertTrue(desc["recon-replacement"].startswith("Rebuild the recon arm"))
-        self.assertTrue(desc["loyalty-rate-alarm"].startswith("Rank loyalty emergencies"))
 
     def test_reference_doc_windows_keep_the_first_full_match(self):
         """Check the window against unrestricted searches on tricky inputs."""

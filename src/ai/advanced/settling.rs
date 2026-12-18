@@ -3553,9 +3553,7 @@ impl AdvancedAi {
         )?;
         // This preference must not discard a speculative voyage in favor of
         // a confirmed plot that would immediately fail the normal forecast.
-        let loyalty = if self.base.loyalty_rate_alarm
-            || self.active_victory_target(g) == Some(VictoryTarget::Science)
-        {
+        let loyalty = if self.active_victory_target(g) == Some(VictoryTarget::Science) {
             self.settle_site_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
         } else {
             self.settle_site_frontier_loyalty_verdict_is_some_cached(g, pid, surveyed, cache)
@@ -5125,8 +5123,7 @@ impl AdvancedAi {
         // Either guard also owns safe exhaustion below, so `BasicAi` cannot
         // immediately reselect a site this controller just retired.
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        let loyalty_guard_active =
-            self.base.loyalty_rate_alarm || self.frontier_loyalty || science_targeted;
+        let loyalty_guard_active = self.frontier_loyalty || science_targeted;
         // See `settler_target_hysteresis_on`: a cached site the validation just
         // dropped stays out of the next picks, so a threat flickering at the
         // edge of sight cannot flip the settler between two sites every frame.
@@ -5227,7 +5224,7 @@ impl AdvancedAi {
                 let Some((pos, _)) = candidate else {
                     break None;
                 };
-                let verdict = if self.base.loyalty_rate_alarm || science_targeted {
+                let verdict = if science_targeted {
                     self.settle_site_loyalty_verdict_cached(g, pid, pos, &mut decision_cache)
                 } else {
                     self.settle_site_frontier_loyalty_verdict_cached(
@@ -5325,7 +5322,7 @@ impl AdvancedAi {
                 // See `relaxed_arrival_verdict`: a site the exhaustion search
                 // chose is judged at arrival by the rule that chose it.
                 self.relaxed_arrival_verdict(g, pid, current)
-            } else if self.base.loyalty_rate_alarm || science_targeted {
+            } else if science_targeted {
                 self.settle_site_loyalty_verdict(g, pid, current)
             } else {
                 self.settle_site_frontier_loyalty_verdict(g, pid, current)
@@ -5640,41 +5637,6 @@ impl AdvancedAi {
         moved
     }
 
-    /// A stalled fallback must not plant an unsupported outpost in front of a
-    /// known hostile city. Rival city centres in the live export are gated on
-    /// plots the player has revealed, so unlike a full-board scan this uses no
-    /// information the seat has not earned. A city does not move after it has
-    /// been revealed; its last reported owner is refreshed by each revealed
-    /// export, and the current war state decides whether it remains hostile.
-    pub(super) fn live_stalled_settlement_is_unsupported_frontline(
-        &self,
-        g: &Game,
-        pid: usize,
-        here: Pos,
-    ) -> Option<(i32, i32)> {
-        // `loyalty_rate_alarm` is a live-bridge-only flag. Reuse that boundary
-        // because this is another current-board survival repair, rather than
-        // changing an evaluator or tournament Settler fallback.
-        if !self.base.loyalty_rate_alarm {
-            return None;
-        }
-        let friendly_distance = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|city| g.wdist(here, g.cities[&city].pos))
-            .min()?;
-        g.cities
-            .values()
-            .filter(|city| city.owner != pid && g.is_at_war(pid, city.owner))
-            .map(|city| g.wdist(here, city.pos))
-            .filter(|enemy_distance| {
-                *enemy_distance <= STALLED_SETTLEMENT_ENEMY_CITY_REACH
-                    && *enemy_distance < friendly_distance
-            })
-            .min()
-            .map(|enemy_distance| (enemy_distance, friendly_distance))
-    }
-
     /// A city here beats no city, once the settler has given up on reaching a
     /// better one.
     ///
@@ -5732,7 +5694,7 @@ impl AdvancedAi {
         // forecast, plus the always-shipped frontier guard. An explicit
         // Science lane opts into the full verdict as well.
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        let loyalty_verdict = if self.base.loyalty_rate_alarm || science_targeted {
+        let loyalty_verdict = if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, here)
         } else {
             self.settle_site_frontier_loyalty_verdict(g, pid, here)
@@ -5741,20 +5703,6 @@ impl AdvancedAi {
             think!(self.journal(), Expansion, Detail,
                    "Settler declines a loyalty-doomed fallback at {here:?}";
                    "{why}; the fallback site is retired rather than founded"; here);
-            self.settler_dead_sites.entry(uid).or_default().insert(
-                here,
-                g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-            );
-            return false;
-        }
-        if let Some((enemy_distance, friendly_distance)) =
-            self.live_stalled_settlement_is_unsupported_frontline(g, pid, here)
-        {
-            think!(self.journal(), Expansion, Detail,
-                   "Settler declines an unsupported frontier at {here:?}";
-                   "a known hostile city is {enemy_distance} tiles away, closer than \
-                    the nearest friendly city at {friendly_distance}; the fallback site \
-                    is retired rather than founded"; here);
             self.settler_dead_sites.entry(uid).or_default().insert(
                 here,
                 g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),

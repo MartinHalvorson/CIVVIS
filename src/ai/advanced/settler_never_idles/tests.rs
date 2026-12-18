@@ -336,7 +336,6 @@ fn a_settler_whose_every_site_was_retired_walks_under_the_gene_and_holds_without
         g.units.get_mut(&settler).expect("settler").moves_left = 2.0;
         let mut ai = AdvancedAi::new();
         ai.enable_engine_repairs();
-        ai.enable_loyalty_rate_alarm();
         // The ledger pins the gene on; the off arm withholds it by name.
         if gene {
             ai.enable_settler_never_idles();
@@ -743,7 +742,6 @@ fn an_exhaustion_site_is_founded_on_arrival_where_the_fog_guess_would_refuse_it(
         g.units.get_mut(&settler).expect("settler").moves_left = 2.0;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        ai.enable_loyalty_rate_alarm();
         ai.enable_settler_never_idles();
         assert!(ai.frontier_loyalty, "the live seat carries the fog guess");
         ai.settler_targets.insert(settler, site);

@@ -431,12 +431,6 @@ const BORDER_PARITY_CONTACT_RADIUS: i32 = 8;
 /// safety guards; remaining exhaustion holds rather than routing the Settler
 /// through the unfiltered baseline picker.
 const SETTLE_TARGET_FORECAST_RETRIES: usize = 3;
-/// A stalled Settler may finish on the tile it reached, but not when a known
-/// enemy city can support a counterattack before our own nearest city can.
-/// Five tiles is the measured Puteoli/Ostia frontier: close enough for a
-/// defending army to project through, while still outside the immediate
-/// city-strike envelope handled by `settlement_tile_risk`.
-const STALLED_SETTLEMENT_ENEMY_CITY_REACH: i32 = 5;
 const RECOVERY_POSTURE_LIMIT: u32 = 25;
 /// The denial bar for a lane whose counter is a STOCK, not a switch.
 ///
@@ -22461,10 +22455,10 @@ impl AdvancedAi {
     }
 
     /// The host-only frontier half of the settlement Loyalty guard. It is
-    /// deliberately separate from the rate forecast below: the deployment
-    /// genome can hold `loyalty-rate-alarm` off without dropping the fog and
-    /// unresolved-border protection that `frontier-loyalty` ships for the live
-    /// Civilization VI mirror.
+    /// deliberately separate from the rate forecast below, which only a
+    /// Science seat reads: every other seat keeps the fog and unresolved-border
+    /// protection that `frontier-loyalty` ships for the live Civilization VI
+    /// mirror.
     fn settle_site_frontier_loyalty_verdict(
         &self,
         g: &Game,
@@ -22484,7 +22478,7 @@ impl AdvancedAi {
         forecast: &SiteForecast,
     ) -> Option<String> {
         // A measured native contribution is stronger evidence than the modeled
-        // rate behind `loyalty-rate-alarm`. Honor it on the ordinary live path
+        // rate of the full forecast. Honor it on the ordinary live path
         // even when no rival city is visible, including move-and-found batches.
         if g.native_settlement_pressure(pid, site).is_some() {
             if let Some((per_turn, turns)) = self.unheld_site_revolt(g, pid, site, forecast) {
@@ -22525,10 +22519,10 @@ impl AdvancedAi {
             );
         }
         // A visible major city this close is not a speculative border: its
-        // pressure is already on the mirrored board.  The default genome
-        // deliberately withholds `loyalty-rate-alarm`, but that must not turn
-        // an obvious, immediately doomed neighbour colony into a permitted
-        // settle.  Keep the broad rate forecast behind that gene; this narrow
+        // pressure is already on the mirrored board.  Outside a Science seat
+        // the broad rate forecast does not run, but that must not turn an
+        // obvious, immediately doomed neighbour colony into a permitted
+        // settle.  This narrow
         // frontier floor only prices a major city inside the same five-tile
         // radius used for an unresolved major border.
         if self.frontier_loyalty && Self::visible_major_city_near(g, pid, site) {
@@ -22547,8 +22541,8 @@ impl AdvancedAi {
     }
 
     /// The narrow, default-on frontier floor only prices a rival major city
-    /// the mirror already knows about.  Wider rate forecasting remains the
-    /// separately screened `loyalty-rate-alarm` treatment.
+    /// the mirror already knows about.  Wider rate forecasting is the Science
+    /// seat's (`settle_site_loyalty_verdict`).
     fn visible_major_city_near(g: &Game, pid: usize, site: Pos) -> bool {
         g.cities.values().any(|city| {
             city.owner != pid
@@ -25089,13 +25083,6 @@ impl AdvancedAi {
             self.strategic_governors(g, pid, &plan);
             self.relocate_governors_for_dividends(g, pid, &plan);
         }
-        // AdvancedAi owns its turn pipeline instead of delegating through
-        // BasicAi::take_turn, so explicitly retain the live-only governor
-        // emergency pass that protects an ungoverned city with a measured
-        // Loyalty collapse. The frozen controller keeps its old path.
-        if self.base.loyalty_rate_alarm {
-            self.base.reassign_governor_for_loyalty(g, pid);
-        }
         // Keep the mature ancillary systems: governments, policies, beliefs,
         // religions, and envoys. Research is already selected.
         // Under the live bridge's envoy cap, what the bounded pass left
@@ -26127,7 +26114,6 @@ mod native_settlement_pressure_forecast_tests {
             .collect();
         assert_eq!(sites.len(), 2);
         let ai = super::AdvancedAi::new();
-        assert!(!ai.base.loyalty_rate_alarm);
         assert!(!ai.frontier_loyalty);
         for site in &sites {
             assert!(super::AdvancedAi::settle_site_forecast_revolt(&game, 0, *site).is_none());

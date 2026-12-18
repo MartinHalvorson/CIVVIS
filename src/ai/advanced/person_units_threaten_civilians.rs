@@ -265,9 +265,6 @@ impl AdvancedAi {
         }
         if self.settler_site_is_dead(uid, here)
             || self.settle_site_loyalty_verdict(g, pid, here).is_some()
-            || self
-                .live_stalled_settlement_is_unsupported_frontline(g, pid, here)
-                .is_some()
             || !self.city_outlasts_every_soldier_in_reach(g, pid, uid, here, &visible)
         {
             return false;
