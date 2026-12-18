@@ -369,6 +369,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `loyalty-policy-defence` | -54 | 16.13% | 17.20% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `old-techs-before-the-beeline` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `religious-threat-spares-the-front` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `score-seat-raises-wonders-3` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `culture-building-catchup` | -59 | 16.08% | 16.77% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `contact-posture` | -60 | 16.06% | 17.27% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `peacetime-deterrence` | -61 | 16.06% | 16.87% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |

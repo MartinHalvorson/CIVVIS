@@ -458,7 +458,8 @@ class TheRealTablesAreOffOnly(unittest.TestCase):
         after = prune.analyse(ROOT)
         self.assertLessEqual(set(before["pruned"]), set(after["pruned"]))
         more = set(after["pruned"]) - set(before["pruned"])
-        self.assertGreaterEqual(len(more), 20, sorted(more))
+        # Some fields only the tables name; the count falls as genes are cut.
+        self.assertGreaterEqual(len(more), 10, sorted(more))
         # Every one of them was kept for being named, and for nothing else.
         for field in more:
             self.assertEqual(before["kept"][field], "named elsewhere in shipping code or data")

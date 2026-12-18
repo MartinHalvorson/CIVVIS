@@ -5014,11 +5014,6 @@ pub const GENES: &[Gene] = &[
     // expansion before t80 and beside a 1.5x neighbour. See
     // `advanced/score_wonders.rs`.
     Gene { tag: "score-seat-raises-wonders-2", field: "score_seat_raises_wonders_2", kind: Kind::OptIn, enable: AdvancedAi::enable_score_seat_raises_wonders_2, disable: AdvancedAi::disable_score_seat_raises_wonders_2 },
-    // Version 3: in 3 of 5 live Rome Score games of 11-15 v2's "safety first"
-    // held every lane from t80 to the tally and built nothing, with 200-
-    // Production wonders on offer for 40 turns; one lane stays open in a city
-    // ten tiles or more from every threat. See `advanced/score_wonders.rs`.
-    Gene { tag: "score-seat-raises-wonders-3", field: "score_seat_raises_wonders_3", kind: Kind::OptIn, enable: AdvancedAi::enable_score_seat_raises_wonders_3, disable: AdvancedAi::disable_score_seat_raises_wonders_3 },
     // Live Deity Rome Score lane 2026-11-12, 11 games: Settlers were born at
     // the same pace in the fast and the slow games, but took a mean 8.7
     // turns from birth to founding in the three fastest against 23.8 in the
@@ -6699,7 +6694,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("score-seat-holds-its-faith-strikes", [Some(1), Some(10), Some(-8)]),
     ("score-seat-keeps-friends", [Some(19), Some(-6), Some(-12)]),
     ("score-seat-raises-wonders-2", [Some(1), Some(12), Some(-5)]),
-    ("score-seat-raises-wonders-3", [Some(-14), Some(4), Some(-10)]),
     ("score-seat-takes-what-pays", [Some(-4), Some(0), Some(-18)]),
     ("score-seat-takes-what-pays-2", [Some(3), Some(3), Some(13)]),
     ("scout-first-opening", [Some(2), Some(-12), Some(9)]),

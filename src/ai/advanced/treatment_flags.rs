@@ -4440,18 +4440,6 @@ impl AdvancedAi {
         self.score_seat_raises_wonders_2 = false;
     }
 
-    /// Opt-in gene `score-seat-raises-wonders-3`; version three of the family,
-    /// so versions one and two are turned off. See `advanced/score_wonders.rs`.
-    pub fn enable_score_seat_raises_wonders_3(&mut self) {
-        self.score_seat_raises_wonders_2 = false;
-        self.score_seat_raises_wonders_3 = true;
-    }
-
-    /// The twin of `enable_score_seat_raises_wonders_3`.
-    pub fn disable_score_seat_raises_wonders_3(&mut self) {
-        self.score_seat_raises_wonders_3 = false;
-    }
-
     /// Opt-in gene `denial-spies-fill-every-slot-3`: denial spies fill every
     /// open slot on any aim, Science, Religion and Diplomacy included; see
     /// `advanced/denial_spies_fill_every_slot.rs`. Versions one and two are
