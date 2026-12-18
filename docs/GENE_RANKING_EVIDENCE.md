@@ -27,7 +27,7 @@ Of 50 priced genes the interval clears zero for **16 upward** and **0 downward**
 | `price-the-suzerainty` | +56 [+18, +93] | 99.8% | 1 | on | **on** |
 | `raid-pillage-prizes` | +54 [+25, +83] | 100.0% | 3 | off | **on** |
 | `recon-replacement` | +51 [+30, +72] | 100.0% | 5 | off | **on** |
-| `recorded-tactical-step` | +17 [+0, +33] | 97.5% | 5 | off | **on** |
+| `recorded-tactical-step` | +17 [+0, +33] | 97.5% | 5 | on | **on** |
 | `settle-sooner` | +35 [+14, +55] | 100.0% | 3 | off | **on** |
 | `wide-map-capacity` | +61 [+28, +93] | 100.0% | 5 | on | **on** |
 
@@ -144,15 +144,6 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
 
-## Awaiting measurement
-
-These screenable genes have no on/off result, so they receive no rank. Their displayed default remains the retained selection rather than an inference from this reporting batch.
-
-| Gene | Default | Description | Best version \| Total versions |
-|---|---|---|---:|
-| `culture-lane-hands-over-to-a-near-rival` | off (unmeasured) | Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a rival city near its capital in the opening takes Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`. | 1 \| 1 |
-| `deity-culture-lane-takes-science` | off (unmeasured) | Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture seat takes Science on its first turn; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`. | 1 \| 1 |
-
 ## Removed from the code
 
 Genes whose code has left the repository (operator directive: the bottom of the table leaves the code), listed from their last measurement:
@@ -170,12 +161,15 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `suzerain-cards` | +42 | 17.09% | 16.25% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `builder-before-the-army-3` | +40 | 17.06% | 16.60% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `culture-building-catchup-2` | +39 | 17.05% | 16.60% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `industrial-chain-debt` | +39 | 17.05% | 16.54% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `pingala-follows-research-2` | +37 | 17.03% | 16.61% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `settler-marches-alone-when-clear` | +36 | 17.02% | 16.55% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `age-closer` | +34 | 17.00% | 16.62% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `long-road-names-the-blocker` | +34 | 17.01% | 16.55% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `loyalty-rate-alarm` | +33 | 16.99% | 16.56% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `industry-before-the-army-2` | +32 | 16.99% | 16.61% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `religion-denial-needs-the-edge` | +31 | 16.98% | 16.56% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `world-leader-outvotes-the-self-votes` | +31 | 16.97% | 16.56% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `chokepoint-siting` | +30 | 16.97% | 16.57% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `city-target-meets-the-map` | +29 | 16.96% | 16.57% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `lane-policy-deck` | +29 | 16.96% | 16.37% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -198,11 +192,13 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `denial-spies-fill-every-slot-2` | +15 | 16.82% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `siege-ranged-floor` | +15 | 16.81% | 16.62% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `never-an-empty-queue` | +14 | 16.81% | 16.65% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `order-retry` | +14 | 16.81% | 16.62% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `rout-spares-a-stronger-army` | +14 | 16.80% | 16.62% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `culture-deck-seats-the-great-person-cards` | +13 | 16.80% | 16.62% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `district-planning` | +12 | 16.79% | 16.54% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `power-the-laboratory` | +12 | 16.79% | 16.65% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `stage-march-keeps-to-land` | +12 | 16.79% | 16.30% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `boost-unlock-research` | +11 | 16.78% | 16.63% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `district-lookahead-settle` | +11 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `endgame-war-runway` | +11 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `founder-temple` | +11 | 16.78% | 16.32% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -211,9 +207,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `camp-reach` | +10 | 16.77% | 16.56% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `counter-out-of-reach-takes-the-weak` | +10 | 16.76% | 16.63% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `home-defense` | +10 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
-| `industrial-chain-debt` | +10 | 16.76% | 16.38% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `unit-objective-memory` | +10 | 16.77% | 16.57% | `2026-08-24-standard-continuous-38160-total-seats.json` |
-| `housing-research` | +9 | 16.76% | 16.65% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `religion-seat-reaches-reformed-church` | +9 | 16.75% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `science-writing-before-the-luxury` | +9 | 16.75% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `siege-train-scales-with-walls` | +9 | 16.75% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -235,10 +229,9 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `amphibious-siege-train` | +3 | 16.70% | 16.64% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `joint-tactics` | +3 | 16.70% | 16.63% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `prophet-race-takes-a-district-slot-2` | +3 | 16.70% | 16.65% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `risk-is-priced` | +3 | 16.69% | 16.59% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `science-foundation-before-backlog` | +3 | 16.70% | 16.66% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `settler-site-gate` | +3 | 16.69% | 16.66% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `aluminum-ask-tops-up-gold` | +2 | 16.69% | 16.60% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `housing-research` | +2 | 16.68% | 16.66% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `rout-spares-the-counter` | +2 | 16.69% | 16.61% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `science-denial-war` | +2 | 16.69% | 16.66% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `theology-for-founders` | +2 | 16.69% | 16.64% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -254,9 +247,9 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `envoy-infrastructure` | -1 | 16.66% | 16.68% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `one-shot-recovery` | -1 | 16.66% | 16.67% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `recon-flight` | -1 | 16.66% | 16.67% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
+| `settler-threat-detour` | -1 | 16.66% | 16.67% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `front-needs-a-declarable-rival` | -2 | 16.65% | 16.73% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `quest-boost` | -2 | 16.65% | 16.67% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `world-leader-outvotes-the-self-votes` | -2 | 16.64% | 16.67% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `founding-voyage` | -3 | 16.64% | 16.67% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `science-leader-is-the-target` | -3 | 16.64% | 16.68% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `diplomatic-contender-kept` | -4 | 16.63% | 16.78% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -265,25 +258,26 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `second-front-waits-for-its-war` | -4 | 16.63% | 16.78% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `enhancer-for-the-corps` | -5 | 16.62% | 16.71% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `friendship-spares-the-prey` | -5 | 16.62% | 16.68% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `score-seat-raises-wonders-3` | -5 | 16.62% | 16.68% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `victory-deadline-budget` | -5 | 16.61% | 16.68% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `congress-banks-decided` | -6 | 16.60% | 16.73% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `front-finishes-its-capital` | -6 | 16.60% | 16.86% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `launch-commits-the-endgame` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `one-owner-per-unit` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `reinforce-before-stall` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `settler-threat-detour` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `trade-building-before-bankruptcy` | -6 | 16.61% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `arrival-waves` | -7 | 16.59% | 16.74% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `denial-war-needs-the-lane-edge` | -7 | 16.60% | 16.87% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `early-cities-keep-their-distance` | -7 | 16.60% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `fifteenth-citizen` | -7 | 16.60% | 16.74% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `first-granary-reserve-3` | -7 | 16.60% | 16.68% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `stranded-scientist-passes-the-claim` | -7 | 16.59% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `treasury-at-work-2-2` | -7 | 16.60% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `amani-follows-suzerainty` | -8 | 16.58% | 16.91% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `amani-follows-suzerainty` | -8 | 16.59% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `breaker-keeps-its-queue` | -8 | 16.58% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `counterweight-faith-is-no-threat` | -8 | 16.58% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `deterrence-waits-for-the-income` | -8 | 16.59% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `loyalty-rate-alarm` | -8 | 16.59% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `gold-income-floor` | -8 | 16.59% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `campus-through-expansion` | -9 | 16.58% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `second-front-kept-when-winning` | -9 | 16.58% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `threatened-city-reserve-2` | -9 | 16.58% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -315,18 +309,16 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `unchosen-war-keeps-the-lane` | -16 | 16.50% | 16.72% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `fortify-idle-units` | -18 | 16.49% | 16.84% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `walls-release-the-one-blow` | -18 | 16.48% | 16.73% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `boost-unlock-research` | -19 | 16.48% | 17.24% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `holdout-keeps-the-faith-war-2` | -19 | 16.48% | 16.69% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `settler-backlog-brake-2` | -19 | 16.48% | 16.75% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `spread-campaign-persists` | -19 | 16.48% | 16.86% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `war-patience` | -19 | 16.47% | 16.86% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `district-buildings-first` | -20 | 16.47% | 16.73% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `garrison-before-the-surprise` | -20 | 16.47% | 16.73% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `order-retry` | -20 | 16.47% | 16.73% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `diplomat-saves-for-the-apostle` | -21 | 16.46% | 16.74% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `launcher-war-skips-the-reserve` | -21 | 16.45% | 16.74% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `tactical-strategy` | -21 | 16.46% | 16.87% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `congress-counter-votes` | -22 | 16.44% | 16.89% | `2026-08-24-standard-continuous-38160-total-seats.json` |
-| `diplomat-saves-for-the-apostle` | -22 | 16.45% | 16.74% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `governor-expansion-lane` | -22 | 16.44% | 16.89% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `denial-spies-fill-every-slot` | -23 | 16.44% | 16.71% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `faith-war-is-no-front` | -23 | 16.43% | 16.74% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
@@ -342,7 +334,6 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `district-building-chain` | -29 | 16.37% | 16.95% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `lane-congress-ballot` | -29 | 16.38% | 16.96% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `reyna-follows-revenue` | -29 | 16.38% | 16.76% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `stranded-scientist-passes-the-claim` | -29 | 16.38% | 16.79% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `builder-worked-tile-priority` | -32 | 16.35% | 16.99% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `guns-stay-out-of-reach` | -32 | 16.35% | 16.80% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `escort-unstick-2` | -33 | 16.34% | 16.78% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -356,30 +347,30 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `research-building-catchup-3` | -37 | 16.30% | 16.70% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `siege-role` | -39 | 16.27% | 17.06% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `research-floor-holds` | -40 | 16.27% | 17.07% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `risk-is-priced` | -40 | 16.27% | 16.80% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `chop-for-expansion` | -43 | 16.23% | 16.81% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `builder-barbarian-safety` | -44 | 16.23% | 16.81% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `builder-reward-survey` | -46 | 16.21% | 17.13% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `government-ladder` | -47 | 16.20% | 16.75% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `amphibious-siege-train-2` | -48 | 16.19% | 16.75% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `captives-come-home-3` | -49 | 16.18% | 16.75% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `housing-research-2` | -49 | 16.17% | 16.72% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `naval-production-policy` | -51 | 16.16% | 17.17% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `pass-picket` | -51 | 16.16% | 16.74% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `gold-income-floor` | -53 | 16.14% | 16.84% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `garrison-walls` | -54 | 16.12% | 17.21% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `loyalty-policy-defence` | -54 | 16.13% | 17.20% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `old-techs-before-the-beeline` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `religious-threat-spares-the-front` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
-| `score-seat-raises-wonders-3` | -55 | 16.11% | 16.85% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `culture-building-catchup` | -59 | 16.08% | 16.77% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `contact-posture` | -60 | 16.06% | 17.27% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `peacetime-deterrence` | -61 | 16.06% | 16.87% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
+| `captives-come-home-3` | -62 | 16.05% | 16.78% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
+| `aluminum-ask-tops-up-gold` | -68 | 15.98% | 16.89% | `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` |
 | `holdout-keeps-the-faith-war` | -76 | 15.90% | 16.78% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `camps-close-the-age` | -83 | 15.83% | 16.79% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `campus-every-city` | -94 | 15.73% | 17.60% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `stacked-escort` | -104 | 15.63% | 17.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `governor-victory-lanes` | -110 | 15.57% | 17.78% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `settler-stack-discipline` | -116 | 15.51% | 17.83% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
-| `government-ladder` | -117 | 15.50% | 16.88% | `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` |
 | `governor-every-lane` | -173 | 14.93% | 18.38% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 
 ## How to read this
@@ -484,4 +475,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` (60,000 seats), `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` (60,000 seats), `2026-12-17-standard-continuous-60000-total-seats-20261217T215141Z-efb6.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-18-standard-continuous-60000-total-seats-20261218T042520Z-3868.json` (60,000 seats), `2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json` (60,000 seats), `2026-12-18-standard-continuous-60000-total-seats-20261217T225847Z-9e94.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
