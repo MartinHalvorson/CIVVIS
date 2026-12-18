@@ -2332,3 +2332,36 @@ fn diplomacy_epoch_and_seat_city_stamp_ignore_unrelated_gold_and_distant_city_ti
         game.cities[&p0_city].pop
     );
 }
+
+/// ★ On a map that does not wrap, a unit on the east edge sees past the edge,
+/// not past a tile on the far west edge. A distance-2 ray reads the two tiles
+/// between: here one is off the map and the other is Woods. The off-map one
+/// was folded onto the west edge as if the world were a cylinder, so a
+/// Mountain 19 columns away hid the target, and a ray kept from before a
+/// change on the west edge outlived it (`CIVVIS_RAY_CACHE_AUDIT`, 6-player
+/// Deity Inland Sea, turn 160).
+#[test]
+fn sight_on_a_map_that_does_not_wrap_never_reads_the_far_edge() {
+    let (mut game, _) = controlled_game(63_703);
+    game.map.topology = crate::world::Topology::Rectangle;
+    assert!(!game.map.topology.wraps_east_west());
+    let width = game.map.width;
+    let row = 5;
+    let k = row >> 1;
+    let q = width - 1 - k;
+    let origin = (q, row);
+    let woods = (q, row - 1);
+    let off_map = (q + 1, row - 1);
+    let target = (q + 1, row - 2);
+    let far_edge = hex::canon(off_map, width);
+    assert!(game.map.get(off_map).is_none(), "fixture: east of the edge");
+    assert!(game.map.get(far_edge).is_some(), "fixture: the folded tile");
+    assert_eq!(game.wdist(origin, target), 2);
+    game.map.tiles.get_mut(&woods).unwrap().feature = Some(crate::name!("forest"));
+    game.map.tiles.get_mut(&far_edge).unwrap().terrain = crate::name!("mountain");
+    let warrior = game.spawn_unit("warrior", 0, origin);
+    assert!(
+        game.unit_visible_tiles(warrior).contains(&target),
+        "nothing on the map stands between the warrior and the target past the edge"
+    );
+}
