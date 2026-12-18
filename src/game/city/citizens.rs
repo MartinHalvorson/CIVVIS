@@ -16,7 +16,99 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
+
+#[inline]
+fn district_strategy_audit_enabled() -> bool {
+    static STATE: AtomicU8 = AtomicU8::new(0);
+    match STATE.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            #[cold]
+            fn init() -> bool {
+                let on = std::env::var("CIVVIS_DISTRICT_STRATEGY_AUDIT")
+                    .is_ok_and(|value| value != "0" && !value.is_empty());
+                STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                on
+            }
+            init()
+        }
+    }
+}
+
+const DISTRICT_YIELD_CACHE_SETS: usize = 32;
+const DISTRICT_YIELD_CACHE_WAYS: usize = 4;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DistrictYieldKey {
+    dname: Name,
+    dpos: Pos,
+    cid: u32,
+    owner: u16,
+    nan_madol: bool,
+    turn_for_gov: u32,
+    seat_epoch: u64,
+    alliance_players_epoch: u64,
+    cities_loc_stamp: u64,
+    policies_and_city_sig: u64,
+    rules_ptr: usize,
+    slot_ptr: usize,
+}
+
+struct DistrictYieldEntry {
+    key: DistrictYieldKey,
+    rules_weak: Weak<crate::rules::Rules>,
+    slot_weak: Weak<Vec<u32>>,
+    tiles_state_id: u64,
+    secondary_tiles_state_id: u64,
+    yields: Yields,
+}
+
+struct DistrictYieldSet {
+    ways: [Option<DistrictYieldEntry>; DISTRICT_YIELD_CACHE_WAYS],
+}
+
+#[derive(Clone, Copy)]
+struct DistrictYieldTlsCtx<'a> {
+    tiles_state_id: u64,
+    turn_for_gov: u32,
+    seat_epoch: u64,
+    alliance_players_epoch: u64,
+    cities_loc_stamp: u64,
+    policies_and_city_sig: u64,
+    rules_ptr: usize,
+    slot_arc: &'a Arc<Vec<u32>>,
+    slot_ptr: usize,
+}
+
+impl DistrictYieldSet {
+    const EMPTY: Self = Self {
+        ways: [const { None }; DISTRICT_YIELD_CACHE_WAYS],
+    };
+}
+
+thread_local! {
+    static DISTRICT_YIELD_CACHE: RefCell<Box<[DistrictYieldSet; DISTRICT_YIELD_CACHE_SETS]>> =
+        RefCell::new(
+            (0..DISTRICT_YIELD_CACHE_SETS)
+                .map(|_| DistrictYieldSet::EMPTY)
+                .collect::<Vec<_>>()
+                .into_boxed_slice()
+                .try_into()
+                .unwrap_or_else(|_| unreachable!()),
+        );
+}
+
+#[inline]
+fn district_yield_set_index(key: &DistrictYieldKey) -> usize {
+    let mut h = u64::from(key.dname.id()) ^ (u64::from(key.cid) << 32);
+    h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= ((key.dpos.0 as u32 as u64) << 32) | (key.dpos.1 as u32 as u64);
+    h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    ((h ^ (h >> 32)) as usize) & (DISTRICT_YIELD_CACHE_SETS - 1)
+}
 
 struct CitizenNames {
     encampment: Name,
@@ -504,6 +596,223 @@ impl Game {
             .count()
     }
 
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn district_yields_tls_or_compute<'a>(
+        &'a self,
+        city: &City,
+        player: &Player,
+        cid: u32,
+        dname: Name,
+        dpos: (i32, i32),
+        idx: usize,
+        nan_madol: bool,
+        audit: bool,
+        map_tiles: &[Tile],
+        tls_ctx_init: &mut bool,
+        tls_ctx_val: &mut Option<DistrictYieldTlsCtx<'a>>,
+    ) -> Yields {
+        if !*tls_ctx_init {
+            *tls_ctx_init = true;
+            let tiles_state_id = self.map.tiles.state_id();
+            if tiles_state_id != 0
+                && city.owner <= usize::from(u16::MAX)
+                && !self.query_memo.policy_reads_on.get()
+                && !self.query_memo.auditing_rival_yields.get()
+                && player.attached_modifiers.is_empty()
+                && self.active_congress_effects.is_empty()
+            {
+                const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+                let mut sig = u64::from(player.anarchy_turns).wrapping_mul(MUL);
+                for &p in &player.policies {
+                    sig = (sig ^ u64::from(p.id())).wrapping_mul(MUL);
+                    sig ^= sig >> 29;
+                }
+                sig = (sig ^ (city.buildings.len() as u64)).wrapping_mul(MUL);
+                for &b in &city.buildings {
+                    sig = (sig ^ u64::from(b.id())).wrapping_mul(MUL);
+                }
+                sig = (sig ^ (city.pillaged_buildings.len() as u64)).wrapping_mul(MUL);
+                for &pb in &city.pillaged_buildings {
+                    sig = (sig ^ u64::from(pb.id())).wrapping_mul(MUL);
+                }
+                let has_mountain_wonder = self.cities.player_has_any_wonder(city.owner)
+                    && self.empire_wonder_effect(
+                        city.owner,
+                        crate::name!("mountain_commercial_industrial_theater_adjacency"),
+                    ) > 0.0;
+                sig = (sig ^ u64::from(has_mountain_wonder)).wrapping_mul(MUL);
+                sig ^= sig >> 29;
+                let turn_for_gov = if !player.governor_roster.is_empty()
+                    && player.governor_roster.values().any(|s| s.city == Some(cid))
+                {
+                    self.turn
+                } else {
+                    0
+                };
+                let seat_epoch = self.players.seat_epoch(city.owner).unwrap_or(0);
+                let alliance_players_epoch = if player.alliances.is_empty() {
+                    0
+                } else {
+                    self.players.epoch_beyond_sight()
+                };
+                let cities_loc_stamp = self.cities.location_stamp();
+                let slot_arc = self.map.tiles.slot_arc();
+                *tls_ctx_val = Some(DistrictYieldTlsCtx {
+                    tiles_state_id,
+                    turn_for_gov,
+                    seat_epoch,
+                    alliance_players_epoch,
+                    cities_loc_stamp,
+                    policies_and_city_sig: sig,
+                    rules_ptr: Arc::as_ptr(&self.rules) as usize,
+                    slot_arc,
+                    slot_ptr: Arc::as_ptr(slot_arc) as usize,
+                });
+            }
+        }
+        let Some(ctx) = *tls_ctx_val else {
+            return self
+                .district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+        };
+        let key = DistrictYieldKey {
+            dname,
+            dpos,
+            cid,
+            owner: city.owner as u16,
+            nan_madol,
+            turn_for_gov: ctx.turn_for_gov,
+            seat_epoch: ctx.seat_epoch,
+            alliance_players_epoch: ctx.alliance_players_epoch,
+            cities_loc_stamp: ctx.cities_loc_stamp,
+            policies_and_city_sig: ctx.policies_and_city_sig,
+            rules_ptr: ctx.rules_ptr,
+            slot_ptr: ctx.slot_ptr,
+        };
+        let set_idx = district_yield_set_index(&key);
+        let tls_hit = DISTRICT_YIELD_CACHE.with(|cell| {
+            let mut sets = cell.borrow_mut();
+            let set = &mut sets[set_idx];
+            // Pass 1: exact tiles_state_id or secondary_tiles_state_id.
+            // `&self.rules` and `ctx.slot_arc` are live in this frame
+            // while `rules_weak`/`slot_weak` pin `ArcInner` until
+            // eviction, avoiding atomic `strong_count()` loads on hit.
+            for w in 0..DISTRICT_YIELD_CACHE_WAYS {
+                if let Some(e) = set.ways[w].as_ref() {
+                    if e.key == key
+                        && (e.tiles_state_id == ctx.tiles_state_id
+                            || e.secondary_tiles_state_id == ctx.tiles_state_id)
+                    {
+                        let out = e.yields;
+                        if w != 0 {
+                            set.ways[..=w].rotate_right(1);
+                        }
+                        return Some(out);
+                    }
+                }
+            }
+            // Pass 2: single-write reconciliation outside 1-hex neighborhood.
+            for w in 0..DISTRICT_YIELD_CACHE_WAYS {
+                let Some(e) = set.ways[w].as_mut() else {
+                    continue;
+                };
+                if e.key != key {
+                    continue;
+                }
+                let unchanged_primary = self
+                    .map
+                    .tiles
+                    .single_writes_since_state(e.tiles_state_id)
+                    .is_some_and(|ws| {
+                        ws.len() <= 256
+                            && ws.iter().all(|&(_, _, p)| {
+                                p.is_some_and(|wpos| self.wdist_capped(wpos, dpos, 2) > 1)
+                            })
+                    });
+                if unchanged_primary {
+                    e.secondary_tiles_state_id = e.tiles_state_id;
+                    e.tiles_state_id = ctx.tiles_state_id;
+                    let out = e.yields;
+                    if w != 0 {
+                        set.ways[..=w].rotate_right(1);
+                    }
+                    return Some(out);
+                }
+                if e.secondary_tiles_state_id != 0 {
+                    let unchanged_sec = self
+                        .map
+                        .tiles
+                        .single_writes_since_state(e.secondary_tiles_state_id)
+                        .is_some_and(|ws| {
+                            ws.len() <= 256
+                                && ws.iter().all(|&(_, _, p)| {
+                                    p.is_some_and(|wpos| self.wdist_capped(wpos, dpos, 2) > 1)
+                                })
+                        });
+                    if unchanged_sec {
+                        e.secondary_tiles_state_id = ctx.tiles_state_id;
+                        let out = e.yields;
+                        if w != 0 {
+                            set.ways[..=w].rotate_right(1);
+                        }
+                        return Some(out);
+                    }
+                }
+            }
+            None
+        });
+        if let Some(hit) = tls_hit {
+            if audit {
+                let fresh = self
+                    .district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+                let bits = |y: Yields| {
+                    [
+                        y.food.to_bits(),
+                        y.production.to_bits(),
+                        y.gold.to_bits(),
+                        y.science.to_bits(),
+                        y.culture.to_bits(),
+                        y.faith.to_bits(),
+                    ]
+                };
+                assert_eq!(
+                    bits(hit),
+                    bits(fresh),
+                    "CIVVIS_DISTRICT_STRATEGY_AUDIT: stale district yield cache for city {cid} district {dname} at {dpos:?} turn {}",
+                    self.turn
+                );
+            }
+            return hit;
+        }
+        let fresh =
+            self.district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+        DISTRICT_YIELD_CACHE.with(|cell| {
+            let mut sets = cell.borrow_mut();
+            let set = &mut sets[set_idx];
+            let victim = set
+                .ways
+                .iter()
+                .position(|s| {
+                    s.as_ref().is_none_or(|e| {
+                        e.rules_weak.strong_count() == 0
+                            || e.slot_weak.strong_count() == 0
+                            || e.key == key
+                    })
+                })
+                .unwrap_or(DISTRICT_YIELD_CACHE_WAYS - 1);
+            set.ways[..=victim].rotate_right(1);
+            set.ways[0] = Some(DistrictYieldEntry {
+                key,
+                rules_weak: Arc::downgrade(&self.rules),
+                slot_weak: Arc::downgrade(ctx.slot_arc),
+                tiles_state_id: ctx.tiles_state_id,
+                secondary_tiles_state_id: 0,
+                yields: fresh,
+            });
+        });
+        fresh
+    }
+
     /// Build the automatic citizen governor's priorities from three layers:
     /// survival/growth, this city's current role and production, and the
     /// civilization's strengths.  Re-evaluating it from current state means a
@@ -514,13 +823,14 @@ impl Game {
     }
 
     fn citizen_strategy_with_food(&self, cid: u32) -> (CitizenStrategy, f64, f64) {
-        self.citizen_strategy_with_food_inner(cid, true)
+        self.citizen_strategy_with_food_inner(cid, true, None)
     }
 
     fn citizen_strategy_with_food_inner(
         &self,
         cid: u32,
         need_focus: bool,
+        cs_mask: Option<u16>,
     ) -> (CitizenStrategy, f64, f64) {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
@@ -547,10 +857,92 @@ impl Game {
         // so modded specialty districts inherit sensible behavior.
         let mut specialty = Yields::default();
         let mut district_food = 0.0;
-        for (name, pos) in &city.districts {
-            let dy = self.district_yields_for_city(city, *name, *pos, None);
-            district_food += dy.food;
-            specialty.add(dy);
+        if !city.districts.is_empty() {
+            let map_tiles = self.map.tiles.values().as_slice();
+            let keeps_rival = self.query_memo.keeps_rival_yields.get();
+            let audit = district_strategy_audit_enabled();
+            let mut nan_madol_opt: Option<bool> = None;
+            let mut tls_ctx_init = false;
+            let mut tls_ctx_val: Option<DistrictYieldTlsCtx<'_>> = None;
+            for &(dname, ref positions) in &city.districts.0 {
+                let encampment_disabled = keeps_rival
+                    && city.encampment_pillaged
+                    && self.district_is_family(dname, names.encampment);
+                for &dpos in positions {
+                    let idx_opt = self.map.tiles.index_of(dpos);
+                    let dy = if let Some(idx) = idx_opt {
+                        let tile = &map_tiles[idx];
+                        if tile.owner_city == Some(city.id) {
+                            let can_keep = keeps_rival
+                                && !encampment_disabled
+                                && !tile.pillaged
+                                && tile.district == Some(dname);
+                            let kept_hit = if can_keep {
+                                self.kept_district_yields(city.owner, city.id, dname, dpos)
+                            } else {
+                                None
+                            };
+                            if let Some(kept) = kept_hit {
+                                kept
+                            } else {
+                                let memo_hit = self
+                                    .query_memo
+                                    .district_yields
+                                    .borrow()
+                                    .as_ref()
+                                    .and_then(|m| m.get(&(dname, dpos)).copied());
+                                let val = if let Some(cached) = memo_hit {
+                                    cached
+                                } else {
+                                    let nan_madol =
+                                        *nan_madol_opt.get_or_insert_with(|| match cs_mask {
+                                            Some(mask) => (mask & CS_BONUS_NAN_MADOL) != 0,
+                                            None => {
+                                                (self.city_yield_cs_bonus_mask(
+                                                    city.owner,
+                                                    CS_BONUS_NAN_MADOL,
+                                                ) & CS_BONUS_NAN_MADOL)
+                                                    != 0
+                                            }
+                                        });
+                                    self.district_yields_tls_or_compute(
+                                        city,
+                                        player,
+                                        cid,
+                                        dname,
+                                        dpos,
+                                        idx,
+                                        nan_madol,
+                                        audit,
+                                        map_tiles,
+                                        &mut tls_ctx_init,
+                                        &mut tls_ctx_val,
+                                    )
+                                };
+                                if memo_hit.is_none() {
+                                    if let Some(memo) =
+                                        self.query_memo.district_yields.borrow_mut().as_mut()
+                                    {
+                                        memo.insert((dname, dpos), val);
+                                    }
+                                }
+                                if can_keep {
+                                    self.keep_district_yields(
+                                        city.owner, city.id, dname, dpos, val,
+                                    );
+                                }
+                                val
+                            }
+                        } else {
+                            self.district_yields_for_city(city, dname, dpos, idx_opt)
+                        }
+                    } else {
+                        self.district_yields_for_city(city, dname, dpos, None)
+                    };
+                    district_food += dy.food;
+                    specialty.add(dy);
+                }
+            }
         }
         let mut building_food = 0.0;
         if !city.buildings.is_empty() {
@@ -946,32 +1338,34 @@ impl Game {
         CITIZEN_SPEC_DISTRICTS.with(|cell| {
             let mut districts = cell.borrow_mut();
             districts.clear();
-            for (district, position) in &city.districts {
-                let tile = match self.map.tiles.index_of(*position) {
-                    Some(index) => &map_tiles[index],
-                    None => &self.map.tiles[position],
-                };
-                if tile.pillaged {
-                    continue;
-                }
-                let (family, base) = ctables.district(*district).unwrap_or_else(|| {
-                    let fam = self.district_family(*district);
-                    let base = self
-                        .rules
-                        .districts
-                        .get_interned(fam)
-                        .or_else(|| self.rules.districts.get_interned(*district))
-                        .map(|spec| spec.citizen_yields)
-                        .unwrap_or_default();
-                    (fam, base)
-                });
-                if city.encampment_pillaged && family == encampment {
-                    continue;
-                }
-                if base != Yields::default()
-                    && !districts.iter().any(|(existing, _)| *existing == family)
-                {
-                    districts.push((family, base));
+            for &(district, ref positions) in &city.districts.0 {
+                for &position in positions {
+                    let tile = match self.map.tiles.index_of(position) {
+                        Some(index) => &map_tiles[index],
+                        None => &self.map.tiles[&position],
+                    };
+                    if tile.pillaged {
+                        continue;
+                    }
+                    let (family, base) = ctables.district(district).unwrap_or_else(|| {
+                        let fam = self.district_family(district);
+                        let base = self
+                            .rules
+                            .districts
+                            .get_interned(fam)
+                            .or_else(|| self.rules.districts.get_interned(district))
+                            .map(|spec| spec.citizen_yields)
+                            .unwrap_or_default();
+                        (fam, base)
+                    });
+                    if city.encampment_pillaged && family == encampment {
+                        continue;
+                    }
+                    if base != Yields::default()
+                        && !districts.iter().any(|(existing, _)| *existing == family)
+                    {
+                        districts.push((family, base));
+                    }
                 }
             }
             if districts.is_empty() {
@@ -1076,10 +1470,12 @@ impl Game {
             *slots.entry(family).or_insert(0) += 1;
         }
         let mut rows = Vec::new();
-        for (district, position) in &city.districts {
-            let family = self.district_family(*district).to_string();
-            if let Some(count) = slots.remove(&family) {
-                rows.push((family, *position, count));
+        for &(district, ref positions) in &city.districts.0 {
+            for &position in positions {
+                let family = self.district_family(district).to_string();
+                if let Some(count) = slots.remove(&family) {
+                    rows.push((family, position, count));
+                }
             }
         }
         rows
@@ -1137,6 +1533,7 @@ impl Game {
     /// pass over `map.tiles`, `query_memo.tile_yields`, and `city_specialist_jobs`,
     /// and skipping `Vec<Pos>`/`Vec<String>` allocations whenever no kept plan needs
     /// to be materialized.
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn add_citizen_plan_yields(
         &self,
@@ -1245,7 +1642,7 @@ impl Game {
             }
             let keep_plan = self.kept_derivations_for(city.owner).is_some();
             let (strategy, district_food, building_food) =
-                self.citizen_strategy_with_food_inner(cid, keep_plan);
+                self.citizen_strategy_with_food_inner(cid, keep_plan, cs_mask);
             let (employed, maybe_plan) = self.city_citizen_plan_jobs_for_yields(
                 cid,
                 strategy.weights,
@@ -1285,7 +1682,7 @@ impl Game {
                 employed
             } else {
                 let (strategy, district_food, building_food) =
-                    self.citizen_strategy_with_food_inner(cid, false);
+                    self.citizen_strategy_with_food_inner(cid, false, cs_mask);
                 let (employed, _) = self.city_citizen_plan_jobs_for_yields(
                     cid,
                     custom_weights,
@@ -1714,8 +2111,10 @@ impl Game {
                 food += district_food;
                 food += building_food;
             } else {
-                for (name, pos) in &city.districts {
-                    food += self.district_yields(name, *pos).food;
+                for &(name, ref positions) in &city.districts.0 {
+                    for &pos in positions {
+                        food += self.district_yields(name, pos).food;
+                    }
                 }
                 if let Some(bf) = cached_building_food {
                     food += bf;
@@ -1831,24 +2230,6 @@ impl Game {
 
 #[inline(never)]
 fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) -> u64 {
-    #[derive(Clone, Copy)]
-    struct CandKey {
-        val: f64,
-        tier: u8,
-        idx: u8,
-    }
-    #[inline(always)]
-    fn cand_key_lt(a: CandKey, b: CandKey, cands: &[CitizenJob], idx_ordered: bool) -> bool {
-        if a.tier != b.tier {
-            a.tier < b.tier
-        } else if a.val != b.val {
-            a.val > b.val
-        } else if idx_ordered {
-            a.idx < b.idx
-        } else {
-            cands[a.idx as usize].key() < cands[b.idx as usize].key()
-        }
-    }
     let n = cands.len();
     let all_mask = if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
     if workers == 0 {
@@ -1857,6 +2238,169 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
     if workers == n {
         return all_mask;
     }
+    if idx_ordered {
+        return select_top_k_mask_ordered(cands, workers, all_mask);
+    }
+    select_top_k_mask_unordered(cands, workers, all_mask)
+}
+
+#[inline(always)]
+fn desc_f64_bits(val: f64) -> u64 {
+    let v = if val == 0.0 { 0.0 } else { val };
+    let b = v.to_bits();
+    let asc = if (b as i64) < 0 { !b } else { b ^ (1u64 << 63) };
+    !asc
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct OrderedCandKey {
+    tier: u8,
+    desc_val: u64,
+    idx: u8,
+}
+
+#[inline]
+fn select_top_k_ordered_fixed<const K: usize>(cands: &[CitizenJob]) -> u64 {
+    let mut top = [OrderedCandKey {
+        tier: 0,
+        desc_val: 0,
+        idx: 0,
+    }; K];
+    for (i, job) in cands.iter().enumerate().take(K) {
+        let k = OrderedCandKey {
+            tier: job.fallback_tier,
+            desc_val: desc_f64_bits(job.value),
+            idx: i as u8,
+        };
+        let mut j = i;
+        while j > 0 && k < top[j - 1] {
+            top[j] = top[j - 1];
+            j -= 1;
+        }
+        top[j] = k;
+    }
+    for (i, job) in cands.iter().enumerate().skip(K) {
+        let k = OrderedCandKey {
+            tier: job.fallback_tier,
+            desc_val: desc_f64_bits(job.value),
+            idx: i as u8,
+        };
+        if k < top[K - 1] {
+            let mut j = K - 1;
+            while j > 0 && k < top[j - 1] {
+                top[j] = top[j - 1];
+                j -= 1;
+            }
+            top[j] = k;
+        }
+    }
+    let mut m = 0u64;
+    for k in top {
+        m |= 1u64 << k.idx;
+    }
+    m
+}
+
+#[inline]
+fn select_drop_k_ordered_fixed<const D: usize>(cands: &[CitizenJob], all_mask: u64) -> u64 {
+    let mut worst = [OrderedCandKey {
+        tier: 0,
+        desc_val: 0,
+        idx: 0,
+    }; D];
+    for (i, job) in cands.iter().enumerate().take(D) {
+        let k = OrderedCandKey {
+            tier: job.fallback_tier,
+            desc_val: desc_f64_bits(job.value),
+            idx: i as u8,
+        };
+        let mut j = i;
+        while j > 0 && k > worst[j - 1] {
+            worst[j] = worst[j - 1];
+            j -= 1;
+        }
+        worst[j] = k;
+    }
+    for (i, job) in cands.iter().enumerate().skip(D) {
+        let k = OrderedCandKey {
+            tier: job.fallback_tier,
+            desc_val: desc_f64_bits(job.value),
+            idx: i as u8,
+        };
+        if k > worst[D - 1] {
+            let mut j = D - 1;
+            while j > 0 && k > worst[j - 1] {
+                worst[j] = worst[j - 1];
+                j -= 1;
+            }
+            worst[j] = k;
+        }
+    }
+    let mut drop_mask = 0u64;
+    for k in worst {
+        drop_mask |= 1u64 << k.idx;
+    }
+    all_mask & !drop_mask
+}
+
+#[inline(never)]
+fn select_top_k_mask_ordered(cands: &[CitizenJob], workers: usize, all_mask: u64) -> u64 {
+    let n = cands.len();
+    let drop_k = n - workers;
+    match workers {
+        1 => return select_top_k_ordered_fixed::<1>(cands),
+        2 => return select_top_k_ordered_fixed::<2>(cands),
+        3 => return select_top_k_ordered_fixed::<3>(cands),
+        4 => return select_top_k_ordered_fixed::<4>(cands),
+        5 => return select_top_k_ordered_fixed::<5>(cands),
+        6 => return select_top_k_ordered_fixed::<6>(cands),
+        _ => {}
+    }
+    match drop_k {
+        1 => return select_drop_k_ordered_fixed::<1>(cands, all_mask),
+        2 => return select_drop_k_ordered_fixed::<2>(cands, all_mask),
+        3 => return select_drop_k_ordered_fixed::<3>(cands, all_mask),
+        _ => {}
+    }
+    let mut keys = [std::mem::MaybeUninit::<OrderedCandKey>::uninit(); 64];
+    for (idx, job) in cands.iter().enumerate() {
+        keys[idx].write(OrderedCandKey {
+            tier: job.fallback_tier,
+            desc_val: desc_f64_bits(job.value),
+            idx: idx as u8,
+        });
+    }
+    // SAFETY: `keys[..n]` were all initialized above (`n <= 64`).
+    let slice =
+        unsafe { std::slice::from_raw_parts_mut(keys.as_mut_ptr().cast::<OrderedCandKey>(), n) };
+    slice.select_nth_unstable(workers - 1);
+    let mut m = 0u64;
+    for k in &slice[..workers] {
+        m |= 1u64 << k.idx;
+    }
+    m
+}
+
+#[cold]
+#[inline(never)]
+fn select_top_k_mask_unordered(cands: &[CitizenJob], workers: usize, all_mask: u64) -> u64 {
+    #[derive(Clone, Copy)]
+    struct CandKey {
+        val: f64,
+        tier: u8,
+        idx: u8,
+    }
+    #[inline(always)]
+    fn cand_key_lt(a: CandKey, b: CandKey, cands: &[CitizenJob]) -> bool {
+        if a.tier != b.tier {
+            a.tier < b.tier
+        } else if a.val != b.val {
+            a.val > b.val
+        } else {
+            cands[a.idx as usize].key() < cands[b.idx as usize].key()
+        }
+    }
+    let n = cands.len();
     if workers == 1 {
         let mut best = CandKey {
             val: cands[0].value,
@@ -1869,7 +2413,7 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
                 tier: job.fallback_tier,
                 idx: i as u8,
             };
-            if cand_key_lt(k, best, cands, idx_ordered) {
+            if cand_key_lt(k, best, cands) {
                 best = k;
             }
         }
@@ -1886,7 +2430,7 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
             tier: cands[1].fallback_tier,
             idx: 1,
         };
-        let (mut b0, mut b1) = if cand_key_lt(k1, k0, cands, idx_ordered) {
+        let (mut b0, mut b1) = if cand_key_lt(k1, k0, cands) {
             (k1, k0)
         } else {
             (k0, k1)
@@ -1897,8 +2441,8 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
                 tier: job.fallback_tier,
                 idx: i as u8,
             };
-            if cand_key_lt(k, b1, cands, idx_ordered) {
-                if cand_key_lt(k, b0, cands, idx_ordered) {
+            if cand_key_lt(k, b1, cands) {
+                if cand_key_lt(k, b0, cands) {
                     b1 = b0;
                     b0 = k;
                 } else {
@@ -1926,12 +2470,12 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
                 idx: 2,
             },
         ];
-        if cand_key_lt(top[1], top[0], cands, idx_ordered) {
+        if cand_key_lt(top[1], top[0], cands) {
             top.swap(0, 1);
         }
-        if cand_key_lt(top[2], top[1], cands, idx_ordered) {
+        if cand_key_lt(top[2], top[1], cands) {
             top.swap(1, 2);
-            if cand_key_lt(top[1], top[0], cands, idx_ordered) {
+            if cand_key_lt(top[1], top[0], cands) {
                 top.swap(0, 1);
             }
         }
@@ -1941,9 +2485,9 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
                 tier: job.fallback_tier,
                 idx: i as u8,
             };
-            if cand_key_lt(k, top[2], cands, idx_ordered) {
-                if cand_key_lt(k, top[1], cands, idx_ordered) {
-                    if cand_key_lt(k, top[0], cands, idx_ordered) {
+            if cand_key_lt(k, top[2], cands) {
+                if cand_key_lt(k, top[1], cands) {
+                    if cand_key_lt(k, top[0], cands) {
                         top[2] = top[1];
                         top[1] = top[0];
                         top[0] = k;
@@ -1970,7 +2514,7 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
                 tier: job.fallback_tier,
                 idx: i as u8,
             };
-            if cand_key_lt(worst, k, cands, idx_ordered) {
+            if cand_key_lt(worst, k, cands) {
                 worst = k;
             }
         }
@@ -1987,7 +2531,7 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
             tier: cands[1].fallback_tier,
             idx: 1,
         };
-        let (mut w0, mut w1) = if cand_key_lt(k0, k1, cands, idx_ordered) {
+        let (mut w0, mut w1) = if cand_key_lt(k0, k1, cands) {
             (k1, k0)
         } else {
             (k0, k1)
@@ -1998,8 +2542,8 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
                 tier: job.fallback_tier,
                 idx: i as u8,
             };
-            if cand_key_lt(w1, k, cands, idx_ordered) {
-                if cand_key_lt(w0, k, cands, idx_ordered) {
+            if cand_key_lt(w1, k, cands) {
+                if cand_key_lt(w0, k, cands) {
                     w1 = w0;
                     w0 = k;
                 } else {
@@ -2026,8 +2570,6 @@ fn select_top_k_mask(cands: &[CitizenJob], workers: usize, idx_ordered: bool) ->
             std::cmp::Ordering::Less
         } else if a.val < b.val {
             std::cmp::Ordering::Greater
-        } else if idx_ordered {
-            a.idx.cmp(&b.idx)
         } else {
             cands[a.idx as usize]
                 .key()
