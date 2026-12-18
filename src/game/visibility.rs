@@ -3818,9 +3818,21 @@ impl Game {
         let result = actions(self);
         self.visibility_batch.depth -= 1;
         if self.visibility_batch.depth == 0 {
+            let players_before = self.players.epoch_beyond_sight();
             match pool {
                 Some(pool) => self.flush_deferred_visibility_parallel(pool),
                 None => self.flush_deferred_visibility(),
+            }
+            // ★ The flush runs after the seat's last action, outside any
+            // `Game::apply`, and it records contacts: a seat that now sees a
+            // city-state's unit meets it and takes its first envoy, and with
+            // it a suzerain's bonus. Kept city yields, luxury sets and splits
+            // would answer from before the meeting. Found by
+            // `gene_screen --audit-kept-yields` (fjords, turn 15: a capital's
+            // Gold kept at 7.0 while the board gave 9.8). A flush that wrote
+            // only sight leaves them standing.
+            if self.players.epoch_beyond_sight() != players_before {
+                self.board_written();
             }
         }
         result
@@ -6618,5 +6630,7 @@ impl SightSet for GridSight<'_> {
     }
 }
 
+#[cfg(test)]
+mod kept_yields_meeting_tests;
 #[cfg(test)]
 mod sight_arc_cache_tests;
