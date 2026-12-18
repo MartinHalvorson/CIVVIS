@@ -36,6 +36,7 @@
     "defense": -2
   },
   "floodplains": {
+    "stays_under_districts": true,
     "appeal": -1,
     "yields": {
       "food": 2
@@ -43,11 +44,13 @@
     "defense": -2
   },
   "grassland_floodplains": {
+    "stays_under_districts": true,
     "appeal": -1,
     "yields": {},
     "defense": -2
   },
   "plains_floodplains": {
+    "stays_under_districts": true,
     "appeal": -1,
     "yields": {},
     "defense": -2
@@ -71,7 +74,9 @@
     "impassable": true,
     "volcano": true
   },
-  "volcanic_soil": {},
+  "volcanic_soil": {
+    "stays_under_districts": true
+  },
   "impact_zone": {
     "impassable": true
   },

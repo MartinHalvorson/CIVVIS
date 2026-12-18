@@ -125,3 +125,41 @@ fn a_dam_foundation_up_the_river_closes_the_citys_dam() {
         "a Dam's foundation up the river takes the river"
     );
 }
+
+/// ★ Floodplains stay under a district, as Gathering Storm's
+/// `ValidDistrictPlacement` keeps them, so a flood reaches a district on its
+/// river until a Dam stands. Every district used to clear them: no flood ever
+/// touched a district, and a Dam protected nothing built on its river.
+#[test]
+fn floodplains_stay_under_a_district_and_a_flood_reaches_it() {
+    let (mut game, cid, _) = city_on_a_long_river();
+    game.players[0].techs.insert(crate::name!("writing"));
+    let site = game
+        .district_sites(cid, crate::name!("campus"))
+        .into_iter()
+        .find(|tile| game.map.tiles[tile].feature == Some(crate::name!("grassland_floodplains")))
+        .expect("a Campus site on the floodplains");
+    assert!(game.place_district_foundation(0, cid, "campus", site));
+    assert_eq!(
+        game.map.tiles[&site].feature,
+        Some(crate::name!("grassland_floodplains")),
+        "the foundation keeps the floodplains"
+    );
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    assert!(game.complete_item(0, cid, &campus));
+    assert_eq!(game.map.tiles[&site].district, Some(crate::name!("campus")));
+    assert_eq!(
+        game.map.tiles[&site].feature,
+        Some(crate::name!("grassland_floodplains")),
+        "the finished Campus keeps the floodplains"
+    );
+    assert!(!game.map.tiles[&site].pillaged);
+    game.resolve_flood(&[site]);
+    assert!(
+        game.map.tiles[&site].pillaged,
+        "the flood reaches the Campus"
+    );
+}

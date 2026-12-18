@@ -4342,6 +4342,18 @@ impl Game {
         Ok(())
     }
 
+    /// ★ Whether a district or wonder built on `pos` keeps the feature there
+    /// (`FeatureSpec::stays_under_districts`: Floodplains and Volcanic Soil).
+    /// Every district and wonder used to clear it, so no flood ever reached a
+    /// district and a Dam protected nothing that stood on its river.
+    pub(super) fn feature_stays_under_districts(&self, pos: Pos) -> bool {
+        self.map
+            .get(pos)
+            .and_then(|tile| tile.feature.as_deref())
+            .and_then(|feature| self.rules.features.get(feature))
+            .is_some_and(|spec| spec.stays_under_districts)
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -4364,7 +4376,8 @@ impl Game {
         // mirror the host may already be offering a different discount.
         let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
-        let preserve_feature = self.players[pid].civ == "Vietnam" && spec.specialty;
+        let preserve_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
+            || self.feature_stays_under_districts(pos);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
         tile.improvement = None;

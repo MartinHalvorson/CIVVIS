@@ -131,10 +131,13 @@ impl Game {
                 .collect();
             sites.sort();
             for site in sites.into_iter().take(free_canals) {
+                let keeps_feature = self.feature_stays_under_districts(site);
                 let tile = self.map.tiles.get_mut(&site).unwrap();
                 tile.district = Some(crate::name!("canal"));
                 tile.improvement = None;
-                tile.feature = None;
+                if !keeps_feature {
+                    tile.feature = None;
+                }
                 tile.pillaged = false;
                 self.cities
                     .get_mut(&cid)
@@ -516,7 +519,8 @@ impl Game {
                     return false;
                 }
                 let spec = self.rules.districts[district].clone();
-                let preserve_feature = self.players[pid].civ == "Vietnam" && spec.specialty;
+                let preserve_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
+                    || self.feature_stays_under_districts(*pos);
                 let t = self.map.tiles.get_mut(pos).unwrap();
                 t.district = Some(*district);
                 t.district_foundation = None;
@@ -628,11 +632,14 @@ impl Game {
                     format!("completed {}", pretty(wonder)),
                     Some(*pos),
                 );
+                let keeps_feature = self.feature_stays_under_districts(*pos);
                 let tile = self.map.tiles.get_mut(pos).unwrap();
                 tile.wonder = Some(Name::new(wonder));
                 tile.improvement = None;
                 tile.pillaged = false;
-                tile.feature = None;
+                if !keeps_feature {
+                    tile.feature = None;
+                }
                 self.cities
                     .get_mut(&cid)
                     .unwrap()

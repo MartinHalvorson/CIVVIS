@@ -254,6 +254,14 @@ pub struct FeatureSpec {
     /// 40 times and was refused every time.
     #[serde(default)]
     pub blocks_district: bool,
+    /// `Features_XP2.ValidDistrictPlacement` (Gathering Storm sets
+    /// `ValidWonderPlacement` on the same rows): a district or wonder is built
+    /// over this feature and the feature stays under it, so a flood or an
+    /// eruption still reaches what stands there. The three Floodplains and
+    /// Volcanic Soil. Only a removable feature (Woods, Rainforest, Marsh) is
+    /// cleared, as a City Center clears it (`Game::prepare_city_center`).
+    #[serde(default)]
+    pub stays_under_districts: bool,
     /// Present on every Natural Wonder and on nothing else: the ground the map
     /// generator is allowed to seat it on.
     #[serde(default)]

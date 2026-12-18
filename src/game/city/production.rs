@@ -4758,12 +4758,9 @@ impl Game {
                             // pangaea, turn 106). While the city can still take
                             // a Dam, a write on any tile a Dam can stand on is
                             // not far enough. Such a tile is known by its two
-                            // river edges alone: a Dam's foundation clears the
-                            // floodplains it is placed on
-                            // (`place_district_foundation`), so the tile it was
-                            // written on no longer reads as floodplains
-                            // (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`, 8-player Deity
-                            // pangaea, turn 140).
+                            // river edges alone, which nothing built on it
+                            // changes (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`, 8-player
+                            // Deity pangaea, turn 140).
                             let names = ProductionNames::get();
                             let watches_river_dams = self
                                 .cities
