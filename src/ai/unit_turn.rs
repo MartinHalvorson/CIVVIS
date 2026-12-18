@@ -1909,7 +1909,13 @@ impl BasicAi {
         pid: usize,
         camp_radius: i32,
     ) -> bool {
-        Self::barbarian_presence_at_home_inner(g, pid, camp_radius, self.naval_threat_triage)
+        Self::barbarian_presence_at_home_inner(
+            g,
+            pid,
+            camp_radius,
+            self.naval_threat_triage,
+            self.fog_honest_targets,
+        )
     }
 
     /// A harmless ship is not a strategic alarm, but a legal shot into it is
