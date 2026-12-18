@@ -223,10 +223,6 @@ pub const GENES: &[Gene] = &[
     // And a three-hop loop back to the start is no better than a two-hop
     // one. See `whole_turn_backtrack_guard`.
     Gene { tag: "whole-turn-backtrack-guard", field: "whole_turn_backtrack_guard", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_whole_turn_backtrack_guard, disable: AdvancedAi::disable_whole_turn_backtrack_guard },
-    // Reading the enemy. The `3.0` "we dominate here" sentinel fires on
-    // 53.3% of force decisions, and two thirds of those are objectives
-    // that are not cities.
-    Gene { tag: "blind-objective-strength", field: "blind_objective_strength", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_blind_objective_strength, disable: AdvancedAi::disable_blind_objective_strength },
     Gene { tag: "blind-objective-units", field: "blind_objective_units", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_blind_objective_units, disable: AdvancedAi::disable_blind_objective_units },
     Gene { tag: "relief-targets-the-siege", field: "relief_targets_the_siege", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_relief_targets_the_siege, disable: AdvancedAi::disable_relief_targets_the_siege },
     // ⚠ `desired_military` is `2 * city_count` at war — a headcount keyed to
@@ -290,15 +286,6 @@ pub const GENES: &[Gene] = &[
     // attack nor capture, so nothing retreats from one. See
     // `barbarian_scouts_are_scouts`.
     Gene { tag: "barbarian-scouts-are-scouts", field: "barbarian_scouts_are_scouts", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_barbarian_scouts_are_scouts, disable: AdvancedAi::disable_barbarian_scouts_are_scouts },
-    // And a raider is cheaper to kill than a major: over the repaired
-    // bridge our 225 melee attacks killed 119 and cost 6 attackers, while
-    // the barbarians attacked us 867 times to our 290. See
-    // `BasicAi::barbarian_bargain`.
-    // And a raider is cheaper to kill than a major: 225 melee attacks over
-    // the repaired bridge killed 119 and cost 6 attackers, while the
-    // barbarians attacked us 867 times to our 290. See
-    // `BasicAi::barbarian_bargain`.
-    Gene { tag: "barbarian-bargain", field: "barbarian_bargain", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_barbarian_bargain, disable: AdvancedAi::disable_barbarian_bargain },
     // And a ring of shooters is answered by a shooter: they field 45 % of
     // their attacks ranged to our 22 %, and our ranged attacks have never
     // lost the attacker. See `BasicAi::barbarian_ranged_answer`.

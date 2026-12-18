@@ -2704,7 +2704,6 @@ mod tests {
                 ("siege_commitment", ai.siege_commitment),
                 ("relief_targets_the_siege", ai.relief_targets_the_siege),
                 ("blind_objective_units", ai.blind_objective_units),
-                ("blind_objective_strength", ai.blind_objective_strength),
                 (
                     "army_target_weighs_the_enemy",
                     ai.army_target_weighs_the_enemy,

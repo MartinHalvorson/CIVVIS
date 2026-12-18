@@ -287,12 +287,6 @@ const BARBARIAN_RESPONSE_RECALL_RANGE: i32 = 10;
 /// garrison. Deliberately NOT a gene: the genome is pinned at 40.
 const CAMP_BOUNTY_PARTY: usize = 2;
 
-/// How much cheaper a barbarian is to attack than the same fight against a
-/// major. See `barbarian_bargain`. Eight points is the size of the whole
-/// `strength_drive` term, so it moves a marginal trade without ever inverting
-/// the Recon penalty (+14) that keeps scouts out of fights.
-pub(crate) const BARBARIAN_BARGAIN_DISCOUNT: f64 = 8.0;
-
 /// A raider may operate this far from the camp that raised it. The camp's
 /// scout supplies the target; this leash keeps a successful raid from turning
 /// into an all-map chase that abandons the outpost.
@@ -2763,37 +2757,6 @@ pub struct BasicAi {
     /// is the fallback if the sharper one is refused. Opt-in gene
     /// `deals-at-the-ceiling`.
     pub(crate) deals_at_the_ceiling: bool,
-    /// ★★★★★ WE DO NOT LOSE THE FIGHTS. WE DO NOT TAKE ENOUGH OF THEM.
-    ///
-    /// MEASURED across every live run since the melee bridge was repaired
-    /// (#2223), counting `combat` events:
-    ///
-    /// | | attacks | kills | attacker died |
-    /// |---|---:|---:|---:|
-    /// | ours, melee | 225 | 119 (53 %) | **6 (2.7 %)** |
-    /// | ours, ranged | 65 | 34 (52 %) | **0** |
-    /// | barbarians, melee | 479 | | |
-    /// | barbarians, ranged | 388 | | |
-    ///
-    /// Our attacks are good: better than even odds of a kill, and the attacker
-    /// dies once in thirty-seven. **The barbarians simply attack us three times
-    /// as often — 867 against 290.** The early window is a 0.71 exchange
-    /// (44 kills for 62 losses over seven runs) not because our swings are bad
-    /// but because we take so few of them.
-    ///
-    /// `attack_threshold` prices a fight the way a major-war fight is priced.
-    /// A barbarian is not that: there is no war weariness, no retaliation to
-    /// invite, no peace to lose, the camp respawns whatever we do, and killing
-    /// the unit is the only exit from the zone-of-control lock that strands our
-    /// Settlers. So a trade that is marginal against Persia is worth taking
-    /// against a raider, and this flag says so with one number.
-    ///
-    /// ⚠ Deliberately NOT a licence for Recon: the doctrine term already adds
-    /// +14 for a scout, so a −8 discount still leaves it +6 and scouts keep out
-    /// of fights. The barbarian controller never gets it (`!self.barb`).
-    ///
-    /// Entrant `live_without_barbarian_bargain`; treatment `barbarian-bargain`.
-    pub(crate) barbarian_bargain: bool,
     /// ★★★★★ WE ANSWER SLINGERS AND ARCHERS WITH SPEARMEN.
     ///
     /// `barbarian_defense_item` asks for a MELEE-capable land defender
@@ -3644,22 +3607,7 @@ impl BasicAi {
                 _ => 0.0,
             }
         };
-        // A raider's life is cheaper than a major's: no war weariness, no
-        // retaliation invited, no peace to lose, the camp respawns whatever we
-        // do, and killing the unit is the only exit from the zone-of-control
-        // lock that strands our Settlers. See `barbarian_bargain`.
-        let bargain = if self.barbarian_bargain
-            && !self.barb
-            && g.barb_pid.is_some_and(|barb| {
-                g.unit_ids_at(target)
-                    .iter()
-                    .any(|other| g.units[other].owner == barb)
-            }) {
-            BARBARIAN_BARGAIN_DISCOUNT
-        } else {
-            0.0
-        };
-        self.w.attack_floor + role + target_adjustment - strength_drive - bargain
+        self.w.attack_floor + role + target_adjustment - strength_drive
     }
 
     /// Non-generic actions that define a unit's strategic job. Fast raiders
@@ -4124,15 +4072,6 @@ impl BasicAi {
 
     pub fn disable_siege_preempts_the_queue(&mut self) {}
 
-    /// Price a raider's life below a major's. See `barbarian_bargain`.
-    pub fn enable_barbarian_bargain(&mut self) {
-        self.barbarian_bargain = true;
-    }
-
-    pub fn disable_barbarian_bargain(&mut self) {
-        self.barbarian_bargain = false;
-    }
-
     /// The whole peacetime field army answers home threats and a camp in
     /// reach outranks the countryside. See `camp_party`.
     pub fn enable_camp_party(&mut self) {
@@ -4270,7 +4209,6 @@ impl BasicAi {
             barbarian_heretic_hunt: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
-            barbarian_bargain: false,
             barbarian_ranged_answer: false,
             city_strikes_left_to_the_planner: false,
             camp_bounty_claims: BTreeMap::new(),

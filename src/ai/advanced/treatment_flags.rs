@@ -3043,17 +3043,6 @@ impl AdvancedAi {
         self.base.disable_barbarian_ranged_answer();
     }
 
-    /// Price a fight against a barbarian below a fight against a major, since
-    /// barbarians carry no war costs. See `BasicAi::barbarian_bargain`;
-    /// withheld by `barbarian-bargain`.
-    pub fn enable_barbarian_bargain(&mut self) {
-        self.base.enable_barbarian_bargain();
-    }
-
-    pub fn disable_barbarian_bargain(&mut self) {
-        self.base.disable_barbarian_bargain();
-    }
-
     /// Deliberate camp clearing as a peacetime errand. See
     /// `BasicAi::camp_bounty`; entrant `advanced_camp_bounty`.
     pub fn enable_camp_bounty(&mut self) {

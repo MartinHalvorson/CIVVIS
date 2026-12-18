@@ -1121,8 +1121,6 @@ impl AdvancedAi {
             .battlefront_observation
             .then(|| self.remembered_city(city.id))
             .flatten();
-        let conservative_unknown_city =
-            self.battlefront_observation && self.blind_objective_strength;
         let observed_hp = sighting.map(|report| report.hp).unwrap_or_else(|| {
             if self.battlefront_observation {
                 200
@@ -1131,18 +1129,14 @@ impl AdvancedAi {
             }
         });
         let observed_wall_hp = sighting.map(|report| report.wall_hp).unwrap_or_else(|| {
-            if conservative_unknown_city {
-                UNKNOWN_OBJECTIVE_WALL_HP
-            } else if self.battlefront_observation {
+            if self.battlefront_observation {
                 0
             } else {
                 city.wall_hp
             }
         });
         let observed_strength = sighting.map(|report| report.strength).unwrap_or_else(|| {
-            if conservative_unknown_city {
-                UNKNOWN_OBJECTIVE_STRENGTH
-            } else if self.battlefront_observation {
+            if self.battlefront_observation {
                 20.0
             } else {
                 g.city_strength(city.id)

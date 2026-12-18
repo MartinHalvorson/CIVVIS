@@ -418,14 +418,14 @@ fn a_live_treatment_can_be_withheld_by_name() {
     // unproven genes off, and this test is about the withholding path.
     ai.enable_live_bridge_universe();
     assert!(
-        ai.blind_objective_strength,
+        ai.relief_targets_the_siege,
         "the composite must set the flag before we can meaningfully hold it off"
     );
 
-    withhold_live_treatment(&mut ai, "blind-objective-strength")
+    withhold_live_treatment(&mut ai, "relief-targets-the-siege")
         .expect("a registered treatment can be withheld");
     assert!(
-        !ai.blind_objective_strength,
+        !ai.relief_targets_the_siege,
         "--without must actually clear the flag, or the control arm is the treatment"
     );
 

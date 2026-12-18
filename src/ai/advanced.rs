@@ -113,13 +113,6 @@ const CITY_MAX_HP: i32 = 200;
 /// spread on its next turn. This is the same one-turn approach window the
 /// religious promotion chooser watches before a city has taken pressure.
 const RELIGIOUS_HOME_WATCH: i32 = 4;
-/// A city the controller knows exists but has never seen is not evidence of an
-/// unwalled outpost.  This is the fog-honest floor used until a City Center
-/// sighting supplies real wall and combat values.  One wall tier is enough to
-/// request a siege train; the separate strength floor keeps a lone field unit
-/// from reading the unseen objective as empty terrain.
-const UNKNOWN_OBJECTIVE_WALL_HP: i32 = 100;
-const UNKNOWN_OBJECTIVE_STRENGTH: f64 = 100.0;
 /// What one point of health already stripped from a breached city is worth to
 /// [`AdvancedAi::campaign_city_value`], as a reason to finish that city rather
 /// than re-aim.
@@ -2531,14 +2524,6 @@ pub struct AdvancedAi {
     /// `bounded_recovery`. See [`AdvancedAi::enemy_weighted_army_target`] for the
     /// 94-of-188-turns measurement behind it.
     pub army_target_weighs_the_enemy: bool,
-    /// Price a fogged objective city from this controller's last sighting of
-    /// it, instead of scoring it as absent.
-    ///
-    /// **Off by default, live-bridge only** — the same footing as
-    /// `bounded_recovery`, and for the same reason: the defect it repairs is a
-    /// live-regime one. See [`AdvancedAi::remembered_objective_strength`] for
-    /// the mechanism and the 294-of-426 measurement behind it.
-    pub blind_objective_strength: bool,
     /// Give an adaptive Conquest plan the war production path. The routing in
     /// `take_turn` sends Recovery, targeted lanes, and appointed war plans
     /// through `advanced_production` — but an adaptive plan that `assess`
@@ -2637,8 +2622,7 @@ pub struct AdvancedAi {
     /// component is a constant, so the ordering is identical to before.
     pub relief_targets_the_siege: bool,
     /// Price the enemy UNITS we remember near an objective we cannot currently
-    /// see, the way [`AdvancedAi::blind_objective_strength`] already prices the
-    /// city standing on it.
+    /// see.
     ///
     /// ★★★★★ #957 REPAIRED A THIRD OF THIS. `local_strength_ratio` returns its
     /// `hostile <= 0.0` sentinel of `3.0` — the maximum, "we dominate here" —
@@ -2657,7 +2641,7 @@ pub struct AdvancedAi {
     /// |---|---|
     /// | total force-group decisions | 982 |
     /// | reading the `3.00` sentinel | **523 (53.3%)** |
-    /// | …of those, objective IS a known city — `blind_objective_strength` territory | 168 |
+    /// | …of those, objective IS a known city | 168 |
     /// | …of those, objective is **NOT** a city — no repair existed | **355 (68%)** |
     ///
     /// So the sentinel fires on more than half of all force decisions, and two
@@ -2671,8 +2655,8 @@ pub struct AdvancedAi {
     /// question has trusted it since `remembered_city_pressure`. This only lets
     /// the offensive half read the same memory.
     ///
-    /// **Off by default, live-bridge only**, on the same footing and for the
-    /// same reason as `blind_objective_strength` above.
+    /// **Off by default, live-bridge only**, on the same footing as
+    /// `bounded_recovery`.
     pub blind_objective_units: bool,
     /// What a settler is worth against everything else the city could build.
     ///
@@ -12121,11 +12105,6 @@ impl AdvancedAi {
     /// `BasicAi::barbarian_heretic_hunt`.
     pub fn barbarian_heretic_hunt(&self) -> bool {
         self.base.barbarian_heretic_hunt
-    }
-
-    /// Whether a raider is priced below a major. See `BasicAi::barbarian_bargain`.
-    pub fn barbarian_bargain(&self) -> bool {
-        self.base.barbarian_bargain
     }
 
     /// Whether a shooter answers a ring of shooters. See
@@ -22865,21 +22844,15 @@ impl AdvancedAi {
             + g.city_at(objective)
                 .filter(|city| enemies.contains(&g.cities[city].owner))
                 .and_then(|city| {
-                    if !self.battlefront_observation || g.sees(&visible, g.cities[&city].pos) {
-                        Some(g.city_strength(city))
-                    } else {
-                        self.remembered_objective_strength(city)
-                    }
+                    (!self.battlefront_observation || g.sees(&visible, g.cities[&city].pos))
+                        .then(|| g.city_strength(city))
                 })
                 .unwrap_or(0.0)
             + g.defending_district_at(objective)
                 .filter(|city| enemies.contains(&g.cities[city].owner))
                 .and_then(|city| {
-                    if !self.battlefront_observation || g.sees(&visible, g.cities[&city].pos) {
-                        Some(g.defending_district_strength(city, objective))
-                    } else {
-                        self.remembered_objective_strength(city)
-                    }
+                    (!self.battlefront_observation || g.sees(&visible, g.cities[&city].pos))
+                        .then(|| g.defending_district_strength(city, objective))
                 })
                 .unwrap_or(0.0)
             // The enemy we have SEEN near this objective and cannot see now.
@@ -22906,50 +22879,6 @@ impl AdvancedAi {
         } else {
             (friendly / hostile).clamp(0.0, 3.0)
         }
-    }
-
-    /// What a fogged enemy city at the objective is worth to
-    /// [`AdvancedAi::local_strength_ratio`], from this controller's own last
-    /// sighting of it.
-    ///
-    /// The shipped rule prices an objective city only while it is *currently*
-    /// in sight. That is fog-honest but it is not belief-honest, and the
-    /// difference is the whole story of a failed siege: `local_strength_ratio`
-    /// returns its `hostile <= 0.0` sentinel of `3.0` — the maximum, "we
-    /// dominate here" — for an objective the army simply cannot see. A walled
-    /// capital under fog and an empty meadow produce the identical number, and
-    /// `3.0` clears [`LOCAL_SUPERIORITY_FLOOR`] by a factor of four, so the
-    /// group engages.
-    ///
-    /// Measured on live run `civvis-20260803T005930Z` (Kongo, at war with Korea
-    /// from turn 64): Seoul — walled, 22 pop, city defense 101 — was the
-    /// objective of **426 force-group decisions between t65 and t231, and 294
-    /// of them read exactly 3.00**. 108 of those decisions were a force of
-    /// *one*. Seoul finished the game on 0 damage and 0 wall damage, as did
-    /// every other Korean city bar transient pokes that healed back: across 173
-    /// turns of war no rival city ever passed 27% of its health bar.
-    ///
-    /// The repair does not invent information. [`CitySighting::strength`] is
-    /// this controller's own recorded observation — city combat strength at the
-    /// last time it actually saw the City Center, garrison and defense
-    /// modifiers included — and it is already trusted for the defensive half of
-    /// the same question by [`AdvancedAi::remembered_city_pressure`]. Reading
-    /// it here only stops the offensive half from treating "I have not looked"
-    /// as "there is nothing there".
-    ///
-    /// A stale sighting stays stale on purpose: a city that walled up under fog
-    /// still reads at its last-seen strength, which is exactly the mistake a
-    /// fog-honest agent should be allowed to make. A city with no sighting gets
-    /// the conservative generic floor rather than the `hostile <= 0` sentinel:
-    /// not knowing a city's defenses is not knowing that it has none.
-    fn remembered_objective_strength(&self, cid: u32) -> Option<f64> {
-        if !self.blind_objective_strength {
-            return None;
-        }
-        self.remembered_city(cid)
-            .map(|sighting| sighting.strength.max(0.0))
-            .filter(|strength| *strength > 0.0)
-            .or(Some(UNKNOWN_OBJECTIVE_STRENGTH))
     }
 
     /// Make a candidate battlefield action on a clone and value the exact
