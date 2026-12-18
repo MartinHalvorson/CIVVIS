@@ -902,7 +902,8 @@ fn the_fog_beyond_charted_water_is_the_seas_frontier() {
     );
     assert!(
         !game.unit_can_traverse(warrior, edge),
-        "the land army may not: fog with no domain must not smuggle it to sea"
+        "the land army may not — `come_ashore` keeps it dry, and fog with no \
+             domain must not smuggle it back to sea"
     );
 
     // And the arm that buys the empire's naval eye sees water left to chart.

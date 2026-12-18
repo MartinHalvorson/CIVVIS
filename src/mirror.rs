@@ -4377,9 +4377,9 @@ const GREAT_PERSON_UNIQUES: &[&str] = &["UNIT_COMANDANTE_GENERAL"];
 /// hull ever laid down — Cartography and Square Rigging in hand.
 ///
 /// So the sea gets its own prior: `assumed_navigable`, grown the same bounded way
-/// from revealed WATER, read by ships alone: fog that has no domain yet must not send
-/// the land army to sea, which it would if it shared the land flag. Both flags may sit
-/// on one tile.
+/// from revealed WATER, read by ships alone (`come_ashore` keeps the land army out of
+/// the water and could not do so for fog that has no domain yet if it shared the land
+/// flag). Both flags may sit on one tile.
 pub(crate) fn grow_frontier(game: &mut crate::game::Game, _snapshot: &Snapshot, depth: u32) {
     game.grow_player_frontier(depth);
 }

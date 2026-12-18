@@ -11639,6 +11639,7 @@ impl AdvancedAi {
         // alias of `advanced`.
         ai.enable_recon_replacement();
         ai.enable_naval_recon();
+        ai.enable_come_ashore();
         // A barbarian scout is a scout in both regimes: Firaxis' neither
         // attack nor capture, and the native seat's provably cannot (the
         // minor-seat gate freezes its military units and the engine scout

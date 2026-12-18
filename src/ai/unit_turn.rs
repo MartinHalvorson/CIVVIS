@@ -1305,8 +1305,27 @@ impl BasicAi {
         enemy_ids: &[usize],
         attack_range: i32,
     ) -> bool {
+        // Get out of the water before marching anywhere. The penalty in
+        // `score` below stops a unit WALKING INTO the sea, but it cannot
+        // recover one already out there: every neighbour of a tile in open
+        // water is also water, so a uniform penalty cancels and the unit keeps
+        // swimming toward the objective. This is the half that reaches the
+        // eleven-of-twelve afloat on run `civvis-20260803T130831Z`.
+        //
+        // It sits in `tactical_step` rather than `military_step` because the
+        // Advanced campaign path calls `tactical_step` directly and would
+        // otherwise miss the rule entirely — the same "reachable only on one
+        // path" mistake that left the #955 defence layer inert.
+        if self.come_ashore
+            && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
+            && g.is_embarked(&g.units[&uid])
+            && self.disembark_step(g, pid, uid)
+        {
+            return true;
+        }
         let upos = g.units[&uid].pos;
         let u = &g.units[&uid];
+        let prefer_dry = self.come_ashore && g.rules.units[u.kind].domain.as_deref() != Some("sea");
         let doctrine = Self::unit_doctrine(g, uid);
         let (preferred_range, progress, threat_caution) = match doctrine {
             UnitDoctrine::Recon => (2, 0.60, 1.35),
@@ -1348,6 +1367,29 @@ impl BasicAi {
             s += self.w.mv_support * adjacent_support.min(2) as f64;
             if let Some(risk) = &movement_risk {
                 s += risk.score(g, pid, uid, tile, self.w.mv_threat * threat_caution);
+            }
+            // ⭐ The score above has no terrain term at all, and open water is
+            // doubly attractive because of it: a sea tile is usually the
+            // geometrically shorter road to an objective across a bay, AND it
+            // carries no adjacent-enemy threat because the enemies are on
+            // land. So the safest, fastest route was always the sea — and an
+            // embarked land unit cannot attack (`Game::apply` refuses it),
+            // cannot fortify, and defends at the era's flat
+            // `embarked_strength` instead of its own.
+            //
+            // This is the wartime mover, and it is the one that mattered: on
+            // live run `civvis-20260803T130831Z` at t174, eleven of twelve land
+            // combat units were afloat while the capital sat at 179/200 damage,
+            // and the journal read "A land force of 12 will advance | objective
+            // (22,21)" — an objective on our OWN landmass. They were not
+            // crossing to reach it; they were swimming along it.
+            //
+            // Sized to outweigh the few tiles of `depth_error` a detour around
+            // a bay costs, without removing the option: `route_step` below is
+            // untouched, so a real crossing still happens when the land route
+            // does not exist.
+            if prefer_dry && g.map.get(tile).is_some_and(|t| g.rules.is_water(t)) {
+                s -= WATER_MARCH_PENALTY;
             }
             // `risk-is-priced`: the chance the unit dies here times its
             // price, in this score's units. Zero with the gene off. See
@@ -3623,7 +3665,9 @@ impl BasicAi {
         // ocean is a legal exploration goal for the whole army. That is how a
         // Crossbowman leaves the capital tile and spends the next 47 turns
         // pacing between two sea hexes. A land unit explores land.
-        let mut goal = self.exploration_goal(g, pid, uid, false);
+        let dry_only =
+            self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
+        let mut goal = self.exploration_goal(g, pid, uid, dry_only);
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
             // for `EXPLORE_STUCK_TURNS` turns running, is one the host will
@@ -3688,7 +3732,7 @@ impl BasicAi {
                             closer; the host will not walk it there, so that ground is retired \
                             for {EXPLORE_DEAD_TARGET_TURNS} turns";
                            upos);
-                    goal = self.exploration_goal(g, pid, uid, false);
+                    goal = self.exploration_goal(g, pid, uid, dry_only);
                 }
             }
         }
@@ -3704,7 +3748,7 @@ impl BasicAi {
 
         // If the chosen frontier target was unreachable, search for the
         // nearest hidden tile by an actual traversable route instead.
-        let next = match g.route_step_to_hidden(uid, pid, false) {
+        let next = match g.route_step_to_hidden(uid, pid, dry_only) {
             Some(p) if g.can_move(uid, p) => p,
             _ => return false,
         };
@@ -3712,6 +3756,97 @@ impl BasicAi {
         // honour the same refusals — otherwise a Scout barred from retreading
         // its loop by the cheap path takes the identical step here.
         self.path_move(g, pid, uid, next)
+    }
+
+    /// Walk an embarked land unit back onto dry land, preferring our own
+    /// territory.
+    ///
+    /// The pre-existing come-ashore rule in `peacetime_step` is welded to
+    /// `modernization_step`, which returns `false` before it does anything at
+    /// all when `unit_upgrade_target` is `None`. So the only embarked units
+    /// ever told to land were the ones that happened to have an unlocked,
+    /// affordable successor waiting; everything else stayed at sea for the
+    /// rest of the game. Measured across 133 live runs, land combat units
+    /// spend a mean **15%** of their unit-turns embarked (p90 48%, worst run
+    /// 84%) — and **21.7% mean while one of our own cities is taking damage**,
+    /// 92.8% in the worst case. An embarked unit cannot attack at all and
+    /// defends at `embarked_strength`, so those turns are not merely
+    /// misplaced, they are spent as a non-combatant.
+    ///
+    /// The nearest shore is chosen by distance and walked with `step_toward`,
+    /// the same mover `modernization_step` uses to bring a unit home — the
+    /// exhaustive `route_step_to_any` is only the fallback, because a
+    /// water-to-land step is a disembarkation and the cheap route search
+    /// handles that transition where a raw goal-set flood does not.
+    pub(crate) fn disembark_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        if g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea")
+            || !g.is_embarked(&g.units[&uid])
+        {
+            return false;
+        }
+        // A landing site has to be one the unit can actually end its move on.
+        // Occupied tiles are excluded deliberately: our own territory is
+        // usually one small city whose tile the garrison already holds, and
+        // aiming at it parks the castaway one hex offshore forever — closing
+        // to shore distance 1 and never landing, which is the defect wearing
+        // a different hat.
+        let (home, any): (crate::fast_map::FastSet<Pos>, crate::fast_map::FastSet<Pos>) = {
+            let _memo = g.scoped_movement_query_memo();
+            let landable: Vec<(Pos, bool)> = g
+                .map
+                .tiles
+                .iter()
+                .filter(|(pos, tile)| {
+                    !g.rules.is_water(tile)
+                        && g.rules.is_passable(tile)
+                        && g.unit_can_traverse(uid, **pos)
+                        && g.unit_ids_at(**pos).is_empty()
+                })
+                .map(|(pos, tile)| {
+                    let ours = tile
+                        .owner_city
+                        .and_then(|cid| g.cities.get(&cid))
+                        .is_some_and(|city| city.owner == pid);
+                    (*pos, ours)
+                })
+                .collect();
+            (
+                landable
+                    .iter()
+                    .filter(|(_, ours)| *ours)
+                    .map(|(pos, _)| *pos)
+                    .collect(),
+                landable.iter().map(|(pos, _)| *pos).collect(),
+            )
+        };
+        // Home first, then any shore at all — a castaway whose territory is
+        // unreachable still has to get out of the water before it can do
+        // anything, so the fallback runs when the preferred set fails to move
+        // it, not merely when that set is empty.
+        for goals in [home, any] {
+            if goals.is_empty() {
+                continue;
+            }
+            let upos = g.units[&uid].pos;
+            if let Some(shore) = goals
+                .iter()
+                .copied()
+                .min_by_key(|pos| (g.wdist(upos, *pos), *pos))
+            {
+                if self.step_toward(g, pid, uid, shore) && g.units[&uid].pos != upos {
+                    return true;
+                }
+            }
+            if let Some(next) = g
+                .route_step_to_any(uid, &goals)
+                .filter(|pos| g.can_move(uid, *pos))
+            {
+                if self.path_move(g, pid, uid, next) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Move an otherwise idle military unit between useful frontier posts.
@@ -4233,7 +4368,7 @@ impl BasicAi {
                 .or_else(|| self.nearest_enemy_for_unit(g, pid, uid, &enemy_ids))
             {
                 Some(t) => self.tactical_step(g, pid, uid, t, &enemy_ids, radius),
-                None => self.peacetime_step(g, pid, uid),
+                None => self.peacetime_step(g, pid, uid, true),
             };
         }
         if let Some(action) = self.barbarian_raid_action(g, pid, uid) {
@@ -4241,7 +4376,7 @@ impl BasicAi {
                 return true;
             }
         }
-        self.peacetime_step(g, pid, uid)
+        self.peacetime_step(g, pid, uid, false)
     }
 
     /// Civilian capture is movement, not combat. Feeding an undefended
@@ -4607,8 +4742,23 @@ impl BasicAi {
     }
 
     /// Minors guard home; majors explore, then garrison the nearest city.
-    pub(super) fn peacetime_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
+    ///
+    /// `at_war` is threaded in because `military_step` *falls through to here*
+    /// when it can find no objective — which at war is the common case, since
+    /// `nearest_enemy_for_unit` needs a visible enemy and a besieging stack is
+    /// routinely fogged. The old call site passed a hardcoded `false`, so
+    /// `should_explore`'s opening `if at_war { return false }` was dead by
+    /// construction and a unit whose homeland was under attack went
+    /// exploring. Off, the historical `false` is preserved exactly.
+    pub(super) fn peacetime_step(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        at_war: bool,
+    ) -> bool {
         let upos = g.units[&uid].pos;
+        let at_war = at_war && self.come_ashore;
         if self.minor && (!self.barb || !self.barbarian_tactics) {
             let cities = g.player_city_ids(pid);
             if cities.is_empty() {
@@ -4675,7 +4825,13 @@ impl BasicAi {
         if g.is_embarked(&g.units[&uid]) && self.modernization_step(g, pid, uid) {
             return true;
         }
-        if self.should_explore(g, pid, uid, false) && self.explore_step(g, pid, uid) {
+        // ...and coming ashore has to outrank exploring for the units that
+        // have no upgrade waiting too, which is most of them. See
+        // `disembark_step`.
+        if self.come_ashore && self.disembark_step(g, pid, uid) {
+            return true;
+        }
+        if self.should_explore(g, pid, uid, at_war) && self.explore_step(g, pid, uid) {
             return true;
         }
         if self.modernization_step(g, pid, uid) {

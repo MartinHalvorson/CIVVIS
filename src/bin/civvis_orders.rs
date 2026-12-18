@@ -10412,7 +10412,7 @@ fn main() {
         .filter(|pair| pair[0] == "--with")
         .map(|pair| pair[1].clone())
         .collect();
-    // Repeatable: `--without camp-party --without recon-replacement`.
+    // Repeatable: `--without come-ashore --without camp-party`.
     let withheld: Vec<String> = args
         .windows(2)
         .filter(|pair| pair[0] == "--without")

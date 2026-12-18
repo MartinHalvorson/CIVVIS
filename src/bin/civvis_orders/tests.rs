@@ -574,7 +574,7 @@ fn a_live_treatment_can_be_withheld_by_name() {
              null that is indistinguishable from a real one"
     );
     assert!(
-        bad.unwrap_err().contains("camp-party"),
+        bad.unwrap_err().contains("come-ashore"),
         "the error must name what this binary can actually withhold"
     );
 }

@@ -1237,6 +1237,10 @@ impl AdvancedAi {
         /// Buy one ship for a fleetless empire with unexplored water off its coast
         /// and send it exploring. See `BasicAi::naval_recon` and `naval_explorer`.
         base.naval_recon => enable_naval_recon, disable_naval_recon;
+        /// Keep land units out of the water: no water exploration goals, and
+        /// disembark units already at sea. Native tournament games leave this
+        /// disabled so their recorded ladders stay comparable.
+        base.come_ashore => enable_come_ashore, disable_come_ashore;
         /// Price a fogged objective city from its last sighting instead of treating
         /// unseen ground as empty. Native tournament games leave this disabled so
         /// their recorded ladders stay comparable.

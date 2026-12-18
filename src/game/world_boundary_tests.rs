@@ -164,39 +164,6 @@ fn world_only(
     save
 }
 
-/// Two blanked saves made comparable: every field outside the world goes
-/// altogether. A field the engine leaves out of a save while it is empty
-/// (`combat_ledger`) is blanked on the side that had something in it and
-/// missing on the other, which is no difference in the world.
-fn without_outside(mut save: Value, layers: &BTreeMap<String, String>) -> Value {
-    for (path, layer) in layers {
-        if !OUTSIDE.contains(&layer.as_str()) {
-            continue;
-        }
-        match path.split_once("[*].") {
-            None => {
-                if let Value::Object(fields) = &mut save {
-                    fields.remove(path.as_str());
-                }
-            }
-            Some((outer, leaf)) => {
-                let list = match outer.split_once('.') {
-                    Some((key, sub)) => save.get_mut(key).and_then(|object| object.get_mut(sub)),
-                    None => save.get_mut(outer),
-                };
-                if let Some(Value::Array(items)) = list {
-                    for item in items {
-                        if let Value::Object(fields) = item {
-                            fields.remove(leaf);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    save
-}
-
 struct Recorded {
     save: Value,
     actions: Vec<(usize, Action)>,
@@ -339,8 +306,8 @@ fn a_save_stripped_to_the_world_replays_the_same_game() {
         "a field outside the world changed which actions were legal"
     );
     let (full_world, world_world) = (
-        without_outside(world_only(full_end.clone(), &layers, &zero), &layers),
-        without_outside(world_only(world_end, &layers, &zero), &layers),
+        world_only(full_end.clone(), &layers, &zero),
+        world_only(world_end, &layers, &zero),
     );
     assert!(
         full_world == world_world,
@@ -354,7 +321,7 @@ fn a_save_stripped_to_the_world_replays_the_same_game() {
     // those apart (`is_agent_note`), and every tally the rules keep must
     // replay exactly. A note namespace missing from `is_agent_note` fails
     // here, naming the counters.
-    let mut played = without_outside(world_only(game.played, &layers, &zero), &layers);
+    let mut played = world_only(game.played, &layers, &zero);
     let mut replayed = full_world;
     drop_agent_notes(&mut played);
     drop_agent_notes(&mut replayed);

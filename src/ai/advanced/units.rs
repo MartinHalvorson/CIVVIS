@@ -2236,7 +2236,7 @@ impl AdvancedAi {
                 .tactical_step(g, pid, uid, target, &enemies, radius),
             // Nothing this unit is willing to fight: explore or garrison
             // rather than shadowing a raider it will never strike.
-            None => self.base.peacetime_step(g, pid, uid),
+            None => self.base.peacetime_step(g, pid, uid, !enemies.is_empty()),
         }
     }
 

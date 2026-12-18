@@ -205,6 +205,18 @@ pub const GENES: &[Gene] = &[
     // advance", while the empire fielded 10-14 units.
     // Force assembly and movement.
     Gene { tag: "war-reinforcement", field: "war_reinforcement", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_war_reinforcement, disable: AdvancedAi::disable_war_reinforcement },
+    // ⚠ `unit_can_traverse` says yes to open water for every land unit as
+    // soon as embarkation unlocks, so the unexplored ocean becomes a legal
+    // exploration goal for the whole army — and the only rule that brought
+    // a unit back was welded to `modernization_step`, which does nothing
+    // for a unit with no upgrade waiting. Measured across 133 live runs:
+    // land combat units spend a mean 15% of their unit-turns embarked, and
+    // 21.7% while one of our own cities is taking damage (92.8% in the
+    // worst run). An embarked unit cannot attack. On run
+    // `civvis-20260803T130831Z` the capital sat at 179/200 damage for 38
+    // turns while 11 of 12 land combat units swam. The tournament
+    // controller stays frozen.
+    Gene { tag: "come-ashore", field: "come_ashore", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_come_ashore, disable: AdvancedAi::disable_come_ashore },
     Gene { tag: "recorded-tactical-step", field: "recorded_tactical_step", kind: Kind::Repair(Axis::War), enable: AdvancedAi::enable_recorded_tactical_step, disable: AdvancedAi::disable_recorded_tactical_step },
     // And a three-hop loop back to the start is no better than a two-hop
     // one. See `whole_turn_backtrack_guard`.

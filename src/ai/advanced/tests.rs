@@ -1388,6 +1388,24 @@ fn up_to_two_eligible_ships_on_an_unexplored_sea_are_the_empires_explorers() {
         "the two lowest-id viable ships remain the bounded sea-scout roster"
     );
 
+    // The withheld arm at war leaves the same ship where it is: the war
+    // path never explored before this treatment.
+    {
+        let mut idle = game.clone();
+        let idle_galley = idle.units.keys().copied().min().unwrap();
+        let start = idle.units[&idle_galley].pos;
+        let mut withheld = AdvancedAi::new();
+        withheld.enable_live_bridge_universe();
+        withheld.disable_naval_recon();
+        let plan = withheld.assess(&idle, 0);
+        let _ =
+            withheld.advanced_military_step_with_decline(&mut idle, 0, idle_galley, &plan, false);
+        assert_eq!(
+            idle.units[&idle_galley].pos, start,
+            "without the treatment the war path does not send the ship exploring"
+        );
+    }
+
     let plan = live.assess(&game, 0);
     let before = game.units[&galley].pos;
     let explored_before = game.players[0].explored.len();
@@ -13977,6 +13995,99 @@ fn city_loss_autopsy() {
         "  razed / gone .......................... {razed:>3}  {:>5.1}%",
         pct(razed)
     );
+}
+
+/// Does `come_ashore` actually reduce time spent embarked, and does it do
+/// so without making units pace the shoreline?
+///
+/// The paired A/B came back −44 and −29 Elo (both INCONCLUSIVE) on the
+/// first version of the fix, while the engine's own refusal ledger says
+/// "cannot attack while embarked" is the single largest cause of a thrown
+/// away attack. Those two facts only reconcile if the repair costs
+/// something the Elo can see. Oscillation is the obvious candidate: pull a
+/// unit ashore, let the objective pull it back to sea next turn, and the
+/// army burns its movement on the beach.
+///
+/// `transitions` counts land→water and water→land crossings per unit-life.
+/// A fix that works lowers `embarked_share` AND does not raise
+/// `transitions`.
+#[test]
+#[ignore = "census, not an assertion; run explicitly with --nocapture"]
+fn come_ashore_census() {
+    for &flag in &[false, true] {
+        let mut unit_turns = 0u64;
+        let mut embarked = 0u64;
+        let mut transitions = 0u64;
+        let mut attacks_refused_embarked = 0u64;
+        let mut cities_lost = 0u64;
+        let mut city_damage_turns = 0u64;
+        for map in 0..30u64 {
+            let mut game = Game::new_full(4, 32, 20, 770_000 + map, 200, 1, false);
+            let mut ais: Vec<AdvancedAi> = (0..game.players.len())
+                .map(|_| {
+                    let mut ai = AdvancedAi::new();
+                    ai.enable_live_bridge();
+                    if !flag {
+                        ai.disable_come_ashore();
+                    }
+                    ai
+                })
+                .collect();
+            game.set_fog_memory(false);
+            let mut was_wet: std::collections::HashMap<u32, bool> =
+                std::collections::HashMap::new();
+            let mut owned: std::collections::HashSet<u32> =
+                game.player_city_ids(0).into_iter().collect();
+            let mut prev_hp: std::collections::HashMap<u32, i32> = std::collections::HashMap::new();
+            while game.winner.is_none() && game.turn <= game.max_turns {
+                let pid = game.current;
+                ais[pid].take_turn(&mut game, pid);
+                if game.winner.is_none() && game.current == pid {
+                    let _ = game.apply(pid, &Action::EndTurn);
+                }
+                if pid != 0 {
+                    continue;
+                }
+                let now: std::collections::HashSet<u32> =
+                    game.player_city_ids(0).into_iter().collect();
+                cities_lost += owned.difference(&now).count() as u64;
+                owned = now;
+                for cid in game.player_city_ids(0) {
+                    let hp = game.cities[&cid].hp;
+                    if prev_hp.insert(cid, hp).is_some_and(|was| hp < was) {
+                        city_damage_turns += 1;
+                    }
+                }
+                for uid in game.player_unit_ids(0) {
+                    let unit = &game.units[&uid];
+                    if game.rules.units[unit.kind].class != "military"
+                        || game.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                    {
+                        continue;
+                    }
+                    let wet = game.is_embarked(unit);
+                    unit_turns += 1;
+                    if wet {
+                        embarked += 1;
+                        if game.unit_attack_range(uid) >= 1 {
+                            attacks_refused_embarked += 1;
+                        }
+                    }
+                    if was_wet.insert(uid, wet).is_some_and(|prev| prev != wet) {
+                        transitions += 1;
+                    }
+                }
+            }
+        }
+        let share = 100.0 * embarked as f64 / unit_turns.max(1) as f64;
+        let churn = 1000.0 * transitions as f64 / unit_turns.max(1) as f64;
+        println!(
+            "come_ashore={flag:<5} unit_turns={unit_turns:<6} embarked={share:>5.1}%  \
+                 transitions/1000 unit-turns={churn:>6.1}  \
+                 embarked-with-attack={attacks_refused_embarked}  \
+                 CITIES_LOST={cities_lost}  city-damage-turns={city_damage_turns}"
+        );
+    }
 }
 
 #[test]
