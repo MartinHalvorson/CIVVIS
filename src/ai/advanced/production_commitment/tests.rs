@@ -56,7 +56,7 @@ fn interrupted_wonder_resumes_after_defender_finishes_and_then_completes() {
     assert!(g.cities[&city].queue.is_empty());
     // The main governor must recover a banked wonder even though the current
     // Science preference would not start this wonder from scratch.
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&wonder));
     g.cities.get_mut(&city).unwrap().production = g.item_cost_for_city(0, city, &wonder);
     finish_turn(&mut g);
@@ -122,7 +122,7 @@ fn host_rejected_investments_do_not_stick_even_when_review_is_disabled() {
         let mut board = g.clone();
         let mut ai = AdvancedAi::new();
         ai.preempt_margin = margin;
-        ai.advanced_production(&mut board, 0, &plan, false);
+        ai.advanced_production(&mut board, 0, &plan);
         assert_ne!(board.cities[&city].queue.first(), Some(&wonder));
         assert!(board.cities[&city]
             .queue
@@ -163,7 +163,7 @@ fn both_governors_get_the_same_idle_resumption_pass() {
         assert_eq!(board.cities[&city].queue.first(), Some(&wonder));
         // Further reviews must not restart or double-credit saved progress.
         let progress = board.cities[&city].production;
-        ai.advanced_production(&mut board, 0, &plan, false);
+        ai.advanced_production(&mut board, 0, &plan);
         ai.reconcile_production_commitments(&mut board, 0, &plan);
         assert_eq!(board.cities[&city].production, progress);
         assert_eq!(board.cities[&city].queue.first(), Some(&wonder));
@@ -375,6 +375,6 @@ fn governor_does_not_devalue_host_confirmed_bombard_after_resource_payment() {
     ai.victory_target = Some(VictoryTarget::Domination);
     plan.strategy = GrandStrategy::Conquest;
     g.cities.get_mut(&city).unwrap().production = 20.0;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&bombard));
 }

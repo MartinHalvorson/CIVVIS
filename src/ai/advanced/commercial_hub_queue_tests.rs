@@ -56,7 +56,7 @@ fn queues(
     threatened: Option<u32>,
 ) -> Vec<Option<Item>> {
     let mut game = game.clone();
-    ai.advanced_production(&mut game, 0, &plan(threatened), false);
+    ai.advanced_production(&mut game, 0, &plan(threatened));
     ranked
         .iter()
         .map(|cid| game.cities[cid].queue.first().cloned())

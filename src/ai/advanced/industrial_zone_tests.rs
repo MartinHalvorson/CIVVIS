@@ -79,7 +79,7 @@ fn the_strategic_governor_starts_and_keeps_the_zone() {
     let run = |gene: bool, game: &Game| {
         let mut game = game.clone();
         let mut ai = controller(gene);
-        ai.advanced_production(&mut game, 0, &plan(GrandStrategy::Conquest, None), false);
+        ai.advanced_production(&mut game, 0, &plan(GrandStrategy::Conquest, None));
         game.cities[&top].queue.first().cloned()
     };
     let gene = run(true, &game);

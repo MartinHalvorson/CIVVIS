@@ -500,7 +500,7 @@ fn culture_production_recovers_the_treasury_before_adding_upkeep() {
         desired_cities: 1,
         assessed_turn: g.turn,
     };
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&recovery));
 }
 

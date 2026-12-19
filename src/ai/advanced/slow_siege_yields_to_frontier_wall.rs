@@ -248,7 +248,7 @@ mod tests {
             desired_cities: 2,
             assessed_turn: g.turn,
         };
-        ai.advanced_production(&mut g, 0, &plan, false);
+        ai.advanced_production(&mut g, 0, &plan);
         assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
         assert_eq!(g.item_invested_production(city, &walls()), 6.0);
     }

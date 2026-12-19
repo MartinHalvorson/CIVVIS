@@ -209,7 +209,7 @@ fn first_builder_reserve_2_is_a_one_shot_after_expansion() {
     let target = ai
         .first_builder_reserve_2_city(&game, 0, &plan, &counts, &cities)
         .expect("a Settler in flight exposes the first-copy luxury debt");
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&target].queue.first(), Some(&builder));
     assert!(
         ai.first_builder_reserve_2_paid,
@@ -1381,7 +1381,7 @@ fn conquest_without_city_objective_holds_a_garrison_until_the_target_exists() {
 }
 
 #[test]
-fn the_expansion_window_and_dispatch_on_online() {
+fn the_expansion_window_on_online() {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),
         ..GameOptions::new(1, 30, 18, 7_114, 250, 0)
@@ -1389,32 +1389,17 @@ fn the_expansion_window_and_dispatch_on_online() {
     // These are intentionally derived from the live duration curve. The
     // earlier preregistration prose named an obsolete 150..225 range,
     // while the engine's fidelity-correct duration scaling resolves the
-    // shipped formulas to this 198..217 window.
+    // shipped formula to turn 198.
     assert_eq!(game.standard_duration(300), 198);
     assert_eq!(game.standard_duration(50), 33);
     assert_eq!(AdvancedAi::stock_expansion_deadline(&game), 198);
-    assert_eq!(AdvancedAi::late_expansion_deadline(&game), 217);
 
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Expansion,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 6,
-        assessed_turn: 0,
-    };
     let stock = AdvancedAi::new();
-    let mut dispatcher = AdvancedAi::new();
-    dispatcher.expansion_dispatch = true;
 
     game.turn = 197;
     assert!(stock.adaptive_expansion_window_open(&game));
     game.turn = 198;
     assert!(!stock.adaptive_expansion_window_open(&game));
-
-    assert!(!stock.adaptive_expansion_dispatches(&plan, None));
-    assert!(dispatcher.adaptive_expansion_dispatches(&plan, None));
-    assert!(!dispatcher.adaptive_expansion_dispatches(&plan, Some(VictoryTarget::Culture)));
 
     let targeted = AdvancedAi::targeting(VictoryTarget::Culture);
     game.turn = game.standard_duration(175) - 1;
@@ -2099,7 +2084,7 @@ fn settler_factory_coordination_keeps_the_fast_pair_and_gives_them_distinct_site
         untreated.production_value(&game, 0, third, &settler, &plan, &counts) > 0.0,
         "the ordinary controller still prices the slow factory"
     );
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&capital].queue.first(), Some(&settler));
     assert_eq!(game.cities[&second].queue.first(), Some(&settler));
     assert_ne!(game.cities[&third].queue.first(), Some(&settler));
@@ -2982,7 +2967,7 @@ fn promoted_amenity_repair_reaches_strategic_production_once_per_turn() {
 
     let mut live = AdvancedAi::new();
     assert!(live.base.amenity_districts);
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     let repaired: Vec<u32> = [capital, second]
         .into_iter()
         .filter(|cid| {
@@ -3004,7 +2989,7 @@ fn promoted_amenity_repair_reaches_strategic_production_once_per_turn() {
         .first()
         .cloned()
         .expect("the first strategic pass leaves the repair queued");
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&repaired_city].queue.first(),
         Some(&reserved_repair),
@@ -3012,7 +2997,7 @@ fn promoted_amenity_repair_reaches_strategic_production_once_per_turn() {
     );
 
     let mut frozen = AdvancedAi::legacy();
-    frozen.advanced_production(&mut frozen_board, 0, &plan, false);
+    frozen.advanced_production(&mut frozen_board, 0, &plan);
     assert!(
         [capital, second].into_iter().all(|cid| !matches!(
             frozen_board.cities[&cid].queue.first(),
@@ -3505,7 +3490,7 @@ fn never_an_empty_queue_2_uses_a_legal_civilian_below_hard_veto() {
         "fixture: every civilian candidate must be below the ordinary floor; {items:?} / {scores:?}"
     );
 
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     let started = game.cities[&city]
         .queue
         .first()
@@ -4759,7 +4744,7 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
     let mut ordinary = AdvancedAi::new();
     arm_forces(&mut ordinary);
     let mut unguarded = game.clone();
-    ordinary.advanced_production(&mut unguarded, 0, &plan, false);
+    ordinary.advanced_production(&mut unguarded, 0, &plan);
     assert!(
         matches!(
             unguarded.cities[&city].queue.first(),
@@ -4787,7 +4772,7 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
         "the baseline recovery item cannot deepen the maintenance bill"
     );
     assert!(live.live_war_economy_requires_recovery(&game, 0, &live.counts(&game, 0)));
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&city].queue.first(),
         Some(&recovery),
@@ -4808,7 +4793,7 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
     let counts = live.counts(&emergency, 0);
     assert!(counts.military < emergency.player_city_ids(0).len());
     assert!(!live.live_war_economy_requires_recovery(&emergency, 0, &counts));
-    live.advanced_production(&mut emergency, 0, &plan, false);
+    live.advanced_production(&mut emergency, 0, &plan);
     assert!(
         matches!(
             emergency.cities[&city].queue.first(),
@@ -4901,7 +4886,7 @@ fn solvency_first_trade_slot_reserves_a_locally_safe_origin() {
         "the threatened city cannot build an exposed Trader"
     );
 
-    treated.advanced_production(&mut game, 0, &plan, false);
+    treated.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&safe].queue.first(),
         Some(&trader),
