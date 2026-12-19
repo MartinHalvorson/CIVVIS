@@ -1803,18 +1803,6 @@ impl AdvancedAi {
                         // See `stalled_peace_spares`.
                         && !self.stalled_peace_spares(g, pid, *other)
                         && g.player_city_ids(*other).len() > 1)
-                    // See `peace_when_war_does_not_pay`: the same fatigue
-                    // clause, without the appointed-objective exemption (the
-                    // timed war's, since removed) that kept the live King
-                    // seat at war for 172 of 248 turns.
-                    || (self.peace_when_war_does_not_pay
-                        && fatigued
-                        && !air_front
-                        && !self.stalled_peace_spares(g, pid, *other)
-                        && g.player_city_ids(*other).len() > 1
-                        && (!self.treasury_can_carry_a_war(g, pid)
-                            || g.turn.saturating_sub(self.last_campaign_progress)
-                                >= g.standard_duration(PEACE_STALL_TURNS)))
                     // Neither banked envoys nor a finished religious
                     // interception is worth the wing's front either.
                     || (envoy_reclaim.is_some() && !air_front)

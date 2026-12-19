@@ -130,7 +130,6 @@ fn a_stalled_war_against_the_armed_surge_target_is_not_offered_peace() {
         }
         g.players[0].gold = 0.0;
         g.players[0].gold_per_turn = -11.0;
-        ai.enable_peace_when_war_does_not_pay();
         ai.major_war_since = Some(g.turn - 40);
         ai.last_campaign_progress = g.turn - 40;
         if !hold {
@@ -176,7 +175,6 @@ fn a_stalled_war_on_the_rival_closest_to_winning_is_not_offered_peace() {
         }
         g.players[0].gold = 0.0;
         g.players[0].gold_per_turn = -11.0;
-        ai.enable_peace_when_war_does_not_pay();
         if spare {
             ai.enable_stalled_peace_spares_the_counter();
         }

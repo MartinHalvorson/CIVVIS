@@ -1579,9 +1579,6 @@ impl AdvancedAi {
         /// Stop paying a lost victory lane's premiums. See
         /// `lane_release_when_hopeless`.
         lane_release_when_hopeless => enable_lane_release_when_hopeless, disable_lane_release_when_hopeless;
-        /// Sue for peace when a war has taken nothing and cannot be paid for. See
-        /// `peace_when_war_does_not_pay`.
-        peace_when_war_does_not_pay => enable_peace_when_war_does_not_pay, disable_peace_when_war_does_not_pay;
         /// Let the assigned diplomatic lane size its own Congress ballot. See
         /// `lane_votes_its_favor`.
         lane_votes_its_favor => enable_lane_votes_its_favor, disable_lane_votes_its_favor;

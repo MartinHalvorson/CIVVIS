@@ -3365,11 +3365,6 @@
         13,
         8
       ],
-      "peace-when-the-war-does-not-pay": [
-        -12,
-        -2,
-        -4
-      ],
       "peacetime-classical-republic": [
         4,
         8,
@@ -5443,7 +5438,6 @@
       "paused-district-finishes": "off",
       "peace-asks-a-city": "off",
       "peace-waits-for-the-host-minimum": "on",
-      "peace-when-the-war-does-not-pay": "off",
       "peacetime-classical-republic": "off",
       "person-units-threaten-civilians": "on",
       "phantom-capture-keeps-the-siege": "off",
@@ -6910,7 +6904,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "played before #8343 cut peace-when-the-war-does-not-pay, which had become inert: its clause is the fatigue clause plus further conditions since #8341 removed the timed war's appointed-objective exemption, so it could not change a decision"
     },
     {
       "path": "docs/gene_screens/2026-12-19-standard-continuous-60000-total-seats-20261218T114519Z-0fe8.json",
@@ -6957,7 +6952,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "played before #8343 cut peace-when-the-war-does-not-pay, which had become inert: its clause is the fatigue clause plus further conditions since #8341 removed the timed war's appointed-objective exemption, so it could not change a decision"
     },
     {
       "path": "docs/gene_screens/2026-12-19-standard-continuous-60000-total-seats-20261218T101938Z-c765.json",
@@ -7004,7 +7000,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "played before #8343 cut peace-when-the-war-does-not-pay, which had become inert: its clause is the fatigue clause plus further conditions since #8341 removed the timed war's appointed-objective exemption, so it could not change a decision"
     }
   ],
   "counts": {

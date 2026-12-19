@@ -7704,25 +7704,6 @@ pub struct AdvancedAi {
     /// followed the score leader's religion, paying that rival two points
     /// each. This gene stops the spending; it cannot buy the score back.
     religion_race_is_closed: bool,
-    /// Sue for peace when the war has taken nothing and the treasury is
-    /// paying for it.
-    ///
-    /// ★★★★ AN APPOINTED OBJECTIVE IS A PERMANENT EXEMPTION FROM PEACE. The
-    /// peace desk's fatigue clause -- twenty-four turns of war and twelve
-    /// without campaign progress -- was written `!appointed_objective && ...`,
-    /// so a campaign that never lands keeps the empire at war for the rest of
-    /// the game. Live King seat `civvis-20260826T112920Z`, 2026-08-26: at war
-    /// with the Maori for 172 of 248 turns, one objective appointed at turn
-    /// 100 and never taken, an air surge appointed against a THIRD empire at
-    /// turn 103 while the treasury held nothing. All four peace requests the
-    /// seat did make were accepted -- it simply stopped asking.
-    ///
-    /// This adds the fatigue clause back without the exemption, behind two
-    /// further conditions: the empire cannot carry the war financially
-    /// (`treasury_can_carry_a_war`), or the objective has stood untouched for
-    /// [`PEACE_STALL_TURNS`]. A campaign that is actually progressing is
-    /// untouched, because `last_campaign_progress` moves when it does.
-    peace_when_war_does_not_pay: bool,
     /// The production queue pays the Envoy a city-state has promised for the
     /// unit or district family its quest names. Opt-in gene
     /// `quest-production`; see `advanced/city_state_quests.rs`.
@@ -9242,13 +9223,6 @@ const LANE_LOST_SHARE: f64 = 0.34;
 /// already prices a standing army over (`FAITH_ARMY_SOLVENCY_TURNS`), and it
 /// is roughly the march-and-siege length of one campaign at Online speed.
 const WAR_SOLVENCY_TURNS: f64 = 25.0;
-
-/// Standard turns without campaign progress after which
-/// `peace-when-the-war-does-not-pay` treats an appointed objective as a
-/// standing order nobody is executing. The shipped `fatigued` clause already
-/// waits twelve; this is the second, longer clock that overrides the
-/// appointment itself rather than deferring to it.
-const PEACE_STALL_TURNS: u32 = 30;
 
 /// The distance two counted settlement sites must stand apart before
 /// `city-target-meets-the-map` seats both. The scanner already refuses any
@@ -14689,9 +14663,8 @@ impl AdvancedAi {
         best > 0.0 && ours < best * LANE_LOST_SHARE
     }
 
-    /// The reserve question itself, with no gene attached: two genes ask it,
-    /// `war-needs-a-treasury` before declaring and
-    /// `peace-when-the-war-does-not-pay` before suing.
+    /// The reserve question itself, with no gene attached:
+    /// `war-needs-a-treasury` asks it before declaring.
     fn treasury_can_carry_a_war(&self, g: &Game, pid: usize) -> bool {
         let reserve = 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
         let gold = g.players[pid].gold;
