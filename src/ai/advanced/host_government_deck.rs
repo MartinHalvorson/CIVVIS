@@ -7,6 +7,7 @@ use crate::ai::deck_queue::is_queue_card;
 pub(super) struct UpkeepReview {
     government: String,
     relief: Name,
+    had_pantheon: bool,
     queues: Vec<(u32, Item)>,
 }
 
@@ -40,14 +41,35 @@ impl AdvancedAi {
         Some(UpkeepReview {
             government: g.players[pid].government.clone()?,
             relief,
+            had_pantheon: g.players[pid].pantheon.is_some(),
             queues: queued_items(g, pid).collect(),
         })
+    }
+
+    fn late_god_king(&self, g: &Game, pid: usize, relief: Name) -> Option<Name> {
+        // Mapuche still carried God King at negative income on
+        // turn 62, long after taking Divine Spark. A wildcard can
+        // pay for several units without dropping the other cards.
+        // The caller checks the actual slot mix before changing cards.
+        let player = &g.players[pid];
+        let card = crate::name!("god_king");
+        (player.policies.contains(&card)
+            && player.pantheon.is_some()
+            && player.gold < 175.0
+            && player.gold_per_turn.is_finite()
+            && player.gold_per_turn < 12.0
+            && !g.victory_conditions.diplomatic
+            && !g.victory_conditions.religious
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && relief == "conscription")
+            .then_some(card)
     }
 
     pub(super) fn finish_host_upkeep_review(&self, g: &mut Game, pid: usize, review: UpkeepReview) {
         let UpkeepReview {
             government,
             relief,
+            had_pantheon,
             queues,
         } = review;
         // RequestChangeGovernment is asynchronous. install_government may
@@ -71,13 +93,13 @@ impl AdvancedAi {
         }
         let slot = Action::SlotPolicy { policy: relief };
         // Validate the whole transaction with the engine before issuing
-        // any real actions. Keep every non-production benefit, including
-        // tactical cards, and reserve Integrated Space Cell for launches.
+        // any real actions. Keep tactical cards and reserve Integrated
+        // Space Cell for launches. Prefer a military card with no work.
         let mut probe = g.clone();
         let remove = if probe.apply(pid, &slot).is_ok() {
             None
         } else {
-            let Some(idle) = g.players[pid].policies.iter().copied().find(|card| {
+            let idle = g.players[pid].policies.iter().copied().find(|card| {
                 if !is_queue_card(g, *card)
                     || g.rules.policies[*card].slot != "military"
                     || card == "integrated_space_cell"
@@ -98,6 +120,14 @@ impl AdvancedAi {
                 probe.players[pid].policies.insert(*card);
                 probe.board_written();
                 idle
+            });
+            // A pantheon requested this turn can still be refused.
+            let Some(idle) = idle.or_else(|| {
+                if had_pantheon {
+                    self.late_god_king(g, pid, relief)
+                } else {
+                    None
+                }
             }) else {
                 return;
             };
@@ -111,6 +141,21 @@ impl AdvancedAi {
         if !saving.is_finite() || saving <= 0.0 {
             return;
         }
+        // God King still produces one Faith and one Gold. Leave a
+        // margin of three Gold after losing the latter. Bound the model
+        // by the bill the host actually reported.
+        let saving = if matches!(remove, Some(Action::UnslotPolicy { policy }) if policy == "god_king")
+        {
+            let Some(bill) = g.host_maintenance.get(&pid).and_then(|b| b.units) else {
+                return;
+            };
+            if !bill.is_finite() || saving.min(bill) < 4.0 {
+                return;
+            }
+            saving.min(bill) - 1.0
+        } else {
+            saving
+        };
         if remove.is_some_and(|drop| g.apply(pid, &drop).is_err()) {
             return;
         }
@@ -257,5 +302,110 @@ mod tests {
         assert_eq!(g.players[0].policies, original);
         Arc::make_mut(&mut g.blocked_policies).insert(crate::name!("conscription"));
         assert!(ai.host_upkeep_review(&g, 0).is_none());
+    }
+    fn cash_poor_republic() -> (Game, AdvancedAi) {
+        let (mut g, mut ai, _) = upkeep_case();
+        g.victory_conditions.diplomatic = false;
+        g.victory_conditions.religious = false;
+        ai.victory_target = Some(VictoryTarget::Science);
+        g.players[0].pantheon = Some("divine_spark".into());
+        g.players[0].government = Some("classical_republic".to_owned());
+        g.players[0]
+            .civics
+            .insert(crate::name!("political_philosophy"));
+        g.players[0].gold = 47.0;
+        g.players[0].gold_per_turn = -0.9;
+        g.players[0].policies = [
+            "god_king",
+            "urban_planning",
+            "charismatic_leader",
+            "colonization",
+        ]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+        for at in [(6, 6), (7, 6), (8, 6), (9, 6)] {
+            g.spawn_test_unit("archer", 0, at);
+        }
+        Arc::make_mut(&mut g.host_maintenance)
+            .get_mut(&0)
+            .unwrap()
+            .units = Some(5.0);
+        (g, ai)
+    }
+
+    #[test]
+    fn a_late_god_king_yields_the_wildcard_when_the_unit_bill_is_high() {
+        let (mut g, ai) = cash_poor_republic();
+        let review = ai.host_upkeep_review(&g, 0).unwrap();
+        ai.finish_host_upkeep_review(&mut g, 0, review);
+        let p = &g.players[0].policies;
+        assert_eq!(p.len(), 4);
+        for card in [
+            "conscription",
+            "colonization",
+            "charismatic_leader",
+            "urban_planning",
+        ] {
+            assert!(p.contains(&Name::new(card)), "{card}");
+        }
+    }
+
+    #[test]
+    fn a_pantheon_chosen_on_the_planning_board_still_needs_confirmation() {
+        let (mut g, ai) = cash_poor_republic();
+        let belief = g.players[0].pantheon.take();
+        let review = ai.host_upkeep_review(&g, 0).unwrap();
+        g.players[0].pantheon = belief;
+        let before = g.players[0].policies.clone();
+        ai.finish_host_upkeep_review(&mut g, 0, review);
+        assert_eq!(g.players[0].policies, before);
+    }
+
+    #[test]
+    fn a_pantheon_or_small_net_saving_keeps_the_faith_card() {
+        for why in [
+            "pantheon",
+            "bill",
+            "model",
+            "rich",
+            "income",
+            "religion",
+            "diplomacy",
+            "lane",
+            "slots",
+        ] {
+            let (mut g, mut ai) = cash_poor_republic();
+            match why {
+                "pantheon" => g.players[0].pantheon = None,
+                "bill" => {
+                    Arc::make_mut(&mut g.host_maintenance)
+                        .get_mut(&0)
+                        .unwrap()
+                        .units = Some(3.0)
+                }
+                "model" => {
+                    for uid in g.player_unit_ids(0).into_iter().skip(1) {
+                        g.remove_unit(uid);
+                    }
+                }
+                "rich" => g.players[0].gold = 175.0,
+                "income" => g.players[0].gold_per_turn = 12.0,
+                "religion" => g.victory_conditions.religious = true,
+                "diplomacy" => g.victory_conditions.diplomatic = true,
+                "lane" => ai.victory_target = Some(VictoryTarget::Culture),
+                "slots" => {
+                    g.players[0].government = Some("chiefdom".to_owned());
+                    g.players[0].policies = [crate::name!("god_king"), crate::name!("discipline")]
+                        .into_iter()
+                        .collect();
+                }
+                _ => unreachable!(),
+            }
+            let before = g.players[0].policies.clone();
+            let review = ai.host_upkeep_review(&g, 0).unwrap();
+            ai.finish_host_upkeep_review(&mut g, 0, review);
+            assert_eq!(g.players[0].policies, before, "{why}");
+        }
     }
 }
