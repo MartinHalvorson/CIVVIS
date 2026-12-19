@@ -267,3 +267,87 @@ fn frontier_purchase_requires_a_real_peacetime_formation_and_an_empty_post() {
         assert!(bought_kinds(&g, frontier).is_empty(), "{excluded}");
     }
 }
+
+fn unguarded_frontier() -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, frontier, [_, _, _]) = native_frontier_approach();
+    ai.enable_threatened_city_buys_its_defender_2();
+    let home = AdvancedAi::capital_watch_city(&g, 0).unwrap();
+    g.at_war.insert((0, 1));
+    let adjacent = g.spawn_test_unit("warrior", 1, (13, 4));
+    assert_eq!(g.wdist(g.cities[&frontier].pos, g.units[&adjacent].pos), 1);
+    (g, ai, frontier, home)
+}
+
+#[test]
+fn an_empty_frontier_with_an_adjacent_capturer_uses_the_unclaimed_purchase() {
+    let (mut g, mut ai, frontier, home) = unguarded_frontier();
+    for id in g.player_unit_ids(1) {
+        if g.wdist(g.units[&id].pos, g.cities[&home].pos) <= 3 {
+            g.remove_unit(id);
+        }
+    }
+    let head = g.cities[&frontier].queue.clone();
+    assert!(ai.threatened_city_defender_purchase(&mut g, 0, Some(home)));
+    assert_eq!(bought_kinds(&g, frontier), ["archer"]);
+    assert_eq!(g.cities[&frontier].queue, head);
+    assert_eq!(g.players[0].gold, 110.0);
+    assert!(ai.defender_purchase_on_cooldown(&g, frontier));
+    assert_eq!(soldiers_in(&g, home), 0);
+}
+
+#[test]
+fn wartime_fallback_keeps_the_capital_safe_and_needs_a_visible_supported_capturer() {
+    use std::sync::Arc;
+    for exclusion in [
+        "capital",
+        "peace",
+        "unseen",
+        "no ally",
+        "garrison",
+        "cooldown",
+        "unaffordable",
+        "simulation",
+        "no quote",
+    ] {
+        let (mut g, mut ai, frontier, home) = unguarded_frontier();
+        for id in g.player_unit_ids(1) {
+            let pos = g.units[&id].pos;
+            if g.wdist(pos, g.cities[&home].pos) <= 3 {
+                if exclusion == "capital" {
+                    Arc::make_mut(&mut g.host_observed).insert(pos);
+                } else {
+                    g.remove_unit(id);
+                }
+            } else if exclusion == "no ally" && pos != (13, 4) {
+                g.remove_unit(id);
+            }
+        }
+        match exclusion {
+            "peace" => {
+                g.at_war.clear();
+                assert_eq!(
+                    ai.native_unguarded_frontier(&g, 0, &g.player_visibility(0)),
+                    None
+                );
+                continue;
+            }
+            "unseen" => {
+                Arc::make_mut(&mut g.host_observed).remove(&(13, 4));
+            }
+            "garrison" => {
+                g.spawn_test_unit("archer", 0, (11, 4));
+            }
+            "cooldown" => {
+                ai.threatened_defender_bought.insert(frontier, g.turn);
+            }
+            "unaffordable" => g.players[0].gold = 100.0,
+            "simulation" => g.host_observed = Arc::new(BTreeSet::new()),
+            "no quote" => g.host_purchasable = Default::default(),
+            _ => {}
+        }
+        assert!(
+            !ai.threatened_city_defender_purchase(&mut g, 0, None),
+            "{exclusion}"
+        );
+    }
+}
