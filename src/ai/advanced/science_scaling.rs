@@ -7,9 +7,9 @@
 //! (`tools/conflict_hotspots.py` measures it at 23% of the last 200 merges).
 //!
 //! **The shared observation.** Science is the only economy in this controller
-//! that is priced to matter LESS the longer the game runs. Three terms —
-//! `RESEARCH_CAMPUS_COVERAGE`, `RESEARCH_BUILDING_DEBT` and
-//! `RESEARCH_CITIZEN_TILT` — are multiplied by `research_horizon`, which is
+//! that is priced to matter LESS the longer the game runs. Two terms —
+//! `RESEARCH_CAMPUS_COVERAGE` and `RESEARCH_BUILDING_DEBT` — are multiplied by
+//! `research_horizon`, which is
 //! `(max_turns - turn) / max_turns` and reaches zero at the turn limit, while
 //! the terms they compete against are flat constants: a Theater Square's
 //! **850** under Culture, the Government Plaza's first copy **420**, a

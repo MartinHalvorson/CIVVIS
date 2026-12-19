@@ -8,9 +8,7 @@ use super::{
     WarPlanReport, Weights, BUILDER_ROUTE_ATTEMPTS,
 };
 use crate::belief::{BeliefState, CitySighting};
-use crate::game::{
-    Action, ActionFamilies, CityDirective, CityRole, CongressResolution, DiplomaticDeal, Game, Item,
-};
+use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
@@ -860,12 +858,6 @@ const UNCONTESTED_POST_TIER_ENVOY_PENALTY: i64 = 300;
 /// A concrete derived-war reclaim can reserve more than this exact floor.
 const BANKED_ENVOY_LIQUIDITY_RESERVE: i64 = 6;
 
-/// How far above its empire's per-city mean a yield must stand before it names
-/// the city's role. At 1.0 every city would be typed by a coin flip around the
-/// average; 1.15 asks for a real lead, so an empire of interchangeable cities
-/// correctly gets no roles at all rather than arbitrary ones.
-const ROLE_MARGIN: f64 = 1.15;
-
 /// Production utility of one envoy. Keep this identical to the value already
 /// assigned to the Diplomatic Quarter's immediate envoy so the income
 /// treatment prices the same resource consistently whether it arrives now or
@@ -1539,42 +1531,6 @@ enum AppliedAttack {
     /// Not this unit's attack, so there was nothing to score and nothing was
     /// applied. The reply path still prices it, so it applies it itself.
     NotScored,
-}
-
-#[derive(Clone)]
-enum CityDistance {
-    Cylinder(i32),
-    /// A bounded arena: four walls and no seam to measure through.
-    Bounded,
-    /// A Möbius strip of this width and length: measured through its seam.
-    Strip(i32, i32),
-    Globe(Arc<crate::sphere::Sphere>),
-}
-
-impl CityDistance {
-    fn between(&self, first: Pos, second: Pos) -> i32 {
-        match self {
-            CityDistance::Cylinder(width) => crate::hex::wdistance(first, second, *width),
-            CityDistance::Bounded => crate::hex::distance(first, second),
-            CityDistance::Strip(width, height) => {
-                crate::hex::mobius_distance(first, second, *width, *height)
-            }
-            CityDistance::Globe(sphere) => sphere.distance(first, second),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CityPressureUnit {
-    position: Pos,
-    friendly: bool,
-    strength: f64,
-}
-
-#[derive(Clone, Copy)]
-struct CityPressureSite {
-    position: Pos,
-    defense: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -3375,57 +3331,6 @@ pub struct AdvancedAi {
     /// the payback deadline still gate every settler. Live-only, under
     /// `wide_map_capacity`; off for ordinary and frozen controllers.
     pub fog_land_capacity: bool,
-    pub city_strategy: bool,
-    /// Ablation halves of `city_strategy`, so the loss above can be attributed
-    /// rather than guessed at. Each is meaningless unless `city_strategy` is
-    /// also on; together they are the full treatment.
-    ///
-    /// The hypothesis they test: the **emphasis** carries the whole deficit,
-    /// because it applies a lane's yield appetite from turn 1 at full strength
-    /// in every city, and `docs/OPENINGS.md` establishes that capital growth
-    /// gates every settler. Religion — the dominant lane in the screen — raises
-    /// faith 0.90 → 1.40, a +56% relative jump, applied exactly when the empire
-    /// cannot afford to look away from food. Roles and pressure, by contrast,
-    /// only ever ask for food or hammers.
-    ///
-    /// If the emphasis-only arm reproduces the loss and the roles-only arm does
-    /// not, the fix is a phase gate: the empire's objective does not get to
-    /// speak until expansion is finished. If instead roles-only carries it, the
-    /// role ladder is wrong and the emphasis is exonerated — which would refute
-    /// the paragraph above.
-    pub city_strategy_emphasis: bool,
-    pub city_strategy_roles: bool,
-    /// Forbid the two comparative rungs of the role ladder — Forge and
-    /// Specialist — while the empire is still short of its city target.
-    ///
-    /// This is the repair for the defect `role_ladder_census` found, described
-    /// on `city_strategy` above. On by default so `advanced_city_strategy`
-    /// carries it; `advanced_city_strategy_roles_raw` keeps the measured-worse
-    /// behaviour reachable so the 42.1% result stays reproducible.
-    pub city_strategy_expansion_first: bool,
-    /// Per-rung ablation switches, so the roles half can be attributed
-    /// mechanically instead of guessed at a fourth time.
-    ///
-    /// Three mechanisms have now been proposed for the roles half's 42.1% and
-    /// **all three were refuted by measurement**: the lane emphasis (the
-    /// emphasis-only arm is a clean null at both 4p/24x16 and the deployment
-    /// 6p/74x46), the comparative rungs (`expansion_first` halved Forge and
-    /// Specialist from 24.8% of city-turns to 10.3% and moved the result by
-    /// 0.4 points, inside noise), and an early Bastion blocking the `pop >= 2`
-    /// settler gate (`role_ladder_census` bands Bastion at 9.0% / 2.9% /
-    /// **20.8%** / 1.2% across turns 1-39 / 40-79 / 80-139 / 140+, so it is a
-    /// late-game phenomenon and misses the settler window entirely).
-    ///
-    /// Reasoning from the weights has therefore failed three times in a row on
-    /// this treatment, which is the signal to stop. Each switch isolates one
-    /// rung so a 2-minute paired run can answer what the arithmetic could not.
-    /// Let a Bastion halt its own growth, which is what the first three arms
-    /// did and is the single mechanism the per-rung bisect convicted. Off.
-    pub city_strategy_halt_growth: bool,
-    pub city_strategy_bastion: bool,
-    pub city_strategy_breadbasket: bool,
-    pub city_strategy_comparative: bool,
-    pub city_strategy_pressure: bool,
 
     /// Whether this empire reacts at all to a rival closing on a victory.
     ///
@@ -4551,8 +4456,7 @@ pub struct AdvancedAi {
     ///
     /// Every science term in this agent was written *inside* a lane: the
     /// `yield_value` weight is 4.2 under [`GrandStrategy::Science`] and 1.0 to
-    /// 1.7 everywhere else, `lane_emphasis` tilts a citizen toward beakers only
-    /// under Science, the Campus `strategic_family` bonus is keyed to Science,
+    /// 1.7 everywhere else, the Campus `strategic_family` bonus is keyed to Science,
     /// and the search evaluator's tech-count reward is Science-only. The
     /// district-building debt that would finish a Campus fires *only* in
     /// Conquest and Recovery.
@@ -9416,12 +9320,6 @@ const LIVE_LANE_FLOOR: i32 = 46;
 const RESEARCH_FLOOR_EARLY: f64 = 3.0;
 const RESEARCH_FLOOR_LATE: f64 = 1.0;
 
-/// Standing citizen tilt toward beakers in every lane, scaled by the same
-/// horizon. Sized against `lane_emphasis`'s own numbers, where a lane's tilt is
-/// 0.50 and the shipped baseline science weight is 1.30: at full horizon this
-/// moves a governor about a fifth, not a takeover.
-const RESEARCH_CITIZEN_TILT: f64 = 0.28;
-
 /// A city with no Campus, in any lane, once one is legal here.
 const RESEARCH_CAMPUS_COVERAGE: f64 = 300.0;
 
@@ -11697,13 +11595,6 @@ impl AdvancedAi {
             production_settler_deadline: true,
             city_target_floor: 3,
             governor_in_recovery: true,
-            city_strategy_emphasis: true,
-            city_strategy_roles: true,
-            city_strategy_expansion_first: true,
-            city_strategy_bastion: true,
-            city_strategy_breadbasket: true,
-            city_strategy_comparative: true,
-            city_strategy_pressure: true,
             deny_leaders: true,
             volley_chain: true,
             // These markers and the `false` lines beside them only keep open gene
@@ -12843,184 +12734,6 @@ impl AdvancedAi {
             }
         }
         self.war_status = self.war_package_status(g, pid, &plan);
-    }
-
-    /// The empire's objective translated into the citizen governor's own
-    /// vocabulary: how much extra appetite this lane asks for, per yield.
-    ///
-    /// Every number here is a *tilt*, not a takeover. The shipped weights are
-    /// food 1.25 / production 1.55 / science 1.30 / culture 1.20 / gold 0.85 /
-    /// faith 0.90, so a lane yield gaining ~0.5 moves it up roughly a third
-    /// and never reorders the whole vector — a Science empire still builds
-    /// settlers and still feeds itself.
-    ///
-    /// `research_tilt` is the standing beaker appetite from
-    /// [`AdvancedAi::research_economy`], added on top of the lane's own tilt in
-    /// *every* lane. In the live Kongo run the second city's governor carried a
-    /// science weight of 1.3 against production 3.9 and worked no research
-    /// tiles for the whole game; a lane-only emphasis can never reach it,
-    /// because that empire was never in the Science lane.
-    fn lane_emphasis(strategy: GrandStrategy, research_tilt: f64) -> Yields {
-        let mut ys = Yields::default();
-        match strategy {
-            // Growth is the lane. Hammers still matter because a settler is
-            // paid for in production even though it is gated on food.
-            GrandStrategy::Expansion => {
-                ys.food = 0.35;
-                ys.production = 0.20;
-            }
-            GrandStrategy::Science => {
-                ys.science = 0.50;
-                ys.production = 0.15;
-            }
-            GrandStrategy::Culture => {
-                ys.culture = 0.50;
-                ys.gold = 0.10;
-            }
-            GrandStrategy::Religion => {
-                ys.faith = 0.50;
-                ys.food = 0.15;
-            }
-            // Envoys and city-state suzerainty are bought, so the diplomatic
-            // lane is a Gold lane at the tile level.
-            GrandStrategy::Diplomacy => {
-                ys.gold = 0.45;
-                ys.production = 0.15;
-            }
-            // An army is production and the population that replaces it is
-            // food; nothing else on the sheet wins a war.
-            GrandStrategy::Conquest => {
-                ys.production = 0.55;
-                ys.food = 0.15;
-            }
-            GrandStrategy::Recovery => {
-                ys.production = 0.45;
-                ys.food = 0.20;
-            }
-        }
-        // A lane that already asks for beakers keeps its own, larger, appetite.
-        ys.science = ys.science.max(research_tilt);
-        ys
-    }
-
-    /// Write one [`CityDirective`] per owned city, rebuilding the map from
-    /// scratch so a captured or razed city cannot leave a stale entry behind.
-    ///
-    /// The role choice is ranked, and the order is the argument: a city being
-    /// shot at is a Bastion whatever else it is good at; an empire short of
-    /// its city target puts its best food city on settlers before it optimises
-    /// anything else, because expansion compounds and specialization does not;
-    /// only then does the local yield mix get to speak.
-    ///
-    /// ⚠ **`expansion_first` is not a refinement of that rule — it is the
-    /// repair of a defect the census found in it.** The comparative rungs are
-    /// scale-free: they type a city by whether a yield stands `ROLE_MARGIN`
-    /// above its *empire's own mean*, and with two cities the mean sits
-    /// between them, so one of them is typed whatever the terrain actually
-    /// says. `role_ladder_census` measured the result over 1668 city-turns —
-    /// 45.5% of city-turns typed, Forge alone 17.7% and Specialist 7.1% — in
-    /// empires averaging 2.14 cities. So the doc comment on `ROLE_MARGIN`
-    /// claiming an empire of interchangeable cities "correctly gets no roles
-    /// at all" was **false at exactly the empire size where the game is
-    /// decided**, and the city most often typed a Forge is the capital, which
-    /// is the settler pump whose growth `docs/OPENINGS.md` shows gates every
-    /// settler.
-    fn stamp_city_directives(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let cities = g.player_city_ids(pid);
-        if cities.is_empty() {
-            if let Some(seat) = g.players.get_mut(pid) {
-                seat.city_directives.clear();
-            }
-            // Governor settings, written without an action.
-            g.board_written();
-            return;
-        }
-        // While the empire is still short of its city target, only the two
-        // rungs that cannot cost expansion may fire: Bastion, which answers a
-        // real threat, and Breadbasket, which feeds the settler. Forge and
-        // Specialist both bid citizens away from food, and a city founded
-        // sixty turns earlier compounds for the rest of the game where a
-        // marginally better yield mix does not.
-        let expanding = self.city_strategy_expansion_first && cities.len() < plan.desired_cities;
-        let research_tilt = if self.research_economy {
-            RESEARCH_CITIZEN_TILT * Self::research_horizon(g)
-        } else {
-            0.0
-        };
-        let emphasis = if self.city_strategy_emphasis {
-            Self::lane_emphasis(plan.strategy, research_tilt)
-        } else {
-            Yields::default()
-        };
-        let short = cities.len() < plan.desired_cities;
-
-        let (city_yields, pressures) = {
-            // City yields share empire-wide Amenity, regional-building, and
-            // Great Work derivations. Keep one scope across the complete
-            // census, and reuse each city's answer for both the mean and its
-            // own role instead of deriving it twice.
-            let _memo = g.query_memo();
-            let city_yields = cities
-                .iter()
-                .map(|city| g.city_yields(*city))
-                .collect::<Vec<_>>();
-            let pressures = self.city_pressures(g, pid, &cities);
-            (city_yields, pressures)
-        };
-        let mut totals = Yields::default();
-        for yields in &city_yields {
-            totals.add(*yields);
-        }
-        let count = cities.len() as f64;
-        let mean_food = totals.food / count;
-        let mean_production = totals.production / count;
-        let mean_specialty = (totals.science + totals.culture + totals.faith + totals.gold) / count;
-
-        let mut directives = BTreeMap::new();
-        for ((cid, ys), pressure) in cities.into_iter().zip(city_yields).zip(pressures) {
-            let specialty = ys.science + ys.culture + ys.faith + ys.gold;
-            // `BASTION_PRESSURE` is the same 0.45 `threatened_city` treats as
-            // a locally competitive hostile force, so the city's own governor
-            // and the empire's recovery alarm agree on what a threat is.
-            let bastion = pressure >= BASTION_PRESSURE || plan.threatened_city == Some(cid);
-            let role = if !self.city_strategy_roles {
-                CityRole::Balanced
-            } else if bastion && self.city_strategy_bastion {
-                CityRole::Bastion
-            } else if short && self.city_strategy_breadbasket && ys.food >= mean_food * ROLE_MARGIN
-            {
-                CityRole::Breadbasket
-            } else if expanding || !self.city_strategy_comparative {
-                CityRole::Balanced
-            } else if ys.production >= mean_production * ROLE_MARGIN {
-                CityRole::Forge
-            } else if specialty >= mean_specialty * ROLE_MARGIN {
-                CityRole::Specialist
-            } else {
-                CityRole::Balanced
-            };
-            let pressure = if self.city_strategy_roles && self.city_strategy_pressure {
-                pressure
-            } else {
-                0.0
-            };
-            directives.insert(
-                cid,
-                CityDirective {
-                    emphasis,
-                    role,
-                    pressure,
-                    // Measured harmful in isolation (43.8%, Elo -44,
-                    // p=0.0107). Reachable only through the frozen controls.
-                    halt_growth: self.city_strategy_halt_growth && role == CityRole::Bastion,
-                },
-            );
-        }
-        if let Some(seat) = g.players.get_mut(pid) {
-            seat.city_directives = directives;
-        }
-        // Governor settings, written without an action.
-        g.board_written();
     }
 
     fn threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
@@ -24491,13 +24204,6 @@ impl AdvancedAi {
         // for this turn's target, before envoys and diplomacy read it. Exact
         // no-op with the gene off. See `advanced/coalition.rs`.
         self.coalition_observe(g, pid, &plan);
-        // Before anything spends this turn, tell each city what the empire
-        // wants of it. Production, governors and the citizen governor all read
-        // the same plan afterwards, so what a city builds and what its
-        // citizens work stop being two unrelated decisions.
-        if self.city_strategy {
-            self.stamp_city_directives(g, pid, &plan);
-        }
         self.census.count(plan.strategy);
         self.advanced_research(g, pid, &plan);
         // `capital-archers-before-the-surprise`: the Slingers at the watched
@@ -25327,12 +25033,6 @@ impl AdvancedAi {
         // `maintain_air_surge` sees a capture that really happened.
         if !self.air_surge_2 {
             self.maintain_air_surge(g, pid);
-        }
-        // A settler can found a city during the unit pass. Refresh the map so
-        // the durable directive state covers that new city as well as the
-        // cities that received production guidance earlier in the turn.
-        if self.city_strategy {
-            self.stamp_city_directives(g, pid, &plan);
         }
         self.resolve_city_dispositions(g, pid, plan.strategy);
         // The last reading of the turn: what became of every decision, with

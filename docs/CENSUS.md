@@ -304,21 +304,6 @@ forgotten, by hold:
   when allowed, a settler costs a median 8.8 turns of this city's production (p90 18.3)
 ```
 
-## expansion_payback_fires
-
-`src/ai/advanced/tests.rs:26548` — census, not an assertion; run explicitly with --nocapture
-
-```
-=== expansion payback vs flat reserve [eval 4p 24x16]: 1145 city-turns ===
-  agree                       1123  ( 98.1%)
-  payback OPENS what the flat reserve shut        0  (  0.0%)
-  payback SHUTS what the flat reserve opened     22  (  1.9%)
-=== expansion payback vs flat reserve [large 6p 74x46]: 3626 city-turns ===
-  agree                       3171  ( 87.5%)
-  payback OPENS what the flat reserve shut      403  ( 11.1%)
-  payback SHUTS what the flat reserve opened     52  (  1.4%)
-```
-
 ## faith_spending_census
 
 `src/ai/advanced/tests.rs:27116` — census, not an assertion; run explicitly with --nocapture
@@ -432,33 +417,6 @@ seed 9205: treated cities=6 campus=4 techs=64 sci=197.0 score=663 | control citi
 seed 9206: treated cities=5 campus=3 techs=46 sci=127.2 score=507 | control cities=6 campus=6 techs=58 sci=203.1 score=870
 seed 9207: treated cities=5 campus=3 techs=29 sci=50.0 score=266 | control cities=5 campus=3 techs=48 sci=121.1 score=570
 TOTALS n=8 science 893.2 vs 1036.7 | techs 377 vs 373 | campuses 28 vs 33 | score 3901 vs 4555
-```
-
-## role_ladder_census
-
-`src/ai/advanced/tests.rs:25042` — census, not an assertion; run explicitly with --nocapture
-
-```
-=== grand strategy in force, 702 seat-turns ===
-  conquest          3  (  0.4%)
-  expansion       236  ( 33.6%)
-  recovery         75  ( 10.7%)
-  religion        387  ( 55.1%)
-  science           1  (  0.1%)
-=== role ladder census: 1238 city-turns over 8 maps ===
-  balanced        925  ( 74.7%)
-  bastion          42  (  3.4%)
-  breadbasket     183  ( 14.8%)
-  forge            63  (  5.1%)
-  specialist       25  (  2.0%)
-  pressure > 0 on 140 of 1238 city-turns (11.3%), mean 0.40 when it fires
-  mean production weight added by pressure across ALL city-turns: +0.036 (shipped weight is 1.55)
-  t1-39    bastion on    4 of   333 city-turns (  1.2%)
-  t40-79   bastion on   12 of   430 city-turns (  2.8%)
-  t80-139  bastion on   26 of   459 city-turns (  5.7%)
-  t140+    bastion on    0 of    16 city-turns (  0.0%)
-  of 42 bastion stamps, 17 were BARBARIAN-ONLY (40.5%)
-  population under a growth halt: 184 citizen-turns (3.4% of all city-turns were halted)
 ```
 
 ## settle_search_reach_census
