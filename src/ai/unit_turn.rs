@@ -2148,9 +2148,13 @@ impl BasicAi {
             return None;
         }
 
-        let mut committed: HashSet<u32> = HashSet::new();
+        // One flag per responder, by its place in the sorted list. This
+        // runs for every unit every turn, and a hashed set of ids was its
+        // costliest line.
+        let mut committed = vec![false; responders.len()];
+        let mut committed_count = 0usize;
         for (_, threat, strength) in threats {
-            if committed.len() >= cap {
+            if committed_count >= cap {
                 break;
             }
             // A defender that would spend ten turns walking home is not a
@@ -2159,15 +2163,18 @@ impl BasicAi {
             // Sea answers sea and land answers land: a ship cannot chase a
             // raider inland, and a spearman cannot wade out to a galley.
             let threat_on_water = g.map.get(threat).is_some_and(|tile| g.rules.is_water(tile));
-            let mut nearest: Vec<(i32, u32)> = responders
+            // Ids are unique, so ordering by (distance, id, place) is the
+            // order by (distance, id).
+            let mut nearest: Vec<(i32, u32, usize)> = responders
                 .iter()
-                .filter(|id| !committed.contains(id))
-                .filter(|id| {
-                    let sea = g.rules.units[g.units[id].kind].domain.as_deref() == Some("sea");
+                .enumerate()
+                .filter(|&(place, _)| !committed[place])
+                .filter(|(_, id)| {
+                    let sea = g.rules.units[g.units[*id].kind].domain.as_deref() == Some("sea");
                     sea == threat_on_water
                 })
-                .map(|id| (g.wdist(g.units[id].pos, threat), *id))
-                .filter(|(distance, _)| *distance <= BARBARIAN_RESPONSE_RECALL_RANGE)
+                .map(|(place, id)| (g.wdist(g.units[id].pos, threat), *id, place))
+                .filter(|(distance, _, _)| *distance <= BARBARIAN_RESPONSE_RECALL_RANGE)
                 .collect();
             nearest.sort_unstable();
 
@@ -2175,8 +2182,9 @@ impl BasicAi {
             // margin, so `needed` of zero commits exactly one unit and stops.
             let needed = strength * BARBARIAN_RESPONSE_MARGIN;
             let mut answered = 0.0;
-            for (_, responder) in nearest {
-                committed.insert(responder);
+            for (_, responder, place) in nearest {
+                committed[place] = true;
+                committed_count += 1;
                 if responder == uid {
                     return Some(threat);
                 }
@@ -2184,7 +2192,7 @@ impl BasicAi {
                     g.unit_strength(&g.units[&responder], false),
                     g.units[&responder].hp,
                 );
-                if answered >= needed || committed.len() >= cap {
+                if answered >= needed || committed_count >= cap {
                     break;
                 }
             }

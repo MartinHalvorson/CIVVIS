@@ -37,6 +37,49 @@ pub(super) struct PrecomputedVisionKey {
     city_stamps: Option<Arc<CityVisionStamps>>,
 }
 
+const UNIT_SIGHT_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+#[inline(always)]
+fn mix2(a: u64, b: u64) -> u64 {
+    let mut key = (UNIT_SIGHT_SEED ^ a).wrapping_mul(UNIT_SIGHT_SEED);
+    key ^= key >> 29;
+    key = (key ^ b).wrapping_mul(UNIT_SIGHT_SEED);
+    key ^ (key >> 29)
+}
+
+#[inline(always)]
+fn mix3(a: u64, b: u64, c: u64) -> u64 {
+    mix2(mix2(a, b), c)
+}
+
+/// One unit's addend in its owner's sight stamp: what it is, where it
+/// stands, where it patrols, and what it was promoted with. Avalanched
+/// before it is summed; see [`super::vision_avalanche`].
+#[inline]
+fn unit_sight_key(
+    id: u32,
+    kind: u32,
+    pos: Pos,
+    patrol: Option<Pos>,
+    promotions: impl Iterator<Item = u32>,
+) -> u64 {
+    let mut key = mix2(
+        (u64::from(id) << 32) | u64::from(kind),
+        (u64::from(pos.0 as u32) << 32) | u64::from(pos.1 as u32),
+    );
+    if let Some(patrol) = patrol {
+        key = mix3(
+            key,
+            1,
+            (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
+        );
+    }
+    for promotion in promotions {
+        key = mix3(key, 2, u64::from(promotion));
+    }
+    super::vision_avalanche(key)
+}
+
 impl Game {
     /// A number that changes whenever anything a sweep reads could have
     /// changed: the map itself, and the cities whose centers and Encampments
@@ -542,46 +585,19 @@ impl Game {
         viewer: usize,
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
-        const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        #[inline(always)]
-        fn mix2(a: u64, b: u64) -> u64 {
-            let mut key = (SEED ^ a).wrapping_mul(SEED);
-            key ^= key >> 29;
-            key = (key ^ b).wrapping_mul(SEED);
-            key ^ (key >> 29)
-        }
-        #[inline(always)]
-        fn mix3(a: u64, b: u64, c: u64) -> u64 {
-            let mut key = (SEED ^ a).wrapping_mul(SEED);
-            key ^= key >> 29;
-            key = (key ^ b).wrapping_mul(SEED);
-            key ^= key >> 29;
-            key = (key ^ c).wrapping_mul(SEED);
-            key ^ (key >> 29)
-        }
         let mut sum = 0u64;
         let mut fold_uids = |uids: &[u32]| {
             for &uid in uids {
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
                 };
-                let mut key = mix2(
-                    (u64::from(unit.id) << 32) | u64::from(unit.kind.id()),
-                    (u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32),
-                );
-                if let Some(patrol) = unit.air_patrol_pos {
-                    key = mix3(
-                        key,
-                        1,
-                        (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
-                    );
-                }
-                if !unit.promotions.is_empty() {
-                    for promotion in &unit.promotions {
-                        key = mix3(key, 2, u64::from(promotion.id()));
-                    }
-                }
-                sum = sum.wrapping_add(key);
+                sum = sum.wrapping_add(unit_sight_key(
+                    unit.id,
+                    unit.kind.id(),
+                    unit.pos,
+                    unit.air_patrol_pos,
+                    unit.promotions.iter().map(|promotion| promotion.id()),
+                ));
             }
         };
         if let Some(roster) = by_owner.as_ref() {
@@ -1439,6 +1455,32 @@ fn changed_city_spots(was: &[CitySightSpots], now: &[CitySightSpots], changed: &
 #[cfg(test)]
 mod owner_sight_epoch_tests {
     use super::*;
+
+    /// A seat's unit sight stamp is a sum over its units, so it must not
+    /// come back to an earlier value when two units step. Without the
+    /// avalanche, unit 57 stepping from x 55 to 54 while unit 115 steps from
+    /// 48 to 49 left the sum unchanged (as did 61 and 63, and others in
+    /// this range): the frame cache then served the sight of where they had
+    /// stood.
+    #[test]
+    fn units_stepping_apart_do_not_cancel_in_the_sight_stamp() {
+        let kind = 7;
+        let key = |uid: u32, pos: Pos| unit_sight_key(uid, kind, pos, None, std::iter::empty());
+        for a in 50..64u32 {
+            for b in a + 1..a + 60 {
+                for xa in (1..60).step_by(2) {
+                    for xb in (0..60).step_by(2) {
+                        let before = key(a, (xa, 10)).wrapping_add(key(b, (xb, 20)));
+                        let after = key(a, (xa - 1, 10)).wrapping_add(key(b, (xb + 1, 20)));
+                        assert_ne!(
+                            before, after,
+                            "units {a} and {b} stepped from x {xa} and {xb} without moving the stamp"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn owner_sight_epoch_isolates_moves_and_invalidates_transfers_and_replacements() {

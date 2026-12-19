@@ -12,7 +12,7 @@ fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
     let cid = g.found_city_for(0, site, None);
     let fold = |game: &Game| {
         let actual = BasicAi::envelope_city_fingerprint(game);
-        // Preserve the previous reach key bit for bit.
+        // The reach key's fold, finished like every sight key.
         let mut expected = FINGERPRINT_SEED;
         for city in game.cities.values() {
             for value in [
@@ -25,7 +25,7 @@ fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
                 expected ^= expected >> 29;
             }
         }
-        assert_eq!(actual, expected);
+        assert_eq!(actual, crate::game::vision_avalanche(expected));
         actual
     };
     let stamp = fold(&g);
