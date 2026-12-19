@@ -45,12 +45,6 @@ mod rivers;
 mod yield_sources;
 pub(crate) use yield_sources::BuildingYieldTable;
 
-#[cfg(test)]
-thread_local! {
-    /// Actual pantheon tile censuses, excluding zero-coefficient answers.
-    static PANTHEON_TILE_CENSUSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CityYieldsBoardKey {
     rules_ptr: usize,
@@ -957,6 +951,45 @@ struct CivCityYields {
     has_platos_republic: bool,
     is_mali: bool,
     is_gaul: bool,
+}
+
+/// ★ A pantheon's improvement bonus is a plot yield in Civilization VI: every
+/// one of these rows is `MODIFIER_CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD`
+/// (`EFFECT_ADJUST_PLOT_YIELD` on the city's plots), so it is paid only while
+/// a citizen works the plot. CIVVIS once added it to the city per improved
+/// plot in the territory, worked or not.
+fn add_pantheon_plot_yields(
+    p: &PantheonCityYields,
+    improvement: Name,
+    resource: Option<Name>,
+    tables: &WorkedYieldTables,
+    names: &CityYieldNames,
+    ys: &mut Yields,
+) {
+    if improvement == names.pasture {
+        ys.culture += p.pasture_culture;
+    } else if improvement == names.fishing_boats {
+        ys.production += p.fishing_boats_production;
+    } else if improvement == names.camp {
+        ys.food += p.camp_food;
+        ys.production += p.camp_production;
+    } else if improvement == names.quarry {
+        ys.faith += p.quarry_faith;
+    } else if improvement == names.plantation {
+        ys.culture += p.plantation_culture;
+    }
+    let class = resource
+        .and_then(|resource| tables.resource_class.get(resource.id() as usize).copied())
+        .unwrap_or(0);
+    // Religious Idols: a Mine over a bonus or luxury resource.
+    if improvement == names.mine && (class == 1 || class == 2) {
+        ys.faith += p.resource_mine_faith;
+    }
+    // God of Craftsmen: any improved strategic resource.
+    if class == 3 {
+        ys.production += p.strategic_production;
+        ys.faith += p.strategic_faith;
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2475,6 +2508,7 @@ struct OwnerTileYieldCtx {
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
     breathtaking_faith: f64,
+    pantheon_plots: Option<PantheonCityYields>,
     auckland_production: f64,
     has_empire_marsh_or_lake_wonder: bool,
     empire_marsh_science: f64,
@@ -2507,6 +2541,8 @@ pub(super) struct CityTileYieldContext {
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
     breathtaking_faith: f64,
+    /// The pantheon's improvement bonuses, paid per worked plot.
+    pantheon_plots: Option<PantheonCityYields>,
     auckland_production: f64,
     has_established_governor: bool,
     unimproved_feature_gold: f64,
@@ -3203,6 +3239,7 @@ impl Game {
             reeds_production: 0.0,
             volcanic_geothermal_faith: 0.0,
             breathtaking_faith: 0.0,
+            pantheon_plots: None,
             auckland_production: 0.0,
             has_empire_marsh_or_lake_wonder: false,
             empire_marsh_science: 0.0,
@@ -3263,6 +3300,7 @@ impl Game {
                     out.volcanic_geothermal_faith = pt[1];
                     out.breathtaking_faith = pt[2];
                 }
+                out.pantheon_plots = tables.pantheon_city_yields.get(p_idx).copied().flatten();
             } else if let Some(effects) = self
                 .player_pantheon_spec(pid)
                 .map(|belief| &belief.effects)
@@ -3277,6 +3315,15 @@ impl Game {
                         out.breathtaking_faith = value;
                     }
                 }
+                out.pantheon_plots = player.pantheon.as_deref().and_then(|pantheon| {
+                    let index = self
+                        .rules
+                        .beliefs
+                        .pantheon
+                        .iter()
+                        .position(|(name, _)| name.as_str() == pantheon)?;
+                    tables.pantheon_city_yields.get(index).copied().flatten()
+                });
             }
         }
         if has_auckland {
@@ -3314,6 +3361,7 @@ impl Game {
             ctx.reeds_production = o.reeds_production;
             ctx.volcanic_geothermal_faith = o.volcanic_geothermal_faith;
             ctx.breathtaking_faith = o.breathtaking_faith;
+            ctx.pantheon_plots = o.pantheon_plots;
             ctx.auckland_production = o.auckland_production;
             ctx.has_empire_marsh_or_lake_wonder = o.has_empire_marsh_or_lake_wonder;
             ctx.empire_marsh_science = o.empire_marsh_science;
@@ -3517,6 +3565,7 @@ impl Game {
             }
         }
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
+            || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
             || ctx.auckland_production != 0.0
@@ -4290,6 +4339,10 @@ impl Game {
                 } else {
                     0.0
                 };
+            }
+            if let (Some(p), false, Some(imp)) = (ctx.pantheon_plots, tile.pillaged, tile.improvement)
+            {
+                add_pantheon_plot_yields(&p, imp, tile.resource, tables, names, &mut yields);
             }
 
             if is_coast_or_lake && ctx.auckland_production != 0.0 {
@@ -10256,102 +10309,6 @@ impl Game {
         ys.culture *= 1.0 + 0.05 * suz; // Surrounded by Glory
     }
 
-    #[inline(never)]
-    fn add_pantheon_city_yields(
-        &self,
-        city: &City,
-        tables: &WorkedYieldTables,
-        names: &CityYieldNames,
-        p: &PantheonCityYields,
-        ys: &mut Yields,
-    ) {
-        let map_tiles = self.map.tiles.values().as_slice();
-        let res_classes = &tables.resource_class;
-        let active_improvements = |improvement: Name, coefficient: f64| {
-            // Counts are finite and nonnegative. Substituting +0 for an
-            // unused count preserves the multiplication's signed zero; the
-            // caller still performs its original multiplication and addition.
-            if coefficient == 0.0 {
-                return 0.0;
-            }
-            #[cfg(test)]
-            PANTHEON_TILE_CENSUSES.with(|count| count.set(count.get() + 1));
-            let mut total = 0usize;
-            for &position in &city.owned_tiles {
-                let tile = match self.map.tiles.index_of(position) {
-                    Some(index) => &map_tiles[index],
-                    None => &self.map.tiles[&position],
-                };
-                if !tile.pillaged && tile.improvement == Some(improvement) {
-                    total += 1;
-                }
-            }
-            total as f64
-        };
-        let improved_resource_tiles = |improvement: Option<Name>, class_mask: u8, needed: bool| {
-            if !needed {
-                return 0.0;
-            }
-            #[cfg(test)]
-            PANTHEON_TILE_CENSUSES.with(|count| count.set(count.get() + 1));
-            let mut total = 0usize;
-            for &position in &city.owned_tiles {
-                let tile = match self.map.tiles.index_of(position) {
-                    Some(index) => &map_tiles[index],
-                    None => &self.map.tiles[&position],
-                };
-                if tile.pillaged {
-                    continue;
-                }
-                let matched = match improvement {
-                    Some(wanted) => tile.improvement == Some(wanted),
-                    // God of Craftsmen asks only that the resource be
-                    // worked, whichever improvement works it.
-                    None => tile.improvement.is_some(),
-                };
-                if !matched {
-                    continue;
-                }
-                if let Some(resource) = tile.resource {
-                    let rc = res_classes
-                        .get(resource.id() as usize)
-                        .copied()
-                        .unwrap_or(0);
-                    if rc != 0 && (class_mask & (1u8 << rc)) != 0 {
-                        total += 1;
-                    }
-                }
-            }
-            total as f64
-        };
-        ys.culture += p.pasture_culture * active_improvements(names.pasture, p.pasture_culture);
-        ys.production += p.fishing_boats_production
-            * active_improvements(names.fishing_boats, p.fishing_boats_production);
-        let camp_count = if p.camp_food != 0.0 || p.camp_production != 0.0 {
-            active_improvements(names.camp, 1.0)
-        } else {
-            0.0
-        };
-        ys.food += p.camp_food * camp_count;
-        ys.production += p.camp_production * camp_count;
-        ys.faith += p.quarry_faith * active_improvements(names.quarry, p.quarry_faith);
-        ys.culture +=
-            p.plantation_culture * active_improvements(names.plantation, p.plantation_culture);
-        ys.faith += p.resource_mine_faith
-            * improved_resource_tiles(
-                Some(names.mine),
-                (1u8 << 1) | (1u8 << 2),
-                p.resource_mine_faith != 0.0,
-            );
-        let improved_strategics = improved_resource_tiles(
-            None,
-            1u8 << 3,
-            p.strategic_production != 0.0 || p.strategic_faith != 0.0,
-        );
-        ys.production += p.strategic_production * improved_strategics;
-        ys.faith += p.strategic_faith * improved_strategics;
-    }
-
     #[cold]
     #[inline(never)]
     fn add_golden_dedication_city_yields(
@@ -10820,11 +10777,11 @@ impl Game {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
         let is_major = !player.is_minor && !player.is_barbarian;
-        let (civ_idx, pantheon_idx, uses_civ6) = if is_major || player.pantheon.is_some() {
+        let (civ_idx, uses_civ6) = if is_major || player.pantheon.is_some() {
             self.player_fast_yield_ctx(city.owner)
-                .map_or((None, None, false), |(_, _, c, p, _, u6)| (c, p, u6))
+                .map_or((None, false), |(_, _, c, _, _, u6)| (c, u6))
         } else {
-            (None, None, false)
+            (None, false)
         };
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         let has_policy_effects = !player.policies.is_empty()
@@ -10997,9 +10954,6 @@ impl Game {
                     && self.has_ability(city.owner, "platos_republic")));
         if has_platos {
             self.add_platos_republic_culture(city.owner, &mut ys);
-        }
-        if let Some(Some(p)) = pantheon_idx.and_then(|idx| tables.pantheon_city_yields.get(idx)) {
-            self.add_pantheon_city_yields(city, tables, names, p, &mut ys);
         }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()
@@ -12547,7 +12501,7 @@ mod wonder_progress_tests;
 mod builder_ownership_tests;
 
 #[cfg(test)]
-mod pantheon_tile_count_tests;
+mod pantheon_plot_tests;
 
 #[cfg(test)]
 mod pantheon_appeal_query_tests;
