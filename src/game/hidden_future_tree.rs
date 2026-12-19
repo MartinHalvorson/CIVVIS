@@ -36,8 +36,9 @@
 //! - the export ([`Game::shown_research_tree`]), with each shown node's real
 //!   prerequisites and whether it can be researched now;
 //! - for every node not shown, the seat's own guess
-//!   (`Rules::with_guessed_future_techs`), drawn from the game's seed and the
-//!   seat. Every cost stays real, as the host's quotes are.
+//!   (`Rules::with_guessed_future_techs`), drawn once a game for the seat,
+//!   from its first planning view's seed. Every cost stays real, as the
+//!   host's quotes are.
 //!
 //! The authoritative board still plays the drawn tree, and what a seat can
 //! research now is unchanged: a node whose prerequisites are all researched
@@ -54,8 +55,12 @@ pub(crate) struct SeatResearchBelief {
     /// The seat plans on the game's drawn tree: a `firaxis-faithful` rival
     /// chair, which plays the Firaxis AI.
     pub(crate) knows_the_drawn_tree: bool,
-    /// The guess, keyed by the game's seed and its rules.
-    guessed: Option<(u64, usize, Arc<Rules>)>,
+    /// The guess, drawn once a game over the rules it is keyed by. The
+    /// rules are held, so a freed ruleset's address can never match. A
+    /// planning view's seed is its turn's, and keying the guess by it drew
+    /// a new tree every turn: the seat changed its mind about every hidden
+    /// prerequisite each turn, at the price of a whole ruleset copy.
+    guessed: Option<(Arc<Rules>, Arc<Rules>)>,
     /// The last export laid over the guess, with what laying it built:
     /// the planning rules, the guess they were built on, and the shown nodes.
     shown: Option<ShownTree>,
@@ -132,12 +137,11 @@ impl Game {
         }
         let (observations, eligibility) = self.shown_research_tree(pid);
         let drawn = Arc::clone(&self.rules);
-        let key = (self.seed, Arc::as_ptr(&drawn) as usize);
         let guess = match &belief.guessed {
-            Some((seed, rules, guess)) if (*seed, *rules) == key => Arc::clone(guess),
+            Some((rules, guess)) if Arc::ptr_eq(rules, &drawn) => Arc::clone(guess),
             _ => {
                 let guess = Arc::new(drawn.with_guessed_future_techs(guess_seed(self.seed, pid)));
-                belief.guessed = Some((key.0, key.1, Arc::clone(&guess)));
+                belief.guessed = Some((Arc::clone(&drawn), Arc::clone(&guess)));
                 belief.shown = None;
                 guess
             }
