@@ -3736,6 +3736,27 @@ fn play_game_with_target(
                 trajectories[pid].push(civvis::ai::player::PaceSample::observe(g, pid));
             }
         }
+        if std::env::var_os("CIVVIS_DUMP").is_some() && g.turn <= 110 {
+            for &pid in &majors {
+                if g.takes_handicap(pid) || !g.players[pid].alive {
+                    continue;
+                }
+                let cities: Vec<_> = g.cities.values().filter(|c| c.owner == pid).map(|c| {
+                    let head = match c.queue.first() {
+                        Some(civvis::game::Item::Unit { unit }) => format!("unit:{unit}"),
+                        Some(civvis::game::Item::Building { building }) => format!("building:{building}"),
+                        Some(civvis::game::Item::District { district, .. }) => format!("district:{district}"),
+                        Some(_) => "other".to_string(),
+                        None => "none".to_string(),
+                    };
+                    serde_json::json!({"id": c.id, "pop": c.pop, "head": head, "districts": c.districts.keys().map(|d| d.to_string()).collect::<Vec<_>>(), "buildings": c.buildings, "production": g.city_yields(c.id).production})
+                }).collect();
+                let mut units = std::collections::BTreeMap::<String, usize>::new();
+                for u in g.units.values().filter(|u| u.owner == pid) { *units.entry(u.kind.to_string()).or_default() += 1; }
+                let war = majors.iter().any(|&o| o != pid && g.at_war.contains(&(pid.min(o), pid.max(o))));
+                eprintln!("TURN {}", serde_json::json!({"game": g.seed, "turn": g.turn, "war": war, "writing": g.players[pid].techs.contains(&civvis::name!("writing")), "gold": g.players[pid].gold, "cities": cities, "units": units}));
+            }
+        }
         if profile.trace && TRACE_TURNS.contains(&g.turn) {
             for &pid in &majors {
                 traces[pid].push(TraceSample::observe(g, pid));
@@ -3940,6 +3961,20 @@ fn play_game_with_target(
                     Some(road.building_production / f64::from(road.building_turns));
             }
             row.techs_at_game_turn_150 = techs_at_live_pace.as_ref().map(|counts| counts[seat]);
+            if std::env::var_os("CIVVIS_DUMP").is_some() && world.players[seat].alive {
+                let cities: Vec<_> = world
+                    .cities
+                    .values()
+                    .filter(|city| city.owner == seat)
+                    .map(|city| {
+                        let ledger = world.city_yield_ledger(city.id);
+                        let total = world.city_yields(city.id);
+                        let improved = ledger.tiles.iter().filter(|(pos, _)| world.map.tiles[pos].improvement.is_some()).count();
+                        serde_json::json!({"pop": city.pop, "buildings": city.buildings, "total": total, "improved": improved, "ledger": ledger})
+                    })
+                    .collect();
+                eprintln!("DUMP {}", serde_json::json!({"seat": seat, "handicap": world.takes_handicap(seat), "civ": world.players[seat].civ, "government": world.players[seat].government, "policies": world.players[seat].policies, "cities": cities}));
+            }
             row.districts = Some(
                 world
                     .cities

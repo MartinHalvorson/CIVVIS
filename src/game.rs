@@ -13833,7 +13833,7 @@ impl Game {
     /// Handicaps reach the major civilizations only: city-states and
     /// barbarians are not on either side of the difficulty bargain, and a
     /// seat in `handicap_exempt` has stepped out of it on purpose.
-    fn takes_handicap(&self, pid: usize) -> bool {
+    pub fn takes_handicap(&self, pid: usize) -> bool {
         !self.is_handicap_exempt(pid)
             && self
                 .players
@@ -13859,6 +13859,28 @@ impl Game {
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
+        // SCRATCH: CIVVIS_SEAT=food:20:1:75 pays the measured seat +20% Food on t1-75.
+        static SEAT: std::sync::OnceLock<Option<(String, f64, u32, u32)>> =
+            std::sync::OnceLock::new();
+        if let Some((what, pct, from, to)) = SEAT.get_or_init(|| {
+            let v = std::env::var("CIVVIS_SEAT").ok()?;
+            let p: Vec<&str> = v.split(':').collect();
+            Some((p[0].to_string(), p[1].parse().ok()?, p[2].parse().ok()?, p[3].parse().ok()?))
+        }) {
+            if self.is_handicap_exempt(pid) && (*from..=*to).contains(&self.turn) {
+                let mut y = Yields::default();
+                match what.as_str() {
+                    "food" => y.food = *pct,
+                    "production" => y.production = *pct,
+                    "gold" => y.gold = *pct,
+                    "science" => y.science = *pct,
+                    "culture" => y.culture = *pct,
+                    "faith" => y.faith = *pct,
+                    _ => {}
+                }
+                return y;
+            }
+        }
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
         if !self.seat_cheat_levels.is_empty() && self.seat_cheat_level(pid).is_some() {

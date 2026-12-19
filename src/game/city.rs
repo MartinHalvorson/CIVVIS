@@ -9946,6 +9946,7 @@ impl Game {
         }
         // The difficulty handicap is one more term of the same sum.
         let handicap = self.handicap_yield_pct(city.owner);
+        pct.food += handicap.food;
         pct.production += handicap.production;
         pct.gold += handicap.gold;
         pct.science += handicap.science;
