@@ -4332,7 +4332,8 @@ impl Game {
                     0.0
                 };
             }
-            if let (Some(p), false, Some(imp)) = (ctx.pantheon_plots, tile.pillaged, tile.improvement)
+            if let (Some(p), false, Some(imp)) =
+                (ctx.pantheon_plots, tile.pillaged, tile.improvement)
             {
                 add_pantheon_plot_yields(&p, imp, tile.resource, tables, names, &mut yields);
             }
