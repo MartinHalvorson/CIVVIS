@@ -1424,6 +1424,7 @@
  },
  "vampire_castle": {
   "unbuildable": true,
+  "can_build_outside_territory": true,
   "same_adjacent_valid": false,
   "unit_pillageable": false,
   "effects": {
