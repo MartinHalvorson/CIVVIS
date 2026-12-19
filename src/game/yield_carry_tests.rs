@@ -212,6 +212,49 @@ fn a_tile_write_drops_what_was_kept() {
     assert_eq!(game.city_yields(theirs), before);
 }
 
+/// Copying kept answers in and then naming the epoch they answer for must not
+/// bless what the maps still hold from an older epoch. A decision view did
+/// that: it bridged one city's answers, set the epoch, and a luxury set from
+/// before a new Quarry answered for the board two turns later.
+#[test]
+fn naming_a_new_epoch_drops_what_an_older_one_kept() {
+    let (mut game, ours, theirs) = two_capitals();
+    game.keep_rival_yields(true);
+    game.keep_own_yields(true);
+    game.city_yields(theirs);
+    game.city_yields(ours);
+    assert_eq!(kept(&game), vec![theirs]);
+    assert_eq!(kept_own(&game), vec![ours]);
+
+    // A tile write nobody has asked the kept maps about yet.
+    let held_at = game.map.tiles.epoch();
+    let centre = game.cities[&theirs].pos;
+    game.map
+        .tiles
+        .get_mut(&centre)
+        .expect("the capital stands on a tile")
+        .pillaged = true;
+    let now = game.map.tiles.epoch();
+    assert_ne!(held_at, now);
+
+    game.query_memo.kept_answer_for_epoch(held_at);
+    assert_eq!(
+        kept(&game),
+        vec![theirs],
+        "the same epoch keeps its answers"
+    );
+
+    game.query_memo.kept_answer_for_epoch(now);
+    assert!(
+        kept(&game).is_empty(),
+        "a rival's answer from before the write"
+    );
+    assert!(
+        kept_own(&game).is_empty(),
+        "our own answer from before the write"
+    );
+}
+
 #[test]
 fn a_reported_write_is_read_and_an_unreported_one_is_what_the_audit_is_for() {
     let (mut game, _, theirs) = two_capitals();
