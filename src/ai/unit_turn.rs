@@ -2087,12 +2087,13 @@ impl BasicAi {
         // recall range (`nearest` below). Out of reach of every threat, it
         // is sent nowhere, whatever the garrison and the other responders do,
         // and they are measured for every unit on every step.
-        let Some(unit) = g.units.get(&uid) else {
-            return None;
-        };
+        let unit = g.units.get(&uid)?;
         let unit_at_sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
         if !threats.iter().any(|(_, threat, _)| {
-            g.map.get(*threat).is_some_and(|tile| g.rules.is_water(tile)) == unit_at_sea
+            g.map
+                .get(*threat)
+                .is_some_and(|tile| g.rules.is_water(tile))
+                == unit_at_sea
                 && g.wdist(unit.pos, *threat) <= BARBARIAN_RESPONSE_RECALL_RANGE
         }) {
             return None;
