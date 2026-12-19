@@ -20,14 +20,6 @@ seed 941203 (300t): appointments 0 breakthroughs 0 declarations 0 captures 0 abo
   closest 11 at turn 249 | first affordable None | peak: fields 0 aluminium 0 bombers 0 | techs 29 bombers 0 cities 5 score 529
 ```
 
-## belief_pressure_census
-
-`src/ai/advanced/tests.rs:24973` — factual mechanism census; run explicitly with --nocapture
-
-```
-belief-pressure census: 331/23566 city-turns with memory, 84/23566 memory-only, 18 recovery changes
-```
-
 ## blind_defense_census
 
 `src/ai/advanced/tests.rs:25567` — census, not an assertion; run explicitly with --nocapture

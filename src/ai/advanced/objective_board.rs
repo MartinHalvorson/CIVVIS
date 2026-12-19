@@ -85,8 +85,8 @@ use super::city_campaign::NeighbourAppraisal;
 use super::siege_train::SiegeStage;
 use super::{
     AdvancedAi, BasicAi, ForceDomain, ForceGroup, ForcePosture, GrandStrategy, StrategicPlan,
-    UnitDoctrine, VictoryTarget, BASTION_PRESSURE, BELIEF_PRESSURE_HORIZON,
-    BORDER_PARITY_CONTACT_RADIUS, THREAT_RELIEF_RADIUS,
+    UnitDoctrine, VictoryTarget, BASTION_PRESSURE, BORDER_PARITY_CONTACT_RADIUS,
+    THREAT_RELIEF_RADIUS,
 };
 use crate::game::{effective_strength, Game};
 use crate::think;
@@ -1027,7 +1027,7 @@ impl AdvancedAi {
     }
 
     /// Hostile military strength within `radius` of `at`, visible in the
-    /// turn-start frame, with the remembered term the belief arm adds.
+    /// turn-start frame.
     fn hostile_strength_near(
         &self,
         g: &Game,
@@ -1036,27 +1036,16 @@ impl AdvancedAi {
         radius: i32,
         visible: &crate::world::TileBits,
     ) -> f64 {
-        let seen: f64 = g
-            .units
+        g.units
             .values()
             .filter(|unit| unit.owner != pid && g.is_at_war(pid, unit.owner))
             .filter(|unit| g.rules.units[unit.kind].class == "military")
             .filter(|unit| g.wdist(unit.pos, at) <= radius)
             .filter(|unit| self.observed(g, pid, visible, unit))
             .map(|unit| effective_strength(g.unit_strength(unit, false), unit.hp))
-            .sum();
-        let remembered = if self.belief_pressure {
-            self.belief.remembered_hidden_military_threat(
-                g,
-                pid,
-                at,
-                radius,
-                BELIEF_PRESSURE_HORIZON,
-            )
-        } else {
-            0.0
-        };
-        seen + remembered
+            // From +0.0, as the sum with the memory term it once carried
+            // was: an empty `sum()` is -0.0.
+            .fold(0.0, |total, strength| total + strength)
     }
 
     /// Visible hostile military units clustered into forces: single linkage
@@ -1272,7 +1261,7 @@ impl AdvancedAi {
                 self.objective_board_state.damage_rate.remove(cid);
             }
             self.objective_board_state.city_health.insert(*cid, sample);
-            let danger = self.city_pressure_with_belief(g, pid, *cid, visible);
+            let danger = Self::city_pressure_with_visibility(g, pid, *cid, visible);
             // `capital-defense-holds`: a damaged city with a hostile beside it
             // keeps its row through the pressure gate, and a capital we hold
             // with a hostile beside it, damaged or pressed, is an urgent
