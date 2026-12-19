@@ -238,11 +238,21 @@ fn naming_a_new_epoch_drops_what_an_older_one_kept() {
     assert_ne!(held_at, now);
 
     game.query_memo.kept_answer_for_epoch(held_at);
-    assert_eq!(kept(&game), vec![theirs], "the same epoch keeps its answers");
+    assert_eq!(
+        kept(&game),
+        vec![theirs],
+        "the same epoch keeps its answers"
+    );
 
     game.query_memo.kept_answer_for_epoch(now);
-    assert!(kept(&game).is_empty(), "a rival's answer from before the write");
-    assert!(kept_own(&game).is_empty(), "our own answer from before the write");
+    assert!(
+        kept(&game).is_empty(),
+        "a rival's answer from before the write"
+    );
+    assert!(
+        kept_own(&game).is_empty(),
+        "our own answer from before the write"
+    );
 }
 
 #[test]
