@@ -500,5 +500,5 @@ fn citizens_work_three_rings_however_far_the_borders_reach() {
     assert!(plan
         .worked_tiles
         .iter()
-        .all(|&p| game.wdist(center, p) <= CITY_WORK_RANGE));
+        .all(|&p| game.wdist(center, p) <= citizens::CITY_WORK_RANGE));
 }

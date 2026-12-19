@@ -1852,7 +1852,9 @@ impl Game {
                 // ★ Borders reach ring 5, citizens only ring 3. A city's
                 // fourth and fifth rings are its territory: their resources
                 // and improvements count, nobody works them.
-                if pos == city.pos || self.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE {
+                if pos == city.pos
+                    || self.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE
+                {
                     continue;
                 }
                 let (tile_idx, tile) = if dense_flat && (pos.1 as u32) < (height as u32) {

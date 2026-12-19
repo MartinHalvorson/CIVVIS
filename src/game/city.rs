@@ -18,7 +18,7 @@ type EmpireLocalTileRecord<'a> = (&'a mut Vec<u64>, &'a mut Vec<u32>, &'a mut Ve
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
-pub(crate) use citizens::{CitizenRuleTables, CITY_WORK_RANGE};
+pub(crate) use citizens::CitizenRuleTables;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
