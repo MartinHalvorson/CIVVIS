@@ -111,6 +111,55 @@ fn the_pantheon_is_a_constant_until_it_is_priced_against_the_land() {
     );
 }
 
+/// A pantheon's improvement bonus is a plot yield, paid only while a
+/// citizen works the plot, and citizens work three rings however far the
+/// borders reach. Deer the capital owns in its fourth and fifth rings pay
+/// Goddess of the Hunt nothing, so they must not buy it.
+#[test]
+fn deer_beyond_the_third_ring_do_not_buy_the_hunt() {
+    let mut game = Game::new_full(2, 30, 18, 6_101, 200, 0, false);
+    game.current = 0;
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    game.players[0].faith = 200.0;
+    let city = game.player_city_ids(0)[0];
+    let centre = game.cities[&city].pos;
+    // Twice the Deer the order's whole spread asks for, every one in ring
+    // four or five.
+    let count = 2 * ((game.rules.beliefs.pantheon.len() as f64 * PANTHEON_PRIOR_STEP / 2.0)
+        .ceil() as usize
+        + 1);
+    let far: Vec<_> = game
+        .wdisk(centre, 5)
+        .into_iter()
+        .filter(|&position| {
+            game.wdist(centre, position) >= 4 && game.map.tiles[&position].owner_city.is_none()
+        })
+        .take(count)
+        .collect();
+    assert_eq!(far.len(), count, "enough unowned plots in rings four and five");
+    for position in far {
+        game.map.tiles.get_mut(&position).unwrap().owner_city = Some(city);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .owned_tiles
+            .push(position);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.resource = Some(crate::name!("deer"));
+        tile.pillaged = false;
+    }
+    let mut ai = BasicAi::new();
+    ai.pursue_religion = true;
+    ai.pantheon_reads_the_board = true;
+    ai.research_with_government(&mut game, 0, false, None);
+    assert_eq!(game.players[0].pantheon.as_deref(), Some("divine_spark"));
+}
+
 /// ★★★★ THE LIVE SEAT TAKES THE PANTHEON THAT FOUNDS A CITY. See
 /// `expansion_pantheon`: Religious Settlements grants a Settler in the
 /// capital and Fertility Rites a Builder, and the shipped prefix — Divine
