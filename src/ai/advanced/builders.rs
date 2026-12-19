@@ -235,7 +235,22 @@ impl AdvancedAi {
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
         // See `advanced/korea_mines_beside_the_seowon.rs`.
         yields.add(self.three_kingdoms_improvement_yields(g, pos, improvement));
-        let mut value = self.yield_value(yields, strategy);
+        // ★ Rings 4 and 5 are territory, not jobs (`CITY_WORK_RANGE`): no
+        // citizen works a plot there, so it pays its resource, its Tourism
+        // and its eureka, never its yields. A Farm out there was a wasted
+        // charge.
+        let unworked_ring = tile
+            .owner_city
+            .and_then(|cid| g.cities.get(&cid))
+            .is_some_and(|city| {
+                g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
+                    > crate::game::CITY_WORK_RANGE
+            });
+        let mut value = if unworked_ring {
+            0.0
+        } else {
+            self.yield_value(yields, strategy)
+        };
         if strategy == GrandStrategy::Culture && has_effects {
             // Tourism is cumulative: delaying a resort or national park by
             // dozens of turns loses visitors that cannot be recovered by an
@@ -268,6 +283,8 @@ impl AdvancedAi {
                 // one outranks any ordinary tile improvement in the game.
                 "strategic" if worked => 30.0,
                 "strategic" => 0.0,
+                // A bonus resource is only ever its yields.
+                _ if unworked_ring => 0.0,
                 _ => 4.0,
             };
         }

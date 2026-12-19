@@ -502,7 +502,7 @@ pub(crate) use actions::{BuildingDistrictLookup, PurchaseRuleTables};
 mod city;
 pub(crate) use city::{
     BuildingYieldTable, CachedDistrictAdj, CitizenRuleTables, ProductionRuleTables,
-    WorkedYieldTables,
+    WorkedYieldTables, CITY_WORK_RANGE,
 };
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
