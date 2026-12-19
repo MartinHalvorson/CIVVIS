@@ -5618,6 +5618,9 @@ pub struct AdvancedAi {
     /// Choose a race while the opening can still earn a Prophet or Congress
     /// points. See `advanced/adaptive_early_victory.rs`. Off by default.
     adaptive_early_victory: bool,
+    /// Only an adaptive duel opening can yield to a war the rival started.
+    /// Explicit assignments keep the ordinary lost-Prophet handover.
+    opened_religion_duel: bool,
     /// Opt-in gene `amphibious-siege-train-3`: ocean-scale amphibious siege
     /// crossings for inland overseas capitals and owned coastal shores
     /// (superset of `amphibious-siege-train-2`). See
@@ -15939,6 +15942,7 @@ impl AdvancedAi {
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {
+        self.opened_religion_duel = false;
         self.victory_target = Some(target);
         self.forced_target_player = None;
         self.plan = None;
@@ -15949,6 +15953,7 @@ impl AdvancedAi {
     /// free to choose their best opponent; this narrow form is for planners
     /// that have already identified the civilization about to end the game.
     pub fn retarget_against(&mut self, target: VictoryTarget, rival: usize) {
+        self.opened_religion_duel = false;
         self.victory_target = Some(target);
         self.forced_target_player = Some(rival);
         self.plan = None;
@@ -15981,6 +15986,7 @@ impl AdvancedAi {
     /// without discarding campaign and unit-role memory. StrategicAi uses this
     /// when an explicit lane no longer beats the parent policy in rollout.
     pub fn adapt(&mut self) {
+        self.opened_religion_duel = false;
         self.victory_target = None;
         self.forced_target_player = None;
         self.plan = None;
