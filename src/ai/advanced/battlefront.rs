@@ -165,26 +165,6 @@ impl AdvancedAi {
         }
     }
 
-    /// The stock pressure calculation sees only live contacts. The evaluator
-    /// arm adds an independently auditable, decayed memory term after that
-    /// calculation, so visible sightings cannot be counted twice.
-    pub(super) fn remembered_city_pressure(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        if !self.belief_pressure {
-            return 0.0;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return 0.0;
-        };
-        let remembered = self.belief.remembered_hidden_military_threat(
-            g,
-            pid,
-            city.pos,
-            THREAT_RELIEF_RADIUS,
-            BELIEF_PRESSURE_HORIZON,
-        );
-        remembered / Self::city_friendly_strength(g, pid, cid).max(1.0)
-    }
-
     /// Combat state at the last City Center sighting, if this controller has
     /// one. Campaign code uses this rather than re-reading a hidden city's
     /// live durability or garrison-derived strength.
@@ -247,40 +227,10 @@ impl AdvancedAi {
             .unwrap_or_else(|| g.unit_visible_to(uid, pid))
     }
 
-    pub(super) fn city_pressure_with_belief(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        visible: &crate::world::TileBits,
-    ) -> f64 {
-        Self::city_pressure_with_visibility(g, pid, cid, visible)
-            + self.remembered_city_pressure(g, pid, cid)
-    }
-
-    /// [`Self::city_pressure_with_belief`] for a sweep that has already read
-    /// the visible hostiles once.
-    pub(super) fn city_pressure_with_belief_from_hostiles(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        hostiles: &[(crate::Pos, f64)],
-    ) -> f64 {
-        Self::city_pressure_from_hostiles(g, pid, cid, hostiles)
-            + self.remembered_city_pressure(g, pid, cid)
-    }
-
     #[cfg(test)]
     pub(super) fn city_pressure(g: &Game, pid: usize, cid: u32) -> f64 {
         let visible = g.player_vision_frame(pid);
         Self::city_pressure_with_visibility(g, pid, cid, &visible)
-    }
-
-    #[cfg(test)]
-    pub(super) fn belief_city_pressure(&self, g: &Game, pid: usize, cid: u32) -> f64 {
-        let visible = g.player_vision_frame(pid);
-        self.city_pressure_with_belief(g, pid, cid, &visible)
     }
 
     /// Evaluate the independent city/unit distance matrix from compact,
@@ -293,7 +243,7 @@ impl AdvancedAi {
             let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
             return cities
                 .iter()
-                .map(|city| self.city_pressure_with_belief_from_hostiles(g, pid, *city, &hostiles))
+                .map(|city| Self::city_pressure_from_hostiles(g, pid, *city, &hostiles))
                 .collect();
         };
         let relevant = g
@@ -313,17 +263,10 @@ impl AdvancedAi {
         if cities.len() < 2 || cities.len().saturating_mul(relevant.len()) < 128 {
             return cities
                 .iter()
-                .map(|city| self.city_pressure_with_belief(g, pid, *city, &visible))
+                .map(|city| Self::city_pressure_with_visibility(g, pid, *city, &visible))
                 .collect();
         }
 
-        // Add remembered pressure after the pool's exact live-contact result.
-        // That preserves the stock summation order and makes the treatment's
-        // only new contribution an explicit scalar per city.
-        let remembered = cities
-            .iter()
-            .map(|city| self.remembered_city_pressure(g, pid, *city))
-            .collect::<Vec<_>>();
         let units = relevant
             .into_iter()
             .map(|unit| {
@@ -380,8 +323,6 @@ impl AdvancedAi {
             hostile / friendly.max(1.0)
         })
         .into_iter()
-        .zip(remembered)
-        .map(|(observed, remembered)| observed + remembered)
         .collect()
     }
 }
