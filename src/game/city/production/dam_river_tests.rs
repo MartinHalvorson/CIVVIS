@@ -157,7 +157,13 @@ fn floodplains_stay_under_a_district_and_a_flood_reaches_it() {
         "the finished Campus keeps the floodplains"
     );
     assert!(!game.map.tiles[&site].pillaged);
-    game.resolve_flood(&[site]);
+    std::sync::Arc::make_mut(&mut game.rules)
+        .disasters
+        .get_mut("river_flood")
+        .unwrap()
+        .damage[2]
+        .district_pillaged = 1.0;
+    game.resolve_flood(&[site], 3, &mut crate::rng::Rng::new(1));
     assert!(
         game.map.tiles[&site].pillaged,
         "the flood reaches the Campus"

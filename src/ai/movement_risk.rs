@@ -391,7 +391,7 @@ impl BasicAi {
             };
             let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
             if g.wdist(next, position) <= spec.radius(storm.severity) {
-                damage += spec.unit_damage.round().max(0.0);
+                damage += spec.damage(storm.severity).expected_land_damage();
             }
         }
         damage

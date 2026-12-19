@@ -981,7 +981,12 @@ impl Game {
                         )
                     })
                     .collect();
-                self.resolve_flood(&floodplains);
+                // A breached dam floods like the worst river flood.
+                let mut rng = self.disaster_rng(
+                    "river_flood",
+                    mission.target.0 as u64 ^ (mission.target.1 as u64) << 8,
+                );
+                self.resolve_flood(&floodplains, 3, &mut rng);
             }
             "fabricate_scandal" => {
                 let victim = self

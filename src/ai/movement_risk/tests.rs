@@ -106,7 +106,11 @@ fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
         severity: 1,
         ends: g.turn + 3,
     });
-    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 30.0);
+    // A tornado family harms no land unit (no `UNIT_DAMAGE_LAND` row); an
+    // outbreak takes 40 to 60 HP from every one.
+    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
+    g.storms[0].severity = 2;
+    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 50.0);
     g.storms[0].ends = g.turn + 1;
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
     g.storms.clear();

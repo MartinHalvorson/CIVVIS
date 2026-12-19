@@ -403,9 +403,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-18: Floodplains and Volcanic Soil stay under districts and
     // wonders (`Features_XP2.ValidDistrictPlacement`), and a river floods as
     // often as the three flood rows of `RandomEvent_Frequencies` say.
+    // 2026-12-18: every disaster class follows its `RandomEvent_Frequencies`
+    // rows severity by severity, and every class damages a tile by its
+    // shipped `RandomEvent_Damages` rows, each rolled on its own.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:20dad6dd5f244973"
+        "fnv1a64:531f80e4780087d1"
     );
 }
 

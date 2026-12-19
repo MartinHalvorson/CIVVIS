@@ -348,12 +348,21 @@ fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
         tile.pillaged = false;
     }
 
+    // The soil lands where the ash enriched the ground; make that certain,
+    // since the ring may be a single tile.
+    std::sync::Arc::make_mut(&mut game.rules)
+        .disasters
+        .get_mut("volcanic_eruption")
+        .unwrap()
+        .fertility_chance = vec![1.0; 3];
     game.resolve_eruption(volcano, 3);
 
     assert!(
-        ring.iter()
-            .any(|position| game.map.tiles[position].pillaged),
-        "a severity-3 eruption pillages what is built around the cone"
+        ring.iter().all(|position| {
+            let tile = &game.map.tiles[position];
+            tile.pillaged || tile.improvement.is_none()
+        }),
+        "a megacolossal eruption destroys or pillages every farm around the cone"
     );
     assert!(
         ring.iter()
@@ -549,7 +558,7 @@ fn an_eruption_leaves_production_fertility_and_not_only_food() {
         spec.fertility_chance = vec![1.0; 3];
         spec.fertility_production_chance = vec![1.0; 3];
         // Nothing may be pillaged out from under the fertility roll.
-        spec.pillage_chance = vec![0.0; 3];
+        spec.damage.clear();
     }
 
     game.resolve_eruption(volcano, 3);
@@ -585,7 +594,7 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
             .unwrap();
         spec.fertility_chance = vec![0.0; 3];
         spec.fertility_production_chance = vec![1.0; 3];
-        spec.pillage_chance = vec![0.0; 3];
+        spec.damage.clear();
     }
 
     game.resolve_eruption(volcano, 3);
@@ -962,13 +971,14 @@ fn a_full_game_lands_near_the_rates_the_ruleset_asks_for() {
                 .count();
         }
     }
-    // The four storm classes budget 26 systems a game between them at
-    // Moderate; a Poisson-ish spread over three games should stay well inside
-    // half to double that.
+    // The four storm classes budget 56 systems a game between them at
+    // Moderate (hurricanes and tornadoes 18 each, blizzards and dust storms
+    // 10 each); a Poisson-ish spread over three games should stay well
+    // inside half to double that.
     let per_game = spawned as f64 / GAMES as f64;
     assert!(
-        (13.0..=52.0).contains(&per_game),
-        "{per_game} storms a game is nowhere near the 26 the ruleset budgets"
+        (28.0..=112.0).contains(&per_game),
+        "{per_game} storms a game is nowhere near the 56 the ruleset budgets"
     );
 }
 
@@ -1114,13 +1124,13 @@ fn the_dial_is_held_between_nothing_and_its_limit() {
 /// for certain, and the remainder is the roll.
 #[test]
 fn a_class_expecting_several_a_turn_strikes_that_many() {
-    // Six tornadoes a game over 500 turns is 0.012 a turn; at 250 times
-    // that is exactly three, every turn, with nothing left over to roll.
+    // Eighteen tornadoes a game over 500 turns is 0.036 a turn; at 250
+    // times that is exactly nine, every turn, with nothing left over to roll.
     let mut game = quiet_game();
     game.set_disaster_frequency(250.0);
     assert_eq!(
         game.disaster_rate("tornado") / f64::from(game.max_turns),
-        3.0
+        9.0
     );
     // The world turn's own step, turn by turn: every class is striking at
     // this frequency, and whether the two wandering settlers live through
@@ -1132,7 +1142,7 @@ fn a_class_expecting_several_a_turn_strikes_that_many() {
         }
     };
     weather(&mut game, 10);
-    assert_eq!(game.chronicle.disasters.events.get("tornado"), Some(&30));
+    assert_eq!(game.chronicle.disasters.events.get("tornado"), Some(&90));
     // Each is a storm of its own on the map, not one storm counted thrice.
     let tornadoes = game
         .storms
@@ -1140,8 +1150,8 @@ fn a_class_expecting_several_a_turn_strikes_that_many() {
         .filter(|storm| storm.kind == "tornado")
         .count();
     assert!(
-        tornadoes >= 6,
-        "three a turn lasting three turns left only {tornadoes} on the map"
+        tornadoes >= 18,
+        "nine a turn lasting three turns left only {tornadoes} on the map"
     );
     // Turned back, the next turns are the shipped game's again: a class
     // rolls at most once.
@@ -1149,9 +1159,9 @@ fn a_class_expecting_several_a_turn_strikes_that_many() {
     weather(&mut game, 10);
     let struck = game.chronicle.disasters.events["tornado"];
     assert!(
-        (30..=40).contains(&struck),
+        (90..=100).contains(&struck),
         "ten shipped turns added {} tornadoes",
-        struck - 30
+        struck - 90
     );
 }
 
@@ -1240,5 +1250,65 @@ fn rivers_flood_as_often_as_the_shipped_rows_say() {
             game.disaster_rate("river_flood")
         })
         .collect();
-    assert_eq!(counts, vec![0.0, 3.1, 4.5, 6.5, 6.5]);
+    for (count, shipped) in counts.iter().zip([0.0, 3.1, 4.5, 6.5, 6.5]) {
+        assert!((count - shipped).abs() < 1e-9, "{counts:?}");
+    }
+}
+
+/// ★ Every disaster happens as often as Gathering Storm's
+/// `RandomEvent_Frequencies` rows say, and in their mix of severities. The
+/// generic ladder gave 34 a game at Moderate where the rows give 96, and
+/// split a storm's two severities 2:1 where the rows give 15 Category 4
+/// hurricanes to 3 Category 5.
+#[test]
+fn every_disaster_follows_the_shipped_rows() {
+    let game = Game::new_full(2, 40, 24, 900, 500, 0, false);
+    assert_eq!(game.disaster_intensity, DEFAULT_DISASTER_INTENSITY);
+    for (class, moderate) in [
+        ("volcanic_eruption", 8.0),
+        ("river_flood", 4.5),
+        ("drought", 28.0),
+        ("hurricane", 18.0),
+        ("tornado", 18.0),
+        ("blizzard", 10.0),
+        ("dust_storm", 10.0),
+    ] {
+        let rate = game.disaster_rate(class);
+        assert!((rate - moderate).abs() < 1e-9, "{class}: {rate}");
+    }
+    let hurricane = game.rules.disasters["hurricane"].clone();
+    let mut rng = crate::rng::Rng::new(11);
+    let rolls = 6_000;
+    let severe = (0..rolls)
+        .filter(|_| game.roll_severity(&hurricane, &mut rng) == 2)
+        .count();
+    // One in six, give or take about four standard deviations (29 each).
+    assert!((880..=1_120).contains(&severe), "{severe} of {rolls}");
+}
+
+/// ★ A Category 4 hurricane harms only ships: its rows have
+/// `UNIT_DAMAGE_NAVAL` and no `UNIT_DAMAGE_LAND`. A Category 5 wounds every
+/// land unit it reaches by 40 to 60 HP. Both used to take a flat 30.
+#[test]
+fn a_category_four_hurricane_spares_the_army_ashore() {
+    let mut game = quiet_game();
+    let spec = game.rules.disasters["hurricane"].clone();
+    let land = *game
+        .map
+        .tiles
+        .keys()
+        .find(|position| {
+            !game.rules.is_water(&game.map.tiles[*position]) && game.units_at(**position).is_empty()
+        })
+        .unwrap();
+    let warrior = game.spawn_unit("warrior", 0, land);
+    let hp = game.units[&warrior].hp;
+    let mut rng = crate::rng::Rng::new(5);
+    for _ in 0..20 {
+        game.strike_disaster_tile(land, &spec, 1, None, &mut rng);
+    }
+    assert_eq!(game.units[&warrior].hp, hp);
+    game.strike_disaster_tile(land, &spec, 2, None, &mut rng);
+    let lost = hp - game.units[&warrior].hp;
+    assert!((40..=60).contains(&lost), "lost {lost}");
 }

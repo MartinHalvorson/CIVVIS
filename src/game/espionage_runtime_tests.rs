@@ -462,7 +462,9 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     assert_eq!(game.cities[&target].production, 0.0);
     game.apply_spy_mission_effect(spy_id, &mission("breach_dam", dam), true);
     assert!(game.map.tiles[&dam].pillaged);
-    assert!(game.map.tiles[&floodplain].pillaged);
+    // The flood is the worst one: what it reaches is pillaged or destroyed.
+    let flooded = &game.map.tiles[&floodplain];
+    assert!(flooded.pillaged || flooded.improvement.is_none());
 }
 
 #[test]
