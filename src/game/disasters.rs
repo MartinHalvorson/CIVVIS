@@ -950,39 +950,6 @@ impl Game {
             .collect()
     }
 
-    /// Apply one coastal-flood stage to every owned coastal lowland. An
-    /// active Flood Barrier protects all such tiles in its city.
-    pub fn resolve_coastal_flooding(&mut self) {
-        let city_ids: Vec<u32> = self.cities.keys().copied().collect();
-        let mut protected_by_barrier = BTreeSet::new();
-        for city_id in city_ids {
-            let lowlands = self.coastal_lowland_tiles(&self.cities[&city_id]);
-            let barrier = self.city_building_effect(
-                &self.cities[&city_id],
-                crate::name!("protect_coastal_lowlands"),
-            ) > 0.0;
-            let protected = barrier
-                || self.governor_effect(
-                    self.cities[&city_id].owner,
-                    city_id,
-                    crate::name!("disaster_immunity"),
-                ) > 0.0;
-            if protected {
-                if barrier && !lowlands.is_empty() {
-                    protected_by_barrier.insert(self.cities[&city_id].owner);
-                }
-                continue;
-            }
-            for position in lowlands {
-                self.map.tiles.get_mut(&position).unwrap().flooded = true;
-                self.damage_disaster_tile(position, 20);
-            }
-        }
-        for owner in protected_by_barrier {
-            self.add_historic_moment(owner, "MOMENT_MITIGATED_COASTAL_FLOOD");
-        }
-    }
-
     pub fn global_co2_emissions(&self) -> f64 {
         // A mirrored board carries the host's world total; its rivals'
         // emissions never cross, so the sum below would be ours alone.
