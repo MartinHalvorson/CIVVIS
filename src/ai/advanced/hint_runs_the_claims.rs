@@ -318,7 +318,7 @@ impl AdvancedAi {
             return true;
         }
         let visible = g.player_vision_frame(pid);
-        self.city_pressure_with_belief(g, pid, cid, &visible) > 0.0
+        Self::city_pressure_with_visibility(g, pid, cid, &visible) > 0.0
     }
 }
 

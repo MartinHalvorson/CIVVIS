@@ -147,7 +147,7 @@ class TheDiscoveryFindsThemAll(unittest.TestCase):
         found = census.censuses()
         self.assertGreaterEqual(len(found), 15, found)
         names = {row["test"] for row in found}
-        self.assertIn("belief_pressure_census", names)
+        self.assertIn("commitment_census", names)
 
     def test_a_plain_ignore_without_a_reason_is_not_a_census(self):
         """`#[ignore]` alone is an ordinary skipped test and not this tool's business."""

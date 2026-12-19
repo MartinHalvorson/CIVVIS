@@ -2640,9 +2640,7 @@ pub struct AdvancedAi {
     /// The repair invents nothing. `BeliefState::remembered_hidden_military_threat_in_view`
     /// is this controller's own decayed record of enemy units it has actually
     /// seen; it already excludes anything currently visible, so the term cannot
-    /// double-count the live sum beside it, and the defensive half of the same
-    /// question has trusted it since `remembered_city_pressure`. This only lets
-    /// the offensive half read the same memory.
+    /// double-count the live sum beside it.
     ///
     /// **Off by default, live-bridge only**, on the same footing and for the
     /// same reason as `blind_objective_strength` above.
@@ -3014,11 +3012,6 @@ pub struct AdvancedAi {
     /// Factual mechanism telemetry for the two flags above. It never feeds a
     /// decision, score, or action selection.
     expansion_census: ExpansionCensus,
-    /// Let the city-pressure/recovery path use decaying last-seen hostile
-    /// military strength after the contact passes back into fog. This is a
-    /// default-off evaluator arm; it does not claim to make the broader
-    /// full-state Advanced controller fog honest.
-    pub belief_pressure: bool,
     /// Where the city-target ramp starts. Configured controls retain three;
     /// production Advanced starts at [`PRODUCTION_CITY_TARGET_FLOOR`].
     ///
@@ -13030,7 +13023,7 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                let danger = self.city_pressure_with_belief_from_hostiles(g, pid, cid, &hostiles);
+                let danger = Self::city_pressure_from_hostiles(g, pid, cid, &hostiles);
                 if danger <= 0.0 {
                     return None;
                 }
@@ -22504,10 +22497,8 @@ impl AdvancedAi {
     /// The repair does not invent information. [`CitySighting::strength`] is
     /// this controller's own recorded observation — city combat strength at the
     /// last time it actually saw the City Center, garrison and defense
-    /// modifiers included — and it is already trusted for the defensive half of
-    /// the same question by [`AdvancedAi::remembered_city_pressure`]. Reading
-    /// it here only stops the offensive half from treating "I have not looked"
-    /// as "there is nothing there".
+    /// modifiers included. Reading it here only stops the offensive half from
+    /// treating "I have not looked" as "there is nothing there".
     ///
     /// A stale sighting stays stale on purpose: a city that walled up under fog
     /// still reads at its last-seen strength, which is exactly the mistake a
@@ -24380,7 +24371,7 @@ impl AdvancedAi {
         // refresh sees only the acting seat's current vision, so a hidden
         // heal, garrison move, or ownership change cannot rewrite a plan.
         // `advanced_v1` keeps its original opt-in pressure observation only.
-        if self.battlefront_observation || self.belief_pressure {
+        if self.battlefront_observation {
             self.belief.observe(g, pid);
         }
         // `science_victory_drive`: read the field and decide whether the
