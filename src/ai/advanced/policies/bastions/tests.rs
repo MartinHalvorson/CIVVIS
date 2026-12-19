@@ -121,6 +121,51 @@ fn a_stronger_column_can_break_lightly_damaged_walls_before_another_window() {
 }
 
 #[test]
+fn a_siege_unit_and_a_weak_taker_can_use_the_spare_diplomatic_slot() {
+    let (mut g, mut ai, cid, enemy) = siege();
+    let walls = g.city_max_wall_hp(&g.cities[&cid]);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.hp = CITY_MAX_HP;
+    city.wall_hp = walls - 6;
+    let pos = city.pos;
+    let weak = g.units.get_mut(&enemy).unwrap();
+    weak.kind = crate::name!("warrior");
+    weak.hp = 32;
+    let free = g
+        .nbrs(pos)
+        .into_iter()
+        .find(|p| !g.units.values().any(|u| u.pos == *p))
+        .unwrap();
+    let engine = g.spawn_test_unit("catapult", 1, free);
+    let p = &mut g.players[0];
+    p.civics.insert(crate::name!("political_philosophy"));
+    p.policies.remove(&crate::name!("agoge"));
+    p.policies.insert(crate::name!("diplomatic_league"));
+    let front = AdvancedAi::bastions_window(&g, 0).unwrap();
+    assert!(front.can_replace(&g, &crate::name!("diplomatic_league"), false));
+    assert!(!front.can_replace(&g, &crate::name!("charismatic_leader"), false));
+    let mut alone = g.clone();
+    alone.players[0]
+        .policies
+        .remove(&crate::name!("charismatic_leader"));
+    assert!(!front.can_replace(&alone, &crate::name!("diplomatic_league"), false));
+    let mut unsupported = g.clone();
+    unsupported.remove_unit(enemy);
+    assert!(AdvancedAi::bastions_window(&unsupported, 0).is_none());
+    let mut no_engine = g.clone();
+    no_engine.units.get_mut(&engine).unwrap().kind = crate::name!("archer");
+    assert!(AdvancedAi::bastions_window(&no_engine, 0).is_none());
+    let mut intact = g.clone();
+    intact.cities.get_mut(&cid).unwrap().wall_hp = walls;
+    assert!(AdvancedAi::bastions_window(&intact, 0).is_none());
+    ai.retarget(VictoryTarget::Diplomacy);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Recovery);
+    let cards = &g.players[0].policies;
+    assert!(cards.contains(&crate::name!("bastions")), "{cards:?}");
+    assert!(!cards.contains(&crate::name!("diplomatic_league")));
+}
+
+#[test]
 fn keep_limes_when_the_besieged_city_can_join_multiple_first_wall_starts() {
     let (mut g, _, _, _) = siege();
     let front = AdvancedAi::bastions_window(&g, 0).unwrap();
