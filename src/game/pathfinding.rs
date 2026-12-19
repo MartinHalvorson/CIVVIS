@@ -7346,7 +7346,8 @@ impl Game {
             || territory_access_fallback
                 .as_ref()
                 .is_some_and(|access| access.iter().any(|&ok| !ok));
-        let (closed_bits, closed_bounds) = if access_class == 0 && !self.closed_borders.is_empty() {
+        let (closed_bits, closed_bounds) = if access_class == 0 && self.closed_borders_bind(u.owner)
+        {
             if let Some(bits) = self.resolve_closed_borders_bits() {
                 (Some(bits), None)
             } else {

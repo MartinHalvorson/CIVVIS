@@ -845,3 +845,27 @@ fn a_builder_stays_off_mountains_under_the_observed_rule() {
     assert_ne!(step, middle, "the route goes round");
     assert!(g.route_distance(builder, beyond, 0).is_some());
 }
+
+/// Ground closed to the observing seat stops that seat's units and no one
+/// else's: a Barbarian is at war with every owner and walks in.
+#[test]
+fn closed_ground_binds_only_the_observing_seat() {
+    let (mut g, start, _) = plain_board(61063);
+    let (middle, _) = straight_line(&g, start);
+    let ours = g.spawn_unit("warrior", 0, start);
+    let theirs = g.spawn_unit("warrior", 1, start);
+    g.begin_turn(0);
+    g.closed_borders.insert(middle);
+    g.mark_observed_by(0);
+    assert!(
+        !g.can_move(ours, middle),
+        "our closed ground stops our unit"
+    );
+    assert!(!g.reachable(ours).contains(&middle));
+    g.units.get_mut(&theirs).unwrap().moves_left = 2.0;
+    assert!(
+        g.can_move(theirs, middle),
+        "it is not closed to the other seat"
+    );
+    assert!(g.reachable(theirs).contains(&middle));
+}
