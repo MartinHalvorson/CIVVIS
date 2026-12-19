@@ -43,7 +43,6 @@ fn plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 0,
-        rush: false,
     }
 }
 

@@ -70,7 +70,6 @@ fn a_funded_culture_tour_opens_before_a_later_government() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai
         .government_ladder_goal(&g, 0, plan.strategy)
@@ -176,7 +175,6 @@ fn cold_war_window_changes_the_legal_civic_order_only_for_culture() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     for target in [VictoryTarget::Culture, VictoryTarget::Science] {
         let mut control = g.clone();
@@ -418,7 +416,6 @@ fn science_defense_lifts_the_culture_building_veto_without_switching_victory() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let defended = ai.production_value(&g, 0, cid, &item, &plan, &ai.counts(&g, 0));
     assert!(
@@ -502,7 +499,6 @@ fn culture_production_recovers_the_treasury_before_adding_upkeep() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_production(&mut g, 0, &plan, false);
     assert_eq!(g.cities[&cid].queue.first(), Some(&recovery));
@@ -560,7 +556,6 @@ fn an_assigned_culture_racer_keeps_conservation_while_behind_on_visitors() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].civic.as_deref(), Some("conservation"));
@@ -607,7 +602,6 @@ fn a_ready_culture_museum_unlocks_archaeology_before_another_government() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ready = g.clone();
     ai.advanced_research(&mut ready, 0, &plan);

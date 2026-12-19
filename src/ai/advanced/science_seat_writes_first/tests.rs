@@ -39,7 +39,6 @@ fn moonshot(techs: &[&str], turn: u32) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 10,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan)
 }

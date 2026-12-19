@@ -231,7 +231,6 @@ fn the_current_wartime_plan_does_not_need_prewar_campaign_memory() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_command_actions(&mut g, 0, &plan);
     assert!(g.units[&gun]

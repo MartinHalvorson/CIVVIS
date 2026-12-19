@@ -145,7 +145,6 @@ fn the_research_chooser_takes_the_legal_machinery_step() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut off_game = g.clone();
     let mut off = ai.clone();
@@ -171,7 +170,6 @@ fn a_visible_raider_that_cannot_reach_a_city_does_not_preempt_science() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_research(&mut g, 0, &plan);
     assert_ne!(g.players[0].research.as_deref(), Some("machinery"));
@@ -282,7 +280,6 @@ fn a_ready_religious_crossing_waits_only_for_a_direct_raider_threat() {
             threatened_city: None,
             desired_cities: 1,
             assessed_turn: game.turn,
-            rush: false,
         };
         ai.advanced_research(&mut turn, 0, &plan);
         turn.players[0].research.clone()

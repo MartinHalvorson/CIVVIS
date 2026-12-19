@@ -64,7 +64,6 @@ fn the_prepass_holds_the_stronger_garrison_through_the_unit_turn() {
         threatened_city: Some(city),
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_units(&mut g, 0, &plan);
     assert_eq!(g.units[&eagle].pos, HOME);

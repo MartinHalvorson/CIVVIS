@@ -60,7 +60,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: 150,
-        rush: false,
     };
     ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
     (g, ai, plan, first, second)

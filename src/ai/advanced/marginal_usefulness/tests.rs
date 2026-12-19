@@ -149,7 +149,6 @@ fn a_needed_builder_does_not_cancel_itself_by_satisfying_its_own_quota() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let wrong = ai.production_value(&g, 0, city, &item, &plan, &ai.counts(&g, 0));
     let correct = ai.production_value(
@@ -193,7 +192,6 @@ fn a_city_reconsiders_a_low_value_commitment_in_the_actual_production_path() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let counts = ai.counts_without_city_queue(&g, 0, city);
     let before = ai.production_value(&g, 0, city, &old, &plan, &counts);

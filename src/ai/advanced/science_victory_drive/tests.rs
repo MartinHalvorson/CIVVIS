@@ -845,7 +845,6 @@ fn science_drive_v2_values_the_research_funnel_only_in_the_launch_city() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: developed.turn,
-        rush: false,
     };
     let stock_value = AdvancedAi::new().district_project_value(
         &developed,

@@ -97,7 +97,6 @@ fn an_untargeted_seat_keeps_friends_off_a_conquest_plan() {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: game.turn,
-            rush: false,
         });
         assert_eq!(ai.score_keeps_friends_on(&game), on, "{strategy:?}");
     }

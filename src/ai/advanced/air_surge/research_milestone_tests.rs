@@ -56,7 +56,6 @@ fn radio_with_renaissance_backlog() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: 142,
-        rush: false,
     };
     assert!(g.players[0].techs.contains(&crate::name!("radio")));
     assert!(!g.players[0].techs.contains(&crate::name!("printing")));

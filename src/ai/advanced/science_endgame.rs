@@ -265,7 +265,6 @@ impl AdvancedAi {
             threatened_city: None,
             desired_cities: g.player_city_ids(pid).len(),
             assessed_turn: g.turn,
-            rush: false,
         };
         let counts = self.counts(g, pid);
         g.producible_items(pid, cid)

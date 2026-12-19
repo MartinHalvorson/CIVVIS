@@ -329,7 +329,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         };
         ai.rebuild_force_groups(&g, 0, &plan);
         assert_eq!(ai.swap_rotation_step(&mut g, 0, hurt), Some(true));

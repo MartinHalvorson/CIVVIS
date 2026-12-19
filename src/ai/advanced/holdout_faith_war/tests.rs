@@ -49,7 +49,6 @@ fn holdout_at_war() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(AdvancedAi::we_are_the_last_holdout(&g, 0, 1));
     assert!(!g.civ_follows_religion(0, FAITH));

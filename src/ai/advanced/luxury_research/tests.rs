@@ -95,7 +95,6 @@ fn research_step_selects_a_legal_missing_luxury_and_preserves_the_board() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("irrigation"));

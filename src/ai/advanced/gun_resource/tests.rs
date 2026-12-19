@@ -53,7 +53,6 @@ fn niter_case(defense: f64) -> (Game, AdvancedAi, u32, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     });
     (g, ai, home, target)
 }

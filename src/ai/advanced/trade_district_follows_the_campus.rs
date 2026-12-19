@@ -598,7 +598,6 @@ impl AdvancedAi {
                 Some(std::cmp::Ordering::Equal | std::cmp::Ordering::Greater)
             )
             || g.active_routes(pid) < 1
-            || plan.rush
             || g.max_turns.saturating_sub(g.turn) < 36
             || Self::empire_has_a_campus(g, pid)
         {

@@ -62,7 +62,6 @@ fn domination_staged_campaign_preserves_maintenance_reserve() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     });
     ai.strategic_policies(&mut game, 0, GrandStrategy::Conquest);
     assert!(game.players[0]

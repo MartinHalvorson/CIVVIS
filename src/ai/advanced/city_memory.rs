@@ -119,7 +119,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: game.turn,
-            rush: false,
         });
         ai
     }

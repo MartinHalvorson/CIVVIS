@@ -30,7 +30,6 @@ fn fixture() -> (Game, StrategicPlan, Vec<u32>) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, plan, units)
 }
@@ -696,7 +695,6 @@ fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: multi.turn,
-        rush: false,
     });
     assert!(!targeting_one.military_strategic_deal_allowed(
         &multi,

@@ -185,7 +185,6 @@ fn first_builder_reserve_2_is_a_one_shot_after_expansion() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.enable_first_builder_reserve_2();
@@ -268,7 +267,6 @@ fn loyalty_endangered_cities_pause_settlers_before_they_revolt() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     let completion_turns = ai.settler_factory_turns(&game, 0, city);
@@ -458,7 +456,6 @@ fn timed_war_target_and_breakthrough_survive_ordinary_reassessment() {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn,
-            rush: false,
         };
         ai.apply_war_plan_to_strategy(&mut ordinary);
         assert_eq!(ordinary.strategy, GrandStrategy::Conquest);
@@ -499,7 +496,6 @@ fn timed_war_prebuild_floor_counts_units_and_queues() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = ai.counts(&game, 0);
     let candidate = Item::Unit {
@@ -872,7 +868,6 @@ fn a_religion_empire_still_wants_a_campus_in_a_city_that_has_none() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = ai.counts(&game, 0);
     let campus_site = game
@@ -920,7 +915,6 @@ fn a_campus_without_its_library_carries_a_debt_in_peacetime_too() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = ai.counts(&game, 0);
     let library = Item::Building {
@@ -972,7 +966,6 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.refresh_research_weight(&game);
@@ -1117,7 +1110,6 @@ fn live_nobel_competitions_price_only_matching_great_person_projects() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.refresh_research_weight(&game);
@@ -1221,7 +1213,6 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.refresh_research_weight(&game);
@@ -1324,7 +1315,6 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.refresh_research_weight(&game);
@@ -1445,7 +1435,6 @@ fn conquest_without_city_objective_holds_a_garrison_until_the_target_exists() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let appointed = StrategicPlan {
         target_city: Some(target),
@@ -1490,7 +1479,6 @@ fn the_expansion_window_and_dispatch_on_online() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 0,
-        rush: false,
     };
     let stock = AdvancedAi::new();
     let mut dispatcher = AdvancedAi::new();
@@ -1563,7 +1551,6 @@ fn surprise_wars_and_imminent_victories_interrupt_the_planning_window() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert!(!ai.plan_stale(&game, 0));
 
@@ -2166,7 +2153,6 @@ fn settler_factory_coordination_keeps_the_fast_pair_and_gives_them_distinct_site
         threatened_city: None,
         desired_cities: 8,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.land_grab = true;
@@ -2481,7 +2467,6 @@ fn disabled_victories_do_not_drive_strategy_or_rival_denial() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: opening.turn,
-        rush: false,
     });
     assert!(!opening_ai.plan_stale(&opening, 0));
     assert_ne!(
@@ -2504,7 +2489,6 @@ fn disabled_victories_do_not_drive_strategy_or_rival_denial() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert!(targeted.plan_stale(&game, 0));
 
@@ -2771,7 +2755,6 @@ fn the_empire_reserves_one_launch_pad_in_the_city_that_would_run_the_race() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let pad = Item::District {
         district: crate::name!("spaceport"),
@@ -2861,7 +2844,6 @@ fn production_search_uses_incremental_remaining_cost_for_paused_builds() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     let counts = ai.counts(&game, 0);
@@ -2933,7 +2915,6 @@ fn adaptive_conquest_turn_uses_the_live_plan_for_city_production() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     });
 
     ai.take_turn(&mut game, 0);
@@ -2980,7 +2961,6 @@ fn peaceful_city_plan_reclaims_a_research_grant_for_a_settler() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // The frozen anchor retains its existing project: this is a live
@@ -3075,7 +3055,6 @@ fn promoted_amenity_repair_reaches_strategic_production_once_per_turn() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut live = AdvancedAi::new();
@@ -3224,7 +3203,6 @@ fn on_the_tally_seat_a_point_of_culture_is_worth_a_point_of_science() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
     let stock_gap = stock.production_value(&game, 0, capital, &campus, &plan, &counts)
@@ -3257,7 +3235,6 @@ fn a_diplomatic_seat_burns_no_coal_or_oil() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
     let building = |name: &str| Item::Building {
@@ -3314,7 +3291,6 @@ fn a_culture_target_reaches_the_theater_building_debt() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let amphitheater = Item::Building {
         building: crate::name!("amphitheater"),
@@ -3395,7 +3371,6 @@ fn adaptive_production_reserves_a_real_siege_support_capability() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.base.book_pos = 4;
@@ -3568,7 +3543,6 @@ fn never_an_empty_queue_2_uses_a_legal_civilian_below_hard_veto() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.enable_never_an_empty_queue_2();
@@ -3673,7 +3647,6 @@ fn army_declines_a_captured_settler_when_no_city_site_remains() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     assert!(!ai.base.has_practical_settle_site(&game, 0));
@@ -3750,7 +3723,6 @@ fn advanced_major_captures_enemy_major_settler_despite_existing_settler_when_sit
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     assert!(ai.base.has_practical_settle_site(&game, 0));
@@ -3781,7 +3753,6 @@ fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn()
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
     let ai = AdvancedAi::new();
@@ -3882,7 +3853,6 @@ fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
         threatened_city: Some(threatened_city),
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     let counts = ai.counts(&game, 0);
@@ -4636,7 +4606,6 @@ fn strategic_gold_purchase_annexes_a_luxury_and_preserves_the_reserve() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     assert!(
@@ -4675,7 +4644,6 @@ fn deep_treasury_buys_useful_infrastructure_in_multiple_cities() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let units_before = game.player_unit_ids(0).len();
     let buildings_before = game
@@ -4781,7 +4749,6 @@ fn adaptive_turn_uses_its_live_plan_for_gold_purchases() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     });
 
     ai.take_turn(&mut game, 0);
@@ -4853,7 +4820,6 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     // Make the unguarded choice unmistakable. The recovery branch itself
     // ignores these appetite genes, so the paired assertion proves the
@@ -4950,7 +4916,6 @@ fn trader_production_requires_an_open_route_and_respects_idle_supply() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
 
@@ -4984,7 +4949,6 @@ fn solvency_first_trade_slot_reserves_a_locally_safe_origin() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     assert!(BasicAi::barbarian_local_alarm(&game, 0, remote));
@@ -5242,7 +5206,6 @@ fn faith_stockpile_mobilizes_for_an_imminent_threat() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let before_units = game.player_unit_ids(0).len();
     let ai = AdvancedAi::new();
@@ -5476,7 +5439,6 @@ fn basil_stages_hippodromes_then_resumes_them_at_divine_right() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     ai.byzantium_tagma_production(&mut game, 0, &plan);
@@ -5621,7 +5583,6 @@ fn an_adjacent_empty_camp_is_cleared_instead_of_being_held_or_explored_past() {
             threatened_city: None,
             desired_cities: 3,
             assessed_turn: game.turn,
-            rush: false,
         };
         let mut ai = AdvancedAi::new();
         ai.battlefront_observation = false;
@@ -5716,7 +5677,6 @@ fn delegated_wide_expansion_extends_the_window_but_defense_stays_first() {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.base.book_pos = 4;
@@ -6095,7 +6055,6 @@ fn the_expansion_hall_is_priced_while_the_land_grab_is_short_of_seats() {
         threatened_city: None,
         desired_cities,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // Off: nothing prices the hall's effects.
@@ -6448,7 +6407,6 @@ fn conquest_prices_the_campus_only_under_v2() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let campus = Item::District {
         district: crate::name!("campus"),
@@ -6506,7 +6464,6 @@ fn wonder_score_tally_opens_the_lane_on_merit_and_the_density_bar_still_refuses(
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: game.turn,
-        rush: false,
     };
     let position = game.cities[&city].pos;
     let cheap = Item::Wonder {
@@ -7363,7 +7320,6 @@ fn the_chain_payback_window_stops_the_science_debt_decaying_to_nothing() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
     let library = Item::Building {
@@ -7900,7 +7856,6 @@ fn a_hub_beside_a_campus_joins_the_science_lanes_trade_network() {
         threatened_city: None,
         desired_cities: 8,
         assessed_turn: game.turn,
-        rush: false,
     };
     let hub = Item::District {
         district: crate::name!("commercial_hub"),
@@ -8133,7 +8088,6 @@ fn an_expansion_district_is_worth_the_hall_it_hosts() {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = EmpireCounts::default();
 

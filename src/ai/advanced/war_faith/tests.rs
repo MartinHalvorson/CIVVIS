@@ -36,7 +36,6 @@ fn war_bank(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     (game, ai, plan)

@@ -86,7 +86,6 @@ fn native_peacetime_column() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32)
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, gun, taker, first)
 }

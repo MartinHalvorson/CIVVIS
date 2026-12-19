@@ -51,7 +51,6 @@ fn siege_gap_case() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, home, target)
 }

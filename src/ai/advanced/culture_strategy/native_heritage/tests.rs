@@ -48,7 +48,6 @@ fn board() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 8,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, AdvancedAi::targeting(VictoryTarget::Culture), plan)
 }

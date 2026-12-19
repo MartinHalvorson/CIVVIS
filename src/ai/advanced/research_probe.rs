@@ -979,7 +979,6 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let stock = AdvancedAi::new();
@@ -1679,7 +1678,6 @@ fn wartime_reinforcement_marches_the_standing_rear_to_the_objective() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // Off: the step declines and the unit keeps its shipped behaviour.

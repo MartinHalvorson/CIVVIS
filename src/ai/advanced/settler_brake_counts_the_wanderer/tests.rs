@@ -158,7 +158,6 @@ fn culture_plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 8,
         assessed_turn: 110,
-        rush: false,
     }
 }
 

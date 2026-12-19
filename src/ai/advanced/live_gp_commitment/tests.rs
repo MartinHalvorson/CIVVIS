@@ -65,7 +65,6 @@ fn fixture() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, cid, item, ai, plan)
 }

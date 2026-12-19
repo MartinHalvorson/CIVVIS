@@ -626,10 +626,6 @@ pub struct WarPlanReport {
 pub struct PlanReport {
     pub strategy: &'static str,
     pub victory_target: Option<&'static str>,
-    /// Whether the plan in force is the ancient-rush treatment. Observer-only:
-    /// evaluators use this to measure treatment exposure, never to choose an
-    /// action.
-    pub rush: bool,
     pub target_player: Option<usize>,
     pub target_city: Option<u32>,
     pub threatened_city: Option<u32>,
@@ -3046,16 +3042,6 @@ pub struct BasicAi {
     /// source no longer on the board stops counting. Empty with the gene
     /// off. See `advanced/guns_stay_out_of_reach.rs`.
     unit_lethal_blows: HashMap<u32, HashMap<Pos, Vec<(u32, f64)>>>,
-    /// Melee units the ancient-rush lane wants in hand, or 0 when no rush is
-    /// running. Set once a turn by `AdvancedAi` from its strategic plan.
-    ///
-    /// The standing-army target is `mil_per_city * n_cities`, and
-    /// `mil_per_city` defaults to 1.0 — so a two-city empire wants two
-    /// military units, which is what `rush_census` measures it fielding
-    /// (2.5 melee at turn 50, 1.1 of them near any rival capital). A siege
-    /// needs four. Without this floor the rush plans a war it never builds
-    /// the army for, which is the failure the census caught.
-    pub(crate) rush_military_floor: usize,
     /// Discount motionless Settlers from the expansion gate's in-flight test.
     /// The Civilization VI bridge turns this on; native tournament games leave
     /// it off so their recorded ladders and the frozen `advanced_v1` rating
@@ -4330,7 +4316,6 @@ impl BasicAi {
             frame_own_tiles: HashMap::new(),
             gun_lethal_tiles: HashMap::new(),
             unit_lethal_blows: HashMap::new(),
-            rush_military_floor: 0,
             settler_strand_discount: false,
             settler_backlog_brake: false,
             delegated_wanderer_hold: false,

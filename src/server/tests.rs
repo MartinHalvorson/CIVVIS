@@ -13733,7 +13733,6 @@ fn unified_war_plan_crosses_the_json_and_browser_contract() {
     let plan = crate::ai::PlanReport {
         strategy: "conquest",
         victory_target: None,
-        rush: false,
         target_player: Some(1),
         target_city: None,
         threatened_city: None,

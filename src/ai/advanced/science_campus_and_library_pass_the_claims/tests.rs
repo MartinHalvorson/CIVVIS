@@ -37,7 +37,6 @@ fn calm_plan(g: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     }
 }
 

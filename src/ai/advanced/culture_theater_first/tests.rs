@@ -84,7 +84,6 @@ fn the_opening_floor_finishes_paid_first_writing_slots_with_a_settler_already_ou
     let mut plan = ai.assess(&game, 0);
     plan.desired_cities = 8;
     plan.threatened_city = None;
-    plan.rush = false;
     assert!(ai.base.has_practical_settle_site(&game, 0));
     let mut no_walker = game.clone();
     ai.claim_early_settler_floor(&mut no_walker, 0, &plan);
@@ -114,7 +113,6 @@ fn a_fresh_unquoted_or_contested_build_does_not_take_the_repeat_settler_queue() 
     let ai = seat(VictoryTarget::Culture, true);
     let mut plan = ai.assess(&game, 0);
     plan.threatened_city = None;
-    plan.rush = false;
     for case in [
         "no quote",
         "unpaid",

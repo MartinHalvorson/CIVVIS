@@ -113,7 +113,6 @@ fn v2_targets_leading_rival_faith_and_spends_favor_on_science_lane() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_diplomacy(&mut g, 0, &plan);
     let ballot = g.congress.as_ref().unwrap().resolutions[0]

@@ -48,7 +48,6 @@ fn a_capture_standdown_overrides_a_cached_siege_until_expiry() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert_eq!(
         ai.assess(&g, 0).target_city,

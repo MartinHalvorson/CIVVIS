@@ -46,7 +46,6 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: 40,
-        rush: false,
     };
     (
         g,

@@ -56,7 +56,6 @@ fn board(gap: f64) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], Item) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, cities, item)
 }

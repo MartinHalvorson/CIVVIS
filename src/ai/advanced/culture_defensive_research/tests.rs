@@ -69,7 +69,6 @@ fn native_walled_duel_with_city_states(
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, city, gun, taker)
 }
@@ -654,7 +653,6 @@ fn threatened_culture() -> (Game, StrategicPlan) {
         threatened_city: Some(g.player_city_ids(0)[0]),
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, plan)
 }

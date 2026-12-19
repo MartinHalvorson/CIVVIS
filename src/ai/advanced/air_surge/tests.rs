@@ -105,7 +105,6 @@ fn staged_domination_denial() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.campaign_staged_for_war(&g, 0, 1, (20, 12), true));
     assert!(ai.threatened_city(&g, 0).is_none());
@@ -443,7 +442,6 @@ fn the_surge_keeps_the_plan_on_the_rivals_spaceport() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 200,
-        rush: false,
     };
 
     // No launch yet: the pad is an ordinary city and the surge takes the plan.

@@ -24,7 +24,6 @@ fn selective_timed_war_requires_one_organic_target_and_three_prebuilt_bodies() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert!(
         ai.choose_war_plan(&game, 0).is_none(),
@@ -89,7 +88,6 @@ fn rapid_timed_war_requires_a_complete_near_term_package() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
 
     let goal = crate::name!("military_tactics");
@@ -262,7 +260,6 @@ fn the_nuclear_goal_needs_a_launcher_under_the_gene() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(
         ai.nuclear_war_goal(&game, 0, GrandStrategy::Conquest, Some(1))

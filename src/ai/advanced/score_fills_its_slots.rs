@@ -125,7 +125,6 @@ impl AdvancedAi {
             && rules.score
             && !(rules.religious || rules.diplomatic || rules.science || rules.culture)
             && plan.strategy != GrandStrategy::Recovery
-            && !plan.rush
             && self.forced_target_player.is_none()
             && self
                 .war_plan

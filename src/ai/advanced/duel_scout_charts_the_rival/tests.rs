@@ -13,7 +13,6 @@ fn plan(turn: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: turn,
-        rush: false,
     }
 }
 

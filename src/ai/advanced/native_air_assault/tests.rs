@@ -40,7 +40,6 @@ fn fixture() -> (Game, AdvancedAi, Pos, u32, Vec<u32>) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     });
     ai.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 1);
     (g, ai, (20, 10), cavalry, aircraft)

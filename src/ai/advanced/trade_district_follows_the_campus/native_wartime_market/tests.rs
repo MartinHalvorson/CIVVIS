@@ -74,7 +74,6 @@ fn fixture() -> (Game, AdvancedAi, [(u32, Pos); 2]) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 103,
-        rush: false,
     });
     (g, ai, proposals)
 }

@@ -118,7 +118,6 @@ fn native_emergency_v2_accepts_a_same_frame_host_hit_or_visible_legal_attacker()
         threatened_city: Some(city),
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut purchase = g.clone();
     purchase.players[0].gold = 1_000.0;

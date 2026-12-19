@@ -302,7 +302,6 @@ fn peaceful_native_deterrence_leaves_the_first_paid_defended_temple() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(
         ai.deterrence_threat(&g, 0).is_some(),

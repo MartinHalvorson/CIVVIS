@@ -23,7 +23,6 @@ fn two_majors() -> (Game, StrategicPlan) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, plan)
 }
@@ -171,7 +170,6 @@ fn a_stronger_second_front_releases_only_the_siege_on_paper() {
         threatened_city: None,
         desired_cities: 10,
         assessed_turn: g.turn,
-        rush: false,
     };
     g.turn += 1;
     g.at_war.insert((0, 1));

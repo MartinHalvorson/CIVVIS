@@ -93,7 +93,6 @@ fn coalition_board() -> (Game, StrategicPlan, usize, usize) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     (game, plan, minors[0], minors[1])
 }

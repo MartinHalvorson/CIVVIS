@@ -23,7 +23,6 @@ fn a_religion_plan_offers_peace_to_unblock_its_spread_lane() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut treated = AdvancedAi::new();
@@ -87,7 +86,6 @@ fn a_siege_arrival_is_not_a_stalled_war_only_with_v2_gene() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut arriving = AdvancedAi::new();
@@ -179,7 +177,6 @@ fn siege_progress_v3_requires_damage_and_spends_one_reset_per_city() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut proven = AdvancedAi::new();
     proven.enable_siege_is_progress_3();
@@ -252,7 +249,6 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut live_game = game.clone();
@@ -467,7 +463,6 @@ fn explicit_non_diplomatic_targets_do_not_score_congress_points() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 0,
-        rush: false,
     };
 
     let mut science_game = Game::new(2, 24, 16, 77, 80, 0);
@@ -523,7 +518,6 @@ fn diplomatic_congress_spends_the_full_affordable_online_bank() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 0,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Diplomacy).advanced_diplomacy(&mut game, 0, &plan);
@@ -723,7 +717,6 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let expires = game.turn + 10;
     let deal = |give_gold, request_gold, friendship, peace| DiplomaticDeal {
@@ -804,7 +797,6 @@ fn outmatched_major_must_negotiate_peace_with_the_winning_campaign() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut defender = AdvancedAi::new();
     defender.major_war_since = Some(60);
@@ -830,7 +822,6 @@ fn outmatched_major_must_negotiate_peace_with_the_winning_campaign() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut refused = game.clone();
     let mut conqueror = AdvancedAi::new();
@@ -891,7 +882,6 @@ fn a_threatened_science_defender_seeks_peace_without_ending_the_attackers_war() 
         threatened_city,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.major_war_since = Some(60);
@@ -956,7 +946,6 @@ fn advanced_ai_proposes_the_alliance_for_its_victory_plan() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(game.legal_actions(0).iter().any(|action| {
@@ -1006,7 +995,6 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: game.turn,
-            rush: false,
         };
         (game, plan)
     };
@@ -1094,7 +1082,6 @@ fn strategic_alliance_skips_an_unmet_major_and_reaches_a_known_one() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Science)
@@ -1537,7 +1524,6 @@ fn live_envoy_bank_spends_past_the_reserve_for_an_active_campaigns_suzerain() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert_eq!(
         live.banked_envoy_liquidity_reserve(&game, 0),
@@ -1802,7 +1788,6 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: vote_game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.advanced_diplomacy(&mut vote_game, 2, &plan);
@@ -1905,7 +1890,6 @@ fn a_spy_posted_to_a_razed_city_does_not_bring_the_server_down() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut game, 0, &plan);
     assert!(game.spies.contains_key(&spy), "the agent survives the raze");
@@ -1969,7 +1953,6 @@ fn science_strategy_uses_an_established_spy_to_steal_a_rival_technology() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut game, 0, &plan);
@@ -2029,7 +2012,6 @@ fn science_strategy_disrupts_a_rival_spaceport_after_mars_launch() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut game, 0, &plan);
@@ -2088,7 +2070,6 @@ fn a_spy_order_in_flight_is_not_re_sent_to_a_rebuilt_board() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let fresh = game.clone();
 
@@ -2167,7 +2148,6 @@ fn a_war_that_takes_nothing_and_cannot_be_paid_for_sues_for_peace() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // `appointed_objective` reads the war PLAN in its exploit phase, not the
@@ -2390,7 +2370,6 @@ fn live_science_peace_offer_keeps_the_war_and_threats_until_host_acceptance() {
         threatened_city: Some(ours),
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.major_war_since = Some(60);

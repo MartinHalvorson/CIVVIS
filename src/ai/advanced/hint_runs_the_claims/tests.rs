@@ -72,7 +72,6 @@ fn seat(hint_claims: bool, book_done: bool) -> AdvancedAi {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 30,
-        rush: false,
     });
     ai
 }
