@@ -8902,7 +8902,8 @@ impl Serialize for SharedAside {
 
 impl<'de> Deserialize<'de> for SharedAside {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        PlayerAside::deserialize(deserializer).map(|memory| SharedAside(Arc::new(memory), fresh_players_stamp()))
+        PlayerAside::deserialize(deserializer)
+            .map(|memory| SharedAside(Arc::new(memory), fresh_players_stamp()))
     }
 }
 

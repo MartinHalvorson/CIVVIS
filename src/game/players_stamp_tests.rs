@@ -35,8 +35,14 @@ fn a_clone_and_its_game_never_stamp_a_seat_alike() {
     ahead.players[0].gold += 1.0;
     game.players[0].gold += 1.0;
     assert_ne!(ahead.players.seat_epoch(0), game.players.seat_epoch(0));
-    assert_ne!(ahead.players.seat_full_epoch(0), game.players.seat_full_epoch(0));
-    assert_ne!(ahead.players.epoch_beyond_sight(), game.players.epoch_beyond_sight());
+    assert_ne!(
+        ahead.players.seat_full_epoch(0),
+        game.players.seat_full_epoch(0)
+    );
+    assert_ne!(
+        ahead.players.epoch_beyond_sight(),
+        game.players.epoch_beyond_sight()
+    );
     let fresh: Players = Vec::from(game.players.clone()).into();
     let other: Players = Vec::from(game.players.clone()).into();
     assert_ne!(fresh.seat_epoch(0), other.seat_epoch(0));
