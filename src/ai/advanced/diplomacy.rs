@@ -1315,62 +1315,6 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// Whether the stack standing off the victim's capital is the size the
-    /// engine's own combat math says takes it.
-    ///
-    /// A Monte Carlo over `damage`, `effective_strength` and `city_strength`
-    /// against the measured turn-50 capital (strength 17.2, mean garrison 0.7,
-    /// no walls) puts two melee units at 100% and one at 0%. Four is the
-    /// figure that still reads 100% when the defender pulls its entire field
-    /// army home — the case this lane cannot rule out, since it declares
-    /// three tiles from the victim's capital.
-    pub(super) fn early_rush_stack_ready(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        cid: u32,
-    ) -> bool {
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let objective = city.pos;
-        let units = self.staged_campaign_units(g, pid, target, objective);
-        let takers: Vec<u32> = units
-            .into_iter()
-            .filter(|uid| g.rules.units[g.units[uid].kind].is_melee_capable())
-            .collect();
-        if takers.len() < RUSH_STACK {
-            return false;
-        }
-        // Counting takers is not the same as being able to finish, and the
-        // difference cost this lane twenty turns. War was declared at turn 30
-        // on two warriors and the first city did not fall until turn 54: a
-        // warrior against the measured capital takes 28 damage a blow and dies
-        // on its fourth, having dealt 134 of the 200 needed. The stack traded
-        // itself and the next one had to be built and marched all over again.
-        //
-        // So ask the engine's own combat math whether this force can take the
-        // city *before it dies*, using the same `damage` curve the fight will
-        // use. `30 * exp((att - def) / 25)` per blow each way, `100 / incoming`
-        // blows survived.
-        let defense = g.city_strength(cid);
-        let deliverable: f64 = takers
-            .iter()
-            .filter_map(|uid| g.units.get(uid))
-            .map(|unit| {
-                let attack = crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
-                let out = 30.0 * ((attack - defense) / 25.0).exp();
-                let incoming = (30.0 * ((defense - attack) / 25.0).exp()).max(1.0);
-                let blows = (unit.hp as f64 / incoming).floor().max(1.0);
-                out * blows
-            })
-            .sum();
-        // The city's pool, plus a turn of the 20 HP/turn it regenerates
-        // whenever the ring is not fully sealed.
-        deliverable >= city.hp as f64 + 20.0
-    }
-
     pub(super) fn campaign_staged_for_war(
         &self,
         g: &Game,
@@ -2228,14 +2172,6 @@ impl AdvancedAi {
         let emergency_target = g
             .emergency_objective(pid)
             .is_some_and(|objective| objective.target == target);
-        // An ancient rush is the same decision taken earlier and on smaller
-        // numbers, so it waives the two gates that are calendar rather than
-        // condition — the turn-35 floor and the second city — and keeps every
-        // gate that is about the war itself. It is still subject to
-        // `close_enough`, to a staged stack, and to the peace deadline.
-        let rushing = self
-            .early_rush_victim(g, pid)
-            .is_some_and(|(victim, _)| victim == target);
         // `launched-racer-yields-the-capital`: the racer past its launch
         // holding the capital that completes Domination. Taking it wins
         // first, and nothing else stops a launched Expedition, so neither the
@@ -2251,9 +2187,9 @@ impl AdvancedAi {
                 .without_faith_war(g, pid, self.one_war_enemies(g, pid))
                 .is_empty()
                 && !launched_finish)
-            || (!rushing && g.turn < 35)
+            || g.turn < 35
             || g.turn < self.peace_until
-            || (!rushing && g.player_city_ids(pid).len() < 2)
+            || g.player_city_ids(pid).len() < 2
             || g.is_at_war(pid, target)
             || (!emergency_target && !self.campaign_target_legal(g, pid, target))
         {
@@ -2280,15 +2216,9 @@ impl AdvancedAi {
         // See `faith_counter_due`: a faith taking our cities is answered by the
         // war itself, like the religious match point below.
         let faith_counter_due = self.faith_counter_due(g, pid, target);
-        // `my_power > target_power * 1.32 + 12` is an empire-wide comparison,
-        // and at turn 40 both empires are three or four units, so the `+ 12`
-        // alone can outweigh the whole ratio. What decides an ancient siege is
-        // not the empires' totals but how many takers are standing at the
-        // objective, which is exactly what `early_rush_stack_ready` counts.
         // `war-policy-via-board`: the board's Siege bill staged on the
         // objective's ring, no other major war, every Defend row served —
-        // in place of the rush count, the campaign bill and the empire
-        // ratio. `None` with the gene off. See `advanced/war_policy.rs`.
+        // in place of the campaign bill and the empire ratio. `None` with the gene off. See `advanced/war_policy.rs`.
         let policy = self.war_policy_declaration(g, pid, target, plan);
         if matches!(policy, Some(Err(_))) {
             self.census.war_policy_declarations_held += 1;
@@ -2327,10 +2257,6 @@ impl AdvancedAi {
                 || road_opening
                 || if let Some(verdict) = &policy {
                     verdict.is_ok()
-                } else if rushing {
-                    plan.target_city
-                        .and_then(|city| g.cities.get(&city))
-                        .is_some_and(|city| self.early_rush_stack_ready(g, pid, target, city.id))
                 } else if let Some(campaign) = self.campaign_launch_ready(g, pid, target, plan) {
                     // `city_campaign`: the city's own bill on the staging ring,
                     // spare included, in place of the empire ratio. See
@@ -2345,16 +2271,7 @@ impl AdvancedAi {
             .target_city
             .and_then(|city| g.cities.get(&city))
             .is_some_and(|city| {
-                self.campaign_staged_for_war(
-                    g,
-                    pid,
-                    target,
-                    city.pos,
-                    // A staged rush stack is already at the objective and has
-                    // counted its own takers, so hold it to the domination
-                    // ratio rather than the elective-war one.
-                    committed_domination || rushing,
-                )
+                self.campaign_staged_for_war(g, pid, target, city.pos, committed_domination)
             });
         // `declaration-waits-for-the-breaker`: a staged army is not staged
         // for a walled city until a breaker stands on its ring. See
@@ -2396,7 +2313,6 @@ impl AdvancedAi {
             && staged
             && !urgent_denial
             && !faith_counter_due
-            && !rushing
             && racer_road.is_none();
         let breaker_held = self.declaration_hold_patience(
             g,
@@ -2466,11 +2382,10 @@ impl AdvancedAi {
         // declaration on an objective with no walls waits, on its own
         // patience, until units that can strike it this turn would take
         // FIRST_STRIKE_SHARE of its health — the rival buys walls on its
-        // first turn at war. Counters, denials and rushes are never held.
+        // first turn at war. Counters and denials are never held.
         let first_strike = if self.unwalled_target_declares_into_the_strike
             && !urgent_denial
             && !faith_counter_due
-            && !rushing
         {
             objective.and_then(|(city, _)| {
                 let health = f64::from(g.cities.get(&city)?.hp);
