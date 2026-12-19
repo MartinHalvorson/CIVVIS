@@ -2480,6 +2480,15 @@ struct BarbarianCaptureThreat {
     sea: bool,
 }
 
+/// A spare religious unit already on its way to a second rival.
+#[derive(Clone, Copy)]
+struct SpreaderCrossing {
+    site: Pos,
+    owner: usize,
+    closest: i32,
+    advanced: u32,
+}
+
 /// `AdvancedAi::default()` is the blank that `configured` fills in: every gene
 /// off and no victory planning. It is not a playing agent. Build one with
 /// [`AdvancedAi::new`].
@@ -11233,6 +11242,9 @@ pub struct AdvancedAi {
     /// marches held by the apostle evasion. Read only with
     /// `stalled-spreader-braves-the-march`.
     spreader_hold_streaks: RefCell<BTreeMap<u32, (u32, u32)>>,
+    /// Only long trips started by the native pressure plan. Each frame
+    /// rechecks the city, the unit and progress before keeping the target.
+    spreader_crossings: RefCell<BTreeMap<i64, SpreaderCrossing>>,
     /// `surprise-watch-holds-its-ratio`: a met major at twice our power seen
     /// within ten tiles of the original capital or an unwalled frontier city
     /// keeps that city's walls armed for the walls' ten-turn window, whatever
@@ -15319,6 +15331,7 @@ impl AdvancedAi {
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();
         self.spreader_hold_streaks.get_mut().clear();
+        self.spreader_crossings.get_mut().clear();
         self.force_groups.clear();
         self.force_groups_dirty = true;
         self.amphibious_train = None;
