@@ -1659,6 +1659,13 @@ fn the_added_pantheons_pay_per_improved_tile_at_the_shipped_amounts() {
         tile.improvement = Some(crate::name::Name::new(improvement));
         tile.pillaged = false;
         tile.resource = resource.map(crate::name::Name::new);
+        // A pantheon's improvement bonus is a plot yield: paid only while a
+        // citizen works the plot, so keep one on it.
+        game.players[0]
+            .citizen_locks
+            .entry(city)
+            .or_default()
+            .insert(position);
         position
     };
 
@@ -1690,6 +1697,9 @@ fn the_added_pantheons_pay_per_improved_tile_at_the_shipped_amounts() {
         let (mut game, cities) = game_with_capitals(seed);
         let city = cities[0];
         improved(&mut game, city, improvement, resource);
+        // A plot yield reads the owner's knowledge: Iron pays once Bronze
+        // Working shows it.
+        game.players[0].techs.insert(crate::name!("bronze_working"));
         let read_yield = |game: &Game| {
             let ys = game.city_yields(city);
             match read {
