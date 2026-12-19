@@ -147,15 +147,12 @@ impl Owner {
     /// claim). See the module's table.
     pub fn acts_for(self, step: OrderStep) -> bool {
         use OrderStep as S;
-        if matches!(step, S::StandDown | S::Kept) {
+        if step == S::StandDown {
             return true;
         }
         match self {
-            Owner::SiegeTaker => matches!(step, S::SiegeDoctrine | S::RushSiege | S::FallingCity),
-            Owner::SiegeMember => matches!(
-                step,
-                S::SiegeDoctrine | S::RushSiege | S::FallingCity | S::Breaker
-            ),
+            Owner::SiegeTaker => matches!(step, S::SiegeDoctrine | S::FallingCity),
+            Owner::SiegeMember => matches!(step, S::SiegeDoctrine | S::FallingCity | S::Breaker),
             Owner::DefendPost => {
                 matches!(step, S::DefendHold | S::CentreGarrison | S::Garrison)
             }
@@ -168,7 +165,7 @@ impl Owner {
             ),
             Owner::Recovering => matches!(
                 step,
-                S::Healing | S::Retreat | S::SwapRotation | S::Rotation | S::Withdraw
+                S::Healing | S::SwapRotation | S::Rotation | S::Withdraw
             ),
             Owner::CampBounty => matches!(step, S::Camp),
             Owner::RetainersGarrison => matches!(step, S::Peacetime | S::Garrison),
@@ -205,7 +202,7 @@ pub fn deliberate_crossing(
         Owner::SiegeMember
             if matches!(
                 step,
-                S::Healing | S::Retreat | S::Rotation | S::SwapRotation | S::Withdraw
+                S::Healing | S::Rotation | S::SwapRotation | S::Withdraw
             ) && g
                 .units
                 .get(&uid)
