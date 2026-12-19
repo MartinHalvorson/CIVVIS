@@ -516,7 +516,7 @@ impl AdvancedAi {
                     Self::decisive_resource_feasible(g, pid, spec)
                 }
         };
-        let unique = |spec: &UnitSpec| !self.civ_blind && spec.unique_to.as_deref() == Some(civ);
+        let unique = |spec: &UnitSpec| spec.unique_to.as_deref() == Some(civ);
         let assaults: Vec<(Name, &UnitSpec)> = g
             .rules
             .units
