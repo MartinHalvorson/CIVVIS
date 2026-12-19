@@ -13,10 +13,10 @@
 //! largest subsystem headroom it has found, and eight of them are sitting on
 //! the board being asked for by name.
 //!
-//! Four opt-in genes, one per decision surface that can *already* satisfy a
+//! Opt-in genes, one per decision surface that can *already* satisfy a
 //! quest and simply does not know it is being asked. Every one is a
-//! **reorder, not a spend**: the same Trader, the same queue slot, the same
-//! errand-running soldier, priced with the Envoy the city-state has promised
+//! **reorder, not a spend**: the same Trader, the same queue slot,
+//! priced with the Envoy the city-state has promised
 //! for it. That is deliberate — the repository's own screens have twice
 //! shown a gene that spends more losing share even when its idea was right.
 //!
@@ -27,15 +27,6 @@
 //! - **`quest-trade-route`** — `trade_route_destination_value` pays the Envoy
 //!   on a city-state city whose outstanding quest for us is
 //!   `send_trade_route`. The same Trader goes somewhere slightly different.
-//! - **`quest-camp-errand`** — the camp errand (`BasicAi::camp_bounty_target`)
-//!   prefers the exact outpost a `clear_barbarian_camp` quest names over a
-//!   nearer unnamed one. ⚠ A PREFERENCE, NOT A REACH, and the first probe is
-//!   why: an earlier form also walked six tiles beyond the errand's home ring
-//!   for a named camp and read **HURTS ** (win −15.8 pp, z −3.71) over 24
-//!   games — the one gene of the four that spent rather than reordered, and
-//!   the seat paid for the soldiers it sent out of position. The errand's own
-//!   radius, war gate, claim ledger and exchange threshold still decide which
-//!   camps are eligible; a named camp outside them is not chased.
 //! - **`quest-boost`** — a `trigger_tech_boost` or `trigger_civic_boost`
 //!   quest is paid by whatever completes that boost, so the Envoy rides on
 //!   the same trigger table `eureka-chasing-builder` reads
@@ -65,7 +56,6 @@
 
 use super::{AdvancedAi, GrandStrategy};
 use crate::game::{Game, Item};
-use crate::Pos;
 
 /// `quest_*`: a city-state one Envoy short of a suzerainty is the one whose
 /// quest is worth crossing the map for; one already secure past its paying
@@ -229,28 +219,6 @@ impl AdvancedAi {
     }
 }
 
-impl crate::ai::BasicAi {
-    /// `quest_camp_errand`: is this outpost the one a city-state named, and
-    /// is it therefore worth the errand? `BasicAi::camp_bounty_target` reads
-    /// this to prefer a named camp over a nearer unnamed one and to reach a
-    /// little further for it. `false` with the gene off, and for minors and
-    /// barbarians, which hold no quests.
-    ///
-    /// Civilization VI names ONE outpost within five tiles of the city-state
-    /// and pays only for that one (`Game::quest_done`'s `clear_barbarian_camp`
-    /// arm checks the named position and that we are the civilization whose
-    /// camp counter moved), so "clear a camp" is not the errand — clearing
-    /// *this* camp is.
-    pub(crate) fn quest_camp_is_named(&self, g: &Game, pid: usize, camp: Pos) -> bool {
-        self.quest_camp_errand
-            && !self.minor
-            && !self.barb
-            && quests_of_kind(g, pid, "clear_barbarian_camp")
-                .iter()
-                .any(|(_, quest)| quest.pos == Some(camp))
-    }
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -267,11 +235,6 @@ mod tests {
     #[test]
     fn quest_trade_route_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("quest-trade-route", |ai| ai.quest_trade_route);
-    }
-
-    #[test]
-    fn quest_camp_errand_is_a_native_opt_in_off_in_both_controllers() {
-        opt_in_off_in_both_controllers("quest-camp-errand", |ai| ai.base.quest_camp_errand);
     }
 
     /// A board with one met city-state, and the quest it is asking for
@@ -445,137 +408,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn quest_camp_errand_names_the_exact_outpost() {
-        let camp = (7, 9);
-        let mut asked_quest = quest("clear_barbarian_camp", "");
-        asked_quest.pos = Some(camp);
-        let (g, _) = asked(17, asked_quest);
-        let mut ai = AdvancedAi::new();
-        assert!(
-            !ai.base.quest_camp_is_named(&g, 0, camp),
-            "off, no camp is named"
-        );
-        ai.enable_quest_camp_errand();
-        assert!(ai.base.quest_camp_is_named(&g, 0, camp));
-        assert!(
-            !ai.base.quest_camp_is_named(&g, 0, (8, 9)),
-            "clearing a different camp does not finish this quest, so it is not the errand"
-        );
-    }
-
-    /// A board with two Barbarian Outposts, the nearer one unnamed and the
-    /// farther one named by a city-state's quest.
-    fn two_camps(seed: u64) -> (Game, usize, usize, Pos, Pos, u32) {
-        // Two majors, two city-states (one of them will do the asking) and
-        // barbarians, so the errand and the quest are both live.
-        let mut game = Game::new_full(2, 30, 20, seed, 120, 2, true);
-        for player in 0..2 {
-            let settler = game
-                .player_unit_ids(player)
-                .into_iter()
-                .find(|uid| game.units[uid].kind == "settler")
-                .expect("each player opens with a settler");
-            game.current = player;
-            game.apply(player, &crate::game::Action::FoundCity { unit: settler })
-                .unwrap();
-        }
-        for player in 0..2 {
-            for uid in game.player_unit_ids(player) {
-                game.remove_unit(uid);
-            }
-        }
-        let barb = game.barb_pid.expect("a barbarian-seated game has barb_pid");
-        for uid in game.units.keys().copied().collect::<Vec<_>>() {
-            if game.units[&uid].owner == barb {
-                game.remove_unit(uid);
-            }
-        }
-        game.barb_camps.clear();
-        game.current = 0;
-        let home = game.cities[&game.player_city_ids(0)[0]].pos;
-        let open = |game: &Game, distance: i32| -> Pos {
-            let mut ring: Vec<Pos> = game
-                .map
-                .tiles
-                .keys()
-                .copied()
-                .filter(|pos| {
-                    game.wdist(*pos, home) == distance
-                        && game.map.get(*pos).is_some_and(|tile| {
-                            game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                        })
-                        && game.city_at(*pos).is_none()
-                        && game.unit_ids_at(*pos).is_empty()
-                })
-                .collect();
-            ring.sort_unstable();
-            ring.into_iter()
-                .next()
-                .expect("open ground at the distance")
-        };
-        let near = open(&game, 3);
-        let far = open(&game, 5);
-        for camp in [near, far] {
-            game.barb_camps.insert(camp, game.turn + 1_000);
-            game.map.tiles.get_mut(&camp).unwrap().improvement =
-                Some(crate::name!("barbarian_camp"));
-        }
-        let hunter = game.spawn_test_unit("swordsman", 0, home);
-        let minor = game
-            .players
-            .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
-            .map(|player| player.id)
-            .expect("the fixture seats a city-state");
-        game.record_contact(0, minor);
-        (game, 0, minor, near, far, hunter)
-    }
-
-    /// ★★ THE ERRAND GOES TO THE CAMP THAT PAYS. Civilization VI names one
-    /// outpost and pays for that one; the stock errand takes the nearest camp
-    /// and would clear the wrong one all game. Both camps here are inside the
-    /// errand's own radius: the gene reorders what it would already do, and
-    /// never sends the hunter past the ring.
-    #[test]
-    fn the_camp_errand_walks_past_a_nearer_camp_to_the_one_that_pays() {
-        let (mut game, pid, minor, near, far, hunter) = two_camps(90_180);
-        let mut named = quest("clear_barbarian_camp", "");
-        named.pos = Some(far);
-        game.players[pid].quests.insert(minor, named);
-
-        let mut stock = AdvancedAi::new();
-        stock.enable_camp_bounty();
-        assert_eq!(
-            stock.base.camp_bounty_target(&game, pid, hunter),
-            Some(near),
-            "the stock errand takes the nearest camp, whoever is paying"
-        );
-
-        let mut ai = AdvancedAi::new();
-        ai.enable_camp_bounty();
-        ai.enable_quest_camp_errand();
-        assert_eq!(
-            ai.base.camp_bounty_target(&game, pid, hunter),
-            Some(far),
-            "the named outpost is the errand even though it is farther"
-        );
-    }
-
-    /// The gene never invents an errand: with the quest naming a camp that is
-    /// not on the board, the nearest camp is still the errand.
-    #[test]
-    fn a_quest_naming_no_live_camp_leaves_the_errand_alone() {
-        let (mut game, pid, minor, near, _far, hunter) = two_camps(90_181);
-        let mut named = quest("clear_barbarian_camp", "");
-        named.pos = Some((0, 0));
-        game.players[pid].quests.insert(minor, named);
-        let mut ai = AdvancedAi::new();
-        ai.enable_camp_bounty();
-        ai.enable_quest_camp_errand();
-        assert_eq!(ai.base.camp_bounty_target(&game, pid, hunter), Some(near));
-    }
-
     /// Nothing is paid for a city-state that is not asking, so a board with
     /// no quests is byte-identical with every gene on.
     #[test]
@@ -585,7 +417,6 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_quest_production();
         ai.enable_quest_trade_route();
-        ai.enable_quest_camp_errand();
         assert_eq!(
             ai.quest_production_premium(
                 &g,
@@ -601,6 +432,5 @@ mod tests {
             ai.quest_trade_route_premium(&g, 0, 1, GrandStrategy::Science),
             0.0
         );
-        assert!(!ai.base.quest_camp_is_named(&g, 0, (3, 3)));
     }
 }

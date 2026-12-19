@@ -324,7 +324,6 @@
       "prophet-race-earns-its-points",
       "prophet-race-holds-the-queue",
       "prophet-race-takes-a-district-slot",
-      "quest-camp-errand",
       "racer-blocker-declares",
       "racer-chart-buys-the-passage",
       "racer-keeps-the-spies",
@@ -3500,11 +3499,6 @@
         -8,
         -7
       ],
-      "quest-camp-errand": [
-        -3,
-        14,
-        5
-      ],
       "quest-production": [
         -11,
         2,
@@ -5465,7 +5459,6 @@
       "prophet-race-takes-a-district-slot": "off",
       "prophet-race-takes-divine-spark": "off",
       "purchases-and-founds-go-once-a-turn": "off",
-      "quest-camp-errand": "off",
       "quest-production": "off",
       "quest-trade-route": "on",
       "racer-blocker-declares": "off",
@@ -6096,7 +6089,6 @@
       "prophet-race-earns-its-points",
       "prophet-race-holds-the-queue",
       "prophet-race-takes-a-district-slot",
-      "quest-camp-errand",
       "racer-blocker-declares",
       "racer-chart-buys-the-passage",
       "racer-keeps-the-spies",
@@ -6905,7 +6897,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "played before #8343 cut peace-when-the-war-does-not-pay, which had become inert: its clause is the fatigue clause plus further conditions since #8341 removed the timed war's appointed-objective exemption, so it could not change a decision"
+      "unverified": "quest-camp-errand removed: inert, it only steered the default-off camp errand, which is removed with it"
     },
     {
       "path": "docs/gene_screens/2026-12-19-standard-continuous-60000-total-seats-20261218T114519Z-0fe8.json",
@@ -6953,7 +6945,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "played before #8343 cut peace-when-the-war-does-not-pay, which had become inert: its clause is the fatigue clause plus further conditions since #8341 removed the timed war's appointed-objective exemption, so it could not change a decision"
+      "unverified": "quest-camp-errand removed: inert, it only steered the default-off camp errand, which is removed with it"
     },
     {
       "path": "docs/gene_screens/2026-12-19-standard-continuous-60000-total-seats-20261218T101938Z-c765.json",
@@ -7001,14 +6993,14 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "played before #8343 cut peace-when-the-war-does-not-pay, which had become inert: its clause is the fatigue clause plus further conditions since #8341 removed the timed war's appointed-objective exemption, so it could not change a decision"
+      "unverified": "quest-camp-errand removed: inert, it only steered the default-off camp errand, which is removed with it"
     }
   ],
   "counts": {
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 454
+    "default_on": 453
   },
   "genes": [
     {

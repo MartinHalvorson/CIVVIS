@@ -5403,79 +5403,11 @@ fn the_barbarian_scout_exemption_is_native() {
     assert!(live.barbarian_scouts_are_scouts);
 }
 
-/// The errand itself: on the same board, the same two swordsmen clear a
-/// warrior-guarded camp six tiles from the capital. The default barbarian
-/// response is allowed to clear it too; the bounty treatment must not make
-/// the deliberate errand slower than the ordinary response.
-#[test]
-fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
-    let run = |bounty: bool| -> (Option<u32>, i64) {
-        let (mut game, home) = camp_bounty_board(90_080);
-        let barb = game.barb_pid.unwrap();
-        let camp = open_ground_at(&game, home, 6);
-        // A spawn tick far in the future keeps THIS camp from raising
-        // raiders mid-pin.
-        game.barb_camps.insert(camp, game.turn + 1_000);
-        game.map.tiles.get_mut(&camp).unwrap().improvement = Some(crate::name!("barbarian_camp"));
-        game.spawn_test_unit("warrior", barb, camp);
-        game.spawn_test_unit("swordsman", 0, home);
-        game.spawn_test_unit("swordsman", 0, home);
-        let mut ai = AdvancedAi::new();
-        ai.base.camp_bounty = bounty;
-        let mut cleared_by = None;
-        // Seat-turns: three seats per world turn, thirty world turns of
-        // margin for six tiles of walking and a fight.
-        for _ in 0..90 {
-            let pid = game.current;
-            if pid == 0 {
-                ai.take_turn(&mut game, 0);
-            }
-            if game.winner.is_none() && game.current == pid {
-                let _ = game.apply(pid, &Action::EndTurn);
-            }
-            if !game.barb_camps.contains_key(&camp) {
-                cleared_by = Some(game.turn);
-                break;
-            }
-        }
-        let camps = game.players[0].counters.get("camps").copied().unwrap_or(0);
-        (cleared_by, camps)
-    };
-
-    let (with_errand, booked) = run(true);
-    assert!(
-        with_errand.is_some(),
-        "thirty turns is six of walking and a fight; the errand must clear \
-         the camp"
-    );
-    assert!(
-        booked >= 1,
-        "the clear is booked on the counter the boosts read"
-    );
-
-    // The default barbarian response now deliberately answers a camp this
-    // close, so the errand is a non-regression check rather than a claim that
-    // the bounty flag is the only route to the camp.
-    let (without_errand, _) = run(false);
-    assert!(
-        without_errand.is_some(),
-        "the default barbarian response must still clear the camp"
-    );
-    assert!(
-        with_errand.unwrap() <= without_errand.unwrap(),
-        "the errand (t{:?}) must not clear the camp after the default response \
-         (t{:?})",
-        with_errand,
-        without_errand
-    );
-}
-
 /// An empty camp is captured by movement, not a melee attack. The barbarian
 /// responder used to hand this target to `tactical_step`, which correctly holds
 /// an ordinary melee unit one tile from a defender but incorrectly left this
 /// camp standing forever. A Scout could instead walk past it to explore. The
-/// direct clear must work without the longer-range, default-off camp-bounty
-/// treatment.
+/// direct clear works with no longer-range errand.
 #[test]
 fn an_adjacent_empty_camp_is_cleared_instead_of_being_held_or_explored_past() {
     for (seed, kind) in [(90_082, "warrior"), (90_083, "scout")] {
@@ -5495,10 +5427,6 @@ fn an_adjacent_empty_camp_is_cleared_instead_of_being_held_or_explored_past() {
         let mut ai = AdvancedAi::new();
         ai.battlefront_observation = false;
 
-        assert!(
-            !ai.base.camp_bounty,
-            "the direct clear ships independently of the errand"
-        );
         assert!(
             BasicAi::barbarian_presence_at_home_with_camp_radius(
                 &game,

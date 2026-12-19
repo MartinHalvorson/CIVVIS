@@ -14,12 +14,11 @@
   "genome_coverage": {
     "measured_by_a_screen": 50,
     "resolved_by_a_screen": 14,
-    "unreachable_by_any_screen": 43,
+    "unreachable_by_any_screen": 42,
     "unreachable_toggles": [
       "activation_keeps_its_building",
       "activation_resume_waits",
       "bank_envoys",
-      "camp_bounty",
       "counter_in_lane",
       "deny_while_targeted",
       "engine_repairs",

@@ -237,11 +237,6 @@ fn owner_of_names_each_claim_on_a_posed_board() {
     );
     checks.push((Owner::WonderClearance, ai, uid));
 
-    let uid = unit(&mut g, (14, 17));
-    let mut ai = agent();
-    ai.base.camp_bounty_claims.insert((16, 17), (g.turn, uid));
-    checks.push((Owner::CampBounty, ai, uid));
-
     let uid = unit(&mut g, (14, 18));
     let mut ai = agent();
     ai.base.retainers_garrison_claims.insert(our_city, uid);

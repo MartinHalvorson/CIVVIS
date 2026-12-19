@@ -50,7 +50,7 @@ are not committed: `python3 tools/eval_manifest.py --counts` prints them.
 
 - Measured by at least one screen: **50**
 - Resolved by the ledger (helps or hurts): **14**
-- **Unreachable by any screen: 43**
+- **Unreachable by any screen: 42**
 
 ⚠ This is the mirror of the section above and it errs the other way.
 `Never named` under-counts the live-bundle debt; this OVER-counts the
@@ -68,7 +68,7 @@ nothing said so.
 
 Unreachable:
 
-`activation_keeps_its_building`, `activation_resume_waits`, `bank_envoys`, `camp_bounty`, `counter_in_lane`, `deny_while_targeted`, `engine_repairs`, `engine_repairs_universe`, `envelope_cache_across_own_moves`, `era_paced_expansion`, `escort_patience_runs_out`, `expansion_before_prophet`, `expansion_hall`, `expansion_pantheon`, `explore_commit`, `explore_dead_targets`, `fog_land_capacity`, `frontier_loyalty`, `guard_breaks_the_pin`, `host_settler_pop`, `land_grab`, `live_barbarian_scouts_capture`, `live_bridge`, `live_bridge_universe`, `live_formationless_settler_shadow`, `live_motion_turn_accounting`, `live_move_refusal_break`, `live_religious_purchase_guard`, `live_settler_capture_lessons`, `live_trader_route_adapter`, `live_wonder_race`, `native_deployment`, `naval_escort_patience`, `no_elective_war`, `opening_settler_waits`, `parallel_settlers`, `projected_stock_denial`, `settler_founds_when_stalled`, `solvent_faith_army`, `spy_mission_patience`, `stock_denial_lead_time`, `tally_culture`, `tally_great_people`
+`activation_keeps_its_building`, `activation_resume_waits`, `bank_envoys`, `counter_in_lane`, `deny_while_targeted`, `engine_repairs`, `engine_repairs_universe`, `envelope_cache_across_own_moves`, `era_paced_expansion`, `escort_patience_runs_out`, `expansion_before_prophet`, `expansion_hall`, `expansion_pantheon`, `explore_commit`, `explore_dead_targets`, `fog_land_capacity`, `frontier_loyalty`, `guard_breaks_the_pin`, `host_settler_pop`, `land_grab`, `live_barbarian_scouts_capture`, `live_bridge`, `live_bridge_universe`, `live_formationless_settler_shadow`, `live_motion_turn_accounting`, `live_move_refusal_break`, `live_religious_purchase_guard`, `live_settler_capture_lessons`, `live_trader_route_adapter`, `live_wonder_race`, `native_deployment`, `naval_escort_patience`, `no_elective_war`, `opening_settler_waits`, `parallel_settlers`, `projected_stock_denial`, `settler_founds_when_stalled`, `solvent_faith_army`, `spy_mission_patience`, `stock_denial_lead_time`, `tally_culture`, `tally_great_people`
 
 ## Live ladder
 

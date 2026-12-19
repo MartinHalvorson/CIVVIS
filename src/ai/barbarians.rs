@@ -8,8 +8,7 @@
 //! Answering them: the production and research a threat asks for
 //! (`barbarian_defense_gap`, `barbarian_defense_item`,
 //! `opening_barbarian_defense_item`, `barbarian_military_research_goal`), and
-//! clearing camps (`camp_party`, `camp_bounty_target`,
-//! `clear_adjacent_empty_barbarian_camp`).
+//! clearing camps (`camp_party`, `clear_adjacent_empty_barbarian_camp`).
 //! And how a barbarian unit itself acts (`barbarian_raid_action`).
 //!
 //! Moved verbatim out of the `impl BasicAi` blocks in `ai.rs` (2026-11-06).
@@ -840,97 +839,6 @@ impl BasicAi {
     /// Whether the peacetime camp party is on. See `camp_party`.
     pub fn camp_party(&self) -> bool {
         self.camp_party
-    }
-
-    /// The camp errand's target for this unit: the nearest standing
-    /// barbarian camp on home ground this unit can profitably take, claimed
-    /// so no second unit runs the same errand. `None` stands the errand
-    /// down: for minors and barbarians, for recon, when every nearby camp is
-    /// outmatched, or when both claim slots are already spent. The caller
-    /// owns the peacetime gate.
-    pub(super) fn camp_bounty_target(&mut self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.camp_bounty || self.minor || self.barb {
-            return None;
-        }
-        g.barb_pid?;
-        // Peacetime only: a war economy has no spare errand-runners, and
-        // wartime barbarian answering belongs to the bounded response path.
-        if g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        }) {
-            return None;
-        }
-        let (upos, ranged) = {
-            let unit = &g.units[&uid];
-            let spec = &g.rules.units[unit.kind];
-            // A scout prices an EMPTY camp above its own threshold (the
-            // undefended-tile branch of `exchange_score` pays 27.5 against
-            // Recon's +14), so the class filter cannot be left to the
-            // gate: a bounty is never a recon job.
-            if spec.class != "military" || spec.promotion_class == "recon" {
-                return None;
-            }
-            (unit.pos, spec.has_ranged_attack())
-        };
-        let my_cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|c| c.owner == pid)
-            .map(|c| c.pos)
-            .collect();
-        if my_cities.is_empty() {
-            return None;
-        }
-        let camp_radius = HOME_THREAT_RADIUS;
-        let turn = g.turn;
-        self.camp_bounty_claims
-            .retain(|_, (claimed_turn, _)| *claimed_turn == turn);
-        let claims_spent = self
-            .camp_bounty_claims
-            .values()
-            .filter(|(_, claimant)| *claimant != uid)
-            .count();
-        // `quest_camp_errand`: among the camps this errand would already run,
-        // the one a city-state named is the one that pays an Envoy. A
-        // PREFERENCE, not a reach: the errand's own radius, war gate, claim
-        // ledger and exchange threshold all still decide which camps are
-        // eligible, and a named camp outside them is not chased. Off, `named`
-        // is always false and the ordering below is unchanged. See
-        // `advanced/city_state_quests.rs`.
-        let mut best: Option<(bool, i32, Pos)> = None;
-        for camp in g.barb_camps.keys() {
-            let named = self.quest_camp_is_named(g, pid, *camp);
-            match self.camp_bounty_claims.get(camp) {
-                // Another unit already runs this camp's errand.
-                Some((_, claimant)) if *claimant != uid => continue,
-                Some(_) => {}
-                // A fresh claim is available only while a slot is open.
-                None if claims_spent >= CAMP_BOUNTY_PARTY => continue,
-                None => {}
-            }
-            if my_cities.iter().map(|c| g.wdist(*camp, *c)).min().unwrap() > camp_radius {
-                continue;
-            }
-            let d = g.wdist(upos, *camp);
-            if d > BARBARIAN_RESPONSE_RECALL_RANGE {
-                continue;
-            }
-            if self.exchange_score(g, uid, *camp, ranged) <= self.attack_threshold(g, uid, *camp) {
-                continue;
-            }
-            // `!named` first: a named camp sorts ahead of every unnamed one,
-            // and among equals the nearest still wins.
-            if best.map(|b| (!named, d, *camp) < b).unwrap_or(true) {
-                best = Some((!named, d, *camp));
-            }
-        }
-        let (_, _, camp) = best?;
-        self.camp_bounty_claims.insert(camp, (turn, uid));
-        Some(camp)
     }
 
     /// Enter a visible, undefended barbarian camp that is one legal step

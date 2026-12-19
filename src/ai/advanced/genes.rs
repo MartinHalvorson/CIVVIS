@@ -901,7 +901,6 @@ pub const GENES: &[Gene] = &[
     // Civilization VI names ONE outpost and pays for that one only, so the
     // camp errand prefers the named camp over a nearer unnamed one and
     // reaches six tiles further out for it.
-    Gene { tag: "quest-camp-errand", field: "quest_camp_errand", kind: Kind::OptIn, enable: AdvancedAi::enable_quest_camp_errand, disable: AdvancedAi::disable_quest_camp_errand },
     // Buildings are picked cheapest-first, so the Library — the win condition in
     // a regime that ends 89% science — queues behind every cheaper building.
     Gene { tag: "science-building-first", field: "science_building_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_building_first, disable: AdvancedAi::disable_science_building_first },
@@ -5800,7 +5799,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "prophet-race-earns-its-points",
     "prophet-race-holds-the-queue",
     "prophet-race-takes-a-district-slot",
-    "quest-camp-errand",
     "racer-blocker-declares",
     "racer-chart-buys-the-passage",
     "racer-keeps-the-spies",
@@ -6568,7 +6566,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("prophet-race-takes-a-district-slot", [Some(-6), Some(8), Some(1)]),
     ("prophet-race-takes-divine-spark", [Some(-8), Some(-4), Some(6)]),
     ("purchases-and-founds-go-once-a-turn", [Some(-6), Some(-8), Some(-7)]),
-    ("quest-camp-errand", [Some(-3), Some(14), Some(5)]),
     ("quest-production", [Some(-11), Some(2), Some(0)]),
     ("quest-trade-route", [Some(4), Some(8), Some(3)]),
     ("racer-blocker-declares", [Some(-1), Some(3), Some(0)]),
