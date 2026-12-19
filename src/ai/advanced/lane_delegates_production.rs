@@ -3,7 +3,7 @@
 //!
 //! The turn driver hands an assigned lane's every city to the strategic scorer
 //! (`advanced_production`). An unassigned seat runs that scorer only in
-//! Recovery or under `expansion_dispatch`, and gives
+//! Recovery, and gives
 //! every remaining queue to `advanced_support_production` and the baseline
 //! city governor (`delegated_cities`), which also spends its Gold. On 32
 //! paired King games the Science lane put 32% of its Production into Settlers

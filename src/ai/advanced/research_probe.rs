@@ -1241,10 +1241,10 @@ fn only_the_live_bridge_fights_the_war_conversion_pair() {
 fn the_war_economy_conquest_routing_is_gone_from_the_dispatch() {
     let src = include_str!("../advanced.rs");
     let block = src
-        .split("|| adaptive_expansion_dispatch")
+        .split("|| dispatch_target.is_some()")
         .nth(1)
         .expect("the production routing condition exists")
-        .split("self.advanced_production(g, pid, &plan, adaptive_expansion_dispatch);")
+        .split("self.advanced_production(g, pid, &plan);")
         .next()
         .expect("the routing block ends at the production call");
     assert!(

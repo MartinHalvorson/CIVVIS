@@ -113,7 +113,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use civvis::ai::{AdvancedAi, Ai, ExpansionCensus, PlanReport, VictoryTarget};
+use civvis::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
 use civvis::game::{Action, DiplomaticDeal, Game, Item};
 use civvis::reasoning::Journal;
 
@@ -446,10 +446,6 @@ impl Ai for PacedSeat {
 
     fn review_census(&self) -> Option<civvis::strategic::ReviewCensus> {
         Ai::review_census(&self.ai)
-    }
-
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        Ai::expansion_census(&self.ai)
     }
 
     fn attach_journal(&mut self, journal: Journal) {

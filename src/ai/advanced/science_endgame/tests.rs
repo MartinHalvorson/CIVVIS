@@ -301,7 +301,7 @@ fn project_power_for_a_finished_station_leaves_the_other_pad_free_to_accelerate(
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
     assert!(g.city_is_powered(&g.cities[&a]));
     assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
     assert!(!ai.science_endgame_queue_authoritative(&g, 0, b, &project(LOGISTICS)));
     g.host_laser_power_shortfalls.clear();
@@ -625,7 +625,7 @@ fn generic_production_keeps_a_fresh_laser_commitment() {
         assert_eq!(g.cities[&city].queue.first(), Some(&project(LASERS[0])));
     }
 
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     for city in [a, b] {
         assert_eq!(
             g.cities[&city].queue.first(),

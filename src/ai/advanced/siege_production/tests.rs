@@ -287,7 +287,7 @@ fn a_full_army_can_add_missing_siege_for_medieval_walls() {
             -2_000.0
         );
     }
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
 }
 

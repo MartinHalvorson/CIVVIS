@@ -63,7 +63,7 @@ use crate::ai::host_enemy::{
     advance_probability, strike_probability, target_utility, HostClass, Owner, Situation,
     StrikeFeatures, TargetFeatures,
 };
-use crate::ai::{Ai, ExpansionCensus, PlanReport, SiteShortcuts};
+use crate::ai::{Ai, PlanReport, SiteShortcuts};
 use crate::game::{Action, Game, Item, Unit};
 use crate::name::Name;
 use crate::reasoning::Journal;
@@ -1500,10 +1500,6 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
 
     fn review_census(&self) -> Option<crate::strategic::ReviewCensus> {
         self.inner.review_census()
-    }
-
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        self.inner.expansion_census()
     }
 
     fn attach_journal(&mut self, journal: Journal) {

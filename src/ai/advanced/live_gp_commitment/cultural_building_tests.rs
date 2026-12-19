@@ -178,7 +178,7 @@ fn sciences_existing_insolvency_preemption_still_replaces_the_museum() {
     assert!(!AdvancedAi::live_gp_cultural_building_commitment(
         &g, 0, cid, &item
     ));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
@@ -187,7 +187,7 @@ fn the_artists_zero_investment_museum_survives_the_claims_and_governor() {
     let (mut g, cid, item, mut ai, plan) = fixture("artist");
     ai.preempt_margin = 1.25;
     ai.run_idle_queue_claims(&mut g, 0, &plan);
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&item));
     assert_eq!(g.item_invested_production(cid, &item), 0.0);
 }
@@ -196,6 +196,6 @@ fn the_artists_zero_investment_museum_survives_the_claims_and_governor() {
 fn the_musicians_missing_museum_rung_survives_the_claims_and_governor() {
     let (mut g, cid, item, mut ai, plan) = fixture("musician");
     ai.run_idle_queue_claims(&mut g, 0, &plan);
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }

@@ -193,7 +193,7 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
     assert!(scores.iter().all(|score| *score <= -1_000.0));
     assert!(scores.iter().all(|score| *score > PRODUCTION_VETO_FLOOR));
 
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(
         game.cities[&city].queue.is_empty(),
         "one transient idle turn remains tolerated"
@@ -201,11 +201,11 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
 
     // Repeating the same host turn is common while the bridge drains a
     // blocking prompt and must not count as a second idle turn.
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(game.cities[&city].queue.is_empty());
 
     game.turn += 1;
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(matches!(
         game.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "builder"

@@ -1086,41 +1086,6 @@ impl StrategyCensus {
     }
 }
 
-/// What the default-off adaptive-expansion dispatcher actually did.
-///
-/// These values are recorded only after [`Game::apply`] accepts a production
-/// action. They intentionally distinguish an exposed dispatcher *call* from
-/// a successful production decision: a treatment that reaches the routine but
-/// cannot legally queue anything has not fired its proposed mechanism.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ExpansionCensus {
-    /// Times the newly exposed adaptive-Expansion dispatcher entered Advanced
-    /// production after the opening book.
-    pub dispatch_calls: u32,
-    /// Successful `Action::Produce` calls made by those invocations.
-    pub dispatch_productions: u32,
-    /// Turns on which one of those successful actions started a Settler.
-    pub dispatch_settler_turns: Vec<u32>,
-    /// Every successful Advanced-production Settler start in the time newly
-    /// opened by the late-window treatment, including Recovery/targeted calls
-    /// if one could make it there. This is intentionally independent of the
-    /// dispatcher treatment.
-    pub advanced_late_settler_turns: Vec<u32>,
-}
-
-impl ExpansionCensus {
-    /// Combine independent seats or games without discarding the exact turns
-    /// that make a late-start claim auditable.
-    pub fn merge(&mut self, other: &ExpansionCensus) {
-        self.dispatch_calls += other.dispatch_calls;
-        self.dispatch_productions += other.dispatch_productions;
-        self.dispatch_settler_turns
-            .extend(other.dispatch_settler_turns.iter().copied());
-        self.advanced_late_settler_turns
-            .extend(other.advanced_late_settler_turns.iter().copied());
-    }
-}
-
 /// A concrete game-ending objective. Unlike `GrandStrategy`, which may
 /// temporarily become Expansion or Recovery, this stays put until the AI
 /// explicitly hands it over or finds the lobby disabled that victory.
@@ -2861,14 +2826,6 @@ pub struct AdvancedAi {
     /// So this ships as an arm to be priced by `ai_eval`, not as a default. If it
     /// does not separate, say so and leave it off.
     pub garrison_loyalty_policy: bool,
-    /// Let an adaptive Expansion plan reach the already-shipped Advanced
-    /// production routine after the four-build opening. Default-off evaluator
-    /// treatment; Recovery and explicit victory targets retain their existing
-    /// dispatcher paths either way.
-    pub expansion_dispatch: bool,
-    /// Factual mechanism telemetry for the two flags above. It never feeds a
-    /// decision, score, or action selection.
-    expansion_census: ExpansionCensus,
     /// Where the city-target ramp starts. Configured controls retain three;
     /// production Advanced starts at [`PRODUCTION_CITY_TARGET_FLOOR`].
     ///
@@ -11905,24 +11862,6 @@ impl AdvancedAi {
         self.census
     }
 
-    /// Snapshot expansion-treatment telemetry for an evaluator or census.
-    pub fn expansion_census(&self) -> ExpansionCensus {
-        self.expansion_census.clone()
-    }
-
-    /// Whether the default-off dispatcher exposes Advanced production for this
-    /// exact adaptive plan. Explicit targets and Recovery retain their
-    /// pre-existing route and therefore return `false` here.
-    fn adaptive_expansion_dispatches(
-        &self,
-        plan: &StrategicPlan,
-        active_victory_target: Option<VictoryTarget>,
-    ) -> bool {
-        self.expansion_dispatch
-            && active_victory_target.is_none()
-            && plan.strategy == GrandStrategy::Expansion
-    }
-
     /// ★★ A SEAT ASSIGNED THE DIPLOMATIC LANE BURNS NO COAL OR OIL.
     ///
     /// Its Favor is the currency of the win -- the agent's racer ballot
@@ -13451,25 +13390,12 @@ impl AdvancedAi {
             .min(g.max_turns.saturating_sub(g.standard_duration(50)))
     }
 
-    /// The deadline for the late-window treatment. It deliberately removes
-    /// only the absolute cap; the reserve is still part of the policy.
-    fn late_expansion_deadline(g: &Game) -> u32 {
-        g.max_turns.saturating_sub(g.standard_duration(50))
-    }
-
     fn expansion_window_open(g: &Game) -> bool {
         g.turn < Self::stock_expansion_deadline(g)
     }
 
     fn adaptive_expansion_window_open(&self, g: &Game) -> bool {
         Self::expansion_window_open(g)
-    }
-
-    /// The interval the late-window treatment adds over stock. This is
-    /// expressed from the live game-speed formulas so measurement cannot drift
-    /// into a hard-coded Online turn range when duration scaling changes.
-    fn newly_opened_late_window(g: &Game) -> bool {
-        g.turn >= Self::stock_expansion_deadline(g) && g.turn < Self::late_expansion_deadline(g)
     }
 
     fn settler_expansion_window_open(&self, g: &Game, pid: usize, cid: u32) -> bool {
@@ -17679,20 +17605,8 @@ impl AdvancedAi {
         best.map(|(shortfall, _, cid, _, item)| (cid, item, shortfall))
     }
 
-    /// Run the strategic production governor. `adaptive_expansion_dispatch`
-    /// names the one new route exposed by the experiment, so the census does
-    /// not accidentally attribute Recovery or an explicitly targeted lane to
-    /// the treatment.
-    fn advanced_production(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        plan: &StrategicPlan,
-        adaptive_expansion_dispatch: bool,
-    ) {
-        if adaptive_expansion_dispatch {
-            self.expansion_census.dispatch_calls += 1;
-        }
+    /// Run the strategic production governor.
+    fn advanced_production(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let mut counts = self.counts(g, pid);
         let preempt_margin = self.production_review_margin(g);
         let city_ids = g.player_city_ids(pid);
@@ -18789,20 +18703,8 @@ impl AdvancedAi {
                             }
                         }
                     }
-                    let is_settler = matches!(&item, Item::Unit { unit } if unit == "settler");
                     counts.add_item(g, &item);
                     self.clear_idle_production_streak(cid);
-                    if adaptive_expansion_dispatch {
-                        self.expansion_census.dispatch_productions += 1;
-                        if is_settler {
-                            self.expansion_census.dispatch_settler_turns.push(g.turn);
-                        }
-                    }
-                    if is_settler && Self::newly_opened_late_window(g) {
-                        self.expansion_census
-                            .advanced_late_settler_turns
-                            .push(g.turn);
-                    }
                 }
             }
         }
@@ -18930,7 +18832,7 @@ impl AdvancedAi {
         {
             return Some(monument);
         }
-        preview.advanced_production(&mut board, pid, &plan, false);
+        preview.advanced_production(&mut board, pid, &plan);
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
         // "claims without the Walls". See `advanced/hint_runs_the_claims.rs`.
@@ -23282,10 +23184,6 @@ impl Ai for AdvancedAi {
         Some(Box::new(self.clone()))
     }
 
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        Some(AdvancedAi::expansion_census(self))
-    }
-
     fn set_site_shortcuts(&mut self, shortcuts: crate::ai::SiteShortcuts) {
         self.base.set_site_shortcuts(shortcuts);
     }
@@ -24152,8 +24050,6 @@ impl AdvancedAi {
             } else {
                 active_victory_target
             };
-            let adaptive_expansion_dispatch =
-                self.adaptive_expansion_dispatches(&plan, dispatch_target);
             // The delegated governor never sees the strategic scorer's siege
             // composition reservation. Claim its first wall breaker here.
             if lane_delegating && active_victory_target == Some(VictoryTarget::Domination) {
@@ -24256,7 +24152,6 @@ impl AdvancedAi {
             self.claim_queue_for_the_missing_land_eye(g, pid, &plan);
             if (self.governor_in_recovery && plan.strategy == GrandStrategy::Recovery)
                 || dispatch_target.is_some()
-                || adaptive_expansion_dispatch
             // ★★★★★ `war_economy`'s CONQUEST ROUTING WAS REMOVED
             // 2026-08-20, by its own numbers, after three repairs in
             // three cycles. Unrepaired it measured −7.2 pp wins over
@@ -24275,7 +24170,7 @@ impl AdvancedAi {
             // routing here without a mechanism the three removed gates did
             // not have.
             {
-                self.advanced_production(g, pid, &plan, adaptive_expansion_dispatch);
+                self.advanced_production(g, pid, &plan);
             }
             // Strategic production may have just refilled an idle city with a
             // repeatable Research Grant. Run this handoff afterwards so its

@@ -211,7 +211,7 @@ fn repayable_workshop_precedes_discretionary_spy_in_the_real_queue() {
             > ai.production_value(&game, 0, cid, &workshop, &plan, &counts),
         "reproduce the old discretionary score winning"
     );
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&cid].queue.first(),
         Some(&workshop),

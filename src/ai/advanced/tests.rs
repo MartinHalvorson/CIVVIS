@@ -473,7 +473,7 @@ fn live_siege_response_starts_a_local_defender_after_a_queue_release() {
         desired_cities: 1,
         assessed_turn: game.turn,
     };
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&defender));
 }
 
@@ -564,7 +564,7 @@ fn a_housing_bound_city_reserves_its_granary() {
     assert!(!AdvancedAi::legacy().first_granary_reserve);
     ai.enable_first_granary_reserve();
     assert!(ai.first_granary_reserve);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&city].queue.first(),
         Some(&granary),
@@ -626,7 +626,7 @@ fn threatened_recovery_does_not_start_a_live_settler() {
         "Recovery without a local threat keeps its normal expansion option"
     );
     let mut unrestricted = game.clone();
-    live.advanced_production(&mut unrestricted, 0, &no_threat, false);
+    live.advanced_production(&mut unrestricted, 0, &no_threat);
     assert!(matches!(
         unrestricted.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "settler"
@@ -642,7 +642,7 @@ fn threatened_recovery_does_not_start_a_live_settler() {
 
     // Exercise the empty-queue strategic production path that formerly
     // selected the high-valued Settler during Recovery.
-    live.advanced_production(&mut game, 0, &recovery, false);
+    live.advanced_production(&mut game, 0, &recovery);
     assert!(!game.cities[&city].queue.is_empty());
     assert!(
         !matches!(game.cities[&city].queue.first(), Some(Item::Unit { unit }) if unit == "settler"),
@@ -6276,7 +6276,7 @@ fn widespread_amenity_repair_survives_strategic_queue_review() {
         .cloned()
         .expect("the repair queue is present before review");
 
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&repair_city].queue.first(),
         Some(&reserved),
@@ -6784,7 +6784,7 @@ fn widespread_live_amenity_pressure_reserves_one_idle_arena_during_conquest() {
         "the reserved city's host-observed amenity count recovered"
     );
     assert!(AdvancedAi::widespread_amenity_pressure(&game, 0));
-    live.advanced_production(&mut game, 0, &plan, false);
+    live.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&arena_city].queue.first(),
         Some(&reserved_arena),
@@ -6810,7 +6810,7 @@ fn widespread_live_amenity_pressure_reserves_one_idle_arena_during_conquest() {
         0,
         &recovery_live.counts(&game, 0)
     ));
-    recovery_live.advanced_production(&mut game, 0, &recovery_plan, false);
+    recovery_live.advanced_production(&mut game, 0, &recovery_plan);
     assert_eq!(
         game.cities[&arena_city].queue.first(),
         Some(&reserved_arena),
@@ -7835,7 +7835,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
         assessed_turn: game.turn,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(
         matches!(
             game.cities[&city].queue.first(),
@@ -7847,7 +7847,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
 
     game.cities.get_mut(&city).unwrap().queue.clear();
     game.spawn_test_unit("archaeologist", 0, game.cities[&city].pos);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(!matches!(
         game.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "archaeologist"
@@ -8818,7 +8818,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
         desired_cities: 2,
         assessed_turn: g.turn,
     };
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(
         g.cities[&city].queue.first(),
         Some(&Item::Unit {
@@ -19306,7 +19306,7 @@ fn the_first_district_outranks_the_filler_under_the_gene() {
         game.cities[&city].queue.is_empty(),
         "fixture: an idle queue"
     );
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     let started = game.cities[&city].queue.first().cloned();
     assert!(
         matches!(
@@ -19366,7 +19366,7 @@ fn walls_wait_for_the_first_district_under_the_gene() {
         assessed_turn: game.turn,
     };
     let mut control = game.clone();
-    ai.advanced_production(&mut control, 0, &plan, false);
+    ai.advanced_production(&mut control, 0, &plan);
     assert_eq!(
         control.cities[&remote].queue.first(),
         Some(&walls),
@@ -19374,7 +19374,7 @@ fn walls_wait_for_the_first_district_under_the_gene() {
     );
     ai.enable_walls_after_districts();
     assert!(ai.walls_after_districts);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     let started = game.cities[&remote].queue.first().cloned();
     assert!(
         started.is_some() && started.as_ref() != Some(&walls),
@@ -20239,7 +20239,7 @@ fn science_production_recovers_in_peace_without_war_economy() {
         .expect("two cities with Foreign Trade can add a recovery Trader");
     assert!(matches!(&recovery, Item::Unit { unit } if unit == "trader"));
     assert!(ai.live_war_economy_requires_recovery(&game, 0, &ai.counts(&game, 0)));
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&recovery));
 
     // Positive cash flow and a sufficient reserve both leave science free
@@ -20462,7 +20462,7 @@ fn production_review_finishes_a_started_wonder_despite_a_better_score() {
         "a threatened city must remain free to interrupt its wonder"
     );
     for _ in 0..3 {
-        ai.advanced_production(&mut game, 0, &plan, false);
+        ai.advanced_production(&mut game, 0, &plan);
         assert_eq!(game.cities[&city].queue.first(), Some(&item));
         game.turn += 1;
     }
@@ -20488,10 +20488,10 @@ fn production_review_finishes_invested_units_but_reviews_unstarted_units() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
     let mut unstarted = game.clone();
-    ai.advanced_production(&mut unstarted, 0, &plan, false);
+    ai.advanced_production(&mut unstarted, 0, &plan);
     assert_ne!(unstarted.cities[&city].queue.first(), Some(&item));
     game.cities.get_mut(&city).unwrap().production = 1.0;
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&item));
     game.cities.get_mut(&city).unwrap().production = 0.0;
     game.cities
@@ -20499,7 +20499,7 @@ fn production_review_finishes_invested_units_but_reviews_unstarted_units() {
         .unwrap()
         .production_progress
         .insert("unit:warrior".into(), 1.0);
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&item));
 }
 

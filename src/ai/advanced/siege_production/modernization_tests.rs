@@ -123,7 +123,7 @@ fn the_modern_order_retains_its_reserve_but_other_cities_do_not_duplicate_it() {
     // A started useful replacement survives the governor's investment check.
     // Zero-progress orders still compete with other production priorities.
     g.cities.get_mut(&home).unwrap().production = 1.0;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&bombard));
 }
 
@@ -241,7 +241,7 @@ fn field_cannon_does_not_veto_the_only_available_wall_breaker() {
     )
     .unwrap();
     g.cities.get_mut(&home).unwrap().production = 1.0;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&weapon));
 }
 

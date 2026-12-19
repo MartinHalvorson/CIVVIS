@@ -103,7 +103,7 @@ fn culture_builds_faith_without_a_prophet_race_and_keeps_its_queue() {
     ai.claim_culture_faith_source(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&item));
     assert!(ai.culture_theater_holds(&g, 0, cid, &plan, &item));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(
         g.cities[&cid].queue.first(),
         Some(&item),
@@ -211,7 +211,7 @@ fn first_art_museum_keeps_priority_over_the_faith_factory() {
     assert!(g.can_produce(0, cities[0], &museum));
     ai.claim_culture_theaters(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&museum));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[0]].queue.first(), Some(&museum));
 }
 
