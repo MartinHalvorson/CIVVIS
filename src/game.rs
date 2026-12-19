@@ -4314,6 +4314,40 @@ pub struct Players(
     Vec<u64>,
 );
 
+#[cfg(test)]
+#[path = "game/players_stamp_tests.rs"]
+mod players_stamp_tests;
+
+/// A `Players` write stamp no other roster in this process has used or will.
+///
+/// ★ Caches outlive the `Game` that filled them. `OWNER_TILE_YIELD_CTX_TLS`
+/// keeps a seat's plot bonuses per thread, keyed by the seat's epoch. When
+/// every roster counted from its own zero, a look-ahead clone that wrote a
+/// seat and the game it came from, writing the same seat a moment later,
+/// stamped the same number: on an Archipelago game a Vietnam with no pantheon
+/// was paid a priced pantheon's Faith on three of its plots and changed which
+/// citizens it worked. Every stamp is now drawn once in the process (a thread
+/// prefix and a per-thread count, so writers never contend). A clone that
+/// writes nothing keeps the stamps it copied, which is right: its seats are
+/// the same. Readers compare stamps for equality only.
+#[inline]
+fn fresh_players_stamp() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static THREADS: AtomicU64 = AtomicU64::new(1);
+    thread_local! {
+        static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    NEXT.with(|next| {
+        let mut stamp = next.get();
+        if stamp == 0 {
+            stamp = THREADS.fetch_add(1, Ordering::Relaxed) << 40;
+        }
+        stamp += 1;
+        next.set(stamp);
+        stamp
+    })
+}
+
 impl Players {
     pub fn len(&self) -> usize {
         self.0.len()
@@ -4326,14 +4360,15 @@ impl Players {
     pub fn push(&mut self, player: Player) {
         self.mark_written();
         self.0.push((Arc::new(player), self.2));
-        self.3.push(1);
+        self.3.push(fresh_players_stamp());
     }
 
     /// Move both counters: every write route but [`Self::sight_mut`].
     #[inline]
     fn mark_written(&mut self) {
-        self.1 = self.1.wrapping_add(1);
-        self.2 = self.2.wrapping_add(1);
+        let stamp = fresh_players_stamp();
+        self.1 = stamp;
+        self.2 = stamp;
     }
 
     #[inline]
@@ -4345,7 +4380,7 @@ impl Players {
         self.mark_written();
         let next = self.2;
         if let Some(full) = self.3.get_mut(index) {
-            *full = full.wrapping_add(1);
+            *full = fresh_players_stamp();
         }
         self.0.get_mut(index).map(|(seat, epoch)| {
             *epoch = next;
@@ -4367,8 +4402,8 @@ impl Players {
     ///
     /// Panics when `index` is out of range, as indexing does.
     pub(crate) fn sight_mut(&mut self, index: usize) -> PlayerSight<'_> {
-        self.1 = self.1.wrapping_add(1);
-        self.3[index] = self.3[index].wrapping_add(1);
+        self.1 = fresh_players_stamp();
+        self.3[index] = fresh_players_stamp();
         let Player {
             explored, aside, ..
         } = Arc::make_mut(&mut self.0[index].0);
@@ -4386,7 +4421,7 @@ impl Players {
         index: usize,
         f: impl FnOnce(&mut BTreeSet<Name>),
     ) {
-        self.3[index] = self.3[index].wrapping_add(1);
+        self.3[index] = fresh_players_stamp();
         f(&mut Arc::make_mut(&mut self.0[index].0).policies);
     }
 
@@ -4398,7 +4433,7 @@ impl Players {
         self.mark_written();
         let next = self.2;
         for full in &mut self.3 {
-            *full = full.wrapping_add(1);
+            *full = fresh_players_stamp();
         }
         self.0.iter_mut().map(move |(seat, epoch)| {
             *epoch = next;
@@ -4419,7 +4454,7 @@ impl Players {
     /// Panics when `index` is out of range, as the assignment does.
     pub fn replace(&mut self, index: usize, player: Player) {
         self.mark_written();
-        self.3[index] = self.3[index].wrapping_add(1);
+        self.3[index] = fresh_players_stamp();
         self.0[index] = (Arc::new(player), self.2);
     }
 
@@ -4463,7 +4498,7 @@ impl<'a> PlayerSight<'a> {
     /// branch still shares copies it here, as `Player`'s `DerefMut` does, so
     /// a sweep that only adds explored ground never asks for this.
     pub(crate) fn memory(self) -> SightMemory<'a> {
-        self.aside.1 = self.aside.1.wrapping_add(1);
+        self.aside.1 = fresh_players_stamp();
         let aside = Arc::make_mut(&mut self.aside.0);
         SightMemory {
             explored: self.explored,
@@ -4500,7 +4535,7 @@ impl std::ops::IndexMut<usize> for Players {
     fn index_mut(&mut self, index: usize) -> &mut Player {
         self.mark_written();
         let next = self.2;
-        self.3[index] = self.3[index].wrapping_add(1);
+        self.3[index] = fresh_players_stamp();
         let (seat, epoch) = &mut self.0[index];
         *epoch = next;
         Arc::make_mut(seat)
@@ -4521,16 +4556,7 @@ impl<'a> IntoIterator for &'a Players {
 
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
-        let len = players.len();
-        Players(
-            players
-                .into_iter()
-                .map(|seat| (Arc::new(seat), 0))
-                .collect(),
-            0,
-            0,
-            vec![0; len],
-        )
+        players.into_iter().collect()
     }
 }
 
@@ -4546,12 +4572,13 @@ impl From<Players> for Vec<Player> {
 
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
+        let stamp = fresh_players_stamp();
         let vec: Vec<(Arc<Player>, u64)> = players
             .into_iter()
-            .map(|seat| (Arc::new(seat), 0))
+            .map(|seat| (Arc::new(seat), stamp))
             .collect();
-        let len = vec.len();
-        Players(vec, 0, 0, vec![0; len])
+        let full = vec.iter().map(|_| fresh_players_stamp()).collect();
+        Players(vec, stamp, stamp, full)
     }
 }
 
@@ -8875,7 +8902,8 @@ impl Serialize for SharedAside {
 
 impl<'de> Deserialize<'de> for SharedAside {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        PlayerAside::deserialize(deserializer).map(|memory| SharedAside(Arc::new(memory), 0))
+        PlayerAside::deserialize(deserializer)
+            .map(|memory| SharedAside(Arc::new(memory), fresh_players_stamp()))
     }
 }
 
@@ -8889,7 +8917,7 @@ impl std::ops::Deref for Player {
 
 impl std::ops::DerefMut for Player {
     fn deref_mut(&mut self) -> &mut PlayerAside {
-        self.aside.1 = self.aside.1.wrapping_add(1);
+        self.aside.1 = fresh_players_stamp();
         Arc::make_mut(&mut self.aside.0)
     }
 }

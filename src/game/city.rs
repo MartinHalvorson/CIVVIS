@@ -3335,7 +3335,12 @@ impl Game {
             };
             let hit = OWNER_TILE_YIELD_CTX_TLS.with(|cell| {
                 let mut lru = cell.borrow_mut();
-                if let Some(pos) = lru.iter().position(|s| s.key == key) {
+                // A freed ruleset's address can come back as another one:
+                // the slot answers only while its own rules are alive.
+                if let Some(pos) = lru
+                    .iter()
+                    .position(|s| s.key == key && s.rules_weak.strong_count() > 0)
+                {
                     if pos != 0 {
                         lru[..=pos].rotate_right(1);
                     }

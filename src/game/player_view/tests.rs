@@ -658,7 +658,9 @@ fn replacing_a_seat_is_the_assignment_without_the_copy() {
         serde_json::to_value(&assigned.players).unwrap(),
         serde_json::to_value(&replaced.players).unwrap()
     );
-    assert_eq!(assigned.players.epoch(), replaced.players.epoch());
+    // Both move the roster's stamp. Two rosters never share a stamp they
+    // drew (`fresh_players_stamp`), so the two moves are not equal.
+    assert_ne!(assigned.players.epoch(), game.players.epoch());
     assert_ne!(replaced.players.epoch(), game.players.epoch());
     assert_ne!(
         serde_json::to_value(&game.players[1]).unwrap(),
