@@ -3315,15 +3315,7 @@ impl Game {
                         out.breathtaking_faith = value;
                     }
                 }
-                out.pantheon_plots = player.pantheon.as_deref().and_then(|pantheon| {
-                    let index = self
-                        .rules
-                        .beliefs
-                        .pantheon
-                        .iter()
-                        .position(|(name, _)| name.as_str() == pantheon)?;
-                    tables.pantheon_city_yields.get(index).copied().flatten()
-                });
+                out.pantheon_plots = self.player_pantheon_plots(pid, tables);
             }
         }
         if has_auckland {
@@ -4481,6 +4473,11 @@ impl Game {
         let is_coast_or_lake = (tf & WYT_T_COAST_OR_LAKE) != 0;
         let is_floodplain = (ff & WYT_F_FLOODPLAIN) != 0;
 
+        if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
+            if let Some(p) = self.player_pantheon_plots(pid, tables) {
+                add_pantheon_plot_yields(&p, imp, tile.resource, tables, names, &mut yields);
+            }
+        }
         self.apply_tile_city_bonuses_without_ctx(
             pid,
             pos,
@@ -5401,6 +5398,22 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    /// The seat's pantheon improvement bonuses, if it has any.
+    fn player_pantheon_plots(
+        &self,
+        pid: usize,
+        tables: &WorkedYieldTables,
+    ) -> Option<PantheonCityYields> {
+        let pantheon = self.players.get(pid)?.pantheon.as_deref()?;
+        let index = self
+            .rules
+            .beliefs
+            .pantheon
+            .iter()
+            .position(|(name, _)| name.as_str() == pantheon)?;
+        tables.pantheon_city_yields.get(index).copied().flatten()
     }
 
     #[inline(never)]

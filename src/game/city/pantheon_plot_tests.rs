@@ -55,3 +55,34 @@ fn stone_circles_pays_the_worked_quarry_only() {
     // Stone Circles is +2 Faith a Quarry: one worked Quarry, +2.
     assert_eq!(faith - base, 2.0, "with {faith}, without {base}");
 }
+
+/// Both ways of reading a plot pay the pantheon: the city's citizen planner
+/// and the owner's plain plot read. The first build of this paid it only in
+/// the first, and the board's yield cache kept whichever ran first.
+#[test]
+fn a_plot_read_with_or_without_its_city_pays_the_pantheon_alike() {
+    let (game, city, a, _) = quarry_city();
+    let with_city = {
+        let c = &game.cities[&city];
+        let tables = worked_yield_tables(&game.rules);
+        let tile = &game.map.tiles[&a];
+        let mut ctx = None;
+        game.workable_tile_yields_for_city_with_memo(
+            c,
+            a,
+            game.map.tiles.index_of(a),
+            tile,
+            tables,
+            &mut ctx,
+            None,
+            false,
+            None,
+        )
+    };
+    let without_city = game.player_tile_yields(0, a, &game.map.tiles[&a]);
+    assert_eq!(with_city.faith, without_city.faith);
+    let mut bare = game.clone();
+    bare.players[0].pantheon = None;
+    bare.board_written();
+    assert_eq!(without_city.faith - bare.player_tile_yields(0, a, &bare.map.tiles[&a]).faith, 2.0);
+}
