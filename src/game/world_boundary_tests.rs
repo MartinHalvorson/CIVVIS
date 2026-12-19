@@ -251,6 +251,28 @@ fn drop_agent_notes(save: &mut Value) {
     }
 }
 
+/// Drop every empty record, list and `null` from a save. A record the save
+/// leaves out while it is empty (a seat's combat ledger) and the same record
+/// blanked to empty are one state: a seat that fought before the window keeps
+/// its ledger, blanked to `{}`, while the stripped replay never writes one.
+fn drop_empties(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for field in fields.values_mut() {
+                drop_empties(field);
+            }
+            fields.retain(|_, field| match field {
+                Value::Object(inner) => !inner.is_empty(),
+                Value::Array(items) => !items.is_empty(),
+                Value::Null => false,
+                _ => true,
+            });
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_empties),
+        _ => {}
+    }
+}
+
 /// Where two saves differ, down to the field of the record: `players[1].gold`.
 fn differing_keys(a: &Value, b: &Value) -> Vec<String> {
     let mut out = BTreeSet::new();
@@ -305,10 +327,12 @@ fn a_save_stripped_to_the_world_replays_the_same_game() {
         full_legal, world_legal,
         "a field outside the world changed which actions were legal"
     );
-    let (full_world, world_world) = (
+    let (mut full_world, mut world_world) = (
         world_only(full_end.clone(), &layers, &zero),
         world_only(world_end, &layers, &zero),
     );
+    drop_empties(&mut full_world);
+    drop_empties(&mut world_world);
     assert!(
         full_world == world_world,
         "a field outside the world changed the world: {:?}",
@@ -322,6 +346,7 @@ fn a_save_stripped_to_the_world_replays_the_same_game() {
     // replay exactly. A note namespace missing from `is_agent_note` fails
     // here, naming the counters.
     let mut played = world_only(game.played, &layers, &zero);
+    drop_empties(&mut played);
     let mut replayed = full_world;
     drop_agent_notes(&mut played);
     drop_agent_notes(&mut replayed);

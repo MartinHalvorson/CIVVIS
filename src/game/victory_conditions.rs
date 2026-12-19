@@ -278,7 +278,7 @@ fn played_out_mercy_endings_are_all_well_formed_notations() {
     let mut crossings = 0;
     for seed in 0..12u64 {
         let mut game = game_with_capitals(3, 91_600 + seed, 120);
-        game.mercy_rule = Some(0.35);
+        game.mercy_rule = Some(0.3);
         play_to_the_end(&mut game);
         if game.victory_type.as_deref() != Some(MERCY_VICTORY) {
             continue;
