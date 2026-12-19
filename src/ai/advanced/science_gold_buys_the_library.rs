@@ -40,7 +40,7 @@
 //! it leaves at least [`AdvancedAi::science_library_gold_floor`] in the bank:
 //! `DEFICIT_COVER_TURNS` turns of a deficit, plus one emergency defender at
 //! today's price while a major is at war with us (the `treasury-at-work-2`
-//! reserve), never below the war floor, the held upgrade bills
+//! reserve), never below the held upgrade bills
 //! (`purchase_upkeep_floor`) or the threatened-city reserve,
 //! plus the watched capital's missing defenders. The city-saving lanes run
 //! before it and can spend all of it. A building its city
@@ -76,8 +76,8 @@ type LibraryPick = ((u8, i64, u32), Name, f64, f64);
 impl AdvancedAi {
     /// The Gold the purchase leaves in the bank: a deficit's cover plus, while
     /// a major is at war with us, one emergency defender at today's price;
-    /// never below the war floor, the upkeep floor or the threatened-city
-    /// reserve; plus the watched capital's missing defenders.
+    /// never below the upkeep floor or the threatened-city reserve; plus the
+    /// watched capital's missing defenders.
     pub(super) fn science_library_gold_floor(
         &self,
         g: &Game,
@@ -98,11 +98,7 @@ impl AdvancedAi {
         } else {
             0.0
         };
-        let working = working_treasury_reserve_from(
-            defender,
-            g.players[pid].gold_per_turn,
-            self.war_treasury_floor(g, pid),
-        );
+        let working = working_treasury_reserve_from(defender, g.players[pid].gold_per_turn);
         self.reserve_for_the_threatened_city(
             g,
             pid,

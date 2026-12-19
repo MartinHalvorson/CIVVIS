@@ -3,9 +3,9 @@
 //! the Aqueduct's technology would give each a legal Aqueduct site, the
 //! research slot takes that technology (Engineering) when the whole path costs
 //! at most [`ENGINEERING_MAX_RESEARCH_STANDARD`] standard turns of our current
-//! science, priced on the host's own research quote. It ranks behind the openings, the defensive walls, the conversion
-//! upgrade, the appointed war's breakthrough, the Prophet-race Astrology and
-//! the decisive window's breaker, and ahead of the air surge, the production
+//! science, priced on the host's own research quote. It ranks behind the
+//! openings, the defensive walls, the conversion upgrade, the Prophet-race
+//! Astrology and the decisive window's breaker, and ahead of the air surge, the production
 //! technology goal and every later lane goal, which resume the turn it lands.
 //!
 //! **Why (2026-10-11 census, 25 live Immortal and 45 Emperor GC runs).** At

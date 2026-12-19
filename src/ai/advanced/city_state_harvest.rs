@@ -22,11 +22,10 @@
 //!
 //! ## What it does
 //!
-//! While no other overlay owns the war (no timed-war appointment), no war
-//! with a major is running and the empire is past [`HARVEST_FROM_TURN`] with
-//! two cities, it names the best city that is (a city-state's only from
-//! [`HARVEST_CITY_STATE_FROM_TURN`], after the expansion window, and never
-//! on a Science seat):
+//! While no war with a major is running and the empire is past
+//! [`HARVEST_FROM_TURN`] with two cities, it names the best city that is (a
+//! city-state's only from [`HARVEST_CITY_STATE_FROM_TURN`], after the
+//! expansion window, and never on a Science seat):
 //!
 //! - owned by a city-state we have MET, or by the Free Cities (a city that
 //!   rebelled on loyalty: across 72 recorded runs of 11-02, 24 of our cities
@@ -402,7 +401,6 @@ impl AdvancedAi {
         }
         if g.turn < harvest_floor(g, HARVEST_FROM_TURN)
             || g.turn < self.city_state_harvest_cooldown
-            || self.war_plan.is_some()
             || Self::harvest_major_war(g, pid)
             || g.emergency_objective(pid).is_some()
         {
@@ -435,7 +433,7 @@ impl AdvancedAi {
 
     /// The overlay: while the harvest's war runs, the plan's target is that
     /// city, under the lane's own grand strategy. A threatened city of ours
-    /// keeps `Recovery` and its own target, as does a timed-war appointment.
+    /// keeps `Recovery` and its own target.
     ///
     /// ★ A Recovery with no threatened city is lifted. `assess` reads
     /// Recovery's power gap against the strongest MET major, at peace or not
@@ -452,7 +450,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &mut StrategicPlan,
     ) {
-        if !self.city_state_harvest || self.war_plan.is_some() {
+        if !self.city_state_harvest {
             return;
         }
         let named = self

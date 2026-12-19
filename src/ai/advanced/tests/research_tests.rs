@@ -156,52 +156,6 @@ fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
     );
 }
 
-#[test]
-fn timed_war_research_follows_prerequisites_and_credits_progress() {
-    let (mut game, _, objective) = timed_war_fixture(940_005);
-    game.players[0].techs.clear();
-    let goal = crate::name!("military_tactics");
-    let full = AdvancedAi::war_remaining_research_cost(&game, 0, goal);
-    let current = game.rules.tech_ancestors[goal.as_str()]
-        .iter()
-        .next()
-        .cloned()
-        .expect("the goal has a prerequisite path");
-    game.players[0].research = Some(current.clone());
-    game.players[0].research_progress = 7.0;
-    assert_eq!(
-        AdvancedAi::war_remaining_research_cost(&game, 0, goal),
-        full - 7.0
-    );
-
-    game.players[0].research = None;
-    game.players[0].research_progress = 0.0;
-    let mut ai = AdvancedAi::new();
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        goal,
-        crate::name!("pikeman"),
-        None,
-        None,
-        WarPhase::Research,
-    ));
-    let strategic = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-    };
-    ai.advanced_research(&mut game, 0, &strategic);
-    let selected = game.players[0]
-        .research
-        .as_deref()
-        .expect("the attack appointment selects a research step");
-    assert!(ai.tech_leads_to(&game, selected, goal.as_str()));
-}
-
 /// The defect this repairs, reproduced from the live board that showed it.
 ///
 /// Run `civvis-20260803T082856Z` finished turn 251 with seven cities, six

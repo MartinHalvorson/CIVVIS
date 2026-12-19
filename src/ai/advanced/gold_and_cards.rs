@@ -91,8 +91,8 @@
 //!    what a deficit would drain before it can be corrected: the Gold price
 //!    of the dearest land ranged unit some city can build now (the dearest
 //!    land melee unit failing that, [`FALLBACK_DEFENDER_PRICE`] failing
-//!    both) plus [`DEFICIT_COVER_TURNS`] turns of any recurring deficit,
-//!    never below `war_treasury_floor`'s appointed bill. It scales with the
+//!    both) plus [`DEFICIT_COVER_TURNS`] turns of any recurring deficit.
+//!    It scales with the
 //!    era through the defender's price and with insolvency through the
 //!    deficit; it does not scale with the number of cities, which is the
 //!    number that made the shipped reserve unreachable. A treasury at work
@@ -154,10 +154,9 @@ pub const FALLBACK_DEFENDER_PRICE: f64 = 240.0;
 const GOLD_PER_PRODUCTION: f64 = 4.0;
 
 /// The working reserve: one emergency defender at `defender` Gold plus
-/// [`DEFICIT_COVER_TURNS`] turns of any recurring deficit in `gold_per_turn`,
-/// never below `war_floor`, the appointed war's upgrade bill.
-pub fn working_treasury_reserve_from(defender: f64, gold_per_turn: f64, war_floor: f64) -> f64 {
-    (defender + DEFICIT_COVER_TURNS * (-gold_per_turn).max(0.0)).max(war_floor)
+/// [`DEFICIT_COVER_TURNS`] turns of any recurring deficit in `gold_per_turn`.
+pub fn working_treasury_reserve_from(defender: f64, gold_per_turn: f64) -> f64 {
+    defender + DEFICIT_COVER_TURNS * (-gold_per_turn).max(0.0)
 }
 
 /// Whether a unit costing `maintenance` a turn leaves a recurring budget of
@@ -317,11 +316,7 @@ impl AdvancedAi {
         let defender = self
             .emergency_defender_price(g, pid)
             .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE));
-        working_treasury_reserve_from(
-            defender,
-            g.players[pid].gold_per_turn,
-            self.war_treasury_floor(g, pid),
-        )
+        working_treasury_reserve_from(defender, g.players[pid].gold_per_turn)
     }
 
     /// `treasury-at-work-2`: whether buying `item` leaves the recurring budget

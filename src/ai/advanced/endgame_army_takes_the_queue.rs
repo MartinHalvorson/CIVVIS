@@ -29,7 +29,7 @@
 //!   economy steps of that governor and a chain of idle-queue claims.
 //!   `phase_specialization_active` (and `domination-specializes-earlier`)
 //!   steers only the strategic scorer, which a delegating lane runs in
-//!   Recovery or an appointed war alone.
+//!   Recovery alone.
 //! - The rivals' clock was public: Australia launched the Earth Satellite at
 //!   t150, Byzantium at t169 (41 turns before its win), the Moon Landing at
 //!   t179, the Mars Base at t198 and the Exoplanet Expedition at t204.

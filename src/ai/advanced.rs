@@ -5,7 +5,7 @@
 //! civilian work, and military movement pursue the same medium-term goal.
 use super::{
     Ai, BasicAi, BasicUnitPlanState, ForceReport, PlanReport, PolicyDeck, UnitDoctrine, UnitMemory,
-    WarPlanReport, Weights, BUILDER_ROUTE_ATTEMPTS,
+    Weights, BUILDER_ROUTE_ATTEMPTS,
 };
 use crate::belief::{BeliefState, CitySighting};
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
@@ -161,11 +161,6 @@ const FRESH_CITY_DAMAGE_PRIORITY: f64 = 0.15;
 /// damage is only a bounded tie-break within the active-breach emergency tier.
 const CRITICAL_CITY_DAMAGE_PRIORITY: f64 = 0.75;
 const CRITICAL_WALL_DAMAGE_PRIORITY: f64 = 0.75;
-/// Turn the ancient-rush window shuts, after which ordinary campaign rules
-/// resume. `rush_census` finds the first walled capital at turn 80 and 43% of
-/// empires holding `masonry` by then; 60 leaves the lane a margin on the wrong
-/// side of that and keeps it honestly *ancient*.
-const RUSH_WINDOW_CLOSES: u32 = 60;
 /// Distance from the campaign objective inside which a force group counts as
 /// the front rather than a rear reinforcement, used by
 /// [`AdvancedAi::wartime_reinforcement_step`]. The staging ring is 3..=5 and
@@ -530,10 +525,6 @@ const DOOMED_CAPTURE_DEVELOPMENT: f64 = 50.0;
 const STALE_DOMINATION_MARCH_GAIN: i32 = 8;
 const STALE_DOMINATION_VALUE_GAIN: f64 = 50.0;
 
-/// One appointed midgame offensive is a four-body package. Four is the
-/// smallest force that can occupy most of a city ring while preserving a
-/// healthy melee finisher for the capture.
-const TIMED_WAR_BODIES: usize = 4;
 /// `modernize-before-spending`: a successor at least this much stronger is a
 /// breakthrough worth spending on at peace (Warrior 20 -> Swordsman 35).
 pub(crate) const MODERNIZATION_GAP: f64 = 10.0;
@@ -547,13 +538,6 @@ pub(crate) const PEACETIME_UPGRADE_FLOOR: f64 = 100.0;
 pub(crate) const WARTIME_UPGRADE_FLOOR: f64 = 30.0;
 /// `modernize-before-spending`: extra upgrade value per promotion carried.
 pub(crate) const VETERAN_UPGRADE_WEIGHT: f64 = 0.25;
-const SELECTIVE_TIMED_WAR_PREBUILT_BODIES: usize = 3;
-const SELECTIVE_TIMED_WAR_STRENGTH_FLOOR: f64 = 1.25;
-const RAPID_TIMED_WAR_LAUNCH_WINDOW: u32 = 30;
-const TIMED_WAR_MIN_STRENGTH_GAIN: f64 = 8.0;
-const TIMED_WAR_MIN_EXPECTED_DAMAGE: f64 = 36.0;
-const TIMED_WAR_ENDGAME_RESERVE: u32 = 40;
-const TIMED_WAR_CAPTURE_WINDOW: u32 = 10;
 
 /// Local hostile-over-friendly strength at which a city becomes a Bastion and
 /// stops growing. Deliberately the same 0.45 `threatened_city` treats as a
@@ -1225,80 +1209,6 @@ pub struct StrategicPlan {
     pub threatened_city: Option<u32>,
     pub desired_cities: usize,
     pub assessed_turn: u32,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WarPhase {
-    Research,
-    Mobilize,
-    Stage,
-    Strike,
-    Exploit,
-}
-
-impl WarPhase {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Research => "research",
-            Self::Mobilize => "mobilize",
-            Self::Stage => "stage",
-            Self::Strike => "strike",
-            Self::Exploit => "exploit",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct WarPlan {
-    target_player: usize,
-    objective_city: u32,
-    breakthrough_tech: Name,
-    assault_unit: Name,
-    predecessor: Option<Name>,
-    breach_unit: Option<Name>,
-    estimated_research_turns: u32,
-    estimated_production_turns: u32,
-    estimated_upgrade_gold: f64,
-    estimated_march_turns: u32,
-    phase: WarPhase,
-    appointed_turn: u32,
-    tech_turn: Option<u32>,
-    declared_turn: Option<u32>,
-    last_reviewed_turn: u32,
-    recovery_assessments: u8,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct WarCensus {
-    appointments: u32,
-    breakthroughs: u32,
-    mobilizations: u32,
-    declarations: u32,
-    complete_package_declarations: u32,
-    objectives_captured: u32,
-    objectives_captured_within_ten: u32,
-    appointment_to_tech_turns: u32,
-    tech_to_declaration_turns: u32,
-    declaration_to_capture_turns: u32,
-    appointment_to_tech_samples: Vec<u32>,
-    tech_to_declaration_samples: Vec<u32>,
-    declaration_to_capture_samples: Vec<u32>,
-    aborts: BTreeMap<&'static str, u32>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct WarPackageStatus {
-    /// Bodies that satisfy the current build phase: predecessors before the
-    /// breakthrough, modern assault units afterwards.
-    planned_bodies: usize,
-    ready_bodies: usize,
-    queued_bodies: usize,
-    staged_bodies: usize,
-    fourth_one_turn_away: bool,
-    breach_ready: bool,
-    breach_staged: bool,
-    local_strength_ratio: f64,
-    upgrade_gold: f64,
 }
 
 /// Movement domain for a coordinated force. The same planner operates on
@@ -2353,15 +2263,6 @@ pub struct AdvancedAi {
     plan: Option<StrategicPlan>,
     /// Preserve victory objectives across temporary expansion and war postures.
     portfolio: victory_portfolio::PortfolioState,
-    /// The single authority for an elective power-spike attack. Every
-    /// subsystem consumes this state; none independently retargets, changes
-    /// the package, spends its budget, or relaxes its launch gate.
-    war_plan: Option<WarPlan>,
-    war_census: WarCensus,
-    /// Last authoritative package census, refreshed by the lifecycle owner.
-    /// Observer reporting reads this snapshot instead of running game queries
-    /// after the turn and accidentally creating a second source of truth.
-    war_status: WarPackageStatus,
     census: StrategyCensus,
     settler_targets: BTreeMap<u32, Pos>,
     /// Static settlement values are shared across every site search in one
@@ -2469,8 +2370,8 @@ pub struct AdvancedAi {
     /// the mechanism and the 294-of-426 measurement behind it.
     pub blind_objective_strength: bool,
     /// Give an adaptive Conquest plan the war production path. The routing in
-    /// `take_turn` sends Recovery, targeted lanes, and appointed war plans
-    /// through `advanced_production` — but an adaptive plan that `assess`
+    /// `take_turn` sends Recovery and targeted lanes through
+    /// `advanced_production` — but an adaptive plan that `assess`
     /// switched to Conquest falls through to the Basic governor, whose army
     /// target is `mil_per_city * cities` (≈1.4 per city on the deployed
     /// genome) with none of the enemy weighting, siege appetite, or wartime
@@ -3248,8 +3149,8 @@ pub struct AdvancedAi {
     ///
     /// With this on, the elective branch — both its arms — yields to the
     /// branches after it. The ancient rush, victory denial, an emergency
-    /// objective, the timed power-spike plan, "already at war" and every
-    /// barbarian-response treatment is untouched. Firaxis-only: it prices the
+    /// objective, "already at war" and every barbarian-response treatment is
+    /// untouched. Firaxis-only: it prices the
     /// Settler seat's measured record, and CIVVIS-vs-CIVVIS wars are the ones
     /// the branch was written for. Off for ordinary and frozen controllers.
     pub no_elective_war: bool,
@@ -3476,18 +3377,6 @@ pub struct AdvancedAi {
     /// `recovery-peace-waits`: the first turn of the current Recovery plan.
     /// See `one_war::recovery_peace_ready`.
     recovery_since: Option<u32>,
-
-    /// Form a persistent midgame appointment around the minimum excellent
-    /// military breakthrough. Eval-only until the frozen paired screen and
-    /// disjoint holdout earn promotion.
-    pub timed_war: bool,
-    /// Restrict the appointment to one campaign the ordinary strategy already
-    /// wants and launch only a fully staged, locally superior package. This is
-    /// a policy over the same `WarPlan`, never a second execution path.
-    pub selective_timed_war: bool,
-    /// Require the complete body/breach package up front and a short launch
-    /// estimate. This only narrows v2 appointment eligibility.
-    pub rapid_timed_war: bool,
 
     /// Whether a Science or Expansion threat is answered by racing the leader
     /// in that lane instead of by declaring on them.
@@ -4019,7 +3908,7 @@ pub struct AdvancedAi {
     /// short march of our soldiers, take it, and sue for peace.
     ///
     /// ★★★★ NO ROAD TO WAR IN THIS CONTROLLER READS THE BOARD. The elective
-    /// branch, the timed appointment, the ancient rush and victory denial all
+    /// branch, the ancient rush and victory denial all
     /// price the empires (`military_power` ratios, a staged army at a city, a
     /// rival's clock); none asks what is lying around unguarded, which is the
     /// one thing a human checks before a surprise war. A captured Settler is a
@@ -7015,9 +6904,7 @@ pub struct AdvancedAi {
     /// breakthrough — some unit is offered a successor at least
     /// `MODERNIZATION_GAP` strength stronger, roughly one era — where the
     /// pass keeps `PEACETIME_UPGRADE_FLOOR` Gold for the purchase pass.
-    /// Veterans go first (`VETERAN_UPGRADE_WEIGHT` per promotion). An
-    /// appointed war package runs its own exact pass and this stands down for
-    /// it.
+    /// Veterans go first (`VETERAN_UPGRADE_WEIGHT` per promotion).
     modernize_before_spending: bool,
     /// The native emergency upgrade may spend below the ordinary floor only
     /// once per host turn, including while the same quote awaits readback.
@@ -7865,7 +7752,7 @@ pub struct AdvancedAi {
     ///
     /// ★★★★ AN APPOINTED OBJECTIVE IS A PERMANENT EXEMPTION FROM PEACE. The
     /// peace desk's fatigue clause -- twenty-four turns of war and twelve
-    /// without campaign progress -- is written `!appointed_objective && ...`,
+    /// without campaign progress -- was written `!appointed_objective && ...`,
     /// so a campaign that never lands keeps the empire at war for the rest of
     /// the game. Live King seat `civvis-20260826T112920Z`, 2026-08-26: at war
     /// with the Maori for 172 of 248 turns, one objective appointed at turn
@@ -10935,7 +10822,7 @@ mod capital_archers_before_the_surprise;
 /// `advanced/capital_walls_before_the_surprise.rs`.
 mod capital_walls_before_the_surprise;
 /// Commitments: every multi-turn decision — a settle site, a Builder's tile,
-/// the appointed war's objective — observed at the turn boundary and tracked
+/// the Conquest target city — observed at the turn boundary and tracked
 /// to its ending, with what became of it counted. Infrastructure, not a
 /// gene: it changes no decision. See `docs/COMMITMENTS.md`.
 pub mod commitments;
@@ -10985,31 +10872,6 @@ impl AdvancedAi {
     /// sign p=0.0016 against**. See `docs/EVAL.md` 2026-08-10.
     pub fn new() -> AdvancedAi {
         Self::promoted_policy_envoy(Weights::default(), None)
-    }
-
-    /// Evaluator treatment for one unified midgame power-spike appointment.
-    /// Kept as a named constructor so callers never have to know which
-    /// internal capability flag defines the preregistered arm.
-    pub fn timing_attack() -> AdvancedAi {
-        let mut ai = Self::new();
-        ai.timed_war = true;
-        ai
-    }
-
-    /// Evaluator treatment for the preregistered selective-v2 appointment.
-    /// Research, production, treasury, diplomacy, movement, and combat still
-    /// consume the same controller-owned plan as v1.
-    pub fn selective_timing_attack() -> AdvancedAi {
-        let mut ai = Self::timing_attack();
-        ai.selective_timed_war = true;
-        ai
-    }
-
-    /// Evaluator treatment for the preregistered ready-force v3 policy.
-    pub fn rapid_timing_attack() -> AdvancedAi {
-        let mut ai = Self::selective_timing_attack();
-        ai.rapid_timed_war = true;
-        ai
     }
 
     /// Exact pre-2026-08-01 Advanced configuration used only by evaluator
@@ -12402,224 +12264,9 @@ impl AdvancedAi {
             .min()
     }
 
-    fn war_item_unit(item: &Item) -> Option<(Name, u8)> {
-        match item {
-            Item::Unit { unit } => Some((*unit, 0)),
-            Item::Formation { unit, formation } => Some((*unit, *formation)),
-            _ => None,
-        }
-    }
-
-    fn war_body_kind(&self, g: &Game, pid: usize, plan: &WarPlan, unit: Name) -> bool {
-        if Self::war_unit_is_at_least(g, pid, unit, plan.assault_unit) {
-            return true;
-        }
-        !g.players[pid].techs.contains(&plan.breakthrough_tech) && plan.predecessor == Some(unit)
-    }
-
-    fn war_ready_body_kind(g: &Game, pid: usize, plan: &WarPlan, unit: Name) -> bool {
-        Self::war_unit_is_at_least(g, pid, unit, plan.assault_unit)
-    }
-
-    fn war_has_breach_kind(plan: &WarPlan, unit: Name) -> bool {
-        plan.breach_unit == Some(unit)
-    }
-
-    fn war_upgrade_bill(&self, g: &Game, pid: usize, plan: &WarPlan) -> f64 {
-        let ready = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|uid| Self::war_ready_body_kind(g, pid, plan, g.units[uid].kind))
-            .count();
-        let needed = TIMED_WAR_BODIES.saturating_sub(ready);
-        let Some(predecessor) = plan.predecessor else {
-            return 0.0;
-        };
-        let mut quotes = Vec::new();
-        for uid in g.player_unit_ids(pid) {
-            let unit = &g.units[&uid];
-            if unit.kind != predecessor {
-                continue;
-            }
-            if let Some((gold, _)) = g.unit_upgrade_price_to(pid, predecessor, plan.assault_unit) {
-                let multiplier = match unit.formation {
-                    0 => 1.0,
-                    1 => 2.0,
-                    _ => 3.0,
-                };
-                quotes.push((gold * multiplier, uid));
-            }
-        }
-        for cid in g.player_city_ids(pid) {
-            let Some((unit, formation)) =
-                g.cities[&cid].queue.first().and_then(Self::war_item_unit)
-            else {
-                continue;
-            };
-            if unit != predecessor {
-                continue;
-            }
-            if let Some((gold, _)) = g.unit_upgrade_price_to(pid, predecessor, plan.assault_unit) {
-                let multiplier = match formation {
-                    0 => 1.0,
-                    1 => 2.0,
-                    _ => 3.0,
-                };
-                quotes.push((gold * multiplier, u32::MAX - cid));
-            }
-        }
-        quotes.sort_by_shared(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
-        quotes.into_iter().take(needed).map(|(gold, _)| gold).sum()
-    }
-
-    fn war_package_status(&self, g: &Game, pid: usize, plan: &WarPlan) -> WarPackageStatus {
-        let target_pos = g.cities.get(&plan.objective_city).map(|city| city.pos);
-        let mut body_ids = Vec::new();
-        let mut planned_bodies = 0;
-        let mut staged_ids = Vec::new();
-        let mut breach_ready = plan.breach_unit.is_none();
-        let mut breach_staged = plan.breach_unit.is_none();
-        for uid in g.player_unit_ids(pid) {
-            let unit = &g.units[&uid];
-            planned_bodies += self.war_body_kind(g, pid, plan, unit.kind) as usize;
-            if Self::war_ready_body_kind(g, pid, plan, unit.kind) {
-                body_ids.push(uid);
-                if target_pos.is_some_and(|objective| {
-                    self.campaign_staging_position(
-                        g,
-                        pid,
-                        plan.target_player,
-                        uid,
-                        objective,
-                        unit.pos,
-                    )
-                }) {
-                    staged_ids.push(uid);
-                }
-            }
-            if Self::war_has_breach_kind(plan, unit.kind) {
-                breach_ready = true;
-                breach_staged |= target_pos.is_some_and(|objective| {
-                    self.campaign_staging_position(
-                        g,
-                        pid,
-                        plan.target_player,
-                        uid,
-                        objective,
-                        unit.pos,
-                    )
-                });
-            }
-        }
-        let queued_bodies = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities[&cid].queue.first())
-            .filter_map(Self::war_item_unit)
-            .filter(|(unit, _)| self.war_body_kind(g, pid, plan, *unit))
-            .count();
-        let fourth_one_turn_away = if staged_ids.len() >= TIMED_WAR_BODIES {
-            true
-        } else if staged_ids.len() >= TIMED_WAR_BODIES - 1 {
-            target_pos.is_some_and(|objective| {
-                body_ids
-                    .iter()
-                    .filter(|uid| !staged_ids.contains(uid))
-                    .any(|uid| {
-                        self.war_staging_route_for_unit(g, pid, plan.target_player, *uid, objective)
-                            .is_some_and(|distance| {
-                                distance as f64 <= g.units[uid].moves_left.max(0.0) + f64::EPSILON
-                            })
-                    })
-            })
-        } else {
-            false
-        };
-        let local_strength_ratio = target_pos.map_or(0.0, |objective| {
-            self.local_strength_ratio(g, pid, &staged_ids, &[plan.target_player], objective)
-        });
-        WarPackageStatus {
-            planned_bodies,
-            ready_bodies: body_ids.len(),
-            queued_bodies,
-            staged_bodies: staged_ids.len(),
-            fourth_one_turn_away,
-            breach_ready,
-            breach_staged,
-            local_strength_ratio,
-            upgrade_gold: self.war_upgrade_bill(g, pid, plan),
-        }
-    }
-
-    fn selective_timed_war_target(&self) -> Option<usize> {
-        if !self.selective_timed_war || self.war_census.appointments > 0 {
-            return None;
-        }
-        self.plan
-            .as_ref()
-            .filter(|plan| plan.strategy == GrandStrategy::Conquest)
-            .and_then(|plan| plan.target_player)
-    }
-
-    fn may_form_war_plan(&self, g: &Game, pid: usize) -> bool {
-        if !self.timed_war
-            || self.war_plan.is_some()
-            // Two appointed packages would bid for the same idle queues and
-            // the same declaration. Whichever was appointed first keeps the
-            // empire. `air_surge_active` is false whenever that gene is off,
-            // so the measured timed-war lane is untouched.
-            || self.air_surge_active()
-            || (self.selective_timed_war
-                && self.selective_timed_war_target().is_none())
-            || g.turn < g.standard_duration(RUSH_WINDOW_CLOSES)
-            || g.turn < self.peace_until
-            || g.player_city_ids(pid).len() < 2
-            || self.threatened_city(g, pid).is_some()
-            || g.emergency_objective(pid).is_some()
-            || self.victory_denial(g, pid).is_some()
-            // `byzantium-plays-its-lane`: no kit, no hold. See
-            // `advanced/byzantium_plays_its_lane.rs`.
-            || (self.basil_kit(g, pid)
-                && (g.players[pid].religion.is_some()
-                    || g.players[pid]
-                        .civics
-                        .contains(&crate::name!("divine_right"))))
-        {
-            return false;
-        }
-        let reserve = g.standard_duration(TIMED_WAR_ENDGAME_RESERVE);
-        if g.turn.saturating_add(reserve) >= g.max_turns {
-            return false;
-        }
-        self.one_war_enemies(g, pid).is_empty()
-    }
-
-    fn apply_war_plan_to_strategy(&self, plan: &mut StrategicPlan) {
-        let Some(war) = &self.war_plan else {
-            return;
-        };
-        // A live home emergency temporarily wins the grand-strategy posture,
-        // but does not silently retarget or dissolve the appointment.
-        if plan.strategy != GrandStrategy::Recovery {
-            plan.strategy = GrandStrategy::Conquest;
-            plan.target_player = Some(war.target_player);
-            plan.target_city = Some(war.objective_city);
-        }
-    }
-
-    fn war_treasury_floor(&self, g: &Game, pid: usize) -> f64 {
-        let ordinary = 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
-        self.war_plan
-            .as_ref()
-            .map(|plan| ordinary + self.war_upgrade_bill(g, pid, plan))
-            .unwrap_or(0.0)
-            .max(0.0)
-    }
-
     /// `modernize-before-spending`: see the field. Returns the upgrades taken.
     pub(crate) fn modernize_before_the_purchase_pass(&mut self, g: &mut Game, pid: usize) -> usize {
-        if !self.modernize_before_spending || self.war_plan.is_some() || g.players[pid].is_barbarian
-        {
+        if !self.modernize_before_spending || g.players[pid].is_barbarian {
             return 0;
         }
         let at_major_war = g.players.iter().any(|other| {
@@ -12675,58 +12322,6 @@ impl AdvancedAi {
                 )
             })
             .fold(0.0, f64::max)
-    }
-
-    /// Execute the package modernization before any discretionary spending or
-    /// movement. Generic upgrades run later only after this exact campaign
-    /// bill has been discharged.
-    fn execute_war_upgrades(&mut self, g: &mut Game, pid: usize) {
-        let Some(plan) = self.war_plan.clone() else {
-            return;
-        };
-        if !g.players[pid].techs.contains(&plan.breakthrough_tech) {
-            return;
-        }
-        let Some(predecessor) = plan.predecessor else {
-            return;
-        };
-        let ready = self.war_package_status(g, pid, &plan).ready_bodies;
-        let mut needed = TIMED_WAR_BODIES.saturating_sub(ready);
-        let mut candidates = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter_map(|uid| {
-                let unit = &g.units[&uid];
-                if unit.kind != predecessor {
-                    return None;
-                }
-                let (target, gold, resources) = g.unit_gold_upgrade_offer(pid, uid)?;
-                (target == plan.assault_unit
-                    && self.air_resource_upgrade_preserves_wing(g, pid, uid, target, resources))
-                .then_some((gold, uid))
-            })
-            .collect::<Vec<_>>();
-        candidates
-            .sort_by_shared(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
-        for (gold, uid) in candidates {
-            if needed == 0 {
-                break;
-            }
-            let Some((target, _, resources)) = g.unit_gold_upgrade_offer(pid, uid) else {
-                continue;
-            };
-            if !self.air_resource_upgrade_preserves_wing(g, pid, uid, target, resources) {
-                continue;
-            }
-            if g.apply(pid, &Action::UpgradeUnit { unit: uid }).is_ok() {
-                needed -= 1;
-                think!(self.journal(), Military, Decision,
-                       "Modernizing the appointed assault body";
-                       "{} gold turns {} into {} before the campaign moves",
-                       gold.round(), plain(&predecessor), plain(&plan.assault_unit));
-            }
-        }
-        self.war_status = self.war_package_status(g, pid, &plan);
     }
 
     fn threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
@@ -15517,7 +15112,7 @@ impl AdvancedAi {
     /// limited to one tempo purchase per turn.
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
-        let gold_reserve = (150.0 + 50.0 * city_count).max(self.war_treasury_floor(g, pid));
+        let gold_reserve = 150.0 + 50.0 * city_count;
         let science_seat = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science);
         let idle_faith = self.idle_faith_patronage
@@ -15857,8 +15452,7 @@ impl AdvancedAi {
             GrandStrategy::Science => 250.0 + 50.0 * city_count as f64,
             GrandStrategy::Religion => 150.0 + 50.0 * city_count as f64,
             GrandStrategy::Conquest | GrandStrategy::Recovery => 75.0 + 25.0 * city_count as f64,
-        }
-        .max(self.war_treasury_floor(g, pid));
+        };
         // `science_victory_drive`: with Rocketry known the race's pad and
         // its buildings are what the Gold is for.
         let reserve = if self.science_drive_spends(g, pid) {
@@ -17283,8 +16877,7 @@ impl AdvancedAi {
     /// A reserve and the incremental maintenance bill must both fit; matching
     /// an unaffordable rival army is not a sustainable defence strategy.
     fn modernize_science_core(&self, g: &mut Game, pid: usize) {
-        if self.active_victory_target(g) != Some(VictoryTarget::Science) || self.war_plan.is_some()
-        {
+        if self.active_victory_target(g) != Some(VictoryTarget::Science) {
             return;
         }
         let cities = g.player_city_ids(pid);
@@ -17408,16 +17001,14 @@ impl AdvancedAi {
 
     /// Let a live foreign-city assault reserve its Ram, Tower, or other
     /// applicable support before broad strategic production consumes every
-    /// idle queue. Appointed timed wars own their exact breach package, so
-    /// this deliberately leaves that production route untouched.
+    /// idle queue.
     fn reserve_foreign_city_assault_support(
         &self,
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        self.war_plan.is_none()
-            && Self::has_foreign_city_assault(g, pid, plan)
+        Self::has_foreign_city_assault(g, pid, plan)
             && self.advanced_support_production(g, pid, plan)
     }
 
@@ -20557,51 +20148,10 @@ impl AdvancedAi {
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
             && land_military < desired_military;
-        // All cities price the same frozen package. Because production is
-        // assigned sequentially and this census includes queues, the first
-        // city that commits a missing body removes that exact vacancy for the
-        // next city instead of all cities starting duplicate wish lists.
-        if let Some(war) = self
-            .war_plan
-            .as_ref()
-            .filter(|war| !matches!(war.phase, WarPhase::Strike | WarPhase::Exploit))
-        {
-            if let Item::Unit { unit } = item {
-                let status = self.war_package_status(g, pid, war);
-                if war.breach_unit == Some(*unit) && !status.breach_ready {
-                    let breach_queued = g.player_city_ids(pid).into_iter().any(|city| {
-                        g.cities[&city]
-                            .queue
-                            .first()
-                            .and_then(Self::war_item_unit)
-                            .is_some_and(|(queued, _)| queued == *unit)
-                    });
-                    if !breach_queued {
-                        return 8_500.0 - turns * 8.0;
-                    }
-                }
-                let build_body = if g.players[pid].techs.contains(&war.breakthrough_tech) {
-                    war.assault_unit
-                } else {
-                    war.predecessor.unwrap_or(war.assault_unit)
-                };
-                if *unit == build_body
-                    && status.planned_bodies.saturating_add(status.queued_bodies) < TIMED_WAR_BODIES
-                {
-                    return 8_000.0
-                        + 250.0
-                            * TIMED_WAR_BODIES.saturating_sub(
-                                status.planned_bodies.saturating_add(status.queued_bodies),
-                            ) as f64
-                        - turns * 8.0;
-                }
-            }
-        }
-        // The air surge prices its own package the same way, and after the
-        // melee appointment so a live timed war keeps first claim on a shared
-        // queue. The city-aware score preserves an unfinished package item
-        // without asking other cities to duplicate it. An inactive surge
-        // changes no score. See `advanced/air_surge.rs`.
+        // The air surge prices its own package: the city-aware score
+        // preserves an unfinished package item without asking other cities to
+        // duplicate it. An inactive surge changes no score. See
+        // `advanced/air_surge.rs`.
         if let Some(value) = self.air_surge_city_production_value(g, pid, cid, item, turns) {
             return value;
         }
@@ -23762,45 +23312,6 @@ impl Ai for AdvancedAi {
 
     fn plan_report(&self) -> Option<PlanReport> {
         let plan = self.plan.as_ref()?;
-        let war = self.timed_war.then(|| {
-            let active = self.war_plan.as_ref();
-            WarPlanReport {
-                enabled: true,
-                selective: self.selective_timed_war,
-                rapid: self.rapid_timed_war,
-                active: active.is_some(),
-                phase: active.map(|plan| plan.phase.as_str()),
-                target_player: active.map(|plan| plan.target_player),
-                objective_city: active.map(|plan| plan.objective_city),
-                breakthrough_tech: active.map(|plan| plan.breakthrough_tech),
-                assault_unit: active.map(|plan| plan.assault_unit),
-                predecessor: active.and_then(|plan| plan.predecessor),
-                breach_unit: active.and_then(|plan| plan.breach_unit),
-                required_bodies: TIMED_WAR_BODIES,
-                ready_bodies: self.war_status.ready_bodies,
-                staged_bodies: self.war_status.staged_bodies,
-                breach_ready: self.war_status.breach_ready,
-                upgrade_gold_reserved: active.map(|_| self.war_status.upgrade_gold).unwrap_or(0.0),
-                appointed_turn: active.map(|plan| plan.appointed_turn),
-                appointments: self.war_census.appointments,
-                breakthroughs: self.war_census.breakthroughs,
-                mobilizations: self.war_census.mobilizations,
-                declarations: self.war_census.declarations,
-                complete_package_declarations: self.war_census.complete_package_declarations,
-                objectives_captured: self.war_census.objectives_captured,
-                objectives_captured_within_ten: self.war_census.objectives_captured_within_ten,
-                appointment_to_tech_turns: self.war_census.appointment_to_tech_turns,
-                tech_to_declaration_turns: self.war_census.tech_to_declaration_turns,
-                declaration_to_capture_turns: self.war_census.declaration_to_capture_turns,
-                appointment_to_tech_samples: self.war_census.appointment_to_tech_samples.clone(),
-                tech_to_declaration_samples: self.war_census.tech_to_declaration_samples.clone(),
-                declaration_to_capture_samples: self
-                    .war_census
-                    .declaration_to_capture_samples
-                    .clone(),
-                aborts: self.war_census.aborts.clone(),
-            }
-        });
         Some(PlanReport {
             strategy: plan.strategy.as_str(),
             victory_target: self.victory_target.map(VictoryTarget::as_str),
@@ -23827,7 +23338,6 @@ impl Ai for AdvancedAi {
                     strength_ratio: group.local_strength_ratio,
                 })
                 .collect(),
-            war,
         })
     }
 
@@ -24138,25 +23648,21 @@ impl AdvancedAi {
         // plan is judged stale. Nothing with the gene off. See
         // `advanced/napoleon_maxims.rs`.
         self.napoleon_read_the_threat(g, pid);
-        self.maintain_war_plan(g, pid);
-        // The air surge's own lifecycle, after the melee appointment so the
-        // two can never both own the grand strategy in the same turn: the
-        // surge overlay below runs second and only from its Strike phase.
-        // Exact no-op while `air_surge` is off. See `advanced/air_surge.rs`.
+        // The air surge's own lifecycle. The surge overlay below runs only
+        // from its Strike phase. Exact no-op while `air_surge` is off. See
+        // `advanced/air_surge.rs`.
         self.maintain_air_surge(g, pid);
         if self.plan_stale(g, pid) {
             let mut next = self.assess(g, pid);
             // `napoleon-keeps-one-line`: nothing with the gene off. See
             // `advanced/napoleon_campaign.rs`.
             self.napoleon_keep_the_line(g, &mut next);
-            self.apply_war_plan_to_strategy(&mut next);
             self.apply_city_state_harvest_to_strategy(g, pid, &mut next);
             // `edge-unit-takes-the-soft-city`: no-op with the gene off.
             self.apply_edge_unit_to_strategy(g, pid, &mut next);
             self.apply_air_surge_to_strategy(g, pid, &mut next);
             self.plan = Some(next);
         } else if let Some(mut current) = self.plan.take() {
-            self.apply_war_plan_to_strategy(&mut current);
             self.apply_city_state_harvest_to_strategy(g, pid, &mut current);
             self.apply_edge_unit_to_strategy(g, pid, &mut current);
             self.apply_air_surge_to_strategy(g, pid, &mut current);
@@ -24291,33 +23797,21 @@ impl AdvancedAi {
             // `advanced/gold_buys_the_backlog_builder.rs`.
             self.backlog_builder_purchase(g, pid, &plan);
         }
-        // Once a city-saving purchase has had its one action, the turn a
-        // breakthrough arrives still upgrades appointed predecessors before
-        // Great Person patronage, ordinary purchases, diplomacy, or movement.
-        self.execute_war_upgrades(g, pid);
         if !self.fund_native_duel_emergency_ranged_upgrade(g, pid, &plan) {
             self.fund_domination_upgrades(g, pid, &plan);
         }
         self.modernize_science_core(g, pid);
-        // Modernization normally waits until after every purchase and is
-        // suppressed by an appointed war package. A defender that did not
-        // choose the declaration timing gets the wartime upgrade pass now.
+        // Modernization normally waits until after every purchase. A defender
+        // that did not choose the declaration timing gets the wartime upgrade
+        // pass now.
         self.surprise_defense_modernize(g, pid);
         // A nearby barbarian quality gap is an undeclared war at home. Spend
         // the upgrade budget before the strategic purchase portfolio can use
         // it on a district or Great Person; the shared pass keeps its normal
         // legality checks and only lowers the reserve for this emergency.
-        if self.war_plan.is_none()
-            && self.base.barbarian_tactics_enabled()
-            && BasicAi::barbarian_military_gap(g, pid)
-        {
+        if self.base.barbarian_tactics_enabled() && BasicAi::barbarian_military_gap(g, pid) {
             self.upgrade_units_preserving_air_wing(g, pid);
         }
-        // See `upgrade_the_garrison`: the same move as the line above, asked on
-        // the plain condition instead of a six-turn casus-belli window. An
-        // appointed package has its own bill and runs its own pass, so this
-        // stands down for it; the late generic pass below is then a no-op
-        // because the upgrades have already been consumed.
         if self.victory_planning {
             let denied_rival = plan
                 .target_player
@@ -24763,7 +24257,6 @@ impl AdvancedAi {
             if (self.governor_in_recovery && plan.strategy == GrandStrategy::Recovery)
                 || dispatch_target.is_some()
                 || adaptive_expansion_dispatch
-                || self.war_plan.is_some()
             // ★★★★★ `war_economy`'s CONQUEST ROUTING WAS REMOVED
             // 2026-08-20, by its own numbers, after three repairs in
             // three cycles. Unrepaired it measured −7.2 pp wins over
@@ -24778,10 +24271,9 @@ impl AdvancedAi {
             // the routing is bounded. The flag and its PROTECTIVE
             // halves stay (`live_war_economy_requires_recovery`, the
             // maintenance-emergency policy cards — they prevent the
-            // recorded bankruptcy disbands); an appointed timed war
-            // keeps its own `war_plan` routing above, unchanged. Do not
-            // re-add a Conquest routing here without a mechanism the
-            // three removed gates did not have.
+            // recorded bankruptcy disbands). Do not re-add a Conquest
+            // routing here without a mechanism the three removed gates did
+            // not have.
             {
                 self.advanced_production(g, pid, &plan, adaptive_expansion_dispatch);
             }
@@ -24966,11 +24458,7 @@ impl AdvancedAi {
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
         // A delegating lane has already spent through the baseline governor.
-        if active_victory_target.is_some()
-            && !lane_delegating
-            && self.war_plan.is_none()
-            && !surprise_defense_purchase
-        {
+        if active_victory_target.is_some() && !lane_delegating && !surprise_defense_purchase {
             let counts = self.counts(g, pid);
             let cities = g.player_city_ids(pid);
             // `threatened-city-reserve`: the baseline buyer is the one that
@@ -24996,12 +24484,7 @@ impl AdvancedAi {
         if self.victory_planning {
             self.advanced_command_actions(g, pid, &plan);
         }
-        // The appointed package already ran its exact upgrade pass before any
-        // spending. Generic modernization resumes after the appointment; it
-        // cannot consume cash reserved for one of the still-missing bodies.
-        if self.war_plan.is_none() {
-            self.upgrade_units_preserving_air_wing(g, pid);
-        }
+        self.upgrade_units_preserving_air_wing(g, pid);
         self.advanced_units(g, pid, &plan);
         // `commitment-owner-acts`: the owners the unit pass left standing with
         // movement and an open decision act on it now, or the decision is
@@ -25010,10 +24493,6 @@ impl AdvancedAi {
         self.commitment_owners_act(g, pid);
         // Observes only: see `advanced/last_orders.rs`.
         self.close_unit_orders(g, pid);
-        // A capture can end the appointment during movement. Re-read it now,
-        // rather than leaving its floors and treasury reserve live until the
-        // ordinary five-turn strategic cadence.
-        self.maintain_war_plan(g, pid);
         // ★★ THE PLANNING BOARD TOOK A CITY THE HOST DID NOT. Domination pair
         // seed 37140004, turn 162: the wing's opening sorties and a cavalry
         // blow captured and razed Gisborne on this seat's own board, this

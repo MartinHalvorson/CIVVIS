@@ -1078,49 +1078,11 @@ fn timed_war_fixture(seed: u64) -> (Game, u32, u32) {
     let second = found_nearby_test_city(&mut game, 0, capital_position);
     game.players[0].met.insert(1);
     game.players[1].met.insert(0);
-    // Most tests exercise the generic upgrade line; unique replacement
-    // behavior has its own explicit Rome fixture below.
+    // The tests exercise the generic upgrade line.
     game.players[0].civ = "America".to_string();
     game.turn = 60;
     game.current = 0;
     (game, second, capitals[1])
-}
-
-fn timed_plan(
-    game: &Game,
-    objective: u32,
-    tech: Name,
-    assault: Name,
-    predecessor: Option<Name>,
-    breach: Option<Name>,
-    phase: WarPhase,
-) -> WarPlan {
-    WarPlan {
-        target_player: 1,
-        objective_city: objective,
-        breakthrough_tech: tech,
-        assault_unit: assault,
-        predecessor,
-        breach_unit: breach,
-        estimated_research_turns: 1,
-        estimated_production_turns: 1,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 1,
-        phase,
-        appointed_turn: game.turn.saturating_sub(10),
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: game.turn,
-        recovery_assessments: 0,
-    }
-}
-
-fn clear_military(game: &mut Game, pid: usize) {
-    for unit in game.player_unit_ids(pid) {
-        if game.rules.units[game.units[&unit].kind].class == "military" {
-            game.remove_unit(unit);
-        }
-    }
 }
 
 fn g_is_open_land(game: &Game, position: Pos) -> bool {
@@ -1204,108 +1166,6 @@ fn charged_toa_attacks_an_adjacent_enemy_before_building_a_pa() {
         "an adjacent kill must outrank spending the Toa's improvement charge"
     );
     assert!(game.map.tiles[&position].improvement.is_none());
-}
-
-#[test]
-fn timed_war_chooser_appoints_the_earliest_excellent_unlock() {
-    let (game, _, _) = timed_war_fixture(940_002);
-    let ai = AdvancedAi::new();
-    let plan = ai
-        .choose_war_plan(&game, 0)
-        .expect("the long-horizon fixture has a routeable excellent power spike");
-    assert_eq!(plan.breakthrough_tech, crate::name!("military_tactics"));
-    assert_eq!(plan.assault_unit, crate::name!("pikeman"));
-    assert!(
-        game.rules.units[plan.assault_unit].strength
-            < game.rules.units["giant_death_robot"].strength,
-        "the chooser minimizes the qualifying research path instead of naming the end-tree maximum"
-    );
-}
-
-#[test]
-fn timed_war_reserves_the_exact_bill_then_upgrades_before_movement() {
-    let (mut game, home, objective) = timed_war_fixture(940_007);
-    clear_military(&mut game, 0);
-    let position = game.cities[&home].pos;
-    for _ in 0..TIMED_WAR_BODIES {
-        game.spawn_test_unit("warrior", 0, position);
-    }
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        crate::name!("iron_working"),
-        crate::name!("swordsman"),
-        Some(crate::name!("warrior")),
-        None,
-        WarPhase::Research,
-    ));
-    let bill = ai.war_upgrade_bill(&game, 0, ai.war_plan.as_ref().unwrap());
-    assert!(bill > 0.0);
-    game.players[0].gold = 100.0 + 25.0 * game.player_city_ids(0).len() as f64 + bill;
-    assert_eq!(ai.war_treasury_floor(&game, 0), game.players[0].gold);
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("iron"), 80.0);
-    game.players[0].techs.insert(crate::name!("iron_working"));
-    ai.execute_war_upgrades(&mut game, 0);
-    assert_eq!(
-        game.player_unit_ids(0)
-            .into_iter()
-            .filter(|unit| game.units[unit].kind == "swordsman")
-            .count(),
-        TIMED_WAR_BODIES
-    );
-    assert_eq!(ai.war_status.ready_bodies, TIMED_WAR_BODIES);
-    assert!(
-        game.player_unit_ids(0)
-            .into_iter()
-            .filter(|unit| game.units[unit].kind == "swordsman")
-            .all(|unit| game.units[&unit].pos == position),
-        "the dedicated modernization pass runs before the movement phase"
-    );
-}
-
-#[test]
-fn timed_war_breach_requirement_tracks_real_walls() {
-    let (mut game, _, objective) = timed_war_fixture(940_008);
-    let ai = AdvancedAi::new();
-    assert_eq!(
-        ai.war_breach_requirement(&game, 0, &game.cities[&objective]),
-        Some(None)
-    );
-    game.cities.get_mut(&objective).unwrap().wall_hp = 100;
-    game.players[0].techs.insert(crate::name!("engineering"));
-    let position = game.cities[&game.player_city_ids(0)[0]].pos;
-    game.spawn_test_unit("catapult", 0, position);
-    assert_eq!(
-        ai.war_breach_requirement(&game, 0, &game.cities[&objective]),
-        Some(Some(crate::name!("catapult")))
-    );
-}
-
-#[test]
-fn timed_war_invalidation_clears_every_floor_and_reserve() {
-    let (mut game, _, objective) = timed_war_fixture(940_011);
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    ai.peace_until = u32::MAX;
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        crate::name!("military_tactics"),
-        crate::name!("pikeman"),
-        None,
-        None,
-        WarPhase::Research,
-    ));
-    game.cities.get_mut(&objective).unwrap().owner = 0;
-    ai.maintain_war_plan(&game, 0);
-    assert!(ai.war_plan.is_none());
-    assert_eq!(ai.war_status, WarPackageStatus::default());
-    assert_eq!(ai.war_treasury_floor(&game, 0), 0.0);
-    assert_eq!(ai.war_census.aborts["objective changed owner"], 1);
 }
 
 /// ★★★★ Several viable caravels existed in run
@@ -21871,9 +21731,8 @@ fn a_fellow_seat_is_never_a_campaign_target() {
     assert!(ai.campaign_target_legal(&game, 0, 1));
 }
 
-/// From Strike onward the surge owns the grand strategy, exactly as an
-/// appointed timed war does — and deliberately not before, because three
-/// technologies of Conquest posture would pay for the wing with the economy
+/// From Strike onward the surge owns the grand strategy — and deliberately
+/// not before, because three technologies of Conquest posture would pay for the wing with the economy
 /// that has to build it.
 #[test]
 fn the_surge_takes_the_strategy_only_once_it_is_ready_to_launch() {

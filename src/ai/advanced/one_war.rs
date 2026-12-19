@@ -4,11 +4,9 @@
 //!
 //! ★★★★ THE WAR DESK COUNTS ITS WARS ONLY WHEN IT OPENS ONE. Every offensive
 //! opening already refuses a second front — the elective declaration
-//! (`major_wars > 0`), the appointment (`may_form_war_plan`), the air surge
-//! (`air_surge_fronts`) and the raid — but nothing decides what to do once a
-//! second war *arrives*: a neighbour's declaration, a Joint War accepted at
-//! +300, an appointed attack that launches into a war that began after the
-//! appointment. From then on the peace desk treats every enemy the same way
+//! (`major_wars > 0`), the air surge (`air_surge_fronts`) and the raid — but
+//! nothing decides what to do once a second war *arrives*: a neighbour's
+//! declaration, a Joint War accepted at +300. From then on the peace desk treats every enemy the same way
 //! — outmatched, Recovery, or fatigued — the plan re-aims at whichever rival
 //! prices lowest this turn, and the force planner hands every group the
 //! union of all enemies, so an empire fighting two neighbours prosecutes both
@@ -25,14 +23,14 @@
 //!    the operator ordered a target), then the front already chosen while it
 //!    is still at war with us. A Domination front that no longer holds any
 //!    required original capital hands the army to another active war that
-//!    does. Otherwise use the appointed war's target, the plan's, then the
-//!    enemy whose cities are nearest our soldiers. Every other major at war
+//!    does. Otherwise use the plan's target, then the enemy whose cities are
+//!    nearest our soldiers. Every other major at war
 //!    with us is a *second front*: offered peace every turn, its white peace
 //!    accepted (`incoming_deal_value` +320). A Joint War offer while any war
 //!    burns is refused outright.
-//! 2. **No second declaration.** The appointed attack and the air surge hold
-//!    while a major war is on against anyone else — the appointment gate
-//!    runs at appointment, this one at the declaration. The one exception is
+//! 2. **No second declaration.** The air surge holds while a major war is on
+//!    against anyone else — its appointment gate runs at appointment, this
+//!    one at the declaration. The one exception is
 //!    a rival about to win (`urgent_victory_threat`): losing the game is the
 //!    larger cost.
 //! 3. **Concentrate.** `assess` keeps the plan's target on the front while

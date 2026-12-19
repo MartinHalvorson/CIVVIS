@@ -110,7 +110,6 @@ impl AdvancedAi {
             || plan.strategy != GrandStrategy::Conquest
             || plan.threatened_city.is_some()
             || self.threatened_city(g, pid).is_some()
-            || self.war_plan.is_some()
             || self
                 .air_surge_plan
                 .as_ref()

@@ -367,32 +367,6 @@ fn locked_successors_and_scouts_do_not_redirect_the_civic_path() {
     assert!(ai.domination_upgrade_civic_goal(&g, 0).is_none());
 }
 
-#[test]
-fn appointed_war_package_keeps_its_own_budget() {
-    let (mut g, mut ai, plan, units) = fixture();
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: plan.target_city.unwrap(),
-        breakthrough_tech: crate::name!("machinery"),
-        assault_unit: crate::name!("crossbowman"),
-        predecessor: Some(crate::name!("archer")),
-        breach_unit: None,
-        estimated_research_turns: 1,
-        estimated_production_turns: 1,
-        estimated_upgrade_gold: 500.0,
-        estimated_march_turns: 1,
-        phase: WarPhase::Research,
-        appointed_turn: g.turn,
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: g.turn,
-        recovery_assessments: 0,
-    });
-    ai.fund_domination_upgrades(&mut g, 0, &plan);
-    assert_eq!(g.players[0].gold, 1000.0);
-    assert!(units.iter().all(|uid| g.units[uid].kind == "archer"));
-}
-
 fn funding_fixture() -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
     let (mut g, mut ai, plan, units) = fixture();
     prepare_civics(&mut g);

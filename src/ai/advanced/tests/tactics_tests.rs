@@ -8,39 +8,6 @@
 use super::*;
 
 #[test]
-fn timed_war_finisher_captures_the_open_objective_same_turn() {
-    let (mut game, _, objective) = timed_war_fixture(940_010);
-    clear_military(&mut game, 0);
-    for unit in game.player_unit_ids(1) {
-        game.remove_unit(unit);
-    }
-    game.at_war.insert((0, 1));
-    game.cities.get_mut(&objective).unwrap().hp = 0;
-    let objective_pos = game.cities[&objective].pos;
-    let adjacent = game
-        .nbrs(objective_pos)
-        .into_iter()
-        .find(|position| g_is_open_land(&game, *position) && game.unit_ids_at(*position).is_empty())
-        .unwrap();
-    let body = game.spawn_test_unit("giant_death_robot", 0, adjacent);
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    let mut plan = timed_plan(
-        &game,
-        objective,
-        crate::name!("nuclear_fusion"),
-        crate::name!("giant_death_robot"),
-        None,
-        None,
-        WarPhase::Exploit,
-    );
-    plan.declared_turn = Some(game.turn);
-    ai.war_plan = Some(plan);
-    assert_eq!(ai.timed_war_finisher_step(&mut game, 0, body), Some(true));
-    assert_eq!(game.cities[&objective].owner, 0);
-}
-
-#[test]
 fn fleet_objective_treats_embarked_enemies_as_naval_contacts() {
     let mut g = Game::new_full(2, 24, 16, 93, 80, 0, false);
     let (anchor, contact) = g

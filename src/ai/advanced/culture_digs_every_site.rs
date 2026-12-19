@@ -280,10 +280,7 @@ impl AdvancedAi {
         if !self.dig_every_site_active(g) {
             return false;
         }
-        let budget = g.players[pid].gold
-            - self
-                .purchase_upkeep_floor(g, pid, 0.0)
-                .max(self.war_treasury_floor(g, pid));
+        let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
         if budget <= 0.0 {
             return false;
         }

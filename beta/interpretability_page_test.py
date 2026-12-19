@@ -62,7 +62,7 @@ class OneTurn(unittest.TestCase):
     def test_a_step_is_sorted_by_what_its_name_says_it_does(self):
         for name, kind in (
             ("assess", "plan"),
-            ("maintain_war_plan", "plan"),
+            ("maintain_air_surge", "plan"),
             ("record_culture_curves", "plan"),
             ("advanced_research", "govern"),
             ("strategic_policies", "govern"),
