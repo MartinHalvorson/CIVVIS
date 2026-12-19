@@ -2776,14 +2776,6 @@ impl Game {
         (s - damaged_penalty).max(0.0)
     }
 
-    pub fn encampment_strength(&self, cid: u32) -> f64 {
-        let city = &self.cities[&cid];
-        let pos = self
-            .city_district_family_position(city, crate::name!("encampment"))
-            .unwrap_or(city.pos);
-        self.district_strength_from_health(cid, pos, city.encampment_hp, city.encampment_wall_hp)
-    }
-
     /// A city cannot heal when every adjacent passable tile is occupied by a
     /// hostile combat unit or covered by hostile ZOC. Off-map and impassable
     /// neighbors count as sealed sides of the siege ring.

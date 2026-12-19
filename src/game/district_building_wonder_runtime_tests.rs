@@ -1917,7 +1917,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
     );
     assert!(game.complete_item(0, city, &barrier));
     assert!(!game.map.tiles[&position].pillaged);
-    game.resolve_coastal_flooding();
+    game.apply_climate_phase(2);
     assert!(!game.map.tiles[&position].pillaged);
 
     game.cities
@@ -1925,7 +1925,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
         .unwrap()
         .buildings
         .retain(|building| building != "flood_barrier");
-    game.resolve_coastal_flooding();
+    game.apply_climate_phase(2);
     assert!(game.map.tiles[&position].pillaged);
 }
 
