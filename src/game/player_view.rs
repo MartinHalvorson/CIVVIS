@@ -6717,11 +6717,10 @@ impl Game {
         {
             if carry_yields {
                 if let Some((kept, kept_stamp)) = cached_kept {
+                    view.query_memo
+                        .kept_answer_for_epoch(view.map.tiles.epoch());
                     *view.query_memo.own_yields.borrow_mut() = kept;
                     view.query_memo.own_yields_stamp.set(kept_stamp);
-                    view.query_memo
-                        .rival_yields_epoch
-                        .set(view.map.tiles.epoch());
                 }
             }
             if public_rate_audit_enabled() {
@@ -6873,6 +6872,11 @@ impl Game {
                                 kept.local_amenities.remove(&cid);
                             }
                             kept.luxuries.insert(pid, view_lux.clone());
+                            // The empire's luxury names are the empire's, not
+                            // a city's: a changed city can add one (a new
+                            // Quarry on Gypsum), so the cached set goes with
+                            // the split it was derived beside.
+                            kept.luxury_names.clear();
                             had_lux_seeded = true;
                             {
                                 let am_borrow = view.query_memo.amenities.borrow();
@@ -6884,11 +6888,10 @@ impl Game {
                                     }
                                 }
                             }
+                            view.query_memo
+                                .kept_answer_for_epoch(view.map.tiles.epoch());
                             *view.query_memo.own_yields.borrow_mut() = kept;
                             view.query_memo.own_yields_stamp.set(kept_stamp);
-                            view.query_memo
-                                .rival_yields_epoch
-                                .set(view.map.tiles.epoch());
                         }
                     }
                     let temple_artemis = crate::name!("temple_artemis");
@@ -6933,6 +6936,8 @@ impl Game {
                                     bridged_any_partial = true;
                                     if carry_yields {
                                         if let Some((sk, sk_stamp)) = self_kept_opt.as_deref_mut() {
+                                            view.query_memo
+                                                .kept_answer_for_epoch(view.map.tiles.epoch());
                                             let mut vk = view.query_memo.own_yields.borrow_mut();
                                             if let Some(v) = sk.yields.remove(&cid) {
                                                 vk.yields.insert(cid, v);
@@ -6950,9 +6955,6 @@ impl Game {
                                                 vk.district_yields.insert(cid, v);
                                             }
                                             view.query_memo.own_yields_stamp.set(*sk_stamp);
-                                            view.query_memo
-                                                .rival_yields_epoch
-                                                .set(view.map.tiles.epoch());
                                         }
                                     }
                                     return (cid, observed_own[i]);
@@ -7054,6 +7056,8 @@ impl Game {
                                 any_bridged = true;
                                 if carry_yields {
                                     if let Some((sk, sk_stamp)) = self_kept_opt.as_deref_mut() {
+                                        view.query_memo
+                                            .kept_answer_for_epoch(view.map.tiles.epoch());
                                         let mut vk = view.query_memo.own_yields.borrow_mut();
                                         if let Some(v) = sk.yields.remove(&cid) {
                                             vk.yields.insert(cid, v);
@@ -7071,9 +7075,6 @@ impl Game {
                                             vk.district_yields.insert(cid, v);
                                         }
                                         view.query_memo.own_yields_stamp.set(*sk_stamp);
-                                        view.query_memo
-                                            .rival_yields_epoch
-                                            .set(view.map.tiles.epoch());
                                     }
                                 }
                                 return (cid, observed_own[i]);
@@ -7236,8 +7237,7 @@ impl Game {
                         };
                         if carry_yields {
                             view.query_memo
-                                .rival_yields_epoch
-                                .set(view.map.tiles.epoch());
+                                .kept_answer_for_epoch(view.map.tiles.epoch());
                             let mut rv = view.query_memo.rival_yields.borrow_mut();
                             for &(cid, y) in &e.kept_yields {
                                 rv.yields.insert(cid, y);

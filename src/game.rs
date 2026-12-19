@@ -3030,6 +3030,21 @@ enum ActionReach {
 }
 
 impl QueryCache {
+    /// Make the kept maps answer for the board at tile `epoch`.
+    ///
+    /// Setting `rival_yields_epoch` is what lets an entry answer, so whatever
+    /// the maps hold from another epoch goes first. A view that copied one
+    /// city's kept answers in and then set the epoch also blessed every other
+    /// answer the maps still held from turns before: a luxury set that
+    /// predates a new Quarry answered two turns later (seed 96500006, Fjords).
+    pub(in crate::game) fn kept_answer_for_epoch(&self, epoch: u64) {
+        if self.rival_yields_epoch.get() != epoch {
+            self.rival_yields.borrow_mut().clear();
+            self.own_yields.borrow_mut().clear();
+            self.rival_yields_epoch.set(epoch);
+        }
+    }
+
     /// An action is about to change the board. Nothing kept before it may
     /// answer for the board after it.
     fn action_begins(&self, reach: ActionReach) {
