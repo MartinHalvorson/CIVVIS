@@ -955,14 +955,6 @@ pub const GENES: &[Gene] = &[
     // finished at turn 225 with zero launches, 6,329 unspendable Faith, seven
     // wonders to the leader's thirteen, and a 448-point loss on score.
     Gene { tag: "lane-release-when-hopeless", field: "lane_release_when_hopeless", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_release_when_hopeless, disable: AdvancedAi::disable_lane_release_when_hopeless },
-    // The peace desk's fatigue clause was written `!appointed_objective &&
-    // fatigued && ...`, so an appointed campaign that never lands is a
-    // permanent exemption from peace. Live King seat
-    // `civvis-20260826T112920Z`, 2026-08-26: 172 of 248 turns at war with the
-    // Maori behind one objective appointed at turn 100 and never taken, while
-    // an air surge stood appointed against a third empire at a zero treasury.
-    // Every peace the seat did ask for -- four of four -- was accepted.
-    Gene { tag: "peace-when-the-war-does-not-pay", field: "peace_when_war_does_not_pay", kind: Kind::OptIn, enable: AdvancedAi::enable_peace_when_war_does_not_pay, disable: AdvancedAi::disable_peace_when_war_does_not_pay },
     // The Congress ballot is sized from `plan.strategy`, the posture `assess`
     // chose this turn, while the lane the seat plays lives in
     // `victory_target`. They disagree most of the time: live King seat
@@ -6549,7 +6541,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("paused-district-finishes", [Some(-1), Some(11), Some(-2)]),
     ("peace-asks-a-city", [Some(3), Some(-7), Some(-4)]),
     ("peace-waits-for-the-host-minimum", [Some(4), Some(13), Some(8)]),
-    ("peace-when-the-war-does-not-pay", [Some(-12), Some(-2), Some(-4)]),
     ("peacetime-classical-republic", [Some(4), Some(8), Some(-3)]),
     ("person-units-threaten-civilians", [Some(10), Some(8), Some(5)]),
     ("phantom-capture-keeps-the-siege", [Some(1), Some(1), Some(0)]),
