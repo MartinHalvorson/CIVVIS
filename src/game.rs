@@ -1835,7 +1835,26 @@ fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
         key = (key ^ part).wrapping_mul(SEED);
         key ^= key >> 29;
     }
-    key
+    vision_avalanche(key)
+}
+
+/// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
+///
+/// Sight stamps are commutative wrapping sums of per-item keys (tiles,
+/// cities, units), so an item may move without re-hashing the rest. A sum
+/// is only as strong as its addends: one multiply after the last part
+/// leaves a one-bit change (a unit stepping one tile along x, a hill, a
+/// pillage) as a fixed difference of ±2^k·SEED, and two items stepping
+/// the opposite way cancel about once in a million. Twelve-player Pangaea
+/// hit it on turn 160: two Cuirassiers stepped apart and the seat was
+/// handed the sight frame of where they had stood.
+#[inline]
+pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
+    key ^= key >> 33;
+    key = key.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    key ^= key >> 33;
+    key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    key ^ (key >> 33)
 }
 
 /// The immutable entries of a [`VisionCache`].
