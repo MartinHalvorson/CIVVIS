@@ -2083,6 +2083,20 @@ impl BasicAi {
         if threats.is_empty() {
             return None;
         }
+        // This unit is sent only to a threat in its own element within the
+        // recall range (`nearest` below). Out of reach of every threat, it
+        // is sent nowhere, whatever the garrison and the other responders do,
+        // and they are measured for every unit on every step.
+        let Some(unit) = g.units.get(&uid) else {
+            return None;
+        };
+        let unit_at_sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
+        if !threats.iter().any(|(_, threat, _)| {
+            g.map.get(*threat).is_some_and(|tile| g.rules.is_water(tile)) == unit_at_sea
+                && g.wdist(unit.pos, *threat) <= BARBARIAN_RESPONSE_RECALL_RANGE
+        }) {
+            return None;
+        }
         threats.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
 
         // Land units only: a ship cannot answer a raider inland, and pulling air
