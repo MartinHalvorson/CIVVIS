@@ -96,6 +96,60 @@ fn royal_society_uses_the_idle_plaza_without_displacing_the_launch() {
 }
 
 #[test]
+fn a_completed_pad_can_prepare_for_mars_while_nanotechnology_is_locked() {
+    let (mut g, ai, plaza, pad, _) = fixture();
+    // A finished Spaceport has no launch on its menu in this interval.
+    Arc::make_mut(&mut g.host_buildable).remove(&pad);
+    g.cities.get_mut(&pad).unwrap().queue.clear();
+    g.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert!(ai.native_royal_society_claim(&g, 0, &plan()).is_none());
+    g.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+
+    let mut started = g.clone();
+    ai.claim_native_royal_society(&mut started, 0, &plan());
+    assert_eq!(
+        started.cities[&plaza].queue.first(),
+        Some(&AdvancedAi::native_royal_society_item())
+    );
+    assert!(started.cities[&pad].queue.is_empty());
+
+    // The completed Moon Landing does not substitute for a functioning
+    // pad, a buildable Society or a real crew in range.
+    let pos = *g.cities[&pad]
+        .districts
+        .get(crate::name!("spaceport"))
+        .unwrap();
+    g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    assert!(ai.native_royal_society_claim(&g, 0, &plan()).is_none());
+    g.map.tiles.get_mut(&pos).unwrap().pillaged = false;
+    let mut unfinished = g.clone();
+    unfinished.cities.get_mut(&pad).unwrap().districts.clear();
+    assert!(ai
+        .native_royal_society_claim(&unfinished, 0, &plan())
+        .is_none());
+
+    // After the unlock the native menu is authoritative again.
+    g.players[0].techs.insert(crate::name!("nanotechnology"));
+    assert!(ai.native_royal_society_claim(&g, 0, &plan()).is_none());
+    quote(
+        &mut g,
+        pad,
+        &Item::Project {
+            project: crate::name!("launch_mars_colony"),
+        },
+        5.0,
+    );
+    assert_eq!(
+        ai.native_royal_society_claim(&g, 0, &plan()),
+        Some((plaza, pad, 8.0, 6))
+    );
+}
+
+#[test]
 fn royal_society_needs_the_native_quote_safe_idle_plaza_and_enough_crew() {
     let (g, ai, plaza, pad, crew) = fixture();
     for case in 0..7 {
