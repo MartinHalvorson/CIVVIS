@@ -11632,6 +11632,8 @@ pub struct HostMirror {
     /// Written fresh from the export every turn rather than accumulated, and never
     /// written for an owner this seat has access to, so declaring war opens the
     /// ground on the following turn instead of sealing our own invasion out.
+    /// It is closed to this seat: on its observation (`observed_by`) it binds
+    /// only this seat's units. See `Game::closed_borders_bind`.
     pub closed_borders: BTreeSet<Pos>,
     /// Ground a MET major civilization owns whose city attribution is unresolved
     /// to this seat. That means either no city of theirs is visible, or the plot
