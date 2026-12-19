@@ -3147,6 +3147,21 @@ impl Game {
             .and_then(|city| self.cities.owner_of(city))
     }
 
+    /// Whether [`Game::closed_borders`] binds a unit of `owner`. The set is
+    /// ground closed to one seat: on a seat's observation (its decision view,
+    /// or the live seat's planning board) that seat's, so it binds that seat's
+    /// units and no one else's. A Barbarian or a Free City is at war with
+    /// every owner and walks in; a rival's standing with a border this seat
+    /// cannot attribute is unknown, and its reach is not cut at our closed
+    /// ground. Bound for every unit, an 8-player Immortal game's barbarian
+    /// Spearman stopped at an unseen border in our planning view, and the
+    /// envelope kept from before that tile was sealed reached past it
+    /// (`CIVVIS_ENVELOPE_AUDIT`, turn 54).
+    #[inline]
+    pub(super) fn closed_borders_bind(&self, owner: usize) -> bool {
+        !self.closed_borders.is_empty() && self.observed_by.is_none_or(|seat| seat == owner)
+    }
+
     /// Units which Gathering Storm lets cross an enforced border without a
     /// diplomatic grant. Traders and religious units always ignore closed
     /// borders; Rock Bands use Music Censorship instead; Terracotta Army gives
@@ -3540,7 +3555,7 @@ impl Game {
             || territory_access_fallback
                 .as_ref()
                 .is_some_and(|access| access.iter().any(|&ok| !ok));
-        let closed_bounds = if access_class == 0 && !self.closed_borders.is_empty() {
+        let closed_bounds = if access_class == 0 && self.closed_borders_bind(u.owner) {
             self.closed_borders
                 .first()
                 .copied()
@@ -4004,7 +4019,7 @@ impl Game {
             // arm a scout re-sends the same one-hex step for fifty turns while
             // the empire goes blind. Empty in an ordinary CIVVIS game.
             None => {
-                if !self.closed_borders.is_empty()
+                if self.closed_borders_bind(u.owner)
                     && self.closed_borders.contains(&pos)
                     && !self.unit_ignores_closed_borders(u)
                 {
