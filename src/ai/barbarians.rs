@@ -176,11 +176,14 @@ impl BasicAi {
         if !self.barbarian_local_alarm_for_controller(g, pid, cid) {
             return 0;
         }
+        // Owner and range first: `is_barbarian_raider` scans every camp's
+        // guard, and most raiders are nowhere near this city.
         let raiders = g
             .units
             .values()
-            .filter(|unit| Self::is_barbarian_raider(g, unit))
+            .filter(|unit| Some(unit.owner) == g.barb_pid)
             .filter(|unit| g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS)
+            .filter(|unit| Self::is_barbarian_raider(g, unit))
             .filter(|unit| self.barbarian_raider_counts_as_threat(g, pid, unit))
             .count();
         // The live opening cannot call two bodies sufficient against an
@@ -356,8 +359,9 @@ impl BasicAi {
             return true;
         }
         g.units.values().any(|unit| {
-            Self::is_barbarian_raider(g, unit)
+            Some(unit.owner) == g.barb_pid
                 && near_home(unit.pos, HOME_THREAT_RADIUS)
+                && Self::is_barbarian_raider(g, unit)
                 && visible.as_ref().is_none_or(|visible| {
                     g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)
                 })
@@ -712,8 +716,8 @@ impl BasicAi {
                 let Some(unit) = g.units.get(&uid) else {
                     continue;
                 };
-                if Self::is_barbarian_raider(g, unit)
-                    && g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                    && Self::is_barbarian_raider(g, unit)
                     && (!naval_threat_triage
                         || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
                 {
@@ -771,8 +775,9 @@ impl BasicAi {
             return true;
         }
         g.units.values().any(|unit| {
-            Self::is_barbarian_raider(g, unit)
+            Some(unit.owner) == g.barb_pid
                 && g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS
+                && Self::is_barbarian_raider(g, unit)
                 && (!naval_threat_triage
                     || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
         })
