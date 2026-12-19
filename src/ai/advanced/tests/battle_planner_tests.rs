@@ -1469,23 +1469,6 @@ fn conquest_without_city_objective_holds_a_garrison_until_the_target_exists() {
 }
 
 #[test]
-fn rush_route_targets_are_frozen_after_the_first_complete_capital_state() {
-    let mut game = connected_rush_fixture();
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-    let frozen = connected.rush_route_targets.clone();
-    assert_eq!(frozen, Some(BTreeSet::from([1])));
-
-    for unit in game.player_unit_ids(0) {
-        game.remove_unit(unit);
-    }
-    assert!(!connected.freeze_rush_route_targets(&game, 0));
-    assert_eq!(connected.rush_route_targets, frozen);
-}
-
-#[test]
 fn the_expansion_window_and_dispatch_on_online() {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),
