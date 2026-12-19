@@ -123,37 +123,31 @@ fn reservations_respect_threat_commitment_recovery_and_clock() {
 
 #[test]
 fn trade_catchup_needs_filled_capacity_and_low_income() {
-    for v2 in [false, true] {
-        let (mut g, mut ai, plan, cid) = board();
-        if v2 {
-            ai.enable_trade_building_before_bankruptcy_2();
-        } else {
-            ai.enable_trade_building_before_bankruptcy_2();
-        }
-        g.players[0].techs.insert(crate::name!("currency"));
-        g.players[0].gold_per_turn = 1.0;
-        district(&mut g, cid, "commercial_hub");
-        std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 1);
-        assert!(
-            ai.higher_level_investment_target(&g, 0, &plan).is_none(),
-            "fill the existing slot first"
-        );
-        // A route unit in another city's queue counts as committed capacity.
-        let other = g.found_city_for(0, (10, 10), None);
-        g.cities.get_mut(&other).unwrap().queue = vec![Item::Unit {
-            unit: crate::name!("trader"),
-        }];
-        let (_, item, debt) = ai
-            .higher_level_investment_target(&g, 0, &plan)
-            .expect("market response");
-        assert_eq!(debt, Debt::Trade);
-        assert!(matches!(&item, Item::Building { building } if building == "market"));
-        ai.reserve_higher_level_investment(&mut g, 0, &plan);
-        assert_eq!(g.cities[&cid].queue.first(), Some(&item));
-        g.cities.get_mut(&cid).unwrap().queue.clear();
-        g.players[0].gold_per_turn = 20.0;
-        assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
-    }
+    let (mut g, mut ai, plan, cid) = board();
+    ai.enable_trade_building_before_bankruptcy_2();
+    g.players[0].techs.insert(crate::name!("currency"));
+    g.players[0].gold_per_turn = 1.0;
+    district(&mut g, cid, "commercial_hub");
+    std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 1);
+    assert!(
+        ai.higher_level_investment_target(&g, 0, &plan).is_none(),
+        "fill the existing slot first"
+    );
+    // A route unit in another city's queue counts as committed capacity.
+    let other = g.found_city_for(0, (10, 10), None);
+    g.cities.get_mut(&other).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("trader"),
+    }];
+    let (_, item, debt) = ai
+        .higher_level_investment_target(&g, 0, &plan)
+        .expect("market response");
+    assert_eq!(debt, Debt::Trade);
+    assert!(matches!(&item, Item::Building { building } if building == "market"));
+    ai.reserve_higher_level_investment(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&item));
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    g.players[0].gold_per_turn = 20.0;
+    assert!(ai.higher_level_investment_target(&g, 0, &plan).is_none());
 }
 
 #[test]

@@ -16419,13 +16419,11 @@ impl AdvancedAi {
                     kind: kind.to_string(),
                     currency: currency.to_string(),
                 };
-                let verified_closer = None;
                 if bank + f64::EPSILON < price + reserve {
                     continue;
                 }
-                let closes_age = verified_closer.unwrap_or_else(|| {
-                    age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action)
-                });
+                let closes_age =
+                    age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
                 // Version two relaxes the ordinary gate only for a purchase
                 // whose actual result covers the era shortfall in time.
                 // Idle Faith and version one's original arm keep their rules.
