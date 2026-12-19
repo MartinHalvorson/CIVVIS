@@ -751,3 +751,53 @@ class TheWaiverFileOnlyShrinks(unittest.TestCase):
         for entry in json.loads(path.read_text(encoding="utf-8"))["waivers"]:
             with self.subTest(entry=(entry["table"], entry["entry"], entry["field"])):
                 self.assertGreater(len(entry.get("reason", "")), 40)
+
+
+class RandomEventsAreAudited(unittest.TestCase):
+    """Disasters follow `Expansion2_RandomEvents.xml` row by row (#8309)."""
+
+    def test_a_storm_projects_its_frequencies_and_damage_rows(self):
+        event = "RANDOM_EVENT_HURRICANE_CAT_4"
+        db = database_with(
+            {
+                "RandomEvent_Frequencies": [
+                    {
+                        "RandomEventType": event,
+                        "RealismSettingType": "REALISM_SETTING_MODERATE",
+                        "OccurrencesPerGame": "15",
+                    }
+                ],
+                "RandomEvent_Damages": [
+                    {
+                        "RandomEventType": event,
+                        "DamageType": "DISTRICT_PILLAGED",
+                        "Percentage": "15",
+                        "CoastalLowlandPercentage": "100",
+                    },
+                    {
+                        "RandomEventType": event,
+                        "DamageType": "UNIT_DAMAGE_NAVAL",
+                        "Percentage": "60",
+                        "MinHP": "40",
+                        "MaxHP": "60",
+                    },
+                ],
+            }
+        )
+        row = civ6_fidelity.project_random_events(db)["hurricane:1"]
+        self.assertEqual(row["per_game_moderate"], 15)
+        self.assertEqual(row["district_pillaged"], 0.15)
+        self.assertEqual(row["coastal_lowland_pillaged"], 1.0)
+        self.assertEqual(row["naval_units"], [0.6, 40.0, 60.0])
+        self.assertEqual(row["land_units"], [0.0, 0.0, 0.0])
+
+    def test_every_shipped_class_reaches_the_audit(self):
+        ours = civ6_fidelity.ours_random_events()
+        self.assertEqual(set(ours), {
+            civ6_fidelity.random_event_key(event)
+            for event in civ6_fidelity.RANDOM_EVENT_CLASSES
+        })
+        for key, row in ours.items():
+            self.assertIn("per_game_moderate", row, key)
+            if not key.startswith("drought:"):
+                self.assertIn("naval_units", row, key)

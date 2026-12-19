@@ -405,10 +405,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // often as the three flood rows of `RandomEvent_Frequencies` say.
     // 2026-12-18: every disaster class follows its `RandomEvent_Frequencies`
     // rows severity by severity, and every class damages a tile by its
-    // shipped `RandomEvent_Damages` rows, each rolled on its own.
+    // shipped `RandomEvent_Damages` rows, each rolled on its own. Then the
+    // Vampire Castle builds outside borders, as its shipped row says.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:531f80e4780087d1"
+        "fnv1a64:257c4cec77dfa377"
     );
 }
 

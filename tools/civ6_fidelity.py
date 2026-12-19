@@ -164,6 +164,9 @@ TABLE_KEYS = {
     "Maps": "MapSizeType",
     "Happinesses": "HappinessType",
     "Routes": "RouteType",
+    "RandomEvents": "RandomEventType",
+    "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
+    "RandomEvent_Damages": ("RandomEventType", "DamageType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
@@ -1914,6 +1917,108 @@ def project_happiness(database: Database) -> dict[str, dict]:
     return projected
 
 
+# Each Gathering Storm event a CIVVIS disaster class plays, at its severity
+# (mildest first). Droughts pillage through their own path, so only their
+# frequencies are compared.
+RANDOM_EVENT_CLASSES = {
+    "RANDOM_EVENT_VOLCANO_GENTLE": ("volcanic_eruption", 0),
+    "RANDOM_EVENT_VOLCANO_CATASTROPHIC": ("volcanic_eruption", 1),
+    "RANDOM_EVENT_VOLCANO_MEGACOLOSSAL": ("volcanic_eruption", 2),
+    "RANDOM_EVENT_FLOOD_MODERATE": ("river_flood", 0),
+    "RANDOM_EVENT_FLOOD_MAJOR": ("river_flood", 1),
+    "RANDOM_EVENT_FLOOD_1000_YEAR": ("river_flood", 2),
+    "RANDOM_EVENT_DROUGHT_MAJOR": ("drought", 0),
+    "RANDOM_EVENT_DROUGHT_EXTREME": ("drought", 1),
+    "RANDOM_EVENT_HURRICANE_CAT_4": ("hurricane", 0),
+    "RANDOM_EVENT_HURRICANE_CAT_5": ("hurricane", 1),
+    "RANDOM_EVENT_TORNADO_FAMILY": ("tornado", 0),
+    "RANDOM_EVENT_TORNADO_OUTBREAK": ("tornado", 1),
+    "RANDOM_EVENT_BLIZZARD_SIGNIFICANT": ("blizzard", 0),
+    "RANDOM_EVENT_BLIZZARD_CRIPPLING": ("blizzard", 1),
+    "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
+    "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
+}
+# `--disasters` settings 1..4 (0 is none) against the realism rows.
+RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+RANDOM_EVENT_DAMAGES = {
+    "IMPROVEMENT_DESTROYED": "improvement_destroyed",
+    "IMPROVEMENT_PILLAGED": "improvement_pillaged",
+    "DISTRICT_PILLAGED": "district_pillaged",
+    "BUILDING_PILLAGED": "building_pillaged",
+    "UNIT_KILLED_CIVILIAN": "civilian_killed",
+}
+
+
+def random_event_key(event: str) -> str | None:
+    entry = RANDOM_EVENT_CLASSES.get(event)
+    return f"{entry[0]}:{entry[1] + 1}" if entry else None
+
+
+def project_random_events(database: Database) -> dict[str, dict]:
+    projected: dict[str, dict] = {}
+    for row in database.rows("RandomEvent_Frequencies"):
+        key = random_event_key(row.get("RandomEventType", ""))
+        setting = row.get("RealismSettingType", "").removeprefix("REALISM_SETTING_")
+        if key and setting in RANDOM_EVENT_SETTINGS:
+            projected.setdefault(key, {})[f"per_game_{setting.lower()}"] = number(
+                row.get("OccurrencesPerGame")
+            )
+    damaged: dict[str, dict] = {}
+    for row in database.rows("RandomEvent_Damages"):
+        key = random_event_key(row.get("RandomEventType", ""))
+        if key is None or key.startswith("drought:"):
+            continue
+        fields = damaged.setdefault(
+            key,
+            {
+                **{field: 0.0 for field in RANDOM_EVENT_DAMAGES.values()},
+                "coastal_lowland_pillaged": 0.0,
+                "land_units": [0.0, 0.0, 0.0],
+                "naval_units": [0.0, 0.0, 0.0],
+            },
+        )
+        kind = row.get("DamageType", "")
+        chance = number(row.get("Percentage")) / 100
+        if kind in RANDOM_EVENT_DAMAGES:
+            fields[RANDOM_EVENT_DAMAGES[kind]] = chance
+        elif kind in ("UNIT_DAMAGE_LAND", "UNIT_DAMAGE_NAVAL"):
+            fields["land_units" if kind.endswith("LAND") else "naval_units"] = [
+                chance,
+                float(number(row.get("MinHP"))),
+                float(number(row.get("MaxHP"))),
+            ]
+        if kind in ("IMPROVEMENT_PILLAGED", "DISTRICT_PILLAGED"):
+            lowland = number(row.get("CoastalLowlandPercentage")) / 100
+            fields["coastal_lowland_pillaged"] = max(fields["coastal_lowland_pillaged"], lowland)
+    for key, fields in damaged.items():
+        projected.setdefault(key, {}).update(fields)
+    return projected
+
+
+def ours_random_events() -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    classes = {entry[0] for entry in RANDOM_EVENT_CLASSES.values()}
+    for name, entry in load_ours("disasters").items():
+        if name not in classes:
+            continue
+        tiers = entry.get("per_intensity_tiers", [])
+        for severity in range(entry.get("severities", 1)):
+            row: dict = {}
+            for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
+                if index < len(tiers) and severity < len(tiers[index]):
+                    row[f"per_game_{setting.lower()}"] = tiers[index][severity]
+            damage = entry.get("damage", [])
+            if severity < len(damage):
+                row.update(
+                    {field: damage[severity].get(field, 0.0) for field in RANDOM_EVENT_DAMAGES.values()}
+                )
+                row["coastal_lowland_pillaged"] = damage[severity].get("coastal_lowland_pillaged", 0.0)
+                for units in ("land_units", "naval_units"):
+                    row[units] = list(damage[severity].get(units, [0.0, 0.0, 0.0]))
+            out[f"{name}:{severity + 1}"] = row
+    return out
+
+
 def project_wmds(database: Database) -> dict[str, dict]:
     projected = {}
     for row in database.rows("WMDs"):
@@ -3239,6 +3344,7 @@ def main() -> int:
         ("Happinesses", dict(ENGINE_HAPPINESS), project_happiness(database)),
         ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
         ("WMDs", ours_wmds(), project_wmds(database)),
+        ("RandomEvents", ours_random_events(), project_random_events(database)),
         ("Terrains", ours_terrains(), project_terrains(database)),
         ("Features", ours_features(), project_features(database)),
         ("Resources", ours_resources(), project_resources(database)),
