@@ -462,6 +462,12 @@ fn sort_small_by_key<T, K: Ord>(slice: &mut [T], mut key: impl FnMut(&T) -> K) {
     }
 }
 
+/// How far from its centre a city's citizens work. Civilization VI's
+/// borders grow to ring 5 (`expand_borders`), and plots there count as the
+/// city's territory, but the city panel offers jobs only out to ring 3, and
+/// gold buys plots no farther (`CITY_MAX_BUY_PLOT_RANGE` = 3).
+pub(crate) const CITY_WORK_RANGE: i32 = 3;
+
 #[inline]
 fn cmp_citizen_job(a: &CitizenJob, b: &CitizenJob) -> std::cmp::Ordering {
     a.fallback_tier
@@ -1843,7 +1849,12 @@ impl Game {
             let mut tiles_already_sorted = true;
             let mut prev_tile_pos: Option<Pos> = None;
             for &pos in &city.owned_tiles {
-                if pos == city.pos {
+                // ★ Borders reach ring 5, citizens only ring 3. A city's
+                // fourth and fifth rings are its territory: their resources
+                // and improvements count, nobody works them.
+                if pos == city.pos
+                    || self.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE
+                {
                     continue;
                 }
                 let (tile_idx, tile) = if dense_flat && (pos.1 as u32) < (height as u32) {
