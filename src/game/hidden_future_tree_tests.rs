@@ -225,3 +225,18 @@ fn a_repeated_frame_reuses_the_planning_tree() {
     assert!(third.host_revealed_research.len() >= first.host_revealed_research.len());
     assert!(third.host_research_eligibility[&0].get(&opened) == Some(&false));
 }
+
+/// A planning view's seed is its turn's. The seat's guess is its own for
+/// the game: a later turn's view plans on the same tree.
+#[test]
+fn a_later_turn_plans_on_the_same_guess() {
+    let g = at_the_future_era(880_151);
+    let mut belief = SeatResearchBelief::default();
+    let mut monday = g.clone();
+    monday.seed = 11;
+    monday.plan_on_the_shown_research_tree(0, &mut belief);
+    let mut tuesday = g.clone();
+    tuesday.seed = 12;
+    tuesday.plan_on_the_shown_research_tree(0, &mut belief);
+    assert!(Arc::ptr_eq(&monday.rules, &tuesday.rules));
+}
