@@ -16,16 +16,6 @@
     ],
     "test": "air_surge_census_at_deployment_scale"
   },
-  "belief_pressure_census": {
-    "file": "src/ai/advanced/tests.rs",
-    "line": 24973,
-    "note": "factual mechanism census; run explicitly with --nocapture",
-    "ok": true,
-    "output": [
-      "belief-pressure census: 331/23566 city-turns with memory, 84/23566 memory-only, 18 recovery changes"
-    ],
-    "test": "belief_pressure_census"
-  },
   "blind_defense_census": {
     "file": "src/ai/advanced/tests.rs",
     "line": 25567,
