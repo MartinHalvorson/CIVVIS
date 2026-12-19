@@ -2487,26 +2487,6 @@ mod tests {
         // and is untouched, which is what this guard asks about — but v5 rows for
         // `advanced` straddle this change.
         assert!(civvis::ai::AdvancedAi::new().settler_commit);
-        // ⚠ SAME QUESTION, ASKED AGAIN FOR THE GARRISON-LOYALTY ARM.
-        //
-        // The `limitanei` portfolio insert in `strategic_policies` is guarded by
-        // `self.garrison_loyalty_policy`, and BOTH the anchor and the stock
-        // entrant leave it false — only the eval-only arm
-        // `advanced_garrison_loyalty` turns it on. So the source fingerprint
-        // moved while the legacy path did not, and the re-pin below is free.
-        //
-        // Checked rather than asserted in a comment, because the last time this
-        // was written down instead of tested the written claim was wrong.
-        assert!(
-            !civvis::ai::AdvancedAi::legacy().garrison_loyalty_policy,
-            "advanced_v1 must not slot limitanei; if it ever does, the frozen \
-             anchor moves and the fingerprint below says so"
-        );
-        assert!(
-            !civvis::ai::AdvancedAi::new().garrison_loyalty_policy,
-            "the stock entrant must not slot limitanei either — the arm measured \
-             a null and ships OFF"
-        );
         // ⚠ SAME QUESTION, ASKED AGAIN FOR THE NUCLEAR LANE.
         //
         // The wmd-strike doctrine's wider gate (Recovery/threatened besides

@@ -8656,30 +8656,6 @@ fn diagnostic_how_often_is_a_city_garrisoned_and_under_loyalty_pressure() {
 }
 
 #[test]
-fn the_garrison_loyalty_arm_actually_slots_limitanei() {
-    let build = |flag: bool| {
-        let mut g = Game::new(2, 24, 16, 91, 200, 0);
-        g.players[0].government = Some("chiefdom".to_string());
-        g.players[0].civics.insert(crate::name!("early_empire"));
-        let mut ai = AdvancedAi::new();
-        ai.garrison_loyalty_policy = flag;
-        ai.strategic_policies(&mut g, 0, GrandStrategy::Expansion);
-        g.players[0].policies.contains(&crate::name!("limitanei"))
-    };
-
-    assert!(
-        build(true),
-        "the arm exists to price `limitanei`; if the flag does not put the card \
-             in a slot the A/B measures control against control"
-    );
-    assert!(
-        !build(false),
-        "control must keep today's behaviour — `limitanei` is slotted 0 times \
-             in 83 live runs and the arm must be the only thing that changes that"
-    );
-}
-
-#[test]
 fn live_wartime_bankruptcy_slots_the_available_maintenance_discount() {
     let build = |live_war_economy: bool, treasury: f64, successor_unlocked: bool| {
         let mut game = Game::new(2, 24, 16, 79_098, 200, 0);

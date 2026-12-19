@@ -2802,30 +2802,6 @@ pub struct AdvancedAi {
     /// 3/7-turn pair rather than the 29-turn satellite, reserves live and
     /// queued claims four tiles apart, and requires a lawful future route.
     pub settler_factory_coordination: bool,
-    /// Slot `limitanei` (+2 Loyalty in cities with a garrison) when expanding or
-    /// conquering.
-    ///
-    /// **Measured before building.** Across 73 completed live runs of >=200 turns,
-    /// 59% lose at least one city, and runs that hold everything finish on a median
-    /// score of 452 against 236 for runs that lose one — while peaking at a similar
-    /// size (5 vs 4), so it is holding rather than expanding that separates them.
-    /// Splitting 192 city losses by the loyalty reading in the last snapshot before
-    /// each city vanished: 51% at loyalty >=95 (conquest), **42% below 70 (revolt)**.
-    ///
-    /// `limitanei` is the direct answer to that 42%: `data/policies.json` gives it
-    /// `civic: early_empire` — an ancient civic every run researches — a MILITARY
-    /// slot, and `garrison_loyalty: 2`, which the engine already applies at
-    /// `Game::loyalty_delta`. It is slotted **0 times in 83 runs**, because
-    /// `strategic_policies` chooses from the hardcoded lists below and the card
-    /// appears nowhere in this file. Not mispriced — not on the menu.
-    ///
-    /// ⚠⚠ **OFF BY DEFAULT AND THIS IS THE POINT.** Everything above is a
-    /// mechanism, and a mechanism is not an effect size. Stranded settlers occur in
-    /// 38% of runs, have a per-run detector and an offline reproduction, and make
-    /// NO difference to final cities — 3.0 median whether or not a run strands one.
-    /// So this ships as an arm to be priced by `ai_eval`, not as a default. If it
-    /// does not separate, say so and leave it off.
-    pub garrison_loyalty_policy: bool,
     /// Where the city-target ramp starts. Configured controls retain three;
     /// production Advanced starts at [`PRODUCTION_CITY_TARGET_FLOOR`].
     ///
