@@ -1486,7 +1486,7 @@ fn rush_route_targets_are_frozen_after_the_first_complete_capital_state() {
 }
 
 #[test]
-fn expansion_dispatch_and_late_window_are_independent_on_online() {
+fn the_expansion_window_and_dispatch_on_online() {
     let mut game = Game::new_with(GameOptions {
         speed: "online".to_string(),
         ..GameOptions::new(1, 30, 18, 7_114, 250, 0)
@@ -1512,28 +1512,15 @@ fn expansion_dispatch_and_late_window_are_independent_on_online() {
     let stock = AdvancedAi::new();
     let mut dispatcher = AdvancedAi::new();
     dispatcher.expansion_dispatch = true;
-    let mut late = AdvancedAi::new();
-    late.late_expansion = true;
-    let mut combined = AdvancedAi::new();
-    combined.expansion_dispatch = true;
-    combined.late_expansion = true;
 
     game.turn = 197;
     assert!(stock.adaptive_expansion_window_open(&game));
-    assert!(late.adaptive_expansion_window_open(&game));
     game.turn = 198;
     assert!(!stock.adaptive_expansion_window_open(&game));
-    assert!(late.adaptive_expansion_window_open(&game));
-    game.turn = 216;
-    assert!(combined.adaptive_expansion_window_open(&game));
-    game.turn = 217;
-    assert!(!combined.adaptive_expansion_window_open(&game));
 
     assert!(!stock.adaptive_expansion_dispatches(&plan, None));
     assert!(dispatcher.adaptive_expansion_dispatches(&plan, None));
-    assert!(!late.adaptive_expansion_dispatches(&plan, None));
-    assert!(combined.adaptive_expansion_dispatches(&plan, None));
-    assert!(!combined.adaptive_expansion_dispatches(&plan, Some(VictoryTarget::Culture)));
+    assert!(!dispatcher.adaptive_expansion_dispatches(&plan, Some(VictoryTarget::Culture)));
 
     let targeted = AdvancedAi::targeting(VictoryTarget::Culture);
     game.turn = game.standard_duration(175) - 1;
@@ -3833,7 +3820,7 @@ fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn()
     assert_eq!(
         AdvancedAi::stock_power_plant_value(&game, 0, "coal").to_bits(),
         original_stock_value.to_bits(),
-        "the default-off path must preserve the stock expression bit for bit"
+        "the stock expression keeps its evaluation order bit for bit"
     );
     game.climate_phase = 0;
     let recommission = Item::Project {
@@ -3856,69 +3843,12 @@ fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn()
     let coal = Item::Project {
         project: crate::name!("convert_reactor_to_coal"),
     };
-    let oil = Item::Project {
-        project: crate::name!("convert_reactor_to_oil"),
-    };
     let nuclear = Item::Project {
         project: crate::name!("convert_reactor_to_uranium"),
     };
     assert!(
         ai.production_value(&game, 0, city, &nuclear, &plan, &counts)
             > ai.production_value(&game, 0, city, &coal, &plan, &counts)
-    );
-
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("oil"), 10.0);
-    let mut marginal = ai.clone();
-    marginal.reactor_marginal = true;
-    assert!(
-        marginal.production_value(&game, 0, city, &coal, &plan, &counts) < -9_000.0,
-        "coal is worse than the current oil plant at climate phase six"
-    );
-    assert!(
-        marginal.production_value(&game, 0, city, &nuclear, &plan, &counts) > 0.0,
-        "uranium is a strict improvement over the current oil plant"
-    );
-    assert_eq!(
-        ai.production_value(&game, 0, city, &recommission, &plan, &counts),
-        marginal.production_value(&game, 0, city, &recommission, &plan, &counts),
-        "the treatment must not change non-conversion scoring"
-    );
-
-    game.cities.get_mut(&city).unwrap().buildings =
-        vec![crate::name!("factory"), crate::name!("nuclear_power_plant")];
-    assert!(marginal.production_value(&game, 0, city, &coal, &plan, &counts) < -9_000.0);
-    assert!(marginal.production_value(&game, 0, city, &oil, &plan, &counts) < -9_000.0);
-
-    game.climate_phase = 0;
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("coal"), 50.0);
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("uranium"), 0.0);
-    assert!(
-        marginal.production_value(&game, 0, city, &coal, &plan, &counts) > 0.0,
-        "a real fuel/climate utility reversal must remain eligible"
-    );
-
-    game.cities.get_mut(&city).unwrap().buildings = vec![crate::name!("factory")];
-    assert!(
-        marginal.production_value(&game, 0, city, &nuclear, &plan, &counts) < -9_000.0,
-        "a missing current plant fails closed"
-    );
-    assert!(
-        ai.production_value(&game, 0, city, &nuclear, &plan, &counts) > -9_000.0,
-        "the default-off controller retains stock absolute valuation"
-    );
-    game.cities.get_mut(&city).unwrap().buildings.extend([
-        crate::name!("oil_power_plant"),
-        crate::name!("nuclear_power_plant"),
-    ]);
-    assert!(
-        marginal.production_value(&game, 0, city, &coal, &plan, &counts) < -9_000.0,
-        "an impossible multiple-plant state fails closed"
     );
 }
 
@@ -6874,12 +6804,6 @@ fn the_shipped_diplomacy_lane_reads_zero_until_it_has_already_been_played() {
         shipped.victory_focus(&game, 0).strategy,
         GrandStrategy::Diplomacy,
         "and so the lane cannot be chosen"
-    );
-    // The one key cut for this lock is unreachable: `diplomatic_opening` has
-    // no registry row, so nothing in the tree can set it.
-    assert!(
-        !GENES.iter().any(|gene| gene.field == "diplomatic_opening"),
-        "diplomatic_opening is an orphaned flag, not a gene"
     );
 }
 

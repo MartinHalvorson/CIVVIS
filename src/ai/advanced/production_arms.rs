@@ -695,8 +695,7 @@ impl AdvancedAi {
         } = *frame;
         let spec = &g.rules.wonders[wonder];
         let science_target = self.victory_target == Some(VictoryTarget::Science);
-        let wonder_civ =
-            !self.civ_blind && matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
+        let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
         let continuing_wonder = city.queue.first() == Some(item)
             || (self.victory_planning && g.item_invested_production(cid, item) > 0.0);
         // A Domination contract needs production for its campaign,
@@ -1031,19 +1030,8 @@ impl AdvancedAi {
                         || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
                     {
                         -10_000.0
-                    } else if !self.reactor_marginal {
-                        Self::stock_power_plant_value(g, pid, target)
-                    } else if let Some(current) = Self::current_power_plant(city) {
-                        let target_utility = Self::power_plant_utility(g, pid, target);
-                        let improvement =
-                            target_utility - Self::power_plant_utility(g, pid, current);
-                        if improvement > f64::EPSILON {
-                            improvement
-                        } else {
-                            -10_000.0
-                        }
                     } else {
-                        -10_000.0
+                        Self::stock_power_plant_value(g, pid, target)
                     }
                 }
                 "carbon_recapture" => {

@@ -2791,7 +2791,7 @@ pub struct AdvancedAi {
     /// invisible. On, a unit earns up to +45 for leading its role's
     /// strength-per-production and +85 while it is this civilization's own
     /// unique — a window the tech tree closes, which is what makes a unique
-    /// "almost always great value" while it lasts. Respects `civ_blind`.
+    /// "almost always great value" while it lasts.
     ///
     /// Off by default; evaluator arm `advanced_unit_efficiency`.
     pub unit_cost_efficiency: bool,
@@ -3043,10 +3043,6 @@ pub struct AdvancedAi {
     /// So this ships as an arm to be priced by `ai_eval`, not as a default. If it
     /// does not separate, say so and leave it off.
     pub garrison_loyalty_policy: bool,
-    /// Remove only the absolute `standard_duration(300)` cap from adaptive
-    /// expansion's existing deadline. Default-off evaluator treatment; the
-    /// endgame reserve remains unchanged.
-    pub late_expansion: bool,
     /// Let an adaptive Expansion plan reach the already-shipped Advanced
     /// production routine after the four-build opening. Default-off evaluator
     /// treatment; Recovery and explicit victory targets retain their existing
@@ -3467,38 +3463,6 @@ pub struct AdvancedAi {
     pub city_strategy_breadbasket: bool,
     pub city_strategy_comparative: bool,
     pub city_strategy_pressure: bool,
-    /// Value a power-plant conversion only by the utility gained over the
-    /// plant the city already owns.
-    ///
-    /// **Off by default.** Stock scores every legal conversion by the target
-    /// plant's absolute fuel/climate utility. Because the current plant alone
-    /// is illegal, that makes the runner-up attractive immediately after the
-    /// best plant finishes and creates a deterministic conversion cycle. The
-    /// evaluator-only runner subtracts the exact same utility for the current
-    /// plant and rejects anything that is not a strict improvement. See
-    /// `docs/REACTOR_CONVERSION.md`.
-    pub reactor_marginal: bool,
-    /// Ignore every by-name civilization signal in the decision layer.
-    ///
-    /// An **ablation**, not a strategy. `docs/GENOME.md`'s rule is that a null
-    /// on selection is uninterpretable without the ceiling beside it: before
-    /// asking whether per-civilization openings could be *better*, ask what
-    /// the civilization-aware code already there is *worth*. This is that
-    /// question, asked the cheapest honest way — by taking it away.
-    ///
-    /// Six sites, all decision-layer rather than mechanics: the Greece
-    /// culture-lane preference and its +45 culture floor, the China +45
-    /// science floor, the +55 unique-unit bonus in `tech_value`, and the
-    /// `Egypt | China` wonder exemption in `production_value` (twice). It
-    /// deliberately does **not** touch which unique unit or district a
-    /// civilization may build — that is mechanics, and ablating it would
-    /// measure the uniques rather than the decisions about them.
-    ///
-    /// Reachable as the `advanced_civ_blind` entrant. A large cost means the
-    /// civilization-aware code carries real weight and better per-
-    /// civilization play could exist. A small cost bounds the layer, the way
-    /// deleting the opening book bounded that one at −0.003.
-    pub civ_blind: bool,
 
     /// Whether this empire reacts at all to a rival closing on a victory.
     ///
@@ -3938,50 +3902,6 @@ pub struct AdvancedAi {
     /// Firaxis-only, alongside `tally_culture`: it prices the Settler seat's
     /// tally. Off for ordinary and frozen controllers.
     pub culture_building_debt: bool,
-    /// A specialty district owes its own buildings, whatever the lane.
-    ///
-    /// ★★★★★ THE SEAT BUILDS THE DISTRICT AND NEVER THE BUILDING INSIDE IT.
-    /// Measured on the live Settler seat, 2026-08-18/19: run
-    /// `civvis-20260819T000800Z` reached turn 205 with EIGHT Campuses and
-    /// SIX Theater Squares and not one Library, University or Amphitheater —
-    /// 174 produce orders, zero for any of the three, science 84 against the
-    /// best rival's 172, culture 99 against 303. The four games launched
-    /// after 18:50Z that day held 4/3/0, 3/0/0, 8/5/5 and 8/0/0
-    /// campus/library/university at their end; the two wins of the same day
-    /// held 8/8/6 and 12/12/12, and even those started their first Library
-    /// at turns 99 and 125.
-    ///
-    /// The cause is the ranking, not the actuator: 171 of 174 orders applied.
-    /// A persistent replay of the run with the candidate table printed shows
-    /// the Library legal on 133 city-turns at a median value of **23** while
-    /// the winner of the queue stood a median **55 higher**: Builders (21
-    /// wins over it), Theater Squares (20), Harbors (10), Spies (8), Baths
-    /// (7), Granaries (7), Settlers (6), wonders. The building's whole price
-    /// is `yield_value * 42` plus `RESEARCH_BUILDING_DEBT` decaying with the
-    /// game, and under the Diplomacy lane a beaker weighs 1.2 — so +2 science
-    /// prices at ~100 raw where the Campus that hosts it was priced with
-    /// `balanced_core` (130) and `RESEARCH_CAMPUS_COVERAGE` (300) on top of
-    /// its yields. The empire buys the expensive half of a research city on
-    /// the district's coverage terms and then prices the cheap half on yields
-    /// alone; the same asymmetry holds for every specialty district and its
-    /// chain (Market, Lighthouse, Workshop, Amphitheater, Shrine, Barracks).
-    ///
-    /// And on the Theater Square the building never even reaches the price:
-    /// under any explicit victory target but Culture the great-work veto
-    /// returns `-10_000` BEFORE `culture_building_debt` is computed, so on the
-    /// `--victory diplomatic` seat that treatment is dead code — the eight
-    /// Amphitheaters of the 2026-08-18 07:43 win were all ordered by the
-    /// idle-Great-Writer activation path, none by the queue.
-    ///
-    /// Classify the non-Culture great-work-building veto by the building's
-    /// district rather than by the presence of a Great Work slot.
-    ///
-    /// This evaluator-only treatment keeps Theater Square buildings out of a
-    /// non-Culture lane (including a slotless Marae), while allowing unrelated
-    /// Government Plaza buildings such as National History Museum to be valued
-    /// on their own merits. Production retains the historical slot-keyed veto
-    /// until the controlled deployment comparison has a result.
-    pub great_work_veto_by_district: bool,
     /// Bank an envoy the plan has no positive use for.
     ///
     /// ★★★★ `advanced_envoys` spends EVERY held envoy each turn (`while
@@ -4452,12 +4372,6 @@ pub struct AdvancedAi {
     /// diplomatic victory needs come from the Congress and its competitions,
     /// and none of them were priced.
     pub competition_victory_points: bool,
-
-    /// Let the Diplomacy lane be entered before it has already succeeded.
-    ///
-    /// Off by default; evaluator arm `advanced_diplomatic_opening`. See
-    /// `AdvancedAi::diplomatic_opening_score`.
-    pub diplomatic_opening: bool,
 
     /// Whether the Recovery power gap is measured against the war we are
     /// actually fighting, or against the strongest empire on the board.
@@ -9570,17 +9484,9 @@ pub(crate) const PROPHET_RACE_OPENING_TECHS: usize = 2;
 /// city for the research fee alone.
 pub(crate) const RELIGIOUS_OPENING_CITIES: usize = 2;
 
-/// What an open Diplomacy lane is worth before it has produced anything.
-///
-/// Religion's own opening figure, copied rather than chosen: see
-/// `AdvancedAi::diplomatic_opening_score` for why a mirrored number is the
-/// point and a tuned one would not be.
-const DIPLOMATIC_OPENING: i64 = 46;
-
 /// What a victory lane must read before it is worth defending against a war
 /// somebody else started.
 ///
-/// The same mirrored figure as `DIPLOMATIC_OPENING`, and for the same reason:
 /// 46 is Religion's own commitment floor — the number this planner already
 /// treats as "real enough to organise an empire around" the moment
 /// `religious_opening_viable` says a Prophet is still gettable. Copied rather
@@ -13300,56 +13206,6 @@ impl AdvancedAi {
             .map(|(_, _, _, _, cid)| cid)
     }
 
-    /// What the Diplomacy lane is worth *before* it has produced anything.
-    ///
-    /// ⚠ **The asymmetry this repairs.** Every other lane in `best_lane` scores
-    /// prospectively — Religion is handed **46** for nothing more than
-    /// `religious_opening_viable`, and 55 once a rival has founded. Diplomacy
-    /// alone scored `dvp * 5 + suzerain * 6`, which is **purely
-    /// retrospective**: zero until the empire already holds diplomatic points
-    /// or a suzerainty. The lane is chosen by an argmax over those scores, so a
-    /// zero cannot be chosen, and a lane that is never chosen never emits the
-    /// influence that would raise the score. **A self-fulfilling zero**, and it
-    /// shows: the adaptive census puts Diplomacy at **0.9% of observed
-    /// player-turns** against Conquest's 26%, while diplomatic victories (19)
-    /// and domination victories (22) arrive at nearly the same rate.
-    ///
-    /// The prize is on record as the largest in the repository.
-    /// `Grant::Suzerain` — suzerain of every met city-state — measured
-    /// **56.7% against a 22.7% control**, p=0.0000 over 400 maps (PR #602),
-    /// larger than the expansion grant, and unlike expansion it is a decision
-    /// the agent makes. The envoy census then found the pool sits at **0.00
-    /// unspent**, which reads as a resource gap — but a lane that is never
-    /// entered is exactly why the resource is never produced.
-    ///
-    /// **The number is mirrored, not tuned.** It is Religion's own opening
-    /// figure, so Diplomacy loses every tie to Religion — deliberately, because
-    /// Religion is the lane that actually converts here (88% of wins). What
-    /// this can win is the argmax against **Conquest and Expansion, which score
-    /// 0**, in the games where the religious opening is closed. That is the
-    /// 26%-of-turns lane converting at 4%.
-    ///
-    /// Zero unless diplomatic victory is enabled and some met city-state is
-    /// still unclaimed, so a game without the condition or without a free minor
-    /// is untouched.
-    fn diplomatic_opening_score(&self, g: &Game, pid: usize) -> i64 {
-        if !self.diplomatic_opening || !g.victory_conditions.diplomatic {
-            return 0;
-        }
-        let claimable = g.players.iter().any(|minor| {
-            minor.alive
-                && minor.is_minor
-                && !minor.is_barbarian
-                && g.has_met(pid, minor.id)
-                && g.suzerain_of(minor.id) != Some(pid)
-        });
-        if claimable {
-            DIPLOMATIC_OPENING
-        } else {
-            0
-        }
-    }
-
     /// How much of the Culture bar this empire will have cleared when the
     /// clock stops, at the rates the engine is publishing now, as a percentage.
     ///
@@ -13707,15 +13563,7 @@ impl AdvancedAi {
                     && g.suzerain_of(minor.id) == Some(pid)
             })
             .count() as i64;
-        // The forecast can only RAISE the reading -- it is folded in with the
-        // banked tally's own `max`, exactly as `diplomatic_opening_score` is,
-        // so a seat that has already earned a higher number keeps it and the
-        // gene's effect stays one-directional and analysable. See
-        // `diplomatic_lane_forecast_score`.
-        let diplomacy = (player.dvp * 5 + suzerain * 6)
-            .clamp(0, 100)
-            .max(self.diplomatic_opening_score(g, pid))
-            .max(i64::from(0)) as i32;
+        let diplomacy = (player.dvp * 5 + suzerain * 6).clamp(0, 100) as i32;
 
         [science, culture, religion, diplomacy]
     }
@@ -13731,7 +13579,7 @@ impl AdvancedAi {
             };
         }
         if !self.victory_planning {
-            let preferred = if !self.civ_blind && g.players[pid].civ == "Greece" {
+            let preferred = if g.players[pid].civ == "Greece" {
                 GrandStrategy::Culture
             } else {
                 GrandStrategy::Science
@@ -13755,7 +13603,7 @@ impl AdvancedAi {
         }
         let player = &g.players[pid];
         let [science, culture, religion, diplomacy] = self.lane_progress_table(g, pid);
-        let science = science.max((!self.civ_blind && player.civ == "China") as i32 * 45);
+        let science = science.max((player.civ == "China") as i32 * 45);
 
         let candidates = [
             VictoryFocus {
@@ -13764,7 +13612,7 @@ impl AdvancedAi {
             },
             VictoryFocus {
                 strategy: GrandStrategy::Culture,
-                progress: culture.max((!self.civ_blind && player.civ == "Greece") as i32 * 45),
+                progress: culture.max((player.civ == "Greece") as i32 * 45),
             },
             VictoryFocus {
                 strategy: GrandStrategy::Religion,
@@ -14402,16 +14250,8 @@ impl AdvancedAi {
         g.turn < Self::stock_expansion_deadline(g)
     }
 
-    fn late_expansion_window_open(g: &Game) -> bool {
-        g.turn < Self::late_expansion_deadline(g)
-    }
-
     fn adaptive_expansion_window_open(&self, g: &Game) -> bool {
-        if self.late_expansion {
-            Self::late_expansion_window_open(g)
-        } else {
-            Self::expansion_window_open(g)
-        }
+        Self::expansion_window_open(g)
     }
 
     /// The interval the late-window treatment adds over stock. This is
@@ -20312,22 +20152,12 @@ impl AdvancedAi {
         }
     }
 
-    /// Preserve the stock expression's exact left-to-right floating-point
-    /// evaluation order while the treatment flag is off.
     fn stock_power_plant_value(g: &Game, pid: usize, resource: &str) -> f64 {
         let Some((stock_value, clean_value)) = Self::power_plant_weights(resource) else {
             return f64::NEG_INFINITY;
         };
         450.0
             + g.strategic_stockpile(pid, Name::new(resource)).min(50.0) * stock_value
-            + g.climate_phase as f64 * clean_value
-    }
-
-    fn power_plant_utility(g: &Game, pid: usize, resource: &str) -> f64 {
-        let Some((stock_value, clean_value)) = Self::power_plant_weights(resource) else {
-            return f64::NEG_INFINITY;
-        };
-        g.strategic_stockpile(pid, Name::new(resource)).min(50.0) * stock_value
             + g.climate_phase as f64 * clean_value
     }
 
@@ -21689,7 +21519,6 @@ impl AdvancedAi {
                         0.0
                     };
                     let unique_window = if self.unit_cost_efficiency
-                        && !self.civ_blind
                         && spec.unique_to.as_deref() == Some(g.players[pid].civ.as_str())
                     {
                         85.0
@@ -21817,13 +21646,7 @@ impl AdvancedAi {
                 if self.diplomatic_lane_refuses_fossil_power(building.as_str()) {
                     return -10_000.0;
                 }
-                let great_work_vetoed = if self.great_work_veto_by_district {
-                    spec.district
-                        .map(|district| g.district_family(district))
-                        .is_some_and(|family| family == crate::name!("theater_square"))
-                } else {
-                    !spec.great_work_slots.is_empty()
-                };
+                let great_work_vetoed = !spec.great_work_slots.is_empty();
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed
@@ -21836,8 +21659,7 @@ impl AdvancedAi {
                     return -10_000.0;
                 }
                 if spec.wonder {
-                    let wonder_civ =
-                        !self.civ_blind && matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
+                    let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
                     if threatened
                         || city.buildings.len() < 3
                         || turns > remaining_turns * 0.65

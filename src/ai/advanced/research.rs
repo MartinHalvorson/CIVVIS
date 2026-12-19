@@ -1774,7 +1774,7 @@ impl AdvancedAi {
                 } else {
                     g.rules.civs[&g.players[pid].civ].unique_unit.as_deref() == Some(name)
                 };
-                if !self.civ_blind && ours {
+                if ours {
                     value += 55.0;
                 }
             }
