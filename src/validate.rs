@@ -231,7 +231,7 @@ fn world_events(check: &mut Check) {
             );
         }
         for (name, len) in [
-            ("pillage_chance", spec.pillage_chance.len()),
+            ("damage", spec.damage.len()),
             ("fertility_chance", spec.fertility_chance.len()),
             (
                 "fertility_production_chance",

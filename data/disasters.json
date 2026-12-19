@@ -3,8 +3,28 @@
     "per_game": 3.0,
     "per_intensity_tiers": [[0.0, 0.0, 0.0], [3.0, 2.0, 1.0], [4.0, 2.5, 1.5], [6.0, 4.0, 2.0], [2.0, 4.0, 6.0]],
     "severities": 3,
-    "unit_damage": 25.0,
-    "pillage_chance": [1.0, 1.0, 1.0],
+    "damage": [
+      {
+        "improvement_pillaged": 1.0,
+        "building_pillaged": 1.0
+      },
+      {
+        "improvement_destroyed": 0.75,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.75,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.2,
+        "land_units": [1.0, 40.0, 60.0]
+      },
+      {
+        "improvement_destroyed": 0.8,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.8,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.35,
+        "land_units": [1.0, 60.0, 80.0]
+      }
+    ],
     "fertility_chance": [0.35, 0.5, 0.75],
     "fertility_production_chance": [0.15, 0.25, 0.35],
     "population_loss": [0, 1, 2],
@@ -14,8 +34,28 @@
     "per_game": 12.0,
     "per_intensity_tiers": [[0.0, 0.0, 0.0], [1.5, 1.0, 0.6], [2.0, 1.5, 1.0], [3.0, 2.0, 1.5], [1.5, 2.0, 3.0]],
     "severities": 3,
-    "unit_damage": 20.0,
-    "pillage_chance": [0.5, 0.8, 1.0],
+    "damage": [
+      {
+        "improvement_pillaged": 1.0,
+        "building_pillaged": 1.0
+      },
+      {
+        "improvement_destroyed": 0.5,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.5,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.15,
+        "land_units": [1.0, 30.0, 50.0]
+      },
+      {
+        "improvement_destroyed": 0.8,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.8,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.25,
+        "land_units": [1.0, 50.0, 70.0]
+      }
+    ],
     "fertility_chance": [0.233, 0.333, 0.483],
     "fertility_production_chance": [0.0, 0.183, 0.267],
     "population_loss": [0, 0, 1],
@@ -25,8 +65,6 @@
     "per_game": 5.0,
     "per_intensity_tiers": [[0.0, 0.0], [15.0, 3.0], [23.0, 5.0], [30.0, 15.0], [15.0, 30.0]],
     "severities": 2,
-    "unit_damage": 0.0,
-    "pillage_chance": [1.0, 1.0],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
     "population_loss": [0, 0],
@@ -37,8 +75,26 @@
     "per_game": 8.0,
     "per_intensity_tiers": [[0.0, 0.0], [10.0, 2.0], [15.0, 3.0], [20.0, 10.0], [10.0, 20.0]],
     "severities": 2,
-    "unit_damage": 30.0,
-    "pillage_chance": [0.5, 1.0],
+    "damage": [
+      {
+        "improvement_destroyed": 0.25,
+        "improvement_pillaged": 0.5,
+        "district_pillaged": 0.15,
+        "building_pillaged": 0.4,
+        "coastal_lowland_pillaged": 1.0,
+        "naval_units": [0.6, 40.0, 60.0]
+      },
+      {
+        "improvement_destroyed": 0.5,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.5,
+        "building_pillaged": 1.0,
+        "coastal_lowland_pillaged": 1.0,
+        "civilian_killed": 0.2,
+        "land_units": [1.0, 40.0, 60.0],
+        "naval_units": [1.0, 60.0, 80.0]
+      }
+    ],
     "fertility_chance": [0.3, 0.45],
     "fertility_production_chance": [0.0, 0.15],
     "population_loss": [0, 1],
@@ -50,8 +106,23 @@
     "per_game": 6.0,
     "per_intensity_tiers": [[0.0, 0.0], [10.0, 2.0], [15.0, 3.0], [20.0, 10.0], [10.0, 20.0]],
     "severities": 2,
-    "unit_damage": 30.0,
-    "pillage_chance": [0.75, 1.0],
+    "damage": [
+      {
+        "improvement_destroyed": 0.35,
+        "improvement_pillaged": 0.75,
+        "district_pillaged": 0.2,
+        "building_pillaged": 0.6
+      },
+      {
+        "improvement_destroyed": 0.75,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.75,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.2,
+        "land_units": [1.0, 40.0, 60.0],
+        "naval_units": [1.0, 40.0, 60.0]
+      }
+    ],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
     "population_loss": [0, 1],
@@ -63,8 +134,23 @@
     "per_game": 6.0,
     "per_intensity_tiers": [[0.0, 0.0], [5.0, 1.0], [8.0, 2.0], [10.0, 5.0], [5.0, 10.0]],
     "severities": 2,
-    "unit_damage": 20.0,
-    "pillage_chance": [0.5, 1.0],
+    "damage": [
+      {
+        "improvement_destroyed": 0.25,
+        "improvement_pillaged": 0.5,
+        "district_pillaged": 0.15,
+        "building_pillaged": 0.4
+      },
+      {
+        "improvement_destroyed": 0.5,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.5,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.2,
+        "land_units": [1.0, 40.0, 60.0],
+        "naval_units": [0.6, 40.0, 60.0]
+      }
+    ],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.0, 0.0],
     "population_loss": [0, 0],
@@ -76,8 +162,23 @@
     "per_game": 6.0,
     "per_intensity_tiers": [[0.0, 0.0], [5.0, 1.0], [8.0, 2.0], [10.0, 5.0], [5.0, 10.0]],
     "severities": 2,
-    "unit_damage": 20.0,
-    "pillage_chance": [0.75, 1.0],
+    "damage": [
+      {
+        "improvement_destroyed": 0.35,
+        "improvement_pillaged": 0.75,
+        "district_pillaged": 0.2,
+        "building_pillaged": 0.6
+      },
+      {
+        "improvement_destroyed": 0.75,
+        "improvement_pillaged": 1.0,
+        "district_pillaged": 0.75,
+        "building_pillaged": 1.0,
+        "civilian_killed": 0.2,
+        "land_units": [1.0, 40.0, 60.0],
+        "naval_units": [0.6, 40.0, 60.0]
+      }
+    ],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.2, 0.3],
     "population_loss": [0, 0],

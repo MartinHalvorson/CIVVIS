@@ -404,11 +404,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // wonders (`Features_XP2.ValidDistrictPlacement`), and a river floods as
     // often as the three flood rows of `RandomEvent_Frequencies` say.
     // 2026-12-18: every disaster class follows its `RandomEvent_Frequencies`
-    // rows severity by severity, and storms and eruptions pillage at their
-    // shipped `IMPROVEMENT_PILLAGED` rates.
+    // rows severity by severity, and every class damages a tile by its
+    // shipped `RandomEvent_Damages` rows, each rolled on its own.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b34c40c789fca6f5"
+        "fnv1a64:531f80e4780087d1"
     );
 }
 

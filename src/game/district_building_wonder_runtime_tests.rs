@@ -1809,11 +1809,23 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .wonders
         .insert(crate::name!("great_bath"), position);
 
+    // The worst flood, made certain to pillage what it reaches.
+    let mut rng = crate::rng::Rng::new(1);
+    std::sync::Arc::make_mut(&mut game.rules)
+        .disasters
+        .get_mut("river_flood")
+        .unwrap()
+        .damage[2] = crate::rules::DisasterDamage {
+        improvement_pillaged: 1.0,
+        district_pillaged: 1.0,
+        building_pillaged: 1.0,
+        ..Default::default()
+    };
     let score_before = game.players[0].era_score;
-    game.resolve_flood(&[position]);
+    game.resolve_flood(&[position], 3, &mut rng);
     assert!(!game.map.tiles[&position].pillaged);
     assert_eq!(game.map.tiles[&position].disaster_faith, 1.0);
-    game.resolve_flood(&[position]);
+    game.resolve_flood(&[position], 3, &mut rng);
     assert_eq!(game.map.tiles[&position].disaster_faith, 2.0);
     assert_eq!(game.players[0].era_score, score_before + 2);
 
@@ -1828,7 +1840,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .unwrap()
         .buildings
         .push(crate::name!("dar_e_mehr"));
-    game.resolve_flood(&[position]);
+    game.resolve_flood(&[position], 3, &mut rng);
     assert!(game.map.tiles[&position].pillaged);
     assert!(!game.cities[&city]
         .pillaged_buildings
@@ -2426,4 +2438,32 @@ fn a_native_wartime_concert_offer_keeps_minor_pillaged_and_unit_state_guards() {
     assert!(game
         .apply(0, &Action::PerformConcert { unit: band })
         .is_err());
+}
+
+/// ★ A moderate river flood follows its two `RandomEvent_Damages` rows: it
+/// pillages each building it reaches and leaves the district standing and the
+/// army unhurt. One pillage roll used to take the district with them and
+/// wound every unit 20 HP, whatever the flood's size.
+#[test]
+fn a_moderate_flood_takes_the_buildings_and_spares_the_district_and_the_army() {
+    let (mut game, city, position) = one_city(774_409);
+    game.map.tiles.get_mut(&position).unwrap().feature =
+        Some(crate::name!("grassland_floodplains"));
+    install_district(&mut game, city, position, "holy_site");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("shrine"));
+    let warrior = game.spawn_unit("warrior", 0, position);
+    let hp = game.units[&warrior].hp;
+    game.resolve_flood(&[position], 1, &mut crate::rng::Rng::new(7));
+    assert!(
+        !game.map.tiles[&position].pillaged,
+        "a moderate flood pillages no district"
+    );
+    assert!(game.cities[&city]
+        .pillaged_buildings
+        .contains(&Name::new("shrine")));
+    assert_eq!(game.units[&warrior].hp, hp, "and wounds no one");
 }

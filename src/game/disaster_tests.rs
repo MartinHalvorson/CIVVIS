@@ -348,12 +348,21 @@ fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
         tile.pillaged = false;
     }
 
+    // The soil lands where the ash enriched the ground; make that certain,
+    // since the ring may be a single tile.
+    std::sync::Arc::make_mut(&mut game.rules)
+        .disasters
+        .get_mut("volcanic_eruption")
+        .unwrap()
+        .fertility_chance = vec![1.0; 3];
     game.resolve_eruption(volcano, 3);
 
     assert!(
-        ring.iter()
-            .any(|position| game.map.tiles[position].pillaged),
-        "a severity-3 eruption pillages what is built around the cone"
+        ring.iter().all(|position| {
+            let tile = &game.map.tiles[position];
+            tile.pillaged || tile.improvement.is_none()
+        }),
+        "a megacolossal eruption destroys or pillages every farm around the cone"
     );
     assert!(
         ring.iter()
@@ -549,7 +558,7 @@ fn an_eruption_leaves_production_fertility_and_not_only_food() {
         spec.fertility_chance = vec![1.0; 3];
         spec.fertility_production_chance = vec![1.0; 3];
         // Nothing may be pillaged out from under the fertility roll.
-        spec.pillage_chance = vec![0.0; 3];
+        spec.damage.clear();
     }
 
     game.resolve_eruption(volcano, 3);
@@ -585,7 +594,7 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
             .unwrap();
         spec.fertility_chance = vec![0.0; 3];
         spec.fertility_production_chance = vec![1.0; 3];
-        spec.pillage_chance = vec![0.0; 3];
+        spec.damage.clear();
     }
 
     game.resolve_eruption(volcano, 3);
@@ -1275,4 +1284,31 @@ fn every_disaster_follows_the_shipped_rows() {
         .count();
     // One in six, give or take about four standard deviations (29 each).
     assert!((880..=1_120).contains(&severe), "{severe} of {rolls}");
+}
+
+/// ★ A Category 4 hurricane harms only ships: its rows have
+/// `UNIT_DAMAGE_NAVAL` and no `UNIT_DAMAGE_LAND`. A Category 5 wounds every
+/// land unit it reaches by 40 to 60 HP. Both used to take a flat 30.
+#[test]
+fn a_category_four_hurricane_spares_the_army_ashore() {
+    let mut game = quiet_game();
+    let spec = game.rules.disasters["hurricane"].clone();
+    let land = *game
+        .map
+        .tiles
+        .keys()
+        .find(|position| {
+            !game.rules.is_water(&game.map.tiles[*position]) && game.units_at(**position).is_empty()
+        })
+        .unwrap();
+    let warrior = game.spawn_unit("warrior", 0, land);
+    let hp = game.units[&warrior].hp;
+    let mut rng = crate::rng::Rng::new(5);
+    for _ in 0..20 {
+        game.strike_disaster_tile(land, &spec, 1, None, &mut rng);
+    }
+    assert_eq!(game.units[&warrior].hp, hp);
+    game.strike_disaster_tile(land, &spec, 2, None, &mut rng);
+    let lost = hp - game.units[&warrior].hp;
+    assert!((40..=60).contains(&lost), "lost {lost}");
 }

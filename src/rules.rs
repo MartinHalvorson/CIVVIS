@@ -2566,6 +2566,53 @@ pub struct GoodyRewardSpec {
     pub reward: BTreeMap<String, f64>,
 }
 
+/// One severity's `RandomEvent_Damages` rows from `Expansion2_RandomEvents.xml`:
+/// on every tile the disaster reaches, each is rolled on its own.
+///
+/// A Category 4 hurricane destroys an improvement 25% of the time and
+/// otherwise pillages it half the time; it pillages a district 15% of the time
+/// and each of its buildings 40%; it harms only ships. Its Category 5 sister
+/// pillages everything it does not destroy, drowns a civilian one time in five
+/// and wounds every unit, at sea worse. A single pillage roll used to take the
+/// improvement, the district and all its buildings at once and wound every
+/// unit alike.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct DisasterDamage {
+    /// `IMPROVEMENT_DESTROYED`: the improvement is gone, not pillaged.
+    #[serde(default)]
+    pub improvement_destroyed: f64,
+    /// `IMPROVEMENT_PILLAGED`, for an improvement that was not destroyed.
+    #[serde(default)]
+    pub improvement_pillaged: f64,
+    /// `DISTRICT_PILLAGED`.
+    #[serde(default)]
+    pub district_pillaged: f64,
+    /// `BUILDING_PILLAGED`, rolled for each building on the tile.
+    #[serde(default)]
+    pub building_pillaged: f64,
+    /// `CoastalLowlandPercentage`: the improvement and district pillage chance
+    /// on a coastal lowland, where it is higher than the rows above.
+    #[serde(default)]
+    pub coastal_lowland_pillaged: f64,
+    /// `UNIT_KILLED_CIVILIAN`.
+    #[serde(default)]
+    pub civilian_killed: f64,
+    /// `UNIT_DAMAGE_LAND`: the chance, then the least and most HP taken.
+    #[serde(default)]
+    pub land_units: [f64; 3],
+    /// `UNIT_DAMAGE_NAVAL`, in the same shape.
+    #[serde(default)]
+    pub naval_units: [f64; 3],
+}
+
+impl DisasterDamage {
+    /// The HP a land unit caught in it expects to lose.
+    pub fn expected_land_damage(&self) -> f64 {
+        let [chance, least, most] = self.land_units;
+        chance * (least + most) / 2.0
+    }
+}
+
 /// One Gathering Storm random-disaster class.
 ///
 /// The shipped `Expansion2_RandomEvents.xml` rates are not published outside an
@@ -2595,12 +2642,10 @@ pub struct DisasterSpec {
     pub per_intensity_tiers: Vec<Vec<f64>>,
     #[serde(default = "one_u8")]
     pub severities: u8,
-    /// HP removed from every unit caught in the affected area.
+    /// What each severity does to a tile it reaches, mildest first: the
+    /// shipped `RandomEvent_Damages` rows. See [`DisasterDamage`].
     #[serde(default)]
-    pub unit_damage: f64,
-    /// Chance an improvement or district in the area is pillaged.
-    #[serde(default)]
-    pub pillage_chance: Vec<f64>,
+    pub damage: Vec<DisasterDamage>,
     /// Chance an affected tile gains a permanent point of FOOD fertility.
     ///
     /// Taken from `RandomEvent_Yields` in `Expansion2_RandomEvents.xml`, whose
@@ -2644,8 +2689,9 @@ impl DisasterSpec {
         list[(severity.max(1) as usize - 1).min(list.len() - 1)]
     }
 
-    pub fn pillage_chance(&self, severity: u8) -> f64 {
-        Self::tier(&self.pillage_chance, severity)
+    /// What this severity does to a tile; nothing when the class has no rows.
+    pub fn damage(&self, severity: u8) -> DisasterDamage {
+        Self::tier(&self.damage, severity)
     }
 
     pub fn fertility_chance(&self, severity: u8) -> f64 {
