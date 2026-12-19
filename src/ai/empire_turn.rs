@@ -89,11 +89,23 @@ impl BasicAi {
 
     /// How many tiles of this empire a per-tile pantheon effect would be paid
     /// on. Zero for an effect that is not paid per tile.
+    ///
+    /// Every one of these is a plot yield (`EFFECT_ADJUST_PLOT_YIELD`), paid
+    /// only while a citizen works the plot, and citizens work three rings
+    /// however far the borders reach. A plot in ring four or five counts for
+    /// nothing.
     fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
+        let workable_plots = || {
+            g.player_city_ids(pid).into_iter().flat_map(move |cid| {
+                let city = &g.cities[&cid];
+                city.owned_tiles.iter().copied().filter(move |&position| {
+                    g.wdist_capped(city.pos, position, crate::game::CITY_WORK_RANGE)
+                        <= crate::game::CITY_WORK_RANGE
+                })
+            })
+        };
         let worked_by = |improvement: &str, classes: &[&str]| -> f64 {
-            g.player_city_ids(pid)
-                .into_iter()
-                .flat_map(|cid| g.cities[&cid].owned_tiles.clone())
+            workable_plots()
                 .filter(|position| {
                     g.map.get(*position).is_some_and(|tile| {
                         !tile.pillaged
@@ -109,9 +121,7 @@ impl BasicAi {
                 .count() as f64
         };
         let any_improved = |classes: &[&str]| -> f64 {
-            g.player_city_ids(pid)
-                .into_iter()
-                .flat_map(|cid| g.cities[&cid].owned_tiles.clone())
+            workable_plots()
                 .filter(|position| {
                     g.map.get(*position).is_some_and(|tile| {
                         !tile.pillaged
@@ -130,9 +140,7 @@ impl BasicAi {
         // one `MODIFIER_CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD` each over a plot
         // test, so one closure answers all three.
         let owned_plots = |test: &dyn Fn(&crate::world::Tile, Pos) -> bool| -> f64 {
-            g.player_city_ids(pid)
-                .into_iter()
-                .flat_map(|cid| g.cities[&cid].owned_tiles.clone())
+            workable_plots()
                 .filter(|position| {
                     g.map
                         .get(*position)
@@ -169,8 +177,8 @@ impl BasicAi {
             // ⚠ The three Holy Site adjacency pantheons — Desert Folklore,
             // Dance of the Aurora, Sacred Path — are deliberately NOT priced
             // here, and the reason is the shape of this function rather than
-            // laziness. Everything above is paid on every qualifying tile the
-            // empire owns, so counting them IS the payout. An adjacency is paid
+            // laziness. Everything above is paid on every qualifying plot a
+            // citizen can work, so counting them IS the payout. An adjacency is paid
             // on at most the six plots around one district, so multiplying the
             // amount by "desert tiles owned" would price Desert Folklore at ten
             // times what it can ever pay on a desert start, which is exactly
