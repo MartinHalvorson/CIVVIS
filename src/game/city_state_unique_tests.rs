@@ -1607,8 +1607,12 @@ fn leading_sent_envoys_expand_borders_and_strengthen_the_city_state() {
         game.city_strength(minor_city) - without_envoys.city_strength(minor_city),
         3.0,
     );
+    let encampment = game
+        .city_district_family_position(&game.cities[&minor_city], crate::name!("encampment"))
+        .expect("the encampment stands");
     assert_close(
-        game.encampment_strength(minor_city) - without_envoys.encampment_strength(minor_city),
+        game.defending_district_strength(minor_city, encampment)
+            - without_envoys.defending_district_strength(minor_city, encampment),
         3.0,
     );
 
