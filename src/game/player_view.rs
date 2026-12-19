@@ -319,13 +319,20 @@ impl TerrainFlagsTable {
                 wonder_is_route_gold[id] = true;
             }
         }
+        // ★ A Great Work's Tourism decides which works each city houses
+        // (`housed_great_works_with_counts` fills the best slots first), and
+        // a housed work pays its city Culture. So Printing's
+        // `writing_tourism_pct` moves city yields although it names Tourism:
+        // it was skipped here, and a city's cached Culture outlived its owner
+        // learning Printing (`CIVVIS_CITY_YIELDS_CACHE_AUDIT`, 8-player Deity
+        // Islands, turn 108).
         let non_yield_tree_effect = |k: &str| {
             k.starts_with("harvest_")
                 || k.starts_with("chop_")
                 || k.starts_with("gdr_")
                 || k.ends_with("_embark")
                 || k.ends_with("_tourism")
-                || k.ends_with("_tourism_pct")
+                || (k.ends_with("_tourism_pct") && k != "writing_tourism_pct")
                 || matches!(
                     k,
                     "clear_marsh"

@@ -1961,10 +1961,11 @@ impl WorkedYieldTables {
             k.starts_with("gpp_")
                 || matches!(
                     k,
+                    // Not `art_artifact_tourism_pct` or `music_tourism_pct`:
+                    // a Great Work's Tourism decides which works each city
+                    // houses, and a housed work pays its city Culture.
                     "great_people_pct"
-                        | "art_artifact_tourism_pct"
                         | "incoming_tourism_pct"
-                        | "music_tourism_pct"
                         | "rock_band_any_promotion"
                         | "rock_band_concert_tourism_pct"
                         | "trade_partner_tourism_pct"
@@ -12592,6 +12593,24 @@ mod adj_yield_mask_tests {
         assert_eq!(after_clear.data.has_any, fresh.data.has_any);
         assert_eq!(after_clear.data.bits, fresh.data.bits);
         assert_eq!(after_clear.data.triggers, fresh.data.triggers);
+    }
+
+    /// ★ A Great Work's Tourism decides which works each city houses, and a
+    /// housed work pays its city Culture: Printing (Writing Tourism +100%),
+    /// Heritage Tourism (Art and Artifacts) and Satellite Broadcasts (Music)
+    /// all move a city's yields, so each must reach the yields key. Printing
+    /// did not, and a city's cached Culture outlived its owner learning it
+    /// (`CIVVIS_CITY_YIELDS_CACHE_AUDIT`, 8-player Deity Islands, turn 108).
+    #[test]
+    fn great_work_tourism_reaches_the_city_yields_key() {
+        let rules = crate::rules::Rules::shipped();
+        let techs = &crate::game::player_view::TerrainFlagsTable::get(&rules).tech_affects_yields;
+        assert!(techs[crate::name!("printing").id() as usize]);
+        let flags = &worked_yield_tables(&rules).policy_yield_flags;
+        for policy in ["heritage_tourism", "satellite_broadcasts"] {
+            let id = Name::new(policy).id() as usize;
+            assert_ne!(flags[id] & POLICY_FLAG_AFFECTS_YIELDS, 0, "{policy}");
+        }
     }
 
     #[test]
