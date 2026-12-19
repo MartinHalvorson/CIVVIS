@@ -45,8 +45,18 @@ fn quarry_city() -> (Game, u32, Pos, Pos) {
 fn stone_circles_pays_the_worked_quarry_only() {
     let (game, city, a, b) = quarry_city();
     let plan = game.city_citizen_plan(city);
-    let worked: Vec<Pos> = plan.worked_tiles.iter().copied().filter(|p| *p == a || *p == b).collect();
-    assert_eq!(worked.len(), 1, "one citizen, one quarry: {:?}", plan.worked_tiles);
+    let worked: Vec<Pos> = plan
+        .worked_tiles
+        .iter()
+        .copied()
+        .filter(|p| *p == a || *p == b)
+        .collect();
+    assert_eq!(
+        worked.len(),
+        1,
+        "one citizen, one quarry: {:?}",
+        plan.worked_tiles
+    );
     let faith = game.city_yields_model(city).faith;
     let mut without = game.clone();
     without.players[0].pantheon = None;
@@ -84,5 +94,8 @@ fn a_plot_read_with_or_without_its_city_pays_the_pantheon_alike() {
     let mut bare = game.clone();
     bare.players[0].pantheon = None;
     bare.board_written();
-    assert_eq!(without_city.faith - bare.player_tile_yields(0, a, &bare.map.tiles[&a]).faith, 2.0);
+    assert_eq!(
+        without_city.faith - bare.player_tile_yields(0, a, &bare.map.tiles[&a]).faith,
+        2.0
+    );
 }

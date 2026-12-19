@@ -1699,9 +1699,7 @@ fn the_added_pantheons_pay_per_improved_tile_at_the_shipped_amounts() {
         improved(&mut game, city, improvement, resource);
         // A plot yield reads the owner's knowledge: Iron pays once Bronze
         // Working shows it.
-        game.players[0]
-            .techs
-            .insert(crate::name!("bronze_working"));
+        game.players[0].techs.insert(crate::name!("bronze_working"));
         let read_yield = |game: &Game| {
             let ys = game.city_yields(city);
             match read {
