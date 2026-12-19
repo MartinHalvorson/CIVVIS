@@ -105,7 +105,8 @@ impl BasicAi {
             })
         };
         let worked_by = |improvement: &str, classes: &[&str]| -> f64 {
-            workable_plots().filter(|position| {
+            workable_plots()
+                .filter(|position| {
                     g.map.get(*position).is_some_and(|tile| {
                         !tile.pillaged
                             && tile.resource.as_deref().is_some_and(|resource| {
@@ -120,7 +121,8 @@ impl BasicAi {
                 .count() as f64
         };
         let any_improved = |classes: &[&str]| -> f64 {
-            workable_plots().filter(|position| {
+            workable_plots()
+                .filter(|position| {
                     g.map.get(*position).is_some_and(|tile| {
                         !tile.pillaged
                             && tile.resource.as_deref().is_some_and(|resource| {
@@ -138,7 +140,8 @@ impl BasicAi {
         // one `MODIFIER_CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD` each over a plot
         // test, so one closure answers all three.
         let owned_plots = |test: &dyn Fn(&crate::world::Tile, Pos) -> bool| -> f64 {
-            workable_plots().filter(|position| {
+            workable_plots()
+                .filter(|position| {
                     g.map
                         .get(*position)
                         .is_some_and(|tile| !tile.pillaged && test(tile, *position))

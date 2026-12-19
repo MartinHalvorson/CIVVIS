@@ -130,9 +130,9 @@ fn deer_beyond_the_third_ring_do_not_buy_the_hunt() {
     let centre = game.cities[&city].pos;
     // Twice the Deer the order's whole spread asks for, every one in ring
     // four or five.
-    let count = 2 * ((game.rules.beliefs.pantheon.len() as f64 * PANTHEON_PRIOR_STEP / 2.0)
-        .ceil() as usize
-        + 1);
+    let count = 2
+        * ((game.rules.beliefs.pantheon.len() as f64 * PANTHEON_PRIOR_STEP / 2.0).ceil() as usize
+            + 1);
     let far: Vec<_> = game
         .wdisk(centre, 5)
         .into_iter()
@@ -141,7 +141,11 @@ fn deer_beyond_the_third_ring_do_not_buy_the_hunt() {
         })
         .take(count)
         .collect();
-    assert_eq!(far.len(), count, "enough unowned plots in rings four and five");
+    assert_eq!(
+        far.len(),
+        count,
+        "enough unowned plots in rings four and five"
+    );
     for position in far {
         game.map.tiles.get_mut(&position).unwrap().owner_city = Some(city);
         game.cities
