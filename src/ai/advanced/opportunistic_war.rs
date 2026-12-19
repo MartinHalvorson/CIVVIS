@@ -620,7 +620,6 @@ impl AdvancedAi {
             pillage_tiles,
         });
         self.major_war_since = Some(g.turn);
-        self.war_census.declarations += 1;
         true
     }
 

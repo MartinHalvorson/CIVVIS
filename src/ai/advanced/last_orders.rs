@@ -71,7 +71,6 @@ pub enum OrderStep {
     Healing,
     Retreat,
     Explorer,
-    WarObjective,
     UpgradeReturn,
     SiegeDoctrine,
     RushSiege,
@@ -100,7 +99,7 @@ pub enum OrderStep {
 
 impl OrderStep {
     /// Every step, in the order the census prints them.
-    pub const ALL: [OrderStep; 45] = [
+    pub const ALL: [OrderStep; 44] = [
         OrderStep::Other,
         OrderStep::Unordered,
         OrderStep::TurnStart,
@@ -124,7 +123,6 @@ impl OrderStep {
         OrderStep::Healing,
         OrderStep::Retreat,
         OrderStep::Explorer,
-        OrderStep::WarObjective,
         OrderStep::UpgradeReturn,
         OrderStep::SiegeDoctrine,
         OrderStep::RushSiege,
@@ -174,7 +172,6 @@ impl OrderStep {
             OrderStep::Healing => "healing",
             OrderStep::Retreat => "retreat",
             OrderStep::Explorer => "explorer",
-            OrderStep::WarObjective => "war_objective",
             OrderStep::UpgradeReturn => "upgrade_return",
             OrderStep::SiegeDoctrine => "siege_doctrine",
             OrderStep::RushSiege => "rush_siege",

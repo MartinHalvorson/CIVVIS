@@ -161,13 +161,10 @@ fn the_treasury_gene_ships_off_and_toggles() {
 #[test]
 fn the_working_reserve_is_a_defender_plus_ten_turns_of_deficit() {
     // Solvent: the defender alone, whatever the surplus.
-    assert_eq!(working_treasury_reserve_from(120.0, 7.0, 0.0), 120.0);
-    assert_eq!(working_treasury_reserve_from(120.0, 0.0, 0.0), 120.0);
+    assert_eq!(working_treasury_reserve_from(120.0, 7.0), 120.0);
+    assert_eq!(working_treasury_reserve_from(120.0, 0.0), 120.0);
     // Insolvent: ten turns of the deficit on top.
-    assert_eq!(working_treasury_reserve_from(120.0, -8.0, 0.0), 200.0);
-    // An appointed war's bill is a floor, never an addend.
-    assert_eq!(working_treasury_reserve_from(120.0, -8.0, 500.0), 500.0);
-    assert_eq!(working_treasury_reserve_from(120.0, 7.0, 119.0), 120.0);
+    assert_eq!(working_treasury_reserve_from(120.0, -8.0), 200.0);
 }
 
 #[test]

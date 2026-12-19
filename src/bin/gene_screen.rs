@@ -2087,8 +2087,8 @@ struct Row {
     #[serde(default)]
     pillages: i64,
     /// The seat's decisions, tracked to completion (`commit:*`,
-    /// `docs/COMMITMENTS.md`): settle sites, Builder tiles and the appointed
-    /// war's objective, summed. `forgotten_turns` are open decisions the
+    /// `docs/COMMITMENTS.md`): settle sites, Builder tiles and the Conquest
+    /// target city, summed. `forgotten_turns` are open decisions the
     /// owner did not act on with movement to spend; `stalled_turns` acted on
     /// without getting closer; `late_turns` open past the ETA they were priced
     /// at. `open_turns` is their denominator.

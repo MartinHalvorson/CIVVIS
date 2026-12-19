@@ -1,11 +1,9 @@
 //! Coalition before war: recruit the target's neighbours before the
 //! declaration, so the war it gets is a war on several fronts.
 //!
-//! ★★★ THE WAR DESK PREPARES AN ARMY AND NOTHING ELSE. An appointed war
-//! (`WarPlan`) spends its Research / Mobilize / Stage phases on a
-//! breakthrough tech, a package of units and a march, and an elective war
-//! (`advanced_diplomacy`'s Conquest branch) waits for `ready && staged`;
-//! neither spends one turn of the lead time on who else will be fighting the
+//! ★★★ THE WAR DESK PREPARES AN ARMY AND NOTHING ELSE. An elective war
+//! (`advanced_diplomacy`'s Conquest branch) waits for `ready && staged` and
+//! spends not one turn of the lead time on who else will be fighting the
 //! target. `propose_strategic_alliance` picks its partner from the empire's
 //! own grand strategy on a 12-turn cadence and never looks at the target;
 //! the envoy scorer read a city-state's place only relative to OUR cities
@@ -22,11 +20,10 @@
 //! What the gene does, all of it inert while the flag is off:
 //!
 //! 1. **A coalition window.** From the turn the war desk holds a target we
-//!    are at peace with — the appointed war's target while the package is
-//!    short of Exploit, else the Conquest plan's — until the war starts or
-//!    the target changes, `Coalition` remembers the target and who has been
-//!    asked what. The window IS the lead time: the appointment's own phases
-//!    for a timed war, the readiness wait for an elective one.
+//!    are at peace with — the Conquest plan's — until the war starts or the
+//!    target changes, `Coalition` remembers the target and who has been
+//!    asked what. The window IS the lead time: the readiness wait for an
+//!    elective war.
 //! 2. **Alliances with the target's neighbours.** Every turn of the window
 //!    one alliance is proposed to the best neighbour of the target
 //!    (a major with a city within [`COALITION_NEIGHBOUR_REACH`] of one of
@@ -48,8 +45,8 @@
 //!    [`COALITION_OPEN_CITY_STATE`] when nobody holds it; amortised over the
 //!    envoys the suzerainty still needs, zero for one we hold securely.
 //! 4. **Joint-war invitations at the strike.** The turn the war desk would
-//!    declare — the appointed package complete, or the elective gates
-//!    `close_enough && ready && staged` — every eligible neighbour of the
+//!    declare — the elective gates `close_enough && ready && staged` —
+//!    every eligible neighbour of the
 //!    target is sent `Action::ProposeJointWar` first and the declaration is
 //!    held while an answer is due, at most [`COALITION_JOINT_WAR_PATIENCE`]
 //!    turns. An accepted invitation starts the war for both of us at once
@@ -83,7 +80,7 @@
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
-use super::{AdvancedAi, GrandStrategy, StrategicPlan, WarPhase};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game};
 use crate::think;
 
@@ -132,10 +129,9 @@ pub(crate) struct Coalition {
 }
 
 impl AdvancedAi {
-    /// The war the coalition is for: the appointed war's target while the
-    /// package is short of Exploit, else the Conquest plan's target — and
-    /// only while it is a met, living major we are neither at war with nor
-    /// bound to. `None` with the gene off.
+    /// The war the coalition is for: the Conquest plan's target — and only
+    /// while it is a met, living major we are neither at war with nor bound
+    /// to. `None` with the gene off.
     pub(crate) fn coalition_target(
         &self,
         g: &Game,
@@ -145,16 +141,9 @@ impl AdvancedAi {
         if !self.coalition_before_war_2 {
             return None;
         }
-        let appointed = self
-            .war_plan
-            .as_ref()
-            .filter(|war| war.phase != WarPhase::Exploit)
-            .map(|war| war.target_player);
-        let target = appointed.or_else(|| {
-            (plan.strategy == GrandStrategy::Conquest)
-                .then_some(plan.target_player)
-                .flatten()
-        })?;
+        let target = (plan.strategy == GrandStrategy::Conquest)
+            .then_some(plan.target_player)
+            .flatten()?;
         let other = g.players.get(target)?;
         (target != pid
             && other.alive

@@ -955,7 +955,7 @@ pub const GENES: &[Gene] = &[
     // finished at turn 225 with zero launches, 6,329 unspendable Faith, seven
     // wonders to the leader's thirteen, and a 448-point loss on score.
     Gene { tag: "lane-release-when-hopeless", field: "lane_release_when_hopeless", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_release_when_hopeless, disable: AdvancedAi::disable_lane_release_when_hopeless },
-    // The peace desk's fatigue clause is written `!appointed_objective &&
+    // The peace desk's fatigue clause was written `!appointed_objective &&
     // fatigued && ...`, so an appointed campaign that never lands is a
     // permanent exemption from peace. Live King seat
     // `civvis-20260826T112920Z`, 2026-08-26: 172 of 248 turns at war with the

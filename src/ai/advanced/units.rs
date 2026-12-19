@@ -1213,11 +1213,6 @@ impl AdvancedAi {
                 return acted;
             }
         }
-        if let Some(acted) = self.timed_war_objective_step(g, pid, uid) {
-            self.ordering(OrderStep::WarObjective);
-            self.force_groups_dirty |= acted;
-            return acted;
-        }
         if !unwanted_settler_adjacent && !holding_threatened_city {
             if let Some(acted) = self.domination_upgrade_return_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::UpgradeReturn);
@@ -1500,10 +1495,6 @@ impl AdvancedAi {
             // the gene off.
             if let Some(acted) = self.duel_capital_guard_post(g, pid, uid) {
                 self.ordering(OrderStep::DefendHold);
-                return acted;
-            }
-            if let Some(acted) = self.war_return_home_step(g, pid, uid) {
-                self.ordering(OrderStep::Staging);
                 return acted;
             }
             if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {

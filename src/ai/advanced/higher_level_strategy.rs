@@ -282,7 +282,6 @@ impl AdvancedAi {
             || self.base.minor
             || self.base.barb
             || plan.strategy == GrandStrategy::Recovery
-            || self.war_plan.is_some()
         {
             return None;
         }

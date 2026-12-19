@@ -26,8 +26,7 @@ impl AdvancedAi {
     /// `commercial-hub-and-traders`: the Gold premium of a route to a city of
     /// `owner` yielding `yields` -- `INTERNATIONAL_ROUTE_GOLD_PREMIUM` a Gold
     /// for a city-state's city or a major's we are neither at war with nor
-    /// targeting (the plan's or the appointed war's target), while we are at
-    /// war with no major. Zero for our own cities and with the gene off.
+    /// targeting (the plan's target), while we are at war with no major. Zero for our own cities and with the gene off.
     pub(super) fn international_gold_route_premium(
         &self,
         g: &Game,
@@ -54,8 +53,7 @@ impl AdvancedAi {
         if at_major_war {
             return 0.0;
         }
-        let targeted = self.plan.as_ref().and_then(|plan| plan.target_player) == Some(owner)
-            || self.war_plan.as_ref().map(|war| war.target_player) == Some(owner);
+        let targeted = self.plan.as_ref().and_then(|plan| plan.target_player) == Some(owner);
         if !player.is_minor && targeted {
             return 0.0;
         }

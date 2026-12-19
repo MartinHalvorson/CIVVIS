@@ -294,28 +294,7 @@ fn the_duel_economy_yields_to_the_campaign_and_recovery() {
     ai.forced_target_player = Some(1);
     assert!(!ai.can_fill_slots(&game, 0, &plan));
     ai.forced_target_player = None;
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: 1,
-        breakthrough_tech: Name::new("engineering"),
-        assault_unit: Name::new("catapult"),
-        predecessor: None,
-        breach_unit: None,
-        estimated_research_turns: 4,
-        estimated_production_turns: 3,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 2,
-        phase: WarPhase::Research,
-        appointed_turn: game.turn,
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: game.turn,
-        recovery_assessments: 0,
-    });
     assert!(ai.can_fill_slots(&game, 0, &plan));
-    ai.war_plan.as_mut().unwrap().phase = WarPhase::Mobilize;
-    assert!(!ai.can_fill_slots(&game, 0, &plan));
-    ai.war_plan = None;
     game.at_war.insert((0, 1));
     assert!(!ai.can_fill_slots(&game, 0, &plan));
 }

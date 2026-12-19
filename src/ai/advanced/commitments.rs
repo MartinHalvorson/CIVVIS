@@ -3,7 +3,7 @@
 //!
 //! The ledger is an **observer at the turn boundary**. At the end of every
 //! acting turn it reads the target maps the controller already keeps —
-//! `settler_targets`, `builder_targets`, the war plan's objective city —
+//! `settler_targets`, `builder_targets`, the Conquest plan's target city —
 //! compares them with what it saw the turn before, and classifies what became
 //! of each decision: completed, retargeted, dropped, lost with its owner, or
 //! still open — and for an open one, whether the owner acted on it this turn
@@ -31,7 +31,7 @@ use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
 
-use super::{civilian_safety, AdvancedAi, GrandStrategy, WarPhase};
+use super::{civilian_safety, AdvancedAi, GrandStrategy};
 
 /// Turns without a better progress reading before an open commitment counts
 /// as stalled. Three is `SETTLER_STALL_LIMIT`'s value, so the two readings
@@ -48,9 +48,9 @@ const SETTLED_ELSEWHERE_RADIUS: i32 = 3;
 
 /// `capture-go-or-stand-down`: consecutive declared-war turns with nobody of
 /// ours within [`CAPTURE_PRESENCE_RADIUS`] of the objective before the gene
-/// stands the target down. Six is longer than any march the war plan prices
-/// for a target it appointed (`estimated_march_turns` is bounded by the
-/// package gate), so a streak this long is a target no army is going to.
+/// stands the target down. Six was longer than any march the appointed war
+/// (since removed) priced for its objective, so a streak this long is a
+/// target no army is going to.
 pub const CAPTURE_GO_TURNS: u32 = 6;
 
 /// How long a stood-down city stays out of the target ranking. Twenty is
@@ -62,7 +62,7 @@ pub const CAPTURE_STAND_DOWN_TURNS: u32 = 20;
 /// down. A stalled reading starts [`STALL_TURNS`] turns after the last new
 /// low, so six of them is nine turns of a siege that is not winning: the
 /// arena's `the_storming` board resolves in 34 and a live siege that took a
-/// city did it inside ten of the declaration (`TIMED_WAR_CAPTURE_WINDOW`).
+/// city did it inside ten of the declaration.
 pub const CAPTURE_STALL_TURNS: u32 = 6;
 
 /// The terrain walk price looks this far; a target beyond it is priced at a
@@ -85,9 +85,9 @@ const EXPORTED_FIELDS: [&str; 11] = [
     "eta_turns",
 ];
 
-/// The ETA a Conquest target carries when no appointed war priced one: the
-/// campaign layer's own patience (`CAMPAIGN_PATIENCE`), the longest the
-/// controller lets a planned city wait before it drops the plan.
+/// The ETA a Conquest target carries: the campaign layer's own patience
+/// (`CAMPAIGN_PATIENCE`), the longest the controller lets a planned city wait
+/// before it drops the plan.
 pub const CONQUEST_ETA_TURNS: u32 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -96,7 +96,7 @@ pub enum Kind {
     Settle,
     /// A Builder bound for a tile to improve (`builder_targets`).
     Improve,
-    /// The appointed war's objective city (`war_plan.objective_city`).
+    /// The Conquest plan's target city (`StrategicPlan::target_city`).
     Capture,
 }
 
@@ -639,9 +639,8 @@ impl CommitmentLedger {
         }
     }
 
-    /// The city the empire means to take: the appointed war's objective when
-    /// one is appointed, otherwise the grand strategy's Conquest target. One
-    /// commitment per empire.
+    /// The city the empire means to take: the grand strategy's Conquest
+    /// target. One commitment per empire.
     fn reconcile_capture(&mut self, g: &Game, pid: usize, war: Option<CaptureReading>) {
         let turn = g.turn;
         let key = (Kind::Capture, Owner::Empire);
@@ -887,11 +886,11 @@ pub(super) enum OwnerAct {
     Released(&'static str),
 }
 
-/// The war plan as the ledger reads it.
+/// The Conquest target as the ledger reads it.
 struct CaptureReading {
     city: u32,
     eta: u32,
-    /// Lower is closer: phases still to go, then the city's hit points and
+    /// Lower is closer: a declared war first, then the city's hit points and
     /// walls.
     reading: i32,
     declared: bool,
@@ -1053,34 +1052,7 @@ impl AdvancedAi {
                 })
             })
         };
-        let appointed = self.war_plan.as_ref().and_then(|plan| {
-            let city = g.cities.get(&plan.objective_city)?;
-            let phases_to_go = match plan.phase {
-                WarPhase::Research => 4,
-                WarPhase::Mobilize => 3,
-                WarPhase::Stage => 2,
-                WarPhase::Strike => 1,
-                WarPhase::Exploit => 0,
-            };
-            let declared = plan.declared_turn.is_some();
-            Some(CaptureReading {
-                city: plan.objective_city,
-                eta: plan.appointed_turn
-                    + plan.estimated_research_turns
-                    + plan.estimated_production_turns
-                    + plan.estimated_march_turns,
-                reading: phases_to_go * 1000 + city.hp + city.wall_hp,
-                declared,
-                present: declared && presence(g, city.pos),
-                waiting: declared
-                    .then(|| {
-                        self.capture_waits_on_the_train(g, pid, plan.objective_city)
-                            .or_else(|| self.muster_after_the_breaker(g, pid, plan.objective_city))
-                    })
-                    .flatten(),
-            })
-        });
-        let conquest = self.plan.as_ref().and_then(|plan| {
+        let war = self.plan.as_ref().and_then(|plan| {
             if plan.strategy != GrandStrategy::Conquest {
                 return None;
             }
@@ -1110,7 +1082,6 @@ impl AdvancedAi {
                     .flatten(),
             })
         });
-        let war = appointed.or(conquest);
         // `stall-waits-for-the-breach`: the last turn the capture held for a
         // breaker on its way; the muster that follows counts from there.
         if self.stall_waits_for_the_breach {

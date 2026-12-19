@@ -149,32 +149,6 @@ fn fuel_priority_aggregates_the_fielded_army_and_stops_when_it_is_supplied() {
 }
 
 #[test]
-fn an_appointed_land_breakthrough_keeps_priority_over_fuel_revelation() {
-    let (mut g, mut ai, plan, _) = board();
-    g.players[0].techs.remove(&name!("metal_casting"));
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: plan.target_city.unwrap(),
-        breakthrough_tech: name!("metal_casting"),
-        assault_unit: name!("bombard"),
-        predecessor: None,
-        breach_unit: None,
-        estimated_research_turns: 1,
-        estimated_production_turns: 3,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 2,
-        phase: WarPhase::Research,
-        appointed_turn: 130,
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: 190,
-        recovery_assessments: 0,
-    });
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("metal_casting"));
-}
-
-#[test]
 fn an_appointed_air_breakthrough_keeps_priority_over_fuel_revelation() {
     let (mut g, mut ai, plan, _) = board();
     g.players[0].techs.extend(

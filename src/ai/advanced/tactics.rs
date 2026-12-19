@@ -3,9 +3,8 @@
 //! `rebuild_force_groups` forms the army into force groups each turn and
 //! `domain_objective`/`force_focus_target` give each one its objective;
 //! `coordinated_tactical_step` moves a group against it. Around those sit the
-//! war-staging steps (`campaign_staging_step`,
-//! `wartime_reinforcement_step`, the timed-war objective/finisher steps and
-//! `war_return_home_step`), the opening strike's value
+//! war-staging steps (`campaign_staging_step` and
+//! `wartime_reinforcement_step`), the opening strike's value
 //! and the air arm (`advanced_air_action`).
 //!
 //! Moved verbatim out of the one `impl AdvancedAi` block in `advanced.rs`
@@ -68,19 +67,6 @@ impl AdvancedAi {
                 && self.base.has_exploration_target(g, pid, uid))
         {
             return None;
-        }
-        // An appointed campaign owns an exact package, not every military
-        // unit in the empire. Scouts, home defenders, and unrelated ranged
-        // units keep their normal jobs while the four assault bodies and real
-        // breach element assemble without independently changing target.
-        if let Some(war) = self.war_plan.as_ref().filter(|war| {
-            war.target_player == target && war.objective_city == plan.target_city.unwrap_or(0)
-        }) {
-            let designated =
-                self.war_body_kind(g, pid, war, unit.kind) || war.breach_unit == Some(unit.kind);
-            if !designated {
-                return None;
-            }
         }
         let already_staged =
             self.campaign_staging_position(g, pid, target, uid, objective, unit.pos);
@@ -348,171 +334,6 @@ impl AdvancedAi {
             )
             .is_ok(),
         )
-    }
-
-    /// A predecessor that missed the breakthrough upgrade because it was
-    /// abroad returns to the nearest owned city before joining the staging
-    /// column. This keeps Mobilize from marching an obsolete body away from
-    /// the only territory where its reserved upgrade can be executed.
-    pub(super) fn war_return_home_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        let war = self.war_plan.as_ref()?;
-        if !matches!(war.phase, WarPhase::Mobilize | WarPhase::Stage)
-            || war.predecessor != Some(g.units.get(&uid)?.kind)
-        {
-            return None;
-        }
-        let here = g.units[&uid].pos;
-        let in_owned_territory = g.map.get(here).is_some_and(|tile| {
-            tile.owner_city
-                .and_then(|city| g.cities.get(&city))
-                .is_some_and(|city| city.owner == pid)
-        });
-        if in_owned_territory {
-            return Some(self.base.fortify_or_stop(g, pid, uid));
-        }
-        let home = g
-            .player_city_ids(pid)
-            .into_iter()
-            .min_by_key(|city| (g.wdist(here, g.cities[city].pos), *city))
-            .map(|city| g.cities[&city].pos)?;
-        Some(self.base.step_toward(g, pid, uid, home))
-    }
-
-    /// Finish the appointed city as soon as ranged/siege setup opens it. The
-    /// normal unit order already resolves those roles before melee; this hook
-    /// only claims a body when the city is actually depleted, so it does not
-    /// repeat the rejected ancient behavior of ignoring field defenders.
-    pub(super) fn timed_war_finisher_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        let war = self
-            .war_plan
-            .as_ref()
-            .filter(|war| war.phase == WarPhase::Exploit)?;
-        let unit = g.units.get(&uid)?;
-        if !Self::war_ready_body_kind(g, pid, war, unit.kind)
-            || !g.is_at_war(pid, war.target_player)
-        {
-            return None;
-        }
-        let city = g
-            .cities
-            .get(&war.objective_city)
-            .filter(|city| city.owner == war.target_player && city.hp <= 0)?;
-        let objective = city.pos;
-        if g.can_move(uid, objective) {
-            return Some(
-                g.apply(
-                    pid,
-                    &Action::Move {
-                        unit: uid,
-                        to: objective,
-                    },
-                )
-                .is_ok(),
-            );
-        }
-        if g.wdist(unit.pos, objective) <= 1 {
-            return Some(
-                g.apply(
-                    pid,
-                    &Action::Attack {
-                        unit: uid,
-                        target: objective,
-                    },
-                )
-                .is_ok(),
-            );
-        }
-        Some(self.base.step_toward(g, pid, uid, objective))
-    }
-
-    /// Press the pinned objective without blinding the tactical solver. A
-    /// package unit yields to ordinary combat whenever a field defender is in
-    /// its immediate way; otherwise siege fires first (the unit loop already
-    /// orders it before melee) and assault bodies close directly on the city.
-    pub(super) fn timed_war_objective_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-    ) -> Option<bool> {
-        if let Some(finished) = self.timed_war_finisher_step(g, pid, uid) {
-            return Some(finished);
-        }
-        let war = self
-            .war_plan
-            .as_ref()
-            .filter(|war| war.phase == WarPhase::Exploit)?
-            .clone();
-        if !g.is_at_war(pid, war.target_player) {
-            return None;
-        }
-        let city = g
-            .cities
-            .get(&war.objective_city)
-            .filter(|city| city.owner == war.target_player)?;
-        let objective = city.pos;
-        let unit = g.units.get(&uid)?.clone();
-        let is_body = Self::war_ready_body_kind(g, pid, &war, unit.kind);
-        let is_breach = war.breach_unit == Some(unit.kind);
-        if !is_body && !is_breach {
-            return None;
-        }
-        let defender_in_the_way = g
-            .nbrs(unit.pos)
-            .into_iter()
-            .flat_map(|position| g.unit_ids_at(position))
-            .any(|other| {
-                g.units.get(other).is_some_and(|other| {
-                    other.owner == war.target_player
-                        && g.rules.units[other.kind].class == "military"
-                })
-            });
-        if defender_in_the_way {
-            return None;
-        }
-
-        let spec = &g.rules.units[unit.kind];
-        if is_breach && spec.has_ranged_attack() {
-            if g.wdist(unit.pos, objective) <= g.unit_attack_range(uid)
-                && g.apply(
-                    pid,
-                    &Action::Ranged {
-                        unit: uid,
-                        target: objective,
-                    },
-                )
-                .is_ok()
-            {
-                return Some(true);
-            }
-            return self
-                .base
-                .step_toward_range(g, pid, uid, objective, g.unit_attack_range(uid).max(1))
-                .then_some(true);
-        }
-        if is_body && g.wdist(unit.pos, objective) <= 1 {
-            return g
-                .apply(
-                    pid,
-                    &Action::Attack {
-                        unit: uid,
-                        target: objective,
-                    },
-                )
-                .is_ok()
-                .then_some(true);
-        }
-        (is_body && self.base.step_toward(g, pid, uid, objective)).then_some(true)
     }
 
     /// Whether a ranged unit standing on `tile` would be in range of something

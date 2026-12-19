@@ -5858,10 +5858,6 @@ fn decide(
     }
     let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
         && mirror_state.game.victory_conditions.culture
-        && !plan
-            .as_ref()
-            .and_then(|report| report.war.as_ref())
-            .is_some_and(|war| war.active)
     {
         native_band_passage::append_order(
             snapshot,

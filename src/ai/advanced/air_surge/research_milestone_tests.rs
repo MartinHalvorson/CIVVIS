@@ -1,8 +1,5 @@
 use super::*;
-use crate::ai::{
-    advanced::{WarPhase, WarPlan},
-    BasicAi,
-};
+use crate::ai::BasicAi;
 
 fn radio_with_renaissance_backlog() -> (Game, AdvancedAi, StrategicPlan) {
     let mut g = Game::new_full(2, 40, 24, 936017, 500, 0, false);
@@ -110,32 +107,6 @@ fn air_milestone_does_not_cancel_research_already_in_progress() {
     g.players[0].research = Some("printing".to_string());
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("printing"));
-}
-
-#[test]
-fn an_appointed_land_breakthrough_keeps_research_priority() {
-    let (mut g, mut ai, plan) = radio_with_renaissance_backlog();
-    g.players[0].techs.insert(crate::name!("gunpowder"));
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: plan.target_city.unwrap(),
-        breakthrough_tech: crate::name!("metal_casting"),
-        assault_unit: crate::name!("bombard"),
-        predecessor: None,
-        breach_unit: None,
-        estimated_research_turns: 1,
-        estimated_production_turns: 3,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 2,
-        phase: WarPhase::Research,
-        appointed_turn: 130,
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: 142,
-        recovery_assessments: 0,
-    });
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("metal_casting"));
 }
 
 fn observed_air_deadline() -> (Game, AdvancedAi) {

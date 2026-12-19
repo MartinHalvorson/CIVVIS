@@ -22,7 +22,6 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<bool> {
         if self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || self.war_plan.is_some()
             || plan.threatened_city.is_some()
             || self.guard_is_bound_to_any_settler(uid)
             || !(plan.target_player.is_some_and(|target| {
@@ -345,7 +344,6 @@ impl AdvancedAi {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
             || self.native_duel_emergency_upgrade_turn == Some(g.turn)
-            || self.war_plan.is_some()
             || g.host_observed.is_empty()
             || g.game_speed != crate::setup::GameSpeed::Online
             || !v.domination
@@ -502,19 +500,17 @@ impl AdvancedAi {
     /// A named Domination offensive uses the same small cash floor as a war,
     /// plus one turn of any current deficit. The old 120-Gold peacetime floor
     /// could keep the army obsolete while its declaration waited for strength.
-    /// City-saving purchases run before this pass; appointed war packages own
-    /// their own budget. Neither legal offers nor host prices are relaxed.
+    /// City-saving purchases run before this pass. Neither legal offers nor
+    /// host prices are relaxed.
     pub(super) fn fund_domination_upgrades(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if self.war_plan.is_some()
-            || !plan.target_player.is_some_and(|target| {
-                g.players.get(target).is_some_and(|p| {
-                    p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
-                })
+        if !plan.target_player.is_some_and(|target| {
+            g.players.get(target).is_some_and(|p| {
+                p.alive
+                    && !p.is_minor
+                    && !p.is_barbarian
+                    && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
             })
-        {
+        }) {
             return;
         }
         // The ordinary policy pass follows discretionary spending. Seat a

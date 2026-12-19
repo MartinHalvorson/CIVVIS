@@ -465,14 +465,6 @@ impl AdvancedAi {
                 _ if self.diplo_match_point_tech(g, pid).is_some() => {
                     self.diplo_match_point_tech(g, pid)
                 }
-                _ if self.war_plan.as_ref().is_some_and(|plan| {
-                    !g.players[pid].techs.contains(&plan.breakthrough_tech)
-                }) =>
-                {
-                    self.war_plan
-                        .as_ref()
-                        .map(|plan| plan.breakthrough_tech.as_str())
-                }
                 // `byzantium-plays-its-lane`: see
                 // `advanced/byzantium_plays_its_lane.rs`.
                 _ if self.taxis_kit(g, pid)
@@ -490,9 +482,7 @@ impl AdvancedAi {
                 {
                     Some("astrology")
                 }
-                // The air surge's beeline. Behind the appointed timed war's
-                // breakthrough (that package is already half-built when it
-                // holds the research slot) and behind the Taxis religion
+                // The air surge's beeline. Behind the Taxis religion
                 // opening, ahead of everything else: three technologies is
                 // the whole appointment, and a lane goal that displaces one
                 // of them turns the surge into a research plan that never
