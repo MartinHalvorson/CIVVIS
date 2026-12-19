@@ -2673,66 +2673,6 @@ fn found_nearby_test_city(game: &mut Game, owner: usize, anchor: Pos) -> u32 {
     game.found_city_for(owner, position, None)
 }
 
-/// A small Pangaea on which the shipped rush has exactly one legal victim
-/// and a starting land melee unit can route to its staging ring.
-fn connected_rush_fixture() -> Game {
-    for seed in 560_000..560_064 {
-        let mut game = Game::new_full(2, 24, 16, seed, 200, 0, false);
-        for pid in 0..2 {
-            let settler = game
-                .player_unit_ids(pid)
-                .into_iter()
-                .find(|unit| game.units[unit].kind == "settler")
-                .expect("each major starts with a settler");
-            let position = game.units[&settler].pos;
-            game.found_city_for(pid, position, None);
-            game.remove_unit(settler);
-        }
-        game.current = 0;
-        game.record_contact(0, 1);
-        let mut rush = AdvancedAi::new();
-        rush.early_rush = true;
-        let Some((target, capital)) = rush.early_rush_victim(&game, 0) else {
-            continue;
-        };
-        if target != 1 {
-            continue;
-        }
-        let objective = game.cities[&capital].pos;
-        let connected = game.player_unit_ids(0).into_iter().any(|unit| {
-            let spec = &game.rules.units[game.units[&unit].kind];
-            spec.class == "military"
-                && spec.is_melee_capable()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && game.wdist(game.units[&unit].pos, objective) > RUSH_STAGING_RANGE
-                && game
-                    .route_step(unit, objective, RUSH_STAGING_RANGE)
-                    .is_some()
-        });
-        if connected {
-            return game;
-        }
-    }
-    panic!("the fixed seed window needs one route-connected rush fixture")
-}
-
-/// Turn the ring immediately outside the selector's staging range into
-/// water. A pre-embarkation land unit then has no route to any tile within
-/// the range, while the capital's geometric distance remains unchanged.
-fn split_capital_from_land_route(game: &mut Game, capital: Pos) {
-    let barrier: BTreeSet<Pos> = game
-        .wdisk(capital, RUSH_STAGING_RANGE + 1)
-        .into_iter()
-        .filter(|position| game.wdist(*position, capital) == RUSH_STAGING_RANGE + 1)
-        .collect();
-    for tile in game.map.tiles.values_mut() {
-        if barrier.contains(&tile.pos) {
-            tile.terrain = crate::name!("ocean");
-            tile.feature = None;
-        }
-    }
-}
-
 /// One city, at war with a rival far too strong to fight, and no enemy
 /// anywhere near home — `assess`'s first arm, with only its power-gap half
 /// true.
@@ -2912,61 +2852,6 @@ fn a_released_recovery_posture_does_not_rearm_next_turn() {
             "the bound re-armed on turn {turn}"
         );
     }
-}
-
-#[test]
-fn connected_rush_matches_the_unconditional_plan_on_pangaea() {
-    let game = connected_rush_fixture();
-    let mut unconditional = AdvancedAi::new();
-    unconditional.early_rush = true;
-    let expected = unconditional.assess(&game, 0);
-    assert!(expected.rush, "the fixture must exercise the treatment");
-
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-    assert_eq!(connected.assess(&game, 0), expected);
-}
-
-#[test]
-fn disconnected_rush_stays_on_the_ordinary_plan() {
-    let mut game = connected_rush_fixture();
-    let capital = game.cities[&game.player_city_ids(1)[0]].pos;
-    split_capital_from_land_route(&mut game, capital);
-
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-    assert_eq!(connected.rush_route_targets, Some(BTreeSet::new()));
-
-    let ordinary = AdvancedAi::new().assess(&game, 0);
-    let selected = connected.assess(&game, 0);
-    assert!(!selected.rush);
-    assert_eq!(selected, ordinary);
-}
-
-#[test]
-fn a_committed_connected_rush_finishes_after_the_route_changes() {
-    let mut game = connected_rush_fixture();
-    let mut connected = AdvancedAi::new();
-    connected.early_rush = true;
-    connected.route_connected_rush = true;
-    assert!(connected.freeze_rush_route_targets(&game, 0));
-
-    let capital = game.cities[&game.player_city_ids(1)[0]].pos;
-    split_capital_from_land_route(&mut game, capital);
-    game.at_war.insert((0, 1));
-    game.turn = RUSH_WINDOW_CLOSES + 1;
-
-    assert_eq!(
-        connected
-            .early_rush_victim(&game, 0)
-            .map(|(target, _)| target),
-        Some(1)
-    );
-    assert!(connected.assess(&game, 0).rush);
 }
 
 #[test]
@@ -13577,8 +13462,7 @@ fn city_pressure_matrix_matches_serial_unit_order_exactly() {
 /// `danger >= 0.90`, or `>= 0.45` with a breach or a recent hit against a
 /// damaged city. So a second city under siege, or any city with an army
 /// standing next to it that has not struck yet, prioritises no defenses at
-/// all -- which is exactly what `early_rush`'s doc comment describes as the
-/// timing rule that lane plays against.
+/// all.
 ///
 /// Run with `cargo test --release blind_defense_census -- --ignored --nocapture`.
 /// Why do we actually lose cities? Autopsy every loss instead of guessing.

@@ -465,25 +465,6 @@ const STOCK_DENIAL_HORIZON: i32 = 15;
 /// windows chase per-turn noise in the export; longer ones flatten the very
 /// acceleration the projection exists to see.
 const STOCK_PRESSURE_SLOPE_WINDOW: u32 = 8;
-/// Tiles a rush will march. Measured capital separations on 6p 74x46 run a
-/// median 13 and a p90 17, so 16 covers roughly nine seats in ten while
-/// refusing the marches that cannot arrive before the window shuts.
-const RUSH_REACH: i32 = 16;
-/// Melee units the stack needs before it opens, and the floor the standing
-/// army is raised to while a rush is planned.
-///
-/// Two is what the siege actually needs: two melee units placed three apart
-/// seal a six-neighbour ring, and the readiness gate
-/// (`early_rush_stack_ready`) separately asks the engine's own damage curve
-/// whether the staged force can finish the city before it dies — so the count
-/// does not have to carry that job. Measured against 3 and 4 on 12 maps, 2
-/// took the most cities (12/12) and killed the most empires.
-///
-/// ⚠ `RUSH_REACH` was swept to 11 and measured clearly worse — first war
-/// slipped turn 34 to 51 and blows by turn 60 fell 17.9 to 4.9 — because the
-/// median capital separation is 13, so a shorter reach leaves most seats with
-/// no legal victim at all. Do not tighten it.
-const RUSH_STACK: usize = 2;
 /// Melee the empire keeps *building* while a rush is on, as distinct from the
 /// stack that opens it.
 ///
@@ -494,10 +475,6 @@ const RUSH_STACK: usize = 2;
 /// at 2 and continuing to build to 4 gets both — the war starts the turn it
 /// can, and the reinforcements walk into a siege already in progress.
 const RUSH_ARMY: usize = 4;
-/// Inner edge of the existing 3..=5 peacetime staging ring. The connected
-/// treatment asks whether a current land melee unit can route to this edge;
-/// it is not a fitted reach threshold.
-const RUSH_STAGING_RANGE: i32 = 3;
 /// How far `denial_reaches_far` lets an urgent denial war reach: half of the
 /// four-player Tiny Pangaea's 60-tile wrapped width.
 pub(crate) const DENIAL_FAR_REACH_TILES: i32 = 30;
@@ -1266,9 +1243,8 @@ pub struct StrategicPlan {
     pub threatened_city: Option<u32>,
     pub desired_cities: usize,
     pub assessed_turn: u32,
-    /// Whether this plan is an ancient rush. Carried on the plan rather than
-    /// re-derived, because the production valuation runs it for every
-    /// candidate item in every city and `early_rush_victim` walks the world.
+    /// Whether this plan is an ancient rush. Nothing plans one any more: the
+    /// `early_rush` flag that chose the victim had no setter outside a test.
     pub rush: bool,
 }
 
@@ -3616,41 +3592,6 @@ pub struct AdvancedAi {
     /// See `one_war::recovery_peace_ready`.
     recovery_since: Option<u32>,
 
-    /// Whether the empire will open an **ancient rush**: pick the nearest
-    /// weak neighbour before the walls go up, march a small stack to their
-    /// capital, and declare only once it is already adjacent.
-    ///
-    /// Every number this lane uses was measured on this engine by
-    /// `rush_census` (12 six-player 74x46 games, seed 900000) rather than
-    /// carried over from Civ 6 intuition, because the two disagree sharply:
-    ///
-    /// - **No capital anywhere carries a wall before turn 80** (0% at turns
-    ///   20-60, 8.3% at 80), and no empire holds `masonry` at turn 50. The
-    ///   walled-city problem that dominates siege design simply does not
-    ///   exist inside this window.
-    /// - **Capitals sit at `city_strength` 17.2 at turn 50 with a mean
-    ///   garrison of 0.7** — they are, on average, empty. A Monte Carlo over
-    ///   the engine's own `damage`/`city_strength` formulas puts two warriors
-    ///   at 100% capture against that profile and four at 100% even when the
-    ///   defender pulls its whole field army home.
-    /// - The nearest rival capital is a median 13 tiles away (p90 17), which
-    ///   is 9 and 12 turns of marching. That march, not the army, is the
-    ///   binding cost.
-    ///
-    /// The timing rule is the point of the lane. The defender only prioritises
-    /// `walls` once `threatened` fires, and `threatened_city` requires hostile
-    /// units within 6 tiles *while already at war*. Walls cost 80 production
-    /// against an early city's handful per turn. So a declaration issued from
-    /// an already-adjacent stack cannot be answered, while the same
-    /// declaration issued at marching distance hands the victim ten turns of
-    /// warning. `advanced` cannot express this at all: `assess` withholds
-    /// `Conquest` until turn 55 for all but five hardcoded civilizations, and
-    /// `advanced_war_declaration` carries a hard `turn < 35` floor — both
-    /// after the window this lane plays in.
-    ///
-    /// Reachable as `advanced_rush`. Paired against `advanced` it isolates the
-    /// early-aggression lane and nothing else.
-    pub early_rush: bool,
     /// Form a persistent midgame appointment around the minimum excellent
     /// military breakthrough. Eval-only until the frozen paired screen and
     /// disjoint holdout earn promotion.
@@ -3662,14 +3603,6 @@ pub struct AdvancedAi {
     /// Require the complete body/breach package up front and a short launch
     /// estimate. This only narrows v2 appointment eligibility.
     pub rapid_timed_war: bool,
-    /// Restrict `early_rush` to rivals a starting land melee unit can actually
-    /// reach. The reachable set is frozen once all living major capitals have
-    /// been founded, before this treatment can change movement, research,
-    /// production, diplomacy, or war.
-    ///
-    /// Reachable as `advanced_rush_connected`; see `docs/RUSH.md` section 9.
-    pub route_connected_rush: bool,
-    rush_route_targets: Option<BTreeSet<usize>>,
 
     /// Whether a Science or Expansion threat is answered by racing the leader
     /// in that lane instead of by declaring on them.
@@ -12781,7 +12714,6 @@ impl AdvancedAi {
             || self.threatened_city(g, pid).is_some()
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
-            || self.early_rush_victim(g, pid).is_some()
             // `byzantium-plays-its-lane`: no kit, no hold. See
             // `advanced/byzantium_plays_its_lane.rs`.
             || (self.basil_kit(g, pid)
@@ -15893,176 +15825,6 @@ impl AdvancedAi {
             .map(|city| city.owner);
         territory != Some(target)
             && territory.is_none_or(|owner| owner == pid || g.has_open_borders(pid, owner))
-    }
-
-    /// Freeze the rivals the connected-rush treatment may ever target.
-    ///
-    /// Waiting until every living major has founded its capital prevents seat
-    /// order from deciding which rivals exist. Returning whether the freeze
-    /// happened lets the caller reassess immediately: the same turn is the
-    /// treatment's first opportunity to differ from ordinary `advanced`.
-    fn freeze_rush_route_targets(&mut self, g: &Game, pid: usize) -> bool {
-        if !self.early_rush || !self.route_connected_rush || self.rush_route_targets.is_some() {
-            return false;
-        }
-
-        let Some(majors) = g
-            .players
-            .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            .map(|player| {
-                g.player_city_ids(player.id)
-                    .into_iter()
-                    .find(|city| g.cities[city].is_capital)
-                    .map(|city| (player.id, g.cities[&city].pos))
-            })
-            .collect::<Option<Vec<_>>>()
-        else {
-            return false;
-        };
-
-        let land_melee: Vec<u32> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|unit| {
-                let spec = &g.rules.units[g.units[unit].kind];
-                spec.class == "military"
-                    && spec.is_melee_capable()
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            })
-            .collect();
-        let reachable = majors
-            .into_iter()
-            .filter(|(target, _)| *target != pid)
-            .filter(|(_, capital)| {
-                land_melee.iter().any(|unit| {
-                    g.wdist(g.units[unit].pos, *capital) <= RUSH_STAGING_RANGE
-                        || g.route_step(*unit, *capital, RUSH_STAGING_RANGE).is_some()
-                })
-            })
-            .map(|(target, _)| target)
-            .collect();
-        self.rush_route_targets = Some(reachable);
-        true
-    }
-
-    /// Global power answers whether a war is affordable; this answers whether
-    /// the army is actually in position to prosecute it. At least one melee
-    /// unit is mandatory because ranged and siege units cannot capture a city.
-    /// The neighbour an ancient rush should open on, and their capital.
-    ///
-    /// Returns `None` unless every measured precondition holds, because the
-    /// whole value of the lane is that it plays a window rather than a
-    /// preference. See `early_rush` for where each number comes from.
-    fn early_rush_victim(&self, g: &Game, pid: usize) -> Option<(usize, u32)> {
-        if !self.early_rush {
-            return None;
-        }
-        // A war already running is not re-opened every turn, and dropping the
-        // lane at `RUSH_WINDOW_CLOSES` mid-siege abandons the campaign with
-        // the stack on the ring: melee adjacent to the objective fell to zero
-        // at turn 80 for exactly this reason. The window governs **opening** a
-        // rush; finishing one is governed by the war.
-        let already_committed = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
-        if g.turn >= RUSH_WINDOW_CLOSES && !already_committed {
-            return None;
-        }
-        let mine: Vec<Pos> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .map(|cid| g.cities[&cid].pos)
-            .collect();
-        if mine.is_empty() {
-            return None;
-        }
-        let my_power = g.military_power(pid);
-        g.players
-            .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
-            .filter(|player| {
-                !self.route_connected_rush
-                    || self
-                        .rush_route_targets
-                        .as_ref()
-                        .is_some_and(|targets| targets.contains(&player.id))
-            })
-            .filter(|player| self.campaign_target_legal(g, pid, player.id))
-            // Not stronger than us. The stack is what makes the rush work, so
-            // this is a floor against opening on somebody who can answer it,
-            // not the 1.32-plus-12 superiority `advanced` waits for.
-            //
-            // It is a test for *opening* a war, not for continuing one. Once
-            // the war is running, losing this test would switch the whole lane
-            // off mid-campaign — dropping the army floor and handing the
-            // column's objective back to the empire-global `threatened_city` —
-            // which is the campaign abandoning itself at exactly the moment
-            // the victim starts fighting back.
-            // ⚠ Tightened to `* 0.85` — "genuinely weaker, not merely
-            // comparable" — and measured clearly worse: early wars fell 33 to
-            // 14, the median declaration slipped turn 32 to 47, and kills
-            // slipped 47 to 70. Early empires are *all* near-parity because
-            // they all field one or two units, so a superiority test does not
-            // select weak victims, it just postpones the rush out of its own
-            // window. What makes the rush work is the staged stack against an
-            // unwalled capital, which is what the readiness gate checks.
-            .filter(|player| {
-                g.is_at_war(pid, player.id) || g.military_power(player.id) <= my_power * 1.15 + 5.0
-            })
-            .filter_map(|player| {
-                // The capital while they have one, otherwise whatever is
-                // left. Wiping a neighbour means taking *every* city, and a
-                // rush that stops the moment the palace falls leaves a
-                // one-city rump alive — which is the difference between a
-                // capture and an elimination.
-                let capital = g
-                    .player_city_ids(player.id)
-                    .into_iter()
-                    .find(|cid| g.cities[cid].is_capital)
-                    .or_else(|| {
-                        g.player_city_ids(player.id).into_iter().min_by_key(|cid| {
-                            let pos = g.cities[cid].pos;
-                            (
-                                mine.iter()
-                                    .map(|own| g.wdist(*own, pos))
-                                    .min()
-                                    .unwrap_or(i32::MAX),
-                                *cid,
-                            )
-                        })
-                    })?;
-                let city = &g.cities[&capital];
-                // The window is defined by the walls, so test the walls rather
-                // than trusting the turn number. `rush_census` reports 0%
-                // walled capitals through turn 60, but a modded ruleset, a
-                // faster speed, or a defender who reacted would all show up
-                // here and close the lane honestly.
-                if city
-                    .buildings
-                    .iter()
-                    .any(|b| g.rules.buildings[b].outer_defense > 0)
-                {
-                    return None;
-                }
-                let reach = mine.iter().map(|pos| g.wdist(*pos, city.pos)).min()?;
-                (reach <= RUSH_REACH).then_some((player.id, capital, reach))
-            })
-            // Nearest first: the march is the binding cost, not the siege.
-            // Break ties on the weaker army, then on id so the choice is
-            // deterministic across a mirrored pair.
-            .min_by(|a, b| {
-                a.2.cmp(&b.2)
-                    .then(g.military_power(a.0).total_cmp(&g.military_power(b.0)))
-                    .then(a.0.cmp(&b.0))
-            })
-            .map(|(target, capital, _)| (target, capital))
     }
 
     /// Buy out a close Great Person race only when the person advances the
@@ -24674,7 +24436,6 @@ impl AdvancedAi {
         if self.battlefront_observation || self.belief_pressure {
             self.belief.observe(g, pid);
         }
-        let rush_routes_frozen = self.freeze_rush_route_targets(g, pid);
         // `science_victory_drive`: read the field and decide whether the
         // seat drives the space race this turn. Exact no-op while off. See
         // `advanced/science_victory_drive.rs`.
@@ -24732,7 +24493,7 @@ impl AdvancedAi {
         // surge overlay below runs second and only from its Strike phase.
         // Exact no-op while `air_surge` is off. See `advanced/air_surge.rs`.
         self.maintain_air_surge(g, pid);
-        if rush_routes_frozen || self.plan_stale(g, pid) {
+        if self.plan_stale(g, pid) {
             let mut next = self.assess(g, pid);
             // `napoleon-keeps-one-line`: nothing with the gene off. See
             // `advanced/napoleon_campaign.rs`.

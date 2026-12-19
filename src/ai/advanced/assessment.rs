@@ -702,9 +702,6 @@ impl AdvancedAi {
         // the gene off. See `advanced/tagma_timing_needs_the_edge.rs`.
         let basil_tagma_timing =
             self.tagma_timing_with_the_edge(basil_tagma_timing, my_power, weakest_rival);
-        // The ancient rush is a *window*, not a preference, so it is decided
-        // beside the other timing arm rather than among the victory lanes.
-        let rush_victim = self.early_rush_victim(g, pid);
         let victory = self.victory_focus(g, pid);
         // Target selection needs the same public culture-race totals as
         // victory denial. Build them once for the assessment instead of
@@ -839,11 +836,6 @@ impl AdvancedAi {
             )
         } else if basil_tagma_timing {
             (GrandStrategy::Conquest, "Tagma timing is live")
-        } else if rush_victim.is_some() {
-            (
-                GrandStrategy::Conquest,
-                "a neighbour is inside the ancient window and cannot wall in time",
-            )
         } else if domination_finish.is_some() {
             (
                 GrandStrategy::Conquest,
@@ -1094,9 +1086,8 @@ impl AdvancedAi {
         // `advanced/faith_war_is_no_front.rs`.
         let wartime_rivals = self.without_faith_war(g, pid, wartime_rivals);
         let wartime_majors = self.without_faith_war(g, pid, wartime_majors);
-        let finishing_front = domination_finish.filter(|_| {
-            strategy == GrandStrategy::Conquest && rush_victim.is_none() && forced_target.is_none()
-        });
+        let finishing_front = domination_finish
+            .filter(|_| strategy == GrandStrategy::Conquest && forced_target.is_none());
         let domination_capital = self.domination_capital_target(g, pid);
         // A Domination plan that names a distant, weak empire cannot start
         // its war while a nearer rival has a city inside the declaration
@@ -1140,7 +1131,6 @@ impl AdvancedAi {
         } else if let Some((rival, _)) = finishing_front {
             Some(rival)
         } else if let Some(prey) = (wartime_rivals.is_empty()
-            && rush_victim.is_none()
             && self.forced_target_player.is_none()
             && self.capital_prey_opens_a_front_2)
             .then(|| self.capital_prey_beside_the_front(g, pid, None).0)
@@ -1150,82 +1140,76 @@ impl AdvancedAi {
             // rival's original capital in reach is the campaign's first front.
             Some(prey)
         } else if wartime_rivals.is_empty() {
-            // The rush already chose, on nearness and weakness, and the
-            // generic value sort would happily re-aim the column at a richer
-            // rival two weeks' march away.
-            rush_victim.map(|(target, _)| target).or_else(|| {
-                forced_target.or_else(|| {
-                    // See `diplomatic_contender_at_peace`: ahead of the
-                    // denial counter's own pick.
-                    self.diplomatic_contender_at_peace(g, pid)
-                        .or_else(|| {
-                            actionable_denial
-                                .filter(|(rival, _)| self.campaign_target_legal(g, pid, *rival))
-                                .map(|(rival, _)| rival)
-                        })
-                        // See `racer_blocker_front` (`racer-blocker-declares`).
-                        .or_else(|| self.racer_blocker_front(g, pid))
-                        // `war-target-prices-the-walls`: behind every counter,
-                        // contender and the Science leader, the elective
-                        // capital pick below yields to a capital our fielded
-                        // guns take sooner. See `advanced/war_target_walls.rs`.
-                        .or_else(|| {
-                            if !self.war_target_prices_the_walls {
-                                return None;
-                            }
-                            let default = domination_frontier_target
-                                .or_else(|| domination_capital.map(|(owner, _)| owner));
-                            self.wall_priced_war_target(g, pid, default)
-                        })
-                        .or(domination_frontier_target)
-                        .or_else(|| domination_capital.map(|(owner, _)| owner))
-                        // `war-policy-via-board`: a rival whose nearest
-                        // city's Siege bill is over the whole roster is no
-                        // target (every rival passes with the gene off). See
-                        // `advanced/war_policy.rs`.
-                        .or_else(|| {
-                            self.campaign_target(g, pid)
-                                .filter(|rival| self.war_policy_target_feasible(g, pid, *rival))
-                        })
-                        .or_else(|| {
-                            let mut candidates: Vec<_> = major_rivals
-                                .iter()
-                                .copied()
-                                .filter(|rival| self.campaign_target_legal(g, pid, *rival))
-                                .filter(|rival| self.war_policy_target_feasible(g, pid, *rival))
-                                .collect();
-                            if strategy == GrandStrategy::Conquest
-                                && self.conquest_campaign_considers_city_states(g)
-                            {
-                                candidates.extend(
-                                    g.players
-                                        .iter()
-                                        .filter(|player| player.is_minor)
-                                        .filter(|player| {
-                                            self.campaign_target_legal(g, pid, player.id)
-                                                && self
-                                                    .war_policy_target_feasible(g, pid, player.id)
-                                        })
-                                        .map(|player| player.id),
-                                );
-                            }
-                            candidates
-                                .into_iter()
-                                .map(|rival| {
-                                    (
+            forced_target.or_else(|| {
+                // See `diplomatic_contender_at_peace`: ahead of the
+                // denial counter's own pick.
+                self.diplomatic_contender_at_peace(g, pid)
+                    .or_else(|| {
+                        actionable_denial
+                            .filter(|(rival, _)| self.campaign_target_legal(g, pid, *rival))
+                            .map(|(rival, _)| rival)
+                    })
+                    // See `racer_blocker_front` (`racer-blocker-declares`).
+                    .or_else(|| self.racer_blocker_front(g, pid))
+                    // `war-target-prices-the-walls`: behind every counter,
+                    // contender and the Science leader, the elective
+                    // capital pick below yields to a capital our fielded
+                    // guns take sooner. See `advanced/war_target_walls.rs`.
+                    .or_else(|| {
+                        if !self.war_target_prices_the_walls {
+                            return None;
+                        }
+                        let default = domination_frontier_target
+                            .or_else(|| domination_capital.map(|(owner, _)| owner));
+                        self.wall_priced_war_target(g, pid, default)
+                    })
+                    .or(domination_frontier_target)
+                    .or_else(|| domination_capital.map(|(owner, _)| owner))
+                    // `war-policy-via-board`: a rival whose nearest
+                    // city's Siege bill is over the whole roster is no
+                    // target (every rival passes with the gene off). See
+                    // `advanced/war_policy.rs`.
+                    .or_else(|| {
+                        self.campaign_target(g, pid)
+                            .filter(|rival| self.war_policy_target_feasible(g, pid, *rival))
+                    })
+                    .or_else(|| {
+                        let mut candidates: Vec<_> = major_rivals
+                            .iter()
+                            .copied()
+                            .filter(|rival| self.campaign_target_legal(g, pid, *rival))
+                            .filter(|rival| self.war_policy_target_feasible(g, pid, *rival))
+                            .collect();
+                        if strategy == GrandStrategy::Conquest
+                            && self.conquest_campaign_considers_city_states(g)
+                        {
+                            candidates.extend(
+                                g.players
+                                    .iter()
+                                    .filter(|player| player.is_minor)
+                                    .filter(|player| {
+                                        self.campaign_target_legal(g, pid, player.id)
+                                            && self.war_policy_target_feasible(g, pid, player.id)
+                                    })
+                                    .map(|player| player.id),
+                            );
+                        }
+                        candidates
+                            .into_iter()
+                            .map(|rival| {
+                                (
+                                    rival,
+                                    self.campaign_target_value_with_culture(
+                                        g,
+                                        pid,
                                         rival,
-                                        self.campaign_target_value_with_culture(
-                                            g,
-                                            pid,
-                                            rival,
-                                            rival_culture_pressures.get(&rival).copied(),
-                                        ),
-                                    )
-                                })
-                                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap().then(a.0.cmp(&b.0)))
-                                .map(|(rival, _)| rival)
-                        })
-                })
+                                        rival_culture_pressures.get(&rival).copied(),
+                                    ),
+                                )
+                            })
+                            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap().then(a.0.cmp(&b.0)))
+                            .map(|(rival, _)| rival)
+                    })
             })
         } else {
             // A suzerained city-state joins its major's war, but it is not a
@@ -1404,11 +1388,6 @@ impl AdvancedAi {
             // whole empire's defence in one place, and the generic
             // `campaign_city_value` sort would otherwise send the column at
             // whichever border town scored best.
-            .or_else(|| {
-                rush_victim
-                    .filter(|(target, _)| target_player == Some(*target))
-                    .map(|(_, capital)| capital)
-            })
             // The capital that ends the game, against an owner we are already
             // fighting, is the objective. See `domination_finish_at_war`.
             .or_else(|| {
@@ -1755,10 +1734,7 @@ impl AdvancedAi {
             threatened_city,
             desired_cities,
             assessed_turn: g.turn,
-            // Only a plan that actually aims at the victim is a rush. If
-            // something later in target selection re-aimed the campaign, the
-            // production bonus must not follow it.
-            rush: rush_victim.is_some_and(|(victim, _)| target_player == Some(victim)),
+            rush: false,
         }
     }
 
