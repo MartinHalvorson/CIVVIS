@@ -359,40 +359,49 @@ impl BasicAi {
             tile.feature.as_deref(),
             Some("burning_forest" | "burning_jungle")
         );
-        if (tile.fallout_until <= g.turn && !burning && g.storms.is_empty())
-            || !g.player_can_see(pid, position)
-        {
+        if tile.fallout_until <= g.turn && !burning && g.storms.is_empty() {
             return 0.0;
         }
+        // What reaches the plot is summed before the seat's sight is asked:
+        // a plot nothing reaches is safe whether it is seen or not, and one
+        // storm anywhere used to cost a sight lookup for every plot priced.
+        // The frame is read once, and only if something reaches.
+        let frame = std::cell::OnceCell::new();
+        let sees = |at: Pos| g.sees(frame.get_or_init(|| g.player_vision_frame(pid)), at);
         let mut damage = if g.fallout_at(position) {
             f64::from(Game::FALLOUT_UNIT_DAMAGE)
         } else {
             0.0
         };
-        if !burning && g.storms.is_empty() {
-            return damage;
-        }
-        let immune = tile
-            .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| g.governor_effect(city.owner, city.id, "disaster_immunity") > 0.0);
-        if immune {
-            return damage;
-        }
-        if burning {
-            damage += 75.0;
-        }
-        for storm in &g.storms {
-            if storm.ends <= g.turn.saturating_add(1) || !g.player_can_see(pid, storm.pos) {
-                continue;
+        let reaching = |storm: &&crate::game::Storm| {
+            storm.ends > g.turn.saturating_add(1)
+                && g.rules.disasters.get(&storm.kind).is_some_and(|spec| {
+                    let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
+                    g.wdist(next, position) <= spec.radius(storm.severity)
+                })
+        };
+        if burning || g.storms.iter().any(|storm| reaching(&storm)) {
+            let immune = tile
+                .owner_city
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|city| {
+                    g.governor_effect(city.owner, city.id, "disaster_immunity") > 0.0
+                });
+            if !immune {
+                if burning {
+                    damage += 75.0;
+                }
+                for storm in g.storms.iter().filter(reaching) {
+                    if sees(storm.pos) {
+                        damage += g.rules.disasters[&storm.kind]
+                            .damage(storm.severity)
+                            .expected_land_damage();
+                    }
+                }
             }
-            let Some(spec) = g.rules.disasters.get(&storm.kind) else {
-                continue;
-            };
-            let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
-            if g.wdist(next, position) <= spec.radius(storm.severity) {
-                damage += spec.damage(storm.severity).expected_land_damage();
-            }
+        }
+        if damage == 0.0 || !sees(position) {
+            return 0.0;
         }
         damage
     }

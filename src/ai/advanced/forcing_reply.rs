@@ -394,24 +394,36 @@ impl AdvancedAi {
             }
             let mut reply_position = after.speculative_clone();
             reply_position.current = enemy;
-            for unit in reply_position
-                .units
-                .values_mut()
-                .filter(|unit| unit.owner == enemy)
-            {
-                // Only attacks are searched, so a generous movement budget
-                // merely restores next-turn attack availability; it cannot
-                // manufacture a move-and-attack line in this one-ply search.
-                unit.moves_left = 100.0;
-                unit.attacks_left = 1;
-                unit.acted = false;
-                unit.zoc_stopped = false;
+            // Only the enemy's units and cities are written. `values_mut`
+            // copied every unit and city on the shared board into the clone
+            // and dropped every city cache to change one seat's.
+            let enemy_units = reply_position.units.with_owner_ids(enemy, <[u32]>::to_vec);
+            for uid in enemy_units {
+                reply_position.units.update_in_place(&uid, |unit| {
+                    // Only attacks are searched, so a generous movement budget
+                    // merely restores next-turn attack availability; it cannot
+                    // manufacture a move-and-attack line in this one-ply search.
+                    unit.moves_left = 100.0;
+                    unit.attacks_left = 1;
+                    unit.acted = false;
+                    unit.zoc_stopped = false;
+                });
             }
-            for city in reply_position
-                .cities
-                .values_mut()
-                .filter(|city| city.owner == enemy)
-            {
+            for cid in reply_position.player_city_ids(enemy) {
+                let city = &reply_position.cities[&cid];
+                let rested = !city.struck
+                    && !city.encampment_struck
+                    && city.encampment_extra_strikes_used == 0
+                    && city
+                        .defending_districts
+                        .iter()
+                        .all(|district| !district.struck && district.extra_strikes_used == 0);
+                if rested {
+                    continue;
+                }
+                let Some(city) = reply_position.cities.get_mut(&cid) else {
+                    continue;
+                };
                 city.struck = false;
                 city.encampment_struck = false;
                 city.encampment_extra_strikes_used = 0;
