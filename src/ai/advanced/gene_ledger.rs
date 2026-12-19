@@ -651,8 +651,20 @@ mod tests {
         }
     }
 
+    /// Whether `tag`, or the version that stands in for it, is deployed. A
+    /// version also stands in when it clears `tag` on enable
+    /// (`cleared_treatments`): with `government-ladder-2` and `-3` both on in
+    /// the ledger, the collapse keeps `-3` only. Before this, a batch that
+    /// turned `-3` on beside `-2` failed both ledger tests (#8277, 12-18),
+    /// and the publisher stopped behind it.
     fn deployment_lists_tag_or_its_family_member(deployed: &[&str], tag: &str) -> bool {
         if deployed.contains(&tag) {
+            return true;
+        }
+        if deployed
+            .iter()
+            .any(|candidate| cleared_treatments(candidate).contains(&tag))
+        {
             return true;
         }
         let Some(family) = mutually_exclusive_family(tag) else {
@@ -661,6 +673,21 @@ mod tests {
         deployed
             .iter()
             .any(|candidate| mutually_exclusive_family(candidate) == Some(family))
+    }
+
+    #[test]
+    fn a_version_cleared_by_a_deployed_successor_counts_as_listed() {
+        let collapsed =
+            active_treatment_versions(vec!["government-ladder-2", "government-ladder-3"], &[]);
+        assert_eq!(collapsed, vec!["government-ladder-3"]);
+        assert!(deployment_lists_tag_or_its_family_member(
+            &collapsed,
+            "government-ladder-2"
+        ));
+        assert!(!deployment_lists_tag_or_its_family_member(
+            &collapsed,
+            "naval-recon-2"
+        ));
     }
 
     /// The generated table and `docs/gene_ledger.json` are two writings of
