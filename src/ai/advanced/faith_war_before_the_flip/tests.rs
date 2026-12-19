@@ -52,7 +52,6 @@ fn before_the_flip() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(!g.civ_follows_religion(0, FAITH));
     (g, ai, plan, leaning, missionary)
@@ -361,7 +360,6 @@ fn small_world(
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(!g.civ_follows_religion(0, FAITH));
     assert!(g.civ_follows_religion(2, FAITH));

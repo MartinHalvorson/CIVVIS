@@ -79,7 +79,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
     assert!(ai

@@ -277,7 +277,6 @@ fn korean_settler_and_short_campus_with_cities(
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(ai.early_settler_floor_holds(&game, 0, cid, &plan));
     assert!(ai.free_slot_campus_item(&game, 0, cid, &plan).is_some());

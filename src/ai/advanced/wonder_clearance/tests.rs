@@ -11,7 +11,6 @@ fn plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 1,
-        rush: false,
     }
 }
 
@@ -161,7 +160,6 @@ fn opening_archery_preempts_science_beeline_only_with_known_nearby_pressure() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert_eq!(ai.opening_archery_goal(&g, 0).as_deref(), Some("archery"));
     ai.advanced_research(&mut g, 0, &plan);

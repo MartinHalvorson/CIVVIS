@@ -319,7 +319,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 10,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, first, second, own)
     }

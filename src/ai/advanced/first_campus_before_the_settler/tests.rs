@@ -79,7 +79,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
     assert!(ai
@@ -135,7 +134,6 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
         "off",
         "science target",
         "war",
-        "rush",
         "threat",
         "recent attack",
         "one city",
@@ -155,7 +153,6 @@ fn the_exception_keeps_the_settler_without_its_conditions() {
             "war" => {
                 g.at_war.insert((0, 1));
             }
-            "rush" => plan.rush = true,
             "threat" => plan.threatened_city = Some(cid),
             "recent attack" => g.cities.get_mut(&cid).unwrap().last_attacked = g.turn - 1,
             "one city" => {

@@ -61,7 +61,6 @@ fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     });
     ai.disable_capital_prey_opens_a_front();
     ai.disable_capital_prey_opens_a_front_2();

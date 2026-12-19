@@ -55,7 +55,6 @@ fn captured_front() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.retarget(VictoryTarget::Domination);

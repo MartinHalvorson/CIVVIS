@@ -27,7 +27,6 @@ fn fixture() -> (Game, StrategicPlan, Vec<u32>) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, plan, ours)
 }

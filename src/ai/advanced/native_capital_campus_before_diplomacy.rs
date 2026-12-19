@@ -58,7 +58,6 @@ impl AdvancedAi {
             || v.diplomatic
             || crate::mirror::modeled_major_player_count(g) != 3
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || g.max_turns.saturating_sub(g.turn) < MIN_SCIENCE_RUNWAY
             || g.players[pid].gold_per_turn < 0.0

@@ -144,7 +144,6 @@ fn close_host_duel() -> (Game, u32, Item, StrategicPlan) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, capital, monument, plan)
 }

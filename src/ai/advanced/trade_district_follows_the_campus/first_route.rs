@@ -18,7 +18,6 @@ impl AdvancedAi {
         if !self.trade_district_before_the_library
             || !self.trade_district_follows_the_campus
             || self.victory_target != Some(VictoryTarget::Science)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || !(turns > 0.0 && turns <= g.game_speed.scale(12.0).max(1.0))
         {

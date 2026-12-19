@@ -40,7 +40,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let item = Item::Unit {
         unit: crate::name!("builder"),

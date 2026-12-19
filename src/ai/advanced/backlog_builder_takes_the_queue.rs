@@ -54,7 +54,6 @@ impl AdvancedAi {
     ) -> Option<BankedFirstBacklogBuilder> {
         if !self.backlog_builder_takes_the_queue
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || g.max_turns.saturating_sub(g.turn) <= 12
             || g.players.iter().any(|p| {

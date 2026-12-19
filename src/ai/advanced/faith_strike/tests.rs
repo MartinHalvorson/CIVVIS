@@ -278,7 +278,6 @@ fn the_diplomacy_step_opens_the_strike() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_diplomacy(&mut g, 0, &plan);
     assert!(g.is_at_war(0, 1));

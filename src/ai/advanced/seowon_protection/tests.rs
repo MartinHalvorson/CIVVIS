@@ -143,7 +143,6 @@ fn seowon_protection_changes_production_site_preference_and_exposes_alternatives
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let counts = ai.counts(&g, 0);
     let crowded = Item::District {

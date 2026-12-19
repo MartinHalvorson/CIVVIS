@@ -58,7 +58,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, Pos, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.plan = Some(plan.clone());
     (g, ai, plan, deposit, home, guard)

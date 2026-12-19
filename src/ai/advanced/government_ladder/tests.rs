@@ -104,7 +104,6 @@ fn the_research_entry_point_reaches_the_government_that_is_then_adopted() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].civic.as_deref(), Some("exploration"));

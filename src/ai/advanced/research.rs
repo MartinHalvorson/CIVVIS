@@ -523,28 +523,6 @@ impl AdvancedAi {
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
                 }
-                // An ancient rush rides. `rush_census` measures **0% of
-                // empires holding `horseback_riding` at turn 50**, so the
-                // stack is warriors — and a warrior attacking the measured
-                // capital takes 28 damage a blow and dies on its fourth,
-                // having dealt 134 of the 200 needed. That is the whole
-                // reason a war declared at turn 30 does not take a city until
-                // turn 53: the stack trades itself, and the next one has to be
-                // built and marched all over again.
-                //
-                // A horseman is strength 36 for 80 production against a
-                // warrior's 20 for 40 — it takes 15 a blow instead of 28, so
-                // it survives the siege rather than paying for it — and it has
-                // **4 movement against 2**, which halves the nine-to-twelve
-                // turn march that is the lane's other binding cost. At 195
-                // science it is also cheaper to reach than iron working's 225.
-                _ if plan.rush
-                    && !g.players[pid]
-                        .techs
-                        .contains(&crate::name!("horseback_riding")) =>
-                {
-                    Some("horseback_riding")
-                }
                 // Sweden t85 had Cartography available, three rivals
                 // unmet and two charged spreaders. A remote raider and
                 // then a tile improvement put the crossing off until t104.

@@ -863,7 +863,6 @@ impl BasicAi {
             && !emergency_defense
             && (!g.cities[&cid].is_capital
                 || n_cities + settlers >= Self::MONUMENT_CAPITAL_MIN_CITIES)
-            && (self.rush_military_floor == 0 || military >= self.rush_military_floor)
         {
             if let Some(monument) = Self::civ_building(g, pid, cid, "monument") {
                 return Some(monument);
@@ -906,20 +905,7 @@ impl BasicAi {
             }
         }
         let can_add_military = !self.minor || military < Self::minor_military_budget(g, pid);
-        // An ancient rush needs a stack, not a garrison. While one is planned
-        // the floor is the stack size rather than `mil_per_city * n_cities`,
-        // and the units must be melee: only melee can land the capturing blow,
-        // only melee exerts the zone of control that seals a siege ring, and a
-        // land ranged unit attacking a city takes a flat -17 strength.
-        let rushing = !self.minor && !self.barb && self.rush_military_floor > 0;
-        // A besieged city raises the floor whether or not a rush is planned:
-        // the raiding party is already here, and a stack mustered for a distant
-        // rival does nothing about a horseman standing on the city's doorstep.
-        let military_floor = if rushing {
-            (self.w.mil_per_city * n_cities as f64).max(self.rush_military_floor as f64)
-        } else {
-            self.w.mil_per_city * n_cities as f64
-        };
+        let military_floor = self.w.mil_per_city * n_cities as f64;
         if self.campus_before_the_army_2
             && !self.minor
             && !self.barb
@@ -1092,12 +1078,7 @@ impl BasicAi {
                     }
                 }
                 let force_pick = if (military as f64) < military_floor {
-                    if rushing && melee < self.rush_military_floor {
-                        self.best_military(g, pid, cid, Some(false))
-                            .or_else(|| self.combined_arms_unit(g, pid, cid, melee, ranged))
-                    } else {
-                        self.combined_arms_unit(g, pid, cid, melee, ranged)
-                    }
+                    self.combined_arms_unit(g, pid, cid, melee, ranged)
                 } else {
                     None
                 };

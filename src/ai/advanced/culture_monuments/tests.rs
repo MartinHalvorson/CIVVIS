@@ -413,7 +413,6 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 0,
-        rush: false,
     };
     for v2 in [false, true] {
         let mut culture = seat(VictoryTarget::Culture, true);
@@ -472,7 +471,6 @@ fn a_science_seat_claims_through_the_war_outside_the_soldiers_reach() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 0,
-        rush: false,
     };
 
     let mut off = game.clone();

@@ -43,7 +43,6 @@ fn opening() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 8,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan)
 }
@@ -62,14 +61,6 @@ fn the_campus_opening_walks_the_missing_pottery_prerequisite() {
     g.players[0].techs.remove(&name!("pottery"));
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("pottery"));
-}
-
-#[test]
-fn an_active_rush_keeps_its_military_unlock_first() {
-    let (mut g, ai, mut plan) = opening();
-    plan.rush = true;
-    ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("horseback_riding"));
 }
 
 #[test]

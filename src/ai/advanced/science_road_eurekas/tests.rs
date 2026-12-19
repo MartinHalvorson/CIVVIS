@@ -356,7 +356,6 @@ fn the_research_turn_takes_another_road_step_while_the_enlightenment_lands() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 95,
-        rush: false,
     };
     let run = |on: bool| {
         let mut g = enlightenment_board(2_000.0);

@@ -1734,7 +1734,6 @@ impl AdvancedAi {
             threatened_city,
             desired_cities,
             assessed_turn: g.turn,
-            rush: false,
         }
     }
 

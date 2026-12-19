@@ -80,7 +80,6 @@ fn fixture_with_players(players: usize) -> (Game, AdvancedAi, u32, u32, Strategi
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, walled, open, plan)
 }

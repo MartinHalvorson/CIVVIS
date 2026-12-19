@@ -38,7 +38,6 @@ fn support_search_respects_ram_and_tower_wall_eras() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     let counts = ai.counts(&game, 0);
@@ -81,7 +80,6 @@ fn foreign_city_assault_reserves_breach_support_for_a_small_infantry_group() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.base.book_pos = 4;

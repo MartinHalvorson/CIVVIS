@@ -15,7 +15,6 @@ fn plan(g: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     }
 }
 

@@ -228,7 +228,6 @@ fn duel() -> (Game, u32, AdvancedAi, StrategicPlan) {
     let mut plan = ai.assess(&g, 0);
     plan.strategy = GrandStrategy::Conquest;
     plan.threatened_city = None;
-    plan.rush = false;
     (g, city, ai, plan)
 }
 
@@ -286,9 +285,6 @@ fn the_duel_claim_needs_the_gene_the_two_victories_and_one_opponent() {
 fn the_duel_economy_yields_to_the_campaign_and_recovery() {
     let (mut game, city, mut ai, mut plan) = duel();
     assert!(ai.can_fill_slots(&game, 0, &plan));
-    plan.rush = true;
-    assert!(!ai.can_fill_slots(&game, 0, &plan));
-    plan.rush = false;
     plan.strategy = GrandStrategy::Recovery;
     assert!(!ai.can_fill_slots(&game, 0, &plan));
     plan.strategy = GrandStrategy::Conquest;

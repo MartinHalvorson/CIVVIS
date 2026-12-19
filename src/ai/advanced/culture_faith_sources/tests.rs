@@ -87,7 +87,6 @@ fn fixture(count: usize) -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
         threatened_city: None,
         desired_cities: count,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, cities)
 }

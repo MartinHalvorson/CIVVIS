@@ -68,7 +68,6 @@ impl BasicAi {
             || self.barb
             || self.book_pos == 0
             || self.opening_book_played()
-            || self.rush_military_floor > 0
         {
             return false;
         }

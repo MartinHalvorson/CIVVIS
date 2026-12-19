@@ -51,7 +51,6 @@ fn board() -> (Game, u32, Vec<u32>, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, capital, others, plan)
 }

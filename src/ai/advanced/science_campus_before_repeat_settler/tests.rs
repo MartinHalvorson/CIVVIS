@@ -74,7 +74,6 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.early_settler_floor_holds(&g, 0, cid, &plan));
     assert!(ai.free_slot_campus_item(&g, 0, cid, &plan).is_some());
@@ -109,7 +108,6 @@ fn exception_requires_native_quotes_pipeline_and_safe_science_plan() {
         "off",
         "culture",
         "science disabled",
-        "rush",
         "threat",
         "recent attack",
         "war",
@@ -129,7 +127,6 @@ fn exception_requires_native_quotes_pipeline_and_safe_science_plan() {
             "off" => ai.disable_science_campus_before_repeat_settler(),
             "culture" => ai.victory_target = Some(VictoryTarget::Culture),
             "science disabled" => g.victory_conditions.science = false,
-            "rush" => plan.rush = true,
             "threat" => plan.threatened_city = Some(cid),
             "recent attack" => g.cities.get_mut(&cid).unwrap().last_attacked = g.turn - 1,
             "war" => {

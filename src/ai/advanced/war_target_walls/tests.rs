@@ -118,7 +118,6 @@ fn a_mustered_train_or_an_invested_siege_keeps_its_war() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), Some(2));
     let near = g

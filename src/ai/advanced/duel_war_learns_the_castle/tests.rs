@@ -65,7 +65,6 @@ fn walled_duel_at_war(left: f64) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan)
 }

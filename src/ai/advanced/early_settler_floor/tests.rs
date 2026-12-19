@@ -249,7 +249,6 @@ fn a_quick_wing_archer_supports_the_capital_without_touching_its_walls_or_existi
     plan.strategy = GrandStrategy::Expansion;
     plan.threatened_city = None;
     plan.desired_cities = 6;
-    plan.rush = false;
     assert!(ai.base.has_practical_settle_site(&g, 0));
     assert!(g.can_produce(0, wing, &AdvancedAi::early_settler_item()));
     let archer = Item::Unit {

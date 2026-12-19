@@ -105,7 +105,6 @@ fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     // Shaka t237: an old discovery force already held one body, but that
     // body could not scout the post the healthy helicopter had selected.
@@ -316,7 +315,6 @@ fn the_board_sends_a_fast_body_when_no_scout_is_free() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let assigned = |ai: &AdvancedAi| {
         ai.objective_board()
@@ -373,7 +371,6 @@ fn under_the_unseen_capital_gene_a_slow_body_takes_the_hunt() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let assigned = |ai: &AdvancedAi| {
         ai.objective_board()
@@ -424,7 +421,6 @@ fn competing_scout_goals() -> (Game, AdvancedAi, u32, StrategicPlan, Pos) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, scout, plan, goal)
 }

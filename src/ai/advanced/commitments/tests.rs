@@ -206,7 +206,6 @@ pub(super) fn aim(ai: &mut AdvancedAi, game: &Game, target: u32) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
 }
 

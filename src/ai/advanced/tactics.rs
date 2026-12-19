@@ -3,7 +3,7 @@
 //! `rebuild_force_groups` forms the army into force groups each turn and
 //! `domain_objective`/`force_focus_target` give each one its objective;
 //! `coordinated_tactical_step` moves a group against it. Around those sit the
-//! war-staging steps (`campaign_staging_step`, `rush_siege_step`,
+//! war-staging steps (`campaign_staging_step`,
 //! `wartime_reinforcement_step`, the timed-war objective/finisher steps and
 //! `war_return_home_step`), the opening strike's value
 //! and the air arm (`advanced_air_action`).
@@ -16,153 +16,6 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
-    /// Drive one melee unit of an ancient rush directly at the objective
-    /// capital, bypassing the force-group heuristics entirely.
-    ///
-    /// Four separate attempts to make those heuristics conduct a siege made
-    /// things measurably worse (see the rejected notes on `focus_target` and
-    /// on the `relieving`/`Muster` postures). They are tuned for a field
-    /// campaign between comparable armies, and a rush is not that: it is four
-    /// melee units against an unwalled capital holding a garrison of 0.7,
-    /// inside a window that shuts.
-    ///
-    /// The routine is the Monte Carlo's own recipe, in order:
-    ///
-    /// 1. **Walk into a depleted city.** An ordinary ranged attack cannot take
-    ///    a city below 1 HP, so a city at 0 was opened by a Bombard and is
-    ///    standing open for whoever steps in.
-    /// 2. **Attack from the ring** if already on it.
-    /// 3. **Take a free ring tile.** Every melee unit on the ring both adds a
-    ///    blow and helps seal the siege, and an unsealed city heals 20 HP a
-    ///    turn — which is what actually defeated this lane before: the stack
-    ///    reached the 3-5 tile staging ring at full strength (measured max 4)
-    ///    while the city's own ring never held more than two.
-    ///
-    /// Returns `None` when this unit is not part of a live rush, leaving the
-    /// ordinary wartime behaviour untouched.
-    pub(super) fn rush_siege_step(
-        &mut self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        plan: &StrategicPlan,
-    ) -> Option<bool> {
-        if !plan.rush {
-            return None;
-        }
-        let target = plan.target_player?;
-        if !g.is_at_war(pid, target) {
-            return None;
-        }
-        let cid = plan.target_city?;
-        let city = g.cities.get(&cid).filter(|city| city.owner == target)?;
-        let objective = city.pos;
-        let depleted = city.hp <= 0;
-        let spec = &g.rules.units[g.units.get(&uid)?.kind];
-        if !spec.is_melee_capable() || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-            return None;
-        }
-        let here = g.units[&uid].pos;
-
-        if g.wdist(here, objective) <= 1 {
-            if depleted && g.can_move(uid, objective) {
-                // The city is open. Walking in *is* the capture.
-                return Some(
-                    g.apply(
-                        pid,
-                        &Action::Move {
-                            unit: uid,
-                            to: objective,
-                        },
-                    )
-                    .is_ok(),
-                );
-            }
-            let attacked = g
-                .apply(
-                    pid,
-                    &Action::Attack {
-                        unit: uid,
-                        target: objective,
-                    },
-                )
-                .is_ok();
-            if attacked {
-                return Some(true);
-            }
-            // Out of moves this turn: hold the ring rather than give it up.
-            // A vacated ring tile is 20 HP a turn handed back.
-            return Some(self.base.fortify_or_stop(g, pid, uid));
-        }
-
-        // Close on a free ring tile — but *which* ring tile decides whether
-        // this is a siege or a queue.
-        //
-        // `district_under_siege` needs every passable neighbour of the city
-        // occupied or covered by our zone of control, and a city that is not
-        // besieged heals 20 HP a turn. A ZOC unit covers its own ring tile
-        // plus both ring-neighbours, three of six, so **two units placed three
-        // apart seal the ring and two units side by side do not**. Routing to
-        // the nearest free tile bunches them, which is why an unsealed capital
-        // took 23 turns to fall against a Monte Carlo estimate of three.
-        //
-        // So prefer the free tile furthest from the ones we already hold, and
-        // only then the one we can reach.
-        let held: Vec<Pos> = g
-            .player_unit_ids(pid)
-            .into_iter()
-            .filter(|other| *other != uid)
-            .filter_map(|other| g.units.get(&other))
-            .filter(|other| g.rules.units[other.kind].is_melee_capable())
-            .map(|other| other.pos)
-            .filter(|pos| g.wdist(*pos, objective) <= 1)
-            .collect();
-        let mut ring: Vec<Pos> = g
-            .wdisk(objective, 1)
-            .into_iter()
-            .filter(|pos| {
-                *pos != objective
-                    && g.unit_can_traverse(uid, *pos)
-                    && g.unit_ids_at(*pos)
-                        .iter()
-                        .all(|other| g.units.get(other).is_some_and(|other| other.owner != pid))
-            })
-            .collect();
-        if ring.is_empty() {
-            return None;
-        }
-        // Spread first, then nearness to us, then position for determinism.
-        ring.sort_by_key_shared(|pos| {
-            let spread = held
-                .iter()
-                .map(|other| g.wdist(*pos, *other))
-                .min()
-                .unwrap_or(i32::MAX);
-            (std::cmp::Reverse(spread), g.wdist(here, *pos), pos.0, pos.1)
-        });
-        // Walk the preference order: the best tile may be unroutable this
-        // turn, and giving up on it would leave the unit standing still.
-        for goal in ring.iter().take(3) {
-            let goals: HashSet<Pos> = std::iter::once(*goal).collect();
-            if let Some(next) = g
-                .route_step_to_any(uid, &goals)
-                .filter(|pos| g.can_move(uid, *pos))
-            {
-                return Some(
-                    g.apply(
-                        pid,
-                        &Action::Move {
-                            unit: uid,
-                            to: next,
-                        },
-                    )
-                    .is_ok(),
-                );
-            }
-        }
-        None
-    }
-
     /// Redirect an otherwise idle field unit to the active conquest front.
     /// Returning `Some` means the campaign owns this unit's peacetime order,
     /// including holding a completed staging position; `None` leaves ordinary
@@ -783,27 +636,6 @@ impl AdvancedAi {
             }
         }
         let visible = self.battlefront_visibility(g, pid);
-        // An ancient rush keeps its objective. `threatened_city` outranks
-        // `target_city` here and is an empire-wide fact, so the turn the
-        // victim's counter-raid puts any city of ours under pressure the whole
-        // column re-aims — homeward, or at whatever hostile unit is nearest
-        // that city. Measured: melee standing adjacent to a rival capital runs
-        // at **0.03 per civilization** at turn 50 while 1.01 sits on the
-        // staging ring three to five tiles out. The stack marches, declares,
-        // and then never closes the last three tiles.
-        //
-        // Trading a city for their capital is the whole bet of a rush, and it
-        // is a bet the census says pays: their capital is unwalled and holds a
-        // garrison of 0.7, ours is not the one under threat yet.
-        let rush_objective = plan
-            .rush
-            .then(|| plan.target_city.and_then(|cid| g.cities.get(&cid)))
-            .flatten();
-        if domain == ForceDomain::Land {
-            if let Some(city) = rush_objective {
-                return city.pos;
-            }
-        }
         let threatened_enemy = plan.threatened_city.and_then(|cid| {
             let city = g.cities.get(&cid)?;
             g.units

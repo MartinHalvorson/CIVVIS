@@ -42,7 +42,6 @@ fn board(civ: &str) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan)
 }
@@ -410,7 +409,6 @@ fn a_pending_window_yields_astrology_to_the_faith_veto() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_decisive_window();

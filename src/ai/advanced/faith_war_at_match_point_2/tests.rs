@@ -95,7 +95,6 @@ fn v2_bars_pacts_with_imminent_religious_victor() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let deal = crate::game::DiplomaticDeal {
         id: 1,

@@ -52,7 +52,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Pos) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.urgent_victory_threat(&g, 1));
     (g, ai, plan, bomber, theater)

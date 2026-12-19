@@ -50,7 +50,6 @@ fn fixture() -> (Game, u32, AdvancedAi, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     let item = Item::Building {
         building: crate::name!("library"),

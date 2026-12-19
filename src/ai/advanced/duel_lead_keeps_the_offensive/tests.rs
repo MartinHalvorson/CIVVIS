@@ -127,7 +127,6 @@ fn a_led_duel_is_not_offered_the_early_peace() {
         threatened_city: None,
         desired_cities: 10,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_unchosen_war_takes_the_first_peace();

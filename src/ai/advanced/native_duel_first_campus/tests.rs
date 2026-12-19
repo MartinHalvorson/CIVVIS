@@ -81,7 +81,6 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, [u32; 4], [Item; 2]) {
         threatened_city: None,
         desired_cities: 9,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, ids, campus)
 }
@@ -244,12 +243,6 @@ fn ordinary_games_no_contact_low_science_debt_and_rush_keep_existing_priorities(
     Arc::make_mut(&mut other.observed_yield_adjustments).insert(1, Yields::default());
     assert!(ai
         .native_duel_first_campus_queues(&other, 0, &plan)
-        .idle
-        .is_empty());
-    let mut rush = plan;
-    rush.rush = true;
-    assert!(ai
-        .native_duel_first_campus_queues(&g, 0, &rush)
         .idle
         .is_empty());
 }

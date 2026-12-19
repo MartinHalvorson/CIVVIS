@@ -159,7 +159,6 @@ impl AdvancedAi {
             || rules.diplomatic
             || crate::mirror::modeled_major_player_count(g) != 2
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || i64::from(g.turn) + 20 > g.max_turns as i64
             || g.players[pid].gold_per_turn < 1.0

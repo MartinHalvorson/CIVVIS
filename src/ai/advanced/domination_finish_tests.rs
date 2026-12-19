@@ -111,7 +111,6 @@ fn a_sortie_is_not_spent_preparing_a_recapture_we_cannot_hold() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let strike = Action::AirStrike {
         unit: bomber,
@@ -159,7 +158,6 @@ fn a_siege_group_releases_a_free_city_it_cannot_hold() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let group = ForceGroup {
         id: archer,
@@ -383,7 +381,6 @@ fn the_finishing_capital_holds_the_front_and_outranks_an_untouched_commitment() 
             threatened_city: None,
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         });
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

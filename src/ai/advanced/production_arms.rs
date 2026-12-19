@@ -1172,7 +1172,6 @@ mod first_campus_theater_credit_tests {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: g.turn,
-            rush: false,
         };
         let counts = EmpireCounts::default();
         ai.native_small_pangaea_theater_yields_to_first_campus(&ProductionFrame {

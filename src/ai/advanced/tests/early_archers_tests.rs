@@ -60,7 +60,6 @@ fn exact_ground_search_prefers_the_high_value_kill_over_a_static_tie() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 

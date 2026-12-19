@@ -134,7 +134,6 @@ fn escaped_scout_resumes_exploration_on_later_turns() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 0,
-        rush: false,
     };
     let mut positions = Vec::new();
     for _ in 0..8 {

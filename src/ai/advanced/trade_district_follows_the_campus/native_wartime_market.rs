@@ -20,7 +20,6 @@ impl AdvancedAi {
         let plan = self.current_plan()?;
         if pid != crate::game::MIRRORED_SEAT
             || !self.trade_district_follows_the_campus
-            || plan.rush
             || self.active_victory_target(g) != Some(VictoryTarget::Science)
             || g.observed_trade_capacity.get(&pid) != Some(&1)
             || !(g.active_routes(pid) == 1 || route_leaving_now)

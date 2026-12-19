@@ -48,7 +48,6 @@ fn bankrupt_campaign() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     (game, ai, plan, city)
 }

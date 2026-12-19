@@ -48,7 +48,6 @@ fn board(governor: &str, promotions: &[&str]) -> (Game, AdvancedAi, StrategicPla
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, AdvancedAi::new(), plan, old, new)
 }

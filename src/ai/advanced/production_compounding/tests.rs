@@ -49,7 +49,6 @@ fn profitable_workshop_keeps_full_priority_in_every_named_lane() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
     for target in VictoryTarget::ALL {
         let mut named = AdvancedAi::targeting(target);
@@ -129,7 +128,6 @@ fn science_reservation_actually_queues_the_winning_production_investment() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
     let investment = game.item_cost_for_city(0, cid, &workshop) - 1.0;
     game.cities
@@ -180,7 +178,6 @@ fn adaptive_research_reservation_retains_its_screened_policy() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert_eq!(
         ai.research_or_industrial_foundation(&game, 0, cid, library.clone(), &plan),
@@ -207,7 +204,6 @@ fn repayable_workshop_precedes_discretionary_spy_in_the_real_queue() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let counts = ai.counts(&game, 0);
     assert!(
@@ -236,7 +232,6 @@ fn every_named_lane_reserves_only_a_safe_repayable_idle_investment() {
             threatened_city: None,
             desired_cities: 1,
             assessed_turn: game.turn,
-            rush: false,
         };
         assert_eq!(
             ai.profitable_industrial_foundation(&game, 0, cid, &plan),
@@ -274,7 +269,6 @@ fn every_named_lane_reserves_only_a_safe_repayable_idle_investment() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(
         ai.profitable_industrial_foundation(&game, 0, cid, &plan)

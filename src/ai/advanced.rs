@@ -465,16 +465,6 @@ const STOCK_DENIAL_HORIZON: i32 = 15;
 /// windows chase per-turn noise in the export; longer ones flatten the very
 /// acceleration the projection exists to see.
 const STOCK_PRESSURE_SLOPE_WINDOW: u32 = 8;
-/// Melee the empire keeps *building* while a rush is on, as distinct from the
-/// stack that opens it.
-///
-/// These two numbers want opposite things and were one constant for too long.
-/// Raising the opening stack to 3 converted better (14 of 24 games saw an
-/// empire killed, against 10) but declared twelve turns later, which is the
-/// wrong trade inside a window: the median kill slipped turn 47 to 56. Opening
-/// at 2 and continuing to build to 4 gets both — the war starts the turn it
-/// can, and the reinforcements walk into a siege already in progress.
-const RUSH_ARMY: usize = 4;
 /// How far `denial_reaches_far` lets an urgent denial war reach: half of the
 /// four-player Tiny Pangaea's 60-tile wrapped width.
 pub(crate) const DENIAL_FAR_REACH_TILES: i32 = 30;
@@ -1243,9 +1233,6 @@ pub struct StrategicPlan {
     pub threatened_city: Option<u32>,
     pub desired_cities: usize,
     pub assessed_turn: u32,
-    /// Whether this plan is an ancient rush. Nothing plans one any more: the
-    /// `early_rush` flag that chose the victim had no setter outside a test.
-    pub rush: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -12413,15 +12400,7 @@ impl AdvancedAi {
         if unavailable_victory_plan && !useful_religious_opening {
             return true;
         }
-        // A rush is re-read every turn. The five-turn cadence is right for a
-        // plan measured in eras, but the rush's whole decision — "is the stack
-        // staged and can it finish?" — becomes true on one specific turn, and
-        // waiting up to four more to notice spends them out of a window that
-        // shuts. Measured: early campaigns declare at a median turn 36 and
-        // kill 14 turns later, so the target lands at 50 rather than 54 on
-        // this alone.
-        let cadence = if plan.rush { 1 } else { 5 };
-        if g.turn.saturating_sub(plan.assessed_turn) >= cadence {
+        if g.turn.saturating_sub(plan.assessed_turn) >= 5 {
             return true;
         }
         if let Some(target) = plan.target_player {
@@ -12741,7 +12720,6 @@ impl AdvancedAi {
             plan.strategy = GrandStrategy::Conquest;
             plan.target_player = Some(war.target_player);
             plan.target_city = Some(war.objective_city);
-            plan.rush = false;
         }
     }
 
@@ -20001,7 +19979,6 @@ impl AdvancedAi {
         if !self.envoy_priority
             || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city.is_some()
-            || plan.rush
             || g.turn >= g.max_turns
             || self.contestable_city_states(g, pid) == 0
             || g.players.iter().any(|player| {
@@ -20860,17 +20837,6 @@ impl AdvancedAi {
             0
         };
         let desired_military = desired_military.max(barbarian_military_floor);
-        // A rush is fought out of one or two cities, so `2 * city_count` asks
-        // for two units when the siege needs four and the census measures it
-        // fielding 2.5 melee at turn 50 with 1.1 of them anywhere near the
-        // objective. Ask for the stack plus one left at home; the lane shuts
-        // itself at `RUSH_WINDOW_CLOSES`, so this cannot become a standing
-        // military appetite.
-        let desired_military = if plan.rush {
-            desired_military.max(RUSH_ARMY)
-        } else {
-            desired_military
-        };
         let land_military = counts
             .military
             .saturating_sub(counts.naval + counts.aircraft);
@@ -21357,24 +21323,6 @@ impl AdvancedAi {
                         + if spec.siege && counts.siege < usize::from(plan.target_city.is_some())
                         {
                             95.0
-                        } else {
-                            0.0
-                        }
-                        // The rush wants melee, cheaply, now. Ranged units are
-                        // measured at roughly half a melee unit's damage per
-                        // production against a city (a flat -17 attacking one),
-                        // they exert no zone of control so they cannot help
-                        // seal the siege ring that stops a city healing 20 a
-                        // turn, and they can never land the capturing blow.
-                        // Siege is worth nothing inside a window in which no
-                        // capital has walls.
-                        + if plan.rush
-                            && !naval
-                            && !aircraft
-                            && force_gap > 0.0
-                            && spec.is_melee_capable()
-                        {
-                            240.0
                         } else {
                             0.0
                         }
@@ -24152,7 +24100,6 @@ impl Ai for AdvancedAi {
         Some(PlanReport {
             strategy: plan.strategy.as_str(),
             victory_target: self.victory_target.map(VictoryTarget::as_str),
-            rush: plan.rush,
             target_player: plan.target_player,
             target_city: plan.target_city,
             threatened_city: plan.threatened_city,
@@ -24544,12 +24491,6 @@ impl AdvancedAi {
         // for this turn's target, before envoys and diplomacy read it. Exact
         // no-op with the gene off. See `advanced/coalition.rs`.
         self.coalition_observe(g, pid, &plan);
-        // Production for a Conquest plan without an assigned victory target
-        // runs through `BasicAi::cities`, not `advanced_production`, so the
-        // rush has to raise the standing-army floor there or it plans a war it
-        // never builds an army for. Rewritten every turn, including back to
-        // zero the turn the window shuts.
-        self.base.rush_military_floor = if plan.rush { RUSH_ARMY } else { 0 };
         // Before anything spends this turn, tell each city what the empire
         // wants of it. Production, governors and the citizen governor all read
         // the same plan afterwards, so what a city builds and what its

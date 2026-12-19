@@ -30,7 +30,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.air_surge_2 = true;

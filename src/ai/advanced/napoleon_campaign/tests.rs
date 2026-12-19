@@ -42,7 +42,6 @@ fn plan(threatened: Option<u32>, target: Option<u32>) -> StrategicPlan {
         threatened_city: threatened,
         desired_cities: 4,
         assessed_turn: 60,
-        rush: false,
     }
 }
 

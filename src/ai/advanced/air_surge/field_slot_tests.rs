@@ -43,7 +43,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: 1,
-        rush: false,
     };
     assert!(g.city_yields(first).production > g.city_yields(second).production);
     (g, ai, plan, first, second)

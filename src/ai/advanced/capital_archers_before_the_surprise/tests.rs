@@ -125,7 +125,6 @@ fn expansion(game: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     }
 }
 

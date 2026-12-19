@@ -53,7 +53,6 @@ fn walled_at_war() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan)
 }

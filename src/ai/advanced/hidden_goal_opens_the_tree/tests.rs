@@ -55,7 +55,6 @@ fn seat_on(seed: u64, future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: 163,
-        rush: false,
     };
     (g, ai, plan)
 }

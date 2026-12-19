@@ -1628,15 +1628,6 @@ impl AdvancedAi {
             self.rebuild_force_groups(g, pid, plan);
             self.force_groups_dirty = false;
         }
-        // A live rush executes its own siege. See `rush_siege_step`: the
-        // general force-group heuristics assemble the stack correctly and then
-        // will not put it on the city's ring, and four attempts to make them
-        // do so each measured worse.
-        if let Some(acted) = self.rush_siege_step(g, pid, uid, plan) {
-            self.ordering(OrderStep::RushSiege);
-            self.force_groups_dirty = true;
-            return acted;
-        }
         // `siege-train` / `anvil`: a force whose objective is a city — an
         // enemy city to take, a city of ours to hold — plays the doctrine for
         // it in place of the per-unit scan and the group mover below. `None`

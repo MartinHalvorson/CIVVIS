@@ -43,7 +43,6 @@ fn fixture(armies: usize) -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.urgent_victory_threat(&g, 1));
     assert_eq!(
