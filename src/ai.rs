@@ -281,12 +281,6 @@ const BARBARIAN_RESPONSE_MARGIN: f64 = 1.25;
 /// after the damage. Past this range the unit keeps its offensive job.
 const BARBARIAN_RESPONSE_RECALL_RANGE: i32 = 10;
 
-/// How many camp-errand claims `camp_bounty` may hold at once. Two hunters
-/// convert the opening's nearby camps without ever amounting to an army
-/// diversion — the measured failure mode of the withdrawn major-war
-/// garrison. Deliberately NOT a gene: the genome is pinned at 40.
-const CAMP_BOUNTY_PARTY: usize = 2;
-
 /// How much cheaper a barbarian is to attack than the same fight against a
 /// major. See `barbarian_bargain`. Eight points is the size of the whole
 /// `strength_drive` term, so it moves a marginal trade without ever inverting
@@ -2660,20 +2654,10 @@ pub struct BasicAi {
     /// left it for a rival. Production Advanced turns this on; Basic and the
     /// frozen `advanced_v1` anchor keep the historical rule.
     pub(crate) village_seeking: bool,
-    /// Deliberate camp clearing as a peacetime errand. The stock native
-    /// controller has no longer-range camp errand, so every camp's 50-gold bounty,
-    /// its Ancient–Medieval era score, and its Military Tradition / Bronze
-    /// Working boost progress sit uncollected while a fortified guard holds
-    /// a tile beside the capital for the whole game. This flag funds a
-    /// bounded errand instead: at most `CAMP_BOUNTY_PARTY` claimed hunters,
-    /// peacetime only, camps within `camp_radius()` of home, priced by the
-    /// same exchange gate as every other attack, recon excluded. Entrant
-    /// `advanced_camp_bounty`; off in production pending its screen.
-    pub(crate) camp_bounty: bool,
     /// Walk onto a visible, undefended barbarian camp one legal step away —
     /// the clear IS the move, so no attack scan ever offers it, and without
     /// this a unit ends its turn beside a free 50-gold clear until the camp
-    /// spawns the archer that kills it. Unlike `camp_bounty` there is no
+    /// spawns the archer that kills it. Unlike a claimed errand there is no
     /// claim, no march, and no exchange gate: it fires only when the clear
     /// is immediate. Default-ON; OFF on the frozen anchor
     /// (`AdvancedAi::legacy`) so this controller treatment does not itself
@@ -2786,11 +2770,6 @@ pub struct BasicAi {
     /// `AdvancedAi` only while its command phase runs; false everywhere else.
     pub(crate) city_strikes_left_to_the_planner: bool,
     pub(crate) adjacent_camp_clear: bool,
-    /// The camp errand prefers the exact Barbarian Outpost a city-state's
-    /// quest named — the only one whose clearing pays its Envoy — over a
-    /// nearer unnamed camp, and reaches further out for it. Opt-in gene
-    /// `quest-camp-errand`; see `advanced/city_state_quests.rs`.
-    pub(crate) quest_camp_errand: bool,
     /// Price the defender on the tile it is being asked about rather than
     /// the one it stands on, with that tile's own defence — the reading
     /// `incoming_damage` has always used and the movers never did. The flag
@@ -2820,10 +2799,6 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
-    /// The camp errand's claims for the current turn: camp -> (turn,
-    /// claimant unit). One hunter per camp and two camps at a time, so the
-    /// bounty never becomes an army diversion.
-    camp_bounty_claims: BTreeMap<Pos, (u32, u32)>,
     /// Subtract the empire's unit-maintenance bill (at the gold weight)
     /// inside the policy counterfactual, so `unit_maintenance_discount`
     /// cards — Conscription, Levee en Masse — stop scoring exactly 0.0. For
@@ -4209,9 +4184,7 @@ impl BasicAi {
             opening_defense_spares_the_holy_site: false,
             hut_collection: false,
             village_seeking: false,
-            camp_bounty: false,
             adjacent_camp_clear: true,
-            quest_camp_errand: false,
             defend_where_you_stand: false,
             legacy_movement: false,
             fog_honest_targets: false,
@@ -4221,7 +4194,6 @@ impl BasicAi {
             barbarian_bargain: false,
             barbarian_ranged_answer: false,
             city_strikes_left_to_the_planner: false,
-            camp_bounty_claims: BTreeMap::new(),
             maintenance_aware_deck: false,
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,

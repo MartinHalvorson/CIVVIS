@@ -37,9 +37,8 @@
 //! 7. `recovering` — out to heal (`battle_planner_recovering`, the base
 //!    controller's `recovering_units`).
 //! 8. `wonder_clearance` — clearing a wonder site for a Settler.
-//! 9. `camp_bounty` — this turn's barbarian-camp errand (`camp_bounty_claims`).
-//! 10. `retainers_garrison` — garrisoning an Amenity-short city under
-//!     Retainers (`retainers_garrison_claims`).
+//! 9. `retainers_garrison` — garrisoning an Amenity-short city under
+//!    Retainers (`retainers_garrison_claims`).
 //!
 //! **Who acts for whom** ([`Owner::acts_for`]). A step that orders a unit
 //! acts for its owner when it is that claim's own step:
@@ -102,13 +101,12 @@ pub enum Owner {
     BattlePlan,
     Recovering,
     WonderClearance,
-    CampBounty,
     RetainersGarrison,
 }
 
 impl Owner {
     /// Every owner, most binding first: the precedence `owner_of` reads.
-    pub const ALL: [Owner; 10] = [
+    pub const ALL: [Owner; 9] = [
         Owner::SiegeTaker,
         Owner::DefendPost,
         Owner::SettlerGuard,
@@ -117,7 +115,6 @@ impl Owner {
         Owner::BattlePlan,
         Owner::Recovering,
         Owner::WonderClearance,
-        Owner::CampBounty,
         Owner::RetainersGarrison,
     ];
 
@@ -131,7 +128,6 @@ impl Owner {
             Owner::BattlePlan => "battle_plan",
             Owner::Recovering => "recovering",
             Owner::WonderClearance => "wonder_clearance",
-            Owner::CampBounty => "camp_bounty",
             Owner::RetainersGarrison => "retainers_garrison",
         }
     }
@@ -167,7 +163,6 @@ impl Owner {
                 step,
                 S::Healing | S::SwapRotation | S::Rotation | S::Withdraw
             ),
-            Owner::CampBounty => matches!(step, S::Camp),
             Owner::RetainersGarrison => matches!(step, S::Peacetime | S::Garrison),
         }
     }
@@ -336,11 +331,6 @@ impl AdvancedAi {
                 .wonder_clearance
                 .values()
                 .any(|clearance| clearance.until > g.turn && clearance.units.contains(&uid)),
-            Owner::CampBounty => self
-                .base
-                .camp_bounty_claims
-                .values()
-                .any(|(turn, claimant)| *turn == g.turn && *claimant == uid),
             Owner::RetainersGarrison => self
                 .base
                 .retainers_garrison_claims

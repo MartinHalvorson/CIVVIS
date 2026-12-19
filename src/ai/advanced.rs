@@ -10172,10 +10172,9 @@ mod opening_settlement;
 /// `advanced/opening_escort_stays_with_the_settler.rs`.
 mod opening_escort_stays_with_the_settler;
 
-/// Four opt-in genes that play the city-state quests the engine has been
-/// paying an Envoy for since #430 and no controller has ever read:
-/// `quest-production`, `quest-trade-route`, `quest-camp-errand` and
-/// `quest-boost`. See `advanced/city_state_quests.rs`.
+/// Opt-in genes that play the city-state quests the engine has been
+/// paying an Envoy for since #430: `quest-production`, `quest-trade-route`
+/// and `quest-boost`. See `advanced/city_state_quests.rs`.
 pub(crate) mod city_state_quests;
 
 /// `science-road-builds-its-eurekas`: see `advanced/science_road_builds.rs`.

@@ -1517,14 +1517,6 @@ impl AdvancedAi {
         /// `quest-trade-route`; see `advanced/city_state_quests.rs`. Operator
         /// request, 2026-08-26.
         quest_trade_route => enable_quest_trade_route, disable_quest_trade_route;
-        /// Runs the camp errand against the outpost a city-state named, from further out than the usual ring.
-        /// A `clear_barbarian_camp` quest names one outpost within five tiles of
-        /// the city-state, and clearing any other one does not pay; the errand
-        /// prefers the named camp over a nearer unnamed one and admits it from
-        /// beyond the home radius it normally stops at. Opt-in gene
-        /// `quest-camp-errand`; see `advanced/city_state_quests.rs`. Operator
-        /// request, 2026-08-26.
-        base.quest_camp_errand => enable_quest_camp_errand, disable_quest_camp_errand;
         /// Buy the plot a Barbarian Outpost stands on for the city inside whose
         /// three rings it sits, when being rid of the outpost is worth more than
         /// the plot's quote. The outpost must be one we can see and one a soldier
@@ -3049,12 +3041,6 @@ impl AdvancedAi {
 
     pub fn disable_barbarian_bargain(&mut self) {
         self.base.disable_barbarian_bargain();
-    }
-
-    /// Deliberate camp clearing as a peacetime errand. See
-    /// `BasicAi::camp_bounty`; entrant `advanced_camp_bounty`.
-    pub fn enable_camp_bounty(&mut self) {
-        self.base.camp_bounty = true;
     }
 
     /// Hold the stranded-Settler discount off, for the controlled arm.
