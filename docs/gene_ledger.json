@@ -6932,7 +6932,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261218T042520Z-3868 continuous result was built from clean 6aa759effcc071b071094e76f2f57d7247de04a9; it remains latest-three evidence for the completed-seat-weighted deployment policy, but that historic build cannot be re-verified locally."
+      "unverified": "Built from clean 6aa759effcc071b071094e76f2f57d7247de04a9; main removed genes it prices after that build: aluminum-ask-tops-up-gold, amani-follows-suzerainty, boost-unlock-research, captives-come-home-3, diplomat-saves-for-the-apostle, gold-income-floor, government-ladder, housing-research, industrial-chain-debt, loyalty-rate-alarm, order-retry, risk-is-priced, score-seat-raises-wonders-3, settler-threat-detour, stranded-scientist-passes-the-claim, world-leader-outvotes-the-self-votes. Their rows are history (exception recorded by curate.py on re-curation)."
     },
     {
       "path": "docs/gene_screens/2026-12-18-standard-continuous-60000-total-seats-20261218T000045Z-fdf1.json",
