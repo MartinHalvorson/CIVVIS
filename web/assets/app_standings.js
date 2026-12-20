@@ -219,6 +219,127 @@ document.addEventListener("focusout", event => { if (hudExplainHead(event)) hide
 document.addEventListener("pointerdown", hideHudExplain, true);
 addEventListener("scroll", hideHudExplain, true);
 
+// ------------------------------------------------ a watched result's standings
+// The card a watched game ends on (operator, 2026-12-20: "lets refine the
+// between game screen. Turn N (symbol) Player (Civ) (symbol) Victory type.
+// game paused can be moved to be above this. below the line, lets list the
+// players in the final score order. we can place a box around the winner so
+// they stand out. cols can be Civ, Player, Start ELO, now ELO (if we are
+// using these games to update ELO), closest victory-turns, cities, prod, sci,
+// cul, tour, fpt, gpt, mil, suz, wonders, score. we can box the leading cols
+// like we do in the player hud").
+//
+// The line: the turn, who won it and as which civilization, and how, with the
+// star in the winner's colour between them. A table that names no players
+// says the civilization alone.
+function watchedResultHeadline(st, winnerIds, verdict) {
+  const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
+  const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
+    const name = player.player_username || player.ai_username;
+    return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
+  }).join(" + ");
+  return `<strong class="winner-title"><span class="winner-turn">Turn ${reportedTurn(st)}</span> ${star} ` +
+    `<span class="winner-who">${who}</span> ${star} ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span></strong>`;
+}
+
+// The figures of the standings the table carries, in its order, each under
+// the head the masthead gives it. They are read from playerHudStats(), so a
+// figure here is the figure the masthead showed on the last turn.
+const FINAL_STANDINGS_STATS = [
+  ["cities", "Cities"], ["production", "Prod"], ["science", "Sci"], ["culture", "Cul"],
+  ["tourism", "Tour"], ["faith", "FPT"], ["gold", "GPT"], ["military", "Mil"],
+  ["suzerain", "Suz"], ["wonders", "Wonders"], ["score", "Score"],
+];
+
+// Every major civilization in the order of the final score, the winner's row
+// boxed, the highest figure of each column in a tile as the masthead has it
+// (ties included, none where the highest is zero).
+//
+// One rating column, not two: a rating is published (`data/strategy_elo.json`,
+// measured over pool tables) and a game watched here changes nobody's, so the
+// rating a player sat down with is the one it leaves with. The column is
+// there only where the table seats rated players.
+//
+// FPT carries the masthead's star for a civilization that founded a religion,
+// and Cities a red cross for one whose own capital stands under somebody else
+// (operator, 2026-12-20: "add a similar setup (maybe a red X) to the city col
+// denoting if a civ lost their capital", "red x can be normal text size. maybe
+// add a tad of space between the city and the X"). A captured capital keeps
+// `is_capital` and the `original_owner` that founded it.
+//
+// A Tactics arena grants its economy and has no such figures, so its corner
+// card gets no table.
+function finalStandingsMarkup(st, winnerIds) {
+  if (!worldStandingsInPlay()) return "";
+  const majors = st.players
+    .filter(player => !player.is_minor && !player.is_barbarian && metPlayer(player))
+    .sort((a, b) => b.score - a.score || a.id - b.id);
+  if (!majors.length) return "";
+  const stats = new Map(majors.map((player, index) => [player.id, playerHudStats(player, index + 1)]));
+  const figure = (player, kind) => stats.get(player.id).find(([key]) => key === kind) || [kind, "", 0, ""];
+  const best = new Map(FINAL_STANDINGS_STATS.map(([kind]) =>
+    [kind, Math.max(...majors.map(player => Number(figure(player, kind)[2] || 0)))]));
+  const rated = majors.some(player => playerHudEloValue(player) !== null);
+  const bestElo = Math.max(...majors.map(player => playerHudEloValue(player) ?? -Infinity));
+  const founded = new Set(), seated = new Set();
+  for (const city of st.cities || []) {
+    if (!city.is_capital) continue;
+    founded.add(city.original_owner);
+    if (city.owner === city.original_owner) seated.add(city.owner);
+  }
+  const lostCapital = player => founded.has(player.id) && !seated.has(player.id);
+  // A column that carries a mark on any row keeps the mark on every row,
+  // unseen where it does not apply, so the figures under one head still end
+  // on one line and every row is as tall as the next.
+  const anyFounded = majors.some(player => foundedReligionMarker(player));
+  const anyLost = majors.some(lostCapital);
+  const winners = new Set(winnerIds);
+  const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
+  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Player</th>` +
+    (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it">Closest victory</th>` +
+    FINAL_STANDINGS_STATS.map(([kind, label]) =>
+      `<th scope="col" title="${escapeAttr((PLAYER_HUD_HEAD_EXPLAIN[kind] || label) +
+        (kind === "cities" ? " ✕ means it lost its capital." : ""))}">${label}</th>`).join("");
+  const rows = majors.map((player, index) => {
+    const won = winners.has(player.id);
+    const name = player.player_username || player.ai_username || player.ai_name || "AI player";
+    const elo = playerHudEloValue(player);
+    const closest = playerClosestVictory(player);
+    const tone = closest ? CLOSEST_VICTORY_PLAN_CLASS[closest.victory] || "" : "";
+    const cells = FINAL_STANDINGS_STATS.map(([kind]) => {
+      const [, , value, title, marker = ""] = figure(player, kind);
+      const leads = best.get(kind) !== 0 && Number(value || 0) === best.get(kind);
+      const mark = kind === "faith" && anyFounded
+        ? marker
+          ? `<span class="founded-religion-marker" title="Founded a religion" aria-label=", founded a religion">*</span>`
+          : `<span class="founded-religion-marker absent" aria-hidden="true">*</span>`
+        : kind === "cities" && anyLost
+        ? lostCapital(player)
+          ? `<span class="lost-capital-marker" title="Lost its capital" aria-label=", lost its capital">✕</span>`
+          : `<span class="lost-capital-marker absent" aria-hidden="true">✕</span>`
+        : ``;
+      return `<td class="final-stat ${kind}" title="${escapeAttr(title)}${leads ? " · Category leader" : ""}">` +
+        `${tile(leads, kind === "score" ? ribbonScore(value) : ribbonStat(value))}${mark}</td>`;
+    }).join("");
+    return `<tr class="${won ? "final-winner" : ""}${player.alive === false ? " final-dead" : ""}"` +
+      `${won ? ` aria-label="${escapeAttr(player.civ)}, the winner"` : ``}>` +
+      `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
+      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span></th>` +
+      `<td class="final-player">${escapeAttr(name)}</td>` +
+      (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
+        `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
+      `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +
+      (closest
+        ? `<span class="ai-plan${tone ? ` ${tone}` : ""}">${escapeAttr(titleCase(closest.victory))} ` +
+          `-${closestVictoryTurnsLabel(closest.turns)}</span>`
+        : "—") + `</td>${cells}</tr>`;
+  }).join("");
+  return `<div class="final-standings" role="region" aria-label="Final standings" tabindex="0">` +
+    `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 // --------------------------------------------- a live game shows its standings
 // The mirror of a live Firaxis game ("Mode: Firaxis Civ VI Testing" on the
 // turn plate) shows the player standings and the victory tracker whatever

@@ -959,7 +959,10 @@ the lane from the decider's own first record in `why.log` and sends it with
 each frame as `mirror_strategy`. Neither is a roster agent, so neither carries
 a rating and the table has no ELO column: the rung ratings above were measured
 on our stand-in for Civilization VI's AI, not on that AI.
-- The result card names the agent that won.
+- The result card names the agent that won, and its final standings list
+  every seat's player and the rating it sat down with. A game watched there
+  changes no rating: ratings are measured over pool tables and published in
+  `data/strategy_elo.json`.
 
 ## Where a person sees it
 
