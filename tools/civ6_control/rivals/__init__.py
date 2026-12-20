@@ -20,14 +20,15 @@ SPECIALISTS = ("holy", "tourist", "moonshot", "siege", "swing")
 OUTCOMES = {"religious": "holy", "culture": "tourist", "science": "moonshot",
             "domination": "siege", "diplomatic": "swing"}
 TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion",
-          "pangaea2", "pangaea2_no_religion")
+          "pangaea2", "pangaea2_no_religion", "continents6_culture", "continents6_science",
+          "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
 
 Subscribe, enable CIVVIS Rivals in Additional Content, and start a new single-player or local Hot Seat game with computer opponents. Everything runs inside Civ VI.
 
 The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm.
 
-Open Reports for a race chart based on CIVVIS tournament finish times and a guide to countering each rival. Advanced Setup lets you choose one style for the table or turn on open playbooks to see how your known rivals change course.
+After a computer turn, open Reports → CIVVIS Rivals. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
 Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or difficulty bonuses. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 

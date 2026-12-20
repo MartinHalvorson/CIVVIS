@@ -97,9 +97,9 @@ local function world(mode, multiplayer, hotseat)
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
         env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
-        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows", "CivvisRivals.lua"))
+        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference", "CivvisRivals.lua"))
         setfenv(run,env)
-        self.plan, self.conditions, self.observe, self.windows = run()
+        self.plan, self.conditions, self.observe, self.windows, self.reference = run()
     end
     function h:active(id, key)
         local enabled = env.GameEvents.CivvisRivalsActive(id, assert(ids[key], key))
@@ -283,6 +283,13 @@ testFrontier()
 -- enabled victories. Every non-score game retains a primary plan.
 local keys={"VICTORY_RELIGIOUS","VICTORY_CULTURE","VICTORY_TECHNOLOGY","VICTORY_DIPLOMATIC","VICTORY_CONQUEST"}
 local roles={FOUND=1,STAGE=2,CAMPUS=3,ENVOYS=4,MUSTER=5}
+local solo={holy="religion",tourist="culture",moonshot="science",swing="diplomacy",siege="domination"}
+for lane,suffix in pairs(solo) do
+    local sample,only=h.reference(false,{[lane]=true})
+    assert(sample=="continents6_"..suffix and only==lane and h.windows[sample])
+    assert(h.reference(true,{[lane]=true}):find("^pangaea2"),"keep duels separate")
+end
+assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
 for mask=0,31 do
     for _, mode in ipairs({"mixed","jack","holy","tourist","moonshot","swing","siege"}) do
         local row=world(mode)
@@ -349,12 +356,13 @@ for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end
 -- as the game, and deliberately deny its access to an unmet player's history.
 local function screen()
     local row=world("tourist")
-    local buttons, controls = {}, {}
+    local buttons, controls, chart = {}, {}, {}
     for id in source("CivvisReport.xml"):gmatch('ID="(%w+)"') do
         local c={hidden=true}
         function c:SetHide(b) self.hidden=b end
         function c:IsHidden() return self.hidden end
         function c:SetText(t) self.text=t end
+        function c:SetToolTipString(t) self.tip=t end
         function c:RegisterCallback(_,fn) buttons[id]=fn end
         function c:ChangeParent(p) self.parent=p end
         controls[id]=c
@@ -362,6 +370,7 @@ local function screen()
     local ctx={}
     function ctx:BuildInstanceForControl(name,t,parent)
         assert(name=="RivalClockRow" and parent==controls.ClockRows)
+        chart[#chart+1]=t
         for _, id in ipairs({"Victory","Range","Row","Band","Now"}) do
             t[id]=setmetatable({},{__index=controls[id]})
             t[id].SetOffsetX=function(_,x) assert(x>=103 and x<=343) end
@@ -388,6 +397,33 @@ local function screen()
     row:start(1)
     buttons.RivalsButton()
     assert(controls.Page.text=="1  /  6" and controls.Title.text=="Victory pace","no spoilers by default")
+    assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
+    assert(not row:active(0,"STAGE") and not row:active(1,"CAMPUS"))
+    buttons.Close()
+    buttons.RivalsButton()
+    assert(controls.Connection.text:find("Waiting"), "no human or rejected priority can confirm the install")
+    assert(row:active(1,"STAGE"))
+    buttons.Close()
+    buttons.RivalsButton()
+    assert(controls.Connection.text=="TouristTrap   /   Connected")
+    assert(controls.Connection.tip:find("turn 1") and not controls.Connection.tip:find("empire"))
+    for _,key in ipairs(keys) do row.off[key]=key~="VICTORY_DIPLOMATIC" end
+    buttons.RivalsButton()
+    assert(controls.Connection.tip:find("Culture victory is disabled"))
+    assert(controls.Status.text:find("Diplomacy only"))
+    local dip=row.windows.continents6_diplomacy.swing
+    assert(#chart==5 and chart[2].Range.text=="Disabled" and chart[2].Band.hidden)
+    assert(chart[4].Range.text=="T"..(2*dip.early).." - "..(2*dip.late) and not chart[4].Band.hidden)
+    row.info.GameSpeeds[1].CostMultiplier=50
+    buttons.RivalsButton()
+    assert(chart[4].Range.text=="T"..dip.early.." - "..dip.late,"pace at Online speed")
+    row.off.VICTORY_DIPLOMATIC,row.off.VICTORY_CONQUEST=true,false
+    buttons.RivalsButton()
+    if not row.windows.continents6_domination.siege then
+        assert(chart[5].Range.text=="Too few wins" and chart[5].Band.hidden)
+        assert(chart[4].Band.hidden and chart[4].Range.text=="Disabled")
+    end
+    row.off={}
     buttons.Previous()
     assert(controls.Title.text=="SiegeTheDay")
     buttons.Close()
@@ -409,6 +445,21 @@ local function screen()
     assert(controls.Page.text=="1  /  6")
     assert(ctx.input({GetMessageType=constant(1),GetKey=constant(27)}))
     assert(controls.Report.hidden)
+    row:load()
+    buttons.RivalsButton()
+    assert(controls.Connection.text:find("Waiting"), "old save history cannot confirm a fresh session")
+    row.env.ExposedMembers.CivvisRivalsStatus=function() return "mixed",3,3 end
+    buttons.RivalsButton()
+    assert(controls.Connection.text=="Mixed rivals   /   Check setup")
+    row.env.ExposedMembers.CivvisRivalsStatus=function() error("unavailable game script") end
+    buttons.RivalsButton()
+    assert(controls.Connection.text:find("Unconfirmed"))
+    row.env.ExposedMembers.CivvisRivalsStatus=nil
+    buttons.RivalsButton()
+    assert(controls.Connection.text:find("Unconfirmed"))
+    for i=1,5 do row.players[i].IsHuman=constant(true) end
+    buttons.RivalsButton()
+    assert(controls.Connection.text=="No computer opponents")
 end
 screen()
 print("CIVVIS Rivals: verified the subscriber scripts, 32 victory masks, 7 lineups and local report.")

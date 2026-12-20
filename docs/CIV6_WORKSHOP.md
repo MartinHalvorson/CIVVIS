@@ -22,7 +22,20 @@ The normal difficulty setting still applies. Rivals adds no bonuses. It leaves
 human, minor and network players alone. Use one major AI overhaul at a time
 and keep Rivals enabled while playing a save that uses it.
 
-**Reports → CIVVIS Rivals** opens a comparison with CIVVIS tournament games.
+After playing a turn, open **Reports → CIVVIS Rivals**. The top line shows
+your lineup. **Connected** means the game has asked Rivals for a strategy
+and received an answer in this session. Hover for the turn or a setup hint.
+No logs or additional downloads are needed.
+
+| If the report shows | What to do |
+| --- | --- |
+| Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
+| No computer opponents | Set rival slots to **Computer** in a new game. Rivals leaves the human slots to you. |
+| Check setup | The planner encountered an error. Try a new game with only Rivals changing the AI. |
+| Unconfirmed | The report could not reach the gameplay script. Check that Rivals is enabled, then try a fresh game. |
+| No Rivals entry under Reports | Close Civ VI, let Steam finish downloading, then check **Additional Content → Mods** and start a new game. |
+
+The **Victory pace** page compares your turn to CIVVIS tournament games.
 The shaded bars show the middle half of recorded wins of each type, scaled
 to the selected speed. The gold mark shows the current turn. Hover for sample
 sizes. Use the arrows for strategy guides. To see decisions by opponents you
@@ -51,10 +64,11 @@ Civ VI preferences. They influence research, construction and force composition.
 Civ VI controls exact queues, movement, targeting and votes. The simulator's
 ratings describe the source strategies. Rivals needs its own in-game benchmarks.
 
-At build time the compiler reads five [Elo tables](ELO.md) and their recorded
-pool games. Two-player games use the Pangaea duel reference, others use
-six-player Continents, with separate samples for available combinations of
-disabled victories. These are reference distributions. Custom maps and
+At build time the compiler reads ten [Elo tables](ELO.md) and their recorded
+pool games. Two-player games use the Pangaea duel reference. Other games use
+six-player Continents. Enabling just one specialist victory selects that
+victory's own tournament, even when Score is also on. The other samples
+cover full and restricted victory sets. Custom maps and
 victory settings may differ. Outcomes with fewer than 30 wins get no timing
 estimate. A reference window can increase the weight of a public warning,
 such as a Moon landing. It can't trigger a counter by itself.
@@ -93,15 +107,21 @@ relations, not in-game execution.
    The first item is private. Save the returned ID and pass `--item ID` to
    `vdf` for future updates. Check visibility after each upload.
 2. Subscribe to the private item with no local copy or desktop controller.
-   Check the default game and a second game with religion and diplomacy off.
-   Confirm the setup options, the Reports button, the chart and the absence of
-   unknown rivals. Save and reload, then check that playbooks still work.
-3. With AI logging enabled, run `verify OUT --logs PATH_TO_LOGS` on the
-   subscribed folder. Look for the mod actions in `Modding.log` and
-   `CIVVIS_…` strategies marked `Following` in `AI_Victories.csv`. Compare
-   seat IDs to the lobby. A mod listed under Additional Content alone proves
-   only discovery. Check `Database.log` and `Lua.log` where available.
-4. Test a local Hot Seat handoff. The report must close. Compare fresh games
+   Enable AI logging for this maintainer check. Start Civ VI, create one
+   new match, play through a computer turn and open the report.
+3. Before reloading or starting a second match, run
+   `python3 tools/civ6_control/workshop.py check-subscription --item ID`
+   from the revision that built the item. This read-only command locates
+   the item in `Modding.log`, compares the downloaded files, checks the
+   applied components and matches `Following` records in `AI_Victories.csv`
+   to the major AI seats in `GameCore.log`. It rejects human and minor
+   seats. Omit `--item ID` for automatic ID detection. Use `--logs DIR`
+   for a custom log location. The separate `verify OUT --logs DIR` check
+   can also inspect a local build but cannot establish Steam delivery.
+4. Confirm the setup options, chart and absence of unknown rivals. Save and
+   reload, then check that playbooks still work. Test a fresh launch with
+   religion and diplomacy off. Check `Database.log` and `Lua.log` when available.
+5. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without Rivals before claiming
    changes in win rate. Publish only after the private item passes.
 
