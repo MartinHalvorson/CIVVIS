@@ -11,7 +11,11 @@ Latest (11/30/26): CIVVIS has won on Deity (Lv 8) on all six victory types - [Lv
 
 ## Battle CIVVIS AI in Civ 6
 
-SOTA Civ 6 AI is playable now!
+[**CIVVIS Rivals for Steam Workshop**](docs/CIV6_WORKSHOP.md) packages five
+CIVVIS strategies for normal computer opponents. Everything runs inside Civ VI.
+The build is available for testing. A public listing is pending.
+
+**Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.
 
 It's not a polished process yet but roughly:
 1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).

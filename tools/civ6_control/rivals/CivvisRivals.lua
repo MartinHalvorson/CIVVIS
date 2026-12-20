@@ -1,0 +1,150 @@
+-- Civ VI calls the registered strategy condition once per candidate. Share
+-- one immutable decision across all queries for this seat and turn.
+local memoryKey = "CivvisRivalsMemory1"
+local historyKey = "CivvisRivalsHistory1"
+local statueKey = "CivvisRivalsLiberty1"
+local cache, exclusions = {}, {}
+local settings
+
+local function getSettings()
+    if settings then return settings end
+    local enabled = enabledVictories()
+    local mode = GameConfiguration.GetValue("CIVVIS_LINEUP")
+    if not victories[mode] and mode ~= "jack" then mode = "mixed" end
+    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local size = GameInfo.Maps[Map.GetMapSize()]
+    local limit
+    for row in GameInfo.Map_GreatPersonClasses() do
+        if size and row.MapSizeType == size.MapSizeType and row.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" then
+            limit = row.MaxWorldInstances
+        end
+    end
+    local seats, order = 0, {}
+    local majors = PlayerManager.GetAliveMajors()
+    for _, p in ipairs(majors) do
+        if eligible(p) then order[#order+1] = p:GetID() end
+    end
+    table.sort(order)
+    local seat = {}
+    for _, id in ipairs(order) do seat[id], seats = seats, seats + 1 end
+    settings = {
+        enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
+        duel = duelTable(), seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
+        speed = speed and speed.CostMultiplier or 100,
+        goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
+    }
+    return settings
+end
+
+local function excluded(id)
+    if exclusions[id] ~= nil then return exclusions[id] end
+    local config = PlayerConfigurations[id]
+    local traits = {}
+    for row in GameInfo.LeaderTraits() do
+        if row.LeaderType == config:GetLeaderTypeName() then traits[row.TraitType] = true end
+    end
+    for row in GameInfo.CivilizationTraits() do
+        if row.CivilizationType == config:GetCivilizationTypeName() then traits[row.TraitType] = true end
+    end
+    exclusions[id] = false
+    for row in GameInfo.ExcludedGreatPersonClasses() do
+        if row.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" and traits[row.TraitType] then
+            exclusions[id] = true
+        end
+    end
+    return exclusions[id]
+end
+
+local function founding(id, config)
+    local count = 0
+    for _, row in ipairs(Game.GetReligion():GetReligions() or {}) do
+        local info = GameInfo.Religions[row.Religion]
+        if info and not info.Pantheon then
+            if row.Founder == id then return row.Religion, false end
+            count = count + 1
+        end
+    end
+    return nil, (not config.limit or count < config.limit) and not excluded(id)
+end
+
+local function remember(player, turn, choice)
+    local memory = table.concat({choice.opening, choice.lane, choice.since, choice.guardUntil}, "|")
+    if player:GetProperty(memoryKey) ~= memory then player:SetProperty(memoryKey, memory) end
+    local history = player:GetProperty(historyKey) or ""
+    local stage = choice.job .. "/" .. (choice.support or "-")
+    if history:match("^%d+:([^,]+)") == stage then return end
+    local entries = {tostring(turn) .. ":" .. stage}
+    for entry in history:gmatch("[^,]+") do
+        if #entries == 6 then break end
+        entries[#entries+1] = entry
+    end
+    player:SetProperty(historyKey, table.concat(entries, ","))
+end
+
+local function assess(player, turn)
+    local id = player:GetID()
+    local config = getSettings()
+    local opening, lane, since, guardUntil = string.match(player:GetProperty(memoryKey) or "",
+        "^(%a+)|(%a+)|(%d+)|(%d+)$")
+    local old = {opening = opening, lane = lane, since = tonumber(since), guardUntil = tonumber(guardUntil)}
+    local religion, canFound
+    if config.enabled.holy then religion, canFound = founding(id, config) end
+    local s
+    if ExposedMembers and ExposedMembers.CivvisRivalsObserve then
+        local ok, result = pcall(ExposedMembers.CivvisRivalsObserve, id, religion)
+        if ok then s = result end
+    end
+    s = s or observe(id, religion)
+    s.age = math.floor(100 * math.max(0, turn - GameConfiguration.GetStartTurn()) / config.speed)
+    local cap = GameConfiguration.GetMaxTurns and GameConfiguration.GetMaxTurns() or 0
+    s.turnLimit = cap > 0 and 100 * cap / config.speed or 500
+    s.founded, s.canFound = religion ~= nil, canFound
+    s.statueOpen = GameInfo.Buildings.BUILDING_STATUE_LIBERTY ~= nil and not Game:GetProperty(statueKey)
+    s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
+    s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
+    return plan(s, old)
+end
+
+local function current(id)
+    local player = Players[id]
+    if not eligible(player) then return nil end
+    local turn = Game.GetCurrentGameTurn()
+    local entry = cache[id]
+    if not entry or entry.turn ~= turn then
+        entry = {turn = turn}
+        cache[id] = entry
+        local ok, choice = pcall(assess, player, turn)
+        if not ok then
+            print("CIVVIS Rivals could not plan", id, turn, tostring(choice))
+        else
+            entry.choice = choice
+        end
+    end
+    return entry.choice
+end
+
+-- Same contract as the shipped PolandScenario HasFourCities condition.
+-- No writes from a condition. Only PlayerTurnStartComplete persists a choice.
+local function active(id, threshold)
+    local key = conditions[threshold]
+    if not key then return false end
+    local choice = current(id)
+    if not choice then return false end
+    return key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
+end
+
+if localGame() then
+    GameEvents.CivvisRivalsActive.Add(active)
+    GameEvents.PlayerTurnStartComplete.Add(function(id)
+        local choice = current(id)
+        if choice then remember(Players[id], Game.GetCurrentGameTurn(), choice) end
+    end)
+    -- The completion of a world wonder is public. Its location and builder
+    -- are irrelevant to this decision.
+    GameEvents.BuildingConstructed.Add(function(_, _, index)
+        local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
+        if statue and index == statue.Index then Game:SetProperty(statueKey, true) end
+    end)
+else
+    GameEvents.CivvisRivalsActive.Add(function() return false end)
+end
