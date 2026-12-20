@@ -1,0 +1,238 @@
+"""Compile the playbooks into Civ VI's native, additive AI lists.
+
+Keys are also the Lua decisions. Values use the units of each native system:
+Yields and PseudoYields adjust valuation, while a named tech, district, etc.
+is a preference (Favored=1, Value=0). No change to a yield, cost or bonus.
+"""
+
+from __future__ import annotations
+
+# Only attach a list while its narrow objective is active. In particular a
+# contested Prophet, an established religion and an emergency at home should
+# never all ask the same city for different kinds of religious investment.
+PRIORITIES = {
+    "FOUND": {
+        "Yields": {"FAITH": 35},
+        "PseudoYields": {"GPP_PROPHET": 90, "DISTRICT": 12},
+        "Technologies": ("ASTROLOGY",),
+        "Districts": ("HOLY_SITE",),
+        "Buildings": ("SHRINE",),
+        "Projects": ("ENHANCE_DISTRICT_HOLY_SITE",),
+    },
+    "TEMPLE": {
+        "Yields": {"FAITH": 35, "CULTURE": 15},
+        "Civics": ("THEOLOGY",),
+        "Districts": ("HOLY_SITE",),
+        "Buildings": ("SHRINE", "TEMPLE", "MAHABODHI_TEMPLE"),
+        "PseudoYields": {"GPP_PROPHET": -75, "UNIT_RELIGIOUS": 25},
+    },
+    "SPREAD": {
+        "Yields": {"FAITH": 50},
+        "PseudoYields": {"UNIT_RELIGIOUS": 65, "RELIGIOUS_CONVERT_EMPIRE": 85},
+        "Units": {"APOSTLE": 1, "MISSIONARY": 1},
+        "Civics": ("REFORMED_CHURCH",),
+        "Buildings": ("TEMPLE",),
+    },
+    "STAGE": {
+        "Yields": {"CULTURE": 25},
+        "PseudoYields": {"GPP_WRITER": 45, "GREATWORK_WRITING": 35},
+        "Civics": ("DRAMA_POETRY",),
+        "Districts": ("THEATER",),
+        "Buildings": ("MONUMENT", "AMPHITHEATER"),
+    },
+    "TOUR": {
+        "Yields": {"CULTURE": 25, "FAITH": 15},
+        "PseudoYields": {"TOURISM": 65, "GPP_ARTIST": 35, "GPP_MUSICIAN": 35,
+                         "UNIT_ARCHAEOLOGIST": 30, "GREATWORK_MUSIC": 35, "GREATWORK_ARTIFACT": 35},
+        "Technologies": ("PRINTING", "FLIGHT", "RADIO", "COMPUTERS"),
+        "Civics": ("HUMANISM", "NATURAL_HISTORY", "CONSERVATION", "CULTURAL_HERITAGE", "SOCIAL_MEDIA"),
+        "Buildings": ("MUSEUM_ART", "MUSEUM_ARTIFACT", "BROADCAST_CENTER"),
+        "Units": {"NATURALIST": 1, "ROCK_BAND": 1},
+    },
+    "CAMPUS": {
+        "Yields": {"SCIENCE": 30, "PRODUCTION": 10},
+        "PseudoYields": {"GPP_SCIENTIST": 40, "TECHNOLOGY": 15},
+        "Technologies": ("WRITING", "EDUCATION", "SCIENTIFIC_THEORY"),
+        "Districts": ("CAMPUS",),
+        "Buildings": ("LIBRARY", "UNIVERSITY", "RESEARCH_LAB"),
+    },
+    "INDUSTRY": {
+        "Yields": {"PRODUCTION": 25, "SCIENCE": 25},
+        "PseudoYields": {"GPP_ENGINEER": 35, "GPP_SCIENTIST": 25},
+        "Districts": ("INDUSTRIAL_ZONE", "CAMPUS"),
+        "Buildings": ("WORKSHOP", "FACTORY", "UNIVERSITY", "RESEARCH_LAB"),
+        "Technologies": ("APPRENTICESHIP", "INDUSTRIALIZATION", "CHEMISTRY", "ROCKETRY"),
+    },
+    "LAUNCH": {
+        "Yields": {"PRODUCTION": 35, "SCIENCE": 20},
+        "PseudoYields": {"SPACE_RACE": 90, "GPP_ENGINEER": 25, "UNIT_SPY": 25, "WONDER": -30},
+        "Districts": ("SPACEPORT",),
+        "Technologies": ("ROCKETRY", "SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION"),
+        "Projects": ("LAUNCH_EARTH_SATELLITE", "LAUNCH_MOON_LANDING", "LAUNCH_MARS_BASE",
+                     "LAUNCH_MARS_REACTOR", "LAUNCH_MARS_HABITATION", "LAUNCH_MARS_HYDROPONICS",
+                     "LAUNCH_EXOPLANET_EXPEDITION", "TERRESTRIAL_LASER", "ORBITAL_LASER"),
+    },
+    "ENVOYS": {
+        "Yields": {"CULTURE": 20, "GOLD": 15},
+        "PseudoYields": {"INFLUENCE": 45, "UNIT_EXPLORER": 25, "DIPLOMATIC_BONUS": 15},
+        "Civics": ("POLITICAL_PHILOSOPHY", "DIPLOMATIC_SERVICE"),
+        "Districts": ("DIPLOMATIC_QUARTER",),
+        "Buildings": ("CONSULATE", "CHANCERY", "APADANA"),
+    },
+    "CONGRESS": {
+        "Yields": {"CULTURE": 20, "GOLD": 15},
+        "PseudoYields": {"INFLUENCE": 40, "DIPLOMATIC_FAVOR": 65, "DIPLOMATIC_VICTORY_POINT": 80},
+        "Buildings": ("POTALA_PALACE", "MAHABODHI_TEMPLE"),
+        "Civics": ("CIVIL_ENGINEERING", "GLOBAL_WARMING_MITIGATION"),
+        "Technologies": ("ASTRONOMY", "SEASTEADS"),
+        "Projects": ("SEND_AID", "CARBON_RECAPTURE"),
+    },
+    "STATUE": {
+        "Yields": {"PRODUCTION": 30, "CULTURE": 15},
+        "PseudoYields": {"DIPLOMATIC_VICTORY_POINT": 85, "DIPLOMATIC_FAVOR": 55},
+        "Districts": ("HARBOR",),
+        "Buildings": ("STATUE_LIBERTY",),
+        "Civics": ("CIVIL_ENGINEERING",),
+        "Technologies": ("CELESTIAL_NAVIGATION",),
+    },
+    "MUSTER": {
+        "Yields": {"PRODUCTION": 25, "SCIENCE": 10},
+        "PseudoYields": {"UNIT_COMBAT": 35, "GPP_GENERAL": 25, "STANDING_ARMY_NUMBER": 25},
+        "Technologies": ("ARCHERY", "BRONZE_WORKING", "IRON_WORKING", "MASONRY"),
+        "UnitPromotionClasses": {"RANGED": 25, "MELEE": 15},
+        "Units": {"BATTERING_RAM": 1},
+    },
+    "SIEGE": {
+        "Yields": {"PRODUCTION": 20, "GOLD": 10},
+        "PseudoYields": {"CITY_ORIGINAL_CAPITAL": 75, "CITY_BASE": 20, "GPP_GENERAL": 25,
+                         "UNIT_COMBAT": 20, "UNIT_AIR_COMBAT": 30},
+        "AiOperationTypes": {"CITY_ASSAULT": 1},
+        "UnitPromotionClasses": {"SIEGE": 40, "HEAVY_CAVALRY": 20},
+        "Technologies": ("ENGINEERING", "METAL_CASTING", "STEEL", "ADVANCED_FLIGHT"),
+    },
+    "AIR": {
+        "Yields": {"PRODUCTION": 25},
+        "PseudoYields": {"UNIT_AIR_COMBAT": 70, "CITY_ORIGINAL_CAPITAL": 75},
+        "Districts": ("AERODROME",),
+        "Buildings": ("HANGAR", "AIRPORT"),
+        "Units": {"BOMBER": 1, "JET_BOMBER": 1},
+        "Technologies": ("ADVANCED_FLIGHT", "STEALTH_TECHNOLOGY"),
+    },
+    "SCORE": {
+        "Yields": {"CULTURE": 20, "PRODUCTION": 15, "SCIENCE": 15},
+        "PseudoYields": {"WONDER": 25, "DISTRICT": 25, "GPP_WRITER": 20, "HAPPINESS": 20},
+        "Districts": ("THEATER", "CAMPUS"),
+    },
+    # Shared responses. These are selected separately from the long-term plan.
+    "EXPAND": {
+        "Yields": {"FOOD": 15, "PRODUCTION": 10},
+        "PseudoYields": {"UNIT_SETTLER": 55, "IMPROVEMENT": 20, "WONDER": -25},
+        "Units": {"SETTLER": 1},
+    },
+    "GUARD": {
+        "Yields": {"PRODUCTION": 30},
+        "PseudoYields": {"UNIT_COMBAT": 70, "STANDING_ARMY_VALUE": 35, "UNIT_SETTLER": -65, "WONDER": -70},
+        "Buildings": ("WALLS", "CASTLE", "STAR_FORT"),
+        "Technologies": ("ARCHERY", "MASONRY", "MACHINERY"),
+        "UnitPromotionClasses": {"RANGED": 35},
+    },
+    "TRADE": {
+        "Yields": {"GOLD": 15},
+        "PseudoYields": {"UNIT_TRADE": 60},
+        "Units": {"TRADER": 1},
+    },
+    "CREDIT": {
+        "Yields": {"GOLD": 35},
+        "PseudoYields": {"UNIT_TRADE": 40, "IMPROVEMENT": 15},
+        "Districts": ("COMMERCIAL_HUB", "HARBOR"),
+        "Buildings": ("MARKET", "LIGHTHOUSE"),
+    },
+    "FLEET": {
+        "PseudoYields": {"UNIT_NAVAL_COMBAT": 55, "GPP_ADMIRAL": 25},
+        "Technologies": ("SAILING", "SHIPBUILDING", "CARTOGRAPHY", "SQUARE_RIGGING"),
+        "Districts": ("HARBOR",),
+        "UnitPromotionClasses": {"NAVAL_RANGED": 25},
+    },
+    "DENY_SPACE": {
+        "PseudoYields": {"UNIT_SPY": 65, "TECHNOLOGY": 20},
+        "Civics": ("DIPLOMATIC_SERVICE", "COLD_WAR"),
+        "Units": {"SPY": 1},
+    },
+    "DENY_FAITH": {
+        "Yields": {"FAITH": 30},
+        "PseudoYields": {"UNIT_RELIGIOUS": 55},
+        "Units": {"INQUISITOR": 1, "APOSTLE": 1},
+        "Buildings": ("TEMPLE",),
+    },
+    "DENY_VOTE": {
+        "PseudoYields": {"DIPLOMATIC_FAVOR": 75, "INFLUENCE": 35},
+        "Buildings": ("STATUE_LIBERTY", "POTALA_PALACE"),
+        "Projects": ("SEND_AID", "CARBON_RECAPTURE"),
+    },
+    "DENY_TOUR": {
+        "Yields": {"CULTURE": 30},
+        "PseudoYields": {"GPP_WRITER": 20, "GPP_ARTIST": 20},
+        "Districts": ("THEATER",),
+        "Buildings": ("MONUMENT", "AMPHITHEATER"),
+    },
+}
+
+PREFIXES = {
+    "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
+    "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
+    "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
+}
+
+
+def sql() -> str:
+    """Each native condition passes its row number to the same game event.
+
+    The game's Types table filters unavailable expansion content. Operation
+    names have no Types rows, so require an existing native operation instead.
+    """
+    rows = {key: [] for key in ("Types", "Strategies", "StrategyConditions",
+                                "AiListTypes", "AiLists", "Strategy_Priorities")}
+    items = []
+    for index, (plan, lists) in enumerate(PRIORITIES.items(), 1):
+        strategy = f"CIVVIS_{plan}"
+        rows["Types"].append((strategy, "KIND_VICTORY_STRATEGY"))
+        rows["Strategies"].append((strategy, 1))
+        rows["StrategyConditions"].append((strategy, "Call Lua Function", "CivvisRivalsActive", index))
+        for system, entries in lists.items():
+            name = f"{strategy}_{system}"
+            rows["AiListTypes"].append((name,))
+            rows["AiLists"].append((name, system))
+            rows["Strategy_Priorities"].append((strategy, name))
+            values = entries if isinstance(entries, dict) else dict.fromkeys(entries, 0)
+            for item, value in values.items():
+                items.append((name, PREFIXES[system] + item, value))
+
+    def tuples(records):
+        return ",\n".join("(" + ", ".join(map(repr, record)) + ")" for record in records)
+
+    columns = {
+        "Types": "Type, Kind", "Strategies": "StrategyType, NumConditionsNeeded",
+        "StrategyConditions": "StrategyType, ConditionFunction, StringValue, ThresholdValue",
+        "AiListTypes": "ListType", "AiLists": "ListType, System",
+        "Strategy_Priorities": "StrategyType, ListType",
+    }
+    parts = [f"INSERT INTO {table} ({columns[table]}) VALUES\n{tuples(records)};"
+             for table, records in rows.items()]
+    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, Item TEXT, Value INTEGER);
+INSERT INTO CivvisItems VALUES
+{tuples(items)};
+INSERT INTO AiFavoredItems (ListType, Item, Value)
+SELECT ListType, Item, Value FROM CivvisItems
+WHERE Item IN (SELECT Type FROM Types)
+   OR Item IN (SELECT Item FROM AiFavoredItems WHERE ListType = 'BaseOperationsLimits');
+INSERT INTO AiFavoredItems (ListType, Item, Value)
+SELECT ListType, CivUniqueDistrictType, Value FROM CivvisItems
+JOIN DistrictReplaces ON Item = ReplacesDistrictType
+UNION
+SELECT ListType, CivUniqueBuildingType, Value FROM CivvisItems
+JOIN BuildingReplaces ON Item = ReplacesBuildingType
+UNION
+SELECT ListType, CivUniqueUnitType, Value FROM CivvisItems
+JOIN UnitReplaces ON Item = ReplacesUnitType;
+DROP TABLE CivvisItems;""")
+    return "\n\n".join(parts) + "\n"

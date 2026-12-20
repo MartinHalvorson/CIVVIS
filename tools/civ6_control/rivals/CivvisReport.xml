@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Context ColorSet="BodyTextCool" Style="FontNormal16" FontStyle="Shadow">
+  <GridButton ID="RivalsButton" Size="160,34" Style="TabButton" FontSize="14"
+              TextOffset="0,2" String="CIVVIS Rivals" Hidden="1"/>
+  <Grid ID="Report" Size="540,430" Anchor="C,C" Style="EventPopupFrame" Hidden="1" ConsumeMouse="1">
+    <Box Size="516,406" Anchor="C,C" Color="12,28,43,255"/>
+    <Label Anchor="L,T" Offset="32,29" Style="FontNormal14" FontStyle="Bold"
+           Color="226,195,125,255" String="C I V V I S     /     R I V A L S"/>
+    <GridButton ID="Close" Anchor="R,T" Offset="22,20" Size="72,30" Style="TabButton"
+                FontSize="14" String="LOC_CLOSE"/>
+    <Box Anchor="C,T" Offset="0,60" Size="478,1" Color="226,195,125,130"/>
+    <Label ID="Title" Anchor="L,T" Offset="32,75" Style="FontFlair26" String="" TruncateWidth="475"/>
+    <Label ID="Status" Anchor="L,T" Offset="33,113" Style="FontNormal16" Color="128,215,203,255" String=""/>
+    <Label ID="Summary" Anchor="L,T" Offset="33,142" Style="FontNormal16" WrapWidth="467" String=""/>
+    <Container ID="Guide" Size="parent,parent">
+      <Box Size="477,120" Anchor="C,T" Offset="0,203" Color="23,47,63,255"/>
+      <Box Size="3,120" Anchor="L,T" Offset="31,203" Color="226,195,125,255"/>
+      <Label ID="HistoryLabel" Anchor="L,T" Offset="48,215" Style="FontNormal14" Color="226,195,125,255" String=""/>
+      <Label ID="History" Anchor="L,T" Offset="48,243" Style="FontNormal14" WrapWidth="443" String=""/>
+    </Container>
+    <Stack ID="ClockRows" Anchor="L,T" Offset="33,147" StackGrowth="Down" Hidden="1"/>
+    <Label ID="Caption" Anchor="C,T" Offset="0,335" Style="FontNormal14" Color="176,194,206,255" String=""/>
+    <GridButton ID="Previous" Anchor="L,B" Offset="30,29" Size="132,35" Style="TabButton" FontSize="15" String="Previous"/>
+    <Label ID="Page" Anchor="C,B" Offset="0,37" Style="FontNormal16" String=""/>
+    <GridButton ID="Next" Anchor="R,B" Offset="30,29" Size="132,35" Style="TabButton" FontSize="15" String="Next"/>
+  </Grid>
+  <Instance Name="RivalClockRow">
+    <Container ID="Row" Size="473,35">
+      <Label ID="Victory" Anchor="L,C" Style="FontNormal14"/>
+      <Box Anchor="L,C" Offset="103,0" Size="240,6" Color="52,74,86,255"/>
+      <Box ID="Band" Anchor="L,C" Offset="103,0" Size="1,10" Color="128,215,203,255"/>
+      <Box ID="Now" Anchor="L,C" Offset="103,0" Size="2,20" Color="255,207,112,255"/>
+      <Label ID="Range" Anchor="R,C" Style="FontNormal14"/>
+    </Container>
+  </Instance>
+</Context>

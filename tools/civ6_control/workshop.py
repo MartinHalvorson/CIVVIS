@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""The CIVVIS mod as a Steam Workshop item: one build for every player and game.
+"""Steam Workshop packages for Civilization VI. The default is CIVVIS Rivals.
+
+Rivals runs entirely inside Civ VI. Its compiler reads the simulator's Elo
+tables at build time. A subscriber needs only the files in content/.
+
+The separate --companion build is for the desktop Hot Seat controller:
 
 `install.py` writes the mod into the game's own `DLC` folder for each run, with
 that run's settings at the top of every script. That needs macOS's App
@@ -27,7 +32,8 @@ the front-lobby hook (#6226). A run that asks for those still installs to DLC.
     python3 tools/civ6_control/workshop.py build OUT_DIR
     python3 tools/civ6_control/workshop.py publish RUN_DIR/config.json
     python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for steamcmd
-    python3 tools/civ6_control/workshop.py sideload | unsideload     # no Workshop
+    python3 tools/civ6_control/workshop.py build OUT_DIR --companion
+    python3 tools/civ6_control/workshop.py sideload | unsideload     # companion only
 """
 
 from __future__ import annotations
@@ -234,7 +240,7 @@ def workshop_modinfo(text: str) -> str:
 
 
 def build(target: Path) -> Path:
-    """Write the Workshop build into `target` (emptied first)."""
+    """Write the desktop companion into `target` (emptied first)."""
     target = Path(target)
     if target.exists():
         shutil.rmtree(target)
@@ -345,6 +351,16 @@ def unsideload() -> bool:
 # ------------------------------------------------------------------ publishing
 
 
+def build_item(target: Path, *, companion: bool = False) -> Path:
+    """Build what a subscriber receives. Keep the desktop app's build() API."""
+    if companion:
+        if target.exists() and any(target.iterdir()) and not _is_ours(target):
+            raise ValueError(f"Use an empty folder or a CIVVIS companion build: {target}")
+        return build(target)
+    from civ6_control import rivals
+    return rivals.build(target)
+
+
 def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "") -> str:
     """A `steamcmd +workshop_build_item` description of the build at `content`.
 
@@ -352,6 +368,11 @@ def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str =
     pass it next time so the same item is updated). Hidden (visibility 2)
     until its owner makes it public on the item's page.
     """
+    title, description = MOD_TITLE, MOD_DESCRIPTION
+    if (Path(content) / "CivvisRivals.modinfo").is_file():
+        from civ6_control import rivals
+        title, description = "CIVVIS Rivals", rivals.DESCRIPTION
+
     def q(text: str) -> str:
         return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
     lines = ['"workshopitem"', "{",
@@ -359,8 +380,8 @@ def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str =
              f'\t"publishedfileid"\t{q(item)}',
              f'\t"contentfolder"\t{q(Path(content).resolve())}',
              f'\t"visibility"\t{q(2)}',
-             f'\t"title"\t\t{q(MOD_TITLE)}',
-             f'\t"description"\t{q(MOD_DESCRIPTION)}',
+             f'\t"title"\t\t{q(title)}',
+             f'\t"description"\t{q(description)}',
              f'\t"changenote"\t{q(note)}']
     if preview is not None:
         lines.insert(4, f'\t"previewfile"\t{q(Path(preview).resolve())}')
@@ -380,20 +401,46 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--item", default="0", help="the Workshop item id to update (0: a new item)")
     v.add_argument("--preview", type=Path, default=None)
     v.add_argument("--note", default="")
+    for package in (b, v):
+        package.add_argument("--companion", action="store_true",
+                             help="package the separate desktop Hot Seat bridge instead of Rivals")
+    check = sub.add_parser("verify", help="check the Rivals payload and optionally replay SQL or check game logs")
+    check.add_argument("content", type=Path)
+    check.add_argument("--cache", type=Path, help="Civ VI Cache folder with both debug databases")
+    check.add_argument("--logs", type=Path, help="Civ VI Logs folder from a game with this item")
     sub.add_parser("where", help="the settings file and any copy the game will load")
     sub.add_parser("sideload", help="copy the build into the game's DLC folder (no Workshop)")
     sub.add_parser("unsideload", help="remove a sideloaded copy")
     args = ap.parse_args(argv)
     if args.cmd == "build":
-        print(build(args.out))
+        print(build_item(args.out, companion=args.companion))
+    elif args.cmd == "verify":
+        from civ6_control.rivals.verify import verify
+        print(json.dumps(verify(args.content, args.cache, args.logs), indent=2))
     elif args.cmd == "publish":
         print(publish(json.loads(args.config.read_text(encoding="utf-8")), args.db))
     elif args.cmd == "vdf":
-        content = build(args.out / "content")
+        if not re.fullmatch(r"[0-9]+", args.item):
+            ap.error("--item must be a numeric Workshop id")
+        if args.preview is None and not args.companion:
+            from civ6_control import rivals
+            args.preview = rivals.SOURCE / "preview.jpg"
+        if args.preview and (not args.preview.is_file() or args.preview.stat().st_size >= 1024 * 1024):
+            ap.error("preview must be a file smaller than 1 MiB")
+        content = build_item(args.out / "content", companion=args.companion)
+        if args.preview and not args.companion:
+            preview = args.out / ("preview" + args.preview.suffix.lower())
+            if preview.is_symlink():
+                ap.error("the release preview cannot be a symlink")
+            if args.preview.resolve() != preview.resolve():
+                shutil.copyfile(args.preview, preview)
+            args.preview = preview
         item = args.out / "workshop_item.vdf"
+        if item.is_symlink():
+            ap.error("the Workshop item file cannot be a symlink")
         item.write_text(vdf(content, args.item, args.preview, args.note), encoding="utf-8")
         print(item)
-        print(f"upload: steamcmd +login <steam account> +workshop_build_item {item.resolve()} +quit")
+        print(f'upload: steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
     elif args.cmd == "sideload":
         print(sideload())
     elif args.cmd == "unsideload":

@@ -37,38 +37,22 @@ the one that sets the game up itself by reading the screen, needs a Swift
 compiler and Screen Recording and Accessibility permissions that a downloaded
 copy does not have.
 
-## Why an app, and not only a Steam Workshop mod
+## Choosing between Rivals and the desktop controller
 
-The question a player asks first, so the answer with its evidence:
+[CIVVIS Rivals](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
+Its strategy scripts run inside Civ VI and guide regular computer opponents.
+It needs no desktop download. See the Workshop guide for release status.
 
-- **A mod cannot think.** Civ VI runs mod scripts in a sandbox with no files,
-  no sockets and no processes (measured on this build: `io`, `loadfile` and
-  `dofile` are nil; `docs/CIV6_COMPUTER_CONTROL.md`, "Measured DEAD on this
-  build"). CIVVIS's moves are decided by a native program, `civvis_orders` (the
-  Rust engine, 34 MB), which a mod script cannot run or reach. So a program
-  outside the game is not a convenience, it is the player: the mod is its
-  hands (it carries the orders out) and its eyes (it writes the board to
-  `Logs/Automation.log`), and the two talk through a SQLite file the mod
-  attaches.
-- **So the download is that program, and it brings the mod with it.** It
-  installs the mod, starts the game and removes the mod again, which is why
-  there is one thing to download and one button.
-- **What the Workshop could carry later is the mod half.** The game does load
-  subscribed Workshop items on macOS: its own `Logs/Modding.log` of 2026-11-29
-  on a MacBook Air reads `Subscription Service - Detected 9 subscriptions` and
-  then nine lines of the form `Loading Mod - .../steamapps/workshop/content/
-  289070/871712879/MoreLenses.modinfo`, beside the 38 it loaded from
-  `../../../DLC` (`civvis-hotseat doctor` prints all three places). A
-  subscribed copy would need no install step at all. (Until 2026-12-04 the
-  install on macOS wrote inside `Civ6.app`, at the cost of the App Management
-  permission and the game's broken code signature; a person's game no longer
-  does, see "What the mod changes" below.) Two things stand between here and
-  that, and neither
-  is built: the mod is written per run today (its run name and the path of the
-  orders file are prepended to its scripts, `tools/civ6_control/install.py`),
-  so a Workshop copy needs a mod that finds the program at a fixed place
-  instead; and publishing needs the owner's Steam account. The app would still
-  be needed, and would still be what a player opens.
+The desktop version described here plays human Hot Seat slots with the Rust
+engine. Civ VI's mod sandbox cannot start that program
+([control measurements](CIV6_COMPUTER_CONTROL.md)). The download includes the
+controller, its mod and the launcher. A separate Workshop companion can
+supply the mod for a manual lobby. The controller still makes each move.
+
+The Mac build's `Logs/Modding.log` recorded nine subscriptions on 2026-11-29.
+For example, it loaded `steamapps/workshop/content/289070/871712879/MoreLenses.modinfo`
+alongside 38 DLC items. This confirmed that the Mac can load Workshop content.
+Each new item still needs a subscribed play test of its own.
 
 ## 1. Installing and playing
 
