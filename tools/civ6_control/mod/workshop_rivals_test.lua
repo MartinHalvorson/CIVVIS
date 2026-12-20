@@ -367,7 +367,10 @@ local function screen()
         function c:ChangeParent(p) self.parent=p end
         controls[id]=c
     end
-    local ctx={}
+    -- InGame.lua loads each add-in hidden. The Reports button changes parents
+    -- but the panel stays inside the original context.
+    local ctx={hidden=true}
+    function ctx:SetHide(b) self.hidden=b end
     function ctx:BuildInstanceForControl(name,t,parent)
         assert(name=="RivalClockRow" and parent==controls.ClockRows)
         chart[#chart+1]=t
@@ -396,11 +399,14 @@ local function screen()
     row.players[2].GetProperty=function() error("unmet rival's private report") end
     row:start(1)
     buttons.RivalsButton()
+    assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
     assert(controls.Page.text=="1  /  6" and controls.Title.text=="Victory pace","no spoilers by default")
     assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
     assert(not row:active(0,"STAGE") and not row:active(1,"CAMPUS"))
     buttons.Close()
+    assert(ctx.hidden and controls.Report.hidden)
     buttons.RivalsButton()
+    assert(not ctx.hidden and not controls.Report.hidden)
     assert(controls.Connection.text:find("Waiting"), "no human or rejected priority can confirm the install")
     assert(row:active(1,"STAGE"))
     buttons.Close()
@@ -439,12 +445,18 @@ local function screen()
     buttons.Next()
     assert(controls.Title.text=="Victory pace")
     events.LocalPlayerChanged()
-    assert(controls.Report.hidden)
+    assert(ctx.hidden and controls.Report.hidden)
     row.players[0].met[1]=false
     buttons.RivalsButton()
     assert(controls.Page.text=="1  /  6")
     assert(ctx.input({GetMessageType=constant(1),GetKey=constant(27)}))
-    assert(controls.Report.hidden)
+    assert(ctx.hidden and controls.Report.hidden)
+    buttons.RivalsButton()
+    events.LocalPlayerTurnEnd()
+    assert(ctx.hidden and controls.Report.hidden)
+    buttons.RivalsButton()
+    lua.PartialScreenHooks_CloseAllExcept()
+    assert(ctx.hidden and controls.Report.hidden)
     row:load()
     buttons.RivalsButton()
     assert(controls.Connection.text:find("Waiting"), "old save history cannot confirm a fresh session")

@@ -6,8 +6,10 @@ everything those opponents need. The desktop Hot Seat controller is separate.
 
 ## Playing
 
-The build instructions below create an item for testing. Publication and a
-successful subscribed game still need confirmation before linking a public listing.
+The Workshop item is **private** for testing. The publishing account has
+verified a Steam download in Civilization VI for macOS. Players with access
+can install it entirely through Steam. No GitHub download, launcher or
+desktop controller is required.
 
 1. On the **CIVVIS Rivals** Workshop page, choose **Subscribe** while Civ VI is closed.
 2. Launch Civ VI. Check **Additional Content → Mods** if Rivals isn't enabled.
@@ -22,7 +24,8 @@ The normal difficulty setting still applies. Rivals adds no bonuses. It leaves
 human, minor and network players alone. Use one major AI overhaul at a time
 and keep Rivals enabled while playing a save that uses it.
 
-After playing a turn, open **Reports → CIVVIS Rivals**. The top line shows
+After playing a turn, open **Reports** (the scroll icon at the top right)
+and select **CIVVIS Rivals** under **Global**. The top line shows
 your lineup. **Connected** means the game has asked Rivals for a strategy
 and received an answer in this session. Hover for the turn or a setup hint.
 No logs or additional downloads are needed.
@@ -38,7 +41,8 @@ No logs or additional downloads are needed.
 The **Victory pace** page compares your turn to CIVVIS tournament games.
 The shaded bars show the middle half of recorded wins of each type, scaled
 to the selected speed. The gold mark shows the current turn. Hover for sample
-sizes. Use the arrows for strategy guides. To see decisions by opponents you
+sizes. Use **Next** and **Previous** for strategy guides. Press **Escape**
+or choose **Close** to return to the map. To see decisions by opponents you
 have met, enable **CIVVIS open playbooks** in Advanced Setup. Each page
 explains the most recent decision and lists up to three changes. This is
 off by default. A change of local player closes the panel.
@@ -88,10 +92,12 @@ Civ VI asks which lists to apply through the same `Call Lua Function` condition 
 ## Building and checking the item
 
 These commands are for maintainers. Players need only the subscription.
+For updates, set `RIVALS_ITEM_ID` to the existing Rivals item's number
+from its Workshop URL. Omitting `--item` prepares a **new** item.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/CIVVIS-Rivals --note "Rivals test"
-python3 tools/civ6_control/workshop.py verify ~/CIVVIS-Rivals/content
+python3 tools/civ6_control/workshop.py vdf ~/Rivals-stage --item "${RIVALS_ITEM_ID:?Set the existing Rivals Workshop ID}" --note "Rivals test"
+python3 tools/civ6_control/workshop.py verify ~/Rivals-stage/content
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 ```
@@ -103,7 +109,7 @@ databases to exercise the SQL on in-memory copies. The check substitutes
 unique test IDs for Civ VI's hash function. This proves the database
 relations, not in-game execution.
 
-1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/CIVVIS-Rivals/workshop_item.vdf" +quit`.
+1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/Rivals-stage/workshop_item.vdf" +quit`.
    The first item is private. Save the returned ID and pass `--item ID` to
    `vdf` for future updates. Check visibility after each upload.
 2. Subscribe to the private item with no local copy or desktop controller.
@@ -111,9 +117,10 @@ relations, not in-game execution.
    new match, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item ID`
-   from the revision that built the item. This read-only command locates
-   the item in `Modding.log`, compares the downloaded files, checks the
-   applied components and matches `Following` records in `AI_Victories.csv`
+   from the revision that built the item. The command finds the manifest
+   or, on a cached launch, the active gameplay script in `Modding.log`.
+   It compares the downloaded files, checks the applied components and
+   matches `Following` records in `AI_Victories.csv`
    to the major AI seats in `GameCore.log`. It rejects human and minor
    seats. Omit `--item ID` for automatic ID detection. Use `--logs DIR`
    for a custom log location. The separate `verify OUT --logs DIR` check
@@ -124,6 +131,19 @@ relations, not in-game execution.
 5. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without Rivals before claiming
    changes in win rate. Publish only after the private item passes.
+
+### Private subscription test
+
+On macOS with Gathering Storm 1.0.12.54, Steam delivered the six files.
+With Mixed rivals on a Small Continents map at Standard speed, the five
+computer opponents each followed a different opening. Version 3 loaded
+the turn-four save from version 2. The report showed **Waiting** on reload
+and **Connected** after the next computer turn.
+
+In a fresh version 3 game with religious and diplomatic victories disabled,
+the five computers used only culture, science and military openings. Both
+disabled paths appeared as **Disabled** in the report. These short checks
+establish installation and activation. They do not measure win rates.
 
 ## Desktop Hot Seat companion
 
