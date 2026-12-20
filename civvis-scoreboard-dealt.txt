@@ -471,3 +471,13 @@ civvis-t12-20261219T075256Z -> science c6 DIFFICULTY_DEITY rhai-5
 civvis-t12-20261219T095507Z -> domination duel DIFFICULTY_IMMORTAL rhai-5
 civvis-t12-20261219T115533Z -> domination duel DIFFICULTY_DEITY rhai-5
 civvis-t12-20261219T135559Z -> religious c6ndr DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T082237Z -> science c6 DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T083418Z -> domination duel DIFFICULTY_IMMORTAL rhai-5
+civvis-t12-20261220T084801Z -> domination duel DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T085623Z -> domination duel DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T090235Z -> science c6nd DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T090930Z -> domination duel DIFFICULTY_EMPEROR rhai-5
+civvis-t12-20261220T091656Z -> domination duel DIFFICULTY_IMMORTAL rhai-5
+civvis-t12-20261220T092544Z -> domination duel DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T093117Z -> science duel DIFFICULTY_PRINCE rhai-5
+civvis-t12-20261220T093802Z -> science duel DIFFICULTY_KING rhai-5
