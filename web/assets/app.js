@@ -8248,10 +8248,8 @@ let betweenGameCountdownRealigned = false;
 let betweenGameCountdownDisagreed = 0;
 let betweenGameCountdownChoice = null;
 let betweenGameCountdownAsserted = null;
-// Whether the interval was ever picked by hand. Until it is, the mode picks
-// the default — a Tactics battle resolves in seconds, so three of them
-// between battles reads as a beat rather than a wait — and that soft choice
-// swaps with the world on screen instead of following the viewer around.
+// Whether the interval was ever picked by hand. Until it is, the default
+// stands: three seconds, a beat between games rather than a wait.
 let betweenGameCountdownExplicit = false;
 function betweenGameCountdownHeldOpen() {
   const select = document.getElementById("between-game-countdown");
@@ -8330,17 +8328,16 @@ function restoreBetweenGameCountdown() {
   select.value = String(ms);
   syncFinaleCountdownChoice();
 }
-// With nothing picked by hand, the mode's default stands as a soft choice:
-// 3s between Tactics battles, 5s everywhere else. Holding it in
-// betweenGameCountdownChoice lets the ordinary assert path tell a fresh
-// server about it once, exactly as it would a remembered preference, without
-// writing anything a later session would mistake for one. Re-applied when a
-// new world lands, so the default follows the game on screen.
-function applyBetweenGameCountdownDefault(tactics = watchingBattlefield()) {
+// With nothing picked by hand, the default stands as a soft choice: 3s
+// between games of every kind. Holding it in betweenGameCountdownChoice lets
+// the ordinary assert path tell a fresh server about it once, exactly as it
+// would a remembered preference, without writing anything a later session
+// would mistake for one.
+function applyBetweenGameCountdownDefault() {
   if (betweenGameCountdownExplicit) return;
   const select = document.getElementById("between-game-countdown");
   if (!select || betweenGameCountdownHeldOpen()) return;
-  const ms = tactics ? 3_000 : 5_000;
+  const ms = 3_000;
   if (!betweenGameCountdownOffered(select, ms) || betweenGameCountdownChoice === ms) return;
   betweenGameCountdownChoice = ms;
   betweenGameCountdownAsserted = null;
@@ -8953,10 +8950,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       document.getElementById("gamemode").value = "civ";
       syncSetupMode();
     }
-    // The between-game default reads the world, not the setup panel: a
-    // Tactics world counts down in 3s unless the viewer has picked an
-    // interval by hand.
-    applyBetweenGameCountdownDefault(tactics);
     // And Max Speed: a Tactics world opens at 2 turns/s, a full game at
     // whatever the viewer's own pace is.
     applyWorldPaceDefault(tactics);

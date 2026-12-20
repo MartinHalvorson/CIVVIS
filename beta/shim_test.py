@@ -227,9 +227,9 @@ def check_opening_settings_match_the_viewer(here: pathlib.Path) -> None:
     assert constant(shim, "PUBLISHED_SITE_PACE_MS") == constant(viewer, "PUBLISHED_SITE_PACE_MS")
     assert numbers(constant(shim, "WATCH_PACES_MS")) == offered("specspeed"), "offered paces"
     assert numbers(constant(shim, "FINALE_OPTIONS_MS")) == offered("between-game-countdown")
-    # The hold a full game opens on when nothing was picked by hand.
-    assert "const ms = tactics ? 3_000 : 5_000;" in viewer, "the viewer's default hold moved"
-    assert constant(shim, "DEFAULT_FINALE_MS") == "5000", "the shim's default hold"
+    # The hold every game opens on when nothing was picked by hand.
+    assert "const ms = 3_000;" in viewer, "the viewer's default hold moved"
+    assert constant(shim, "DEFAULT_FINALE_MS") == "3000", "the shim's default hold"
 
 
 def check_read_ahead(dev) -> None:
@@ -537,7 +537,7 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
     shim = (stage / "shim.js").read_text(encoding="utf-8")
     placeholder = "const OPENING_BANK = null;"
     assert shim.count(placeholder) == 1, "shim.js lost the bank placeholder bake_openings.mjs fills"
-    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500,
+    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 3000}, "engine_pace": 500,
             "seeds": {str(BAKED_SEED): "0123456789abcdef"}}
     (stage / "shim-baked.js").write_text(
         shim.replace(placeholder, f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
@@ -667,7 +667,7 @@ def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim's bank holds the AI Debugger's world,
     as `bake_openings.mjs` leaves it: named by the request that makes it."""
     shim = (stage / "shim.js").read_text(encoding="utf-8")
-    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500, "seeds": {},
+    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 3000}, "engine_pace": 500, "seeds": {},
             "modes": {"play": {"preset": MODE_REQUEST, "at": "0a1b2c3d4e5f-",
                                "seeds": {str(MODE_SEED): "0123456789abcdef"}}}}
     (stage / "shim-mode.js").write_text(
@@ -797,7 +797,7 @@ def stage_a_watched_world_ahead_of_its_engine(stage: pathlib.Path) -> None:
         opening = {"state": {**state, **(more or {})}, "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
         (openings / name).write_bytes(gzip.compress(json.dumps(opening).encode()))
 
-    settings = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500}
+    settings = {"settings": {"ms": 0, "between_game_countdown_ms": 3000}, "engine_pace": 500}
     world(f"{STILL_SEED}.json.gz")
     lane("still", {**settings, "seeds": {str(STILL_SEED): "0123456789abcdef"}})
     # The bank's seed is the address of its files. The world in them, and the
@@ -1324,12 +1324,12 @@ def main() -> int:
 
         # Nothing is sent to the engine on the page's behalf until the page
         # asks for something. Its first request is preceded by the pace and
-        # hold its viewer opens on: Lightning on the public site, five seconds
+        # hold its viewer opens on: Lightning on the public site, three seconds
         # between games, and nothing stored to say otherwise.
         assert opening_settings(dev) == [], opening_settings(dev)
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 0, "between_game_countdown_ms": 5000}
+            {"ms": 0, "between_game_countdown_ms": 3000}
         ], opening_settings(dev)
         calls = dev.evaluate("window.workerCalls")
         assert calls.index("/pace") < calls.index("/machine-metrics"), calls
@@ -1480,7 +1480,7 @@ def main() -> int:
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 1000, "between_game_countdown_ms": 5000}
+            {"ms": 1000, "between_game_countdown_ms": 3000}
         ], opening_settings(dev)
 
         # A link that configured its own world keeps the module's pace — the
@@ -1497,7 +1497,7 @@ def main() -> int:
             "fetch('/state?painted=&viewer=watch&think=0').then(r => r.json())"
         )
         assert opening["turn"] == 1, opening
-        assert opening_settings(dev) == [{"between_game_countdown_ms": 5000}], opening_settings(dev)
+        assert opening_settings(dev) == [{"between_game_countdown_ms": 3000}], opening_settings(dev)
         time.sleep(0.3)
         calls = dev.evaluate("window.workerCalls")
         assert calls[0] == "/new", calls
