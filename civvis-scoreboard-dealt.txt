@@ -509,3 +509,9 @@ civvis-t12-20261220T145201Z -> diplomatic c6ndr DIFFICULTY_DEITY rhai-5
 civvis-t12-20261220T151253Z -> religious c6nd DIFFICULTY_IMMORTAL rhai-5
 civvis-t12-20261220T152934Z -> domination duel DIFFICULTY_EMPEROR rhai-5
 civvis-t12-20261220T153942Z -> domination duel DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T154720Z -> domination duel DIFFICULTY_IMMORTAL rhai-5
+civvis-t12-20261220T160010Z -> diplomatic duel DIFFICULTY_PRINCE rhai-5
+civvis-t12-20261220T160353Z -> religious c6nd DIFFICULTY_DEITY rhai-5
+civvis-t12-20261220T161342Z -> diplomatic duel DIFFICULTY_KING rhai-5
+civvis-t12-20261220T162820Z -> culture c6 DIFFICULTY_PRINCE rhai-5
+civvis-t12-20261220T164154Z -> domination duel DIFFICULTY_DEITY rhai-5
