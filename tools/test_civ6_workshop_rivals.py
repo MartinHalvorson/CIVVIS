@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import sqlite3
 import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -109,7 +110,11 @@ class RivalsBuild(unittest.TestCase):
         for setup, elo in tables.items():
             measured = json.loads((rivals.DATA / f"strategy_elo_{setup}.json").read_text(encoding="utf-8"))
             self.assertEqual(elo, {k: round(measured["ratings"][k]["elo"]) for k in rivals.SPECIALISTS})
-            self.assertTrue(windows[setup])
+            # Domination-only tournaments currently have two outright victories.
+            # Any number of score-at-cap results must not produce a timing band.
+            expected = {rivals.OUTCOMES[outcome] for outcome, n in measured["victories"].items()
+                        if n >= 30 and outcome in rivals.OUTCOMES}
+            self.assertEqual(set(windows[setup]), expected)
             for key, value in windows[setup].items():
                 outcome, = (k for k, v in rivals.OUTCOMES.items() if v == key)
                 self.assertGreaterEqual(value["games"], 30)
@@ -120,27 +125,128 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn(install.lua_value(tables), script)
         self.assertIn(install.lua_value(windows), script)
 
-    def test_dry_run_requires_real_following_log_for_live_evidence(self):
+    def log_fixture(self):
+        self.content = self.stage / "steamapps" / "workshop" / "content" / "289070" / "12345"
         self.cli("build", self.content)
-        modding = "\n".join((rivals.MOD_ID, "UpdateDatabase - Loading CivvisPriorities.sql",
+        self.modding = self.stage / "Modding.log"
+        self.core = self.stage / "GameCore.log"
+        self.ai = self.stage / "AI_Victories.csv"
+        self.path = str(self.content / rivals.MANIFEST)
+        self.mod = "\n".join(("[101.2] Subscription Service - Detected 1 subscriptions",
+                             f"[101.2] Loading Mod - {self.path}",
+                             "ModdingUpdateConfigurationDatabase - Loading CivvisSetup.sql",
+                             "Target in-game actions (in order of application):", rivals.MOD_ID.upper(),
+                             "Modding Framework - Applying Components",
                              "Applying Component - CivvisRivalsStrategies (UpdateDatabase)",
+                             "UpdateDatabase - Loading CivvisPriorities.sql",
                              "Applying Component - CivvisRivalsAI (AddGameplayScripts)",
-                             "Applying Component - CivvisRivalsReport (AddUserInterfaces)"))
-        (self.stage / "Modding.log").write_text(modding, encoding="utf-8")
-        log = self.stage / "AI_Victories.csv"
-        log.write_text("Game Turn, Player, Strategy, Status\n"
-                       "1, 1, CIVVIS_CAMPUS, Forbidden\n1, 2, STRATEGY_NAVAL, Following\n", encoding="utf-8")
+                             "Applying Component - CivvisRivalsReport (AddUserInterfaces)",
+                             "Modding Framework - Finished Apply Components"))
+        self.modding.write_text(self.mod, encoding="utf-8-sig")
+        self.players = """Current Civ/Leader State:
+[110.1] Player 0: Civilization - (null) (0), - Level - CIVILIZATION_LEVEL_FULL_CIV, SlotStatus - AI
+[110.1] Initializing player from config:
+[110.1] Player 0: Civilization - A, - Level - CIVILIZATION_LEVEL_FULL_CIV, SlotStatus - Human
+[110.1] Player 1: Civilization - B, - Level - CIVILIZATION_LEVEL_FULL_CIV, SlotStatus - AI
+[110.1] Player 2: Civilization - C, - Level - CIVILIZATION_LEVEL_CITY_STATE, SlotStatus - AI
+[110.1] Player 62: Civilization - D, - Level - CIVILIZATION_LEVEL_FREE_CITIES, SlotStatus - AI
+[110.1] Player 63: Civilization - E, - Level - CIVILIZATION_LEVEL_TRIBE, SlotStatus - AI
+"""
+        self.core.write_text(self.players, encoding="utf-8")
+        self.header = ("Game Turn, Player, Strategy, Status\n"
+                       "1, 1, CIVVIS_CAMPUS, Forbidden\n1, 0, STRATEGY_NAVAL, Following\n")
+        self.record = "8, 1, CIVVIS_CAMPUS, Following\n"
+        self.ai.write_text(self.header + self.record, encoding="utf-8-sig")
+
+    def test_dry_run_requires_real_following_log_for_live_evidence(self):
+        self.log_fixture()
+        self.ai.write_text(self.header, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "No native AI"):
             verify.verify(self.content, logs=self.stage)
-        with log.open("a", encoding="utf-8") as f:
-            f.write("8, 1, CIVVIS_CAMPUS, Following\n")
+        self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
         (self.stage / "Lua.log").write_text("CIVVIS Rivals could not plan 2 1 test", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Rivals error"):
             verify.verify(self.content, logs=self.stage)
-        (self.stage / "Modding.log").write_text(modding.replace("Applying Component -", "*"), encoding="utf-8")
+        self.modding.write_text(self.mod.replace("Applying Component -", "*"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Applying Component"):
             verify.verify(self.content, logs=self.stage)
+
+    def test_following_is_required_for_computer_majors_only(self):
+        self.log_fixture()
+        for slot in (0, 2, 62, 63, 99):
+            with self.subTest(slot=slot), self.assertRaisesRegex(ValueError, f"Seat {slot}"):
+                self.ai.write_text(self.header + self.record + f"8, {slot}, CIVVIS_FOUND, Following\n",
+                                   encoding="utf-8")
+                verify.subscription(self.stage)
+        self.ai.write_text(self.header + self.record, encoding="utf-8")
+        self.core.write_text(self.players.replace("SlotStatus - Human", "SlotStatus - AI"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "computer seats"):
+            verify.subscription(self.stage)
+        self.ai.write_text(self.header + self.record + "9, 0, CIVVIS_FOUND, Following\n", encoding="utf-8")
+        self.assertEqual(verify.subscription(self.stage)["native_seats"], [0, 1])
+
+    def test_subscription_is_read_from_the_item_civ_vi_actually_loaded(self):
+        self.log_fixture()
+        with patch.object(workshop.env, "logs_dir", return_value=self.stage), \
+             patch.object(workshop, "publish", side_effect=AssertionError), \
+             redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(workshop.main(["check-subscription", "--item", "12345"]), 0)
+        receipt = json.loads(out.getvalue())
+        self.assertEqual(receipt["workshop_item"], "12345")
+        self.assertEqual(receipt["native_seats"], [1])
+        self.assertEqual(receipt["payload_sha256"], verify.verify(self.content)["payload_sha256"])
+        # Steam's Windows path separators as well as the Mac form.
+        self.modding.write_text(self.mod.replace("/", "\\"), encoding="utf-8")
+        self.cli("check-subscription", "--logs", self.stage)
+        with redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(workshop.main(["check-subscription", "--item", "9", "--logs", str(self.stage)]), 1)
+        self.assertIn("expected 9", err.getvalue())
+        (self.content / "CivvisRivals.lua").write_text("-- outdated", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            verify.subscription(self.stage)
+
+    def test_sideload_stale_match_or_another_item_cannot_pass_as_a_subscription(self):
+        self.log_fixture()
+        manual = f"../../../DLC/Rivals/{rivals.MANIFEST}"
+        for evidence, error in (
+            (self.mod.replace("Detected 1", "Detected 0"), "No Steam subscriptions"),
+            (self.mod.replace(self.path, manual), "Steam Workshop item"),
+            (self.mod.replace("289070", "123"), "Steam Workshop item"),
+            (self.mod.replace(self.path, "Other.modinfo"), "did not load Rivals"),
+            (self.mod + f"\nLoading Mod - {manual}", "Multiple copies"),
+            (self.mod + "\nApplying Component - CivvisControlAgentUI (AddUserInterfaces)", "desktop controller"),
+            (self.mod.replace("CivvisSetup.sql", "Unrelated.sql"), "setup options"),
+            (self.mod.replace("Target in-game actions", "Earlier actions"), "new match"),
+            (self.mod.replace("Finished Apply Components", "Interrupted"), "Finished Apply"),
+            (self.mod + "\nTarget in-game actions (in order of application):\nNo active mods.", "target mods"),
+            (self.mod + "\nModding Framework - Applying Components\n", "no UpdateDatabase"),
+            (self.mod + "\nSubscription Service - Detected 0 subscriptions", "No Steam subscriptions"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.modding.write_text(evidence, encoding="utf-8")
+                verify.subscription(self.stage)
+
+    def test_stale_or_ambiguous_ai_logs_are_not_verified(self):
+        self.log_fixture()
+        os.utime(self.ai, (10, 10))
+        with self.assertRaisesRegex(ValueError, "predates"):
+            verify.subscription(self.stage)
+        for text, error in (
+            ("broken", "columns"),
+            (self.header + self.record + "10, 0,\n", "Incomplete turn"),
+            (self.header + self.record + "1, 1, CIVVIS_TRADE, Following\n", "turn reset"),
+            (self.header + "2, 1, CIVVIS_OTHER, Following\n", "Unknown"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.ai.write_text(text, encoding="utf-8")
+                verify.subscription(self.stage)
+        self.ai.unlink()
+        with self.assertRaisesRegex(ValueError, "Enable AI logging"):
+            verify.subscription(self.stage)
+        self.core.write_text(self.players * 2, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "single test match"):
+            verify.subscription(self.stage)
 
     @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
     def test_built_scripts_in_lua51(self):

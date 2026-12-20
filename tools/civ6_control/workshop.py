@@ -32,6 +32,7 @@ the front-lobby hook (#6226). A run that asks for those still installs to DLC.
     python3 tools/civ6_control/workshop.py build OUT_DIR
     python3 tools/civ6_control/workshop.py publish RUN_DIR/config.json
     python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for steamcmd
+    python3 tools/civ6_control/workshop.py check-subscription [--item ID]
     python3 tools/civ6_control/workshop.py build OUT_DIR --companion
     python3 tools/civ6_control/workshop.py sideload | unsideload     # companion only
 """
@@ -408,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("content", type=Path)
     check.add_argument("--cache", type=Path, help="Civ VI Cache folder with both debug databases")
     check.add_argument("--logs", type=Path, help="Civ VI Logs folder from a game with this item")
+    live = sub.add_parser("check-subscription", help="verify the Rivals item Civ VI loaded from Steam")
+    live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
+    live.add_argument("--item", help="require this Workshop item ID")
     sub.add_parser("where", help="the settings file and any copy the game will load")
     sub.add_parser("sideload", help="copy the build into the game's DLC folder (no Workshop)")
     sub.add_parser("unsideload", help="remove a sideloaded copy")
@@ -417,6 +421,14 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "verify":
         from civ6_control.rivals.verify import verify
         print(json.dumps(verify(args.content, args.cache, args.logs), indent=2))
+    elif args.cmd == "check-subscription":
+        from civ6_control.rivals.verify import subscription
+        try:
+            result = subscription(args.logs or env.logs_dir(), args.item)
+        except (OSError, ValueError) as error:
+            print(f"Rivals subscription unconfirmed. {error}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, indent=2))
     elif args.cmd == "publish":
         print(publish(json.loads(args.config.read_text(encoding="utf-8")), args.db))
     elif args.cmd == "vdf":

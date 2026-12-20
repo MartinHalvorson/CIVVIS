@@ -59,12 +59,52 @@ local pages, index = {}, 1
 local clockRows = {}
 local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="Diplomacy", siege="Domination"}
 
+-- Loading a report or restoring old history does not prove that the active
+-- player AI is evaluating our lists. Only a true strategy callback counts.
+local lineups = {mixed="Mixed rivals", jack="JackOfAllTrades"}
+for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
+local function connection()
+    local badge = Controls.Connection
+    local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
+    local ok, mode, answered, failed
+    if status then ok, mode, answered, failed = pcall(status) end
+    mode = mode or GameConfiguration.GetValue("CIVVIS_LINEUP")
+    local prefix = (lineups[mode] or lineups.mixed) .. "   /   "
+    local computer = false
+    for _, player in ipairs(PlayerManager.GetAliveMajors()) do
+        if eligible(player) then computer = true break end
+    end
+    if not computer then
+        badge:SetText("No computer opponents")
+        badge:SetToolTipString("In a new game, set each rival slot to Computer. Rivals leaves every Human slot alone.")
+        return
+    end
+    if not ok then
+        badge:SetText(prefix .. "Unconfirmed")
+        badge:SetToolTipString("Rivals cannot check the game script. Check Additional Content and start a new game with a computer opponent.")
+    elseif failed and (not answered or failed >= answered) then
+        badge:SetText(prefix .. "Check setup")
+        badge:SetToolTipString("The planner had an error. Try a new game with Rivals as the only AI overhaul.")
+    elseif answered then
+        badge:SetText(prefix .. "Connected")
+        local tip = "Civ VI requested a strategy and Rivals answered on turn " .. answered .. ". Civ VI chooses the moves."
+        if victories[mode] and not enabledVictories()[mode] then
+            tip = tip .. " " .. labels[mode] .. " victory is disabled, so rivals will adapt."
+        end
+        badge:SetToolTipString(tip)
+    else
+        badge:SetText(prefix .. "Waiting")
+        badge:SetToolTipString("Play a turn with a computer opponent, then reopen this report. If it still says Waiting, check for conflicting AI mods.")
+    end
+end
+
 -- The bar spans the middle half of simulator wins of this type. Each tick
 -- marks the current game turn. Never put a two-game sample on a chart.
 local function drawClock()
     local enabled = enabledVictories()
     local duel = duelTable()
-    local bands = windows[reference(duel, enabled)]
+    local sample, only = reference(duel, enabled)
+    local bands = windows[sample]
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local factor = (speed and speed.CostMultiplier or 100) / 50
     local turn = Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1
@@ -90,7 +130,9 @@ local function drawClock()
         end
     end
     Controls.ClockRows:CalculateSize()
-    Controls.Status:SetText((duel and "Pangaea duel" or "6-player Continents") .. "   /   CIVVIS simulations")
+    local setup = duel and "Pangaea duel" or "6-player Continents"
+    if only then setup = setup .. "   /   " .. labels[only] .. " only" end
+    Controls.Status:SetText(setup .. "   /   CIVVIS simulations")
     Controls.Caption:SetText("Middle 50% of wins    /    Gold marks turn " .. turn .. " at your speed")
 end
 
@@ -157,6 +199,7 @@ end
 
 local function open()
     LuaEvents.PartialScreenHooks_CloseReportsList()
+    connection()
     collect()
     index = 1
     display(0)

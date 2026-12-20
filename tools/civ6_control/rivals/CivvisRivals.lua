@@ -5,6 +5,9 @@ local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
 local cache, exclusions = {}, {}
 local settings
+-- Session only. A saved decision predating a reload cannot prove that the
+-- engine is asking this copy of the mod for priorities.
+local answered, failed
 
 local function getSettings()
     if settings then return settings end
@@ -115,6 +118,7 @@ local function current(id)
         cache[id] = entry
         local ok, choice = pcall(assess, player, turn)
         if not ok then
+            failed = turn
             print("CIVVIS Rivals could not plan", id, turn, tostring(choice))
         else
             entry.choice = choice
@@ -124,16 +128,24 @@ local function current(id)
 end
 
 -- Same contract as the shipped PolandScenario HasFourCities condition.
--- No writes from a condition. Only PlayerTurnStartComplete persists a choice.
+-- No game writes from a condition. Only PlayerTurnStartComplete persists a choice.
 local function active(id, threshold)
     local key = conditions[threshold]
     if not key then return false end
     local choice = current(id)
     if not choice then return false end
-    return key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
+    local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
+    if yes then answered = Game.GetCurrentGameTurn() end
+    return yes
 end
 
 if localGame() then
+    if ExposedMembers then
+        -- Never expose a seat ID, the number of opponents or their decisions.
+        ExposedMembers.CivvisRivalsStatus = function()
+            return settings and settings.mode, answered, failed
+        end
+    end
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
         local choice = current(id)
@@ -146,5 +158,6 @@ if localGame() then
         if statue and index == statue.Index then Game:SetProperty(statueKey, true) end
     end)
 else
+    if ExposedMembers then ExposedMembers.CivvisRivalsStatus = nil end
     GameEvents.CivvisRivalsActive.Add(function() return false end)
 end
