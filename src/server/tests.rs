@@ -2937,7 +2937,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "  .head-links > .home-link { grid-column: span 5; }\n",
         "  .head-links > #watchlink { grid-column: 1 / -1; }\n",
     )));
-    for gone in ["tourlink", ">Tournaments</a>", ".head-links > #homelink", ".head-links > #chartslink"] {
+    for gone in [
+        "tourlink",
+        ">Tournaments</a>",
+        ".head-links > #homelink",
+        ".head-links > #chartslink",
+    ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
             "the masthead's list still carries {gone}"
