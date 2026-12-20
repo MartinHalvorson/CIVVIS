@@ -2999,12 +2999,99 @@
   .winner-meta { margin-top: 13px; }
   /* A watched result (operator 2026-11-26: "on the final civvis game screen,
      at top is turn. remove the word "victory". lets just go civ <star
-     symbol> "Science" or whatever the win is. then the player line"): the
-     turn stands where Victory did, and the winner, the star in its colour
-     and the kind of win are one line. */
-  .winner-content > .winner-turn { margin: 0 0 12px; }
+     symbol> "Science" or whatever the win is. then the player line") is one
+     line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
+     Victory type. game paused can be moved to be above this"): the turn, the
+     player and its civilization, and the kind of win, with the star in the
+     winner's colour between them. The count to the next game, which is where
+     Game paused is said, stands over the line. */
+  .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
+  .winner-title .winner-turn { color: #cbd3ce; }
   .winner-title .winner-mark { display: inline; margin: 0 .12em; font-size: .62em; vertical-align: .14em; }
+  /* Two stars part the line's three readings, so a dark jersey's is lifted
+     toward white until it reads on the card. */
+  .winner-title:has(.winner-turn) .winner-mark { color: color-mix(in srgb, var(--winner-color, var(--gold-bright)) 62%, #fff); }
   .winner-title .winner-kind { color: #f3e5bd; }
+  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }
+  /* Under the line, the final standings (finalStandingsMarkup,
+     app_standings.js; operator 2026-12-20: "below the line, lets list the
+     players in the final score order. we can place a box around the winner
+     so they stand out ... we can box the leading cols like we do in the
+     player hud"). The card widens to seat the columns (the rule is with the
+     card's other widths, below), and a map area too narrow or too short for
+     them scrolls the table inside the card, its heads held at the top. */
+  .winner-content > .final-standings {
+    max-height: min(46vh, 440px); margin-top: 14px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
+    border-top: 1px solid #d7b66a55; color: #e6ebe8; text-align: left;
+    font: 600 12.5px/1.2 var(--font-ui); letter-spacing: 0;
+  }
+  .final-standings table { width: 100%; border-collapse: separate; border-spacing: 0; white-space: nowrap; }
+  .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+  .final-standings thead th {
+    position: sticky; top: 0; z-index: 1; padding-block: 2px 6px; background: #0d1011;
+    color: #9aa49f; font: 800 10px/1.2 var(--font-ui); letter-spacing: .08em; text-transform: uppercase;
+  }
+  .final-standings .final-civ, .final-standings .final-player, .final-standings .final-closest { text-align: left; }
+  .final-jersey {
+    display: inline-block; max-width: 14em; padding: 2px 7px; overflow: hidden; border-radius: 4px;
+    font-weight: 800; text-overflow: ellipsis; vertical-align: middle;
+  }
+  .final-standings td.final-player { max-width: 15em; overflow: hidden; color: #f3e5bd; text-overflow: ellipsis; }
+  /* Each figure wears its column's colour as it does in the masthead, and the
+     highest of a column stands in the masthead's tile: dark, ringed in that
+     colour. */
+  .final-stat.cities { --stat-color: #d6c49b; } .final-stat.production { --stat-color: #e9ad74; }
+  .final-stat.science { --stat-color: var(--blue); } .final-stat.culture { --stat-color: var(--violet); }
+  .final-stat.tourism { --stat-color: #e9b5dd; } .final-stat.faith { --stat-color: #eee7cf; }
+  .final-stat.gold { --stat-color: #e8c64c; } .final-stat.military { --stat-color: #f2a09b; }
+  .final-stat.suzerain { --stat-color: #8dd6b1; } .final-stat.wonders { --stat-color: #e9d88e; }
+  .final-stat.score { --stat-color: var(--gold-bright); } .final-stat.elo { --stat-color: #e6ebe8; }
+  .final-stat b { display: inline-block; min-width: 1.7em; padding: 2px 4px; color: var(--stat-color); font-weight: 800; }
+  .final-stat b.category-leader {
+    border-radius: 4px; background: #000000a6; box-shadow: inset 0 0 0 1.5px var(--stat-color);
+  }
+  /* The winner's row is boxed in the card's gold, cell by cell: a table row
+     takes no border of its own. */
+  .final-standings tr.final-winner > * {
+    background: color-mix(in srgb, var(--gold-bright) 10%, transparent);
+    box-shadow: inset 0 1.5px 0 var(--gold-bright), inset 0 -1.5px 0 var(--gold-bright);
+  }
+  .final-standings tr.final-winner > :first-child {
+    border-radius: 6px 0 0 6px;
+    box-shadow: inset 1.5px 0 0 var(--gold-bright), inset 0 1.5px 0 var(--gold-bright), inset 0 -1.5px 0 var(--gold-bright);
+  }
+  .final-standings tr.final-winner > :last-child {
+    border-radius: 0 6px 6px 0;
+    box-shadow: inset -1.5px 0 0 var(--gold-bright), inset 0 1.5px 0 var(--gold-bright), inset 0 -1.5px 0 var(--gold-bright);
+  }
+  .final-standings tr.final-dead > * { opacity: .55; }
+  /* The two marks stand after the figure, on every row of a column that
+     carries one (unseen where it does not apply), so the figures still line
+     up: the masthead's star for a founded religion, set a little larger
+     (operator 2026-12-20: "make the fpt * bit bigger"), and a red cross at
+     the size of the figures, a little off the count, for a capital lost
+     ("red x can be normal text size. maybe add a tad of space between the
+     city and the X"). The star is out of flow, as it is in the masthead, at
+     the cell's own right edge: a glyph that large has a line taller than the
+     row, and in flow it pushed its row's figures off their line. Its box
+     is the cell's own height and cut there, so the last row's star gives the
+     table nothing to scroll by. */
+  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }
+  .final-stat .founded-religion-marker {
+    position: absolute; inset-block: 0; right: 4px; padding-top: 4px; overflow: hidden; color: var(--stat-color);
+    font-size: 1.7em; font-weight: 800; line-height: 1;
+  }
+  .final-stat .lost-capital-marker {
+    display: inline-block; width: 1em; margin-left: .3em; color: #ff5148; font-weight: 900; text-align: center;
+  }
+  .final-stat .absent { visibility: hidden; }
+  /* On a phone the table scrolls sideways under the card, and the
+     civilization each row belongs to stays at its left edge. */
+  @media (max-width: 760px) {
+    .final-standings .final-civ { position: sticky; left: 0; z-index: 1; background: #0d1011; }
+    .final-standings thead .final-civ { z-index: 2; }
+    .final-standings tr.final-winner > .final-civ { background: #221e13; }
+  }
   .reign {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
     margin-top: 14px; padding: 10px 6px; border-block: 1px solid #d7b66a33;
@@ -3041,10 +3128,13 @@
   #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
     grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas:
-      "turn   title  title  title   count actions"
-      "player player player player  count choice"
+      "title  title  title  title   count actions"
+      "title  title  title  title   count choice"
       "stats  stats  stats  stats   stats stats";
   }
+  /* The charts take the card, so the final standings give way to them until
+     Hide charts. */
+  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }
   #winner:has(.game-stats) .winner-content > :not(.game-stats) { min-width: 0; margin: 0; }
   #winner:has(.game-stats) .winner-kicker { grid-area: kicker; align-self: baseline; }
   #winner:has(.game-stats) .winner-mark { grid-area: mark; align-self: baseline; font-size: 18px; }
@@ -3078,6 +3168,14 @@
   #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {
     width: min(660px, calc(100% - 2 * var(--workspace-inline-inset)));
   }
+  /* And one with the final standings under its line is as wide as their
+     columns need, where the map area has the room. Named through the card's
+     content so it outweighs the rule above, which every watched result with
+     four answers matches too. */
+  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
+    top: 47%; width: min(1010px, calc(100% - 2 * var(--workspace-inline-inset)));
+    padding-inline: clamp(12px, 2.2vmin, 24px);
+  }
   .winner-actions-sim .winner-again { padding-inline: 12px; }
   #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3106,6 +3204,15 @@
       grid-template-areas:
         "kicker  mark    title   verdict count"
         "turn    player  player  player  count"
+        "reign   reign   reign   reign   reign"
+        "actions actions actions actions choice"
+        "stats   stats   stats   stats   stats";
+    }
+    /* A watched result has one line where a played one has four parts. */
+    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+      grid-template-areas:
+        "title   title   title   title   count"
+        "title   title   title   title   count"
         "reign   reign   reign   reign   reign"
         "actions actions actions actions choice"
         "stats   stats   stats   stats   stats";
@@ -5019,7 +5126,7 @@
      column appears to sit between two. */
   #playerhud .founded-religion-marker {
     position: absolute; inset-inline-end: 1px; top: 0;
-    color: var(--stat-color); font-size: .78em; line-height: 1;
+    color: var(--stat-color); font-size: 1em; line-height: 1;
     letter-spacing: 0; text-shadow: 0 1px 2px #000;
   }
   /* Victory progress starts at the right edge under the masthead and
@@ -7429,8 +7536,8 @@
           <label class="small">Post-match countdown<span class="setup-info" style="cursor:help;opacity:.7"
             title="How long a decided battle stays on screen before the next one begins. This is the same control the post-match screen and Display settings offer — changing it in any of the three changes all of them — and it is remembered for this viewer rather than being part of the battle."> ⓘ</span><select id="tacticspostmatch" style="margin-top:4px" aria-label="Between-game countdown">
             <option value="0">None</option>
-            <option value="3000" selected>3s</option>
-            <option value="5000">5s</option>
+            <option value="3000">3s</option>
+            <option value="5000" selected>5s</option>
             <option value="10000">10s</option>
           </select></label>
           <label class="small">Era<span class="setup-info" style="cursor:help;opacity:.7"
@@ -7785,8 +7892,8 @@
                     title="How long to show a completed game before the next one begins"
                     aria-label="Between-game countdown">
               <option value="0">None</option>
-              <option value="3000" selected>3s</option>
-              <option value="5000">5s</option>
+              <option value="3000">3s</option>
+              <option value="5000" selected>5s</option>
               <option value="10000">10s</option>
             </select>
           </div>

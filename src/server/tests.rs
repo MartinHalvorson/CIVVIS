@@ -1096,10 +1096,10 @@ fn between_game_countdown_is_limited_to_the_four_lobby_choices() {
 
     assert!(EMBEDDED_INDEX.contains("id=\"between-game-countdown\""));
     assert!(EMBEDDED_INDEX.contains("<option value=\"0\">None</option>"));
-    // 3s carries the markup default to match the client's soft default,
-    // which is the same for every kind of world.
-    assert!(EMBEDDED_INDEX.contains("<option value=\"3000\" selected>3s</option>"));
-    assert!(EMBEDDED_INDEX.contains("<option value=\"5000\">5s</option>"));
+    assert!(EMBEDDED_INDEX.contains("<option value=\"3000\">3s</option>"));
+    // 5s carries the markup default to match the client's soft default
+    // for ordinary Civ worlds; a battlefield swaps the soft choice to 3s.
+    assert!(EMBEDDED_INDEX.contains("<option value=\"5000\" selected>5s</option>"));
     assert!(EMBEDDED_INDEX.contains("<option value=\"10000\">10s</option>"));
     assert!(EMBEDDED_INDEX.contains("const BETWEEN_GAME_COUNTDOWN_KEY"));
     assert!(EMBEDDED_INDEX.contains("betweenGameCountdownMs()"));

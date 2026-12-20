@@ -8248,8 +8248,10 @@ let betweenGameCountdownRealigned = false;
 let betweenGameCountdownDisagreed = 0;
 let betweenGameCountdownChoice = null;
 let betweenGameCountdownAsserted = null;
-// Whether the interval was ever picked by hand. Until it is, the default
-// stands: three seconds, a beat between games rather than a wait.
+// Whether the interval was ever picked by hand. Until it is, the mode picks
+// the default — a Tactics battle resolves in seconds, so three of them
+// between battles reads as a beat rather than a wait — and that soft choice
+// swaps with the world on screen instead of following the viewer around.
 let betweenGameCountdownExplicit = false;
 function betweenGameCountdownHeldOpen() {
   const select = document.getElementById("between-game-countdown");
@@ -8328,16 +8330,17 @@ function restoreBetweenGameCountdown() {
   select.value = String(ms);
   syncFinaleCountdownChoice();
 }
-// With nothing picked by hand, the default stands as a soft choice: 3s
-// between games of every kind. Holding it in betweenGameCountdownChoice lets
-// the ordinary assert path tell a fresh server about it once, exactly as it
-// would a remembered preference, without writing anything a later session
-// would mistake for one.
-function applyBetweenGameCountdownDefault() {
+// With nothing picked by hand, the mode's default stands as a soft choice:
+// 3s between Tactics battles, 5s everywhere else. Holding it in
+// betweenGameCountdownChoice lets the ordinary assert path tell a fresh
+// server about it once, exactly as it would a remembered preference, without
+// writing anything a later session would mistake for one. Re-applied when a
+// new world lands, so the default follows the game on screen.
+function applyBetweenGameCountdownDefault(tactics = watchingBattlefield()) {
   if (betweenGameCountdownExplicit) return;
   const select = document.getElementById("between-game-countdown");
   if (!select || betweenGameCountdownHeldOpen()) return;
-  const ms = 3_000;
+  const ms = tactics ? 3_000 : 5_000;
   if (!betweenGameCountdownOffered(select, ms) || betweenGameCountdownChoice === ms) return;
   betweenGameCountdownChoice = ms;
   betweenGameCountdownAsserted = null;
@@ -8950,6 +8953,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       document.getElementById("gamemode").value = "civ";
       syncSetupMode();
     }
+    // The between-game default reads the world, not the setup panel: a
+    // Tactics world counts down in 3s unless the viewer has picked an
+    // interval by hand.
+    applyBetweenGameCountdownDefault(tactics);
     // And Max Speed: a Tactics world opens at 2 turns/s, a full game at
     // whatever the viewer's own pace is.
     applyWorldPaceDefault(tactics);
@@ -9123,13 +9130,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     const winnerIds = Array.isArray(st.winners) && st.winners.length ? st.winners : [st.winner];
     const winnerCivs = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => player.civ);
     const winnerName = winnerCivs.length > 1 ? "Team " + winnerCivs.join(" + ") : p.civ;
-    // A watched table is a contest between Civ AI Agents, so its result says
-    // which of them won it, and at what rating.
-    const winnerPlayers = SPEC
-      ? winnerIds.map(id => st.players[id]).filter(player => player?.ai_username)
-        .map(player => player.ai_username +
-          (playerHudEloValue(player) === null ? "" : ` (${playerEloLabel(player)})`))
-      : [];
     // A normal supervised victory needs the same resilient handoff watcher as
     // the explicit restart buttons. The regular viewer poll can be caught in
     // a request to the process that is being replaced, leaving the completed
@@ -9169,20 +9169,17 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result reads the turn, then who won and how in one line, then who played it (operator
-      // 2026-11-26: "at top is turn. remove the word "victory". lets just go civ <star symbol> "Science"").
-      const headline = SPEC ? `<span class="winner-meta winner-turn">Turn ${reportedTurn(st)}</span>
-        <strong class="winner-title">${winnerName} <span class="winner-mark" aria-hidden="true">✦</span> <span class="winner-kind">${verdict.replace(/ victory$/, "")}</span></strong>`
+      // A watched result is the count, then one line (turn, star, player and civ, star, how), then the
+      // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
+      const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
+        ${watchedResultHeadline(st, winnerIds, verdict)}`
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
         <span class="winner-verdict">${verdict}</span>`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
-        ${winnerPlayers.length
-          ? `<span class="winner-meta winner-player">Played by ${winnerPlayers.join(" + ")}</span>` : ``}
-        ${SPEC ? `` : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
-        ${SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>` : ``}
+        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
         <span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">
           ${winnerActions}
