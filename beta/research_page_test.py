@@ -1874,7 +1874,7 @@ class Page(unittest.TestCase):
         # listed on, which table a game stands in, and what a loss is, as
         # `tournament_games` counts one: every finished game that CIVVIS did
         # not win.
-        self.assertIn('Finished benchmark games from the <a href="../../tournaments/">Tournaments</a> page', block)
+        self.assertIn('Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page', block)
         self.assertIn("2P Pangaea counts only Online Pangaea duels whose board reports Domination and Score as the only victories.", block)
         self.assertIn("A win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.", block)
         self.assertIn("A day is 24 hours, counted back from the newest tournament game.", block)
@@ -2066,7 +2066,7 @@ class Page(unittest.TestCase):
         self.assertIn("const CHARTS = [", script)
         self.assertEqual(re.findall(r'"[^"\n]*Deity[^"\n]*"', script), [])
 
-    def test_every_page_lists_charts_between_home_and_tournaments(self):
+    def test_every_page_lists_charts_after_home_with_tournaments_under_it(self):
         # Operator 2026-11-21: "between home and tournaments, we should add a
         # "Research"." This page lists the site's pages as the others do,
         # with itself marked. It was Musings later that day (operator:
@@ -2090,30 +2090,36 @@ class Page(unittest.TestCase):
         # Since 2026-12-10 it stands under ELO Rankings (operator: "lets move
         # civ ai interpreability under elo rankings in the list"), and
         # Charts/ opens Civ Analytics, the first now.
+        # Since 2026-12-20 Tournaments is a page of Charts/, the third, in
+        # the order asked that day, and Charts/ opens General (operator:
+        # "lets move tournaments under charts/. please reorder: general, elo
+        # rankings, tournaments, win analytics, civ analytics, civvis ai
+        # interpretability, civvis performance, project chronology, less
+        # refined gen ai charts").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
             '      <a class="site-link" href="../../home/">Home</a>\n'
-            '      <a class="site-link" href="../../tournaments/" '
-            'title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
             '      <div class="site-folder">\n'
-            '        <a class="site-link" href="../civ-analytics/" '
+            '        <a class="site-link" href="../general/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
             '        <div class="site-menu">\n'
-            '          <a class="site-link sub-link" href="../civ-analytics/" '
-            'title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>\n'
-            '          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
+            '          <a class="site-link sub-link" href="../general/" '
+            'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
             '          <a class="site-link sub-link" href="../elo-rankings/" '
             'title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>\n'
+            '          <a class="site-link sub-link" href="../tournaments/" '
+            'title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
+            '          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
+            '          <a class="site-link sub-link" href="../civ-analytics/" '
+            'title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>\n'
             '          <a class="site-link sub-link" href="../civ-ai-interpretability/" '
             'title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>\n'
             '          <a class="site-link sub-link" href="../civvis-performance/" '
             'title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>\n'
-            '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" '
-            'title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
             '          <a class="site-link sub-link" href="../project-chronology/" '
             'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
-            '          <a class="site-link sub-link" href="../general/" '
-            'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
+            '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" '
+            'title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>\n'
             '        </div>\n'
             '      </div>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
@@ -2156,10 +2162,10 @@ class Page(unittest.TestCase):
             self.assertEqual(
                 re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', charts),
                 [(("./" if listed == name else f"../{at}/"), listed) for at, listed in (
-                    ("civ-analytics", "Civ Analytics"), ("win-analytics", "Win Analytics"),
-                    ("elo-rankings", "ELO Rankings"), ("civ-ai-interpretability", "Civ AI Interpretability"),
-                    ("civvis-performance", "CIVVIS Performance"), ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
-                    ("project-chronology", "Project Chronology"), ("general", "General"))],
+                    ("general", "General"), ("elo-rankings", "ELO Rankings"), ("tournaments", "Tournaments"),
+                    ("win-analytics", "Win Analytics"), ("civ-analytics", "Civ Analytics"),
+                    ("civ-ai-interpretability", "Civ AI Interpretability"), ("civvis-performance", "CIVVIS Performance"),
+                    ("project-chronology", "Project Chronology"), ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"))],
             )
             self.assertEqual(nav.count('aria-current="page"'), 1)
             self.assertIn(f'<a class="site-link sub-link" href="./" aria-current="page">{name}</a>', nav)
@@ -2173,15 +2179,15 @@ class Page(unittest.TestCase):
             self.assertNotIn(">Musings</a>", page)
             self.assertNotIn(">Charts</a>", page)
         for page, pattern in (
-            # Charts/ third, after Tournaments, since 2026-11-28 (operator:
+            # Charts/ second, after Home, since 2026-12-20, when Tournaments
+            # went under it (third, after Tournaments, from 2026-11-28:
             # "move tournaments above charts in the ordering").
-            (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-analytics/"[^>]*>Charts/</a>'),
-            (TOURNAMENTS, r'href="\.\./home/">Home</a>\s*<a class="site-link" href="\./" aria-current="page">Tournaments</a>'
-                          r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-analytics/"[^>]*>Charts/</a>'),
+            (LANDING, r'aria-current="page">Home</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'),
+            (TOURNAMENTS, r'href="\.\./\.\./home/">Home</a>'
+                          r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./general/"[^>]*>Charts/</a>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
-                     r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>'),
+                     r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>'),
         ):
             self.assertRegex(page, pattern)
 

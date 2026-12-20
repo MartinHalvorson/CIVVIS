@@ -382,7 +382,7 @@ class ThePage(unittest.TestCase):
 
 
 class TheSiteList(unittest.TestCase):
-    def test_the_page_is_the_first_under_charts_ringed(self):
+    def test_the_page_is_under_charts_ringed(self):
         # Operator 2026-11-22: "Add a new chart to the bottom of Charts/
         # called AI Interpretablity"; 2026-11-24: "move ai interpretablity to
         # the top of the charts/", so Charts/ opened it, until later that day
@@ -392,22 +392,28 @@ class TheSiteList(unittest.TestCase):
         # ai charts. scra the title and notes"), and Charts/ opens this page
         # again, from this page too. Since 2026-12-10 the page stands under ELO
         # Rankings (operator: "lets move civ ai interpreability under elo
-        # rankings in the list"), and Charts/ opens Civ Analytics, the first now.
+        # rankings in the list"), and Charts/ opened Civ Analytics, the first
+        # then. Since 2026-12-20 it is the sixth, under Civ Analytics, in a
+        # list Tournaments is a page of, and Charts/ opens General
+        # (operator: "lets move tournaments under charts/. please
+        # reorder: general, elo rankings, tournaments, win analytics, civ
+        # analytics, civvis ai interpretability, civvis performance, project
+        # chronology, less refined gen ai charts").
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
                 ("site-link", "../../home/", "Home"),
-                ("site-link", "../../tournaments/", "Tournaments"),
-                ("site-link", "../civ-analytics/", "Charts/"),
-                ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
-                ("site-link sub-link", "../win-analytics/", "Win Analytics"),
+                ("site-link", "../general/", "Charts/"),
+                ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
+                ("site-link sub-link", "../tournaments/", "Tournaments"),
+                ("site-link sub-link", "../win-analytics/", "Win Analytics"),
+                ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
                 ("site-link sub-link", "./", "Civ AI Interpretability"),
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
-                ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
-                ("site-link sub-link", "../general/", "General"),
+                ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
@@ -434,20 +440,21 @@ class TheSiteList(unittest.TestCase):
         header = lambda page: re.sub(r"<!--.*?-->", "", page[page.index('<nav class="utility-nav"'):page.index("</header>")], flags=re.S)
         self.assertEqual(header(PAGE), header(PERFORMANCE))
 
-    def test_charts_drops_it_down_first_on_every_page(self):
+    def test_charts_drops_it_down_on_every_page(self):
         # The first of Charts/'s pages in the list it drops down, on every
         # page (operator 2026-11-24: "charts/ can drop down folder style and
         # the user can pick the right chart", then "move ai interpretablity to
         # the top of the charts/"; second under AI Insights from later that
         # day to 2026-12-04); the viewer lists none.
-        # Since 2026-12-10 it is the fourth, under ELO Rankings.
-        listed = ('ELO Rankings</a>\n'
+        # From 2026-12-10 it was the fourth, under ELO Rankings; since
+        # 2026-12-20 it is the sixth, under Civ Analytics. Tournaments is a
+        # page of Charts/ since then, so it lists the others beside it.
+        listed = ('Civ Analytics</a>\n'
                   '          <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn '
                   'step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>\n')
-        for page in (RESEARCH, PERFORMANCE):
+        for page in (RESEARCH, PERFORMANCE, TOURNAMENTS):
             self.assertIn(listed, page)
-        for page in (LANDING, TOURNAMENTS):
-            self.assertIn(listed.replace('href="../', 'href="../charts/'), page)
+        self.assertIn(listed.replace('href="../', 'href="../charts/'), LANDING)
         self.assertNotIn("Interpretability</a>", VIEWER)
 
     def test_publishing_builds_the_page_into_a_lane_whose_revision_has_it(self):

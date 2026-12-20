@@ -57,15 +57,21 @@ SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta
 #: Civ AI Interpretability stands under ELO Rankings since 2026-12-10
 #: (operator: "lets move civ ai interpreability under elo rankings in the
 #: list"); Charts/ itself still opens it.
+#: Since 2026-12-20 the order is the one asked that day, and Tournaments, a
+#: name of the row until then, is the third page of it (operator: "lets move
+#: tournaments under charts/. please reorder: general, elo rankings,
+#: tournaments, win analytics, civ analytics, civvis ai interpretability,
+#: civvis performance, project chronology, less refined gen ai charts").
 CHARTS = [
-    ("civ-analytics", "Civ Analytics"),
-    ("win-analytics", "Win Analytics"),
+    ("general", "General"),
     ("elo-rankings", "ELO Rankings"),
+    ("tournaments", "Tournaments"),
+    ("win-analytics", "Win Analytics"),
+    ("civ-analytics", "Civ Analytics"),
     ("civ-ai-interpretability", "Civ AI Interpretability"),
     ("civvis-performance", "CIVVIS Performance"),
-    ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
     ("project-chronology", "Project Chronology"),
-    ("general", "General"),
+    ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
 ]
 #: Thought exercises/'s games, in the order its list gives them, by address
 #: (operator, 2026-11-28: "the order in the minigames should be edge ...,

@@ -467,8 +467,8 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
-  /* The site's pages from the top down: Home, Tournaments, Charts, CIVVIS
-     and AI Debugger, under them the game all five are built on, and last
+  /* The site's pages from the top down: Home, Charts, CIVVIS
+     and AI Debugger, under them the game all four are built on, and last
      the folder of the thought exercises played on the simulator. The block below is how they stand
      when there is no room beside the lockup, or no way to ask whether they
      are showing (`:has`): two by two under the tagline. `display: grid`
@@ -494,16 +494,16 @@
      thought exercises, lists the seven top-level names, and its one branch, the
      games under Thought exercises/, stays folded until it is pointed at (the
      folder's rules, below). */
-  /* Tournaments stands before Charts/ and CIVVIS just above AI Debugger
-     since 2026-11-28 (operator: "move tournaments above charts in the
-     ordering", "move civvis above the civvis ai debugger in the ordering"),
-     so the first row is HOME in four tenths and TOURNAMENTS in six, and
-     CHARTS/ and CIVVIS, each now beside a name with a row of its own, take
-     whole rows. */
+  /* Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets move
+     tournaments under charts/"), listed third under it on the pages and not
+     here, where Charts/ keeps its branch folded. It stood in this list
+     before Charts/ from 2026-11-28, HOME in four tenths of the first row
+     and TOURNAMENTS in six. HOME and CHARTS/ now share that row, half
+     each, and CIVVIS, beside a name with a row of its own, takes a whole
+     row (operator, 2026-11-28: "move civvis above the civvis ai debugger
+     in the ordering"). */
   .head-links > .home-link { grid-column: span 5; }
-  .head-links > #homelink { grid-column: span 4; }
-  .head-links > #tourlink { grid-column: span 6; }
-  .head-links > #chartslink, .head-links > #watchlink { grid-column: 1 / -1; }
+  .head-links > #watchlink { grid-column: 1 / -1; }
   /* AI Debugger and Civ 6 keep the rows of their own they had beside
      Doctor Strange's CIVVIS, the one name longer than half a row. The three
      games (Moneyball, Doctor Strange's and Edge of Tomorrow) had a row
@@ -556,13 +556,13 @@
      as simulator)"). The rule above is this page's black, which AI
      Debugger keeps. CIVVIS is gold (operator, 2026-11-26: "return civvis
      to a gold highlight"; gold from 2026-11-24, white for a day from
-     2026-11-25), the same gold on every page. Home, Charts/ and
-     Tournaments are the blue those
+     2026-11-25), the same gold on every page. Home and Charts/ are
+     the blue those
      pages set their own lists in, and Civ 6, which opens Steam's shop, is
      the blue of Steam's buttons ("civ 6 can have the steam color of
      blue"), dark under the name and light at the far end. */
-  #homelink, #chartslink, #tourlink { color: #a8d8f5; border-color: #3b6788; background: #274b66; }
-  #homelink:hover, #chartslink:hover, #tourlink:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }
+  #homelink, #chartslink { color: #a8d8f5; border-color: #3b6788; background: #274b66; }
+  #homelink:hover, #chartslink:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }
   #watchlink { color: #17130c; border-color: #efd184; background: linear-gradient(145deg, #dec176, #aa7d30); }
   #watchlink:hover { color: #000; border-color: #fff3c9; background: linear-gradient(145deg, #f0d68e, #c0913c); }
   #civ6link {
@@ -7122,11 +7122,11 @@
            ..., doc...., moneyball..."): it drops them down in that order
            and opens the first of them itself. Their addresses are the ones
            they had.
-           Only the published site has a /home, a /research (the Charts
-           page, which kept its address through two renames) and a
-           /tournaments (the Tournaments page, named Experiments and at
-           /experiments from 2026-11-25 to 2026-11-26) to go to
-           (`beta/publish.sh` makes the three links lane-relative); the head
+           Only the published site has a /home and a /charts (its first
+           page, General since 2026-12-20) to go to; the Tournaments page,
+           a name of this list until then, is a page of Charts/ and is
+           listed under it there, not here
+           (`beta/publish.sh` makes the two links lane-relative); the head
            script unhides the list on the hosts that serve them. Performance
            is Charts' own page and is listed under it there, not here.
            Battle CIVVIS AI in Civ 6 is the site's setup page since
@@ -7136,8 +7136,7 @@
            until then. -->
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
-        <a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>
-        <a class="home-link" id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>
+        <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>

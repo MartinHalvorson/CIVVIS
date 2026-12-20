@@ -2504,8 +2504,10 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
-        "        <a class=\"home-link\" id=\"tourlink\" href=\"/tournaments\" target=\"_top\">Tournaments</a>\n",
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/civ-analytics\" target=\"_top\">Charts/</a>\n",
+        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
+        // move tournaments under charts/"), so it is not in this list, and
+        // Charts/ opens General, its first page now.
+        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
         "        <a class=\"home-link\" id=\"civ6link\" ",
@@ -2767,48 +2769,53 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // the list on 2026-12-04, "move ai inishgt chart into unreviewed gen ai
     // charts. scra the title and notes"), and Charts/ opens the first of
     // them.
+    // Since 2026-12-20 the order is the operator's again ("lets move
+    // tournaments under charts/. please reorder: general, elo rankings,
+    // tournaments, win analytics, civ analytics, civvis ai interpretability,
+    // civvis performance, project chronology, less refined gen ai charts"):
+    // Tournaments, a name of the list's own until then, is the third page
+    // under Charts/, at charts/tournaments as the list has it (/tournaments
+    // forwards there), and Charts/ opens General.
     assert!(performance.contains(concat!(
         "      <div class=\"site-folder\">\n",
-        "        <a class=\"site-link\" href=\"../civ-analytics/\" ",
+        "        <a class=\"site-link\" href=\"../general/\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
-        "title=\"How CIVVIS does as each civ, and the early build orders that win against ",
-        "Deity.\">Civ Analytics</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../win-analytics/\" ",
-        "title=\"Who wins, how and when: the games against Civilization VI&#8217;s own AI ",
-        "beside the CIVVIS self-play games.\">Win Analytics</a>\n",
+        "          <a class=\"site-link sub-link\" href=\"../general/\" ",
+        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
+        "Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../elo-rankings/\" ",
         "title=\"The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, ",
         "now and over time.\">ELO Rankings</a>\n",
-        // Under ELO Rankings since 2026-12-10 (operator: "lets move civ ai
-        // interpreability under elo rankings in the list"); Charts/ opens
-        // Civ Analytics, the first now.
+        "          <a class=\"site-link sub-link\" href=\"../tournaments/\" ",
+        "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
+        "running, scheduled and finished.\">Tournaments</a>\n",
+        "          <a class=\"site-link sub-link\" href=\"../win-analytics/\" ",
+        "title=\"Who wins, how and when: the games against Civilization VI&#8217;s own AI ",
+        "beside the CIVVIS self-play games.\">Win Analytics</a>\n",
+        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
+        "title=\"How CIVVIS does as each civ, and the early build orders that win against ",
+        "Deity.\">Civ Analytics</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
         "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">CIVVIS Performance</a>\n",
-        // And, last (2026-11-26: "please add another chart to the end of
-        // charts/ called random ai charts"), the charts an agent added on
-        // its own.
-        "          <a class=\"site-link sub-link\" href=\"../unreviewed-gen-ai-charts/\" ",
-        "title=\"Charts the AI agents added on their own, kept here until they are asked for ",
-        "or talked over.\">Unreviewed Gen AI Charts</a>\n",
-        // And after it (2026-11-28: "add a project chronology to charts/ at
-        // the end for now"), the project's milestones along a timeline.
+        // The project's milestones along a timeline (2026-11-28: "add a
+        // project chronology to charts/ at the end for now").
         "          <a class=\"site-link sub-link\" href=\"../project-chronology/\" ",
         "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
         "simulator performance, new features.\">Project Chronology</a>\n",
-        // And, last (2026-12-11: "Add the live charts for these over time a
-        // new chart/General"), how many games are played, over time.
-        "          <a class=\"site-link sub-link\" href=\"../general/\" ",
-        "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
-        "Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
+        // And, last again, the charts an agent added on its own (2026-11-26:
+        // "please add another chart to the end of charts/ called random ai
+        // charts").
+        "          <a class=\"site-link sub-link\" href=\"../unreviewed-gen-ai-charts/\" ",
+        "title=\"Charts the AI agents added on their own, kept here until they are asked for ",
+        "or talked over.\">Unreviewed Gen AI Charts</a>\n",
         "        </div>\n",
     )));
     assert!(include_str!("../../beta/research.html").contains(concat!(
         "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Win Analytics</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../elo-rankings/\" ",
+        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
     )));
     for page in [
         include_str!("../../beta/elo.html"),
@@ -2816,7 +2823,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     ] {
         assert!(page.contains(concat!(
             "\">Civ Analytics</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../win-analytics/\" ",
+            "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         )));
     }
     assert!(performance
@@ -2844,11 +2851,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // it; AI Insights was put over it the same day and left the list on
     // 2026-12-04: each page of Charts/ lists them all in the list Charts/
     // drops down, with itself ringed, and Charts/ opens Civ AI
-    // Interpretability, the first again. Since 2026-12-10 the page stands
-    // under ELO Rankings and Charts/ opens Civ Analytics.
+    // Interpretability, the first again. From 2026-12-10 the page stood
+    // under ELO Rankings and Charts/ opened Civ Analytics; since 2026-12-20
+    // it stands under Civ Analytics and Charts/ opens General.
     let interpretability = include_str!("../../beta/interpretability.html");
     let listed = concat!(
-        "now and over time.\">ELO Rankings</a>\n",
+        "Deity.\">Civ Analytics</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
@@ -2856,10 +2864,10 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(performance.contains(listed));
     assert!(include_str!("../../beta/research.html").contains(listed));
     assert!(interpretability.contains(concat!(
-        "        <a class=\"site-link\" href=\"../civ-analytics/\" ",
+        "        <a class=\"site-link\" href=\"../general/\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
+        "          <a class=\"site-link sub-link\" href=\"../general/\" ",
     )));
     // AI Insights is gone from the tree since 2026-12-04, its one chart on
     // Unreviewed Gen AI Charts without its title and notes, with the slot
@@ -2917,18 +2925,24 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // the system face, AUTO-TOURNEYS is 91.3px in this type and half a row
     // holds 84px at its narrowest (a 195px band), six tenths 103.8px;
     // CIVVIS is 36px in the 64.2px left to it.
-    // Since 2026-11-28 Tournaments stands before Charts/ and CIVVIS just
+    // From 2026-11-28 Tournaments stood before Charts/ and CIVVIS just
     // above AI Debugger (operator: "move tournaments above charts in the
     // ordering", "move civvis above the civvis ai debugger in the
-    // ordering"): HOME takes four tenths beside TOURNAMENTS' six, and
-    // CHARTS/ and CIVVIS, each beside a name with a row of its own, whole
-    // rows.
+    // ordering"): HOME took four tenths beside TOURNAMENTS' six, and
+    // CHARTS/ and CIVVIS whole rows. Since 2026-12-20 Tournaments is a
+    // page of Charts/ and not in this list ("lets move tournaments under
+    // charts/"): HOME and CHARTS/ share the first row, half each, and
+    // CIVVIS keeps its whole row.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  .head-links > .home-link { grid-column: span 5; }\n",
-        "  .head-links > #homelink { grid-column: span 4; }\n",
-        "  .head-links > #tourlink { grid-column: span 6; }\n",
-        "  .head-links > #chartslink, .head-links > #watchlink { grid-column: 1 / -1; }\n",
+        "  .head-links > #watchlink { grid-column: 1 / -1; }\n",
     )));
+    for gone in ["tourlink", ">Tournaments</a>", ".head-links > #homelink", ".head-links > #chartslink"] {
+        assert!(
+            !EMBEDDED_INDEX.contains(gone),
+            "the masthead's list still carries {gone}"
+        );
+    }
     // AI Debugger and Civ 6 keep the rows of their own they had beside
     // Doctor Strange's CIVVIS, the one name longer than half a row, and the
     // folder the three games went into on 2026-11-28, Thought exercises/, has a row
@@ -3145,26 +3159,29 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
         concat!(
             "<nav class=\"site-nav\" aria-label=\"CIVVIS sites\">\n",
             "      <a class=\"site-link\" href=\"./\" aria-current=\"page\">Home</a>\n",
-            "      <a class=\"site-link\" href=\"../tournaments/\" ",
-            "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
-            "running, scheduled and finished.\">Tournaments</a>\n",
             "      <div class=\"site-folder\">\n",
-            "        <a class=\"site-link\" href=\"../charts/civ-analytics/\" ",
+            "        <a class=\"site-link\" href=\"../charts/general/\" ",
             "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
             "        <div class=\"site-menu\">\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/civ-analytics/\" ",
+            "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
+        ),
+        // Tournaments is the third page under Charts/ since 2026-12-20,
+        // saying what it lists, at its address under charts/.
+        concat!(
+            "now and over time.\">ELO Rankings</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../charts/tournaments/\" ",
+            "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
+            "running, scheduled and finished.\">Tournaments</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../charts/win-analytics/\" ",
         ),
         concat!(
             "CIVVIS Performance</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/unreviewed-gen-ai-charts/\" ",
-            "title=\"Charts the AI agents added on their own, kept here until they are asked for ",
-            "or talked over.\">Unreviewed Gen AI Charts</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../charts/project-chronology/\" ",
             "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
             "simulator performance, new features.\">Project Chronology</a>\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
-            "title=\"How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, ",
-            "Firaxis Hotseat Testing and Dev Playtesting.\">General</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../charts/unreviewed-gen-ai-charts/\" ",
+            "title=\"Charts the AI agents added on their own, kept here until they are asked for ",
+            "or talked over.\">Unreviewed Gen AI Charts</a>\n",
             "        </div>\n",
             "      </div>\n",
             "      <a class=\"site-link\" href=\"../\" ",

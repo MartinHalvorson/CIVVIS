@@ -468,8 +468,9 @@ class HomeRankings(unittest.TestCase):
         for gone in ("rank-tournaments", "is-wide", "data.tournaments", "toursShown"):
             for name, page in PAGES.items():
                 self.assertNotIn(gone, page, name)
+        # A page of Charts/ beside them since 2026-12-20, at charts/tournaments.
         for page in (CHARTS, ELO, CIVS):
-            self.assertIn('<a class="site-link" href="../../tournaments/"', page)
+            self.assertIn('<a class="site-link sub-link" href="../tournaments/"', page)
         # Every game behind the civ table is one click away, on the branch
         # the table is read from.
         self.assertIn(
@@ -779,7 +780,7 @@ class HomeRankings(unittest.TestCase):
             next(match[3] for match in title.finditer(theirs) if match[2] == "duel"),
         )
         # How the games are counted stays on Win Analytics, a link away.
-        self.assertIn('<p class="tour-win-rates-more"><a href="../charts/win-analytics/">Win Analytics</a></p>', section)
+        self.assertIn('<p class="tour-win-rates-more"><a href="../win-analytics/">Win Analytics</a></p>', section)
         self.assertNotIn("<details", section)
         # The look is that page's too: every rule of the copy is a line of
         # its stylesheet, and no rule of its benchmark is missing here.
