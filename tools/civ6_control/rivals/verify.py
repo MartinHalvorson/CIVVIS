@@ -162,6 +162,19 @@ def subscription(logs: Path, item: str | None = None) -> dict:
     paths = {path.strip().replace("\\", "/") for path in
              re.findall(r"Loading Mod - (.+)", modding, re.I)
              if path.strip().casefold().endswith(MANIFEST.casefold())}
+    # On a warm start Civ VI logs "Discovered 0 mods." and skips Loading
+    # Mod entirely. The active AI component still gives the script's full
+    # path. Require it to agree with any manifest discovered this session.
+    target = modding.rpartition("Target in-game actions")[2]
+    active = target.rpartition("Modding Framework - Applying Components")[2]
+    active = active.partition("Modding Framework - Finished Apply Components")[0]
+    for component in active.split("Applying Component - ")[1:]:
+        if not component.startswith("CivvisRivalsAI (AddGameplayScripts)"):
+            continue
+        for script in re.findall(r"GameplayScripts - Registering (.+)", component, re.I):
+            folder, sep, name = script.strip().replace("\\", "/").rpartition("/")
+            if name.casefold() == "civvisrivals.lua":
+                paths.add(folder + sep + MANIFEST)
     if not paths:
         raise ValueError("Civ VI did not load Rivals. Check the subscription and Additional Content.")
     if len(paths) != 1:

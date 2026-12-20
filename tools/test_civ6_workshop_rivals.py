@@ -206,6 +206,31 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs"):
             verify.subscription(self.stage)
 
+    def test_cached_subscription_uses_the_active_gameplay_script(self):
+        self.log_fixture()
+        component = "Applying Component - CivvisRivalsAI (AddGameplayScripts)"
+        script = str(self.content / "CivvisRivals.lua")
+        registration = f"[102.1] GameplayScripts - Registering {script}"
+        cached = self.mod.replace(f"Loading Mod - {self.path}", "Discovered 0 mods.")
+        active = cached.replace(component, f"{component}\n{registration}")
+        for evidence in (active, active.replace("/", "\\"),
+                         self.mod.replace(component, f"{component}\n{registration}")):
+            self.modding.write_text(evidence, encoding="utf-8")
+            self.assertEqual(verify.subscription(self.stage)["workshop_item"], "12345")
+        with self.assertRaisesRegex(ValueError, "expected 9"):
+            verify.subscription(self.stage, "9")
+        for evidence, error in (
+            (active.replace(script, "../../../Mods/CivvisRivals.lua"), "Steam Workshop item"),
+            (active.replace("CivvisRivals.lua", "Unrelated.lua"), "did not load Rivals"),
+            (active.replace(component, "Applying Component - Other (AddGameplayScripts)"), "did not load Rivals"),
+            (active + "\n" + cached, "did not load Rivals"),
+            (cached + "\n" + registration, "did not load Rivals"),
+            (active + "\n" + f"Loading Mod - {self.path.replace('12345', '45678')}", "Multiple copies"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self.modding.write_text(evidence, encoding="utf-8")
+                verify.subscription(self.stage)
+
     def test_sideload_stale_match_or_another_item_cannot_pass_as_a_subscription(self):
         self.log_fixture()
         manual = f"../../../DLC/Rivals/{rivals.MANIFEST}"

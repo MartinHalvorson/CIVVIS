@@ -194,6 +194,7 @@ end
 
 local function close()
     Controls.Report:SetHide(true)
+    ContextPtr:SetHide(true)
     pages, index = {}, 1
 end
 
@@ -204,6 +205,8 @@ local function open()
     index = 1
     display(0)
     Controls.Report:SetHide(false)
+    -- InGame.lua loads UI add-ins hidden. Only the button moved into Reports.
+    ContextPtr:SetHide(false)
 end
 
 local function attach()
