@@ -118,6 +118,18 @@ class Grouping(unittest.TestCase):
         self.assertEqual(seats[1]["actions"][2]["to"], [5, 4])
         self.assertEqual([a["text"] for a in seats[2]["actions"]], ["Settler founds a city"])
 
+    def test_camera_changes_are_per_seat_and_do_not_add_actions_or_chapters(self):
+        rows = game()
+        rows[8:8] = [record("watch_camera", 34, turn=1, pid=1, center=[4, 5], zoom=0.84),
+                     record("watch_camera", 34.5, turn=1, pid=1, center=[3])]
+        watch = hotseat_watch.Watch(write_run(self.root, rows))
+        seats = watch.as_json(1)["turns"][0]["seats"]
+        self.assertEqual(seats[1]["camera"], [{"at": 34.0, "center": [4, 5], "zoom": 0.84}])
+        self.assertNotIn("camera", seats[2])
+        self.assertNotIn("camera", watch.turn_list(2)[0]["seats"][0])
+        self.assertEqual(seats[1]["actions"], self.watch.turn_list(1)[0]["seats"][1]["actions"])
+        self.assertEqual(watch.chapter_list(), self.watch.chapter_list())
+
     def test_an_action_without_a_turn_belongs_to_its_seats_latest_banner(self):
         """`watch_action` carries no turn: seat 1's turn-2 fortify is not turn 1's."""
         turn2 = self.watch.turn_list(2)[0]["seats"][0]

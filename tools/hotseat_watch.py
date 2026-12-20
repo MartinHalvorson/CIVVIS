@@ -15,6 +15,7 @@ logs what it shows, and the harness relays those records into the run's own
                       founded, a unit bought, diplomacy: shown before units move;
                       `mine: true` is the person's own turn read the same way;
                       `unshown: true` a beat the turn ended before showing
+    watch_camera      the center and zoom of a new shot on an all-AI table
     watch_action      one unit's action, as it is shown, with its turn (an older
                       run's has none: it belongs to its seat's latest banner)
     watch_seat_turn   every seat's turn summed up the same way, the person's
@@ -56,7 +57,7 @@ RUN_ROOT = Path(os.environ.get("CIVVIS_HOTSEAT_RUNS", "")
                 or Path.home() / "civvis-civ6-runs" / "hotseat")
 #: The records this report reads (`watch_flush` only releases the one before it).
 WATCH_KINDS = ("watch_armed", "watch_seat_begin", "watch_beat", "watch_action",
-               "watch_seat_turn", "watch_round")
+               "watch_camera", "watch_seat_turn", "watch_round")
 #: Receipt stamps, newest layout first: the relay's, then `civ6_play.record`'s.
 STAMP_KEYS = ("relay_utc", "utc")
 #: A `watch_seat_turn`'s lists, in the order its line reads them.
@@ -257,6 +258,12 @@ class Watch:
                 label = seat["banner"] or f"Turn {turn} · {seat['seat_name'] or 'Seat ' + str(pid)}"
                 self.chapters.append({"at": seat["begin"], "turn": turn, "pid": pid,
                                       "person": False, "label": label})
+            elif kind == "watch_camera" and pid is not None and turn is not None:
+                # Store only changes of view. Several orders may share one shot.
+                center = row.get("center")
+                if isinstance(center, list) and len(center) == 2 and all(as_int(n) is not None for n in center):
+                    self._seat(turn, pid).setdefault("camera", []).append({
+                        "at": self.at(row), "center": center, "zoom": row.get("zoom")})
             elif kind in ("watch_beat", "watch_action") and pid is not None:
                 # A beat names its turn; an action belongs to its seat's latest
                 # banner. The person's own beats (`mine`) have no banner: theirs
