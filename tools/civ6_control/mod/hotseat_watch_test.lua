@@ -254,7 +254,7 @@ local function unitObject(u)
 		GetDamage = function() return 0 end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
-		GetFormationUnitCount = function() return 1 end,
+		GetFormationUnitCount = function() return u.formation or 1 end,
 		GetAttacksRemaining = function() return u.attacks or 1 end,
 		IsEmbarked = function() return u.embarked == true end,
 		GetActivityType = function() return u.activity end,
@@ -1587,6 +1587,118 @@ do
 	drainAt(102.2)
 	check("C2 …and not once its frames have stopped", named(), "12")
 	HANDLERS = {}
+end
+
+-- C3. A filmed table. Interleaved walks on distant fronts are issued in two
+-- shots, with the original lead, captions, targets and settlement checks.
+do
+	local oldDistance = Map.GetPlotDistance
+	Map.GetGridSize = function() return 74, 46 end
+	Map.GetPlotDistance = function(x, y, tx, ty)
+		local d = math.abs(x - tx)
+		return math.max(math.min(d, 74 - d), math.abs(y - ty))
+	end
+	WATCH.HotseatHumanSeats = {}
+	local function frame()
+		reset()
+		warrior(10, 72, 12)
+		warrior(20, 33, 29)
+		warrior(11, 2, 14)
+		warrior(21, 36, 30)
+		applyOrders(player, PID, 7, { row(10, "MOVE_TO", 73, 12), row(20, "MOVE_TO", 32, 29),
+			row(11, "MOVE_TO", 3, 14), row(21, "MOVE_TO", 37, 30) })
+	end
+	frame()
+	check("C3 a front across the seam is together", table.concat(queue.order, ","), "10,11,20,21")
+	check("C3 all walks still pending", queue.pendingCount(), 4)
+	for i, id in ipairs({ 10, 11, 20, 21 }) do
+		local at = 100 + (i - 1) * 1.6
+		drainAt(at)
+		check("C3 a lead before " .. id, #host.ops, i - 1)
+		drainAt(at + 0.61)
+		host.arrive(id)
+		pace.settle(PID, id)
+	end
+	drainAt(110)
+	check("C3 each walk named once", named(), "10,11,20,21")
+	check("C3 each walk sent once", sent(), named())
+	check("C3 the queue drained", queue.pendingCount(), 0)
+	check("C3 the same destinations", table.concat({ host.units[10].x, host.units[11].x,
+		host.units[20].x, host.units[21].x }, ","), "73,3,32,37")
+	local world = peopleWorld()
+	world.localPid = PID
+	local w = loadWatch(SELF_PLAY, world)
+	w.env.Map = Map
+	local zoom
+	w.env.UI.LookAtPlot = function(x, y, z)
+		world.looks[#world.looks + 1] = x .. "," .. y
+		zoom = z
+	end
+	for _, event in ipairs(fired("CivvisWatchUnit")) do w.W.onUnit(unpack(event, 1, event.n)) end
+	check("C3 one wide shot per front", table.concat(world.looks, " "), "0,13 34,29")
+	check("C3 a wide zoom", zoom, 0.84)
+	check("C3 four actions logged", #records(w.logs, "watch_action"), 4)
+	check("C3 two fresh aims logged", #records(w.logs, "watch_camera"), 2)
+	w.W.startBeat({ text = "Builds", x = 35, y = 29, pid = 0, turn = 5 })
+	check("C3 a nearby city shares the shot", #world.looks, 2)
+	w.W.onUnit(0, 10, "MOVE_TO", 72, 11, 2, 11)
+	w.W.onGo(0, 10, "MOVE_TO", 2, 11)
+	check("C3 no second pan on a long walk across the seam", #world.looks, 3)
+	check("C3 the midpoint is local", world.looks[3], "0,11")
+	w.W.onUnit(0, 11, "MOVE_TO", 4, 11, 9, 11)
+	check("C3 the destination must fit too", world.looks[4], "6,11")
+	w.env.UI.GetMapLookAtWorldTarget = function() return 60, 11 end
+	w.env.UI.GetPlotCoordFromWorld = function(x, y) return x, y end
+	w.env.UI.GetMapZoom = function() return zoom end
+	w.W.onUnit(0, 11, "MOVE_TO", 4, 11, 9, 11)
+	check("C3 a native pan is caught", #world.looks, 5)
+	w.env.UI.GetMapLookAtWorldTarget = function() return 6, 11 end
+	w.env.UI.GetMapZoom = function() return 0.2 end
+	w.W.look(4, 11)
+	check("C3 a native zoom change is caught", #world.looks, 6)
+	w.W.onUnit(0, 11, "MOVE_TO", 20, 11, 32, 11)
+	check("C3 a distant walk starts on the unit", world.looks[7], "20,11")
+	w.W.onGo(0, 11, "MOVE_TO", 32, 11)
+	check("C3 a distant walk reaches the destination", world.looks[8], "32,11")
+	w.W.onTurnEnd()
+	check("C3 the next seat inherits no aim", w.W.view, nil)
+	w.env.UI.LookAtPlot = function(x, y, z)
+		if z then error("no zoom control") end
+		world.looks[#world.looks + 1] = x .. "," .. y
+	end
+	w.W.onUnit(0, 10, "MOVE_TO", 51, 20, 55, 20)
+	check("C3 plain pan on failure", world.looks[9], "51,20")
+	check("C3 never cache a failed camera aim", w.W.view, nil)
+	check("C3 camera failure loses no action", #records(w.logs, "watch_action"), 9)
+
+	-- Order-sensitive rows form boundaries. A move may not pass another
+	-- route touching it even if it would fit the current view.
+	local function three(x, tx, middle, extra, formation)
+		reset()
+		warrior(10, 1, 6)
+		warrior(20, x, 6)
+		host.units[20].formation = formation
+		warrior(11, 9, 6)
+		applyOrders(player, PID, 7, { row(10, "MOVE_TO", 2, 6),
+			row(20, middle or "MOVE_TO", tx, 6), row(11, "MOVE_TO", 10, 6), extra })
+		return table.concat(queue.order, ",")
+	end
+	check("C3 a distant move can wait", three(30, 29), "10,11,20")
+	check("C3 touching walks cannot pass", three(12, 11), "10,20,11")
+	check("C3 an escorted unit stays in order", three(30, 29, nil, nil, 2), "10,20,11")
+	check("C3 a strike stays in order", three(30, 29, "ATTACK"), "10,20,11")
+	check("C3 a sequence stays in order", three(30, 29, nil, row(20, "FORTIFY")), "10,20,11")
+	check("C3 the follow-up stays attached", queue.pending[20].rows[2].verb, "FORTIFY")
+	Map.GetPlotDistance = oldDistance
+	frame()
+	check("C3 opposite edges on a flat map stay separate", table.concat(queue.order, ","), "10,20,21,11")
+	Map.GetGridSize = function() error("no map") end
+	frame()
+	check("C3 failed board read preserves order", table.concat(queue.order, ","), "10,20,11,21")
+	Map.GetGridSize = function() return 74, 46 end
+	WATCH.HotseatHumanSeats = { 1 }
+	check("C3 a person at the table keeps the old queue", three(30, 29), "10,20,11")
+	WATCH.HotseatHumanSeats, Map.GetGridSize = nil, nil
 end
 
 -- ======================================================================

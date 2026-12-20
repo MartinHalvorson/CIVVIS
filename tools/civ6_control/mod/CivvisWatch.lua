@@ -16,9 +16,9 @@
 --    `ExposedMembers.CivvisWatchBusy` holds the agent's next unit.
 --  * A policy change is a `Card`: what went out and what came in, by name.
 --  * Each unit action (`LuaEvents.CivvisWatchUnit`, sent `lead` seconds before
---    the agent issues it): the camera goes to the unit and the `Caption` says
---    what it is about to do ("Archer fires on Barbarian Spearman", "Settler
---    heads for a spot 3 tiles away").
+--    the agent issues it): a wide shot holds nearby moves together on AI tables.
+--    The `Caption` names the action ("Archer fires on Barbarian Spearman",
+--    "Settler heads for a spot 3 tiles away").
 --  * `Ticker`: the seat's turn so far, newest last.
 --  * `Round`: every seat's turn read the same way side by side, the person's
 --    own turn included (research, civic, policies, production, cities, units
@@ -551,9 +551,65 @@ function CivvisWatch.cardColumn(names, none)
 	return none;
 end
 
-function CivvisWatch.look(x, y)
+-- No change to a person's camera. On a recorded AI table, use the inner
+-- 11 x 7 plots for movement, leaving the edges for the ticker and minimap.
+-- CameraManager.lua:48 passes zoom to LookAtPlot. Leave its normal pan on.
+local regional = W.on() and type(cfg.HotseatHumanSeats) == "table" and #cfg.HotseatHumanSeats == 0;
+local WIDE = 0.84;
+local function across(x, origin)
+	local d = x - origin;
+	if W.wrapWidth then d = (d + W.wrapWidth / 2) % W.wrapWidth - W.wrapWidth / 2; end
+	return d;
+end
+
+local function inside(cx, cy, x, y)
+	return math.abs(across(x, cx)) <= 5 and math.abs(y - cy) <= 3;
+end
+
+function CivvisWatch.look(x, y, tx, ty, cx, cy)
 	if x == nil or y == nil or x < 0 or y < 0 then return false; end
-	return pcall(function() UI.LookAtPlot(x, y); end);
+	if not regional then return pcall(function() UI.LookAtPlot(x, y); end); end
+	if W.wrapWidth == nil then
+		pcall(function()
+			local width = Map.GetGridSize();
+			W.wrapWidth = width > 1 and Map.GetPlotDistance(0, 0, width - 1, 0) == 1 and width or false;
+		end);
+	end
+	if not tx or not ty or tx < 0 or ty < 0 then tx, ty = x, y; end
+	local dx, dy = across(tx, x), ty - y;
+	-- Very long journeys start on the unit. onGo follows the destination.
+	if math.abs(dx) > 10 or math.abs(dy) > 6 then tx, ty, dx, dy = x, y, 0, 0; end
+	local function covers(ax, ay)
+		return ax and ay and inside(ax, ay, x, y) and inside(ax, ay, tx, ty);
+	end
+	-- The game can pan on its own at combat or when a unit is selected.
+	-- Read back the focus before trusting an old aim (Automation_ObserverCamera.lua:381).
+	local view = W.view;
+	if view and covers(view.x, view.y) then
+		local ok, ax, ay, zoom = pcall(function()
+			local wx, wy = UI.GetMapLookAtWorldTarget();
+			local px, py = UI.GetPlotCoordFromWorld(wx, wy);
+			return px, py, UI.GetMapZoom();
+		end);
+		if not ok or not ax or not ay or (covers(ax, ay) and (not zoom or math.abs(zoom - WIDE) <= 0.06)) then
+			return true;
+		end
+	end
+	-- The unit may already have moved since the batch was planned.
+	if not covers(cx, cy) then
+		cx, cy = x + math.floor(dx / 2), y + math.floor(dy / 2);
+		if W.wrapWidth then cx = cx % W.wrapWidth; end
+	end
+	local ok = pcall(function() UI.LookAtPlot(cx, cy, WIDE); end);
+	if ok then
+		W.view = { x = cx, y = cy };
+		W.report("watch_camera", { { "pid", W.localPlayer() }, { "turn", W.turn() },
+			{ "center", { cx, cy } }, { "zoom", WIDE } });
+	else
+		W.view = nil;
+		return pcall(function() UI.LookAtPlot(x, y); end);
+	end
+	return true;
 end
 
 function CivvisWatch.publishBusy()
@@ -687,8 +743,8 @@ function CivvisWatch.settle(force)
 	end
 end
 
--- `CivvisPace.holds`: this unit acts next; the camera goes to it now.
-function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
+-- `CivvisPace.holds`: this unit acts next. Put its move in view.
+function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned, cx, cy)
 	local line = W.say(pid, unitId, verb, ux, uy, tx, ty);
 	local sub = W.shortName(pid);
 	if tonumber(nth) ~= nil and tonumber(planned) ~= nil and tonumber(planned) > 0 then
@@ -698,7 +754,7 @@ function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
 	-- not looked at: the camera stays on the action before it.
 	if not W.QUIET[tostring(verb)] then
 		W.caption(line, sub);
-		W.look(ux, uy);
+		W.look(ux, uy, tx, ty, cx, cy);
 	end
 	W.addLine(line);
 	-- The plot it starts from is `from`: `at` is the clock key of the cover's
@@ -707,9 +763,14 @@ function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
 		{ "from", { ux, uy } }, { "to", { tx, ty } }, { "text", line } });
 end
 
--- The order has gone out: a long walk takes the camera along half way.
+-- Keep the same shot through an in-view walk. Follow a destination beyond
+-- its edge, retaining the original halfway pan on a table with a person.
 function CivvisWatch.onGo(pid, unitId, verb, tx, ty)
-	if tostring(verb) ~= "MOVE_TO" or tx == nil or tx < 0 then return; end
+	if tostring(verb) ~= "MOVE_TO" or tx == nil or tx < 0 or ty == nil or ty < 0 then return; end
+	if regional and W.view then
+		if not inside(W.view.x, W.view.y, tx, ty) then W.look(tx, ty); end
+		return;
+	end
 	local unit = nil;
 	pcall(function() unit = Players[pid]:GetUnits():FindID(unitId); end);
 	if unit == nil then return; end
@@ -763,6 +824,7 @@ function CivvisWatch.showRound(turn)
 end
 
 function CivvisWatch.onTurnBegin()
+	W.view = nil;
 	local pid, turn = W.localPlayer(), W.turn();
 	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
@@ -810,6 +872,7 @@ function CivvisWatch.onTurnBegin()
 end
 
 function CivvisWatch.onTurnEnd()
+	W.view = nil;
 	local pid, turn = W.localPlayer(), W.turn();
 	pcall(W.settle, true);   -- a frame's beats still to read are on the record
 	-- The person's last second, then no more reading.
