@@ -566,15 +566,39 @@ local function inside(cx, cy, x, y)
 	return math.abs(across(x, cx)) <= 5 and math.abs(y - cy) <= 3;
 end
 
-function CivvisWatch.look(x, y, tx, ty, cx, cy)
-	if x == nil or y == nil or x < 0 or y < 0 then return false; end
-	if not regional then return pcall(function() UI.LookAtPlot(x, y); end); end
+local function readWrap()
 	if W.wrapWidth == nil then
 		pcall(function()
 			local width = Map.GetGridSize();
 			W.wrapWidth = width > 1 and Map.GetPlotDistance(0, 0, width - 1, 0) == 1 and width or false;
 		end);
 	end
+end
+
+-- Consecutive city choices and purchases are already known. Frame the
+-- ones that fit together without changing the order or length of a beat.
+local function beatCenter(beat)
+	if not regional or not beat.x or not beat.y or #W.queue == 0 then return; end
+	readWrap();
+	local left, right, low, high = 0, 0, beat.y, beat.y;
+	for _, nextBeat in ipairs(W.queue) do
+		if nextBeat.pid ~= beat.pid or nextBeat.turn ~= beat.turn or not nextBeat.x or not nextBeat.y
+				or nextBeat.x < 0 or nextBeat.y < 0 then break; end
+		local d = across(nextBeat.x, beat.x);
+		local l, r = math.min(left, d), math.max(right, d);
+		local b, t = math.min(low, nextBeat.y), math.max(high, nextBeat.y);
+		if r - l > 10 or t - b > 6 then break; end
+		left, right, low, high = l, r, b, t;
+	end
+	local x = beat.x + math.floor((left + right) / 2);
+	if W.wrapWidth then x = x % W.wrapWidth; end
+	return x, math.floor((low + high) / 2);
+end
+
+function CivvisWatch.look(x, y, tx, ty, cx, cy)
+	if x == nil or y == nil or x < 0 or y < 0 then return false; end
+	if not regional then return pcall(function() UI.LookAtPlot(x, y); end); end
+	readWrap();
 	if not tx or not ty or tx < 0 or ty < 0 then tx, ty = x, y; end
 	local dx, dy = across(tx, x), ty - y;
 	-- Very long journeys start on the unit. onGo follows the destination.
@@ -653,7 +677,7 @@ function CivvisWatch.startBeat(beat)
 		show("Card", true);
 	end
 	W.caption(beat.text, W.shortName(beat.pid));
-	W.look(beat.x, beat.y);
+	W.look(beat.x, beat.y, nil, nil, beatCenter(beat));
 	W.addLine(beat.text);
 	W.report("watch_beat", { { "pid", beat.pid }, { "turn", beat.turn }, { "text", beat.text },
 		beat.card ~= nil and { "card", beat.card.title } or nil });

@@ -1689,6 +1689,60 @@ do
 	check("C3 a strike stays in order", three(30, 29, "ATTACK"), "10,20,11")
 	check("C3 a sequence stays in order", three(30, 29, nil, row(20, "FORTIFY")), "10,20,11")
 	check("C3 the follow-up stays attached", queue.pending[20].rows[2].verb, "FORTIFY")
+
+	-- Three areas. Stay on the first, visit the nearby pair as one group,
+	-- then cross to the distant walk. The seam counts as a short crossing.
+	local function areas(ax, bx, cx, dx)
+		reset()
+		warrior(10, ax, 10)
+		warrior(20, bx, 10)
+		warrior(30, cx, 10)
+		warrior(31, dx, 10)
+		applyOrders(player, PID, 7, { row(10, "MOVE_TO", ax + 1, 10),
+			row(20, "MOVE_TO", bx + 1, 10), row(30, "MOVE_TO", cx + 1, 10),
+			row(31, "MOVE_TO", dx + 1, 10) })
+		return table.concat(queue.order, ",")
+	end
+	check("C3 nearest whole region", areas(2, 34, 15, 19), "10,30,31,20")
+	check("C3 shortest route can cross the seam", areas(70, 36, 10, 14), "10,30,31,20")
+	check("C3 equal distance keeps the earlier region", areas(25, 40, 8, 12), "10,20,30,31")
+	reset()
+	warrior(10, 2, 10)
+	warrior(20, 30, 10)
+	warrior(30, 14, 10)
+	applyOrders(player, PID, 7, { row(10, "MOVE_TO", 3, 10),
+		row(20, "MOVE_TO", 21, 10), row(30, "MOVE_TO", 20, 10) })
+	check("C3 a nearer group must not pass an adjacent destination", table.concat(queue.order, ","), "10,20,30")
+
+	local cityWorld = peopleWorld()
+	cityWorld.localPid = PID
+	local cities = loadWatch(SELF_PLAY, cityWorld)
+	cities.env.Map = Map
+	cities.W.queue = {
+		{ text = "A", x = 70, y = 11, pid = 0, turn = 7 },
+		{ text = "B", x = 2, y = 16, pid = 0, turn = 7 },
+		{ text = "C", x = 4, y = 17, pid = 0, turn = 7 },
+		{ text = "D", x = 31, y = 12, pid = 0, turn = 7 },
+	}
+	local shown = {}
+	while #cities.W.queue > 0 do
+		cities.W.startBeat(table.remove(cities.W.queue, 1))
+		shown[#shown + 1] = cities.W.current.beat.text
+	end
+	check("C3 nearby city decisions share one shot across the seam", #cityWorld.looks, 2)
+	check("C3 every city decision keeps its place", table.concat(shown), "ABCD")
+	check("C3 every city decision is reported", #records(cities.logs, "watch_beat"), 4)
+	check("C3 all three nearby cities fit across the seam", cityWorld.looks[1], "0,14")
+	local function firstCity(following)
+		cities.W.view = nil
+		cities.W.queue = { following, { text = "C", x = 29, y = 18, pid = 0, turn = 7 } }
+		cities.W.startBeat({ text = "A", x = 20, y = 12, pid = 0, turn = 7 })
+		return cityWorld.looks[#cityWorld.looks]
+	end
+	check("C3 a handoff ends the shot", firstCity({ x = 28, y = 17, pid = 1, turn = 7 }), "20,12")
+	check("C3 a turn ends the shot", firstCity({ x = 28, y = 17, pid = 0, turn = 8 }), "20,12")
+	check("C3 a decision without a location ends the group", firstCity({ pid = 0, turn = 7 }), "20,12")
+
 	Map.GetPlotDistance = oldDistance
 	frame()
 	check("C3 opposite edges on a flat map stay separate", table.concat(queue.order, ","), "10,20,21,11")

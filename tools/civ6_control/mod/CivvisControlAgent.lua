@@ -28816,12 +28816,33 @@ CivvisPace.groupWalks = function(pid, queue)
 		return a.low <= b.high + 1 and a.high >= b.low - 1
 			and d + a.left <= b.right + 1 and d + a.right >= b.left - 1;
 	end
+	-- Among whole groups, pick the closest one that can move forward
+	-- without crossing a nearby route. Equal distances keep queue order.
+	local function nearestRegion(groups, from)
+		if not from then return 1; end
+		local pos, best = 1, nil;
+		for i, group in ipairs(groups) do
+			local d = dx(group.center.x, from.x);
+			local h = group.center.y - from.y;
+			local dist = d * d + h * h;
+			if best == nil or dist < best then
+				local free = true;
+				for j = 1, i - 1 do
+					if touches(group, groups[j]) then free = false; break; end
+				end
+				if free then pos, best = i, dist; end
+			end
+		end
+		return pos;
+	end
 	local order, centers, run = {}, {}, {};
 	local function flush()
+		if #run == 0 then return; end
+		local groups = {};
 		while #run > 0 do
 			local seed = run[1];
 			local left, right, low, high = seed.left, seed.right, seed.low, seed.high;
-			local later, center = {}, {};
+			local later, center, ids = {}, {}, {};
 			for _, item in ipairs(run) do
 				local d = dx(item.x, seed.x);
 				local l, r = math.min(left, d + item.left), math.max(right, d + item.right);
@@ -28835,7 +28856,7 @@ CivvisPace.groupWalks = function(pid, queue)
 				end
 				if fits then
 					left, right, low, high = l, r, b, t;
-					order[#order + 1] = item.id;
+					ids[#ids + 1] = item.id;
 					centers[item.id] = center;
 				else
 					later[#later + 1] = item;
@@ -28843,7 +28864,15 @@ CivvisPace.groupWalks = function(pid, queue)
 			end
 			center.x = (seed.x + math.floor((left + right) / 2)) % width;
 			center.y = math.floor((low + high) / 2);
+			groups[#groups + 1] = { ids = ids, center = center,
+				x = seed.x, left = left, right = right, low = low, high = high };
 			run = later;
+		end
+		local from;
+		while #groups > 0 do
+			local group = table.remove(groups, nearestRegion(groups, from));
+			for _, id in ipairs(group.ids) do order[#order + 1] = id; end
+			from = group.center;
 		end
 	end
 	for _, id in ipairs(queue.order) do
