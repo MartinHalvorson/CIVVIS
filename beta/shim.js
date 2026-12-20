@@ -1103,7 +1103,7 @@
   const WATCH_PACES_MS = new Set([0, 200, 500, 1000, 2000, 4000, 10000]);
   const PUBLISHED_SITE_PACE_MS = 0;
   const FINALE_KEY = "civvis-between-game-countdown";
-  const DEFAULT_FINALE_MS = 5000;
+  const DEFAULT_FINALE_MS = 3000;
   let openingSettingsSent = false;
   function openingSettings() {
     const stored = (key) => {
