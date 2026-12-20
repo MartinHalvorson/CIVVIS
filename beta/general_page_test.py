@@ -325,7 +325,7 @@ class Pages(unittest.TestCase):
         for _, _, _, name, desc, _, _ in tiles:
             self.assertGreater(len(desc.split()), 8, name)
         # No "last 7 days" or trend numbers on Home, while keeping all 6 trend sparklines,
-        # 6 time ranges, 6 YouTube video counts, and the 1-day max slots on self-play and
+        # 6 time ranges, 6 YouTube video counts, and the 24 hr peak slots on self-play and
         # Firaxis Single Player Benchmarking alone, plus the final Thought exercises /
         # Minigames row with its three subindented minigame rows underneath.
         self.assertNotIn("data-games-span", HOME)
@@ -375,31 +375,43 @@ class Pages(unittest.TestCase):
         for asset in ("firaxis-civ6.webp", "civvis-sim.webp"):
             self.assertTrue((BETA / "assets" / asset).is_file(), f"missing beta/assets/{asset}")
 
-    def test_general_is_the_last_page_under_charts_and_ringed(self):
+    def test_general_is_the_first_page_under_charts_and_ringed(self):
         self.assertIn("<title>General · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/general/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         menu = nav[nav.index('<div class="site-menu">'):nav.index("</div>", nav.index('<div class="site-menu">'))]
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
-        self.assertEqual(names[-2:], [("../project-chronology/", "Project Chronology"), ("./", "General")])
+        # The first page under Charts/ since 2026-12-20, the last until then
+        # (operator: "lets move tournaments under charts/. please
+        # reorder: general, elo rankings, tournaments, win analytics, civ
+        # analytics, civvis ai interpretability, civvis performance, project
+        # chronology, less refined gen ai charts"),
+        # so Charts/ opens it, from this page too.
+        self.assertEqual(names[:2], [("./", "General"), ("../elo-rankings/", "ELO Rankings")])
+        self.assertIn('<a class="site-link" href="./" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>', nav)
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">General</a>', nav)
 
-    def test_every_other_page_lists_it_last_under_charts_with_the_same_words(self):
-        said = ('title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, '
-                'Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n        </div>')
+    def test_every_other_page_lists_it_first_under_charts_with_the_same_words(self):
+        said = ('        <div class="site-menu">\n'
+                '          <a class="site-link sub-link" href="{general}" '
+                'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, '
+                'Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n')
         sources = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
                          if (BETA / source).is_file())
         listing = [source for source in sources if ">General</a>" in (BETA / source).read_text(encoding="utf-8")]
-        # Discovered: Home, Tournaments, the seven other pages of Charts/,
-        # the setup page, and this one.
+        # Discovered: Home, the eight other pages of Charts/ (Tournaments is
+        # one of them since 2026-12-20), the setup page, and this one.
         self.assertGreaterEqual(len(listing), 11)
         self.assertIn("general.html", listing)
         for source in listing:
             if source == "general.html":
                 continue
             with self.subTest(page=source):
-                self.assertIn(said, (BETA / source).read_text(encoding="utf-8"))
+                text = (BETA / source).read_text(encoding="utf-8")
+                # Beside it for a page of Charts/, under charts/ from the others.
+                beside = '<link rel="canonical" href="https://civvis.ai/charts/' in text
+                self.assertIn(said.format(general="../general/" if beside else "../charts/general/"), text)
 
     def test_it_opens_on_one_line_and_says_so_when_it_has_no_record(self):
         main = PAGE[PAGE.index('<main class="shell">'):PAGE.index("</main>")]
@@ -615,7 +627,7 @@ class Drawn(unittest.TestCase):
         cls.pages = {}
         edge = {
             **cls.record,
-            # Undated-only self-play: total is shown, 1-day max stays hidden.
+            # Undated-only self-play: total is shown, 24 hr peak stays hidden.
             "self_play": {"week": 0, "prior": 0, "total": 120, "undated": 120, "from": None, "daily": []},
             # Firaxis with tied peak days: reports the most recent peak UTC day.
             "firaxis": {"week": 25, "prior": 0, "total": 25, "undated": 0, "from": "2026-12-10", "daily": [10, 5, 10]},
@@ -740,7 +752,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual((tile["line"], tile["dot"]), (1, 1))
             if has_max:
                 peak, peak_title = self.peak_day(part)
-                self.assertEqual(tile["max"], f"1-day max: {number(peak)}")
+                self.assertEqual(tile["max"], f"24 hr peak: {number(peak)}")
                 self.assertFalse(tile["maxHidden"])
                 self.assertEqual(tile["maxTitle"], peak_title)
             else:
@@ -897,12 +909,12 @@ class Drawn(unittest.TestCase):
         self.assertEqual(by_id["games-self-play"]["total"], "120")
         self.assertTrue(by_id["games-self-play"]["maxHidden"])
         self.assertEqual(by_id["games-self-play"]["max"], "")
-        self.assertEqual(by_id["games-firaxis"]["max"], "1-day max: 10")
+        self.assertEqual(by_id["games-firaxis"]["max"], "24 hr peak: 10")
         self.assertFalse(by_id["games-firaxis"]["maxHidden"])
         self.assertEqual(by_id["games-firaxis"]["maxTitle"], "Peak single UTC day: 10 games on Dec 12, 2026")
         single = self.opened("home-single", 1280, HOME_READ)
         firaxis_single = next(tile for tile in single["tiles"] if tile["id"] == "games-firaxis")
-        self.assertEqual(firaxis_single["max"], "1-day max: 1")
+        self.assertEqual(firaxis_single["max"], "24 hr peak: 1")
         self.assertEqual(firaxis_single["maxTitle"], "Peak single UTC day: 1 game on Dec 12, 2026")
         self.assertEqual(self.dev.console, [])
 

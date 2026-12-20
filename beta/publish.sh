@@ -4,9 +4,9 @@
 #
 # The output is one complete LANE of the site — the viewer at its root with
 # the engine compiled to WebAssembly beside it, the landing page at /home, the
-# pages of Charts/ under /charts (AI Insights, Civ AI Interpretability, Civ
-# Analytics, Win Analytics, ELO Rankings, CIVVIS Performance), the Tournaments page at
-# /tournaments and the downloads page at /download — a
+# pages of Charts/ under /charts (General, ELO Rankings, Tournaments, Win
+# Analytics, Civ Analytics, Civ AI Interpretability, CIVVIS Performance and
+# the rest) and the downloads page at /download — a
 # plain directory of static files with no
 # host-specific anything beyond the two Cloudflare Pages control files, which
 # any other host simply ignores. Every link between the pages is
@@ -391,8 +391,25 @@ if [ -f "$landing_page" ]; then
 else
   without+=(home)
 fi
+# General, the first page under Charts/ since 2026-12-20 (the last until
+# then): how many games are played through
+# time — CIVVIS self-play games, Firaxis Single Player Benchmarking, Firaxis
+# Hotseat Testing, and Dev Playtesting — counted off the lane's self-play reports
+# and the run/hotseat/people ledgers as of the build (`beta/general_page.py`).
+# A revision without the page is published without it. It is placed before
+# every other page of Charts/ because the router opens a folder (`/charts`)
+# at the first page the lane lists in it, and Charts/ opens General.
+if [ -f "$general_page" ]; then
+  mkdir -p "$out/$general_at"
+  cp "$general_page" "$out/$general_at/index.html"
+  fill general_page.py "$out/$general_at/index.html"
+  pages+=("$general_at")
+else
+  without+=(general)
+fi
 # The Tournaments page (running, scheduled and finished series of the
-# verification games) is filled the same way: the definitions in the lane's
+# verification games), a page of Charts/ since 2026-12-20 and at
+# charts/tournaments in a revision from then on, is filled the same way: the definitions in the lane's
 # data/tournaments.json, the games from the run ledger. A tournament
 # scheduled on main is listed on /test at once and on the front page when it
 # is promoted.
@@ -550,19 +567,6 @@ if [ -f "$chronology_page" ]; then
   pages+=("$chronology_at")
 else
   without+=(project-chronology)
-fi
-# General, the last page under Charts/: how many games are played through
-# time — CIVVIS self-play games, Firaxis Single Player Benchmarking, Firaxis
-# Hotseat Testing, and Dev Playtesting — counted off the lane's self-play reports
-# and the run/hotseat/people ledgers as of the build (`beta/general_page.py`).
-# A revision without the page is published without it.
-if [ -f "$general_page" ]; then
-  mkdir -p "$out/$general_at"
-  cp "$general_page" "$out/$general_at/index.html"
-  fill general_page.py "$out/$general_at/index.html"
-  pages+=("$general_at")
-else
-  without+=(general)
 fi
 # Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
 # copy of Civilization VI, set up step by step for Mac and Windows

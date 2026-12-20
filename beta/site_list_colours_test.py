@@ -324,16 +324,18 @@ class Pages(unittest.TestCase):
                 self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball"})
                 self.assertNotIn("CIVVIS: Three Fronts", worn)
                 self.assertNotIn("CIVVIS: At World's End", worn)
-                # The list in the operator's order: Tournaments before
-                # Charts/, and CIVVIS just above AI Debugger (2026-11-28:
-                # "move tournaments above charts in the ordering", "move
-                # civvis above the civvis ai debugger in the ordering"), then
+                # The list in the operator's order: Charts/ after Home, with
+                # Tournaments a page of it since 2026-12-20 ("lets move
+                # tournaments under charts/"; before Charts/ from
+                # 2026-11-28), and CIVVIS just above AI Debugger (2026-11-28:
+                # "move civvis above the civvis ai debugger in the ordering"), then
                 # Civ 6, and last the folder of the three games, which
                 # stood between Charts/ and CIVVIS until later that day
                 # ("move our minigames into a new folder: minigames/ that
                 # can sit below civ 6 in the list").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", beta_label, "Thought exercises/"])
+                                 ["Home", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", beta_label, "Thought exercises/"])
+                self.assertIn("Tournaments", under_names(source))
                 # And in the folder, the games in the order asked for ("the
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
@@ -353,11 +355,13 @@ class Pages(unittest.TestCase):
                 # 2026-11-25 and is off the site since 2026-11-26.
                 self.assertNotIn("Chaos Monkey", worn)
                 # Whatever else is blue is a page of Charts/, set in under
-                # it, and whatever is set in under Thought exercises/ is a game in
+                # it (Tournaments among them since 2026-12-20), and whatever
+                # is set in under Thought exercises/ is a game in
                 # its own colours: none of them is blue.
                 under = set(listed_under(source, '<div class="site-folder">'))
                 self.assertGreaterEqual(len(under), 6)
-                self.assertEqual(blue - {"Home", "Charts/", "Tournaments"}, under)
+                self.assertIn("Tournaments", under)
+                self.assertEqual(blue - {"Home", "Charts/"}, under)
                 self.assertEqual(under_names(source) - under,
                                  {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"})
 
@@ -378,7 +382,6 @@ class Simulator(unittest.TestCase):
         for mark, name in (
             ("homelink", "Home"),
             ("chartslink", "Charts/"),
-            ("tourlink", "Tournaments"),
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
@@ -391,11 +394,14 @@ class Simulator(unittest.TestCase):
             ("moneyballlink", "CIVVIS: Moneyball"),
         ):
             self.assertRegex(VIEWER, rf'<a class="home-link" id="{mark}" [^>]*>{re.escape(name)}</a>')
+        # Tournaments is a page of Charts/ since 2026-12-20, and the viewer
+        # lists no page of a folder it keeps folded.
+        self.assertNotIn("tourlink", VIEWER)
 
     def test_the_pages_are_blue_and_civ_6_is_steam(self):
         # The same blue as the pages' own lists, and the same Steam blue.
-        self.assertIn("  #homelink, #chartslink, #tourlink { color: #a8d8f5; border-color: #3b6788; background: #274b66; }\n", VIEWER)
-        self.assertIn("  #homelink:hover, #chartslink:hover, #tourlink:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }\n", VIEWER)
+        self.assertIn("  #homelink, #chartslink { color: #a8d8f5; border-color: #3b6788; background: #274b66; }\n", VIEWER)
+        self.assertIn("  #homelink:hover, #chartslink:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }\n", VIEWER)
         self.assertNotIn("chaoslink", VIEWER)
         self.assertIn(
             "  #civ6link {\n"
@@ -455,7 +461,7 @@ class Simulator(unittest.TestCase):
         nav = nav[:nav.index("</nav>")]
         self.assertEqual(
             re.findall(r'<a class="home-link" id="([a-z0-9]+)"', nav),
-            ["homelink", "tourlink", "chartslink", "watchlink", "playlink", "civ6link", "civ6betalink",
+            ["homelink", "chartslink", "watchlink", "playlink", "civ6link", "civ6betalink",
              "gameslink", "tomorrowlink", "strangelink", "moneyballlink"])
         # Off the list since 2026-12-13 (operator: "remove three fronts and
         # at worlds end from the thought exercises"). The viewer still opens

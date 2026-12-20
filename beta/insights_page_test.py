@@ -317,9 +317,10 @@ class ThePublish(unittest.TestCase):
     def test_ai_insights_is_in_no_site_list_and_charts_opens_its_first_page(self):
         # Charts/ opens its first page, in the viewer as on every page
         # (`site_list_row_test`): Civ AI Interpretability once AI Insights
-        # left, and Civ Analytics since 2026-12-10, when Civ AI
-        # Interpretability went under ELO Rankings.
-        self.assertIn('id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>', VIEWER)
+        # left, Civ Analytics from 2026-12-10, when Civ AI
+        # Interpretability went under ELO Rankings, and General since
+        # 2026-12-20, when it was put first.
+        self.assertIn('id="chartslink" href="/charts/general" target="_top">Charts/</a>', VIEWER)
         for page in sorted(BETA.glob("*.html")):
             with self.subTest(page=page.name):
                 text = page.read_text(encoding="utf-8")
@@ -345,10 +346,12 @@ class ThePublish(unittest.TestCase):
         ):
             self.assertIn(line, PUBLISH)
         self.assertNotIn('"$repo_root/beta/insights', PUBLISH)
-        # Before every other page of Charts/ in the lane's list, so `/charts`
-        # opens it in such a lane as it did.
+        # Before every other page of Charts/ such a lane has, so `/charts`
+        # opens it there as it did: General, the first page of Charts/ since
+        # 2026-12-20 and so the first of them in the list, was written a week
+        # after AI Insights left, and Tournaments was at tournaments then.
         added = re.findall(r'pages\+=\("\$([a-z]+)_at"\)', PUBLISH)
-        self.assertEqual(added[:3], ["home", "tournaments", "insights"])
+        self.assertEqual(added[:4], ["home", "general", "tournaments", "insights"])
         # The publish check knows it by its slot where a lane has it, and does
         # not ask the test lane, main's, for it.
         self.assertEqual(verify.PAGES["charts/ai-insights"], b'id="insights-data"')

@@ -337,7 +337,7 @@ class Lanes(unittest.TestCase):
         self.assertTrue((self.test / "charts" / "ai-insights" / "index.html").is_file())
         self.assertFalse((self.stable / "interpretability").exists())
         self.assertFalse((self.stable / "charts").exists())
-        self.assertIn("published without: ai-insights interpretability civ-analytics elo-rankings unreviewed-gen-ai-charts project-chronology general battle-civvis-ai-in-civ-6\n", self.stable_said)
+        self.assertIn("published without: general ai-insights interpretability civ-analytics elo-rankings unreviewed-gen-ai-charts project-chronology battle-civvis-ai-in-civ-6\n", self.stable_said)
         # And each lane says which pages it carries, by address, for the
         # checks and for the router.
         self.assertEqual(
@@ -349,12 +349,14 @@ class Lanes(unittest.TestCase):
             # In the order of Charts/ (since 2026-11-24: AI Insights, Civ AI
             # Interpretability, Civ Analytics, Win Analytics, ELO Rankings,
             # CIVVIS Performance; Unreviewed Gen AI Charts since 2026-11-26
-            # and Project Chronology since 2026-11-28, General last since
-            # 2026-12-11), because the router opens a folder's first page in
-            # this list.
-            ["home", "tournaments", "charts/ai-insights", "charts/civ-ai-interpretability", "charts/civ-analytics",
+            # and Project Chronology since 2026-11-28), because the router
+            # opens a folder's first page in this list. General, the last
+            # from 2026-12-11, is the first page of Charts/ since 2026-12-20
+            # and so stands before every other page of it here: `/charts`
+            # opens it, as Charts/ does in the list.
+            ["home", "charts/general", "tournaments", "charts/ai-insights", "charts/civ-ai-interpretability", "charts/civ-analytics",
              "charts/win-analytics", "charts/elo-rankings", "charts/civvis-performance", "charts/unreviewed-gen-ai-charts",
-             "charts/project-chronology", "charts/general", "battle-civvis-ai-in-civ-6", "download"],
+             "charts/project-chronology", "battle-civvis-ai-in-civ-6", "download"],
         )
         # And the publish check reads each list in the order it was written.
         # It asks a folder for the first page the list has in it, which is

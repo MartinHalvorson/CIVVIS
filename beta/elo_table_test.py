@@ -306,7 +306,7 @@ class Copies(unittest.TestCase):
         section = cut(tournaments, '<section class="tour-section" id="tour-elo" hidden', "</section>")
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
         self.assertIn('<p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>', section)
-        self.assertIn('<a href="../charts/elo-rankings/" title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
+        self.assertIn('<a href="../elo-rankings/" title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertNotIn(MARKUP, section)
         self.assertEqual((section.count("<table "), section.count("data-fair-title"), section.count("data-fair-scale")), (1, 1, 1))

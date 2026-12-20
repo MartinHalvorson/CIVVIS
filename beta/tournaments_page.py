@@ -4,7 +4,7 @@
     tournaments_page.py <source_tree>              print the record as JSON
     tournaments_page.py <source_tree> <page.html>  write it into the page
 
-The Tournaments page (`beta/tournaments.html`, at `<lane>/tournaments/`, the
+The Tournaments page (`beta/tournaments.html`, at `<lane>/charts/tournaments/`, the
 address it states itself; it was Auto-Tourneys at `<lane>/auto-tourneys/`
 from 2026-11-22 to 2026-11-24, and Experiments at `<lane>/experiments/` from
 2026-11-25 to 2026-11-26: operator 2026-11-25, "rename tournaments to
