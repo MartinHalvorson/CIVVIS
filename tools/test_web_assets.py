@@ -1427,7 +1427,25 @@ class AWatchedResultReadsOneLineThenTheFinalStandings(unittest.TestCase):
         narrow = self.page.index("  #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {\n")
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
         self.assertLess(narrow, wide)
-        self.assertIn("width: min(1010px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+        # Fifteen columns of a long game's figures ask for about 1,020 px:
+        # measured in Chrome, 2026-12-20, with four digits a yield and five
+        # for the military. At 1010px the last column, the score the rows are
+        # ordered by, was cut by 50 to 75 px in every window.
+        self.assertIn("width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+
+    def test_a_narrower_window_takes_the_room_from_the_gaps_between_columns(self):
+        # A window that cannot give the card its 1080px closes the gaps first,
+        # in two steps, so the table still fits down to a 1280 px window. The
+        # steps come after the rule they narrow, and they leave the star's
+        # slot in the FPT column alone (its rule weighs more).
+        cells = "  .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }\n"
+        first = "  @media (max-width: 1399px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n"
+        second = "  @media (max-width: 1319px) { .final-standings th, .final-standings td { padding-inline: 3px; } }\n"
+        for rule in (cells, first, second):
+            self.assertEqual(self.page.count(rule), 1, rule)
+        self.assertLess(self.page.index(cells), self.page.index(first))
+        self.assertLess(self.page.index(first), self.page.index(second))
+        self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
 
     def test_the_winner_is_boxed_and_a_leader_tiled(self):
         self.assertIn("  .final-standings tr.final-winner > * {\n", self.page)
