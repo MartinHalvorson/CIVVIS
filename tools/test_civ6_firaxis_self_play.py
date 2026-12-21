@@ -7,6 +7,8 @@ Three parts, and none of them starts a game:
   the control mod reads, the run's own tag and folder, and what the run leaves
   out (the decider, the ladder row, the ledger publish);
 * the reading: how the rows the mod writes become the run's times and result;
+* the count: a finished game's one line on the automated testing record, which
+  the website's Firaxis self-play row counts;
 * the one-shot marker the climb consumes before it launches the game
   (`~/.civvis-firaxis-self-play-once`). The loop around it is held in
   `test_civ6_civvis_climb.py`, on that suite's own rig;
@@ -33,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_civvis_climb as climb  # noqa: E402
 import civ6_play  # noqa: E402
+import hotseat_testing_ledger  # noqa: E402
 from civ6_control import game_speed, gamelock, popup_clear  # noqa: E402
 
 MOD = Path(__file__).resolve().parent / "civ6_control" / "mod"
@@ -349,6 +352,94 @@ class TheReadingTests(unittest.TestCase):
         self.assertNotIn("won", other)
 
 
+class TheCountTests(unittest.TestCase):
+    """Operator, 2026-12-20: "Firaxis self-play should represent the previous
+    potential speed/ability of self-play games within firaxis. say like 6
+    firaxis ais competing in a hotseat game or whatever". A finished game is
+    one line on the automated testing record, which the website counts."""
+
+    def run_summary(self, rows: list[dict], **more) -> dict:
+        """A run's `summary.json` as `_play` writes it: the lane's own keys
+        and this arm's block."""
+        return {
+            "tag": "firaxis-selfplay-20261124T120000Z",
+            "started_utc": "2026-11-24T12:00:00Z",
+            "finished_utc": "2026-11-24T12:09:20Z",
+            "difficulty": "DIFFICULTY_DEITY",
+            "map_size": "MAPSIZE_SMALL",
+            "speed": "GAMESPEED_ONLINE",
+            "victories_off": [],
+            "rival_mods": [],
+            "outcome": None,
+            "firaxis_self_play": summary(rows, **more),
+        }
+
+    def test_a_won_game_s_line_is_six_seats_of_the_game_s_own_ai(self) -> None:
+        row = hotseat_testing_ledger.firaxis_self_play_row(self.run_summary(WON))
+        self.assertEqual((row["players"], row["firaxis_seats"], row["civvis_seats"], row["agents"]),
+                         (6, 6, 0, []))
+        self.assertEqual((row["result_kind"], row["winner"], row["winner_civ"], row["victory"], row["turn"]),
+                         ("victory", "firaxis", "CIVILIZATION_3", "VICTORY_TECHNOLOGY", 187))
+        # When it began and ended, to the second, and how long it took.
+        self.assertEqual((row["at"], row["ended"]), ("2026-11-24T12:00:00Z", "2026-11-24T12:07:55Z"))
+        self.assertEqual((row["seconds"], row["play_seconds"]), (560.4, 465.0))
+        self.assertEqual((row["difficulty"], row["map_size"], row["speed"]),
+                         ("DIFFICULTY_DEITY", "MAPSIZE_SMALL", "GAMESPEED_ONLINE"))
+
+    def test_a_game_nobody_won_is_a_line_on_time(self) -> None:
+        handed_back = WON[:-1] + [row("autoplay_end", "2026-11-24T12:08:10.000Z", t=1480, turn=250,
+                                      after_victory=False, majors=MAJORS)]
+        line = hotseat_testing_ledger.firaxis_self_play_row(self.run_summary(handed_back))
+        self.assertEqual((line["result_kind"], line["winner"], line["turn"]), ("time", "time", 250))
+
+    def test_a_run_with_no_ending_or_no_hand_over_has_no_line(self) -> None:
+        stopped = [event for event in WON if event["kind"] != "victory"]
+        refused = [row("autoplay", "2026-11-24T12:00:12.250Z", t=1000, started=False, turn=1,
+                       error="no manager", majors=MAJORS)]
+        for rows in (stopped, refused):
+            with self.subTest(kinds=[event["kind"] for event in rows]):
+                with self.assertRaises(hotseat_testing_ledger.NotRecorded):
+                    hotseat_testing_ledger.firaxis_self_play_row(self.run_summary(rows))
+
+    def test_the_record_is_started_detached_and_costs_the_lane_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "firaxis-selfplay-20261124T120000Z"
+            run_dir.mkdir()
+            with mock.patch.object(civ6_play.subprocess, "Popen") as popen:
+                civ6_play.record_self_play_in_background(run_dir)
+            command = popen.call_args.args[0]
+            kwargs = popen.call_args.kwargs
+            self.assertEqual(command[0], sys.executable)
+            self.assertEqual(Path(command[1]), Path(hotseat_testing_ledger.__file__).resolve())
+            self.assertEqual(command[2:], ["record", str(run_dir)])
+            # As the lane's own publish: its own session, no pipe back to this
+            # process, a log beside the run.
+            self.assertTrue(kwargs["start_new_session"])
+            self.assertIs(kwargs["stdin"], civ6_play.subprocess.DEVNULL)
+            self.assertIs(kwargs["stderr"], civ6_play.subprocess.STDOUT)
+            self.assertTrue(kwargs["close_fds"])
+            self.assertTrue((run_dir / "testing-record.log").is_file())
+            # A record that cannot start is said and is nobody's failure.
+            said = io.StringIO()
+            with mock.patch.object(civ6_play.subprocess, "Popen", side_effect=OSError("no fork")), \
+                    contextlib.redirect_stderr(said):
+                self.assertIsNone(civ6_play.record_self_play_in_background(run_dir))
+            self.assertIn("hotseat_testing_ledger.py record", said.getvalue())
+
+    def test_the_command_it_starts_reads_this_run_s_folder(self) -> None:
+        # The detached command, run here in this process on a real folder.
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "firaxis-selfplay-20261124T120000Z"
+            run_dir.mkdir()
+            (run_dir / "summary.json").write_text(civ6_play.json.dumps(self.run_summary(WON)))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = hotseat_testing_ledger.main(["record", str(run_dir), "--dry-run"])
+            self.assertEqual(code, 0)
+            self.assertEqual(civ6_play.json.loads(out.getvalue()),
+                             hotseat_testing_ledger.firaxis_self_play_row(self.run_summary(WON)))
+
+
 class TheRunTests(unittest.TestCase):
     """How `_play` is wired to the arm, read from its source: it only runs
     against a live game."""
@@ -366,6 +457,17 @@ class TheRunTests(unittest.TestCase):
         self.assertLess(self.source.index("(run_dir / \"summary.json\").write_text"), leave)
         self.assertLess(leave, self.source.index("civ6_ladder.record_summary(run_dir"))
         self.assertLess(leave, self.source.index("publish_run_in_background(run_dir)"))
+
+    def test_a_finished_game_is_counted_and_a_stopped_one_is_not(self) -> None:
+        # After the summary is on disk (the record is read from it), before
+        # the run leaves, and only with an ending.
+        counted = ("        if reading[\"outcome\"]:\n"
+                   "            record_self_play_in_background(run_dir)\n"
+                   "        return 0 if reading[\"outcome\"] else 1\n")
+        self.assertEqual(self.source.count("record_self_play_in_background("), 1)
+        self.assertIn(counted, self.source)
+        self.assertLess(self.source.index("(run_dir / \"summary.json\").write_text"),
+                        self.source.index(counted))
 
     def test_the_summary_carries_the_reading_and_both_loads(self) -> None:
         self.assertIn('summary["firaxis_self_play"] = firaxis_self_play_summary(', self.source)

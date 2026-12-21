@@ -309,7 +309,19 @@ own, in `~/civvis-civ6-runs/firaxis-selfplay/<tag>/summary.json`, under
 `firaxis_self_play`: whether the autoplay took the seat, how the game ended
 and on which turn, `play_seconds` from the first turn to the victory,
 `run_seconds` for the whole run, and the machine's load at both ends. It is
-not a game of ours, so it writes no ladder row and nothing to the run ledger.
+not a game of ours, so it writes no ladder row and no result to the run
+ledger, and no rating reads it.
+
+It is counted, though. Since 2026-12-20 a finished one puts one line on the
+automated testing record (`hotseat_testing.jsonl` on the `ledger` branch,
+`tools/hotseat_testing_ledger.py record <run folder>`): a table with no
+CIVVIS seat, the turn it ended on, and both times. Home and Charts/General
+count those lines as **Firaxis self-play**, the row that stands for what
+self-play could do before CIVVIS (the project owner, that day: "Firaxis
+self-play should represent the previous potential speed/ability of self-play
+games within firaxis. say like 6 firaxis ais competing in a hotseat game or
+whatever"). The harness starts the record in the background as the run ends;
+the same command puts an older run's folder on it.
 
 The reading in the ledger is `run_seconds`, the whole run, so that it stands
 beside the computer control games' end-to-end time. The first game, run
