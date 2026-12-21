@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""The automated hotseat testing record: finished unattended Civilization VI
-Hot Seat tables (CIVVIS AI, Firaxis AI and/or rival AI mods with no person
-playing), one line each on the `ledger` branch, counted as "CIVVIS AI x
-Firaxis Testing" on the website.
+"""The automated testing record: finished unattended Civilization VI Hot Seat
+tables (CIVVIS AI, Firaxis AI and/or rival AI mods with no person playing)
+and Firaxis self-play games (Firaxis's own AI in every seat), one line each
+on the `ledger` branch. The website counts the tables as "Firaxis Hotseat
+Testing" and the self-play games as "Firaxis self-play"
+(`beta/general_page.py`).
 
     hotseat_testing_ledger.py record <run_dir> [--dry-run]
     hotseat_testing_ledger.py list
@@ -18,6 +20,14 @@ What is recorded:
 - Unattended hotseat games launched by `tools/civ6_hotseat.py`
   (`--civvis-seats` / `--self-play`) that reached a real ending (`victory`,
   `defeat`, or `time`) with no setup fault.
+- Firaxis self-play games played by `tools/civ6_play.py --firaxis-self-play`:
+  Civilization VI itself with the game's own AI in every seat, the measure of
+  what self-play could do before CIVVIS (operator, 2026-12-20: "Firaxis
+  self-play should represent the previous potential speed/ability of
+  self-play games within firaxis. say like 6 firaxis ais competing in a
+  hotseat game or whatever"). Its line has no CIVVIS seat and carries how
+  long the game took (`firaxis_self_play_row`). Nothing rates a player from
+  this file, so a game that is not ours can be counted here.
 
 What is NOT recorded:
 - Any game a person sat at (`person` / `person_seat` present), or an
@@ -33,6 +43,7 @@ import argparse
 import base64
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -145,6 +156,93 @@ def game_row(summary: dict, *, earlier: list[dict] | None = None) -> dict:
     return row
 
 
+def whole_second(stamp: object) -> str | None:
+    """A stamp as the record writes one, `2026-12-14T02:14:30Z`: the pages
+    read no other shape, and the control harness stamps a row to the
+    millisecond."""
+    text = str(stamp or "").strip()
+    if not text.endswith("Z"):
+        return None
+    try:
+        datetime.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return None
+    return text[:19] + "Z"
+
+
+def is_firaxis_self_play(summary: object) -> bool:
+    """Whether a `summary.json` is a Firaxis self-play run's
+    (`civ6_play.py --firaxis-self-play` writes the block)."""
+    return isinstance(summary, dict) and isinstance(summary.get("firaxis_self_play"), dict)
+
+
+def firaxis_self_play_row(summary: dict) -> dict:
+    """Build the `hotseat_testing.jsonl` line of one finished Firaxis
+    self-play game from its run's `summary.json`, or raise `NotRecorded`.
+
+    The line is a table's with no CIVVIS seat: `civvis_seats` 0 and every
+    major a Firaxis seat, which is how the website tells it from a Hot Seat
+    test. It adds the two times the speed timeline reads, `seconds` for the
+    whole run and `play_seconds` from the first turn to the ending."""
+    if not is_firaxis_self_play(summary):
+        raise NotRecorded("the summary has no Firaxis self-play reading")
+    reading = summary["firaxis_self_play"]
+    tag = summary.get("tag")
+    if not tag:
+        raise NotRecorded("the summary has no tag")
+    if reading.get("autoplay_started") is not True:
+        raise NotRecorded("the game's own AI never took our seat: not a Firaxis self-play game")
+    outcome = reading.get("outcome")
+    if outcome == "victory":
+        kind, winner = "victory", people_elo.FIRAXIS
+        victory = reading.get("victory_type")
+    elif outcome == "autoplay_end":
+        # The autoplay ran out of turns with nobody having won.
+        kind, winner, victory = "time", "time", "time"
+    else:
+        raise NotRecorded("the game declared no ending (stopped early or closed)")
+    majors = [major for major in reading.get("majors") or () if isinstance(major, dict)]
+    if len(majors) < 2:
+        raise NotRecorded("the summary names fewer than two major seats")
+    off = summary.get("victories_off")
+    row = {
+        "tag": str(tag),
+        "at": whole_second(summary.get("started_utc")) or whole_second(reading.get("first_turn_utc")),
+        "ended": whole_second(reading.get("outcome_utc")) or whole_second(summary.get("finished_utc")),
+        "players": len(majors),
+        "civvis_seats": 0,
+        "firaxis_seats": len(majors),
+        "agents": [],
+        "winner": winner,
+        "result_kind": kind,
+        "victory": victory,
+        "turn": reading.get("final_turn"),
+        "map": summary.get("map"),
+        "map_size": summary.get("map_size"),
+        "speed": summary.get("speed"),
+        "difficulty": summary.get("difficulty"),
+        "victories_off": list(off) if isinstance(off, list) else None,
+        "diplomatic": "VICTORY_DIPLOMATIC" not in off if isinstance(off, list) else None,
+        "revision": summary.get("revision"),
+        "seconds": reading.get("run_seconds"),
+        "play_seconds": reading.get("play_seconds"),
+    }
+    won_by = [major.get("civ") for major in reading.get("winner") or () if isinstance(major, dict) and major.get("civ")]
+    if won_by:
+        row["winner_civ"] = won_by[0] if len(won_by) == 1 else won_by
+    if summary.get("rival_mods"):
+        row["rival_mods"] = list(summary["rival_mods"])
+    return row
+
+
+def run_row(run_dir: Path) -> dict:
+    """The line for the run in `run_dir`, whichever harness played it."""
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    if is_firaxis_self_play(summary):
+        return firaxis_self_play_row(summary)
+    return game_row(summary, earlier=earlier_summaries(run_dir))
+
+
 def parse_rows(text: str) -> dict[str, dict]:
     return people_elo.parse_rows(text)
 
@@ -226,7 +324,10 @@ def said(row: dict) -> str:
     civvis = int(row.get("civvis_seats") or 0)
     firaxis = int(row.get("firaxis_seats") or 0)
     mods = f" ({', '.join(row['rival_mods'])})" if row.get("rival_mods") else ""
-    table = f"{civvis} CIVVIS" + (f" + {firaxis} Firaxis{mods}" if firaxis else "")
+    if civvis:
+        table = f"{civvis} CIVVIS" + (f" + {firaxis} Firaxis{mods}" if firaxis else "")
+    else:
+        table = f"{firaxis} Firaxis{mods} (Firaxis self-play)"
     how = str(row.get("victory") or row.get("result_kind") or "?").removeprefix("VICTORY_").lower()
     return (
         f"{row.get('ended') or row.get('at') or '?'}  {table}  "
@@ -241,8 +342,9 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = ap.add_subparsers(dest="command", required=True)
-    rec = sub.add_parser("record", help="put a finished automated hotseat game on the ledger")
-    rec.add_argument("run_dir", type=Path, help="the hotseat run folder (holds summary.json)")
+    rec = sub.add_parser("record", help="put a finished automated hotseat game, or a finished "
+                                        "Firaxis self-play game, on the ledger")
+    rec.add_argument("run_dir", type=Path, help="the run folder (holds summary.json)")
     rec.add_argument("--dry-run", action="store_true", help="print the JSON line; push nothing")
     lst = sub.add_parser("list", help="list recorded automated hotseat games on the ledger")
     for parser in (rec, lst):
@@ -251,8 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.command == "record":
         try:
-            summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
-            row = game_row(summary, earlier=earlier_summaries(args.run_dir))
+            row = run_row(args.run_dir)
         except (OSError, ValueError) as error:
             print(f"hotseat_testing_ledger: not recorded: {error}", file=sys.stderr)
             return 2

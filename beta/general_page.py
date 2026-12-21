@@ -16,10 +16,17 @@ in the order both Home and Charts/General show them:
   report gives both; when it began, where it gives only that; and otherwise
   the end of the day in its file name, the day it was reported. A report
   with no day at all is in the total and in no day (`undated`).
-- **firaxis_self_play** ("Firaxis self-play", subrow under CIVVIS self-play):
-  fully automated Civilization VI Hot Seat games where CIVVIS AI controls
-  every seat at the table (`firaxis_seats == 0`, `civvis_seats >= 2` on
-  `hotseat_testing.jsonl`, launched via `civ6_hotseat.py --self-play`).
+- **firaxis_self_play** ("Firaxis self-play", beside CIVVIS self-play): what
+  self-play could do before CIVVIS. Civilization VI itself with Firaxis's own
+  AI in every seat and no CIVVIS agent in the game, such as six Firaxis AIs at
+  one table (`civvis_seats == 0`, `firaxis_seats >= 2` on
+  `hotseat_testing.jsonl`; `civ6_play.py --firaxis-self-play` plays one and
+  records it there). Operator, 2026-12-20: "Firaxis self-play should represent
+  the previous potential speed/ability of self-play games within firaxis. say
+  like 6 firaxis ais competing in a hotseat game or whatever". Until that day
+  the row counted the opposite table, CIVVIS on every seat
+  (`civ6_hotseat.py --self-play`), which is one more Hot Seat test and is
+  counted with them now.
 - **firaxis** ("Firaxis Single Player Benchmarking"): single-seat verification
   games of a CIVVIS AI agent inside Civilization VI against the game's own AI.
   One line of `results.jsonl` on the `ledger` branch is one run
@@ -31,10 +38,12 @@ in the order both Home and Charts/General show them:
   counted twice.
 - **hotseat_testing** ("Firaxis Hotseat Testing"): fully automated
   unattended Civilization VI Hot Seat games testing combinations of CIVVIS AI,
-  Firaxis AI, and/or rival AI mods with no human playing. Read from
-  `hotseat_testing.jsonl` on the `ledger` branch (`firaxis_seats != 0`,
-  `tools/hotseat_testing_ledger.py`) combined and deduplicated with
-  multi-seat automated hotseat tables recorded on `results.jsonl`.
+  Firaxis AI, and/or rival AI mods with no human playing: every table with a
+  CIVVIS seat, a table of nothing but CIVVIS seats included. Read from
+  `hotseat_testing.jsonl` on the `ledger` branch (every finished line that is
+  not a Firaxis self-play game, `tools/hotseat_testing_ledger.py`) combined
+  and deduplicated with multi-seat automated hotseat tables recorded on
+  `results.jsonl`.
 - **dev_playtesting** ("Dev Playtesting"): human playtesting games by `dev`
   on `people.jsonl` on the `ledger` branch (`tools/people_elo.py`) where
   `dev` played out at least the first 20 turns (`DEV_MIN_TURNS`), including
@@ -110,7 +119,7 @@ DEV_PERSON = "dev"
 #: for each game stream so visitors can watch how each mode runs.
 YOUTUBE_VIDEOS: dict[str, int] = {
     "self_play": 14,          # Simulator Performance Demos playlist (PLPI7k77hCAR4)
-    "firaxis_self_play": 0,   # All-CIVVIS-AI Hot Seat in Civ VI
+    "firaxis_self_play": 0,   # Civilization VI with Firaxis's own AI in every seat
     "firaxis": 63,            # Lv 8 Deity Wins + Lv 1-7 Archive + Auto-Tourney series videos
     "hotseat_testing": 0,     # Automated Firaxis Hotseat Testing
     "dev_playtesting": 5,     # Playtest 2 (Parts 1-3), Playtest 3, Playtest 4
@@ -187,19 +196,25 @@ def firaxis_games(rows: list[dict]) -> list[tuple[datetime.datetime | None, int]
     ]
 
 
+def _seats(value: object) -> int | None:
+    """A row's count of seats, or `None` when it is not a count (a flag is
+    not one, though Python reads `False` as 0)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _is_firaxis_self_play_row(row: dict) -> bool:
-    """Whether a `hotseat_testing.jsonl` row is an all-CIVVIS-AI self-play
-    table inside Civilization VI (`civ6_hotseat.py --self-play`: zero Firaxis
-    AI seats and at least two CIVVIS seats)."""
-    firaxis_seats = row.get("firaxis_seats")
-    civvis_seats = row.get("civvis_seats")
+    """Whether a `hotseat_testing.jsonl` row is a Firaxis self-play game:
+    Civilization VI itself with Firaxis's own AI in every seat (no CIVVIS seat,
+    at least two of Firaxis's and no rival AI mod playing them, as
+    `civ6_play.py --firaxis-self-play` records one). A table of nothing but
+    CIVVIS seats (`civ6_hotseat.py --self-play`) is not one, and neither is a
+    table an AI mod plays: each is a Hot Seat test."""
+    firaxis_seats = _seats(row.get("firaxis_seats"))
     return (
-        isinstance(firaxis_seats, int)
-        and not isinstance(firaxis_seats, bool)
-        and firaxis_seats == 0
-        and isinstance(civvis_seats, int)
-        and not isinstance(civvis_seats, bool)
-        and civvis_seats >= 2
+        _seats(row.get("civvis_seats")) == 0
+        and firaxis_seats is not None
+        and firaxis_seats >= 2
+        and not row.get("rival_mods")
     )
 
 
@@ -233,8 +248,9 @@ def _valid_hotseat_rows(hotseat_rows: list[dict] | None, *, self_play_only: bool
 def firaxis_self_play_games(
     hotseat_rows: list[dict] | None = None,
 ) -> list[tuple[datetime.datetime | None, int]]:
-    """Every finished all-CIVVIS-AI self-play game inside Civilization VI
-    (`Firaxis self-play`, launched via `civ6_hotseat.py --self-play`)."""
+    """Every finished game of Civilization VI itself with Firaxis's own AI in
+    every seat (`Firaxis self-play`, played by
+    `civ6_play.py --firaxis-self-play`)."""
     return [(ended_at, 1) for _, _, ended_at in _valid_hotseat_rows(hotseat_rows, self_play_only=True)]
 
 
@@ -243,9 +259,9 @@ def hotseat_testing_games(
     hotseat_rows: list[dict] | None = None,
 ) -> list[tuple[datetime.datetime | None, int]]:
     """Every finished automated hotseat testing game (`Firaxis Hotseat
-    Testing`), combining non-self-play `hotseat_testing.jsonl` rows with
-    multi-seat automated hotseat tables on `results.jsonl`, deduplicated by
-    tag and start time."""
+    Testing`), combining the `hotseat_testing.jsonl` rows that are not Firaxis
+    self-play games with multi-seat automated hotseat tables on
+    `results.jsonl`, deduplicated by tag and start time."""
     valid = _valid_hotseat_rows(hotseat_rows, self_play_only=False)
     seen_tags = {tag for tag, _, _ in valid if tag}
     games: list[tuple[datetime.datetime | None, int]] = [(ended_at, 1) for _, _, ended_at in valid]

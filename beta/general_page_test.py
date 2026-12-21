@@ -115,10 +115,11 @@ class Counted(unittest.TestCase):
             # Same start timestamp under a resumed tag: deduplicated.
             {"tag": "hotseat-20261211T050000Z-resume", "at": ago(days=1, hours=2).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(hours=20).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory"},
-            # An all-CIVVIS-AI self-play table inside Civ VI: counted under firaxis_self_play, not hotseat_testing.
-            {"tag": "civ6-self-play-1", "at": ago(days=3, hours=1).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            # Firaxis self-play: Civilization VI itself with Firaxis's own AI in
+            # every seat. Counted under firaxis_self_play, not hotseat_testing.
+            {"tag": "firaxis-selfplay-1", "at": ago(days=3, hours=1).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(days=3).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory",
-             "players": 2, "civvis_seats": 2, "firaxis_seats": 0},
+             "players": 6, "civvis_seats": 0, "firaxis_seats": 6},
             # A person's row or faulted row should never count here.
             {"tag": "hotseat-person", "person": "dev", "ended": ago(hours=5).strftime("%Y-%m-%dT%H:%M:%SZ")},
             {"tag": "hotseat-fault", "setup_fault": "bad", "ended": ago(hours=4).strftime("%Y-%m-%dT%H:%M:%SZ")},
@@ -126,6 +127,49 @@ class Counted(unittest.TestCase):
         counted = general_page.hotseat_testing_games(rows, hotseat_rows)
         self.assertEqual(sorted(counted), sorted([(ago(days=20), 1), (ago(days=2), 1), (ago(days=1), 1)]))
         self.assertEqual(general_page.firaxis_self_play_games(hotseat_rows), [(ago(days=3), 1)])
+
+    def test_firaxis_self_play_is_firaxis_s_own_ai_in_every_seat(self):
+        """Operator, 2026-12-20: "Firaxis self-play should represent the
+        previous potential speed/ability of self-play games within firaxis.
+        say like 6 firaxis ais competing in a hotseat game or whatever". It
+        is the game's own AI against itself, and no table of ours."""
+        stamp = lambda **back: ago(**back).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+
+        def table(tag: str, days: int, **seats) -> dict:
+            return {"tag": tag, "at": stamp(days=days, hours=1), "ended": stamp(days=days), "result_kind": "victory", **seats}
+
+        six_firaxis = table("firaxis-selfplay-six", 9, players=6, civvis_seats=0, firaxis_seats=6)
+        two_firaxis = table("firaxis-selfplay-duel", 8, players=2, civvis_seats=0, firaxis_seats=2)
+        ran_out = {**table("firaxis-selfplay-time", 7, players=6, civvis_seats=0, firaxis_seats=6), "result_kind": "time"}
+        # CIVVIS on every seat (`civ6_hotseat.py --self-play`) is ours: a Hot
+        # Seat test, which is what this row counted until 2026-12-20.
+        all_civvis = table("civ6-self-play-1", 6, players=2, civvis_seats=2, firaxis_seats=0)
+        mixed = table("hotseat-mixed", 5, players=6, civvis_seats=3, firaxis_seats=3)
+        # An AI mod in Firaxis's seats is not Firaxis's own AI.
+        modded = {**table("rival-mod-selfplay", 4, players=6, civvis_seats=0, firaxis_seats=6), "rival_mods": ["rhai-5"]}
+        # Not two seats of Firaxis's, or seats that are not counts at all.
+        one_seat = table("one-firaxis-seat", 3, players=1, civvis_seats=0, firaxis_seats=1)
+        unsaid = table("no-seats-said", 2)
+        flags = table("seats-as-flags", 1, civvis_seats=False, firaxis_seats=True)
+        no_count = table("civvis-seats-a-flag", 11, civvis_seats=False, firaxis_seats=6)
+        # One that never finished is not a game, here as for a table.
+        stopped = {**table("firaxis-selfplay-stopped", 10, players=6, civvis_seats=0, firaxis_seats=6), "result_kind": "stopped"}
+        hotseat_rows = [six_firaxis, two_firaxis, ran_out, all_civvis, mixed, modded, one_seat, unsaid, flags, no_count, stopped]
+        self.assertEqual(
+            sorted(general_page.firaxis_self_play_games(hotseat_rows)),
+            [(ago(days=9), 1), (ago(days=8), 1), (ago(days=7), 1)],
+        )
+        self.assertEqual(
+            sorted(general_page.hotseat_testing_games([], hotseat_rows)),
+            [(ago(days=days), 1) for days in (11, 6, 5, 4, 3, 2, 1)],
+        )
+        # Every finished line is in one count and only one.
+        both = general_page.firaxis_self_play_games(hotseat_rows) + general_page.hotseat_testing_games([], hotseat_rows)
+        self.assertEqual(len(both), len(hotseat_rows) - 1)
+        self.assertEqual(len(set(both)), len(both))
+        # And the record says so in both parts.
+        made = general_page.record(None, None, TO, hotseat_rows=hotseat_rows)
+        self.assertEqual((made["firaxis_self_play"]["total"], made["hotseat_testing"]["total"]), (3, 7))
 
     def test_dev_playtesting_counts_dev_games_of_at_least_20_turns_including_centaurs_once(self):
         t = lambda **back: ago(**back).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
@@ -314,7 +358,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(
             [(cls, tid, href, name, bool(max_slot), dur) for cls, tid, href, name, _, max_slot, dur in tiles],
             [
-                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "15–45 min"),
+                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "5.5–10 min"),
                 ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games", True, "&lt;1s–1 min"),
                 ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Single Player Benchmarking", True, "4–20 min"),
                 ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "Firaxis Hotseat Testing", False, "15–45 min"),
@@ -508,7 +552,7 @@ def made() -> dict:
         at = ago(days=back, hours=3)
         hotseat_rows.append({"tag": f"firaxis-self-{back}", "at": (at - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                              "ended": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory",
-                             "players": 2, "civvis_seats": 2, "firaxis_seats": 0})
+                             "players": 6, "civvis_seats": 0, "firaxis_seats": 6})
     for back, turns in ((12, 41), (8, 25), (5, 48), (2, 50)):
         at = ago(days=back, hours=1)
         people_rows.append({"tag": f"dev-{back}", "person": "dev", "at": (at - datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -734,7 +778,7 @@ class Drawn(unittest.TestCase):
         seen = self.opened("home", 1280, HOME_READ)
         self.assertFalse(seen["hidden"])
         expected = [
-            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "15–45 min"),
+            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "5.5–10 min"),
             ("games-self-play", "CIVVIS self-play games", self.record["self_play"], True, False, "<1s–1 min"),
             ("games-firaxis", "Firaxis Single Player Benchmarking", self.record["firaxis"], True, False, "4–20 min"),
             ("games-hotseat-testing", "Firaxis Hotseat Testing", self.record["hotseat_testing"], False, False, "15–45 min"),
