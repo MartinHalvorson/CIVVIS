@@ -3027,6 +3027,14 @@
   }
   .final-standings table { width: 100%; border-collapse: separate; border-spacing: 0; white-space: nowrap; }
   .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+  /* Fifteen columns of a long game's figures (four digits a yield, five for
+     the military) ask for about 1,020 px. A window too narrow to give the
+     card that much takes the room out of the gaps between the columns first,
+     so the last column, the score the rows are ordered by, is not the one
+     cut off: measured, the table then fits down to a 1280 px window, and a
+     narrower one scrolls it. */
+  @media (max-width: 1399px) { .final-standings th, .final-standings td { padding-inline: 4px; } }
+  @media (max-width: 1319px) { .final-standings th, .final-standings td { padding-inline: 3px; } }
   .final-standings thead th {
     position: sticky; top: 0; z-index: 1; padding-block: 2px 6px; background: #0d1011;
     color: #9aa49f; font: 800 10px/1.2 var(--font-ui); letter-spacing: .08em; text-transform: uppercase;
@@ -3173,7 +3181,7 @@
      content so it outweighs the rule above, which every watched result with
      four answers matches too. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-    top: 47%; width: min(1010px, calc(100% - 2 * var(--workspace-inline-inset)));
+    top: 47%; width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));
     padding-inline: clamp(12px, 2.2vmin, 24px);
   }
   .winner-actions-sim .winner-again { padding-inline: 12px; }
