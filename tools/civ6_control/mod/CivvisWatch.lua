@@ -636,8 +636,31 @@ function CivvisWatch.look(x, y, tx, ty, cx, cy)
 	return true;
 end
 
+-- A deal can give way to a research popup while units are already queued.
+-- Leave both screens to the game's usual handlers. Only the watched seat
+-- waits, for at most four seconds in all this turn, even if a screen sticks.
+-- Expansion2/UI/Replacements/InGame.xml names these three contexts.
+local mapScreens = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView",
+	"/InGame/TechCivicCompletedPopup" };
+local MAX_COVER_SECONDS = 4;
+local function screenVisible(path)
+	local screen = ContextPtr:LookUpControl(path);
+	return screen ~= nil and screen:IsHidden() == false;
+end
+local function mapCovered(dt)
+	if W.coverSeconds == nil or W.coverSeconds >= MAX_COVER_SECONDS then return false; end
+	for _, path in ipairs(mapScreens) do
+		local ok, visible = pcall(screenVisible, path);
+		if ok and visible then
+			W.coverSeconds = math.min(MAX_COVER_SECONDS, W.coverSeconds + dt);
+			return W.coverSeconds < MAX_COVER_SECONDS;
+		end
+	end
+	return false;
+end
+
 function CivvisWatch.publishBusy()
-	local busy = W.current ~= nil or #W.queue > 0 or W.pending ~= nil;
+	local busy = W.covered == true or W.current ~= nil or #W.queue > 0 or W.pending ~= nil;
 	pcall(function() ExposedMembers.CivvisWatchBusy = busy; end);
 	-- The agent trusts the flag only while this frame clock moves (`CivvisPace.busy`).
 	pcall(function() ExposedMembers.CivvisWatchSeen = UI.GetElapsedTime(); end);
@@ -712,6 +735,14 @@ function CivvisWatch.tick(dt)
 	if W.roundLeft > 0 then
 		W.roundLeft = W.roundLeft - dt;
 		if W.roundLeft <= 0 then show("Round", false); end
+	end
+	-- Keep reading the board above. Reserve each caption's dwell for the map.
+	local wasCovered = W.covered;
+	W.covered = mapCovered(dt);
+	if W.covered then W.publishBusy(); return; end
+	if wasCovered and W.coverSeconds < MAX_COVER_SECONDS and W.view then
+		-- A popup during a unit's lead may have moved the camera.
+		W.look(W.view.x, W.view.y);
 	end
 	if W.current ~= nil then
 		W.current.left = W.current.left - dt;
@@ -849,6 +880,7 @@ end
 
 function CivvisWatch.onTurnBegin()
 	W.view = nil;
+	W.coverSeconds, W.covered = nil, false;
 	local pid, turn = W.localPlayer(), W.turn();
 	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
@@ -858,6 +890,7 @@ function CivvisWatch.onTurnBegin()
 	show("Caption", false);
 	if W.isCivvis(pid) then
 		W.seat = pid;
+		if regional then W.coverSeconds = 0; end
 		local leader, civ, seat = W.seatName(pid);
 		local agents = cfg.HotseatSeatAgents or {};
 		local agent = agents[tostring(pid)] or agents[pid];
@@ -897,6 +930,8 @@ end
 
 function CivvisWatch.onTurnEnd()
 	W.view = nil;
+	local covered = W.coverSeconds;
+	W.coverSeconds, W.covered = nil, false;
 	local pid, turn = W.localPlayer(), W.turn();
 	pcall(W.settle, true);   -- a frame's beats still to read are on the record
 	-- The person's last second, then no more reading.
@@ -915,7 +950,8 @@ function CivvisWatch.onTurnEnd()
 			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost }, { "used", s.used },
 			{ "research", s.research }, { "civic", s.civic }, { "policies_in", s.into },
 			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds },
-			{ "diplomacy", s.diplomacy or {} } });
+			{ "diplomacy", s.diplomacy or {} },
+			covered and covered > 0 and { "covered_seconds", covered } or nil });
 		W.turnStart[pid] = nil;
 	end
 	-- Forget old rounds: two are all the panel ever shows.

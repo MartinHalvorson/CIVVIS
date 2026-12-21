@@ -1755,6 +1755,88 @@ do
 	WATCH.HotseatHumanSeats, Map.GetGridSize = nil, nil
 end
 
+-- C4. A deal and then a research screen covered the start of a watched
+-- turn. Keep each decision and unit on the clock once the map returns.
+do
+	local screen
+	local function show(w)
+		w.env.ContextPtr.LookUpControl = function(_, path)
+			if path == "/InGame/DiplomacyActionView" and screen == "error" then error("gone") end
+			return { IsHidden = function() return path ~= "/InGame/" .. (screen or "") end }
+		end
+		w.W.onTurnBegin()
+	end
+	reset()
+	HANDLERS = {}
+	warrior(10, 1, 1)
+	local world = peopleWorld()
+	world.localPid = 0
+	world.players[0].units = { { id = 10, kind = UNIT.WARRIOR, x = 1, y = 1 } }
+	local w = loadWatch(SELF_PLAY, world, { luaEvents = LuaEvents, exposed = ExposedMembers,
+		clock = function() return NOW end })
+	local function ticks(n)
+		for _ = 1, n do
+			NOW = NOW + 0.1
+			w.ctx.update(0.1)
+			queue.drain(player, PID, 7)
+		end
+	end
+	screen = "DiplomacyDealView"
+	show(w)
+	applyOrders(player, PID, 7, { row(10, "MOVE_TO", 2, 1) })
+	world.players[0].research = 5
+	ticks(15)
+	check("C4 read the board behind the deal", #w.W.queue, 1)
+	check("C4 keep the choice for the map", #records(w.logs, "watch_beat"), 0)
+	screen = "TechCivicCompletedPopup"
+	ticks(12)
+	check("C4 no name behind the research screen", named(), "")
+	screen = nil
+	ticks(1)
+	check("C4 the research choice appears first", w.ui.text.CaptionText, "Research: Archery")
+	ticks(16)
+	check("C4 one unit named on the map", named(), "10")
+	screen = "DiplomacyActionView"
+	ticks(9)
+	check("C4 an interruption during the lead holds the move", sent(), "")
+	local shots = #world.looks
+	w.env.UI.GetMapLookAtWorldTarget = function() return 40, 31 end
+	w.env.UI.GetPlotCoordFromWorld = function(x, y) return x, y end
+	w.env.UI.GetMapZoom = function() return 0.84 end
+	screen = nil
+	ticks(2)
+	check("C4 restore a displaced camera once", #world.looks, shots + 1)
+	check("C4 restore the move's own view", world.looks[shots + 1], world.looks[shots])
+	check("C4 the move goes out once", sent(), "10")
+	check("C4 one caption through both screens", #records(w.logs, "watch_action"), 1)
+	check("C4 one decision through both screens", #records(w.logs, "watch_beat"), 1)
+	screen = "DiplomacyDealView"
+	ticks(7)
+	check("C4 one shared limit for the turn", ExposedMembers.CivvisWatchBusy, false)
+	w.W.onTurnEnd()
+	check("C4 no pause between seats", ExposedMembers.CivvisWatchBusy, false)
+	check("C4 the seat records its time under popups", records(w.logs, "watch_seat_turn")[1].covered_seconds, 4)
+	w.W.onTurnBegin()
+	ticks(1)
+	check("C4 a new turn can wait again", ExposedMembers.CivvisWatchBusy, true)
+	ticks(42)
+	check("C4 a stuck popup cannot stall play", ExposedMembers.CivvisWatchBusy, false)
+	w.W.onTurnEnd()
+	screen = "error"
+	w.W.onTurnBegin()
+	ticks(1)
+	check("C4 a failed lookup releases the agent", ExposedMembers.CivvisWatchBusy, false)
+	HANDLERS = {}
+
+	screen = "DiplomacyActionView"
+	local human = peopleWorld()
+	human.localPid = 1
+	local h = loadWatch(PEOPLE, human)
+	show(h)
+	h.ctx.update(0.1)
+	check("C4 no extra hold on a table with a person", h.env.ExposedMembers.CivvisWatchBusy, false)
+end
+
 -- ======================================================================
 -- D. WITHOUT THE KEY: AS BEFORE
 -- ======================================================================
