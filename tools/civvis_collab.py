@@ -5208,17 +5208,23 @@ def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
 #: two spellings together).
 LEDGER_BRANCH = "ledger"
 LEDGER_REMOTE_SUFFIX = "-ledger"
+# Add a negative refspec to Git's configured fetch. The main fetch must
+# exclude the ledger even if its filtered fetch failed or the branch moved
+# between the two requests. Keep single-branch clones single-branch.
+EXCLUDE_LEDGER = f"^refs/heads/{LEDGER_BRANCH}"
+SYNC_FETCH_OPTIONS = ("-c", f"remote.origin.fetch={EXCLUDE_LEDGER}",
+                      "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60")
 #: A run's log on the ledger: the one kind of file that stays behind.
 LEDGER_LOG_SUFFIX = "events.jsonl.gz"
 #: The most small files `fetch_ledger_without_logs` brings in one go. A clone
-#: that lacks more than this never held the ledger (it has 6,900 run summaries,
-#: 320 MB) and goes on reading them on demand.
+#: that lacks more than this gets just the results table. Its thousands of
+#: summaries are read on demand.
 LEDGER_TOP_UP_LIMIT = 500
 
 
 def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Optional[float] = None) -> bool:
-    """Bring the run ledger's branch up to date WITHOUT its run logs, ahead of
-    a fetch of everything. True when the branch came.
+    """Bring the run ledger's branch up to date without its run logs.
+    True when the branch came.
 
     `git fetch origin` takes every branch, the ledger with them, and the
     ledger's run logs are 34 GB. While the branch only grows that costs a
@@ -5231,17 +5237,13 @@ def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Op
 
     So the ledger comes first, through its own remote (the same URL, no
     refspec of its own, `skipFetchAll`) and with `--filter=blob:none`: the
-    commits and the listings, a few megabytes. The fetch of everything that
-    follows finds the branch where it already is. What the clone holds stays,
+    commits and the listings, a few megabytes. Other fetches explicitly
+    exclude this branch even when this request fails. What the clone holds stays,
     and a log it lacks is read on demand through that remote. A clone that
     never fetched the ledger is spared the 34 GB the same way.
 
-    Everything that is NOT a log still comes with the branch, as it did when
-    the fetch of everything brought it: the results table and each run's
-    summary are small, and `tools/live_status.py` reads them without asking
-    the network (`ledger_small_files_missing`). Only for a clone that held
-    them before: one that lacks more than `LEDGER_TOP_UP_LIMIT` is left to
-    read on demand.
+    Keep the results table available for offline status reads, even on
+    a first refresh. Top up missing summaries only in small batches.
 
     A failure is the caller's to ignore: a remote with no ledger (a fork, a
     test) is left with no ledger remote, exactly as it was.
@@ -5258,7 +5260,8 @@ def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Op
     tracking = f"refs/remotes/{remote}/{LEDGER_BRANCH}"
     try:
         came = subprocess.run(
-            ("git", "-C", str(root), "-c", "gc.auto=0", "fetch", "--quiet", "--no-tags", "--filter=blob:none",
+            ("git", "-C", str(root), "-c", "gc.auto=0", "-c", "http.lowSpeedLimit=1000",
+             "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags", "--filter=blob:none",
              name, f"+refs/heads/{LEDGER_BRANCH}:{tracking}"),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
@@ -5269,10 +5272,14 @@ def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Op
     if came:
         try:
             lacking = ledger_small_files_missing(root, tracking)
-            if 0 < len(lacking) <= LEDGER_TOP_UP_LIMIT:
+            if len(lacking) > LEDGER_TOP_UP_LIMIT:
+                table = git(root, "rev-parse", "--verify", "--quiet", f"{tracking}:results.jsonl", check=False)
+                lacking = [table] if table in lacking else []
+            if lacking:
                 # One request for all of them, the way git asks for what a partial clone lacks.
                 subprocess.run(
-                    ("git", "-C", str(root), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+                    ("git", "-C", str(root), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop",
+                     "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "fetch",
                      "--quiet", name, "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
                      "--filter=blob:none", "--stdin"),
                     input="\n".join(lacking) + "\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -5305,9 +5312,93 @@ def ledger_small_files_missing(root: Path, tracking: str) -> List[str]:
     return [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
 
 
+def exclude_ledger_from_default_fetch(root: Path) -> None:
+    """Protect older jobs that still run a plain git fetch in this clone.
+
+    Only extend the standard wildcard mapping, once the separate ledger
+    remote has actually delivered its branch. Leave custom refspecs alone.
+    """
+    key = "remote.origin.fetch"
+    if git(root, "config", "--get-all", key, check=False) == "+refs/heads/*:refs/remotes/origin/*":
+        git(root, "config", "--local", "--add", key, EXCLUDE_LEDGER)
+
+
+# Interrupted index-pack processes can leave tens of GiB per attempt. A
+# stalled transfer may also be old, so age alone never authorizes removal.
+PACK_GRACE_SECONDS = 3600
+SYNC_RESERVE_BYTES = 2 * 1024 ** 3
+
+
+def pack_is_closed(path: Path) -> bool:
+    """Require positive evidence that no process is using this temporary file."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        create = ctypes.windll.kernel32.CreateFileW
+        create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+        create.restype = wintypes.HANDLE
+        # GENERIC_READ, no sharing, OPEN_EXISTING. Even a reader prevents this.
+        handle = create(str(path), 0x80000000, 0, None, 3, 0, None)
+        if handle == wintypes.HANDLE(-1).value:
+            return False
+        return bool(ctypes.windll.kernel32.CloseHandle(wintypes.HANDLE(handle)))
+    lsof = shutil.which("lsof") or "/usr/sbin/lsof"
+    try:
+        check = subprocess.run([lsof, "-Fn", "--", str(path)], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return check.returncode == 1 and not check.stdout and not check.stderr
+
+
+def clean_stale_packs(common: Path) -> int:
+    """Reclaim closed Git download fragments, including those from old workers."""
+    directory = common / "objects" / "pack"
+    try:
+        if directory.resolve() != directory:
+            return 0
+        candidates = list(directory.glob("tmp_pack_*"))
+    except OSError:
+        return 0
+    cutoff = time.time() - PACK_GRACE_SECONDS
+    reclaimed = 0
+    for path in candidates:
+        if not re.fullmatch(r"tmp_pack_[A-Za-z0-9]{6}", path.name):
+            continue
+        try:
+            before = path.lstat()
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                    or before.st_mtime > cutoff
+                    or (hasattr(os, "getuid") and before.st_uid != os.getuid())):
+                continue
+            if not pack_is_closed(path):
+                continue
+            with path.open("rb") as stream:
+                if stream.read(8) not in (b"PACK\0\0\0\2", b"PACK\0\0\0\3"):
+                    continue
+            after = path.lstat()
+            if (not os.path.samestat(before, after) or before.st_size != after.st_size
+                    or before.st_mtime_ns != after.st_mtime_ns
+                    or before.st_ctime_ns != after.st_ctime_ns or after.st_nlink != 1):
+                continue
+            path.unlink()
+            reclaimed += before.st_size
+        except OSError:
+            # A concurrent rename, an unreadable file or a sharing violation.
+            continue
+    return reclaimed
+
+
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
                        scheduled: bool = False) -> Dict[str, Any]:
     root = repo_root(repo)
+    # A full drive can prevent creation of refresh.lock itself. Recover before
+    # asking for a new file, and even when the server is unreachable.
+    common = common_git_dir(root)
+    reclaimed = clean_stale_packs(common)
+    if scheduled and shutil.disk_usage(common).free < SYNC_RESERVE_BYTES:
+        return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
+                "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
             previous = read_freshness_state(root) or {}
@@ -5317,10 +5408,12 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
             "schema": FRESHNESS_SCHEMA,
             "machine": git(root, "config", "--get", "civvis.machine", check=False),
             "attempted_at": utc_now(),
+            "reclaimed_pack_bytes": reclaimed,
         }
         try:
-            fetch_ledger_without_logs(root)
-            git(root, *partial_clone_fetch_options(root), "fetch", "--prune", "origin")
+            if fetch_ledger_without_logs(root):
+                exclude_ledger_from_default_fetch(root)
+            git(root, *partial_clone_fetch_options(root), *SYNC_FETCH_OPTIONS, "fetch", "--prune", "origin")
             origin_main = git(root, "rev-parse", f"origin/{DEFAULT_BRANCH}")
             report["fetched_at"] = utc_now()
             report["origin_main"] = origin_main
@@ -5353,6 +5446,8 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
 
 
 def print_refresh_report(report: Dict[str, Any]) -> None:
+    if report.get("reclaimed_pack_bytes"):
+        print(f"removed {report['reclaimed_pack_bytes']:,} bytes of abandoned Git downloads")
     if report.get("skipped"):
         print(f"freshness: {report['skipped']}")
         return
@@ -5402,6 +5497,7 @@ def refresh_command(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2, sort_keys=True))
     elif (
         not args.scheduled
+        or report.get("reclaimed_pack_bytes")
         or report.get("fetch_error")
         or report.get("main_update_error")
     ):

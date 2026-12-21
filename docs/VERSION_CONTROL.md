@@ -86,6 +86,46 @@ replacement for GitHub branch protection: a user can bypass a hook, and a new
 clone has no hook until it is installed. The repository-owner ruleset remains
 the authoritative enforcement boundary.
 
+### Recovering a clone that keeps downloading game logs
+
+The `ledger` branch holds game logs that can exceed 30 GiB. A network
+failure used to leave an incomplete pack in Git's object directory. A
+five-minute timer could start another full download at the next attempt.
+
+The refresh worker fetches the ledger separately with `--filter=blob:none`.
+It fetches the results table and small batches of missing summaries. Logs
+stay available on demand. The ordinary branch fetch excludes the ledger
+even if the first request timed out. After the first successful ledger
+fetch, the worker adds `^refs/heads/ledger` to the standard wildcard
+`remote.origin.fetch` mapping in this clone. That protects older jobs too.
+Single-branch and custom mappings retain their settings.
+
+On each refresh, before taking the lock or contacting GitHub, the worker
+checks the clone's shared object directory for interrupted Git downloads.
+It removes only closed, single-link temporary packs with a Git pack header
+and at least one hour without a write. It skips uncertain files, including
+on Unix hosts where `lsof` is unavailable. Windows checks for exclusive
+access. A scheduled refresh defers downloads below 2 GiB free. The JSON
+report gives the number of bytes removed in `reclaimed_pack_bytes`.
+
+A working scheduled service updates its own copy from `origin/main`.
+An older worker that cannot finish its fetch cannot receive the update.
+From a current CIVVIS checkout on that computer, run the following once
+for each affected clone, using the path to any of its worktrees.
+
+```bash
+python3 tools/civvis_collab.py refresh --repo /path/to/affected/clone --json
+```
+
+If the machine has only old checkouts, copy the current
+`tools/civvis_collab.py` from a trusted checkout to a temporary location
+and run that file with the same arguments. The worker runs standalone.
+This also works before there is room to fetch a new checkout. Leave
+ongoing transfers alone. A dirty management tree blocks updating its
+files, while the worker can still refresh its own copy. Check the next
+scheduled report and free space. Never remove the object directory,
+ordinary packs, indexes, branches or uncommitted work to make room.
+
 ## Identities and names
 
 Give each computer a stable, short machine ID such as `mbp-m5-max-128` or
