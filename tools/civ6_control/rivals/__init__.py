@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 import os
@@ -75,6 +76,17 @@ def windows(data: Path = DATA) -> dict:
     return result
 
 
+def build_id(payload: dict[str, str]) -> str:
+    """Twelve hex digits over the item's files, less the stamp itself."""
+    digest = hashlib.sha256()
+    for name in sorted(payload):
+        text = payload[name]
+        if name == "CivvisRivals.lua" and text.startswith('local build = "'):
+            text = text.split("\n", 1)[1]
+        digest.update(name.encode() + b"\0" + text.encode("utf-8") + b"\0")
+    return digest.hexdigest()[:12]
+
+
 def files() -> dict[str, str]:
     """The exact portable payload, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
@@ -95,6 +107,10 @@ def files() -> dict[str, str]:
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + source("Observe.lua") + source("CivvisReport.lua"),
     }
+    # Which build a game played, read back from inside it by the strength test.
+    # Hashed before the line is added: a file cannot hold its own digest.
+    stamp = build_id(payload)
+    payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + payload["CivvisRivals.lua"]
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("Rivals manifest and payload disagree")

@@ -164,6 +164,31 @@ relations. Verify in-game execution separately.
    against the same seeds and difficulty without Rivals before claiming
    changes in win rate.
 
+### Measuring strength in the game
+
+`tools/civ6_ai_fix_bench.py` is the test of whether the mod makes the computer
+stronger. It plays real games with every seat on the game's own AI, the mod in
+some computer seats and the stock AI in the others, so both kinds share one
+map. The report compares the two sides inside each game (score, cities,
+science, culture and so on at turns 50, 100, 150 and the end, and who won) and
+counts only games where the mod planned for exactly the seats it was dealt.
+Builds are never pooled.
+
+```sh
+python3 tools/civ6_ai_fix_bench.py run --games 20
+python3 tools/civ6_ai_fix_bench.py report
+```
+
+It needs a signed-in Steam client and an idle Mac, and it starts nothing while
+the operator's halt is on. On a Mac that subscribes to the item the game loads
+Steam's copy, so publish a build (or unsubscribe) before measuring it.
+
+A subscription covers the whole Steam account and the item is on by default,
+so it also joins the unattended games on every Mac of that account. From the
+first build that reads the seat list, those games keep it out. An older build
+plays; the run then prints a warning and `live_status.py` files the game
+against `civvis-ai-fix` instead of the stock AI.
+
 ### In-game evidence for versions 2 and 3
 
 On macOS with Gathering Storm 1.0.12.54, Steam delivered the six files.

@@ -165,6 +165,7 @@ if localGame() then
         ExposedMembers.CivvisRivalsStatus = function()
             return settings and settings.mode, answered, failed
         end
+        ExposedMembers.CivvisAiFixBuild = build
     end
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
