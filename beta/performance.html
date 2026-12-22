@@ -2648,11 +2648,7 @@
         }
       };
       wide.addEventListener("change", fit);
-      let fitQueued = 0;
-      window.addEventListener("resize", () => {
-        if (fitQueued) return;
-        fitQueued = requestAnimationFrame(() => { fitQueued = 0; fit(); });
-      });
+      window.addEventListener("resize", fit);
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
       return fit;
     })();
