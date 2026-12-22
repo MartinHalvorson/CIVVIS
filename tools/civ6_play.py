@@ -4214,6 +4214,39 @@ _LEADER_OCR_ALIASES = {
 }
 
 
+#: `_clipped_leader_label`: the fewest letters a cut-off name must still show,
+#: and the most the field may have cut. With 20 letters left, no two shipped
+#: labels share a stretch.
+CLIPPED_LABEL_MIN = 20
+CLIPPED_LABEL_MISSING = 2
+
+
+def _clipped_leader_label(text: str, labels: dict[str, str]) -> str | None:
+    """The one label whose ends the Choose Civilization field cut off.
+
+    ★ THE FIELD IS NARROWER THAN ITS LONGEST NAME. "Catherine de Medici
+    (Magnificence)" is centred in it and loses a letter behind the portrait and
+    the closing bracket at the right edge: the pixels say "atherine de Medici
+    (Magnificence". Vision guessed the C back in some passes and not in others,
+    so the same leader seated one launch and ended the next two
+    `leader_unverified` (civvis-t11-20261222T210826Z, "latherine de Medici
+    (Magnificence" in one pass; civvis-t11-20261222T211018Z, "atherine ..." in
+    every pass). The name counts when it is one unbroken stretch of exactly one
+    label, long (`CLIPPED_LABEL_MIN`) and short of it by no more than
+    `CLIPPED_LABEL_MISSING` letters; one stray letter in front is the cut edge
+    of the clipped one.
+    """
+    key = _normalized_label(text)
+    for shown in (key, key[1:]):
+        if len(shown) < CLIPPED_LABEL_MIN:
+            return None
+        found = {label for whole, label in labels.items()
+                 if shown in whole and len(whole) - len(shown) <= CLIPPED_LABEL_MISSING}
+        if len(found) == 1:
+            return found.pop()
+    return None
+
+
 def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
                           expected: str | None = None
                           ) -> tuple[str, tuple[int, int]] | None:
@@ -4248,7 +4281,8 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
     folded = {_leader_label_key(value): value for value in labels.values()}
     for observation in observations:
         text = str(observation.get("text", ""))
-        label = labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
+        label = (labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
+                 or _clipped_leader_label(text, labels))
         if label is None:
             continue
         point = _observation_point(observation)
