@@ -9346,8 +9346,10 @@ fn main() {
         eprintln!("--rivals cannot be combined with a contested field: the field already pins rival seats");
         std::process::exit(2);
     }
-    if rivals && players < 3 {
-        eprintln!("--rivals seats one fixed opponent per game and measures the rest; needs --players 3 or more");
+    // Two players is a duel: one rival chair and one measured seat. Until
+    // 2026-12-22 this asked for three, so the live duel had no screen.
+    if rivals && players < 2 {
+        eprintln!("--rivals seats at least one fixed opponent per game and measures the rest; needs --players 2 or more");
         std::process::exit(2);
     }
     // ⭐ THE HANDICAPPED RIVALS: who plays the rung's bonuses, and how many
@@ -12618,6 +12620,11 @@ mod tests {
             assert_eq!(chairs.len(), 5, "game {game}");
             assert!(rival_offset(6, game, 5, (game + 5) % 6).is_none());
         }
+        // A duel seats one rival, and the measured seat takes both chairs in turn.
+        for game in 0..4 {
+            assert_eq!(rival_offset(2, game, 1, game % 2), Some(0));
+            assert_eq!(rival_offset(2, game, 1, (game + 1) % 2), None);
+        }
         assert_eq!(rival_offset(0, 3, 5, 0), None);
         assert_eq!(rival_lane_seed(7, 0), 7);
         // Over the batch every lane keeps its share, chairs included.
@@ -12653,6 +12660,9 @@ mod tests {
         assert!(rival_settings(None, Some(0), true, 6).is_err());
         assert!(rival_settings(None, Some(6), true, 6).is_err());
         assert_eq!(rival_settings(None, Some(5), true, 6), Ok((false, 5)));
+        // The duel: one measured seat against one handicapped rival, no more.
+        assert_eq!(rival_settings(Some("rivals"), None, true, 2), Ok((true, 1)));
+        assert!(rival_settings(Some("rivals"), Some(2), true, 2).is_err());
         // The header: absent in a plain batch, written with the mix, and
         // read back; a file that disagrees is a different experiment.
         let mut header = screen_header(&["a"]);
