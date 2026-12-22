@@ -593,3 +593,5 @@ civvis-t12-20261222T095224Z -> domination duel DIFFICULTY_DEITY rhai-5
 civvis-t12-20261222T100111Z -> domination duel DIFFICULTY_EMPEROR rhai-5
 civvis-t12-20261222T100618Z -> domination duel DIFFICULTY_IMMORTAL rhai-5
 civvis-t12-20261222T101856Z -> religious c6nd DIFFICULTY_DEITY rhai-5
+civvis-t12-20261222T103440Z -> diplomatic c6 DIFFICULTY_EMPEROR rhai-5
+civvis-t12-20261222T105623Z -> religious c6nd DIFFICULTY_IMMORTAL rhai-5
