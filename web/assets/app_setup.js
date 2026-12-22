@@ -3944,7 +3944,8 @@ const PLANET_GPU_MAP_SQUARE = 512, PLANET_GPU_MAP_AHEAD_MS = 8;
 // How far the painted ground is stretched or shrunk under a moving camera
 // before the cells are inked one by one instead, which costs twice the frame.
 const PLANET_GPU_MAP_MOVING_STRETCH = 4, PLANET_GPU_MAP_MOVING_SHRINK = 8;
-const PLANET_GPU_MAP_SQUARES = new Map();   // by squares a side: each one's face, place, middle and reach
+// By squares a side: each one's face, place, middle and reach.
+const PLANET_GPU_MAP_SQUARES = new Map();
 function planetGpuMapSquares(size) {
   const n = Math.max(1, Math.ceil(size / PLANET_GPU_MAP_SQUARE));
   let squares = PLANET_GPU_MAP_SQUARES.get(n);
