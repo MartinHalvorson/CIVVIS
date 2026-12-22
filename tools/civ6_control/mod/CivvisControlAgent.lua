@@ -37369,16 +37369,23 @@ function CivvisSelfPlay.majors()
 end
 -- What a strength test compares, and whether the seat really played with the
 -- mod: `fix` is the plan the mod saved for it, absent for a stock seat, and
--- `fix_rest` the published copy's plan in a game that tests a trial build. The
--- readings are the World Rankings' and the diplomacy ribbon's own
--- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
--- left out, never written as a zero.
+-- `fix_rest` the published copy's plan in a game that tests a trial build.
+-- `fix_job` is what the seat is doing for the plan in `fix`. The readings are
+-- the World Rankings' and the diplomacy ribbon's own (WorldRankings.lua,
+-- DiplomacyRibbon.lua:159). A reading the host refuses is left out, never
+-- written as a zero.
 function CivvisSelfPlay.measure(row, player)
 	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
 	if cfg.AiFixTrial then
 		row.fix_rest = row.fix;
 		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
 	end
+	-- What it is working on for that plan, and what it put first ("CAMPUS/EXPAND",
+	-- "-" for nothing): the newest entry of the mod's saved history.
+	row.fix_job = try(function()
+		return player:GetProperty(cfg.AiFixTrial and "CivvisTrialRivalsHistory1"
+			or "CivvisRivalsHistory1"):match("^%d+:([^,]+)");
+	end, nil);
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
 	row.culture = try(function() return player:GetCulture():GetCultureYield(); end, nil);
