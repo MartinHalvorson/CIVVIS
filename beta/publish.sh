@@ -908,7 +908,7 @@ ESBUILD="esbuild@0.24.0"
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null && compgen -G "$out/assets/*.js" >/dev/null; then
   minified="$(mktemp -d)"
   scripts_before=$(cat "$out"/assets/*.js | wc -c | tr -d ' ')
-  npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --minify-syntax --charset=utf8 \
+  npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --charset=utf8 --minify-syntax \
     --legal-comments=none --log-level=warning --outdir="$minified"
   for script in "$out"/assets/*.js; do
     [ -s "$minified/$(basename "$script")" ] \
@@ -1123,16 +1123,17 @@ if command -v brotli >/dev/null; then
   [ "$jobs" -gt 8 ] && jobs=8
   br_pids=()
   while IFS= read -r file; do
-    case "$file" in
-      *.wasm|*.js|*.json|*.css)
-        brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
-        br_pids+=($!)
-        if [ "${#br_pids[@]}" -ge "$jobs" ]; then
-          for pid in "${br_pids[@]}"; do wait "$pid"; done
-          br_pids=()
-        fi
-        ;;
-    esac
+    case "$file" in *.wasm|*.js|*.json|*.css) ;; *) continue ;; esac
+    (
+      case "$file" in
+        *.wasm|*.js|*.json|*.css) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" ;;
+      esac
+    ) &
+    br_pids+=($!)
+    if [ "${#br_pids[@]}" -ge "$jobs" ]; then
+      for pid in "${br_pids[@]}"; do wait "$pid"; done
+      br_pids=()
+    fi
   done < <(viewer_files)
   for pid in "${br_pids[@]}"; do wait "$pid"; done
 fi

@@ -2600,14 +2600,9 @@
           track.style.setProperty(side === "above" ? "--over" : "--under", Math.ceil(reach + room) + "px");
         }
       };
-      let fitRaf = 0;
-      const scheduleFit = () => {
-        if (fitRaf) return;
-        fitRaf = requestAnimationFrame(() => { fitRaf = 0; fit(); });
-      };
-      wide.addEventListener("change", scheduleFit);
-      window.addEventListener("resize", scheduleFit);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleFit);
+      wide.addEventListener("change", fit);
+      window.addEventListener("resize", fit);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
       return fit;
     })();
 
