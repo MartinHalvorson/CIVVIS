@@ -65,12 +65,11 @@ PRIORITIES = {
     },
     "LAUNCH": {
         "Yields": {"PRODUCTION": 35, "SCIENCE": 20},
-        "PseudoYields": {"SPACE_RACE": 90, "GPP_ENGINEER": 25, "UNIT_SPY": 25, "WONDER": -30},
-        "Districts": ("SPACEPORT",),
-        "Technologies": ("ROCKETRY", "SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION"),
+        "PseudoYields": {"SPACE_RACE": 90, "GPP_ENGINEER": 25, "WONDER": -30},
+        "Technologies": ("SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION"),
         "Projects": ("LAUNCH_EARTH_SATELLITE", "LAUNCH_MOON_LANDING", "LAUNCH_MARS_BASE",
                      "LAUNCH_MARS_REACTOR", "LAUNCH_MARS_HABITATION", "LAUNCH_MARS_HYDROPONICS",
-                     "LAUNCH_EXOPLANET_EXPEDITION", "TERRESTRIAL_LASER", "ORBITAL_LASER"),
+                     "LAUNCH_EXOPLANET_EXPEDITION"),
     },
     "ENVOYS": {
         "Yields": {"CULTURE": 20, "GOLD": 15},
@@ -82,6 +81,7 @@ PRIORITIES = {
     "CONGRESS": {
         "Yields": {"CULTURE": 20, "GOLD": 15},
         "PseudoYields": {"INFLUENCE": 40, "DIPLOMATIC_FAVOR": 65, "DIPLOMATIC_VICTORY_POINT": 80},
+        "Districts": ("HARBOR",),
         "Buildings": ("POTALA_PALACE", "MAHABODHI_TEMPLE"),
         "Civics": ("CIVIL_ENGINEERING", "GLOBAL_WARMING_MITIGATION"),
         "Technologies": ("ASTRONOMY", "SEASTEADS"),
@@ -90,10 +90,7 @@ PRIORITIES = {
     "STATUE": {
         "Yields": {"PRODUCTION": 30, "CULTURE": 15},
         "PseudoYields": {"DIPLOMATIC_VICTORY_POINT": 85, "DIPLOMATIC_FAVOR": 55},
-        "Districts": ("HARBOR",),
         "Buildings": ("STATUE_LIBERTY",),
-        "Civics": ("CIVIL_ENGINEERING",),
-        "Technologies": ("CELESTIAL_NAVIGATION",),
     },
     "MUSTER": {
         "Yields": {"PRODUCTION": 25, "SCIENCE": 10},
@@ -174,6 +171,32 @@ PRIORITIES = {
         "PseudoYields": {"GPP_WRITER": 20, "GPP_ARTIST": 20},
         "Districts": ("THEATER",),
         "Buildings": ("MONUMENT", "AMPHITHEATER"),
+    },
+    # Append new conditions to preserve the numbers in older saves.
+    "SCREEN": {
+        "PseudoYields": {"UNIT_COMBAT": 20, "STANDING_ARMY_VALUE": 15},
+        "UnitPromotionClasses": {"RANGED": 20},
+        "Buildings": ("WALLS",),
+        "Technologies": ("ARCHERY", "MASONRY"),
+        "Projects": ("REPAIR_OUTER_DEFENSES",),
+    },
+    "PORT": {
+        "Yields": {"PRODUCTION": 35, "SCIENCE": 15},
+        "PseudoYields": {"DISTRICT": 25, "SPACE_RACE": 75, "WONDER": -45},
+        "Districts": ("SPACEPORT",),
+        "Technologies": ("SATELLITES",),
+    },
+    "RESEARCH": {
+        "Yields": {"SCIENCE": 45, "PRODUCTION": 15},
+        "PseudoYields": {"TECHNOLOGY": 35, "GPP_SCIENTIST": 35, "WONDER": -35},
+        "Technologies": ("SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION"),
+        "Buildings": ("UNIVERSITY", "RESEARCH_LAB"),
+        "Projects": ("ENHANCE_DISTRICT_CAMPUS",),
+    },
+    "LASER": {
+        "Yields": {"PRODUCTION": 45},
+        "PseudoYields": {"SPACE_RACE": 100, "WONDER": -60, "UNIT_SETTLER": -65},
+        "Projects": ("TERRESTRIAL_LASER", "ORBITAL_LASER"),
     },
 }
 

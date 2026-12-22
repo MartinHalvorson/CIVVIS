@@ -69,12 +69,13 @@ local function world(mode, multiplayer, hotseat)
         return 0
     end
     local info = {
-        Units={UNIT_SETTLER={Hash=123}, [2]={UnitType="UNIT_SETTLER"}, [3]={UnitType="UNIT_GREAT_PROPHET"}},
+        Units={UNIT_SETTLER={Hash=123}, UNIT_TRADER={Hash=124}, UNIT_SPY={Hash=125},
+            [2]={UnitType="UNIT_SETTLER"}, [3]={UnitType="UNIT_GREAT_PROPHET"}},
         Districts={[1]={DistrictType="DISTRICT_SEOWON"},[2]={DistrictType="DISTRICT_LAVRA"},
             [3]={DistrictType="DISTRICT_CITY_CENTER",CityCenter=true}},
         DistrictReplaces=rows({{CivUniqueDistrictType="DISTRICT_SEOWON",ReplacesDistrictType="DISTRICT_CAMPUS"},
             {CivUniqueDistrictType="DISTRICT_LAVRA",ReplacesDistrictType="DISTRICT_HOLY_SITE"}}),
-        Buildings={BUILDING_TEMPLE={Index=1},BUILDING_STATUE_LIBERTY={Index=2}},
+        Buildings={BUILDING_TEMPLE={Index=1},BUILDING_STATUE_LIBERTY={Index=2,Hash=202}},
         BuildingReplaces=rows({{CivUniqueBuildingType="BUILDING_PRASAT",ReplacesBuildingType="BUILDING_TEMPLE"}}),
         Technologies={TECH_ROCKETRY={Index=7}}, Civics={}, Projects={PROJECT_LAUNCH_MOON_LANDING={Index=9}},
         GameSpeeds={[1]={CostMultiplier=100}}, Maps={[1]={MapSizeType="SMALL"}},
@@ -177,11 +178,23 @@ moon:next()
 assert(moon:active(1,"INDUSTRY") and not moon:active(1,"EXPAND"))
 moon.p.tech.HasTech=function(_,i) return i==7 end
 moon:next()
-assert(moon:active(1,"LAUNCH"))
+assert(moon:active(1,"PORT") and not moon:active(1,"LAUNCH"))
+moon.info.Districts[4]={DistrictType="DISTRICT_SPACEPORT"}
+moon.p.districts[4]={GetType=constant(4),IsComplete=constant(false)}
+moon.p.districts[3]={GetType=constant(3),GetDamage=constant(0)}
+moon:next()
+assert(moon:active(1,"PORT"), "an unfinished Spaceport cannot launch")
+moon.p.districts[4].IsComplete=constant(true)
+moon:next()
+assert(moon:active(1,"LAUNCH") and not moon:active(1,"PORT"))
+moon.p.districts[4].IsPillaged=constant(true)
+moon:next()
+assert(moon:active(1,"PORT"), "a sabotaged Spaceport needs repair")
+moon.p.districts[4].IsPillaged=constant(false)
 moon.p.districts[3]={GetType=constant(3),GetDamage=constant(30)}
 moon:next()
 assert(moon:active(1,"GUARD") and not moon:active(1,"LAUNCH"))
-moon.p.districts[3]=nil
+moon.p.districts[3].GetDamage=constant(0)
 moon:load()
 moon:next()
 assert(moon:active(1,"GUARD"),"memory survives loading")
@@ -189,8 +202,17 @@ moon.turn=moon.turn+3
 assert(moon:active(1,"LAUNCH") and not moon:active(1,"GUARD"))
 
 local swing=world("swing")
-swing:addCity() swing:addCity() swing:addCity()
+local harbor=swing:addCity()
+swing:addCity() swing:addCity()
 swing.p.stats.GetDiplomaticVictoryPoints=constant(16)
+swing.info.Civics.CIVIC_CIVIL_ENGINEERING={Index=1}
+swing.p.culture.HasCivic=constant(true)
+assert(not swing:active(1,"STATUE"), "the coast alone does not qualify a city")
+harbor.GetBuildQueue=constant({CanProduce=function(_,hash,exclusion,results)
+    assert(hash==202 and exclusion==false and results==true)
+    return true
+end})
+swing:next()
 assert(swing:active(1,"STATUE"))
 swing.env.GameEvents.BuildingConstructed(3,11,2)
 swing:next()
@@ -241,6 +263,182 @@ local function raceWarnings()
     assert(row:active(1,"DENY_SPACE"),"an actual launch is urgent")
 end
 raceWarnings()
+
+local function spaceMilestones()
+    local row = world("moonshot")
+    row.p.tech.HasTech = function(_, i) return i <= row.tech end
+    row.p.stats.GetNumProjectsAdvanced = function(_, i) return i <= row.project and 1 or 0 end
+    row.info.Technologies.TECH_SATELLITES = {Index=8}
+    row.info.Technologies.TECH_NANOTECHNOLOGY = {Index=9}
+    row.info.Technologies.TECH_SMART_MATERIALS = {Index=10}
+    row.info.Technologies.TECH_OFFWORLD_MISSION = {Index=11}
+    row.info.Projects.PROJECT_LAUNCH_EARTH_SATELLITE = {Index=8}
+    row.info.Projects.PROJECT_LAUNCH_MARS_BASE = {Index=10}
+    row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION = {Index=11}
+    row.info.Districts[4] = {DistrictType="DISTRICT_SPACEPORT"}
+    row.p.districts = {{GetType=constant(4)}}
+    row:addCity()
+    row.p.met[3] = true
+    row.players[3].stats.GetNumProjectsAdvanced = constant(1)
+    for i=8,11 do
+        row.tech, row.project = i-1,i
+        row:next()
+        assert(row:active(1,"RESEARCH") and not row:active(1,"DENY_SPACE"))
+        assert(not row:active(1,"LASER") and not row:active(1,"LAUNCH"))
+        row.tech = i
+        row:next()
+        assert(row:active(1,i==11 and "LASER" or "LAUNCH") and not row:active(1,"RESEARCH"))
+    end
+    row.p.stats.GetDiplomaticVictoryPoints=constant(18)
+    row:addCity(202)
+    row:load()
+    row:next()
+    assert(row:active(1,"LASER") and not row:active(1,"STATUE"), "keep the expedition moving")
+    row.off.VICTORY_TECHNOLOGY=true
+    row:load()
+    row:next()
+    assert(row:active(1,"STATUE") and not row:active(1,"LASER"))
+    row.off.VICTORY_TECHNOLOGY=nil
+    row.info.Projects.PROJECT_LAUNCH_MARS_BASE=nil
+    row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION=nil
+    row.p.stats.GetDiplomaticVictoryPoints=constant(0)
+    row.p.properties={}
+    row.project, row.tech=9,8
+    row:load()
+    row:next()
+    assert(row:active(1,"LAUNCH"), "earlier rulesets can pursue separate Mars modules")
+end
+spaceMilestones()
+
+local function availableCapacity()
+    local row = world("tourist")
+    row.turn=140
+    row:addCity(124)
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),CountOutgoingRoutes=constant(1)})
+    assert(not row:active(1,"TRADE"), "a trader is already being built")
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),CountOutgoingRoutes=constant(1)})
+    row:next()
+    assert(row:active(1,"TRADE"))
+    row.info.Units[4]={UnitType="UNIT_TRADER"}
+    for i=1,2 do row.p.units[i]={GetUnitType=constant(4)} end
+    row:next()
+    assert(not row:active(1,"TRADE"), "idle traders can fill routes")
+    row.p.met[3]=true
+    row.players[3].stats.GetNumProjectsAdvanced=constant(1)
+    row.p.GetSpyCapacity=constant(0)
+    row:next()
+    assert(not row:active(1,"DENY_SPACE"))
+    row.p.GetSpyCapacity=constant(1)
+    row:next()
+    assert(row:active(1,"DENY_SPACE"))
+    row.p.GetNumSpiesOffMap=constant(1)
+    row:next()
+    assert(not row:active(1,"DENY_SPACE"), "traveling spies still count")
+    row.p.GetNumSpiesOffMap=constant(0)
+    row:addCity(125)
+    row:next()
+    assert(not row:active(1,"DENY_SPACE"), "do not double up on spy training")
+end
+availableCapacity()
+
+local function recruitableProphet()
+    local row=world("holy")
+    local people={GetTimeline=constant({{Individual=1},{Individual=2,Claimant=1}})}
+    row.env.Game.GetGreatPeople=constant(people)
+    row.info.GreatPersonIndividuals={
+        {GreatPersonClassType="GREAT_PERSON_CLASS_SCIENTIST"},
+        {GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"},
+    }
+    people.CanRecruitPerson=function(_,id,i) return id==1 and i==2 end
+    assert(row:active(1,"FOUND"), "the Prophet is still recruitable")
+    people.CanRecruitPerson=constant(false)
+    row:next()
+    assert(not row:active(1,"FOUND"), "all Prophets have been claimed")
+    local owner=world("holy")
+    owner.p.units={{GetUnitType=constant(3)}}
+    assert(owner:active(1,"TEMPLE") and not owner:active(1,"FOUND"), "own Prophet needs a site")
+end
+recruitableProphet()
+
+local function localDefense()
+    local row = world("moonshot")
+    row:addCity()
+    row:addCity() -- same coordinates deliberately overlap both rings
+    row.p.met[3], row.p.atWar[3] = true, true
+    row.p.stats.GetMilitaryStrength=constant(20)
+    row.players[3].stats.GetMilitaryStrength=constant(100)
+    row.players[3].GetUnits=function() error("foreign list inspected") end
+    row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
+    row.info.Units[5]={UnitType="UNIT_SCOUT",Domain="DOMAIN_LAND",Combat=10,PromotionClass="PROMOTION_CLASS_RECON"}
+    local directions={{1,0},{1,-1},{0,-1},{-1,0},{-1,1},{0,1}}
+    local lookups, visible, detected, at, occupant = 0, false, false, {}, {}
+    row.env.Map.GetAdjacentPlot=function(x,y,i)
+        local dir=directions[i+1]
+        return {GetX=constant(x+dir[1]),GetY=constant(y+dir[2])}
+    end
+    row.env.PlayersVisibility={[1]={
+        IsVisible=function(_,x,y) return visible and at[x..","..y] or false end,
+        IsUnitVisible=function(_,u) return detected end,
+    }}
+    row.env.Units={GetUnitsInPlot=function(plot)
+        local key=plot:GetX()..","..plot:GetY()
+        lookups=lookups+1
+        assert(visible and at[key], "a hidden tile was inspected")
+        return occupant[key]
+    end}
+    local function place(x,y,owner,t)
+        local key=x..","..y
+        at[key]=true
+        occupant[key]={{GetOwner=constant(owner),GetUnitType=function()
+            assert(detected, "an undetected unit was inspected")
+            return t
+        end}}
+        return occupant[key][1]
+    end
+    place(3,1,3,4)
+    assert(row:active(1,"SCREEN") and row:active(1,"CAMPUS") and lookups==0)
+    visible=true
+    row:next()
+    assert(row:active(1,"SCREEN") and not row:active(1,"GUARD") and lookups==2)
+    detected=true
+    row:next()
+    assert(row:active(1,"GUARD") and not row:active(1,"CAMPUS"), "threat before the breach")
+    at={}
+    row.turn=row.turn+4
+    assert(row:active(1,"CAMPUS") and row:active(1,"SCREEN"), "a distant war cannot freeze research")
+    place(4,1,3,4)
+    row:next()
+    assert(row:active(1,"GUARD"), "a stronger opponent approaches in the third ring")
+    at={}
+    row.turn=row.turn+2
+    assert(row:active(1,"SCREEN"))
+    row.p.atWar[3]=false
+    place(2,1,3,4)
+    row.players[6].IsBarbarian=constant(true)
+    place(1,2,6,5)
+    place(0,1,6,4).IsEmbarked=constant(true)
+    place(1,0,6,4).IsDelayedDeath=constant(true)
+    row:next()
+    assert(not row:active(1,"SCREEN") and not row:active(1,"GUARD"), "peace, scouts and invalid targets")
+    place(1,2,6,4)
+    row:next()
+    assert(row:active(1,"SCREEN") and not row:active(1,"GUARD"), "do not count one warrior twice")
+    place(0,2,6,4)
+    row:next()
+    assert(row:active(1,"GUARD"), "multiple barbarian attackers can threaten an undefended city")
+    row.p.atWar[3]=true
+    row.turn=row.turn+8
+    row.env.PlayersVisibility=nil
+    assert(row:active(1,"GUARD"), "missing visibility must retain the defensive fallback")
+    row.p.atWar[3]=false
+    row.turn=row.turn+8
+    row.p.stats.GetMilitaryStrength=constant(300)
+    row.p.CanDeclareWarOn=constant(false)
+    assert(not row.observe(1).advantage, "a weak ally is no excuse for a siege")
+    row.p.CanDeclareWarOn=constant(true)
+    assert(row.observe(1).advantage)
+end
+localDefense()
 
 local function testFrontier()
     local row=world("moonshot")

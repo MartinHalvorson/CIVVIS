@@ -58,6 +58,26 @@ local function excluded(id)
     return exclusions[id]
 end
 
+-- A Prophet can be taken turns before the corresponding religion is
+-- founded. Only drop the race on a readable, populated recruitment list.
+local function prophetAvailable(id)
+    local people = Game.GetGreatPeople and Game.GetGreatPeople()
+    local timeline = read(people, "GetTimeline")
+    if not timeline or not GameInfo.GreatPersonIndividuals then return true end
+    local known = false
+    for _, entry in ipairs(timeline) do
+        local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
+        if person then
+            known = true
+            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET"
+                and (entry.Claimant == nil or read(people, "CanRecruitPerson", true, id, entry.Individual)) then
+                return true
+            end
+        end
+    end
+    return not known
+end
+
 local function founding(id, config)
     local count = 0
     for _, row in ipairs(Game.GetReligion():GetReligions() or {}) do
@@ -67,7 +87,7 @@ local function founding(id, config)
             count = count + 1
         end
     end
-    return nil, (not config.limit or count < config.limit) and not excluded(id)
+    return nil, (not config.limit or count < config.limit) and not excluded(id) and prophetAvailable(id)
 end
 
 local function remember(player, turn, choice)

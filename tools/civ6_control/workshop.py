@@ -362,17 +362,31 @@ def build_item(target: Path, *, companion: bool = False) -> Path:
     return rivals.build(target)
 
 
-def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "") -> str:
+def _check_target(item: str, standalone: bool, public_beta: bool) -> None:
+    from civ6_control import rivals
+    if not re.fullmatch(r"0|[1-9][0-9]{0,19}", item) or int(item) >= 2**64:
+        raise ValueError("--item must be a numeric Workshop id without leading zeroes")
+    if public_beta and (item != rivals.PUBLIC_ITEM or not standalone):
+        raise ValueError(f"--public-beta requires the standalone Rivals build and --item {rivals.PUBLIC_ITEM}")
+    if item == rivals.PUBLIC_ITEM and not public_beta:
+        raise ValueError("use --public-beta for the live Rivals item to preserve public visibility")
+
+
+def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "",
+        *, public_beta: bool = False) -> str:
     """A `steamcmd +workshop_build_item` description of the build at `content`.
 
     `item` "0" makes a new Workshop item (Steam prints its id: keep it, and
-    pass it next time so the same item is updated). Hidden (visibility 2)
-    until its owner makes it public on the item's page.
+    pass it next time so the same item is updated). Only an explicit update
+    of the existing public beta can set public visibility.
     """
     title, description = MOD_TITLE, MOD_DESCRIPTION
-    if (Path(content) / "CivvisRivals.modinfo").is_file():
+    standalone = (Path(content) / "CivvisRivals.modinfo").is_file()
+    _check_target(item, standalone, public_beta)
+    if standalone:
         from civ6_control import rivals
-        title, description = "CIVVIS Rivals", rivals.DESCRIPTION
+        title = "CIVVIS Rivals"
+        description = rivals.PUBLIC_DESCRIPTION if public_beta else rivals.DESCRIPTION
 
     def q(text: str) -> str:
         return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -380,7 +394,7 @@ def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str =
              f'\t"appid"\t\t{q(env.STEAM_APP_ID)}',
              f'\t"publishedfileid"\t{q(item)}',
              f'\t"contentfolder"\t{q(Path(content).resolve())}',
-             f'\t"visibility"\t{q(2)}',
+             f'\t"visibility"\t{q(0 if public_beta else 2)}',
              f'\t"title"\t\t{q(title)}',
              f'\t"description"\t{q(description)}',
              f'\t"changenote"\t{q(note)}']
@@ -400,6 +414,8 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("vdf", help="build into a folder and write the steamcmd item file beside it")
     v.add_argument("out", type=Path)
     v.add_argument("--item", default="0", help="the Workshop item id to update (0: a new item)")
+    v.add_argument("--public-beta", action="store_true",
+                   help="update the live Rivals item in place, omitting the cover unless --preview is given")
     v.add_argument("--preview", type=Path, default=None)
     v.add_argument("--note", default="")
     for package in (b, v):
@@ -432,9 +448,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "publish":
         print(publish(json.loads(args.config.read_text(encoding="utf-8")), args.db))
     elif args.cmd == "vdf":
-        if not re.fullmatch(r"[0-9]+", args.item):
-            ap.error("--item must be a numeric Workshop id")
-        if args.preview is None and not args.companion:
+        try:
+            _check_target(args.item, not args.companion, args.public_beta)
+        except ValueError as error:
+            ap.error(str(error))
+        if args.preview is None and not args.companion and not args.public_beta:
             from civ6_control import rivals
             args.preview = rivals.SOURCE / "preview.jpg"
         if args.preview and (not args.preview.is_file() or args.preview.stat().st_size >= 1024 * 1024):
@@ -450,7 +468,8 @@ def main(argv: list[str] | None = None) -> int:
         item = args.out / "workshop_item.vdf"
         if item.is_symlink():
             ap.error("the Workshop item file cannot be a symlink")
-        item.write_text(vdf(content, args.item, args.preview, args.note), encoding="utf-8")
+        item.write_text(vdf(content, args.item, args.preview, args.note, public_beta=args.public_beta),
+                        encoding="utf-8")
         print(item)
         print(f'upload: steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
     elif args.cmd == "sideload":
