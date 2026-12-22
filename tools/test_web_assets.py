@@ -2990,7 +2990,29 @@ expect(near(onBoard.y, board.top + SKY_LABEL_TOP * scale), "board name is off it
 const zoomed = {left:-400, right:400, top:-250, bottom:250};
 const held = paint(flat, rise, 1300, zoomed, 1);
 expect(near(held.y, zoomed.top + SKY_LABEL_TOP), "board name did not keep its place on screen");
+anim.skyLaunches.length = 0;
+
+// A film that comes down to land keeps its name up for as long as the landing
+// takes, and a launch played four times as fast lands four times as fast.
+const lander = flight(), quick = flight();
+quick.rate = 4;
+const comingDown = {...film({x:100, y:100}, false), lands:true, hover:0};
+paint(lander, comingDown, 900); paint(quick, comingDown, 900);
+expect(lander.labelPause === SKY_TOUCHDOWN_MS && near(quick.labelPause, SKY_TOUCHDOWN_MS / 4) && !!quick.touchdown,
+       "a landing's name does not keep the landing's own time: " + lander.labelPause + ", " + quick.labelPause);
+anim.skyLaunches.length = 0;
+// The name a rocket leaves at the edge is there to be read, at any pace.
+const hurried = flight();
+hurried.rate = 4;
+paint(hurried, film({x:300, y:560}), 950);
+expect(hurried.labelPause === SKY_LABEL_PAUSE, "a hurried launch took its name away sooner: " + hurried.labelPause);
 """
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+        code += launches[launches.index("function skyLaunchMs("):
+                         launches.index("// All launch views use one silhouette vocabulary.")]
+        if "const SKY_TOUCHDOWN_MS" not in code:
+            start = source.index("const SKY_TOUCHDOWN_MS")
+            code += source[start:source.index("\n", start) + 1]
         done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=15)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -4043,6 +4065,8 @@ expect(skyOrbitSlot([b, c], a) === -1, "a civilization with no craft was given a
         start = launches.index("const SKY_LASER_SEAT")
         block = (self.STUBS + self.fn("districtIconPositions") + self.fn("citySpaceportPos")
                  + self.fn("statePlayerAnchor")
+                 + launches[launches.index("const SKY_LAUNCH_TOP_RATE"):
+                            launches.index("// All launch views use one silhouette vocabulary.")]
                  + launches[start:launches.index("// How much of one station is out of its rocket")])
         scenarios = r'''
 const RULES = {districts:{spaceport:{}, campus:{}, cosmodrome:{replaces:"spaceport"}}};
@@ -4118,6 +4142,188 @@ const civ = {id:5};
 expect(skyOrbiter({mission:"satellite"}, civ) === civ, "a satellite did not fly to its civilization's orbit");
 '''
         self.run_node(block + scenarios)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALaunchKeepsUpWithTheGame(unittest.TestCase):
+    """Operator, 2026-12-22: "lets make the rocket launch animations faster on
+    faster game speeds. maybe up to 4x the current speed at max speed".
+
+    A launch is a wall-clock film of about three seconds up and three down, and
+    a world watched at Max plays a whole game in about ten. These run the
+    queueing, the landing's clock and the fly-by themselves, out of the scripts
+    the page loads."""
+
+    def test_a_launch_is_played_up_to_four_times_faster_the_faster_the_world_is_watched(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin)]
+
+        def fn(name: str) -> str:
+            return cut(app, f"function {name}(", "\n}\n") + "\n}\n"
+
+        def line(start: str) -> str:
+            return cut(app, start, "\n") + "\n"
+
+        code = (
+            cut(launches, "const SKY_LAUNCH_TOP_RATE", "// All launch views use one silhouette vocabulary.")
+            + cut(launches, "const SKY_LASER_SEAT", "// How much of one station is out of its rocket")
+            + cut(app, "const SKY_CHAIN = {", "// A mission lifts off from the Spaceport")
+            + fn("districtIconPositions") + fn("citySpaceportPos") + fn("statePlayerAnchor")
+            + fn("skyLaunchOrigin") + fn("queueSkyLaunches") + fn("activeSkyLaunches")
+            + fn("skyExpeditionArrived")
+            + line("const SKY_TOUCHDOWN_MS") + line("const SKY_LANDING_MISSION") + fn("skyLandingUnderway")
+            + line("const SKY_LABEL_TOP") + line("const SKY_FLYBY_MS") + line("const SKY_FLYBY_TOP")
+            + fn("skyLaunchFlyby")
+        )
+        stubs = r"""
+let state = null;
+const livePause = {available:false};
+const anim = {skyLaunches:[]};
+const SHOW_ROCKET_ANIMATIONS = true, REDUCED_MOTION_QUERY = {matches:false};
+const RULES = {districts:{spaceport:{}}};
+const performance = {now:() => 0};
+const skyCoastLaw = clock => clock;
+function skyWidgetBoxes() { return []; }
+function expect(condition, message) { if (!condition) throw Error(message); }
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+"""
+        scenarios = r"""
+// The page's own caps, as milliseconds a turn. Max is none.
+const watched = pace => ({spectate:true, pace});
+expect(skyLaunchRate(watched(0)) === 4, "Max is not four times the film: " + skyLaunchRate(watched(0)));
+expect(near(skyLaunchRate(watched(100)), 3), "ten turns a second is not three times: " + skyLaunchRate(watched(100)));
+for (const pace of [1000, 2000, 5000, 10000])
+  expect(skyLaunchRate(watched(pace)) === 1, `a world at ${pace} ms a turn does not play the film as it was cut`);
+const ladder = [1000, 500, 200, 100, 0].map(pace => skyLaunchRate(watched(pace)));
+for (let index = 1; index < ladder.length; index++)
+  expect(ladder[index] > ladder[index - 1], "a faster world does not launch faster: " + ladder);
+expect(skyLaunchRate(watched(1)) < 4, "a capped world launches as fast as Max");
+// A seat somebody is playing, a live Civilization VI game and a world that
+// has not said its pace are all played as the film was cut.
+expect(skyLaunchRate({spectate:false, pace:0}) === 1, "a played seat's launch is hurried");
+expect(skyLaunchRate({spectate:true}) === 1 && skyLaunchRate(null) === 1, "an unknown pace hurried a launch");
+livePause.available = true;
+expect(skyLaunchRate(watched(0)) === 1, "a live game's launch is hurried");
+livePause.available = false;
+
+const seat = (projects, extras = {}) => ({id:2, alive:true, science_projects:projects, ...extras});
+const frame = (pace, projects, extras) => ({seed:7, spectate:true, pace, players:[seat(projects, extras)],
+  cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
+function launched(pace, mission = "launch_moon_landing") {
+  anim.skyLaunches.length = 0;
+  queueSkyLaunches(frame(pace, []), frame(pace, [mission]), 1000);
+  expect(anim.skyLaunches.length === 1, "one mission is not one launch");
+  return anim.skyLaunches[0];
+}
+// The Moon flight is 2.8 s of film: all of it at one turn a second, a third at
+// ten, a quarter at Max. The record ends when the flight does.
+for (const [pace, rate] of [[1000, 1], [100, 3], [0, 4]]) {
+  const moon = launched(pace);
+  expect(near(moon.rate, rate) && near(moon.duration, 2800 / rate) && near(moon.endsAt, 1000 + 2800 / rate),
+         `the Moon flight at ${pace} ms a turn: ` + JSON.stringify(moon));
+}
+// The landing that follows runs on the same clock as the flight that brought it.
+// (The painter leaves the landing's length on the record as `labelPause`.)
+const touchDown = launch => { launch.touchdown = {}; launch.labelPause = 2800 / launch.rate; return launch; };
+let moon = touchDown(launched(0));
+let landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
+expect(landing && near(landing.progress, .5), "at Max the landing is not a quarter of its film: " + landing?.progress);
+moon = touchDown(launched(1000));
+landing = skyLandingUnderway(2, "moon", moon.t0 + moon.duration + 350);
+expect(landing && near(landing.progress, .125), "at one turn a second the landing is not its own film: " + landing?.progress);
+
+// An expedition's arrival is a landing with no flight before it, and its
+// record lasts exactly as long as that landing does.
+anim.skyLaunches.length = 0;
+const far = {exoplanet_distance:50, victories:{science:{distance_target:50}}};
+queueSkyLaunches(frame(0, ["exoplanet_expedition"], {exoplanet_distance:49, victories:far.victories}),
+                 frame(0, ["exoplanet_expedition"], far), 5000);
+const arrival = anim.skyLaunches.find(launch => launch.mission === "arrival");
+expect(arrival && arrival.rate === 4 && near(arrival.labelPause, 700), "the arrival is not hurried: " + JSON.stringify(arrival));
+expect(near(skyLandingUnderway(2, "exo", 5350).progress, .5), "the arrival's landing is out of step with its record");
+expect(activeSkyLaunches(5699).includes(arrival) && !activeSkyLaunches(5700).includes(arrival),
+       "the arrival's record does not end with its landing");
+
+// A rocket going by another world crosses the frame at its own launch's rate.
+const stage = {left:0, top:0, right:800, bottom:500};
+const passing = {t0:100, rate:4}, unhurried = {t0:100};
+skyLaunchFlyby(passing, stage, 20); skyLaunchFlyby(unhurried, stage, 20);
+expect(near(passing.duration, 550) && near(passing.endsAt, 650), "a fly-by at Max: " + JSON.stringify(passing));
+expect(unhurried.duration === 2200 && unhurried.endsAt === 2300, "a fly-by with no rate is not the film as cut");
+
+// Laser stations finished together go up one after another, the gaps between
+// them shortened with the flights.
+anim.skyLaunches.length = 0;
+const stations = count => ({id:2, laser_stations:count});
+const sky = pace => ({spectate:true, pace, cities:[{id:1, owner:2, is_capital:true, pos:[4, 4]}], map:{tiles:[]}});
+queueSkyLaserLaunches(sky(0), sky(0), stations(3), stations(0), 1000);
+expect(anim.skyLaunches.length === 3 &&
+       anim.skyLaunches.every((launch, index) => launch.rate === 4 && near(launch.t0, 1000 + index * 225) &&
+         near(launch.duration, 800) && near(launch.endsAt, launch.t0 + 800)),
+       "a volley at Max: " + JSON.stringify(anim.skyLaunches));
+"""
+        done = subprocess.run([NODE, "-e", stubs + code + scenarios], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+
+
+    def test_a_landing_site_is_chosen_for_as_long_as_that_landing_will_take(self):
+        """A site has to face the viewer until its flag has stood a while, on a
+        world that turns the whole time. A landing played four times as fast is
+        down four times sooner, so the world has turned less by then, and ground
+        the slower landing would have lost round the back is still a seat."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin)]
+
+        code = (
+            cut(launches, "function skyLaunchMs(", "// All launch views use one silhouette vocabulary.")
+            + cut(app, "const SKY_SITE_STAYS_MS", "\n") + "\n"
+            + cut(app, "const SKY_SITE_CHOICES", "\n") + "\n"
+            + cut(app, "const SKY_TOUCHDOWN_MS", "\n") + "\n"
+            + cut(app, "function skySettleLandingSite(", "\n}\n") + "\n}\n"
+        )
+        scenarios = r"""
+const MAPW = 1000, MAPH = 800, SKY_LANDER_SCALE = .8;
+const WORLD_SPIN = true, SPEC = true, worldSpinPeriodMs = 36000;
+const SKY_LAUNCH_FLIGHTS = {moon:{body:"moon", rocket:"saturn_v"}};
+const SKY_SETTLED_SITES = new Map();
+function spinAvailable() { return true; }
+function skyGroundFade() { return 1; }
+function skyOnCanvas() { return true; }
+function skyRocketGeometry() { return {length:10}; }
+function skyLandingMarkSize() { return 10; }
+function skyWidgetBoxes() { return []; }
+function skyBodyCamera() { return {longitude:0}; }
+function skyLandingSite() { return [1, 0, 0]; }
+function hash2() { return .5; }
+// Every lens the chooser looks through, as how long from now it is for.
+let waits = [];
+function planetProject(site, lens) {
+  waits.push(Math.round(-lens.longitude / (2 * Math.PI) * worldSpinPeriodMs));
+  return {x:500, y:400, z:1};
+}
+function expect(condition, message) { if (!condition) throw Error(message); }
+function looked(launch) {
+  waits = [];
+  skySettleLandingSite(launch, {id:2}, {id:"moon", r:100, x:500, y:400}, [], 1000);
+  return waits.join(",");
+}
+// Still two seconds out: now, at arrival, flag up, and four seconds standing.
+expect(looked({t0:0, duration:3000}) === "0,2000,4800,8800",
+       "a landing played as cut is not looked ahead to its own end: " + looked({t0:0, duration:3000}));
+expect(looked({t0:0, duration:3000, rate:4}) === "0,2000,2700,6700",
+       "a landing played four times as fast is looked ahead as if it were slow: " +
+       looked({t0:0, duration:3000, rate:4}));
+"""
+        done = subprocess.run([NODE, "-e", code + scenarios], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
