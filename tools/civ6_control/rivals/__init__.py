@@ -1,4 +1,4 @@
-"""Build the standalone CIVVIS Rivals item. Only Civ VI data and scripts ship."""
+"""Build the standalone CIVVIS AI fix item. Only Civ VI data and scripts ship."""
 
 from __future__ import annotations
 
@@ -17,6 +17,9 @@ DATA = SOURCE.parents[2] / "data"
 MANIFEST = "CivvisRivals.modinfo"
 MOD_ID = "68ba6efa-9e24-4568-8a44-08180ed9d7e2"
 PUBLIC_ITEM = "3859997201"
+#: What players see. The files, the mod ID and the saved properties keep the
+#: `Rivals` spelling so subscriptions and saves from earlier versions still work.
+NAME = "CIVVIS AI fix"
 PUBLIC_DESCRIPTION = (SOURCE / "Workshop.txt").read_text(encoding="utf-8").strip()
 SPECIALISTS = ("holy", "tourist", "moonshot", "siege", "swing")
 OUTCOMES = {"religious": "holy", "culture": "tourist", "science": "moonshot",
@@ -26,11 +29,11 @@ TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion"
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
 
-Subscribe, enable CIVVIS Rivals in Additional Content, and start a new single-player or local Hot Seat game with computer opponents. Everything runs inside Civ VI.
+Subscribe, enable CIVVIS AI fix in Additional Content, and start a new single-player or local Hot Seat game with computer opponents. Everything runs inside Civ VI.
 
 The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm.
 
-After a computer turn, open Reports → CIVVIS Rivals. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
+After a computer turn, open Reports → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
 Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or difficulty bonuses. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 
@@ -97,7 +100,7 @@ def files() -> dict[str, str]:
     }
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
-        raise ValueError("Rivals manifest and payload disagree")
+        raise ValueError("AI fix manifest and payload disagree")
     return payload
 
 
@@ -109,7 +112,7 @@ def build(target: Path) -> Path:
     if target.is_symlink() or (target.exists() and (
             not target.is_dir() or any(p.name not in payload or not p.is_file() or p.is_symlink()
                                        for p in target.iterdir()))):
-        raise ValueError(f"Use an empty folder or a CIVVIS Rivals build: {target}")
+        raise ValueError(f"Use an empty folder or a CIVVIS AI fix build: {target}")
     if target.exists() and any(target.iterdir()):
         info = target / MANIFEST
         if not info.is_file() or ET.parse(info).getroot().get("id") != MOD_ID:
