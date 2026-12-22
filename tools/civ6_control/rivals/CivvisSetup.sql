@@ -4,7 +4,7 @@ INSERT INTO Parameters
    ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer, SupportsInternetMultiplayer,
    SupportsPlayByCloud)
 VALUES
-  ('CivvisLineup', 'CIVVIS Rivals', 'Give each computer opponent a specialty or practice against one playbook. Rivals switch if their victory becomes impossible.',
+  ('CivvisLineup', 'CIVVIS AI fix', 'Give each computer opponent a specialty or practice against one playbook. Opponents switch if their victory becomes impossible.',
    'CivvisLineups', 'mixed', 'Game', 'CIVVIS_LINEUP', 'GameOptions', 215, 0, 0, 0),
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);

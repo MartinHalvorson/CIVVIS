@@ -1,45 +1,47 @@
-# CIVVIS Rivals for Civilization VI
+# CIVVIS AI fix for Civilization VI
 
-**Rivals** is the standalone Workshop build. Civ VI runs the strategy scripts,
-evaluates the priorities and executes the moves. The subscription contains
-everything those opponents need. The desktop Hot Seat controller is separate.
+**CIVVIS AI fix** is the standalone Workshop build. It was called CIVVIS Rivals
+before December 22, 2026. It is the same Workshop item, so subscriptions and
+saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
+and executes the moves. The subscription contains everything those opponents
+need. The desktop Hot Seat controller is separate.
 
 ## Playing
 
-The [CIVVIS Rivals public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 installs entirely through Steam. Gathering Storm single-player on macOS
 has been tested in the game. Local Hot Seat is experimental. Internet,
 LAN and Play by Cloud games are outside this beta.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
-2. Launch Civ VI. Check **Additional Content → Mods** if Rivals isn't enabled.
+2. Launch Civ VI. Check **Additional Content → Mods** if CIVVIS AI fix isn't enabled.
 3. Start a **new single-player game** with computer opponents. For a local
    game, choose **Multiplayer → Hot Seat** and leave at least one slot set to
    **Computer**. For all five specialties, play Gathering Storm with five
    computer opponents and all victory types enabled.
 
 Play Now uses mixed rivals. In **Create Game → Advanced Setup**, choose
-**CIVVIS Rivals** to practice against one style or pick **JackOfAllTrades** for
+**CIVVIS AI fix** to practice against one style or pick **JackOfAllTrades** for
 a table that adapts to its own strengths. **Strongest** sends four of five
 opponents for science and one for culture, the paths the game's own AI wins
 with. Impossible victory paths drop out.
-The normal difficulty setting still applies. Rivals adds no bonuses. It leaves
+The normal difficulty setting still applies. AI fix adds no bonuses. It leaves
 human, minor and network players alone. Use one major AI overhaul at a time
-and keep Rivals enabled while playing a save that uses it.
+and keep AI fix enabled while playing a save that uses it.
 
 After playing a turn, open **Reports** (the scroll icon at the top right)
-and select **CIVVIS Rivals** under **Global**. The top line shows
-your lineup. **Connected** means the game has asked Rivals for a strategy
+and select **CIVVIS AI fix** under **Global**. The top line shows
+your lineup. **Connected** means the game has asked AI fix for a strategy
 and received an answer in this session. Hover for the turn or a setup hint.
 No logs or additional downloads are needed.
 
 | If the report shows | What to do |
 | --- | --- |
 | Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
-| No computer opponents | Set rival slots to **Computer** in a new game. Rivals leaves the human slots to you. |
-| Check setup | The planner encountered an error. Try a new game with only Rivals changing the AI. |
-| Unconfirmed | The report could not reach the gameplay script. Check that Rivals is enabled, then try a fresh game. |
-| No Rivals entry under Reports | Close Civ VI, let Steam finish downloading, then check **Additional Content → Mods** and start a new game. |
+| No computer opponents | Set rival slots to **Computer** in a new game. AI fix leaves the human slots to you. |
+| Check setup | The planner encountered an error. Try a new game with only AI fix changing the AI. |
+| Unconfirmed | The report could not reach the gameplay script. Check that AI fix is enabled, then try a fresh game. |
+| No CIVVIS AI fix entry under Reports | Close Civ VI, let Steam finish downloading, then check **Additional Content → Mods** and start a new game. |
 
 The **Victory pace** page compares your turn to CIVVIS tournament games.
 The shaded bars show the middle half of recorded wins of each type, scaled
@@ -60,7 +62,7 @@ off by default. A change of local player closes the panel.
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
 
-Rivals adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
+AI fix adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [early expansion](../src/ai/advanced/early_settler_floor.rs), the
 [ForwardSettle payback test](../src/ai/advanced/no_city_limit.rs), the
 [cultural core](../src/ai/advanced/culture_core_ends_expansion.rs),
@@ -71,7 +73,7 @@ Rivals adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [victory defense](../src/ai/advanced/victory_heuristics.rs). These are native
 Civ VI preferences. They influence research, construction and force composition.
 Civ VI controls exact queues, movement, targeting and votes. The simulator's
-ratings describe the source strategies. Rivals needs its own in-game benchmarks.
+ratings describe the source strategies. AI fix needs its own in-game benchmarks.
 
 At build time the compiler reads ten [Elo tables](ELO.md) and their recorded
 pool games. Two-player games use the Pangaea duel reference. Other games use
@@ -86,7 +88,7 @@ The planner reads a seat's own assets, threats it can see and public standings
 for civilizations it has met. A teammate's space projects and diplomatic points
 do not trigger countermeasures. A teammate's religion can count toward the
 shared religious victory. In a culture race, each rival needs more visitors
-than the highest domestic tourist count outside its team. Rivals compares
+than the highest domestic tourist count outside its team. AI fix compares
 progress toward each target, including in games without teams.
 
 The planner chooses a long-term objective and at most
@@ -99,13 +101,13 @@ visible tiles count. At peace, a clear report and intact garrisons let
 the empire resume its plan early. If the game cannot supply unit
 visibility, the original army-strength rule applies.
 
-Rivals count Traders and Spies in production. When an opponent reaches
+Opponents count Traders and Spies in production. When an opponent reaches
 the Moon, a rival can train a Spy to slow it down. If every city rules
 out training this turn, the rival can address another threat or keep
 working on its main plan. If a city cannot report its options, the
 usual checks on Spy capacity and current production still apply.
 
-Rivals check the recruitment list before chasing a Prophet and city
+Opponents check the recruitment list before chasing a Prophet and city
 production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
 on launches or lasers as the technology becomes available. After
@@ -125,8 +127,8 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/Rivals-stage --item 3859997201 --public-beta --note "Improve city defense and time space projects to the technologies available."
-python3 tools/civ6_control/workshop.py verify ~/Rivals-stage/content
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Improve city defense and time space projects to the technologies available."
+python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 ```
@@ -136,12 +138,12 @@ it. Public updates omit the optional cover unless `--preview PATH` is given.
 The public option rejects new IDs and the desktop companion. Private staging
 without an item ID would prepare a **new** listing. Use the existing public
 item for releases. `build OUT` produces the content folder alone. Both default
-to Rivals. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
+to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
 databases to exercise the SQL on in-memory copies. The check substitutes
 unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
 
-1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/Rivals-stage/workshop_item.vdf" +quit`.
+1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
@@ -163,7 +165,7 @@ relations. Verify in-game execution separately.
    reload, then check that playbooks still work. Test a fresh launch with
    religion and diplomacy off. Check `Database.log` and `Lua.log` when available.
 5. Test a local Hot Seat handoff. The report must close. Compare fresh games
-   against the same seeds and difficulty without Rivals before claiming
+   against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
 
 ### Measuring strength in the game
@@ -225,7 +227,7 @@ publishes per-seat settings to its shared SQLite file. The loader reads the
 settings at load. With no live controller it stays quiet. The helper commands
 `publish`, `where`, `sideload` and `unsideload` concern the companion alone.
 `sideload` writes the DLC directory and needs the game's install permissions.
-Rivals never needs these operations.
+AI fix never needs these operations.
 
 The companion ID is `97b8710f-3812-446d-b95c-c4dbb8543746`. Its scripts
 cover seats 0–5 and use `workshop_loader.lua` to load each seat's rows
@@ -238,4 +240,4 @@ For the companion's local Hot Seat probe, the existing
 `~/civvis-civ6-runs/hotseat/workshop-tools/run_workshop_probe.sh TAG [TURNS]`
 sets up two players with a stand-in in seat 0. Seat 1 takes orders only if
 the companion read its settings. That local probe tests the desktop bridge.
-Use the native AI log check above for Rivals.
+Use the native AI log check above for AI fix.

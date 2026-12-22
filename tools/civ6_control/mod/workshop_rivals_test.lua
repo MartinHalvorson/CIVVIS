@@ -5,7 +5,7 @@ local function source(name)
     local file = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files; print(files()[\"" .. name .. "\"])'"))
     local text = file:read("*a")
     file:close()
-    assert(#text > 500, "empty Rivals build: " .. name)
+    assert(#text > 500, "empty AI fix build: " .. name)
     return text
 end
 local script = source("CivvisRivals.lua")
@@ -913,4 +913,4 @@ local function handoff()
     assert(reads==3)
 end
 handoff()
-print("CIVVIS Rivals: verified the subscriber scripts, 32 victory masks, 8 lineups and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 32 victory masks, 8 lineups and local report.")

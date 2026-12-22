@@ -92,7 +92,7 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
     # establish that this match actually applied the components.
     target = modding.rsplit("Target in-game actions", 1)[-1]
     if MOD_ID not in target.lower():
-        raise ValueError("Rivals is missing from the target mods in Modding.log")
+        raise ValueError("AI fix is missing from the target mods in Modding.log")
     applied = target.rsplit("Modding Framework - Applying Components", 1)[-1]
     for token in ("UpdateDatabase - Loading CivvisPriorities.sql",
                   "Applying Component - CivvisRivalsStrategies (UpdateDatabase)",
@@ -104,9 +104,9 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
     lua_log = logs / "Lua.log"
     if lua_log.is_file():
         for line in _read(lua_log).splitlines():
-            if "CIVVIS Rivals could not plan" in line or (
+            if any(f"{name} could not plan" in line for name in ("CIVVIS AI fix", "CIVVIS Rivals")) or (
                     "Runtime Error" in line and ("CivvisRivals.lua" in line or "CivvisReport.lua" in line)):
-                raise ValueError(f"Rivals error in Lua.log: {line}")
+                raise ValueError(f"AI fix error in Lua.log: {line}")
     native = _native_seats(logs)
     ai = logs / "AI_Victories.csv"
     if not ai.is_file():
@@ -134,7 +134,7 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
             if not name.startswith("CIVVIS_") or row["Status"].strip() != "Following":
                 continue
             if name[7:] not in PRIORITIES:
-                raise ValueError(f"Unknown Rivals strategy {name} in AI_Victories.csv")
+                raise ValueError(f"Unknown AI fix strategy {name} in AI_Victories.csv")
             player = int(row["Player"])
             if player not in native:
                 raise ValueError(f"Seat {player} followed {name} but is not a major computer opponent")
@@ -143,7 +143,7 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
         raise ValueError("No native AI logged Following a CIVVIS strategy")
     missing = native - {seat for seat, _ in following}
     if missing:
-        raise ValueError(f"No Rivals strategy yet for computer seats {sorted(missing)}. Play another turn.")
+        raise ValueError(f"No AI fix strategy yet for computer seats {sorted(missing)}. Play another turn.")
     return {"native_seats": sorted(native), "native_following": sorted(following)}
 
 
@@ -176,23 +176,23 @@ def subscription(logs: Path, item: str | None = None) -> dict:
             if name.casefold() == "civvisrivals.lua":
                 paths.add(folder + sep + MANIFEST)
     if not paths:
-        raise ValueError("Civ VI did not load Rivals. Check the subscription and Additional Content.")
+        raise ValueError("Civ VI did not load AI fix. Check the subscription and Additional Content.")
     if len(paths) != 1:
-        raise ValueError("Multiple copies of Rivals loaded. Test with only the subscribed item.")
+        raise ValueError("Multiple copies of AI fix loaded. Test with only the subscribed item.")
     path = paths.pop()
     match = re.search(rf"/steamapps/workshop/content/{env.STEAM_APP_ID}/([1-9]\d*)/{re.escape(MANIFEST)}$",
                       path, re.I)
     if not match or path.startswith("//") or not Path(path).is_absolute() or ".." in Path(path).parts:
-        raise ValueError("Rivals did not load from a local Civilization VI Steam Workshop item")
+        raise ValueError("AI fix did not load from a local Civilization VI Steam Workshop item")
     detected = match.group(1)
     if item is not None and detected != item:
         raise ValueError(f"Loaded Workshop item {detected}, expected {item}")
     if "ModdingUpdateConfigurationDatabase - Loading CivvisSetup.sql" not in modding:
-        raise ValueError("Civ VI did not load the Rivals setup options")
+        raise ValueError("Civ VI did not load the AI fix setup options")
     if "Target in-game actions" not in modding or "Modding Framework - Applying Components" not in modding:
         raise ValueError("Start a new match and let Civ VI apply the game components")
     if "Applying Component - CivvisControlAgentUI" in modding:
-        raise ValueError("The desktop controller is also active. Test Rivals on its own.")
+        raise ValueError("The desktop controller is also active. Test AI fix on its own.")
     content = Path(path).parent
     if content.is_symlink():
         raise ValueError("The subscription directory is a symlink")
@@ -216,7 +216,7 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None) -
     for name, text in payload.items():
         path = content / name
         if path.is_symlink() or not path.is_file() or path.read_bytes() != text.encode("utf-8"):
-            raise ValueError(f"{name} differs from the Rivals build")
+            raise ValueError(f"{name} differs from the AI fix build")
         hashes[name] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result = {"payload_sha256": hashes}
     if cache:
