@@ -840,24 +840,8 @@ impl AdvancedAi {
                     posts.push((uid, post(now, role)));
                 }
                 None => {
-                    // Out of reach of every tile near the city this turn:
-                    // march on the nearest open one.
-                    if g.wdist(here, at) > 2 {
-                        let goal = g
-                            .wdisk(at, 2)
-                            .into_iter()
-                            .filter(|tile| *tile != at && open_for(g, pid, uid, *tile))
-                            .min_by_key(|tile| (g.wdist(*tile, here), *tile));
-                        if let Some(goal) = goal {
-                            let _ = g.apply(
-                                pid,
-                                &Action::MoveTo {
-                                    unit: uid,
-                                    to: goal,
-                                },
-                            );
-                        }
-                    }
+                    // Out of reach of every tile near the city this turn.
+                    self.hold_march(g, pid, uid, at);
                     let now = g.units.get(&uid).map(|unit| unit.pos).unwrap_or(here);
                     posts.push((uid, post(now, HoldRole::March)));
                 }
@@ -1024,6 +1008,27 @@ impl AdvancedAi {
             self.base.fortify_or_stop(g, pid, uid);
         }
         Some(false)
+    }
+
+    /// Walk a soldier that cannot reach the city this turn towards it, as far
+    /// as this turn's movement goes, until it stands within two tiles.
+    ///
+    /// ⚠ `Action::MoveTo` takes only a tile the unit can finish on this turn
+    /// (`Game::path_to`). Until 2026-12-22 the march asked it for a tile beside
+    /// the city, was refused, and the hold then fortified the soldier where it
+    /// stood, every turn. In 40 live games replayed to turn 75, 24 had such
+    /// soldiers: 1,109 soldier-turns.
+    fn hold_march(&self, g: &mut Game, pid: usize, uid: u32, at: Pos) {
+        // No unit has this many moves; the bound only stops a loop.
+        for _ in 0..8 {
+            let walking = g
+                .units
+                .get(&uid)
+                .is_some_and(|unit| unit.moves_left > 0.0 && g.wdist(unit.pos, at) > 2);
+            if !walking || !self.base.step_toward_range(g, pid, uid, at, 2) {
+                return;
+            }
+        }
     }
 
     /// One blow from the post, if the doctrine allows one; `Some(true)` when
@@ -1802,22 +1807,7 @@ impl AdvancedAi {
                     posts.push((uid, post(now, role)));
                 }
                 None => {
-                    if g.wdist(here, at) > 2 {
-                        let goal = g
-                            .wdisk(at, 2)
-                            .into_iter()
-                            .filter(|tile| *tile != at && open_for(g, pid, uid, *tile))
-                            .min_by_key(|tile| (g.wdist(*tile, here), *tile));
-                        if let Some(goal) = goal {
-                            let _ = g.apply(
-                                pid,
-                                &Action::MoveTo {
-                                    unit: uid,
-                                    to: goal,
-                                },
-                            );
-                        }
-                    }
+                    self.hold_march(g, pid, uid, at);
                     let now = g.units.get(&uid).map(|unit| unit.pos).unwrap_or(here);
                     posts.push((uid, post(now, HoldRole::March)));
                 }

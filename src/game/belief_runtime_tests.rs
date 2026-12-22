@@ -1484,7 +1484,7 @@ fn establish_religion(game: &mut Game, city: u32, beliefs: &[&str]) -> String {
 fn the_pantheon_charges_exactly_what_it_asked_for() {
     // ⚠⚠ #1044 made the CHECK speed-aware and left the SPEND a bare 25.0, so on
     // every speed but Standard the engine demanded one price and took another —
-    // Online asks 12.5 and took 25, dropping a founder at 13 faith to -12. That
+    // Online asked 12.5 and took 25, dropping a founder at 13 faith to -12. That
     // is worse than both being wrong together, because the check licenses a
     // purchase the charge then cannot honour.
     let (mut game, _) = game_with_capitals(91_762);
@@ -1494,8 +1494,8 @@ fn the_pantheon_charges_exactly_what_it_asked_for() {
     let belief = *game.rules.beliefs.pantheon.keys().next().unwrap();
     assert!(game.do_choose_pantheon(0, &belief).is_ok());
     assert_eq!(
-        game.players[0].faith, 0.5,
-        "13 faith minus Online's 12.5 price; a bare 25.0 would leave -12"
+        game.players[0].faith, 1.0,
+        "13 faith minus Online's price of 12; a bare 25.0 would leave -12"
     );
 
     // Standard still pays 25, so the default speed is untouched.
@@ -1605,19 +1605,19 @@ fn the_pantheon_price_follows_the_game_speed_like_every_other_cost() {
     game.game_speed = crate::setup::GameSpeed::Online;
     assert_eq!(
         game.pantheon_faith_cost(),
-        12.5,
-        "Online pays half, and 12.5 is the price the host was charging"
+        12.0,
+        "Online pays half, in whole Faith: the host offers the pantheon at 12"
     );
 
     // The gate and the action must agree, or one of them is decorative.
     game.players[0].pantheon = None;
-    game.players[0].faith = 13.0;
+    game.players[0].faith = 12.0;
     let belief = *game.rules.beliefs.pantheon.keys().next().unwrap();
     assert!(
         game.legal_actions(0)
             .iter()
             .any(|action| matches!(action, Action::ChoosePantheon { .. })),
-        "13 faith on Online is above the real price and must offer the action"
+        "12 faith on Online is the real price and must offer the action"
     );
     assert!(game.do_choose_pantheon(0, &belief).is_ok());
 

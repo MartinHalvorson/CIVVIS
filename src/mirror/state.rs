@@ -706,6 +706,10 @@ pub struct StateCity {
     /// Absent for ordinary growth preferences and after a completed release.
     #[serde(default)]
     pub food_focus_rescue_turn: Option<u32>,
+    /// Citizens the city had when the bridge favoured its Food at exactly zero
+    /// surplus. Absent for every other request and on older mods.
+    #[serde(default)]
+    pub food_focus_stalled_pop: Option<i32>,
     /// The same readings for a Production preference
     /// (`settler-pump-leans-on-production`). `None` from a mod that takes no
     /// Production focus, which is every mod before that half lands.

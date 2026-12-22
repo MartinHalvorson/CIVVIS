@@ -38,6 +38,88 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-22: how the tournament binary is built, on mbp-m5-pro-64
+
+Four ways to build the same `gene_screen`, each played against its control on
+the same seeds with both arms running at once, so that other load falls on
+both. Every pair played identical games. The first three rows differ from
+their control in one option only.
+
+| Build option | Control | Pairs x games | Instructions | Cycles (standard error) |
+|---|---|---:|---:|---:|
+| Profile-guided | plain release | 16 x 3 | -11.0% | -6.4% (0.17) |
+| `panic=abort` | plain `ci` | 18 x 3 | -1.2% | -1.4% (0.13) |
+| `panic=abort` | profile-guided | 15 x 3 | -2.9% | **-1.8% (0.09)** |
+| `-Ctarget-cpu=native` | plain `ci` | 18 x 3 | | +0.2% |
+
+`tools/continuous_batch_scheduler.py` now builds the pinned binary with a
+profile and `panic=abort` together. Only that build aborts. `Cargo.toml` is
+unchanged, because the server and `defence_replay` catch panics and must go on
+doing so. A batch loses nothing: a panicking game already ended its segment,
+and finished games are written straight to the file, with no buffer to flush.
+
+Two things that did not help: mimalloc 2 in place of 3 (+0.1% cycles, 0.21;
+15 x 3), and nine one-thread processes in place of nine threads of one process
+(four alternating rounds of 36 games; neither was faster in every round).
+
+## 2026-12-22: which of the board caches pay, counted in cycles
+
+The 2026-12-16 section below judged a cache by its instructions, because the
+cycles were too noisy to use. They are not when both arms run at the same
+time on the same seeds, and they tell a different story: a table that saves
+instructions can still lose, because reading it pushes something else out of
+the processor's own cache.
+
+Each of 22 thread-local caches got an off switch. 96 pairs of 3 tournament
+games (victory-mask rotation, seeds 20261145000000 on, `ci` profile,
+`mbp-m5-pro-64`, 8 processes at once, load 40) each played the build as it
+was against the same build with a random half of the switches off. A
+regression over the pairs gives every cache's own effect. All 96 pairs played
+identical games.
+
+| Cache turned off | Cycles (standard error) | Instructions |
+|---|---:|---:|
+| `CITY_YIELDS_BOARD_CACHE` | **-2.14%** (0.10) | -0.93% |
+| `TLS_RAYS_FROM` | **-0.63%** (0.09) | -0.07% |
+| `VISION_FRAME_TLS` | -0.32% (0.11) | -0.02% |
+| `LOYALTY_INDEX_CACHE` | -0.25% (0.11) | -0.01% |
+| `OWNER_TILE_YIELD_CTX_TLS` | -0.20% (0.11) | +0.17% |
+| `STRATEGIC_RATE_TLS` | -0.10% (0.09) | +0.26% |
+| `HOUSED_GW_PIECES_BOARD_CACHE` | -0.07% (0.09) | +0.07% |
+| `PRODUCIBLE_FAST_CACHE` | -0.05% (0.09) | -0.03% |
+| `CLOSED_BORDERS_BITS_CACHE` | -0.05% (0.10) | +0.02% |
+| `ZONE_CACHE` | +0.00% (0.10) | +0.24% |
+| `GW_SLOTS_BOARD_CACHE` | +0.03% (0.11) | +0.30% |
+| `HOUSED_GW_BOARD_CACHE` | +0.06% (0.10) | +0.18% |
+| `DISTRICT_YIELD_CACHE` | +0.08% (0.10) | +0.01% |
+| `TILE_DIFF_CACHE` | +0.14% (0.09) | +0.25% |
+| `PRODUCIBLE_ITEMS_BOARD_CACHE` | +0.16% (0.11) | +0.24% |
+| `BUILDER_CANDS_TLS` | +0.20% (0.10) | +0.26% |
+| `UNREACHABLE_COMPONENT_CACHE` | +0.23% (0.10) | +0.07% |
+| `EMPIRE_LUXURY_NAMES_TLS` | +0.24% (0.10) | +0.37% |
+| `LUXURY_ALLOC_BOARD_CACHE` | +0.25% (0.10) | +0.47% |
+| `ADJ_YIELD_MASK_TLS` | +0.40% (0.11) | +0.32% |
+| `ROUTE_CITY_MASK_CACHE` | +0.41% (0.10) | +0.86% |
+| `SETTLER_LENS_TLS` | **+1.00%** (0.09) | +0.81% |
+
+For every cache but the first, "off" still built the key it would have looked
+up, so removing one outright saves a little more than its row says. With 22
+rows, one near two standard errors is not evidence by itself.
+
+**The city-yields cache is gone.** Over 200,000 reads in three games it
+answered 28%. Every read built a key, at about 2.9 microseconds, and a miss
+then computed the yields, at about 8.8. Its table was 256 sets of eight
+entries for each worker thread. Removing it and its key, tile signatures,
+reconciliation and audit (3,060 lines) was read on its own afterwards:
+
+| Removed against kept | Games | Cycles | Instructions |
+|---|---:|---:|---:|
+| Tournament | 16 pairs of 3 | -2.3% (0.09) | -1.0% |
+| civvis.ai's world (`--workload site`, 120 turns) | 8 pairs | -2.0% [-2.8, -1.0] | -0.6% |
+
+The yields kept inside one read-only pass and across passes of one turn
+(`query_memo`, `keep_rival_yields`, `keep_own_yields`) are unchanged.
+
 ## 2026-12-16: seven speed changes that save 0.2% between them, and the count that shows it
 
 Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or

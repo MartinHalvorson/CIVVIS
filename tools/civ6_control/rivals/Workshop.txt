@@ -13,7 +13,9 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 No extra app or configuration files. Keep Rivals enabled when continuing a save. Use one major AI overhaul at a time.
 
 [h2]What changed in Rivals 4[/h2]
-Computer opponents react to visible ranged attackers near their cities. Once at peace, they can resume their main plan as soon as the threat clears. They count Traders and Spies under construction, check whether a Great Prophet is still available and adjust space priorities as they unlock projects.
+Computer opponents react to visible ranged attackers near their cities. Once at peace, they can resume their main plan as soon as the threat clears. They count Traders and Spies in production, check for a Great Prophet and adjust space priorities as they unlock projects.
+
+When another civilization reaches the Moon, rivals check whether a city can train a Spy. If none can, they can respond to another threat and check again next turn.
 
 In team games, computer players recognize their teammates' contributions to a shared victory. In a culture race they watch which opponent is closest to the required number of tourists.
 

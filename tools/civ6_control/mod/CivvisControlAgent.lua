@@ -1547,7 +1547,18 @@ local function survey()
 			end
 			return #types > 0 and types or nil;
 		end, nil),
-		players = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1),
+		-- A reload runs the survey again. Eliminations leave the survivors'
+		-- original ids intact, so the mirror still needs all starting slots.
+		-- ClimateScreen.lua:812 supplies this roster. Read only its length.
+		-- The rivals export still uses living players we have met.
+		players = (function()
+			local alive = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1);
+			local ok, original = pcall(function() return PlayerManager.GetWasEverAliveMajors(); end);
+			if ok and type(original) == "table" and #original > alive and #original > 0 then
+				return #original;
+			end
+			return alive;
+		end)(),
 		-- Reserve every configured city-state seat in the persistent mirror. The
 		-- `minors` state list contains only actors already met, so sizing from that
 		-- list on turn 1 leaves nowhere to put a city-state discovered later.
@@ -8786,12 +8797,13 @@ end;
 -- PARAM_YIELD_TYPE and PARAM_DATA0=1/0. Preserve other yield preferences and
 -- release only a Food preference this bridge requested. A successful request
 -- is not readback: keep release ownership until IsFavoredYield says false.
-CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {}, rescueTurn = {} };
+CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {}, rescueTurn = {}, stalledPop = {} };
 CivvisCitizenGrowth.forget = function(key)
 	CivvisCitizenGrowth.managed[key] = nil;
 	CivvisCitizenGrowth.cities[key] = nil;
 	CivvisCitizenGrowth.blocked[key] = nil;
 	CivvisCitizenGrowth.rescueTurn[key] = nil;
+	CivvisCitizenGrowth.stalledPop[key] = nil;
 end;
 CivvisCitizenGrowth.facts = function(city)
 	return try(function()
@@ -8877,6 +8889,7 @@ CivvisCitizenGrowth.read = function(city, final)
 	facts.releaseBlocked = phase == "releasing" or phase == "recovering"
 		or CivvisCitizenGrowth.blocked[key] ~= nil;
 	facts.rescueTurn = CivvisCitizenGrowth.rescueTurn[key];
+	facts.stalledPop = CivvisCitizenGrowth.stalledPop[key];
 	return facts;
 end;
 CivvisCitizenGrowth.request = function(city, enable)
@@ -8917,6 +8930,11 @@ CivvisCitizenGrowth.request = function(city, enable)
 		if previous == nil then CivvisCitizenGrowth.cities[before.key] = nil; end
 	elseif enable then
 		CivvisCitizenGrowth.rescueTurn[before.key] = rescueTurn;
+		-- Favoured at zero surplus: the Food it gains is the focus at work, so
+		-- the order side holds the focus until one more citizen arrives.
+		local stalled = type(before.surplus) == "number" and math.abs(before.surplus) <= 1e-6
+			and type(before.pop) == "number";
+		CivvisCitizenGrowth.stalledPop[before.key] = stalled and before.pop or nil;
 	end
 	return ok, why;
 end;
@@ -10213,6 +10231,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			food_focus_managed = foodFocus and foodFocus.managed,
 			food_focus_release_blocked = foodFocus and foodFocus.releaseBlocked,
 			food_focus_rescue_turn = foodFocus and foodFocus.rescueTurn,
+			food_focus_stalled_pop = foodFocus and foodFocus.stalledPop,
 			production_favored = productionFocus and productionFocus.favored,
 			production_disfavored = productionFocus and productionFocus.disfavored,
 			production_focus_managed = productionFocus and productionFocus.managed,
@@ -20135,6 +20154,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			DiplomacyManager.RequestSession(pid, subject, verb);
 		end);
 		if ok then peaceAsked[key] = turn; end
+		-- `friendship-asks-the-neutral` holds the friendship until this mission
+		-- is answered, so it needs one more frame. See `CivvisFrames.contact`.
+		if ok and cfg.FriendshipAsksNeutral == true and missionState == "DIPLO_STATE_NEUTRAL" then
+			CivvisFrames.contact = { subject = subject, polls = 0 };
+		end
 		return ok, ok and "delegation_asked" or "throw";
 	end
 
@@ -20810,8 +20834,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 							end, nil) or nil;
 							local key = "RESOURCES:" .. tostring(entry.ForType);
 							local selling = false;
-							for _, other in pairs(trade.pending) do
+							for rival, other in pairs(trade.pending) do
 								if other.gave ~= nil and other.gave[key] ~= nil then selling = true; end
+								-- Another rival is being asked for this type now: a second
+								-- copy adds no Amenity.
+								if rival ~= subject and other.want == key and other.turn == turn then selling = true; end
 							end
 							local untried = not trade.unpricedLuxury(subject, row.ResourceType, turn);
 							if owned == 0 and not selling and ((untried and not fresh)
@@ -31081,6 +31108,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.movers = 0;
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
+	CivvisFrames.contact = nil;
 	-- True once the turn declined its next frame: `settleTurn` is called
 	-- again on every later tick of the turn (blockers, end-turn retries),
 	-- and the sweep must not run on each of them.
@@ -31311,7 +31339,33 @@ CivvisFrames.why = function()
 	if current < CivvisFrames.replanMax() and CivvisFrames.requested then
 		return "air_assault";
 	end
+	-- One frame past the cap: a rival is often met by the cap's last move.
+	if CivvisFrames.contact ~= nil and CivvisFrames.replanMax() > 0
+			and current <= CivvisFrames.replanMax() then
+		return "contact";
+	end
 	return nil;
+end;
+
+-- `friendship-asks-the-neutral`: a mission went to a Neutral rival this frame,
+-- and the friendship that follows it is asked on a later one. Nothing else
+-- opened that frame when the rival was met on the turn's last: Immortal
+-- civvis-t12-20261222T090359Z sent the Inca a Delegation at t117 and never
+-- asked, and they read Unfriendly at t118. 49 of 298 Neutral contacts of
+-- 2026-12-20..22 had no later frame. So the mission opens one (reason
+-- `contact`), once its own scene has closed: the engine runs one session at a
+-- time. Rivals answered 275 missions in 0.12 s at the median, 1.65 s at p99.
+CivvisFrames.contactWaits = function(pid)
+	local contact = CivvisFrames.contact;
+	if contact == nil or CivvisFrames.why() ~= "contact" then return false; end
+	if try(function()
+		return DiplomacyManager.FindOpenSessionID(pid, contact.subject);
+	end, nil) == nil then return false; end
+	local now = try(function() return CivvisClock.now(); end, nil);
+	contact.since = contact.since or now;
+	contact.polls = contact.polls + 1;
+	-- A scene that never closes, or a stalled clock, must not hold the turn.
+	return contact.polls < 240 and (now == nil or now - contact.since < 2);
 end;
 
 CivvisFrames.wanted = function()
@@ -31326,7 +31380,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	if not CivvisFrames.strikesSettled(turn) then return false; end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
 	if not CivvisFrames.formationsSettled(pid, turn) then
-		if reason == "revealed" or reason == "air_assault" then
+		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
 			CivvisFrames.formationFrameReason = reason;
 		end
 		return false;
@@ -31349,6 +31403,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.revealed = 0;
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
+	CivvisFrames.contact = nil;
 	awaiting.done = false;
 	awaiting.polls = 0;
 	awaiting.ticks = 0;
@@ -32934,6 +32989,7 @@ local function settleTurn(player, pid, turn, playFallback)
 				CivvisFrames.begin(player, pid, turn, "strike", true);
 				return false;
 			end
+			if CivvisFrames.contactWaits(pid) then return false; end
 			CivvisFrames.observe(player, pid, turn);
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);

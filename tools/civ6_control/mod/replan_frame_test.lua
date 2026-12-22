@@ -32,7 +32,9 @@ end
 --      counters; the cap holds after `ReplanFrames` frames;
 --   4. revealed ground with NO movement left opens nothing;
 --   5. a strike still opens a `combat_frame` under `ReplanFrames` alone;
---   6. with `ReplanFrames` unset, `observe` is inert and a reveal opens nothing.
+--   6. with `ReplanFrames` unset, `observe` is inert and a reveal opens nothing;
+--   7. a mission to a Neutral rival opens one more frame, past the cap too,
+--      after the mission's own scene has closed (bounded wait).
 --
 -- Run: lua5.1 tools/civ6_control/mod/replan_frame_test.lua
 
@@ -299,6 +301,46 @@ revealed[key(0, 1)] = true
 frames.observe(player, PID, 12)
 check("default off: observe counts nothing", frames.revealed, 0)
 check("default off: no frame wanted", frames.wanted(), false)
+
+-- 7. `friendship-asks-the-neutral`: a mission to a Neutral rival opens one
+-- more frame, past the cap too, once the mission's own scene has closed.
+CivvisControlConfig.ReplanFrames = 2
+frames.reset()
+check("no mission: no contact frame", frames.wanted(), false)
+frames.current = 2
+frames.contact = { subject = 4, polls = 0 }
+check("a contact wants a frame past the cap", frames.why(), "contact")
+local openScene, clock = 77, 100
+DiplomacyManager = { FindOpenSessionID = function(_, other) return other == 4 and openScene or nil end }
+local realNow = rawget(_G, "CivvisClock").now
+rawget(_G, "CivvisClock").now = function() return clock end
+check("an open scene is waited for", frames.contactWaits(PID), true)
+clock = 101.9
+check("...while it stays open", frames.contactWaits(PID), true)
+clock = 102
+check("...for two seconds at most", frames.contactWaits(PID), false)
+frames.contact = { subject = 4, polls = 0 }
+rawget(_G, "CivvisClock").now = function() return nil end
+local polls = 0
+while frames.contactWaits(PID) do polls = polls + 1; assert(polls < 1000, "unbounded wait") end
+check("a stalled clock is bounded by polls", polls, 239)
+rawget(_G, "CivvisClock").now = realNow
+openScene = nil
+frames.contact = { subject = 4, polls = 0 }
+check("a closed scene is not waited for", frames.contactWaits(PID), false)
+beginFrame(12)
+check("the contact frame opened", frames.current, 3)
+check("...as a replan_frame naming it", has(lastEvent("replan_frame"), '"reason":"contact"'), true)
+check("...and is spent", frames.contact, nil)
+frames.contact = { subject = 5, polls = 0 }
+check("a second contact opens no fourth frame", frames.wanted(), false)
+check("...and holds nothing", frames.contactWaits(PID), false)
+frames.reset()
+check("a new turn drops the contact", frames.contact, nil)
+frames.contact = { subject = 4, polls = 0 }
+CivvisControlConfig.ReplanFrames = nil
+check("without replan frames a contact opens nothing", frames.wanted(), false)
+frames.reset()
 
 -- Production repair uses the same stamped handshake even after combat frames
 -- have reached their cap, and never spends unbounded time on an empty queue.

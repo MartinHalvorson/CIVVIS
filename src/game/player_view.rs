@@ -324,8 +324,7 @@ impl TerrainFlagsTable {
         // a housed work pays its city Culture. So Printing's
         // `writing_tourism_pct` moves city yields although it names Tourism:
         // it was skipped here, and a city's cached Culture outlived its owner
-        // learning Printing (`CIVVIS_CITY_YIELDS_CACHE_AUDIT`, 8-player Deity
-        // Islands, turn 108).
+        // learning Printing (8-player Deity Islands, turn 108).
         let non_yield_tree_effect = |k: &str| {
             k.starts_with("harvest_")
                 || k.starts_with("chop_")

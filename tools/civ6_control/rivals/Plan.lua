@@ -107,7 +107,7 @@ local function counter(s, lane)
     if s.rivalDvp and s.rivalDvp >= s.goal - 4 and lane ~= "swing" then
         consider("swing", "DENY_VOTE", 80 + 3 * (4 + s.rivalDvp - s.goal))
     end
-    if s.rivalSpace and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
+    if s.rivalSpace and not s.spyBlocked and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
         consider("moonshot", "DENY_SPACE", s.rivalLaunched and 90 or 68)
     end
     if s.rivalTour and lane ~= "tourist" then
