@@ -1287,3 +1287,35 @@ two interleaved pairs `A1, B1, A2, B2`, turns 55-75, 177-180 units, 49-52 cities
 
 `beta/lean_page_test.py` checks all four lean-mode CSS rules and their selector
 specificity.
+
+## The sky was clipped to the stage every frame (2026-12-22)
+
+A shape on a 2D canvas is cheap when the graphics processor can draw it
+itself. A clip with a hole in it, or one path made of squares all over the
+stage, it cannot: the browser paints a mask as large as the shape's bounds in
+ordinary memory and uploads it, on the graphics process's one thread, on every
+frame. The page's own clock sees none of that (the script's part is half a
+millisecond either way), so no budget the viewer keeps can notice it.
+
+The sky did both. The stars were four paths of some thirty squares each, inside
+a clip of the whole stage less the Earth's disc. The satellites' orbits, late
+in a game and at any zoom, were stroked inside the same clip.
+
+- A star is asked whether it is on the disc and filled as a square of its own.
+- An orbit is an ellipse about the disc's own centre, so where it crosses the
+  edge of the disc is known (`drawSkySatelliteOrbitPath`), and only the arcs
+  outside it are stroked.
+
+| graphics process, ms a frame over an empty one (4 GB Snapdragon laptop, 1536x772 at 1.25) | before | now |
+|---|---|---|
+| stars, the globe drawn back (radius under 96 px) | 16.0 (46-52 frames a second) | 0 (60) |
+| six orbits | 3.5 | 0 |
+
+Measured in a bare page holding both versions of the two functions, each run
+twice, forwards and then backwards. Of the pixels either version inks, at four
+turns of the globe, none differ by more than 46 levels of 255: the softness of
+a star's edge, and an orbit cut square where it meets the disc.
+
+The natural wonders' outlines and art are the same kind of ink, on the default
+view: about 3.8 ms a frame in the same page with the art approximated. They are
+not changed here.
