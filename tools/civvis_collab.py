@@ -3191,6 +3191,65 @@ def wait_for_local_live_build(
     return False
 
 
+def _target_in_use(target: Path) -> bool:
+    """True if any live process references `target` (fails closed if ps fails)."""
+    resolved = str(target.resolve())
+    ps_bin = "/bin/ps" if os.path.exists("/bin/ps") else (shutil.which("ps") or "ps")
+    try:
+        ps = subprocess.run([ps_bin, "-axo", "command="], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if ps.returncode != 0 or not ps.stdout:
+        return True
+    if resolved in ps.stdout or str(target) in ps.stdout:
+        return True
+    lsof_bin = "/usr/sbin/lsof" if os.path.exists("/usr/sbin/lsof") else shutil.which("lsof")
+    if lsof_bin:
+        try:
+            lsof = subprocess.run([lsof_bin, "-n", "-P", "-d", "cwd,txt", "-Fn"],
+                                  capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return True
+        if not lsof.stdout:
+            return True
+        for line in lsof.stdout.splitlines():
+            if not line.startswith("n/"):
+                continue
+            opened = os.path.realpath(line[1:])
+            if opened == resolved or opened.startswith(resolved + "/"):
+                return True
+    return False
+
+
+def prune_merged_worktree_target(repo: Path) -> bool:
+    """Delete `target/` in a clean, merged linked task worktree to reclaim build cache.
+
+    Leaves the worktree directory itself in place so the caller's shell cwd
+    remains valid, and never touches the primary clone, the managed main
+    worktree, a dirty worktree, or a cache referenced by a live process.
+    """
+    target = repo / "target"
+    if not target.is_dir() or target.is_symlink():
+        return False
+    # Linked worktrees have a `.git` file; the primary clone has a `.git` dir.
+    if not (repo / ".git").is_file():
+        return False
+    try:
+        if repo.resolve() == main_worktree(repo).resolve():
+            return False
+    except CommandError:
+        return False
+    if git(repo, "status", "--porcelain", check=False):
+        return False
+    if _target_in_use(target):
+        return False
+    shutil.rmtree(target, ignore_errors=True)
+    if not target.exists():
+        print(f"pruned merged worktree build cache: {target}")
+        return True
+    return False
+
+
 def finish_ship(
     repo: Path,
     *,
@@ -3212,6 +3271,10 @@ def finish_ship(
     if deletion.returncode:
         print("remote branch was already deleted or could not be deleted")
     fetch_main(repo)
+    try:
+        prune_merged_worktree_target(repo)
+    except (CommandError, OSError):
+        pass
     wait_for_local_live_build(
         repo,
         merged_sha,
@@ -4329,7 +4392,8 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"draft PR: {result.stdout.strip()}")
     if shared:
         print(shared)
-    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(), *site_near_budget()):
+    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(),
+                 *site_near_budget(), *disk_low_space(root)):
         print(line)
     return 0
 
@@ -4914,6 +4978,32 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
         return []
 
 
+#: Free-space floor below which `start` prints an advisory low-disk note.
+LOW_DISK_NOTICE_BYTES = 50 * 1024 ** 3
+
+
+def disk_low_space(path: Optional[Path] = None, *,
+                   threshold_bytes: int = LOW_DISK_NOTICE_BYTES) -> List[str]:
+    """One advisory line when the volume holding the clone is low on free space.
+
+    Advisory only: never blocks starting a task, and returns [] if disk usage
+    cannot be read.
+    """
+    try:
+        free = shutil.disk_usage(path or Path.home()).free
+    except OSError:
+        return []
+    if free >= threshold_bytes:
+        return []
+    free_gib = free / (1024 ** 3)
+    floor_gib = threshold_bytes / (1024 ** 3)
+    return [
+        f"note: low disk space: {free_gib:.1f} GiB free on this volume (< {floor_gib:.0f} GiB). "
+        "Run `python3 tools/ops/civvis_cache_prune.py --dry-run` or "
+        "`python3 tools/civvis_collab.py maintain --dry-run` to inspect reclaimable caches and Git pack bloat."
+    ]
+
+
 def parse_worktrees(raw: str) -> List[Dict[str, str]]:
     rows: List[Dict[str, str]] = []
     current: Dict[str, str] = {}
@@ -5327,6 +5417,211 @@ def exclude_ledger_from_default_fetch(root: Path) -> None:
 # stalled transfer may also be old, so age alone never authorizes removal.
 PACK_GRACE_SECONDS = 3600
 SYNC_RESERVE_BYTES = 2 * 1024 ** 3
+#: Foreground Git maintenance thresholds. CIVVIS runs git with `gc.auto=0` to
+#: avoid background auto-gc fork crashes on macOS, so packs and loose objects
+#: accumulate unless compacted explicitly in the foreground under FreshnessLock.
+MAINTAIN_PACK_THRESHOLD = 500
+MAINTAIN_LOOSE_THRESHOLD = 20_000
+#: Fast O(1) trigger on `objects/00` (80 * 256 ~= 20,480 loose objects) so
+#: healthy scheduled refreshes do not spawn `git count-objects`.
+MAINTAIN_LOOSE_FANOUT_TRIGGER = 80
+MAINTAIN_INTERVAL_SECONDS = 7 * 24 * 3600
+MAINTAIN_HEADROOM_BYTES = 10 * 1024 ** 3
+
+
+def maintenance_state_path(repo: Path) -> Path:
+    return freshness_dir(repo) / "maintenance.json"
+
+
+def read_maintenance_state(repo: Path) -> Dict[str, Any]:
+    path = maintenance_state_path(repo)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def git_object_stats(repo: Path) -> Dict[str, int]:
+    """Parse `git count-objects -v` into counts and byte sizes."""
+    raw = git(repo, "count-objects", "-v")
+    values: Dict[str, int] = {}
+    for line in raw.splitlines():
+        key, _, rest = line.partition(":")
+        if not rest:
+            continue
+        try:
+            values[key.strip()] = int(rest.strip())
+        except ValueError:
+            continue
+    return {
+        "packs": values.get("packs", 0),
+        "loose": values.get("count", 0),
+        "size_pack_bytes": values.get("size-pack", 0) * 1024,
+        "size_loose_bytes": values.get("size", 0) * 1024,
+    }
+
+
+def needs_pack_maintenance_quick(common: Path) -> bool:
+    """Cheap filesystem check for pack/loose accumulation without spawning git."""
+    pack_dir = common / "objects" / "pack"
+    if pack_dir.is_dir():
+        try:
+            packs = sum(1 for e in os.scandir(pack_dir) if e.name.endswith(".pack"))
+            if packs >= MAINTAIN_PACK_THRESHOLD:
+                return True
+        except OSError:
+            pass
+    fanout = common / "objects" / "00"
+    if fanout.is_dir():
+        try:
+            if sum(1 for _ in os.scandir(fanout)) >= MAINTAIN_LOOSE_FANOUT_TRIGGER:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _run_maintenance_locked(
+    root: Path,
+    common: Path,
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Run safe foreground repack/prune/rerere-gc while caller holds FreshnessLock."""
+    before = git_object_stats(root)
+    free_before = shutil.disk_usage(common).free
+    over_threshold = (
+        before["packs"] >= MAINTAIN_PACK_THRESHOLD
+        or before["loose"] >= MAINTAIN_LOOSE_THRESHOLD
+    )
+    report: Dict[str, Any] = {
+        "attempted_at": utc_now(),
+        "before": before,
+        "free_before_bytes": free_before,
+        "needed": over_threshold,
+        "ran": False,
+        "dry_run": dry_run,
+    }
+    if not force:
+        if not over_threshold:
+            report["skipped"] = "pack and loose object counts are below maintenance thresholds"
+            return report
+        previous = read_maintenance_state(root)
+        last_at = previous.get("completed_at")
+        if isinstance(last_at, str) and last_at:
+            try:
+                elapsed = (
+                    dt.datetime.now(dt.timezone.utc)
+                    - dt.datetime.fromisoformat(last_at.replace("Z", "+00:00"))
+                ).total_seconds()
+                if elapsed < MAINTAIN_INTERVAL_SECONDS:
+                    report["skipped"] = "maintenance ran within the cooldown window"
+                    return report
+            except ValueError:
+                pass
+    required_free = before["size_pack_bytes"] + MAINTAIN_HEADROOM_BYTES
+    if not force and free_before < required_free:
+        report["skipped"] = (
+            f"insufficient free disk space for safe repack "
+            f"({free_before // (1024 ** 3)} GiB free < {required_free // (1024 ** 3)} GiB needed)"
+        )
+        return report
+    if dry_run:
+        return report
+
+    git(
+        root,
+        "-c", "core.bigFileThreshold=1m",
+        "-c", "pack.threads=4",
+        "-c", "pack.windowMemory=1g",
+        "repack", "-a", "-d",
+    )
+    git(root, "prune", "--expire=2.weeks.ago")
+    git(root, "rerere", "gc", check=False)
+
+    after = git_object_stats(root)
+    free_after = shutil.disk_usage(common).free
+    report.update({
+        "ran": True,
+        "completed_at": utc_now(),
+        "after": after,
+        "free_after_bytes": free_after,
+        "reclaimed_bytes": max(
+            0,
+            (before["size_pack_bytes"] + before["size_loose_bytes"])
+            - (after["size_pack_bytes"] + after["size_loose_bytes"]),
+        ),
+    })
+    try:
+        atomic_write(
+            maintenance_state_path(root),
+            (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        )
+    except OSError:
+        pass
+    return report
+
+
+def maintain_repository(
+    repo: Path,
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    wait_seconds: float = 30.0,
+) -> Dict[str, Any]:
+    """Safely compact packs, prune expired loose objects, and gc rerere cache."""
+    root = repo_root(repo)
+    common = common_git_dir(root)
+    reclaimed_tmp = clean_stale_packs(common) if not dry_run else 0
+    with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
+        if not acquired:
+            return {
+                "attempted_at": utc_now(),
+                "ran": False,
+                "skipped": "another refresh or maintenance operation holds the lock",
+                "reclaimed_pack_bytes": reclaimed_tmp,
+            }
+        report = _run_maintenance_locked(root, common, force=force, dry_run=dry_run)
+        report["reclaimed_pack_bytes"] = reclaimed_tmp
+        return report
+
+
+def maintain_command(args: argparse.Namespace) -> int:
+    root = repo_root(Path(args.repo).expanduser()) if args.repo else repo_root()
+    report = maintain_repository(
+        root,
+        force=bool(args.force),
+        dry_run=bool(args.dry_run),
+        wait_seconds=30.0,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
+    before = report.get("before") or {}
+    if report.get("skipped"):
+        print(
+            f"maintenance skipped: {report['skipped']} "
+            f"(packs={before.get('packs', '?')}, loose={before.get('loose', '?')})"
+        )
+        return 0
+    if report.get("dry_run"):
+        print(
+            f"maintenance dry-run: needed={report.get('needed')} "
+            f"(packs={before.get('packs', 0)}, loose={before.get('loose', 0)}, "
+            f"pack_gib={before.get('size_pack_bytes', 0) / (1024 ** 3):.2f})"
+        )
+        return 0
+    after = report.get("after") or {}
+    print(
+        f"maintenance complete: packs {before.get('packs', 0)} -> {after.get('packs', 0)}, "
+        f"loose {before.get('loose', 0)} -> {after.get('loose', 0)}, "
+        f"reclaimed {report.get('reclaimed_bytes', 0) / (1024 ** 3):.2f} GiB"
+    )
+    return 0
 
 
 def pack_is_closed(path: Path) -> bool:
@@ -5441,6 +5736,16 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
                     install_ledger_publish_service(root)
                 except CommandError as error:
                     report["ledger_publish_service_error"] = str(error)
+            if scheduled and sys.platform == "darwin" and cache_prune_source(root).is_file():
+                try:
+                    install_cache_prune_service(root)
+                except CommandError as error:
+                    report["cache_prune_service_error"] = str(error)
+            if scheduled and needs_pack_maintenance_quick(common):
+                try:
+                    report["maintenance"] = _run_maintenance_locked(root, common)
+                except (CommandError, OSError) as error:
+                    report["maintenance_error"] = str(error)
         write_freshness_state(root, report)
         return report
 
@@ -5794,6 +6099,10 @@ LEDGER_PUBLISH_INTERVAL_SECONDS = 900
 LEDGER_PUBLISH_LIMIT = 25
 WINDOWS_LEDGER_PUBLISH_TASK = "CIVVIS Ledger Publish"
 SYSTEMD_LEDGER_PUBLISH_UNIT = "civvis-ledger-publish"
+
+#: Scheduled build-cache & export-doc retention LaunchAgent on macOS hosts.
+CACHE_PRUNE_LABEL = "com.civvis.cache-prune"
+CACHE_PRUNE_INTERVAL_SECONDS = 7200
 
 
 def ladder_supervisor_source(repo: Path) -> Path:
@@ -6342,9 +6651,111 @@ def install_memory_guard(repo: Path) -> Optional[Path]:
 #: writes into `~/Library/LaunchAgents` and fails if it is missing here, because
 #: a hand-written list of things to repair is complete on the day it is written
 #: and silently shrinks afterwards.
+def cache_prune_source(repo: Path) -> Path:
+    """Durable `tools/ops/civvis_cache_prune.py` path, preferring the main worktree."""
+    try:
+        owner = main_worktree(repo)
+    except CommandError:
+        owner = repo_root(repo)
+    candidate = owner / "tools" / "ops" / "civvis_cache_prune.py"
+    if candidate.is_file():
+        return candidate
+    return repo_root(repo) / "tools" / "ops" / "civvis_cache_prune.py"
+
+
+def installed_cache_prune_is_durable(path: Path) -> bool:
+    """Whether an installed cache-prune LaunchAgent already names a durable tree."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(
+        candidate.endswith("civvis_cache_prune.py")
+        and not ephemeral_service_source(Path(candidate))
+        for candidate in re.findall(r"<string>([^<]*)</string>", text)
+    )
+
+
+def macos_cache_prune_plist(pruner: Path) -> bytes:
+    """launchd job that runs `tools/ops/civvis_cache_prune.py` every 2 hours."""
+    logs = Path.home() / "Library" / "Logs" / "civvis-cache-prune.log"
+    arguments = "".join(
+        f"\n\t\t<string>{value}</string>"
+        for value in (sys.executable, str(pruner))
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        '<plist version="1.0">\n<dict>\n'
+        f"\t<key>Label</key>\n\t<string>{CACHE_PRUNE_LABEL}</string>\n"
+        f"\t<key>ProgramArguments</key>\n\t<array>{arguments}\n\t</array>\n"
+        "\t<key>EnvironmentVariables</key>\n\t<dict>\n"
+        f"\t\t<key>HOME</key>\n\t\t<string>{Path.home()}</string>\n"
+        "\t\t<key>PATH</key>\n\t\t<string>/usr/bin:/bin:/usr/sbin:/sbin</string>\n"
+        "\t</dict>\n"
+        f"\t<key>StartInterval</key>\n\t<integer>{CACHE_PRUNE_INTERVAL_SECONDS}</integer>\n"
+        "\t<key>RunAtLoad</key>\n\t<true/>\n"
+        "\t<key>LowPriorityIO</key>\n\t<true/>\n"
+        "\t<key>ProcessType</key>\n\t<string>Background</string>\n"
+        f"\t<key>StandardOutPath</key>\n\t<string>{logs}</string>\n"
+        f"\t<key>StandardErrorPath</key>\n\t<string>{logs}</string>\n"
+        f"{MANAGED_KEY}"
+        "</dict>\n</plist>\n"
+    ).encode("utf-8")
+
+
+def retire_legacy_cache_prune_jobs() -> List[Path]:
+    """Unload and remove pre-tracked host-local `com.*.civvis-cache-prune.plist` jobs."""
+    agents = Path.home() / "Library" / "LaunchAgents"
+    if not agents.is_dir():
+        return []
+    retired: List[Path] = []
+    domain = f"gui/{os.getuid()}"
+    for path in sorted(agents.glob("com.*.civvis-cache-prune.plist")):
+        if path.name == f"{CACHE_PRUNE_LABEL}.plist" or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "civvis_cache_prune.py" not in text:
+            continue
+        label_match = re.search(r"<key>Label</key>\s*<string>([^<]+)</string>", text)
+        label = label_match.group(1) if label_match else path.stem
+        run(("launchctl", "bootout", f"{domain}/{label}"), check=False)
+        try:
+            path.unlink()
+            retired.append(path)
+        except OSError:
+            pass
+    return retired
+
+
+def install_cache_prune_service(repo: Path) -> Optional[Path]:
+    """Install the scheduled build-cache pruner on macOS. `None` on other platforms."""
+    if sys.platform != "darwin":
+        return None
+    pruner = cache_prune_source(repo)
+    if not pruner.is_file():
+        raise CommandError(f"versioned cache pruner is missing: {pruner}")
+    retire_legacy_cache_prune_jobs()
+    path = Path.home() / "Library" / "LaunchAgents" / f"{CACHE_PRUNE_LABEL}.plist"
+    if ephemeral_service_source(pruner) and installed_cache_prune_is_durable(path):
+        return path
+    changed = write_managed_service(path, macos_cache_prune_plist(pruner))
+    domain = f"gui/{os.getuid()}"
+    loaded = not run(("launchctl", "print", f"{domain}/{CACHE_PRUNE_LABEL}"), check=False).returncode
+    if changed or not loaded:
+        load_managed_job(CACHE_PRUNE_LABEL, path)
+    return path
+
+
 MANAGED_SERVICES: Tuple[Tuple[str, str, str], ...] = (
     ("freshness service", "install_freshness_service", ""),
     ("memory guard", "install_memory_guard",
+     "macOS only, not installed on this platform"),
+    ("cache prune service", "install_cache_prune_service",
      "macOS only, not installed on this platform"),
     ("ladder service", "install_ladder_supervisor",
      "this host is not a Civilization VI seat, not installed"),
@@ -7002,6 +7413,18 @@ def build_parser() -> argparse.ArgumentParser:
     refresh.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     refresh.add_argument("--repo", default="", help=argparse.SUPPRESS)
     refresh.set_defaults(func=refresh_command)
+
+    maintain = sub.add_parser(
+        "maintain",
+        help="compact Git packs, prune expired loose objects, and gc rerere cache in the foreground",
+    )
+    maintain.add_argument("--force", action="store_true",
+                          help="run maintenance even when pack/loose counts are below threshold")
+    maintain.add_argument("--dry-run", action="store_true",
+                          help="inspect pack/loose object counts and eligibility without modifying Git")
+    maintain.add_argument("--json", action="store_true")
+    maintain.add_argument("--repo", default="", help=argparse.SUPPRESS)
+    maintain.set_defaults(func=maintain_command)
 
     start = sub.add_parser("start", help="create a task worktree, branch, and draft PR claim")
     start.add_argument("task", help="lowercase hyphenated task slug")

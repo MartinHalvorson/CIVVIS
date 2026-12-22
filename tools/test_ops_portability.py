@@ -44,6 +44,7 @@ MANAGED = {
     "civvis-game-supervisor.sh",
     "civvis-ladder-terminal-launcher.sh",
     "civvis-spectator-runner.sh",
+    "civvis_cache_prune.py",
     "ladder_watchdog.py",
 }
 
@@ -279,6 +280,7 @@ class ManagedServicesCanBeUpdated(unittest.TestCase):
         repo = Path(__file__).resolve().parent.parent
         return {
             "memguard": civvis_collab.macos_memguard_plist(Path("/x/memguard.py")),
+            "cache-prune": civvis_collab.macos_cache_prune_plist(Path("/x/civvis_cache_prune.py")),
             "ladder-watchdog": civvis_collab.macos_ladder_watchdog_plist(
                 Path("/x/ladder_watchdog.py")),
             "spectator": civvis_collab.macos_spectator_plist(Path("/x/run.sh"), repo),
