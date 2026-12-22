@@ -354,3 +354,97 @@ fn a_nearby_home_emergency_still_releases_the_scout_for_defence() {
         None
     );
 }
+
+fn two_tiles_out() -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, old, cid) = fixture();
+    g.remove_unit(old);
+    ai.enable_last_charge_joins_the_army();
+    let center = g.cities[&cid].pos;
+    let land = |p| {
+        g.map
+            .get(p)
+            .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+    };
+    let start = g
+        .nbrs(center)
+        .into_iter()
+        .filter(|p| land(*p))
+        .flat_map(|p| g.nbrs(p))
+        .find(|p| g.wdist(*p, center) == 2 && land(*p))
+        .unwrap();
+    let uid = g.spawn_test_unit("apostle", 0, start);
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.religion = Some(FAITH.into());
+    unit.hp = 100;
+    unit.charges = 1;
+    unit.moves_left = 4.0;
+    for p in g.nbrs(start) {
+        Arc::make_mut(&mut g.host_observed).insert(p);
+    }
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        HOLDOUT,
+        crate::game::ObservedPublicEmpireStats {
+            city_count: Some(1),
+            ..Default::default()
+        },
+    );
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        0,
+        crate::game::ObservedPublicEmpireStats {
+            religious_conversion: Some([2, 3]),
+            ..Default::default()
+        },
+    );
+    (g, ai, uid, cid)
+}
+
+#[test]
+fn a_kept_charge_one_step_from_the_last_conversion_finishes_it() {
+    let (mut g, ai, uid, cid) = two_tiles_out();
+    assert_eq!(g.wdist(g.units[&uid].pos, g.cities[&cid].pos), 2);
+    assert!(ai.advanced_religious_step(&mut g, 0, uid, true));
+    assert_eq!(g.city_religion(&g.cities[&cid]), Some(FAITH));
+}
+
+#[test]
+fn no_detour_without_a_reachable_deciding_charge() {
+    let (mut g, mut ai, uid, cid) = two_tiles_out();
+    let from = g.units[&uid].pos;
+    let stays = |g: &mut Game, ai: &AdvancedAi| {
+        assert!(!ai.take_adjacent_holdout_flip(g, 0, uid, true));
+        assert_eq!(g.units[&uid].pos, from);
+        assert_eq!(g.units[&uid].charges, 1);
+    };
+    assert!(!ai.take_adjacent_holdout_flip(&mut g, 0, uid, false));
+    g.units.get_mut(&uid).unwrap().moves_left = 0.25;
+    stays(&mut g, &ai);
+    g.units.get_mut(&uid).unwrap().moves_left = 4.0;
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, "Islam".into());
+    stays(&mut g, &ai);
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, FAITH.into());
+    pressure(&mut g, cid, 3000.0);
+    stays(&mut g, &ai);
+    pressure(&mut g, cid, 1297.0);
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&HOLDOUT)
+        .unwrap()
+        .city_count = Some(3);
+    stays(&mut g, &ai);
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&HOLDOUT)
+        .unwrap()
+        .city_count = Some(1);
+    for tally in [None, Some([1, 3])] {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .get_mut(&0)
+            .unwrap()
+            .religious_conversion = tally;
+        stays(&mut g, &ai);
+    }
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&0)
+        .unwrap()
+        .religious_conversion = Some([2, 3]);
+    ai.disable_religion_seat_counts_the_pressure();
+    stays(&mut g, &ai);
+}

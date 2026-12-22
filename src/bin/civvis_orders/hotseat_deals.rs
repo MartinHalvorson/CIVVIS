@@ -3,11 +3,11 @@
 //! the `deal` orders of contract "deals v1"
 //! (`~/civvis-civ6-runs/hotseat/findings/trade-deals-design.md` section 4b).
 //!
-//! On the turn's opening frame, each deal waiting for this seat gets one
+//! On the turn's opening frame, each proposer gets at most one
 //! order: `ACCEPT`, `REJECT` or `COUNTER;give=<items>;get=<items>`, with the
 //! deal's board `id` in `x` so the mod answers only the deal that was priced
 //! (`deal_changed` otherwise). The price is `civvis::trade_decider`'s, from
-//! this seat's board alone.
+//! this seat's board alone. The host can only send an AI an acceptance.
 
 use civvis::trade_decider::answer::{self, Answer, Exchange};
 use civvis::trade_decider::board::DealBoard;
@@ -47,7 +47,7 @@ fn position_for(
     position
 }
 
-/// The `deal` orders answering every deal on `state`'s board, one per
+/// The supported `deal` replies on `state`'s board, at most one per
 /// proposer, and a journal note for each. Nothing off the opening frame, and
 /// nothing on a board with no readable `deals`.
 pub(super) fn answer_orders(
@@ -121,10 +121,20 @@ pub(super) fn answer_orders(
             Answer::Reject(why) => format!(":{why}"),
             _ => String::new(),
         };
+        // CivvisTrade.seatOrder returns deal_not_human for every other
+        // reply to an AI. Keep the price in the journal and leave that
+        // offer pending. A later turn can still find it worth taking.
+        let action = verb.split(';').next().unwrap_or("");
+        if deal.from_kind == "ai" && !matches!(answered, Answer::Accept) {
+            notes.push(format!(
+                "own_price_deal={}:ai_accept_only:{action}{why}:net={net:.0}",
+                deal.from
+            ));
+            continue;
+        }
         notes.push(format!(
-            "own_price_deal={}:{}{why}:net={net:.0}",
-            deal.from,
-            verb.split(';').next().unwrap_or("")
+            "own_price_deal={}:{action}{why}:net={net:.0}",
+            deal.from
         ));
         orders.push(super::Order {
             kind: "deal",
@@ -521,6 +531,34 @@ mod tests {
     }
 
     #[test]
+    fn the_ai_can_receive_an_accept_but_cannot_receive_a_counter() {
+        let mut state = canada_with_deals(0);
+        let lane = Some(civvis::ai::VictoryTarget::Science);
+        let original = rendered(&answer_orders(&state, lane).0);
+        let deals = state.deals.as_mut().unwrap();
+        deals["counterparts"][1]["kind"] = "ai".into();
+        deals["incoming"][0]["from_kind"] = "ai".into();
+
+        let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(
+            rendered(&orders),
+            original[1..],
+            "keep the person's counter"
+        );
+        assert!(notes[0].starts_with("own_price_deal=1:ai_accept_only:COUNTER:"));
+
+        let offer = &mut state.deals.as_mut().unwrap()["incoming"][0];
+        offer["give"] = serde_json::json!([]);
+        offer["get"] = serde_json::json!([{"type":"GOLD","amount":15,"duration":0}]);
+        let (orders, notes) = answer_orders(&state, lane);
+        assert_eq!(orders[0].subject, Some(1));
+        assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
+        assert_eq!(orders[0].pos, Some((5101, 0)));
+        assert!(notes[0].starts_with("own_price_deal=1:ACCEPT:"));
+        assert_eq!(rendered(&orders[1..]), original[1..]);
+    }
+
+    #[test]
     fn a_refused_counter_is_not_sent_again() {
         let mut state = canada_with_deals(0);
         let deals = state.deals.as_mut().unwrap();
@@ -532,6 +570,13 @@ mod tests {
         let (orders, _) = answer_orders(&state, Some(civvis::ai::VictoryTarget::Science));
         assert_eq!(orders[0].subject, Some(1));
         assert_eq!(orders[0].verb.as_deref(), Some("REJECT"));
+
+        let deals = state.deals.as_mut().unwrap();
+        deals["counterparts"][1]["kind"] = "ai".into();
+        deals["incoming"][0]["from_kind"] = "ai".into();
+        let (to_ai, notes) = answer_orders(&state, Some(civvis::ai::VictoryTarget::Science));
+        assert_eq!(rendered(&to_ai), rendered(&orders[1..]));
+        assert!(notes[0].starts_with("own_price_deal=1:ai_accept_only:REJECT:"));
     }
 
     fn issued(subject: i64, verb: &str, x: Option<i32>) -> super::super::IssuedOrder {
