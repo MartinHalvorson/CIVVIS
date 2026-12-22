@@ -522,6 +522,35 @@
   .int-hill-key { width: 16px; height: 9px; border: 1px solid var(--muted); border-bottom: 0; border-radius: 8px 8px 0 0; background: rgba(255, 255, 255, 0.13); flex: none; }
   .int-genes-say { max-width: 900px; margin: 4px 0 0; color: var(--text); font-size: 13.5px; line-height: 1.5; }
   .int-genes-say b { color: #fff; }
+  /* What a kind of rule is worth: a row a subject, its rules' average as a
+     dot on its 95% range. A row is a button: it leaves its rules lit below. */
+  .int-subjects { display: grid; gap: 1px; margin: 8px 0 0; }
+  .int-subject, .int-subject-scale { display: grid; grid-template-columns: 250px minmax(0, 1fr) 104px 108px; gap: 0 12px; align-items: center; width: 100%; padding: 0 8px; font: 13px/1.3 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
+  .int-subject { min-height: 27px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+  .int-subject:hover { background: var(--panel-raised); }
+  .int-subject:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .int-subject[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); }
+  .int-subject-name { color: #fff; font-weight: 600; }
+  .int-subject-name small { margin-left: 6px; color: var(--faint); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+  .int-subject-track { position: relative; align-self: stretch; }
+  .int-subject-track i { position: absolute; }
+  .int-subject-zero { top: 0; bottom: 0; border-left: 1px dashed var(--muted); }
+  .int-subject-range { top: 50%; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--v-civvis); opacity: 0.55; }
+  .int-subject-dot { top: 50%; width: 11px; height: 11px; box-sizing: border-box; margin: -5.5px 0 0 -5.5px; border-radius: 50%; border: 2px solid var(--v-civvis); background: var(--v-civvis); }
+  .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
+  .int-subject.is-unclear .int-subject-dot { border-color: var(--muted); background: var(--panel); }
+  .int-subject b { color: #fff; font-weight: 700; }
+  .int-subject > small { color: var(--faint); font-size: 11.5px; }
+  .int-subject-scale { color: var(--muted); font-size: 11px; }
+  .int-subject-scale > span:nth-child(2) { position: relative; height: 15px; }
+  .int-subject-scale i { position: absolute; font-style: normal; transform: translateX(-50%); }
+  @media (max-width: 759px) {
+    .int-subject, .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-subject { padding-top: 5px; padding-bottom: 3px; }
+    .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
+    .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
+    .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
+  }
   .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
   .int-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; shape-rendering: crispEdges; }
   .int-thin { margin: 4px 0 0; color: var(--faint); font-size: 11.5px; }
@@ -878,6 +907,12 @@
       <section class="res-section" id="int-genes" aria-labelledby="int-genes-title" hidden>
         <h2 class="rank-title" id="int-genes-title">Bottom up: one rule at a time</h2>
         <p class="rank-sub">A gene switches one rule, such as <q>a Settler always has somewhere to go</q>. Its price, in Prince self-play with no Firaxis AI: the win rate with it on, less with it off.</p>
+        <div class="res-kind" id="int-subjects-box" hidden>
+          <h3 class="res-kind-title">What kind of rule wins games</h3>
+          <p class="int-genes-say" id="int-subjects-say"></p>
+          <p class="int-kind-sub">A dot is the average worth of a subject&#8217;s rules, its bar the 95% range; hollow, it may be nothing. Pick a subject to see its rules.</p>
+          <div class="int-subjects" id="int-subjects" role="group" aria-label="Rules by subject"></div>
+        </div>
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
           <p class="int-genes-say" id="int-genes-say"></p>
@@ -920,7 +955,8 @@
             The difference is in percentage points of win rate, over every seat that priced the gene, and ± is its 95% range
             from those seats alone. <span id="int-genes-bar"></span> How sure a rule helps also allows for batches that
             disagree. The rules that are on were chosen by some of these same games, so one that only just stands clear is
-            likely worth less than it reads. A gene is kept on or
+            likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
+            is under one subject, by what it changes, and a rule taken out of the code is not counted. A gene is kept on or
             turned off by its last three batches, with a margin so that one batch cannot flip it, so a rule in the best
             genome can stand left of zero here and one outside it to the right. A rule that costs wins stays in the pool,
             switched off, as the record of what was tried. In a tournament every seat draws its own genes: one of the best
@@ -970,7 +1006,7 @@
     };
     const fmt = (n) => Number(n).toLocaleString("en-US");
     const pct = (x, digits) => (100 * x).toFixed(digits == null ? 1 : digits) + "%";
-    const points = (x) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(2);
+    const points = (x) => (x >= 0.005 ? "+" : x <= -0.005 ? "−" : "") + Math.abs(x).toFixed(2);
     const key = (shape, colour) => { const k = el("i", "res-" + shape); k.style.background = colour; return k; };
 
     const tip = $("int-tip");
@@ -1495,7 +1531,7 @@
       const rows = genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])).sort((a, b) => b[2] - a[2]);
       const gcol = (r) => (r[1] ? "var(--g-on)" : "var(--g-off)");
       const on = rows.filter((r) => r[1]).length;
-      const gState = { status: "all", query: "", sort: "pos", showAll: false };
+      const gState = { status: "all", query: "", sort: "pos", showAll: false, subject: -1 };
       // A rule is clear of chance when it stands further from nought than any
       // of this many rules would be likely to, were none to do anything.
       const BAR = Number(genes.bar) || 4;
@@ -1521,6 +1557,7 @@
         $("int-genes-key").append(item);
       }
       const matchesRow = (r) => (gState.status === "all" || (gState.status === "on" ? r[1] === 1 : r[1] === 0))
+        && (gState.subject < 0 || r[6] === gState.subject)
         && (!gState.query || (r[0] + " " + (r[4] || "")).toLowerCase().includes(gState.query));
       const table = (id, list, hurts) => {
         const body = $(id).querySelector("tbody");
@@ -1572,7 +1609,7 @@
       let genePlotCache = null;
       const updateGeneFilter = () => {
         const active = rows.filter(matchesRow);
-        const filtering = gState.status !== "all" || !!gState.query;
+        const filtering = gState.status !== "all" || !!gState.query || gState.subject >= 0;
         const sorted = active.slice();
         if (gState.sort === "neg") sorted.sort((a, b) => a[2] - b[2]);
         else if (gState.sort === "abs") sorted.sort((a, b) => Math.abs(b[2]) - Math.abs(a[2]));
@@ -1583,6 +1620,7 @@
         gMeta.textContent = filtering
           ? (sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
           : "";
+        if (gState.subject >= 0) gMeta.textContent += " · " + genes.subjects[gState.subject];
         gMoreBtn.hidden = !filtering || sorted.length <= 40;
         if (!gMoreBtn.hidden) gMoreBtn.textContent = gState.showAll ? "Show top 40" : "Show all " + fmt(sorted.length);
         const matchBox = $("int-genes-matches");
@@ -1592,7 +1630,7 @@
           for (const p of genePlotCache.placed) {
             p.hit = matchesRow(p.r);
             p.dot.setAttribute("fill-opacity", filtering && !p.hit ? "0.14" : "0.95");
-            if (filtering && p.hit && gState.query) {
+            if (filtering && p.hit && (gState.query || gState.subject >= 0)) {
               p.dot.style.stroke = "#fff";
               p.dot.setAttribute("stroke-width", "1");
             } else {
@@ -1615,6 +1653,64 @@
       gSort.addEventListener("change", () => { gState.sort = gSort.value; updateGeneFilter(); });
       gMoreBtn.addEventListener("click", () => { gState.showAll = !gState.showAll; updateGeneFilter(); });
       gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gMeta);
+      // What a kind of rule is worth: the plain average of its rules, and that
+      // average's own error from theirs.
+      const average = (list) => {
+        const known = list.filter((r) => r[5] > 0);
+        return known.length ? { n: known.length, worth: known.reduce((sum, r) => sum + r[2], 0) / known.length, se: Math.sqrt(known.reduce((sum, r) => sum + r[5] * r[5], 0)) / known.length } : null;
+      };
+      const names = Array.isArray(genes.subjects) ? genes.subjects : [];
+      const kinds = names.map((name, at) => {
+        const list = rows.filter((r) => r[6] === at);
+        return { name, at, sure: list.filter(clear).length, ...average(list) };
+      }).filter((k) => k.n).sort((a, b) => b.worth - a.worth);
+      if (kinds.length > 1) {
+        const about = (...wanted) => average(rows.filter((r) => wanted.includes(names[r[6]])));
+        const grow = about("Builders and land", "Settling", "What cities build", "Research, policies and Gold"), fight = about("War and army", "Taking cities");
+        const worth = (k) => points(k.worth) + " " + margin(k.se);
+        if (grow && fight) {
+          $("int-subjects-say").append(el("b", "", "A rule about growing the empire is worth " + worth(grow) + " win-rate points on average; one about war or taking cities, " + worth(fight) + "."));
+        }
+        const lo = Math.min(0, ...kinds.map((k) => k.worth - 1.96 * k.se)), hi = Math.max(0, ...kinds.map((k) => k.worth + 1.96 * k.se));
+        const step = [0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((s) => (hi - lo) / s <= 5) || 10;
+        const from = Math.floor(lo / step) * step, to = Math.ceil(hi / step) * step;
+        const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
+        const box = $("int-subjects");
+        for (const k of kinds) {
+          const row = el("button", "int-subject" + (Math.abs(k.worth) > 1.96 * k.se ? "" : " is-unclear"));
+          row.type = "button";
+          row.setAttribute("aria-pressed", "false");
+          const name = el("span", "int-subject-name", k.name), track = el("span", "int-subject-track");
+          name.append(el("small", "", counted(k.n)));
+          const zero = el("i", "int-subject-zero"), range = el("i", "int-subject-range"), dot = el("i", "int-subject-dot");
+          zero.style.left = dot.style.left = at(0);
+          range.style.left = at(k.worth - 1.96 * k.se);
+          range.style.right = (100 - parseFloat(at(k.worth + 1.96 * k.se))).toFixed(2) + "%";
+          dot.style.left = at(k.worth);
+          track.append(zero, range, dot);
+          const figure = el("b", "", points(k.worth));
+          figure.append(el("span", "int-margin", margin(k.se)));
+          row.append(name, track, figure, el("small", "", k.sure ? fmt(k.sure) + " clear of chance" : ""));
+          row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.sure) + " of them clear of chance");
+          row.addEventListener("click", () => {
+            gState.subject = gState.subject === k.at ? -1 : k.at;
+            gState.showAll = false;
+            for (const other of box.children) if (other.type === "button") other.setAttribute("aria-pressed", String(other === row && gState.subject === k.at));
+            updateGeneFilter();
+          });
+          box.append(row);
+        }
+        const scale = el("div", "int-subject-scale"), marks = el("span");
+        for (let i = 0; i <= Math.round((to - from) / step); i++) {
+          const v = from + i * step, mark = el("i", "", Math.abs(v) < step / 2 ? "0" : points(v));
+          mark.style.left = at(v);
+          marks.append(mark);
+        }
+        scale.append(el("span"), marks, el("span"), el("span"));
+        scale.setAttribute("aria-hidden", "true");
+        box.append(scale);
+        $("int-subjects-box").hidden = false;
+      }
       drawGenes = () => {
         const plot = $("int-genes-plot");
         plot.replaceChildren();

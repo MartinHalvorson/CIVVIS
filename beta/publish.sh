@@ -1178,7 +1178,9 @@ if command -v brotli >/dev/null; then
       br_pids=()
     fi
   done < <(viewer_files)
-  for pid in "${br_pids[@]}"; do wait "$pid"; done
+  # The list is empty when the last batch was a full one, and the bash a Mac
+  # comes with (3.2) then stopped the script here, with 0 for its status.
+  for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
 fi

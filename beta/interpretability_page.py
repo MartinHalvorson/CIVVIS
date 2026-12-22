@@ -181,6 +181,17 @@ def words(source: pathlib.Path) -> dict[str, str]:
         return {}
 
 
+def subjects(source: pathlib.Path) -> dict[str, list[str]]:
+    """The subjects of `WORDS` in its order, each with its genes. A tree
+    without them has none, and the page does not draw their chart."""
+    try:
+        sorted_ = json.loads((source / WORDS).read_text(encoding="utf-8"))["subjects"]
+        return {name: [tag for tag in tags if isinstance(tag, str)] for name, tags in sorted_.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"interpretability_page: no subjects for the rules ({error})", file=sys.stderr)
+        return {}
+
+
 def described(tag: str, text: str) -> str:
     """A gene's line in the ranking as the page shows it: plain, short, and
     empty when it says nothing the name does not."""
@@ -219,11 +230,12 @@ def standard_error(on: str, off: str, diff: float) -> float | None:
 
 
 def genes(source: pathlib.Path) -> dict | None:
-    """Every ranked gene, best first, each `[tag, on, diff, sure, about, se]`:
+    """Every ranked gene, best first, each `[tag, on, diff, sure, about, se, subject]`:
     whether the deployed genome has it on, the on-minus-off win rate in
     percentage points over every seat that priced it, the estimated
     probability it helps in percent, what it does (`WORDS`, else the ranking's
-    own line), and the difference's standard error. With them the most seats any one gene was priced on, and
+    own line), the difference's standard error, and which of `subjects` it is
+    about (-1 for none). With them the most seats any one gene was priced on, and
     `bar`: how many standard errors from nought a gene has to stand to be
     clear of chance when this many are looked at (Bonferroni's, at
     `FALSE_ALARM`)."""
@@ -232,7 +244,8 @@ def genes(source: pathlib.Path) -> dict | None:
     except OSError as error:
         print(f"interpretability_page: no gene ranking ({error})", file=sys.stderr)
         return None
-    rows, seats, plain = [], 0, words(source)
+    rows, seats, plain, sorted_ = [], 0, words(source), subjects(source)
+    about = {tag: at for at, tags in enumerate(sorted_.values()) for tag in tags}
     for line in text.splitlines():
         if not re.match(r"\| \d+ \|", line):
             continue
@@ -244,7 +257,7 @@ def genes(source: pathlib.Path) -> dict | None:
             diff, sure = float(cells[11].rstrip("%")), float(cells[5].rstrip("%"))
         except ValueError:
             continue
-        rows.append([tag, 1 if "on" in cells[4] else 0, diff, sure, plain.get(tag) or described(tag, cells[2]), standard_error(cells[9], cells[10], diff)])
+        rows.append([tag, 1 if "on" in cells[4] else 0, diff, sure, plain.get(tag) or described(tag, cells[2]), standard_error(cells[9], cells[10], diff), about.get(tag, -1)])
         counts = [int(n.replace(",", "")) for cell in (cells[9], cells[10]) for n in re.findall(r"\(n=([\d,]+)\)", cell)[:1]]
         if len(counts) == 2:
             seats = max(seats, sum(counts))
@@ -252,7 +265,7 @@ def genes(source: pathlib.Path) -> dict | None:
         print(f"interpretability_page: {RANKING} holds no ranked gene", file=sys.stderr)
         return None
     bar = statistics.NormalDist().inv_cdf(1 - FALSE_ALARM / len(rows) / 2)
-    return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "rows": rows}
+    return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "subjects": list(sorted_), "rows": rows}
 
 
 def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:
