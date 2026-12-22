@@ -3144,7 +3144,9 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
         .into_iter()
         .find(|unit| at_war.units[unit].kind == "settler")
         .unwrap();
-    at_war.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    at_war
+        .apply(0, &Action::FoundCity { unit: settler })
+        .unwrap();
     let war_city = at_war.player_city_ids(0)[0];
     let techs: Vec<Name> = at_war.rules.techs.keys().cloned().collect();
     let civics: Vec<Name> = at_war.rules.civics.keys().cloned().collect();
