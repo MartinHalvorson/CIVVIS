@@ -1132,6 +1132,36 @@ class TheSnapshots(unittest.TestCase):
             # A turn, or 0 for never, within the turns the logs cover.
             self.assertTrue(type(turn) is int and type(through) is int and 0 <= turn <= through, key)
 
+    def test_game_rows_excludes_short_turn_limits_and_policy_tech_excludes_unmarked_modded_games(self):
+        rows = [
+            {"tag": "civvis-20261215T010000Z", "outcome": "win", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "max_turns": 250, "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T020000Z", "outcome": "win", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "max_turns": 120, "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T030000Z", "outcome": "defeat", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "max_turns": 250, "civ": "CIVILIZATION_GREECE"},
+        ]
+        kept = civs_page.finished_games(rows)
+        self.assertEqual([g[0] for g in kept], ["civvis-20261215T010000Z", "civvis-20261215T030000Z"])
+        # Even when a modded game has no policy_tech_marks in its summary, it
+        # must still be excluded from policy_tech's `finished` total.
+        def fake_summaries(_source, tags, said):
+            summaries = {
+                "civvis-20261215T010000Z": {"policy_tech_marks": {"first": 1, "last": 100, "techs": {"TECH_MINING": 8}, "policies": {"POLICY_GOD_KING": [[9, 40]]}}},
+                "civvis-20261215T030000Z": {"rival_mods": ["rhai"]},
+            }
+            return {t: said(summaries[t]) for t in tags if t in summaries}
+
+        with mock.patch.object(civs_page.research_page, "summaries", side_effect=fake_summaries), \
+             mock.patch.object(civs_page, "read_policy_tech", return_value={}):
+            with tempfile.TemporaryDirectory() as tmp:
+                pt = civs_page.policy_tech(pathlib.Path(tmp), rows, {})
+        self.assertEqual(pt["finished"], {"8": 1})
+        t = pt["tables"]["8/any/all"]
+        while "same" in t:
+            t = pt["tables"][t["same"]]
+        self.assertEqual(t["techs"]["games"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
