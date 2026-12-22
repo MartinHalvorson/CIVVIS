@@ -4888,22 +4888,23 @@ fn religious_unit_actions_reach_firaxis_unit_orders() {
     assert_eq!(spread.subject, Some(91));
     assert_eq!(spread.verb.as_deref(), Some("SPREAD_RELIGION"));
 
-    let evangelize = translate(
-        &Action::EvangelizeBelief {
-            unit,
-            belief: civvis::name!("holy_order"),
-        },
-        &mirror,
-        &state,
-    )
-    .expect("the Apostle belief choice crosses");
-    assert_eq!(evangelize.kind, "unit");
-    assert_eq!(evangelize.subject, Some(91));
-    assert_eq!(
-        evangelize.verb.as_deref(),
-        Some("EVANGELIZE_BELIEF:BELIEF_HOLY_ORDER")
-    );
-    assert_eq!(evangelize.pos, None);
+    for (belief, expected) in [
+        (
+            civvis::name!("holy_order"),
+            "EVANGELIZE_BELIEF:BELIEF_HOLY_ORDER",
+        ),
+        (
+            civvis::name!("defender_of_the_faith"),
+            "EVANGELIZE_BELIEF:BELIEF_DEFENDER_OF_FAITH",
+        ),
+    ] {
+        let evangelize = translate(&Action::EvangelizeBelief { unit, belief }, &mirror, &state)
+            .expect("the Apostle belief choice crosses");
+        assert_eq!(evangelize.kind, "unit");
+        assert_eq!(evangelize.subject, Some(91));
+        assert_eq!(evangelize.verb.as_deref(), Some(expected));
+        assert_eq!(evangelize.pos, None);
+    }
 
     let theological = translate(
         &Action::TheologicalAttack {
