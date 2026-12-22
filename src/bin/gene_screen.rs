@@ -1056,7 +1056,8 @@ const FAITHFUL_KIND: &str = "firaxis-faithful";
 /// lost 5.7 Settlers and 14.6 Builders a game to barbarians, which no live
 /// rival does. The `legacy` kind of the `firaxis-mix` rotation is unchanged.
 /// At Deity it also settles like the live Deity field
-/// ([`oldguard_settles_like_deity`]).
+/// ([`oldguard_settles_like_deity`]), and at every rung it leaves the Statue
+/// of Liberty to others ([`rivals_leave_the_statue`]).
 const OLDGUARD_KIND: &str = "oldguard";
 
 /// ⭐ AN OLDGUARD CHAIR AT DEITY SETTLES WITH `rapid-city-expansion-2`
@@ -1072,6 +1073,20 @@ const OLDGUARD_KIND: &str = "oldguard";
 /// and keep the anchor's pace.
 fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
     kind == OLDGUARD_KIND && difficulty == "deity"
+}
+
+/// ⭐ A CALIBRATED CHAIR LEAVES THE STATUE OF LIBERTY TO OTHERS
+/// (`GameOptions::ai_leaves_the_statue`): the faithful chairs since
+/// 2026-12-17, the oldguard chairs since 2026-12-22. In the 73 six-player
+/// Deity games of 2026-12-04..22 against the Firaxis AI with every victory
+/// on, no rival's Statue ever stood on a plot our seat had seen, and across
+/// every rung the host took back its offer of the Statue in 4 of the 118
+/// games that made one, never before turn 179 at Deity. On 200 simulated
+/// Deity maps an oldguard chair held it at the end of 78, and those games
+/// read our Diplomatic seat's win at turn 173 where its own Statue made it
+/// 154.
+fn rivals_leave_the_statue(faithful: bool, oldguard: bool) -> bool {
+    faithful || oldguard
 }
 
 /// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beats the
@@ -3591,7 +3606,7 @@ fn play_game_with_target(
         ai_space_project_cost_pct: profile.rival_victory_pace,
         ai_late_science_pct: profile.rival_late_science,
         ai_space_tech_floor: profile.rival_space_floor,
-        ai_leaves_the_statue: profile.faithful,
+        ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -12367,6 +12382,11 @@ mod tests {
         assert!(!oldguard_settles_like_deity(OLDGUARD_KIND, "prince"));
         assert!(!oldguard_settles_like_deity(FAITHFUL_KIND, "deity"));
         assert!(!oldguard_settles_like_deity("legacy", "deity"));
+        // Both calibrated fields leave the Statue of Liberty to our seat; the
+        // `firaxis-mix` and self-play fields race it for the wonder.
+        assert!(rivals_leave_the_statue(false, true));
+        assert!(rivals_leave_the_statue(true, false));
+        assert!(!rivals_leave_the_statue(false, false));
         assert_eq!(
             rival_seat("firaxis-mix", 1, &genes, &genome).victory_target(),
             Some(firaxis_mix_target(1))
