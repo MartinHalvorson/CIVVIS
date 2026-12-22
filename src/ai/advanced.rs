@@ -11853,7 +11853,12 @@ impl AdvancedAi {
             && self.forced_target_player.is_none()
             && self.active_victory_target(g).is_none()
         {
-            self.adapt();
+            let vc = &g.victory_conditions;
+            if vc.domination && !vc.science && !vc.culture && !vc.religious && !vc.diplomatic {
+                self.retarget(VictoryTarget::Domination);
+            } else {
+                self.adapt();
+            }
         }
     }
 
