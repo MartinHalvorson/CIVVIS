@@ -318,63 +318,34 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         } else {
             view_log.since(ordinary_begin).collect()
         };
-        // On the last frame no replan follows, so a refused order is skipped
-        // and the orders behind it still run, as the live bridge sends every
-        // logged order. Each runs through the same executor, one at a time;
-        // before the last frame the frame stops at its first refusal and the
-        // turn is planned again. See `advanced/frame_steps_past_a_refusal.rs`.
-        let changed = if frame == REPLAN_FRAMES {
-            let mut changed = execute_frame_recorded(
+        // A refused order is skipped and the orders behind it still run, as
+        // the live bridge sends every logged order. The refusal re-opens the
+        // turn when a frame is left to plan it again. See
+        // `advanced/frame_steps_past_a_refusal.rs`.
+        let mut changed = execute_frame_recorded(
+            game,
+            pid,
+            &finishing,
+            std::iter::empty(),
+            &mut executed_movement,
+            &mut refused,
+            &mut ai.refused_city_sites,
+        );
+        // A volley that landed is observed before anything else moves, while
+        // a frame is left to observe it in.
+        if frame == REPLAN_FRAMES || !changed {
+            let (reopened, stepped) = execute_past_refusals(
                 game,
                 pid,
-                &finishing,
-                std::iter::empty(),
+                ordinary,
+                changed,
                 &mut executed_movement,
                 &mut refused,
                 &mut ai.refused_city_sites,
             );
-            // Each order goes through the executor's own per-order step, as
-            // `execute_frame_recorded` sends it. Only a refusal that would
-            // have stopped the frame (`None`) is stepped past and journalled:
-            // a refused deal or economic order never stopped one.
-            let mut stepped = Vec::new();
-            for (seat, action) in ordinary {
-                if game.current != pid || game.winner.is_some() {
-                    break;
-                }
-                if *seat != pid || matches!(action, Action::EndTurn) {
-                    continue;
-                }
-                match execute_observed_action_recorded_inner(
-                    game,
-                    pid,
-                    action,
-                    !changed,
-                    &mut executed_movement,
-                    &mut refused,
-                    &mut ai.refused_city_sites,
-                ) {
-                    Some(refresh) => changed |= refresh,
-                    None if game.current == pid && game.winner.is_none() => {
-                        changed = true;
-                        stepped.push(action);
-                    }
-                    None => break,
-                }
-            }
+            changed = reopened;
             ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
-            changed
-        } else {
-            execute_frame_recorded(
-                game,
-                pid,
-                &finishing,
-                ordinary.into_iter(),
-                &mut executed_movement,
-                &mut refused,
-                &mut ai.refused_city_sites,
-            )
-        };
+        }
         ai.policy_window.note(game, pid, &deck);
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
         // The hold drew its posts on the view; a post whose orders the
@@ -601,6 +572,48 @@ fn execute_frame_recorded<'a>(
         }
     }
     changed
+}
+
+/// Carry a frame's ordinary orders to the board, each through the executor's
+/// own per-order step. A refusal that would have stopped the frame (`None`) is
+/// stepped past, re-opens the turn and is returned with the others; a refused
+/// deal or economic order never stopped one and is not. `changed` is whether
+/// the frame has re-opened the turn already.
+fn execute_past_refusals<'a>(
+    game: &mut Game,
+    pid: usize,
+    ordinary: Vec<&'a (usize, Action)>,
+    mut changed: bool,
+    movement: &mut Vec<(u32, crate::Pos, crate::Pos)>,
+    refused: &mut Vec<(u32, Item)>,
+    refused_sites: &mut BTreeSet<Pos>,
+) -> (bool, Vec<&'a Action>) {
+    let mut stepped = Vec::new();
+    for (seat, action) in ordinary {
+        if game.current != pid || game.winner.is_some() {
+            break;
+        }
+        if *seat != pid || matches!(action, Action::EndTurn) {
+            continue;
+        }
+        match execute_observed_action_recorded_inner(
+            game,
+            pid,
+            action,
+            !changed,
+            movement,
+            refused,
+            refused_sites,
+        ) {
+            Some(refresh) => changed |= refresh,
+            None if game.current == pid && game.winner.is_none() => {
+                changed = true;
+                stepped.push(action);
+            }
+            None => break,
+        }
+    }
+    (changed, stepped)
 }
 
 /// None stops a tactical refusal or terminal batch immediately. Some(true) requests a

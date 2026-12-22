@@ -50,10 +50,12 @@ impl PolicyWindow {
     }
 
     /// The host closes the deck once a change is confirmed, so the frames that
-    /// follow one plan with the cards it left. A deck that ends the frame as it
-    /// began confirmed nothing.
+    /// follow one plan with the cards it left. A change is a card dealt: a deck
+    /// that ends the frame as it began confirmed nothing, and a card the rules
+    /// retired by themselves (Revelation, once a Prophet is claimed) leaves an
+    /// empty slot, which holds the deck open.
     pub(super) fn note(&mut self, game: &Game, pid: usize, before: &BTreeSet<Name>) {
-        if game.players[pid].policies != *before {
+        if !game.players[pid].policies.is_subset(before) {
             self.changed = Some(game.turn);
         }
     }

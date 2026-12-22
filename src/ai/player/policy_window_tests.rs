@@ -82,9 +82,26 @@ fn a_confirmed_change_closes_the_deck_for_the_rest_of_the_turn() {
     assert!(!read(&mut window, &mut game), "the deck was confirmed");
 }
 
-/// The rule in play: every turn on which a seat's cards moved is a turn a
+/// A Prophet claimed retires Revelation. Nobody confirmed that change, so the
+/// slot it leaves can be filled on the same turn.
+#[test]
+fn a_card_the_rules_retire_leaves_the_deck_open() {
+    let mut game = board(3);
+    full_deck(&mut game);
+    let mut window = PolicyWindow::default();
+    read(&mut window, &mut game);
+    game.turn += 1;
+    assert!(!read(&mut window, &mut game), "a full deck, no new civic");
+    let before = game.players[0].policies.clone();
+    game.players[0].policies.remove(&crate::name!("discipline"));
+    window.note(&game, 0, &before);
+    assert!(read(&mut window, &mut game));
+}
+
+/// The rule in play: every turn on which a seat moved its cards is a turn a
 /// civic was completed, a slot stood empty or the government changed, and no
-/// window outlives the turn it was named for.
+/// window outlives the turn it was named for. A card tied to a Great Person
+/// class is retired by the rules when the class closes, on any turn.
 #[test]
 fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
     let mut game = Game::new_with(GameOptions {
@@ -109,7 +126,11 @@ fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
         take_turn(&mut ais[pid], &mut game, pid);
         assert!(!game.host_policy_windows.contains_key(&pid));
         let after = &game.players[pid];
-        if after.policies != deck && after.government == government {
+        let retired =
+            |card: &&crate::name::Name| game.rules.policies[*card].requires_great_person.is_some();
+        let dealt = !after.policies.is_subset(&deck);
+        let dropped = deck.difference(&after.policies).any(|card| !retired(&card));
+        if (dealt || dropped) && after.government == government {
             assert!(
                 open,
                 "seat {pid} moved its cards on turn {turn} with the deck closed"
