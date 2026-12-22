@@ -45,8 +45,10 @@ class TheHours(unittest.TestCase):
         samples = [{"civ6": True, "load": 12.0, "workers": 14, "running": 4, "cores": 3.8, "host_busy": 40.0, "battery": False}]
         written = json.loads(json.dumps(self_play_hour.reading(start, dict(start, at=start["at"] + 3600), games, samples, host="mbp-m5-max-128", asked=60.0)))
         taken = self_play_hours.hour(written)
-        # `thin` is the page's own word for an hour, said of ten games: no.
+        # `thin` and `full` are the page's own words for an hour, said of
+        # ten games on four of its workers: neither.
         self.assertIs(taken.pop("thin"), False)
+        self.assertIs(taken.pop("full"), False)
         self.assertEqual(taken, {key: written[key] for key in taken})
         # Nothing the tool says of an hour is dropped on the way to the page.
         self.assertEqual(set(written) - set(taken), set())
@@ -107,6 +109,38 @@ class TheHours(unittest.TestCase):
         for p in ([600.0, 120.0, 2400.0], [120.0, 600.0], [0, 600.0, 2400.0], "120,600,2400"):
             self.assertIsNone(self_play_hours.hour(line("2026-11-24T20:00:00Z", p=p))["p"], p)
         self.assertIs(self_play_hours.hour(line("2026-11-24T20:00:00Z", reserved=True))["reserved"], True)
+
+
+class TheFullHour(unittest.TestCase):
+    """The reading CIVVIS Performance leads with: an hour the tournament had
+    the machine for, and of those the one that finished the most games."""
+
+    CHIP = "Apple M5 Max"
+
+    def read(self, taken: str, games: int, running: float, **more) -> dict:
+        return self_play_hours.hour(line(taken, games, running=running, machine=self.CHIP, machine_cores=18, **more))
+
+    def test_an_hour_is_full_when_the_workers_had_half_the_machine(self):
+        self.assertEqual((self_play_hours.FULL_SHARE, self_play_hours.FULL_GAMES), (0.5, 100))
+        self.assertIs(self.read("2026-12-22T16:00:00Z", 11105, 15.6)["full"], True)
+        self.assertIs(self.read("2026-12-22T16:00:00Z", 100, 9.0)["full"], True)
+        # Held back beside the live game, or few games however busy.
+        self.assertIs(self.read("2026-12-11T04:00:00Z", 180, 2.6)["full"], False)
+        self.assertIs(self.read("2026-12-20T04:00:00Z", 99, 15.6)["full"], False)
+        # An hour that does not say what ran, or on how many cores, is not.
+        self.assertIs(self.read("2026-12-22T16:00:00Z", 11105, None)["full"], False)
+        self.assertIs(self_play_hours.hour(line("2026-12-22T16:00:00Z", 11105, running=15.6, machine_cores=None))["full"], False)
+
+    def test_the_best_hour_is_the_one_machine_s_that_finished_the_most(self):
+        few, most, later = self.read("2026-12-20T10:00:00Z", 10381, 15.8), self.read("2026-12-22T16:00:00Z", 11105, 15.6), self.read("2026-12-22T22:00:00Z", 9000, 15.6)
+        held = self.read("2026-12-22T04:00:00Z", 20000, 0.5)
+        other = self_play_hours.hour(line("2026-12-22T16:00:00Z", 30000, running=60.0, machine="AMD Threadripper 9985WX", machine_cores=64, host="threadripper-9985"))
+        hours = [few, held, most, later, other]
+        self.assertIs(self_play_hours.best(hours, self.CHIP), most)
+        self.assertEqual(self_play_hours.played(hours, self.CHIP), [few, most, later])
+        self.assertIs(self_play_hours.best(hours, "AMD Threadripper 9985WX"), other)
+        self.assertIsNone(self_play_hours.best([held], self.CHIP))
+        self.assertIsNone(self_play_hours.best([], self.CHIP))
 
 
 class TheRecord(unittest.TestCase):
