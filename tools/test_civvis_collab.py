@@ -5853,6 +5853,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
                 mock.patch.object(collab, "site_behind_pace", return_value=[]), \
                 mock.patch.object(collab, "site_near_budget", return_value=[]), \
+                mock.patch.object(collab, "disk_low_space", return_value=[]), \
                 mock.patch.object(collab, "populate_worktree", side_effect=populate), \
                 contextlib.redirect_stdout(out):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
@@ -5974,8 +5975,8 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        said = ("    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(), "
-                "*site_near_budget()):\n")
+        said = ("    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(),\n"
+                "                 *site_near_budget(), *disk_low_space(root)):\n")
         self.assertIn(said + "        print(line)\n    return 0", start)
         self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'), start.index(said))
 
@@ -8200,6 +8201,183 @@ class LedgerPublishServiceTests(unittest.TestCase):
                 collab.refresh_repository(clone, scheduled=True)
                 install_lp.assert_called_once()
 
+
+
+class FleetDiskHygieneTests(unittest.TestCase):
+    """Tracked cache-prune service, post-ship target cleanup, low-disk notice, and Git maintenance."""
+
+    def test_install_cache_prune_service_writes_managed_plist_and_retires_legacy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            repo = home / "main"
+            pruner = repo / "tools" / "ops" / "civvis_cache_prune.py"
+            pruner.parent.mkdir(parents=True)
+            pruner.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            agents = home / "Library" / "LaunchAgents"
+            agents.mkdir(parents=True)
+            legacy = agents / "com.hostlocal.civvis-cache-prune.plist"
+            legacy.write_text(
+                "<plist><dict><key>Label</key><string>com.hostlocal.civvis-cache-prune</string>"
+                "<string>/usr/local/bin/civvis_cache_prune.py</string></dict></plist>",
+                encoding="utf-8",
+            )
+            unrelated = agents / "com.hostlocal.other.plist"
+            unrelated.write_text("<plist><dict><key>Label</key><string>other</string></dict></plist>", encoding="utf-8")
+
+            calls = []
+
+            def fake_run(args, **kwargs):
+                calls.append(tuple(args))
+                if args[:2] == ("launchctl", "print"):
+                    return subprocess.CompletedProcess(args, 1, "", "")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=repo), \
+                    mock.patch.object(collab, "repo_root", return_value=repo), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "run", side_effect=fake_run), \
+                    mock.patch.object(collab, "load_managed_job") as load_job:
+                installed = collab.install_cache_prune_service(repo)
+            self.assertEqual(installed, agents / f"{collab.CACHE_PRUNE_LABEL}.plist")
+            self.assertTrue(installed.is_file())
+            text = installed.read_text(encoding="utf-8")
+            self.assertIn(collab.FRESHNESS_MARKER, text)
+            self.assertIn(str(pruner), text)
+            self.assertFalse(legacy.exists())
+            self.assertTrue(unrelated.is_file())
+            self.assertTrue(any("bootout" in c and "com.hostlocal.civvis-cache-prune" in c[-1] for c in calls))
+            load_job.assert_called_once_with(collab.CACHE_PRUNE_LABEL, installed)
+
+            # Non-darwin returns None.
+            with mock.patch.object(collab.sys, "platform", "linux"):
+                self.assertIsNone(collab.install_cache_prune_service(repo))
+
+    def test_prune_merged_worktree_target_only_touches_clean_idle_linked_task_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            primary = base / "primary"
+            main_wt = base / "main-wt"
+            task_wt = base / "task-wt"
+            primary.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main", str(primary)], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.email", "t@example.invalid"], check=True)
+            (primary / ".gitignore").write_text("/target\n", encoding="utf-8")
+            (primary / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(primary), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(primary), "commit", "-qm", "init"], check=True)
+            subprocess.run(["git", "-C", str(primary), "checkout", "--detach", "-q"], check=True)
+            subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", str(main_wt), "main"], check=True)
+            subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "-b", "agent/m/a/t-20261222T000000Z-aaaa", str(task_wt)], check=True)
+
+            for wt in (primary, main_wt, task_wt):
+                (wt / "target" / "debug").mkdir(parents=True)
+                (wt / "target" / "debug" / "bin").write_bytes(b"x")
+
+            with mock.patch.object(collab, "_target_in_use", return_value=False):
+                # Primary clone and main worktree are never pruned.
+                self.assertFalse(collab.prune_merged_worktree_target(primary))
+                self.assertFalse(collab.prune_merged_worktree_target(main_wt))
+                self.assertTrue((primary / "target").is_dir())
+                self.assertTrue((main_wt / "target").is_dir())
+
+                # Dirty task worktree is preserved.
+                (task_wt / "Cargo.toml").write_text("dirty\n", encoding="utf-8")
+                self.assertFalse(collab.prune_merged_worktree_target(task_wt))
+                self.assertTrue((task_wt / "target").is_dir())
+                subprocess.run(["git", "-C", str(task_wt), "checkout", "--", "Cargo.toml"], check=True)
+
+            # In-use target is preserved.
+            with mock.patch.object(collab, "_target_in_use", return_value=True):
+                self.assertFalse(collab.prune_merged_worktree_target(task_wt))
+                self.assertTrue((task_wt / "target").is_dir())
+
+            # Clean, idle linked task worktree drops target/ while keeping the worktree dir.
+            with mock.patch.object(collab, "_target_in_use", return_value=False):
+                self.assertTrue(collab.prune_merged_worktree_target(task_wt))
+            self.assertFalse((task_wt / "target").exists())
+            self.assertTrue(task_wt.is_dir())
+
+    def test_disk_low_space_notice_fires_only_under_threshold(self):
+        with mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=80 * 1024 ** 3)):
+            self.assertEqual(collab.disk_low_space(Path(".")), [])
+        with mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=20 * 1024 ** 3)):
+            lines = collab.disk_low_space(Path("."))
+            self.assertEqual(len(lines), 1)
+            self.assertIn("20.0 GiB free", lines[0])
+            self.assertIn("civvis_cache_prune.py", lines[0])
+        with mock.patch.object(collab.shutil, "disk_usage", side_effect=OSError("statvfs")):
+            self.assertEqual(collab.disk_low_space(Path(".")), [])
+
+    def test_maintain_repository_guards_thresholds_cooldown_headroom_and_compacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.invalid"], check=True)
+            (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"], check=True)
+
+            # Below thresholds -> skipped
+            res = collab.maintain_repository(repo, force=False, dry_run=False)
+            self.assertFalse(res["ran"])
+            self.assertIn("below maintenance thresholds", res["skipped"])
+
+            # Over threshold but insufficient free disk -> skipped
+            high_stats = {"packs": 600, "loose": 50, "size_pack_bytes": 40 * 1024 ** 3, "size_loose_bytes": 0}
+            with mock.patch.object(collab, "git_object_stats", return_value=high_stats), \
+                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=20 * 1024 ** 3)):
+                low_res = collab.maintain_repository(repo, force=False, dry_run=False)
+            self.assertFalse(low_res["ran"])
+            self.assertIn("insufficient free disk space", low_res["skipped"])
+
+            # Forced dry-run -> does not run git repack
+            dry = collab.maintain_repository(repo, force=True, dry_run=True)
+            self.assertFalse(dry["ran"])
+            self.assertTrue(dry["dry_run"])
+
+            # Forced live run -> compacts loose objects into a pack and writes maintenance.json
+            done = collab.maintain_repository(repo, force=True, dry_run=False)
+            self.assertTrue(done["ran"])
+            self.assertEqual(done["after"]["loose"], 0)
+            self.assertGreaterEqual(done["after"]["packs"], 1)
+            self.assertTrue(collab.maintenance_state_path(repo).is_file())
+
+            # Within cooldown window -> skipped even when over threshold
+            with mock.patch.object(collab, "git_object_stats", return_value=high_stats), \
+                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=200 * 1024 ** 3)):
+                cooled = collab.maintain_repository(repo, force=False, dry_run=False)
+            self.assertFalse(cooled["ran"])
+            self.assertIn("cooldown window", cooled["skipped"])
+
+    def test_scheduled_refresh_heals_cache_prune_service_on_macos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin = base / "origin.git"
+            seed = base / "seed"
+            clone = base / "clone"
+            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(seed)], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.invalid"], check=True)
+            (seed / "tools" / "ops").mkdir(parents=True)
+            (seed / "tools" / "ops" / "civvis_cache_prune.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
+            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+
+            with mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "install_cache_prune_service") as install_cp, \
+                    mock.patch.object(collab, "install_push_guard"):
+                collab.refresh_repository(clone, scheduled=False)
+                install_cp.assert_not_called()
+                collab.refresh_repository(clone, scheduled=True)
+                install_cp.assert_called_once()
 
 
 if __name__ == "__main__":
