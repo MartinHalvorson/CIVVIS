@@ -69,7 +69,9 @@ it has. So does a clone that has never fetched the `ledger` branch.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -216,10 +218,39 @@ def strategies(source: pathlib.Path, published: pathlib.Path = pathlib.Path("dat
     }
 
 
+def _results_cache_path(source: pathlib.Path) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    rev = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/ledger"],
+        capture_output=True, text=True, check=False,
+    )
+    if rev.returncode != 0 or not rev.stdout.strip():
+        return None
+    void_path = source / VOID_GAMES
+    void_sig = ""
+    try:
+        st = void_path.stat()
+        void_sig = f"{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        pass
+    h = hashlib.sha256(f"{source.resolve()}\0{rev.stdout.strip()}\0{void_sig}".encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"results_{h}.json"
+
+
 def results(source: pathlib.Path) -> list[dict] | None:
     """The verification games' result lines, less the games `VOID_GAMES`
     names, or `None` when this clone holds no ledger (or its ledger predates
     the results file)."""
+    cache_path = _results_cache_path(source)
+    if cache_path and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(cached, list):
+                return cached or None
+        except (OSError, ValueError):
+            pass
     try:
         shown = subprocess.run(
             ["git", "-C", str(source), "show", RESULTS_REF], capture_output=True, check=False
@@ -238,6 +269,14 @@ def results(source: pathlib.Path) -> list[dict] | None:
             rows.append(row)
     void = void_games(source)
     rows = [row for row in rows if str(row.get("game") or row.get("tag")) not in void]
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
     return rows or None
 
 
@@ -287,22 +326,29 @@ def began(key: str, runs: list[dict]) -> str:
 
 
 def civ_ranking(
-    rows: list[dict], names: list[str], civ6_level: int | None = CIVS_LEVEL, since: str | None = CIVS_SINCE
+    rows: list[dict],
+    names: list[str],
+    civ6_level: int | None = CIVS_LEVEL,
+    since: str | None = CIVS_SINCE,
+    *,
+    modded_tags: frozenset[str] = frozenset(),
 ) -> dict | None:
     """Wins and losses per civ over the recorded games, best win rate first.
 
-    Only the games played at `civ6_level` that began on or after `since`
-    count; `None` for either counts every level, or every day. A game counts
-    once, however many runs it took, and counts as a win, a loss (a rival's
-    victory, our elimination, or a game the harness conceded early), or
-    nothing: a game somebody stopped has no result. Ties in win rate go to
-    the civ with more wins, which is the same rate over more games.
+    Only standard 6-player Continents games against unmodded Firaxis AI played
+    at `civ6_level` that began on or after `since` count; `None` for either
+    counts every level, or every day. A game counts once, however many runs it
+    took, and counts as a win, a loss (a rival's victory, our elimination, or
+    a game the harness conceded early), or nothing: a game somebody stopped
+    has no result. Ties in win rate go to the civ with more wins, which is the
+    same rate over more games.
     """
     games: dict[str, list[dict]] = {}
     for row in rows:
         if civ6_level is not None and level(row.get("difficulty")) != civ6_level:
             continue
-        key = row.get("game") or row.get("tag")
+        raw_key = row.get("game") or row.get("tag")
+        key = re.sub(r"-cont\d+$", "", raw_key) if isinstance(raw_key, str) else raw_key
         if key and row.get("outcome") in OUTCOMES:
             games.setdefault(key, []).append(row)
     civs: dict[str, dict] = {}
@@ -310,6 +356,18 @@ def civ_ranking(
     through = ""
     for key, runs in games.items():
         if since and began(key, runs) < since:
+            continue
+        if any(
+            row.get("rival_mods")
+            or row.get("tag") in modded_tags
+            or row.get("game") in modded_tags
+            or key in modded_tags
+            or row.get("mode") == "hotseat"
+            or "+" in str(row.get("civ") or "")
+            or (isinstance(row.get("players"), int) and not isinstance(row.get("players"), bool) and row["players"] != 6)
+            or (isinstance(row.get("map"), str) and row["map"] and row["map"] != "Continents.lua")
+            for row in runs
+        ):
             continue
         ending = min(runs, key=lambda row: OUTCOMES.index(row["outcome"]))
         outcome = ending["outcome"]
@@ -366,6 +424,102 @@ def civ_ranking(
     }
 
 
+_MODDED_TAGS_MEMO: dict[tuple[str, str], dict[str, bool]] = {}
+
+
+def _ledger_rev(source: pathlib.Path) -> str | None:
+    rev = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/ledger"],
+        capture_output=True, text=True, check=False,
+    )
+    return rev.stdout.strip() if rev.returncode == 0 and rev.stdout.strip() else None
+
+
+def _modded_run_tags(source: pathlib.Path, tags: list[str]) -> frozenset[str]:
+    """Subset of `tags` whose ledger `summary.json` names `rival_mods`.
+
+    Queries only the requested tags not yet cached (never scanning unrequested
+    ledger runs), uses a fast byte pre-filter before `json.loads`, and caches
+    results incrementally per `(source, ledger_rev)` in-process and under
+    `CIVVIS_FILL_CACHE`. Sets `GIT_NO_LAZY_FETCH=1` so partial developer clones
+    do not block over HTTPS; CI's `publish-fetch.sh` pre-fetches every summary
+    and strips that variable via its git shim.
+    """
+    if not tags:
+        return frozenset()
+    rev = _ledger_rev(source)
+    if not rev:
+        return frozenset()
+    memo_key = (str(source.resolve()), rev)
+    checked = _MODDED_TAGS_MEMO.get(memo_key)
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    cache_path = None
+    if cache_dir:
+        h = hashlib.sha256(f"{memo_key[0]}\0{rev}".encode("utf-8")).hexdigest()[:16]
+        cache_path = pathlib.Path(cache_dir) / f"modded_tags_{h}.json"
+    if checked is None:
+        checked = {}
+        if cache_path and cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, dict):
+                    checked = {str(k): bool(v) for k, v in cached.items()}
+            except (OSError, ValueError):
+                pass
+        _MODDED_TAGS_MEMO[memo_key] = checked
+    wanted = sorted({t for t in tags if isinstance(t, str) and t})
+    missing = [t for t in wanted if t not in checked]
+    if missing:
+        try:
+            import research_page
+        except ImportError:
+            return frozenset(t for t in wanted if checked.get(t))
+        trees = research_page.run_trees(source)
+        to_read = [t for t in missing if t in trees]
+        for t in missing:
+            if t not in trees:
+                checked[t] = False
+        if to_read:
+            asked = "".join(research_page.SUMMARY_IN_RUN.format(tree=trees[t]) for t in to_read).encode()
+            env = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+            try:
+                shown = subprocess.run(
+                    ["git", "-C", str(source), "cat-file", "--batch"],
+                    input=asked, capture_output=True, check=False, env=env,
+                )
+            except OSError:
+                return frozenset(t for t in wanted if checked.get(t))
+            out, at = shown.stdout, 0
+            for tag in to_read:
+                end = out.find(b"\n", at)
+                if end < 0:
+                    break
+                head = out[at:end].split()
+                at = end + 1
+                if len(head) != 3 or not head[2].isdigit():
+                    checked[tag] = False
+                    continue
+                size = int(head[2])
+                body, at = out[at : at + size], at + size + 1
+                is_modded = False
+                if b'"rival_mods"' in body and b'"rival_mods": []' not in body and b'"rival_mods":[]' not in body:
+                    try:
+                        summary = json.loads(body)
+                        is_modded = isinstance(summary, dict) and bool(summary.get("rival_mods"))
+                    except ValueError:
+                        is_modded = False
+                checked[tag] = is_modded
+        if cache_path:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(checked, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    return frozenset(t for t in wanted if checked.get(t))
+
+
 def civs(source: pathlib.Path) -> dict | None:
     """The civ table, or `None` when there is no record to draw it from.
 
@@ -381,7 +535,17 @@ def civs(source: pathlib.Path) -> dict | None:
     try:
         path = source / "data" / "civs.json"
         names = list(json.loads(path.read_text(encoding="utf-8"))) if path.is_file() else []
-        return civ_ranking(rows, names)
+        candidate_tags = sorted(
+            {
+                str(row["tag"])
+                for row in rows
+                if isinstance(row.get("tag"), str)
+                and (CIVS_LEVEL is None or level(row.get("difficulty")) == CIVS_LEVEL)
+                and (not CIVS_SINCE or began(game_key(row) or str(row["tag"]), [row]) >= CIVS_SINCE)
+            }
+        )
+        modded_tags = _modded_run_tags(source, candidate_tags)
+        return civ_ranking(rows, names, modded_tags=modded_tags)
     except Exception as error:  # noqa: BLE001 - see above
         print(f"home_rankings: the ledger's results could not be ranked ({error!r}); no civ table", file=sys.stderr)
         return None

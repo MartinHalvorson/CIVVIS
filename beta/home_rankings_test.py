@@ -1314,6 +1314,23 @@ class HomeRankings(unittest.TestCase):
             self.assertEqual(home_rankings.main(["home_rankings.py", empty, str(page)]), 0)
             self.assertIn("tournaments", json.loads(home_rankings.SLOT.search(page.read_text(encoding="utf-8"))[2]))
 
+    def test_civ_ranking_deduplicates_resumes_and_excludes_modded_hotseat_and_duel_games(self):
+        rows = [
+            {"tag": "civvis-20261215T010000Z", "outcome": "unfinished", "difficulty": "DIFFICULTY_DEITY",
+             "civ": "CIVILIZATION_ROME", "players": 6, "map": "Continents.lua"},
+            {"tag": "civvis-20261215T010000Z-cont1", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_ROME", "players": 6, "map": "Continents.lua"},
+            {"tag": "civvis-20261215T020000Z", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_GREECE", "players": 6, "map": "Continents.lua"},
+            {"tag": "civvis-20261215T030000Z", "outcome": "win", "victory": "VICTORY_CONQUEST",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_JAPAN", "players": 2, "map": "Pangaea.lua"},
+            {"tag": "civvis-20261215T040000Z", "outcome": "win", "victory": "VICTORY_SCIENCE",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_ROME+CIVILIZATION_GREECE", "mode": "hotseat"},
+        ]
+        ranked = home_rankings.civ_ranking(rows, ["Rome", "Greece", "Japan"], modded_tags=frozenset({"civvis-20261215T020000Z"}))
+        self.assertEqual((ranked["games"], ranked["wins"]), (1, 1))
+        self.assertEqual([r["name"] for r in ranked["rows"]], ["Rome"])
+
 
 if __name__ == "__main__":
     unittest.main()

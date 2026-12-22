@@ -106,22 +106,10 @@ def percentile(ordered: list[float], p: int) -> float:
 
 
 def results(source: pathlib.Path) -> list[dict] | None:
-    """The result lines, or `None` when this clone holds no ledger."""
-    try:
-        shown = subprocess.run(["git", "-C", str(source), "show", RESULTS_REF], capture_output=True, check=False)
-    except OSError:
-        return None
-    if shown.returncode != 0:
-        return None
-    rows = []
-    for line in shown.stdout.decode("utf-8", "replace").splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows or None
+    """The result lines (less `void_games.json`), or `None` when this clone holds no ledger."""
+    import home_rankings
+
+    return home_rankings.results(source)
 
 
 def moment(stamp: object) -> datetime.datetime | None:
@@ -156,7 +144,9 @@ def level(difficulty: object) -> int | None:
     return CIV6_RUNGS.index(rung) + 1 if rung in CIV6_RUNGS else None
 
 
-def game_times(rows: list[dict]) -> tuple[list[dict], int]:
+def game_times(
+    rows: list[dict], *, modded_tags: frozenset[str] = frozenset()
+) -> tuple[list[dict], int]:
     """Every game played to a victory with a time, oldest first, and how many
     such games have none (reloaded games from before the clock).
 
@@ -168,16 +158,26 @@ def game_times(rows: list[dict]) -> tuple[list[dict], int]:
     """
     games: dict[str, list[dict]] = collections.defaultdict(list)
     for row in rows:
-        key = row.get("game") or row.get("tag")
+        raw_key = row.get("game") or row.get("tag")
+        key = re.sub(r"-cont\d+$", "", raw_key) if isinstance(raw_key, str) else None
         if key and row.get("utc"):
-            games[str(key)].append(row)
+            games[key].append(row)
     out, untimed = [], 0
-    for runs in games.values():
+    for key, runs in games.items():
         runs.sort(key=lambda row: str(row["utc"]))
         # Scope computer-control speed strictly to standard 6-player Continents
-        # full-length games against unmodded AI when those fields are recorded,
-        # so 2P duels or short turn-limit tests never skew the daily benchmark.
-        if any(row.get("rival_mods") for row in runs):
+        # full-length single-seat games against unmodded AI when those fields
+        # are recorded, so 2P duels, AI mods, hotseat tables, or short turn-limit
+        # tests never skew the daily benchmark.
+        if any(
+            row.get("rival_mods")
+            or row.get("tag") in modded_tags
+            or row.get("game") in modded_tags
+            or key in modded_tags
+            or row.get("mode") == "hotseat"
+            or "+" in str(row.get("civ") or "")
+            for row in runs
+        ):
             continue
         if any(isinstance(row.get("players"), int) and not isinstance(row.get("players"), bool) and row["players"] != 6 for row in runs):
             continue
@@ -262,7 +262,12 @@ def by_hand(source: pathlib.Path) -> float | None:
         return None
 
 
-def record(rows: list[dict], hand: float | None = None) -> dict | None:
+def record(
+    rows: list[dict],
+    hand: float | None = None,
+    *,
+    modded_tags: frozenset[str] = frozenset(),
+) -> dict | None:
     """The record the page draws, from the result lines: `None` when no game
     played to a victory has a time.
 
@@ -274,7 +279,7 @@ def record(rows: list[dict], hand: float | None = None) -> dict | None:
     out for having no time (`untimed`). `by_hand` is the seconds of a game
     played by hand, for the multiplier.
     """
-    games, untimed = game_times(rows)
+    games, untimed = game_times(rows, modded_tags=modded_tags)
     if not games:
         return None
     by_day: dict[str, list[dict]] = collections.defaultdict(list)
@@ -308,7 +313,11 @@ def control(source: pathlib.Path) -> dict | None:
     rows = results(source)
     if rows is None:
         return None
-    return record(rows, by_hand(source))
+    import home_rankings
+
+    tags = sorted({str(row["tag"]) for row in rows if isinstance(row.get("tag"), str)})
+    modded_tags = home_rankings._modded_run_tags(source, tags)
+    return record(rows, by_hand(source), modded_tags=modded_tags)
 
 
 def main(argv: list[str]) -> int:
