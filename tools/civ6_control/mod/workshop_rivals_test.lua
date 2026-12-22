@@ -509,9 +509,18 @@ local function localDefense()
     place(3,1,3,4)
     row:next()
     assert(row:active(1,"SCREEN") and not row:active(1,"GUARD"), "one warrior facing a stronger army")
-    for _,class in ipairs({"RANGED","SIEGE","NAVAL_RANGED","NAVAL_RAIDER"}) do
-        row.info.Units[7]={UnitType="UNIT_TEST", Combat=20, PromotionClass="PROMOTION_CLASS_"..class,
-            Domain=class:find("NAVAL") and "DOMAIN_SEA" or "DOMAIN_LAND"}
+    -- A catapult has Bombard instead of RangedCombat. A quadrireme's
+    -- approach can raise a warning one tile before it can shoot.
+    local attackers={
+        {"UNIT_ARCHER", "RANGED", 15, 25, 0, 2},
+        {"UNIT_CATAPULT", "SIEGE", 25, 0, 35, 2},
+        {"UNIT_QUADRIREME", "NAVAL_RANGED", 20, 25, 0, 1},
+        {"UNIT_PRIVATEER", "NAVAL_RAIDER", 40, 50, 0, 2},
+    }
+    for _,attacker in ipairs(attackers) do
+        local kind,class,combat,ranged,bombard,reach=unpack(attacker)
+        row.info.Units[7]={UnitType=kind, Combat=combat, RangedCombat=ranged, Bombard=bombard, Range=reach,
+            PromotionClass="PROMOTION_CLASS_"..class, Domain=class:find("NAVAL") and "DOMAIN_SEA" or "DOMAIN_LAND"}
         place(3,1,3,7)
         detected=false
         row:next()
