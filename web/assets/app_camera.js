@@ -349,11 +349,20 @@ function fitPlanetView() {
 // carried away, while a landmass met from its eastern side is carried across
 // the whole stage.
 //
+// How far east was measured on sixteen six-player Continents games played on
+// the published build (2026-12-22, eight and a half seconds a game, a quarter
+// turn of the world). The share of the civilizations' ground facing the
+// viewer, each civilization counted once, over a whole game and over its
+// first three seconds: 0.26 and 0.21 from the middle of the sheet, 0.30 and
+// 0.37 faced squarely, 0.34 and 0.38 opened as far east as their ground
+// reaches, which is the rule here, where the best any opening could do was
+// 0.36 and 0.40.
+//
 // Only the longitude is chosen. The camera stays on the equator, where the
 // turn shows both hemispheres alike for the rest of the game.
 const PLANET_OPENING_BEARINGS = 180;                   // every two degrees
-const PLANET_OPENING_LEAD_MIN = Math.PI / 18;          // ten degrees
-const PLANET_OPENING_LEAD_MAX = Math.PI * 2 / 9;       // forty
+const PLANET_OPENING_LEAD_MIN = Math.PI / 12;          // fifteen degrees
+const PLANET_OPENING_LEAD_MAX = Math.PI / 4;           // forty-five
 let planetFacingOwed = false;
 // The civilizations' own ground: every city of each one being watched, and
 // where a civilization that has founded nothing yet is standing.
@@ -437,10 +446,12 @@ function planetOpeningColumn() {
     if (seen > most) { most = seen; facing = longitude; }
   }
   // A world that holds still opens on that bearing. One that is going to turn
-  // opens east of it by half of how far east their ground reaches, measured
+  // opens east of it by as far east as their ground reaches, which puts the
+  // easternmost of it in the middle of the picture. That reach is measured
   // across the picture, so ground near a pole (which hardly moves) asks for
-  // nothing. Never less than ten degrees, so even one city is still arriving,
-  // and never more than forty, so the bearing itself is in plain view.
+  // nothing. Never less than fifteen degrees, so even one city is still
+  // arriving, and never more than forty-five, so the bearing itself is in
+  // plain view.
   let lead = 0;
   if (WORLD_SPIN && spinAvailable()) {
     const out = facingFrom(facing), reach = Math.hypot(out[0], out[1]);
@@ -449,7 +460,7 @@ function planetOpeningColumn() {
       if (dot3(out, center) > 0)
         east = Math.max(east, (out[0] * center[1] - out[1] * center[0]) / reach);
     lead = Math.min(PLANET_OPENING_LEAD_MAX,
-                    Math.max(PLANET_OPENING_LEAD_MIN, Math.asin(Math.min(1, east)) / 2));
+                    Math.max(PLANET_OPENING_LEAD_MIN, Math.asin(Math.min(1, east))));
   }
   return (facing + lead + Math.PI) / (2 * Math.PI) * WW();
 }

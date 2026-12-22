@@ -1929,22 +1929,28 @@ const start = () => world([EAST, WEST], [
 check(near(open(start()), 100), "a world held still does not face the land most of its civilizations live on: " + facing());
 check(cam.y === S * 1.5 * (ROWS - 1) / 2, "the camera left the equator");
 
-// A world about to turn opens east of that, by half of how far east they reach.
+// A world about to turn opens east of that, by as far east as they reach: the
+// easternmost of them is in the middle of the picture.
 WORLD_SPIN = true;
-check(near(open(start()), 110), "a turning world does not open on the east side of that land: " + facing());
+check(near(open(start()), 120), "a turning world does not open on the east side of that land: " + facing());
 const wide = world([[20, 170, -40, 40], WEST], [
   {settler:[50, 0]}, {settler:[100, 0]}, {settler:[150, 0]}, {settler:[-70, 0]},
 ]);
-check(near(open(wide), 125), "a wider land is not met further east: " + facing());
+check(near(open(wide), 145), "a wider land is not met further east, or is met past forty-five degrees: " + facing());
 // Never so far that the bearing itself has left the middle of the picture.
 const ring = world([[-180, 175, -20, 20]], [
   {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-175, 0]},
 ]);
-check(near(open(ring), 140, 4.01), "the lead is not held to forty degrees: " + facing());
+check(near(open(ring), 145, 4.01), "the lead is not held to forty-five degrees: " + facing());
+// Ground already behind the world is not what the opening is waiting for.
+const behind = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-140, 0]},
+]);
+check(near(open(behind), 115), "ground behind the world pulled the opening east: " + facing());
 // One city is still arriving rather than already leaving.
-check(near(open(world([EAST], [{cities:[[100, 0]]}])), 110), "a single city is centred and so already leaving: " + facing());
+check(near(open(world([EAST], [{cities:[[100, 0]]}])), 115), "a single city is centred and so already leaving: " + facing());
 // Ground beside a pole hardly moves, and asks for no more lead than that.
-check(near(open(world([[70, 130, -30, 80]], [{settler:[100, 0]}, {settler:[160, 80]}])), 110, 4.01),
+check(near(open(world([[70, 130, -30, 80]], [{settler:[100, 0]}, {settler:[160, 80]}])), 115, 4.01),
       "ground at the pole dragged the opening east: " + facing());
 // The control turned off, a reader who asked for less motion, a watched seat:
 // nothing is going to carry the ground anywhere, so it is simply faced.
@@ -1953,19 +1959,33 @@ check(near(open(start()), 100), "a world that cannot turn opens off its own bear
 turns = true; WORLD_SPIN = false;
 
 // The same number of peoples on each: the larger land has it.
-const even = world([[70, 130, -30, 30], [-100, -80, -10, 10]], [{settler:[100, 0]}, {settler:[-90, 0]}]);
+const even = world([[70, 130, -30, 30], [-100, -80, -10, 10]], [{settler:[-90, 0]}, {settler:[100, 0]}]);
 check(near(open(even), 100), "an even count is not settled by the size of the land: " + facing());
+// More peoples outweigh more cities: two capitals against one empire of three.
+const crowded = world([EAST, WEST], [
+  {cities:[[-90, 0], [-70, 0], [-50, 0]]}, {cities:[[95, 0]]}, {cities:[[105, 0]]},
+]);
+check(near(open(crowded), 100), "the land with more cities beat the land with more civilizations: " + facing());
+// Land is what is looked for: two peoples afloat do not outweigh one ashore.
+const afloat = world([EAST], [{settler:[-60, 0]}, {settler:[-60, 0]}, {settler:[100, 0]}]);
+check(near(open(afloat), 100), "peoples at sea were counted as a landmass: " + facing());
 // A founded civilization is its cities, wherever its units have wandered, and
 // the fallen and the city-states are nobody's reason to look anywhere.
 const settled = world([EAST, WEST], [
-  {cities:[[-90, 0], [-70, 10], [-50, -10]], settler:[100, 0]},
-  {cities:[[-60, 20]]}, {settler:[80, 0]},
+  {cities:[[-100, 0], [-60, 0], [-50, 0], [-40, 0]], settler:[100, 0]},
+  {cities:[[-45, 0]]}, {settler:[80, 0]},
   {settler:[100, 0], alive:false}, {cities:[[110, 0], [120, 10]], minor:true},
 ]);
 settled.units.push({owner:0, pos:at(120, 0)});
-check(near(open(settled), -70, 6.01), "the land its cities stand on lost to a wandering unit, the fallen or a city-state: " + facing());
+check(near(open(settled), -52, 4.01), "an empire is not all of its cities, or the land they stand on lost to a wandering unit, the fallen or a city-state: " + facing());
 // Watching through one seat's eyes, the world is framed on that seat's land.
 check(near(open({...start(), view_player:3}), -70), "one seat's world does not face that seat: " + facing());
+// What a seat has not seen is not land, and joins no two lands into one.
+const charted = world([EAST, [135, 170, -30, 30]], [{settler:[80, 0]}, {settler:[80, 0]}, {settler:[80, 0]},
+                                                    {cities:[[90, 0], [110, 0], [160, 0]]}], {view_player:3});
+for (const tile of charted.map.tiles)
+  if (tile.pos[0] >= column(135) && tile.pos[0] <= column(145)) tile.terrain = "unknown";
+check(near(open(charted), 100), "ground nobody has seen joined two lands: " + facing());
 // A people still at sea have no land to be counted on and are faced as they are.
 check(near(open(world([WEST], [{settler:[40, 0]}])), 40), "a people at sea are not faced: " + facing());
 
@@ -1975,11 +1995,18 @@ cam.tilt = .5;
 check(near(open(start()), 100), "the pitch moved the bearing: " + facing());
 cam.rot = Math.PI / 3;
 const rolled = open(start());
-const out = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:rolled * RAD})).out;
-const seen = [80, 100, 120].map((longitude, index) =>
-  dot3(out, PLANET.cells.get(key(at(longitude, [0, 10, -10][index]))).center));
-check(seen.every(toward => toward > .6), "a rolled camera does not face them squarely: " + seen);
-cam.tilt = 0; cam.rot = 0;
+const shown = longitude => {
+  const out = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:longitude * RAD})).out;
+  return [80, 100, 120].reduce((sum, where, index) =>
+    sum + dot3(out, PLANET.cells.get(key(at(where, [0, 10, -10][index]))).center), 0);
+};
+check(shown(rolled) > 2.4, "a rolled camera does not face them squarely: " + shown(rolled));
+for (const aside of [-30, -20, -10, 10, 20, 30])
+  check(shown(rolled) > shown(rolled + aside), `a pitched and rolled camera sees more of them ${aside} degrees round`);
+// A camera looking straight down the pole has nothing carried across it.
+cam.rot = 0; cam.tilt = Math.PI / 2; WORLD_SPIN = true;
+check(near(open(start()), 0, .01), "a camera over the pole chose a bearing: " + cam.x);
+cam.tilt = 0; WORLD_SPIN = false;
 // A chart is flat on the stage whatever the pitch, and is centred the same way.
 chart = true; cam.tilt = .5;
 check(near(open(start()), 100), "the chart is not centred on them: " + facing());
