@@ -561,6 +561,11 @@ at the edges of lines and art; side by side at three times size the two could
 not be told apart. If a picture cannot be held, all the wonders and their
 outlines are painted on the page as before.
 
+Priced the same day and left alone, each within the noise of an empty page:
+40 flags each clipped to a hex of its own (a unit moved aside for a resource
+badge), +0.3 ms a frame, and 40 city names stamped from canvases of their own,
++0.35 ms. A small convex clip is not the expensive kind.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
