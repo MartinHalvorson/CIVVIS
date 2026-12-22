@@ -586,7 +586,7 @@ function patchPlayerHudFast(root, parts) {
   const plate = root.querySelector("section.victory-turn");
   const ribbon = root.querySelector(".diplomacy-ribbon");
   if (!plate || !ribbon || ribbon.children.length !== parts.rowStrings.length) return false;
-  if (parts.turnPlate !== prev.turnPlate) {
+  if (parts.turnPlate !== prev.turnPlate && !hudWriteChanges(plate, parts.turnPlate, prev.turnPlate)) {
     const parsed = hudPatchParse(parts.turnPlate);
     const fresh = parsed.firstElementChild;
     if (!fresh || parsed.childElementCount !== 1 || fresh.nodeName !== plate.nodeName) {
@@ -594,6 +594,7 @@ function patchPlayerHudFast(root, parts) {
     }
     patchHudAttributes(plate, fresh);
     patchHudChildren(plate, fresh);
+    hudRemember(plate, parts.turnPlate);
   }
   if (prev.windowed !== parts.windowed) ribbon.classList.toggle("hud-windowed", parts.windowed);
   if (prev.rows !== parts.rows) setCssProp(ribbon.style, "--hud-rows", String(parts.rows));
@@ -601,6 +602,7 @@ function patchPlayerHudFast(root, parts) {
     const rowHtml = parts.rowStrings[i];
     if (rowHtml === prev.rowStrings[i]) continue;
     const live = ribbon.children[i];
+    if (live && hudWriteChanges(live, rowHtml, prev.rowStrings[i])) continue;
     const parsed = hudPatchParse(rowHtml);
     const fresh = parsed.firstElementChild;
     if (!live || !fresh || parsed.childElementCount !== 1 || fresh.nodeName !== live.nodeName) {
@@ -608,8 +610,176 @@ function patchPlayerHudFast(root, parts) {
     }
     patchHudAttributes(live, fresh);
     patchHudChildren(live, fresh);
+    hudRemember(live, rowHtml);
   }
   clearHudPatchTemplate();
   playerHudPartsCache.set(root, parts);
+  return true;
+}
+
+// ---------------------------------------------- a panel's changes, by its text
+// A turn changes some 200 of the 3,000 tags and runs of text the standings and
+// the victory tracker are written with, and their shape on one turn in fifty.
+// Reading all of it as HTML to find those was a tenth of a slow computer's turn
+// (2026-12-22, docs/VIEWER_SMOOTHNESS.md). So the markup is compared with the
+// markup before it as text, and what differs is written to the nodes it named.
+//
+// A part with a `data-key` is compared with the part that had its key, and
+// follows its key when the order changes, as in `patchHudChildren`. Whatever
+// this cannot be sure of (another shape, a menu, a node somebody else has
+// replaced) it leaves to that patch, whole, and has written none of it.
+const HUD_PART = "\0";
+const HUD_VOID_TAG = /^<(?:area|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b/i;
+const HUD_OTHER_ENTITY = /&(?!(?:amp|lt|gt|quot|#39|nbsp);)/;
+const HUD_ENTITIES = {amp:"&", lt:"<", gt:">", quot:'"', "#39":"'", nbsp:"\u00a0"};
+const hudRemembered = new WeakMap();
+
+// The markup as a tree of its keyed parts: each with its own tags and text in
+// order, a mark where a part inside it stands, and those parts by key.
+function hudParts(markup) {
+  const part = () => ({tokens:[], parts:new Map(), order:[], live:null, nodes:[]});
+  const root = part(), open = [];
+  let at = root, depth = 0;
+  const pieces = markup.split(/(<[^>]*>)/);
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
+    if (!(i & 1)) { if (piece) at.tokens.push(piece); continue; }
+    if (piece[1] === "/") {
+      at.tokens.push(piece);
+      if (--depth === 0 && open.length) [at, depth] = open.pop();
+      continue;
+    }
+    const key = / data-key="([^"]*)"/.exec(piece)?.[1], ends = HUD_VOID_TAG.test(piece);
+    if (key !== undefined && i > 1) {
+      if (at.parts.has(key) || ends) return null;
+      const inner = part();
+      at.tokens.push(HUD_PART); at.parts.set(key, inner); at.order.push(key);
+      open.push([at, depth]);
+      at = inner; depth = 0;
+    }
+    at.tokens.push(piece);
+    if (!ends) depth++;
+  }
+  return depth === 0 && !open.length ? root : null;
+}
+function hudUnescaped(text) {
+  return text.includes("&") ? text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => HUD_ENTITIES[name]) : text;
+}
+const hudTagName = tag => /^<([^\s>\/]+)/.exec(tag)?.[1].toLowerCase();
+
+// Match a part to the nodes it stands for, starting at `node`: false when the
+// document holds anything the markup does not say.
+function hudMatch(part, node) {
+  const inside = [];
+  let next = node, asked = 0;
+  part.live = node; part.nodes.length = 0;
+  for (let i = 0; i < part.tokens.length; i++) {
+    const token = part.tokens[i];
+    if (token[0] === "<" && token[1] === "/") {
+      if (next || !inside.length) return false;
+      next = inside.pop().nextSibling;
+      continue;
+    }
+    if (!next) return false;
+    if (token === HUD_PART) {
+      const key = part.order[asked++];
+      if (next.nodeType !== 1 || next.getAttribute("data-key") !== key || !hudMatch(part.parts.get(key), next)) return false;
+      next = next.nextSibling;
+    } else if (token[0] === "<") {
+      if (next.nodeType !== 1 || next.localName !== hudTagName(token)) return false;
+      part.nodes[i] = next;
+      if (HUD_VOID_TAG.test(token)) next = next.nextSibling;
+      else { inside.push(next); next = next.firstChild; }
+    } else {
+      if (next.nodeType !== 3 || next.nodeValue !== hudUnescaped(token)) return false;
+      part.nodes[i] = next; next = next.nextSibling;
+    }
+  }
+  return !inside.length && (part.whole || !next);
+}
+function hudRemember(live, markup, within = false) {
+  const root = hudParts(markup);
+  // An element's own markup ends with it; what a panel holds ends with the panel.
+  const mark = part => { part.whole = true; part.parts.forEach(mark); };
+  if (root) { root.parts.forEach(mark); root.whole = !within; }
+  if (root && hudMatch(root, within ? live.firstChild : live)) hudRemembered.set(live, {markup, root});
+  else hudRemembered.delete(live);
+}
+
+// A masthead patched whole may have put other nodes where its rows' were.
+function hudForgetRows(root) {
+  for (const live of root.querySelectorAll("section.victory-turn, .diplomacy-ribbon > *")) hudRemembered.delete(live);
+}
+
+// What turns `was` into `now`, as writes to make: false when it takes more.
+function hudDifferences(was, now, writes, moves) {
+  if (was.tokens.length !== now.tokens.length || was.order.length !== now.order.length) return false;
+  for (let i = 0, run = 0, asked = 0; i <= was.tokens.length; i++) {
+    const a = was.tokens[i], b = now.tokens[i];
+    // Parts that stand side by side may change places, and only those.
+    if (a === HUD_PART && b === HUD_PART) { asked++; continue; }
+    if (asked > run) {
+      const before = was.order.slice(run, asked), after = now.order.slice(run, asked);
+      if (before.some((key, k) => key !== after[k])) {
+        const held = new Set(before);
+        if (!after.every(key => held.delete(key))) return false;
+        moves.push([before.map(key => was.parts.get(key).live), after.map(key => was.parts.get(key).live)]);
+      }
+      run = asked;
+    }
+    if (a === b) continue;
+    if (a === HUD_PART || b === HUD_PART) return false;
+    const node = was.nodes[i];
+    if (!node?.isConnected || HUD_OTHER_ENTITY.test(b)) return false;
+    if (a[0] !== "<" && b[0] !== "<") { writes.push([node, null, hudUnescaped(b)]); continue; }
+    if (a[0] !== "<" || b[0] !== "<" || a[1] === "/" || b[1] === "/") return false;
+    const name = hudTagName(b);
+    if (name !== hudTagName(a) || /^(?:select|option|input|textarea)$/.test(name)) return false;
+    const had = hudAttributes(a), has = hudAttributes(b);
+    if (!had || !has) return false;
+    writes.push([node, had, has]);
+  }
+  for (const [key, part] of now.parts) {
+    const held = was.parts.get(key);
+    if (!held?.live.isConnected || !hudDifferences(held, part, writes, moves)) return false;
+    part.live = held.live; part.nodes = held.nodes;
+  }
+  return true;
+}
+// A tag's attributes by name, or null for a tag written any other way than
+// `name="value"` and bare names: a quote left open is a `>` inside a value.
+function hudAttributes(tag) {
+  const named = new Map();
+  const odd = tag.slice(1 + hudTagName(tag).length, -1).replace(/\s+([^\s"'=<>\/]+)(?:="([^"]*)")?(?=\s|$)/g, (_, name, value) => {
+    if (!named.has(name)) named.set(name, value ?? "");
+    return "";
+  });
+  return odd.trim() ? null : named;
+}
+// Bring `live` from the markup it was last given to `markup`. False, with
+// nothing written, when it is not known to hold `before` or the change is one
+// of shape. `within` is for a panel given what it holds, not its own tag.
+function hudWriteChanges(live, markup, before = null, within = false) {
+  const held = hudRemembered.get(live);
+  if (!held || (before !== null && held.markup !== before)) return false;
+  const now = hudParts(markup), writes = [], moves = [];
+  if (!now || !hudDifferences(held.root, now, writes, moves)) return false;
+  now.live = held.root.live; now.nodes = held.root.nodes;
+  for (const [node, had, has] of writes) {
+    if (had === null) { noteHudTextBeforeWrite(node); node.nodeValue = has; continue; }
+    for (const [name, value] of has)
+      if (had.get(name) !== value) node.setAttribute(name, hudUnescaped(value));
+    for (const name of had.keys())
+      if (!has.has(name) && !HUD_PATCH_KEEPS.has(name)) node.removeAttribute(name);
+  }
+  for (const [before, after] of moves) {
+    const parent = before[0].parentNode;
+    let next = before.at(-1).nextSibling;
+    for (let i = after.length - 1; i >= 0; i--) {
+      if (after[i].nextSibling !== next) parent.insertBefore(after[i], next);
+      next = after[i];
+    }
+  }
+  hudRemembered.set(live, {markup, root:now});
   return true;
 }

@@ -589,7 +589,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const plate = makeEl('SECTION', 'plate');\n"
             "const rows = [0, 1, 2, 3].map(i => makeEl('DIV', 'row' + i));\n"
             "const ribbon = { ...makeEl('DIV', 'ribbon'), children: rows };\n"
-            "const hud = { id: 'hud', querySelector: s => s === 'section.victory-turn' ? plate : s === '.diplomacy-ribbon' ? ribbon : null };\n"
+            "const hud = { id: 'hud', querySelector: s => s === 'section.victory-turn' ? plate : s === '.diplomacy-ribbon' ? ribbon : null, querySelectorAll: () => [plate, ...rows] };\n"
             "let lastTemplateHtml = '';\n"
             "const document = {\n"
             "  createElement(tag) {\n"
@@ -718,6 +718,108 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out["scansAfterDisconnect"], 3)
         self.assertEqual((out["w1"], out["w2"], out["w3"]), (out["w1"], out["w1"], out["w1"]))
         self.assertEqual((out["p1"], out["p2"], out["p3"]), (2, 2, 4))
+
+    # A panel's markup and the nodes it became, small enough to build here: what
+    # `hudWriteChanges` may ask of a node, and a count of every write.
+    PANEL = r"""
+let writes = 0;
+const noteHudTextBeforeWrite = () => {};
+class Nodes {
+  constructor(type, name, value) { this.nodeType = type; this.localName = name; this.held = value; this.kids = []; this.attrs = new Map(); this.parentNode = null; }
+  get nodeValue() { return this.held; } set nodeValue(v) { writes++; this.held = v; }
+  get firstChild() { return this.kids[0] ?? null; }
+  get nextSibling() { const all = this.parentNode?.kids; return all?.[all.indexOf(this) + 1] ?? null; }
+  get isConnected() { let at = this; while (at.parentNode) at = at.parentNode; return at.top === true; }
+  getAttribute(n) { return this.attrs.get(n) ?? null; }
+  setAttribute(n, v) { writes++; this.attrs.set(n, v); } removeAttribute(n) { writes++; this.attrs.delete(n); }
+  insertBefore(node, next) { writes++; const from = node.parentNode.kids; from.splice(from.indexOf(node), 1);
+    node.parentNode = this; this.kids.splice(next ? this.kids.indexOf(next) : this.kids.length, 0, node); }
+  querySelectorAll() { return this.kids; }
+}
+const plain = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, "\u00a0").replace(/&times;/g, "\u00d7").replace(/&amp;/g, "&");
+function read(html, top = new Nodes(1, "div")) {
+  let at = top;
+  for (const [, shut, name, rest, text] of html.matchAll(/<(\/?)([a-z]+)((?:\s+[a-z-]+(?:="[^"]*")?)*)>|([^<]+)/g)) {
+    if (text) { const n = new Nodes(3, undefined, plain(text)); n.parentNode = at; at.kids.push(n); continue; }
+    if (shut) { at = at.parentNode; continue; }
+    const n = new Nodes(1, name); n.parentNode = at; at.kids.push(n);
+    for (const [, a, v] of rest.matchAll(/([a-z-]+)(?:="([^"]*)")?/g)) n.attrs.set(a, plain(v ?? ""));
+    if (name !== "br") at = n;
+  }
+  return top;
+}
+const show = n => n.nodeType === 3 ? `[${n.nodeValue}]` : `<${n.localName} ${[...n.attrs].sort().join(";")}>${n.kids.map(show).join("")}</>`;
+"""
+
+    def panel(self, body: str):
+        standings = source("app_standings.js")
+        block = standings[standings.index("let hudPatchTemplate = null;"):]
+        return node(self.PANEL + statement("app.js", "const HUD_PATCH_KEEPS = ") + block + body)
+
+    def test_a_panels_changes_written_from_its_text_are_the_page_its_html_would_make(self):
+        # 400 turns of a tracker whose figures, colours, marks and order all
+        # move: every one the text can carry ends as the parsed markup would,
+        # with the nodes it started with, and most are carried.
+        out = self.panel(r"""
+let seed = 7; const roll = n => { seed = (seed * 48271) % 0x7fffffff; return (seed >>> 7) % n; };
+let order = ["1", "2", "3", "4", "5"];
+function markup(turn) {
+  if (!roll(3)) { const i = roll(4); [order[i], order[i + 1]] = [order[i + 1], order[i]]; }
+  const track = name => `<section data-key="${name}" title="${name} &quot;${roll(4)}&quot; &gt; &amp;"><b>${name}</b>` +
+    order.map(k => `<div data-key="${k}" style="--civ:#${roll(3)}"${roll(5) ? "" : ' data-lead="yes"'}${roll(9) ? "" : " inert"}>` +
+      `<span class="n${roll(3)}">Civ ${k} &lt;${roll(6)}&gt;</span><br><i>${roll(3)}&nbsp;of 9</i></div>`).join("") + `</section>`;
+  return `<p class="t">${turn}</p>` + track("science") + track("culture") + `<em>${roll(40) ? "x" : "<u>y</u>"}</em>`;
+}
+let was = markup(0), wrong = 0, carried = 0, left = 0, swapped = 0;
+let live = read(was); live.top = true; hudRemember(live, was, true);
+let nodes = new Set(live.kids[1].kids);
+for (let turn = 1; turn <= 400; turn++) {
+  const now = markup(turn), before = show(live), count = writes;
+  if (hudWriteChanges(live, now, null, true)) {
+    carried++;
+    if (show(live) !== show(read(now))) wrong++;
+    if (!live.kids[1].kids.every(n => nodes.has(n))) swapped++;
+  } else {
+    left++;
+    if (writes !== count || show(live) !== before) wrong++;
+    live = read(now); live.top = true; hudRemember(live, now, true); nodes = new Set(live.kids[1].kids);
+  }
+}
+const last = markup(401); const redo = read(last); redo.top = true; hudRemember(redo, last, true);
+const count = writes; hudWriteChanges(redo, last, null, true);
+console.log(JSON.stringify({wrong, swapped, carried, left, idle: writes - count}));
+""")
+        self.assertEqual((out["wrong"], out["swapped"], out["idle"]), (0, 0, 0))
+        self.assertGreater(out["carried"], 350)
+        self.assertGreater(out["left"], 0)
+
+    def test_a_change_the_text_cannot_carry_is_left_whole_to_the_parsed_patch(self):
+        out = self.panel(r"""
+function tried(was, now, meddle = () => {}, before = null) {
+  const live = read(was); live.top = true; hudRemember(live, was, true); meddle(live);
+  const count = writes, ok = hudWriteChanges(live, now, before, true);
+  return [ok, writes - count];
+}
+const row = `<b>1</b><i title="a">2</i>`;
+console.log(JSON.stringify({
+  text: tried(row, `<b>3</b><i title="b">2</i>`),
+  shape: tried(row, `<b>3</b><i title="b">2</i><u>4</u>`),
+  tag: tried(row, `<b>3</b><u title="a">2</u>`),
+  menu: tried(`<b>1</b><option value="1">2</option>`, `<b>3</b><option value="1" selected>2</option>`),
+  bracket: tried(row, `<b>3</b><i title="a > b">2</i>`),
+  bare: tried(row, `<b>3</b><i title=b>2</i>`),
+  entity: tried(row, `<b>3</b><i title="a">2&times;</i>`),
+  newkey: tried(`<b>1</b><p data-key="a">x</p>`, `<b>3</b><p data-key="c">x</p>`),
+  replaced: tried(row, `<b>3</b><i title="a">4</i>`, live => { live.kids[1].kids[0].parentNode = null; }),
+  otherMarkup: tried(row, `<b>3</b><i title="a">2</i>`, () => {}, `<b>9</b>`),
+  notWhatItSays: (() => { const live = read("<b>1</b><i>2</i>"); live.top = true; hudRemember(live, row + "<u>3</u>", true);
+    return [hudWriteChanges(live, row, null, true), 0]; })(),
+  forgotten: tried(row, `<b>3</b><i title="a">2</i>`, live => { hudForgetRows({querySelectorAll: () => [live]}); }),
+}));
+""")
+        self.assertEqual(out.pop("text"), [True, 2])
+        for why, got in out.items():
+            self.assertEqual(got, [False, 0], why)
 
 
 if __name__ == "__main__":

@@ -28843,11 +28843,14 @@ function patchHudMarkup(root, markup) {
   const parts = typeof pendingHudParts !== "undefined" && pendingHudParts?.root === root ? pendingHudParts : null;
   if (parts) pendingHudParts = null;
   if (parts && typeof patchPlayerHudFast === "function" && patchPlayerHudFast(root, parts)) return;
+  const byText = !parts && typeof hudWriteChanges === "function";
+  if (byText && hudWriteChanges(root, markup, null, true)) return;
   const next = typeof hudPatchParse === "function" ? null : document.createElement("template");
   const content = next ? (next.innerHTML = markup, next.content) : hudPatchParse(markup);
   patchHudChildren(root, content);
   if (!next) clearHudPatchTemplate();
-  if (parts && typeof playerHudPartsCache !== "undefined") playerHudPartsCache.set(root, parts);
+  if (parts && typeof playerHudPartsCache !== "undefined") { playerHudPartsCache.set(root, parts); hudForgetRows(root); }
+  if (byText) hudRemember(root, markup, true);
 }
 
 // The major civilizations in the order the masthead lists them, under whatever
