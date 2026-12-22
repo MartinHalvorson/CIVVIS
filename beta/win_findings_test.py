@@ -48,7 +48,9 @@ def votes(on: int, between: int) -> dict:
 AI = {"science": {186: 80}, "culture": {168: 20}}
 RECORD = {
     "turns": 250, "victories": VICTORIES, "level": 8, "self_play_taken": "2026-12-22",
-    "self_play": {"name": "CIVVIS self-play", "windows": {"7": votes(80, 20), "30": votes(40, 60)}},
+    "self_play": {"name": "CIVVIS self-play", "windows": {
+        # All five, or the page leaves out the buttons of those it lacks.
+        "1": votes(80, 20), "3": votes(80, 20), "7": votes(80, 20), "30": votes(40, 60), "all": votes(80, 20)}},
     "levels": {
         "8": {"name": "CIVVIS vs Lv 8 Deity AI", "windows": {
             "7": window({"science": {190: 30}}, {"religious": {160: 9}}),
@@ -116,13 +118,18 @@ class Findings(unittest.TestCase):
 
     def test_nothing_runs_past_the_narrowest_phone(self):
         # At 320 px the five windows' buttons took the page 17 px past it. A
-        # scrollbar that takes room, as on Linux, leaves 305 of those.
-        for width in (305, 320, 360):
-            opened(self.dev, self.address, width)
-            past = self.dev.evaluate("""[...document.querySelectorAll("#res-record *")]
-                .filter((one) => one.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
-                .map((one) => (one.id || one.getAttribute("class") || one.tagName) + " " + one.textContent.trim().slice(0, 40))""")
-            self.assertEqual(past, [], width)
+        # phone's scrollbar takes no room, so this is one width on every
+        # computer.
+        for width in (300, 320, 360):
+            self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 2, "mobile": True})
+            seen, past = self.dev.evaluate("""(async () => {
+                for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+                const edge = document.documentElement.clientWidth;
+                return [edge, [...document.querySelectorAll("#res-record *")].filter((one) => one.getBoundingClientRect().right > edge + 1)
+                    .map((one) => (one.id || one.getAttribute("class") || one.tagName) + " " + one.textContent.trim().slice(0, 40))];
+            })()""")
+            self.assertEqual((seen, past), (width, []))
+        self.assertEqual(self.dev.evaluate("""[...document.querySelectorAll("#res-window-self_play button")].filter((one) => one.offsetWidth).length"""), 5)
 
     def test_each_chart_carries_the_key_to_its_own_colours(self):
         keys = """[...document.querySelectorAll("[data-mix]")].map((key) => key.offsetHeight
