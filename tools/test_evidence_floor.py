@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import evidence_floor as floor
 
@@ -16,7 +19,7 @@ def row(tag: str, z: float, cost: float = 0.0) -> dict:
 
 
 def report(readings: dict[str, float], star: dict[str, float] | None = None,
-           cost: dict[str, float] | None = None, games: int = 15_000) -> dict:
+           cost: dict[str, float] | None = None, games: int = floor.WINDOW_GAMES) -> dict:
     """One report that alone fills the window, each gene at the z it is given."""
     return {
         "games": games,
@@ -49,15 +52,51 @@ class Floor(unittest.TestCase):
         self.assertEqual(decide(set(), {"g"}, [report({"g": 1.3}, games=5_000)])[0], set())
 
     def test_the_window_is_three_reports_or_as_many_as_reach_its_games(self):
-        big, small = report({}, games=10_000), report({}, games=1_000)
+        big, small = report({}), report({}, games=floor.WINDOW_GAMES // 20)
         self.assertEqual(len(floor.window_of([big] * 5)), 3)
-        self.assertEqual(len(floor.window_of([small] * 20)), 15)
+        self.assertEqual(len(floor.window_of([small] * 30)), 20)
         self.assertEqual(len(floor.window_of([small] * 2)), 2)
+
+    def test_published_reports_come_in_the_order_they_were_played(self):
+        # A batch played on the 19th and published on the 22nd is older than
+        # one played on the 21st; a screen that is not a batch is not evidence.
+        with tempfile.TemporaryDirectory() as made:
+            folder = Path(made)
+            for name, games, contract in (
+                    ("2026-12-22-standard-continuous-60000-total-seats-20261219T080154Z-85fc", 1, "now"),
+                    ("2026-12-21-standard-continuous-60000-total-seats-20261221T080154Z-4c1b", 2, "now"),
+                    ("2026-12-22-standard-continuous-60000-total-seats-20261222T080154Z-0a0a", 3, "before"),
+                    ("2026-12-23-swap-rotation-noharm", 4, "now")):
+                (folder / f"{name}.json").write_text(
+                    json.dumps({"games": games, "profile": {"player_contract": contract}}), encoding="utf-8")
+            found = floor.published_reports(folder, {"profile": {"player_contract": "now"}})
+            self.assertEqual([read["games"] for read in found], [2, 1])
+
+    def test_score_share_says_most_while_a_gene_is_new(self):
+        # Three points of win against none in the share.
+        new, seasoned = (floor.together((3.0, se), (0.0, se / 7.0))[0] for se in (0.35, 0.05))
+        self.assertLess(new, 1.0)
+        self.assertGreater(seasoned, 2.7)
+        # However well the share is read, it leaves its gap to the win effect.
+        self.assertGreater(floor.together((0.0, 5.0), (0.0, 1e-6))[1], 0.99 * floor.SHARE_GAP_PP)
+
+    def test_a_flip_wins_do_not_resolve_can_be_resolved_with_the_share(self):
+        read = report({"up": 1.4, "split": -2.1, "alone": -2.1})
+        shares = {"up": 0.4, "split": 0.1}
+        for gene in read["genes"]:
+            if gene["tag"] in shares:
+                gene.update(share_delta_pp=shares[gene["tag"]], share_se_pp=0.05)
+        genome, why = decide({"split", "alone"}, {"up"}, [read])
+        self.assertEqual(genome, {"up", "split"})
+        self.assertEqual((why["on"], why["off"]), (["up"], ["alone"]))
 
     def test_a_version_gives_way_only_to_a_resolved_sibling(self):
         family = [("g", "g-2")]
         self.assertEqual(decide({"g"}, {"g-2"}, [report({"g": 1.0, "g-2": 2.5})], family)[0], {"g-2"})
         self.assertEqual(decide({"g"}, {"g-2"}, [report({"g": 1.0, "g-2": 1.5})], family)[0], {"g"})
+        # Where both clear, only one resolved to be better takes the place.
+        self.assertEqual(decide({"g"}, {"g-2"}, [report({"g": 5.0, "g-2": 6.0})], family)[0], {"g"})
+        self.assertEqual(decide({"g"}, {"g-2"}, [report({"g": 5.0, "g-2": 9.0})], family)[0], {"g-2"})
 
     def test_compute_is_charged_before_the_tests(self):
         # 4% of compute a seat costs one point of win: z 3 becomes z 1.
@@ -100,7 +139,7 @@ class Floor(unittest.TestCase):
     def test_the_note_names_every_flip(self):
         _, why = decide({"hurts"}, {"helps"}, [report({"helps": 2.5, "hurts": -2.5})])
         said = floor.note(why)
-        for words in ("proposed +1/-1", "15,000 games", "On: helps (z +2.50).", "Off: hurts (z -2.50)."):
+        for words in ("proposed +1/-1", f"{floor.WINDOW_GAMES:,} games", floor.NOTE_READING, "On: helps (z +2.50).", "Off: hurts (z -2.50)."):
             self.assertIn(words, said)
         self.assertNotIn("Played-genome guard", said)
 

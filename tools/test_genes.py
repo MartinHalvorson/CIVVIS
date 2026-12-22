@@ -1129,6 +1129,14 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertEqual(prior, sorted(set(prior)), "sorted, unique")
         tags = gene_ledger.screenable_tags()
         note = rules.get("retained_selection_note")
+        if note and note.startswith(evidence_floor.NOTE_HEAD) and evidence_floor.NOTE_READING not in note:
+            # Decided by an earlier form of the floor, which this one cannot
+            # re-derive. The next publication is decided by this form.
+            self.assertFalse(holds & set(rules["deployment_genome"]))
+            for family in gene_ledger.families_of(tags):
+                self.assertLessEqual(
+                    len([tag for tag in family if tag in rules["deployment_genome"]]), 1, family)
+            return
         if note and note.startswith(evidence_floor.NOTE_HEAD) and prior != rules["deployment_genome"]:
             # A batch publication: the window's re-pick held to the evidence
             # floor. The ledger keeps the selection it started from, so the
