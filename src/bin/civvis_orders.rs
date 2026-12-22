@@ -755,11 +755,10 @@ const HOST_PEACE_RETRY_TURNS: u32 = 5;
 /// Turns between two peace asks to one major while the war is quiet.
 ///
 /// Live 2026-12-20 to 22 (88 six-player games, 266 wars with majors): 78 wars
-/// that had been quiet ended in peace, every one within two turns of an ask of
-/// ours, and no rival offered one itself. In a quiet spell 61 of 373 asks were
-/// accepted, against 55 of 638 with a city of ours under attack, and the seat
-/// asked on 4.2 of 24 quiet war turns a game. Those same wars later cost 2.45
-/// cities a game.
+/// that had been quiet ended in peace, 77 of them within two turns of an ask of
+/// ours. In a quiet spell 61 of 373 asks were accepted, against 55 of 638 with
+/// a city of ours under attack, and the seat asked on 4.2 of 24 quiet war turns
+/// a game. Those same wars cost 2.45 cities a game.
 const QUIET_PEACE_RETRY_TURNS: u32 = 2;
 /// A war is quiet once no city of ours was hit or lost for this many turns...
 const QUIET_PEACE_SPELL_TURNS: u32 = 4;
