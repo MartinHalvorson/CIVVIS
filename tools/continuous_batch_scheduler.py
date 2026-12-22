@@ -179,6 +179,20 @@ PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
 # inside the lead. A boundary that finds it still building lifts it back out of
 # the background, since nothing is left for it to yield to.
 PREBUILD_LEAD_SECONDS = 3600.0
+# That hour is a floor. Darwin-background gets only the CPU nobody else wants,
+# and on a machine other sessions keep busy that can be very little: on
+# mbp-m5-pro-64 (2026-12-22, batch 20261222T091925Z-4c1b) the instrumented
+# build and its training games took 57 minutes instead of 27, and every game
+# worker then waited 14 minutes for the guided build. So each boundary writes
+# down the lead the next one should have. A wait adds three times itself,
+# because the build a boundary lifts runs about three times as fast as it did
+# in the background (the timings above). A build that stood ready gives half
+# the time beyond ``PREBUILD_READY_MARGIN_SECONDS`` back, since a source built
+# earlier misses the merges after it.
+PREBUILD_LEAD_NAME = "prebuild-lead.json"
+PREBUILD_LEAD_MAX_SECONDS = 3 * 3600.0
+PREBUILD_LIFTED_SPEEDUP = 3.0
+PREBUILD_READY_MARGIN_SECONDS = 900.0
 # Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
 # A serial daemon (no --overlap-publication) pins the next batch only after
@@ -2111,9 +2125,11 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
                   "building the source here", flush=True)
             (state_root / PREBUILT_SOURCE_NAME).unlink(missing_ok=True)
             return None
+    waited = 0.0
     if lock_is_held(lock_path):
         print(f"{utc_now()} waiting for the running prebuild of the next source", flush=True)
-        give_up_at = time.monotonic() + wait_seconds
+        began = time.monotonic()
+        give_up_at = began + wait_seconds
         lifted = False
         while lock_is_held(lock_path):
             # The games are over: nothing is left for it to yield to.
@@ -2123,8 +2139,11 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
             if time.monotonic() >= give_up_at:
                 print(f"{utc_now()} the prebuild ran past {wait_seconds / 60:g} minutes; "
                       "building the source here", flush=True)
+                if onto_main_of is None:
+                    learn_prebuild_lead(state_root, waited=wait_seconds, ready_for=0.0)
                 return None
             time.sleep(PREBUILD_WAIT_POLL_SECONDS)
+        waited = time.monotonic() - began
     path = state_root / PREBUILT_SOURCE_NAME
     if not path.exists():
         return None
@@ -2170,6 +2189,9 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
     moved = "" if main is None or main == built_from else f", built from {built_from[:12]}"
     print(f"{utc_now()} adopted prebuilt source {source['commit']} ({source['build']} build, "
           f"prepared {age / 60:.0f} min before this boundary{moved})", flush=True)
+    # A serial boundary's build starts with its publication, not on a lead.
+    if onto_main_of is None:
+        learn_prebuild_lead(state_root, waited=waited, ready_for=0.0 if waited else age)
     return source
 
 
@@ -2245,6 +2267,36 @@ def boundary_eta_seconds(batch: dict[str, Any], *, complete: int | None = None) 
     return (int(batch["goal_completed_games"]) - games) * elapsed / played
 
 
+def learned_prebuild_lead(state_root: Path, floor: float = PREBUILD_LEAD_SECONDS) -> float:
+    """The lead the last boundary asked for, or the floor when it left none."""
+    try:
+        lead = json.loads((state_root / PREBUILD_LEAD_NAME).read_text(encoding="utf-8"))["lead_seconds"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return floor
+    if isinstance(lead, bool) or not isinstance(lead, (int, float)):
+        return floor
+    return min(max(float(lead), floor), PREBUILD_LEAD_MAX_SECONDS)
+
+
+def learn_prebuild_lead(state_root: Path, *, waited: float, ready_for: float) -> float:
+    """Write the next boundary's lead from how this one found its prebuild.
+
+    ``waited`` is how long the games stood still for it, and ``ready_for`` how
+    long it had stood finished; at most one of them is more than zero.
+    """
+    before = learned_prebuild_lead(state_root)
+    spare = max(0.0, ready_for - PREBUILD_READY_MARGIN_SECONDS)
+    lead = before + PREBUILD_LIFTED_SPEEDUP * waited - spare / 2
+    lead = min(max(lead, PREBUILD_LEAD_SECONDS), PREBUILD_LEAD_MAX_SECONDS)
+    if lead != before:
+        atomic_json(state_root / PREBUILD_LEAD_NAME, {
+            "lead_seconds": round(lead, 1), "waited_seconds": round(waited, 1),
+            "ready_for_seconds": round(ready_for, 1), "observed_at": utc_now()})
+        print(f"{utc_now()} the next prebuild starts {lead / 60:.0f} min before its boundary "
+              f"(was {before / 60:.0f})", flush=True)
+    return lead
+
+
 class Prebuilder:
     """Start one background ``prebuild`` a batch, once its boundary is near."""
 
@@ -2270,7 +2322,7 @@ class Prebuilder:
         recent = _PACE.games_per_hour(key) if key is not None else None
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
-        if eta is None or eta > self.lead_seconds:
+        if eta is None or eta > learned_prebuild_lead(state_root, self.lead_seconds):
             return None
         if lock_is_held(state_root / PREBUILD_LOCK_NAME):
             return None

@@ -81,9 +81,12 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
 
 The next batch's binary is built before the boundary, too, because an
 overlapped batch is pinned before the previous merge anyway. When the live
-segment's own pace puts the boundary within an hour, the daemon starts one
+segment's own pace puts the boundary within the lead, the daemon starts one
 `prebuild --state-dir <root>` for it, in the background at `nice 10` (log in
-`<root>/logs/prebuild.log`). It fetches `origin/main`, builds and trains the
+`<root>/logs/prebuild.log`). The lead is an hour until a boundary says
+otherwise: one that had to wait for its prebuild lengthens the next lead by
+three times the wait, up to three hours, and one that found it ready long
+before shortens it (`<root>/prebuild-lead.json`). The prebuild fetches `origin/main`, builds and trains the
 profile-guided binary under `sources/<commit>/` exactly as the boundary would,
 and records it in `<root>/next-source.json`. At the boundary the new batch
 adopts that record once, after checking it: under six hours old, binary
