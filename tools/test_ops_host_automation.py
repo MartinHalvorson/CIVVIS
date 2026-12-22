@@ -845,6 +845,45 @@ class TheSwitchIsTheTrackedOne(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertEqual(calls("open"), 2, "an authorized missing loop is recovered")
 
+    def test_unattended_mode_uses_host_starter_without_opening_a_window(self):
+        with TemporaryDirectory() as raw:
+            home, env, calls = self._switch_host(raw)
+            starter = home / ".config/civvis/terminal-ladder-start"
+            starter.parent.mkdir(parents=True)
+            starter.write_text('#!/bin/zsh\n'
+                               '[[ $(< "$HOME/.civvis-operator-intent") == running ]] || exit 88\n'
+                               '[[ $(< "$HOME/.civvis-play-pin") == head ]] || exit 89\n'
+                               'print -r -- "$1:$CIVVIS_LADDER_KEEP_WINDOW" >> "$HOME/starter-calls"\n'
+                               'exit ${STARTER_EXIT:-0}\n')
+            starter.chmod(0o755)
+
+            done = zsh(SWITCH, "on", env=env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            done = zsh(SWITCH, "ensure", env=env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(calls("starter"), 2)
+            self.assertEqual(calls("open"), 0, "configured host starter must not open Terminal")
+            self.assertEqual(
+                (home / "starter-calls").read_text().splitlines(),
+                [f"{home / civvis_collab.LADDER_OPERATOR_WRAPPER.name}:1"] * 2,
+            )
+
+            # A failed starter must fail without falling back to `open -g -a Terminal`.
+            done = zsh(SWITCH, "ensure", env={**env, "STARTER_EXIT": "9"})
+            self.assertEqual(done.returncode, 9, done.stdout + done.stderr)
+            done = zsh(SWITCH, "on", env={**env, "STARTER_EXIT": "7"})
+            self.assertEqual(done.returncode, 7, done.stdout + done.stderr)
+            self.assertEqual(calls("starter"), 4)
+            self.assertEqual(calls("open"), 0)
+
+    def test_overnight_audit_prefers_configured_host_starter(self):
+        audit = (OPS / "civvis-overnight-audit.sh").read_text()
+        self.assertIn("TERMINAL_STARTER=${CIVVIS_TERMINAL_STARTER:-$BASE/.config/civvis/terminal-ladder-start}", audit)
+        self.assertIn("run_terminal_starter()", audit)
+        self.assertIn('CIVVIS_LADDER_KEEP_WINDOW=1 "$TERMINAL_STARTER" "$target"', audit)
+        self.assertIn('run_terminal_starter "$HOST_LAUNCHER"', audit)
+        self.assertIn('run_terminal_starter "$MIRROR_KEEPER"', audit)
+
     def test_an_unknown_control_mode_turns_nothing_on(self):
         with TemporaryDirectory() as raw:
             home, env, calls = self._switch_host(raw, "CIVVIS_CONTROL=window")

@@ -22,14 +22,16 @@
 # ★ TERMINAL CONTROL. A host whose policy file (~/.civvis-verification-policy)
 # says CIVVIS_CONTROL=terminal runs the ladder loop in its Terminal window and
 # nowhere else by default. A host can provide an executable
-# ~/.config/civvis/terminal-ladder-start to use an existing authorized context.
-# There `on` records the intent `terminal` instead of `running`, starts one
-# explicit ladder session, and loads no service. The loop's own chain accepts
-# `terminal`; the ladder keeper, `ensure`, the windowless relaunch and the
-# spectator league all ask for the exact value `running`, so none of them can
-# start or recover a game, and a window the operator closed stays closed until
-# the next `on`. Asked for on 2026-11-12 after `ensure` reopened a loop 47
-# seconds after the operator had quit Terminal to stop it.
+# ~/.config/civvis/terminal-ladder-start to start the loop in an existing
+# authorized background context without opening a Terminal window — in either
+# terminal or unattended mode. Under terminal control, `on` records the intent
+# `terminal` instead of `running`, starts one explicit ladder session, and loads
+# no service. The loop's own chain accepts `terminal`; the ladder keeper,
+# `ensure`, the windowless relaunch and the spectator league all ask for the
+# exact value `running`, so none of them can start or recover a game, and a
+# stopped session stays stopped until the next `on`. Asked for on 2026-11-12
+# after `ensure` reopened a loop 47 seconds after the operator had quit Terminal
+# to stop it.
 #
 # ⚠⚠ WHY `off` IS MORE THAN `gamelock.py --halt`. The halt marker is honoured at
 # every *boundary* — the watchdog won't start a loop, the interactive host exits,
@@ -345,7 +347,7 @@ intent_report() {
 relaunch_ladder() {
   if [[ -n $(pids_for 'civvis-interactive-hos[t]\.sh') ]]; then
     say "  ladder: an interactive host is already up"
-  elif intent_is_terminal && terminal_starter_configured; then
+  elif terminal_starter_configured; then
     if [[ ! -f "$TERMINAL_STARTER" || ! -x "$TERMINAL_STARTER" ]]; then
       say "  ladder: configured terminal starter is not executable: $TERMINAL_STARTER"
       return 1
@@ -426,7 +428,11 @@ on)
     say "  services:"
     ensure_job "$LADDER_JOB"
     ensure_job "$SPECTATOR_JOB"
-    relaunch_ladder
+    if terminal_starter_configured; then
+      relaunch_ladder || exit $?
+    else
+      relaunch_ladder
+    fi
     say "  spectator: KeepAlive brings it back within ~60s"
   fi
   say ""
