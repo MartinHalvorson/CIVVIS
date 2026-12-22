@@ -225,8 +225,8 @@ async function fileReport(request, env, url, lane) {
   // guessing game. Absence (old bundle, test harness) is fine: unstamped.
   let build = "";
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (shipped.ok) build = (await shipped.json()).short || "";
+    const shipped = await laneBuild(env, url, lane);
+    if (shipped) build = shipped.short || "";
   } catch {}
 
   // The browser line is consent-gated: `device` arrives only when the
@@ -431,6 +431,29 @@ const LANE_FILE = /^(\/test)?\/(.+)$/;
 // Requests that come together before the first read is done each read it.
 const HELD = new WeakMap();
 
+// The lane build manifests read, by asset layer and then by lane: one read
+// for as long as this copy of the Worker lives, mirroring `HELD` above. A
+// manifest that could not be read is not remembered, and only the resolved
+// object (never an in-flight read) is cached so a cancelled visitor request
+// cannot strand another request.
+const BUILDS = new WeakMap();
+
+async function readBuild(env, url, lane) {
+  const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
+  if (!shipped.ok) return null;
+  const parsed = await shipped.json();
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+}
+
+async function laneBuild(env, url, lane) {
+  let lanes = BUILDS.get(env.ASSETS);
+  if (!lanes) BUILDS.set(env.ASSETS, lanes = new Map());
+  if (lanes.has(lane)) return lanes.get(lane);
+  const build = await readBuild(env, url, lane).catch(() => null);
+  if (build) lanes.set(lane, build);
+  return build;
+}
+
 /// What `lane` of this deployment holds, a Map of each file's address in
 /// the lane to its sha256, or null from a deployment that does not say.
 async function readHeld(env, url, lane) {
@@ -599,8 +622,8 @@ async function simulatorAnswer(request, env, url) {
   }
   let carried = false;
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (shipped.ok) carried = Array.isArray((await shipped.json()).simulator_pages);
+    const shipped = await laneBuild(env, url, lane);
+    if (shipped) carried = Array.isArray(shipped.simulator_pages);
   } catch {
     carried = false;
   }
@@ -657,9 +680,9 @@ async function pageAnswer(request, env, url) {
   if (!lane && name === "test") return null;
   let pages;
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (!shipped.ok) return null;
-    pages = (await shipped.json()).pages;
+    const shipped = await laneBuild(env, url, lane);
+    if (!shipped) return null;
+    pages = shipped.pages;
   } catch {
     return null;
   }
@@ -706,9 +729,8 @@ async function pageAnswer(request, env, url) {
 async function laneStamp(env, url) {
   const lane = url.pathname === "/test" || url.pathname.startsWith("/test/") ? "/test" : "";
   try {
-    const shipped = await env.ASSETS.fetch(new Request(new URL(`${lane}/build.json`, url)));
-    if (!shipped.ok) return null;
-    const build = await shipped.json();
+    const build = await laneBuild(env, url, lane);
+    if (!build) return null;
     const id = String(build.commit || build.short || "").slice(0, 12);
     const at = Date.parse(build.built_at || "");
     if (!id && !Number.isFinite(at)) return null;

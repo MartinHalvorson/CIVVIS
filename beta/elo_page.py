@@ -235,8 +235,10 @@ from __future__ import annotations
 
 import bisect
 import datetime
+import functools
 import json
 import math
+import os
 import pathlib
 import re
 import subprocess
@@ -544,6 +546,7 @@ def history(source: pathlib.Path, published_path: pathlib.Path = PUBLISHED,
     return points
 
 
+@functools.lru_cache(maxsize=4096)
 def stamp(text: str) -> datetime.datetime | None:
     try:
         return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
@@ -551,9 +554,20 @@ def stamp(text: str) -> datetime.datetime | None:
         return None
 
 
+_IN_FORCE_CACHE: dict[int, tuple[list[dict], list[datetime.datetime]]] = {}
+
+
 def in_force(points: list[dict], at: datetime.datetime) -> dict:
     """The fit published last before `at`: the first one for a game older than every fit."""
-    times = [stamp(p.get("at")) or datetime.datetime.min for p in points]
+    key = id(points)
+    cached = _IN_FORCE_CACHE.get(key)
+    if cached is not None and cached[0] is points and len(cached[1]) == len(points):
+        times = cached[1]
+    else:
+        times = [stamp(p.get("at")) or datetime.datetime.min for p in points]
+        if len(_IN_FORCE_CACHE) > 32:
+            _IN_FORCE_CACHE.clear()
+        _IN_FORCE_CACHE[key] = (points, times)
     return points[max(0, bisect.bisect_right(times, at) - 1)]
 
 
@@ -1756,6 +1770,66 @@ def record(source: pathlib.Path) -> dict | None:
     return out
 
 
+def _slim_levels_view(view: dict | None) -> dict | None:
+    if not isinstance(view, dict):
+        return view
+    fx = view.get("firaxis")
+    slim_fx = None
+    if isinstance(fx, dict):
+        slim_fx = {
+            "days": fx.get("days"),
+            "levels": [
+                {"level": lv.get("level"), "name": lv.get("name"), "now": lv.get("now")}
+                for lv in (fx.get("levels") or [])
+                if isinstance(lv, dict)
+            ],
+        }
+    return {"firaxis": slim_fx, "simulator": view.get("simulator")}
+
+
+def for_page(data: dict | None, page: str) -> dict | None:
+    """Trim the Elo record to the fields `page` actually reads.
+
+    Home and Tournaments only render the `.fair-elo` scoreboard (`scoreboard`);
+    Unreviewed Gen AI Charts (`#elo-levels`) only renders the benchmark vs
+    simulator difficulty table; ELO Rankings (`.elo-table`) reads everything
+    except `scoreboard` and `verified`. Unknown templates receive `data` whole.
+    """
+    if not isinstance(data, dict):
+        return data
+    if 'class="fair-elo"' in page and 'class="elo-table"' not in page:
+        return {"scoreboard": data.get("scoreboard")}
+    if 'id="elo-levels"' in page and 'class="elo-table"' not in page:
+        return {
+            **_slim_levels_view(data),
+            "off": _slim_levels_view(data.get("off")),
+        }
+    if 'class="elo-table"' in page:
+        return {k: v for k, v in data.items() if k not in ("scoreboard", "verified")}
+    return data
+
+
+def _cached_record(source: pathlib.Path) -> dict | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "elo_page.json"
+        if cache_path.is_file():
+            try:
+                return json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        data = record(source)
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+        return data
+    return record(source)
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -1767,13 +1841,18 @@ def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    data = record(pathlib.Path(argv[1]))
     if len(argv) == 2:
+        data = record(pathlib.Path(argv[1]))
         json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
         print()
         return 0
     page = pathlib.Path(argv[2])
-    filled = fill(page.read_text(encoding="utf-8"), data)
+    text = page.read_text(encoding="utf-8")
+    if not SLOT.search(text):
+        print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)
+        return 0
+    data = _cached_record(pathlib.Path(argv[1]))
+    filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)
         return 0

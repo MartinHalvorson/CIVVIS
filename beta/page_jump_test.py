@@ -49,8 +49,19 @@ BETA = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA))
 import minify_html  # noqa: E402
 
-# The pages whose first part is shown by their last script.
-PAGES = {"Home": "landing.html", "Tournaments": "tournaments.html", "ELO Rankings": "elo.html"}
+# Every data-driven page whose sections are filled and shown by footer scripts.
+PAGES = {
+    "Home": "landing.html",
+    "Tournaments": "tournaments.html",
+    "ELO Rankings": "elo.html",
+    "General": "general.html",
+    "Win Analytics": "research.html",
+    "Civ Analytics": "civs.html",
+    "Civ AI Interpretability": "interpretability.html",
+    "CIVVIS Performance": "performance.html",
+    "Project Chronology": "chronology.html",
+    "Unreviewed Gen AI Charts": "random.html",
+}
 LINK = '<link rel="expect" href="#slots-read" blocking="render">'
 MARK = '<span id="slots-read" hidden></span>'
 

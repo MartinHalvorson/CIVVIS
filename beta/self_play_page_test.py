@@ -256,7 +256,7 @@ class Slot(unittest.TestCase):
                 self.assertEqual(self_play_page.main(["self_play_page.py", str(ROOT), str(bare)]), 0)
                 self.assertEqual(self_play_page.main(["self_play_page.py"]), 2)
             written = json.loads(self_play_page.SLOT.search(page.read_text(encoding="utf-8"))[2])
-            self.assertEqual(written, self_play_page.self_play(ROOT))
+            self.assertEqual(written, self_play_page.for_page(self_play_page.self_play(ROOT), PAGE))
             self.assertEqual(bare.read_text(encoding="utf-8"), "<p>no slot</p>")
             self.assertIn("self-play tournaments", said.getvalue())
             self.assertIn("has no self-play slot", said.getvalue())
