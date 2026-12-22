@@ -22,7 +22,7 @@ When another civilization reaches the Moon, rivals check whether a city can trai
 In team games, computer players recognize their teammates' contributions to a shared victory. In a culture race they watch which opponent is closest to the required number of tourists.
 
 [h2]Choose your opponents[/h2]
-Mixed rivals is the default. In Create Game → Advanced Setup, choose CIVVIS AI fix to practice against one style or pick JackOfAllTrades for opponents that adapt to their position.
+Mixed rivals is the default. In Create Game → Advanced Setup, choose CIVVIS AI fix to practice against one style or pick JackOfAllTrades for opponents that adapt to their position. Strongest sends most of the table for science, the victory the game's AI wins most often.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.

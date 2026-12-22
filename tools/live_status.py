@@ -440,6 +440,7 @@ def opponent_name(summary: dict | None) -> str | None:
         return kind
     from civ6_control import rival_mods  # noqa: PLC0415 - stdlib-only sibling, read only when a mod was played
     names = {mod.mod_id.lower(): mod.name for mod in rival_mods.REGISTRY.values()}
+    names[rival_mods.OWN_MOD_ID.lower()] = rival_mods.OWN_NAME
     return " + ".join(sorted(names.get(mod.lower(), mod) for mod in seat["rival_mods"]))
 
 

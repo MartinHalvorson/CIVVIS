@@ -22,7 +22,9 @@ LAN and Play by Cloud games are outside this beta.
 
 Play Now uses mixed rivals. In **Create Game → Advanced Setup**, choose
 **CIVVIS AI fix** to practice against one style or pick **JackOfAllTrades** for
-a table that adapts to its own strengths. Impossible victory paths drop out.
+a table that adapts to its own strengths. **Strongest** sends four of five
+opponents for science and one for culture, the paths the game's own AI wins
+with. Impossible victory paths drop out.
 The normal difficulty setting still applies. AI fix adds no bonuses. It leaves
 human, minor and network players alone. Use one major AI overhaul at a time
 and keep AI fix enabled while playing a save that uses it.
@@ -165,6 +167,40 @@ relations. Verify in-game execution separately.
 5. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
+
+### Measuring strength in the game
+
+`tools/civ6_ai_fix_bench.py` is the test of whether the mod makes the computer
+stronger. It plays real games with every seat on the game's own AI, the mod in
+some computer seats and the stock AI in the others, so both kinds share one
+map. The report compares the two sides inside each game (score, cities,
+science, culture and so on at turns 50, 100, 150 and the end, and who won) and
+counts only games where the mod planned for exactly the seats it was dealt.
+Builds are never pooled.
+
+```sh
+python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
+python3 tools/civ6_ai_fix_bench.py report
+```
+
+It needs a signed-in Steam client and an idle Mac, and it starts nothing while
+the operator's halt is on. On a Mac that subscribes to the item the game loads
+Steam's copy, so publish a build (or unsubscribe) before measuring it.
+
+A subscription covers the whole Steam account and the item is on by default,
+so it also joins the unattended games on every Mac of that account. From the
+first build that reads the seat list, those games keep it out. An older build
+plays; the run then prints a warning and `live_status.py` files the game
+against `civvis-ai-fix` instead of the stock AI.
+
+**Why Strongest exists.** 260 of the ladder's six-player Deity games since
+2026-11-01 that an opponent won were drawn at random and 251 could be read
+(2026-12-22). In the 146 with stock opponents and every victory enabled:
+science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
+3, conquest none. Mixed gives one opponent in five to science and ranks the
+paths by CIVVIS strategies in the simulator. The record shows what an unsteered
+AI wins with, not that steering it helps, so Mixed stays the default until the
+strength test says otherwise.
 
 ### In-game evidence for versions 2 and 3
 
