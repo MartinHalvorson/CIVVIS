@@ -1743,6 +1743,7 @@ const planetReady = () => geometry;
 const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
+const planetWholeScale = () => .05;
 const mapProjectionY = () => .8;
 const observedFrameRect = () => ({left:100, right:960, top:140, bottom:730});
 const mapFocusPoint = () => ({x:515, y:431});
@@ -1870,8 +1871,7 @@ const planetReady = () => geometry;
 const planetMainUsesChart = () => chart;
 const clampCameraTilt = tilt => tilt;
 const spinAvailable = () => turns;
-const observedFrameRect = () => ({left:0, right:900, top:0, bottom:700});
-const planetScaleClamp = scale => scale;
+const planetWholeScale = () => 1;
 const clearCameraInertia = () => {};
 const skyReturnHome = () => {};
 """
@@ -2035,6 +2035,129 @@ check(near(open(start()), 100) && !planetFacingOwed, "the frame owed was not pai
         camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         start = camera.index("function setObservedPlayersView(smooth = false)")
         self.assertIn("planetFacingOwed = false;", camera[start:camera.index("\n}\n", start)])
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheWholePlanetOnlyJustFits(unittest.TestCase):
+    """Operator, 2026-12-22: "lets zoom in the default view on the planet a tad
+    more. the whole planet (+ atmosphere) should be in view but just barely.
+    this makes action on the planet a bit more visible".
+
+    The whole-world shot is measured from the middle of the map area, where the
+    globe is drawn, to the nearest edge nothing stands on, and is taken again
+    when the map area changes under it."""
+
+    def setUp(self):
+        self.camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+    def cut(self, source, first, after):
+        start = source.index(first)
+        return source[start:source.index(after, start)]
+
+    def test_the_atmosphere_reaches_the_nearest_open_edge(self):
+        fit = self.cut(self.camera, "const PLANET_ATMOSPHERE_REACH", "// Moving to a simpler display mode")
+        stubs = r"""
+let MAPW = 956, MAPH = 686, open = null, globe = true, net = false;
+let cam = {x:123, y:45, scale:1}, cameraFlight = null, cameraZoom = null;
+const WORLD = 5000, WW = () => WORLD;
+const planetMap = () => globe, tetraNetIsOpen = () => net;
+const planetStageCenter = () => [MAPW / 2, MAPH / 2];
+const mapFocusBounds = () => open || {left:0, right:MAPW, top:0, bottom:MAPH};
+let floor = 0;
+const planetScaleClamp = scale => Math.max(floor, scale);
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+// How far the outside of the atmosphere is drawn from the middle, in pixels.
+const reach = scale => scale * WORLD / (2 * Math.PI) * PLANET_ATMOSPHERE_REACH;
+const fits = (wanted, why) => {
+  const got = reach(planetWholeScale());
+  check(Math.abs(got - wanted) < 1e-6, `${why}: ${got}, not ${wanted}`);
+};
+fits(343, "a wide map area is not filled from top to bottom");
+MAPW = 390; MAPH = 506;
+fits(195, "a tall map area is not filled from side to side");
+MAPW = 1000; MAPH = 800;
+open = {left:0, right:1000, top:60, bottom:800};
+fits(340, "a masthead over the map area covers the top of the world");
+open = {left:0, right:1000, top:0, bottom:750};
+fits(350, "a panel along the bottom covers the world");
+open = {left:180, right:1000, top:0, bottom:800};
+fits(320, "a deck over the left of the map area covers the world");
+open = {left:0, right:830, top:0, bottom:800};
+fits(330, "a rail over the right of the map area covers the world");
+open = {left:0, right:1000, top:300, bottom:800};
+fits(200, "panels that no zoom can clear shrank the world past half its size");
+open = {left:0, right:1000, top:500, bottom:800};
+fits(200, "panels over the middle of the map area lost the world");
+open = null; floor = 9;
+check(planetWholeScale() === 9, "the whole-world shot is let past the zoom's own stops");
+floor = 0;
+
+// The map area changes under a framed world: the zoom follows, and nothing
+// else about the camera does.
+cam.scale = planetWholeScale();
+MAPW = 700; MAPH = 500;
+keepWholePlanetInView();
+check(Math.abs(reach(cam.scale) - 250) < 1e-6, "a smaller map area cuts the world off");
+MAPW = 1600; MAPH = 1000;
+keepWholePlanetInView();
+check(Math.abs(reach(cam.scale) - 500) < 1e-6, "a larger map area leaves the world small");
+check(cam.x === 123 && cam.y === 45, "a turning world lost its place");
+// Whoever has the camera keeps it.
+const left = (why, change, back) => {
+  cam.scale = planetWholeScale();
+  change();
+  const before = cam.scale;
+  MAPH = 600; keepWholePlanetInView();
+  check(cam.scale === before, why);
+  back?.(); MAPH = 1000;
+};
+left("a viewer's own zoom was taken away", () => { cam.scale *= 1.4; });
+left("a flight was interrupted", () => { cameraFlight = {}; }, () => { cameraFlight = null; });
+left("a zoom under way was interrupted", () => { cameraZoom = {}; }, () => { cameraZoom = null; });
+left("a flat map was zoomed", () => { globe = false; }, () => { globe = true; });
+left("an unfolded map was zoomed", () => { net = true; }, () => { net = false; });
+// Nothing has been framed yet: there is no shot to keep.
+planetWholeShot = null; cam.scale = 1;
+keepWholePlanetInView();
+check(cam.scale === 1, "a camera nobody has placed was moved");
+"""
+        done = subprocess.run([NODE, "-e", stubs + fit + scenarios],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def reach(self):
+        return float(re.search(r"const PLANET_ATMOSPHERE_REACH = ([\d.]+);", self.camera).group(1))
+
+    def test_the_reach_is_where_the_atmosphere_stops_being_painted(self):
+        painted = re.search(r"cx\.arc\(centerX, centerY, radius \* ([\d.]+), 0, Math\.PI \* 2\);\n"
+                            r"\s*cx\.moveTo\(centerX \+ rimInner, centerY\);", self.app)
+        self.assertEqual(float(painted.group(1)), self.reach())
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        shader = self.cut(setup, "const PLANET_GPU_OVERLAY_RIM_FS", "`;")
+        self.assertEqual(float(re.search(r"float rClip = uRadius \* ([\d.]+);", shader).group(1)), self.reach())
+
+    def test_every_whole_world_shot_is_that_one(self):
+        shot = self.cut(self.camera, "function fitPlanetView()", "\n}\n")
+        self.assertIn("cam.scale = planetWholeScale();", shot)
+        widest = self.cut(self.camera, "function observedPlanetViewGoal(", "\n}\n")
+        self.assertIn("const wholeWorld = planetWholeScale();", widest)
+
+    def test_the_shot_follows_the_map_area(self):
+        """Asked once the area has its new size, and only when that changed."""
+        sync = self.cut(self.app, "function syncMapViewport()", "\n}\n")
+        kept = sync.index("if (changed && state) keepWholePlanetInView();")
+        self.assertLess(sync.index("MAPW = viewWidth; MAPH = viewHeight;"), kept)
+        self.assertLess(kept, sync.index("return changed;"))
+
+    def test_the_sky_bar_stands_on_the_whole_world_shot(self):
+        """The bar about the sky comes down while home fills the frame, and the
+        shot a world opens on is not that."""
+        up, comes_up = re.search(r"stage \* \(SKY_NAV_UP \? ([\d.]+) : ([\d.]+)\);", self.app).groups()
+        self.assertGreater(float(comes_up), 1 / self.reach())
+        self.assertGreater(float(up), float(comes_up))
 
 
 VICTORY_FIT_SCENARIOS = r"""
