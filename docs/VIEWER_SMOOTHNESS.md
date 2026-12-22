@@ -887,6 +887,55 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
 
+## A zoom painted the whole globe in one frame (2026-12-22)
+
+The coasts, borders, roads and rivers are painted once into the six faces of a
+cube and the graphics processor turns them. A zoom needs them sharper, so about
+once a second while the camera moved every face on the stage was painted again
+in one frame: 150 to 460 ms on a slow computer. The terrain marks had the same
+habit whenever their size changed (60 to 350 ms). And when a zoom outran the
+painting, or came back out, the ground was inked cell by cell at twice a
+frame's cost.
+
+**The change** (`web/assets/app_setup.js`, `planetGpuMapBakeLines`):
+
+- A face is painted and kept in squares of at most 512 pixels a side. Squares
+  that are not on the stage wait until the camera brings them round.
+- A sharper ground is made beside the one on show, about 8 ms of squares a
+  frame, and takes its place once every square on the stage is painted and the
+  turns that passed meanwhile are in it. The marks' sheet is made the same way,
+  a row at a time.
+- While the camera moves the new ground is half as sharp, a quarter of the
+  painting. The full one is made as soon as it stops, also on a paused game,
+  which used to keep the soft one.
+- The ground on show is stretched up to four times and shrunk up to eight
+  before the cells are inked one by one (it was two either way).
+
+Zooming in and out twice on `/test/?game=132624161&fx=lean` served from disk,
+page thread held to a quarter of an M5 Max, three runs each in the order old,
+new, new, old, old, new:
+
+| zooming, playing | before | after |
+|---|---|---|
+| longest frame (mean of 6 zooms) | 456 ms | 217 ms |
+| slowest 5% of frames | 283 ms | 131 ms |
+| frames a second | 16 | 21 |
+| page held up, whole run | 11.2 s | 8.6 s |
+
+What is left in the longest frames is a turn landing in the middle of a zoom.
+Dragging the globe straight after a zoom stays at 60 frames a second with
+squares still waiting.
+
+The picture once the camera has settled is the one a fresh painting gives: with
+full effects, pixel for pixel on five of six cameras and within 16 levels of 255
+on the sixth; on a lean page about 1% of pixels differ, all of it edge softness
+along borders.
+
+`beta/globe_patches_test.py` holds it: the squares cover the globe and every
+point on the stage is in one that shows, a zoom spends its few milliseconds a
+frame, a turn that passes meanwhile is in the new ground, and nothing is left
+behind on the graphics processor.
+
 ## The page waited for the graphics process to answer (2026-12-08)
 
 Same 4 GB Windows on ARM laptop, Edge, www.civvis.ai through the caching
