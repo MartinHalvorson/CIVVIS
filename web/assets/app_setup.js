@@ -3937,7 +3937,7 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   const lineKey = Math.round(lineWidth * 10);
   const id = `${res}|${weight}|${type}|${baseline}|${fill}|${stroke}|${lineKey}|${text}`;
   const map = cityTextSprites.map, kin = `${weight}|${baseline}|${fill}|${stroke}|${text}`;
-  let sprite = map.get(id), shown = id;
+  let sprite = map.get(id), shown = id, started = 0;
   if (!sprite && cityTextSprites.spent > CITY_TEXT_HAND_MS && typeof handOnCamera === "function" && handOnCamera(performance.now())) {
     gpuNeedsSettledPaint = true;
     sprite = map.get(shown = cityTextSprites.latest.get(kin));
@@ -3947,7 +3947,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     map.delete(shown);
     map.set(shown, sprite);
   } else {
-    const started = performance.now(), canvas = document.createElement("canvas");
+    started = performance.now();
+    const canvas = document.createElement("canvas");
     const g = canvas.getContext("2d");
     const font = `${weight} ${type}px ${CITY_TEXT_SPRITE_FONT}`;
     g.font = font;
@@ -3974,7 +3975,6 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
     sprite = { canvas, width, height, anchorY: drawY, type };
     map.set(id, sprite); cityTextSprites.latest.set(kin, id);
     if (cityTextSprites.latest.size > 512) cityTextSprites.latest.clear();
-    cityTextSprites.spent += performance.now() - started;
     const cap = typeof leanEffects === "function" && leanEffects() ? 128 : 256;
     while (map.size > cap) {
       const oldest = map.keys().next().value;
@@ -3985,6 +3985,8 @@ function drawCityStrokedText(ctx, text, x, y, weight, size, fill, stroke, lineWi
   }
   const shrink = size / sprite.type, dw = sprite.width * shrink, dh = sprite.height * shrink;
   ctx.drawImage(sprite.canvas, x - dw / 2, y - sprite.anchorY * shrink, dw, dh);
+  // To here, because the browser puts most of the work off until the first use.
+  if (started) cityTextSprites.spent += performance.now() - started;
 }
 
 // On an orthographic globe, a circular satellite orbit projects to an exact 2D

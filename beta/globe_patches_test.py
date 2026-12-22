@@ -347,6 +347,13 @@ painted.length=0; planetGpuMapMarks(gl, map, bigger); assert.deepEqual(painted, 
 planetGpuMapMarks(gl, map, {...frame, radius:2700}); assert.ok(map.marksAhead);
 planetGpuMapMarks(gl, map, {...frame, radius:10, scale:.1}); assert.equal(map.marksAhead, null); assert.deepEqual(dropped, [1, "sheet2"]);
 
+// Another detail on the way waits for the camera to stop; the marks there serve.
+cameraZoom={}; cam.scale=.5; painted.length=0; planetGpuMapMarks(gl, map, bigger);
+assert.equal(map.marksAhead, null); assert.deepEqual(painted, []);
+cameraZoom=null; clock+=1000; planetGpuMapMarks(gl, map, bigger); assert.ok(map.marksAhead);
+for (let i=0; i<20 && map.marksAhead; i++) planetGpuMapMarks(gl, map, bigger);
+assert.ok(map.marks_.signature.includes("|000")); cam.scale=1; planetGpuMapDropMarksAhead(gl, map);
+
 // A zoom through size after size from afar, no marks yet: the sheet begun is the one that is shown.
 const held=map.marks_; map.marks_=null; cameraZoom={}; painted.length=0;
 let zoomed=1300, frames=0; do { assert.equal(planetGpuMapMarks(gl, map, {...frame, radius:zoomed}), ""); zoomed*=1.5; frames++; } while (map.marksAhead);
@@ -562,6 +569,11 @@ const waiting = map.bake.pending.size; assert.ok(waiting > 0);
 uploads.length = 0; assert.equal(draw(800), ""); assert.deepEqual(uploads, []);
 planetGpuMapBakeLines(gl, map, {...frameAt(800), basis: {out: [-1, 0, 0]}});
 assert.ok(uploads.length > 0 && map.bake.pending.size < waiting);
+
+// Zooming out, the ground on show only gets smaller: nothing is painted until the camera stops.
+cameraZoom = {}; clock += 1000; uploads.length = 0;
+for (const radius of [700, 500, 300, 250]) { clock += 400; assert.equal(draw(radius), ""); assert.equal(map.ahead, null); }
+assert.deepEqual(uploads, []); assert.equal(asked?.ms, 620);
 
 // Zoomed so far that the ground on show would be a smear: the cells are inked one by one meanwhile.
 cameraZoom = {}; clock += 1000;

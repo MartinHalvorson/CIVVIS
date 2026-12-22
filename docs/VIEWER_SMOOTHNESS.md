@@ -989,6 +989,49 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## In a zoom the globe only moved when a turn did (2026-12-22)
+
+A frame counter counts refreshes, not pictures. On a slow computer at Max speed
+a zoom read 16 to 25 frames a second, and every picture of the globe in it was
+a turn's: a ready turn was painted on the very next frame, whatever a hand was
+doing, and the camera's own pictures were held to half of the time that was
+left, which another turn had always taken by then. The zoom moved about ten
+times a second. A fast computer was held to every other refresh by the same
+half.
+
+**The change** (`web/assets/app.js`, `handOnCamera`):
+
+- While a hand is on the camera (a drag, a wheel, a pinch, a throw still
+  gliding, and .15 s after), the camera may paint on every refresh, and a turn
+  that is ready waits in `specFrame` until the last one has been paid for twice
+  over, .4 s at most. Turns so take a third of the time. Nobody touching the
+  globe, nothing changes; automatic camera moves do not count as a hand.
+- A drag asks for its picture and gets one a refresh. It painted on every move
+  of the mouse, a third of them never seen, and the minimap with each; the
+  minimap now keeps the pace it has in a zoom.
+- City names are made again at every whole size. In a zoom that was fifty at
+  once, up to 180 ms. A picture now spends about 6 ms on them; the others wear
+  the size they have, and a name that has none yet comes a picture or two later.
+- The painted ground is not renewed while zooming out (it only gets smaller),
+  nor the terrain marks at each new detail: both wait for the camera to stop.
+
+Measured on `/test/?game=132624161` served from disk, counting only refreshes
+that show a new picture, old (the section below) and new alternating:
+
+| | before | after |
+|---|---|---|
+| lean, quarter of an M5 Max: a zoom (3 pairs) | 11 a second, longest gap 244 ms | 25 a second, 105 ms |
+| the same: a drag | 32 a second | 45 a second |
+| turns a second in the zoom, in the drag | 11, 11 | 6, 10 |
+| full effects, full speed: a zoom (2 pairs) | 33 a second | 58 a second |
+| turns a second in that zoom | 13 | 12 |
+
+Once the hand is off, the picture on the stage is pixel for pixel a fresh one,
+names included (five cameras, lean).
+
+`beta/frame_budget_test.py` (`HandOnTheCamera`) runs the turn loop, the drag and
+the names on a clock of its own; `beta/globe_patches_test.py` holds what waits.
+
 ## A zoom painted the whole globe in one frame (2026-12-22)
 
 The coasts, borders, roads and rivers are painted once into the six faces of a
