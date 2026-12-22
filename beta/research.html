@@ -610,7 +610,9 @@
   /* On a phone a cell is two lines, the rate over its games, a heading
      loses its "Last" and a level its name, so the four windows are on
      screen without the table scrolling in its card, down to 320px. */
-  @media (max-width: 479px) {
+  /* On a phone, and in a small window that still has two to a row, where
+     the last column stood 7 to 58 px out. */
+  @media (max-width: 519px), (min-width: 860px) and (max-width: 1079px) {
     .res-rates { border-spacing: 2px; }
     .res-rates th { padding-right: 5px; }
     .res-rates td { padding: 6px 5px; font-size: 13.5px; line-height: 1.25; }
