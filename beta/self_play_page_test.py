@@ -520,7 +520,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["marks"], [mark["title"] for mark in self.record["milestones"]])
         # Screens alone to begin with, the genome that ships now over them.
         self.assertEqual(seen["rows"], totals["screens"] + 1)
-        self.assertEqual(seen["shows"], [[f"Screens {totals['screens']}", "true"], [f"All {totals['tournaments']}", "false"]])
+        changed = sum(any(row["genome"].get(key) for key in ("turned_on", "turned_off", "upgraded"))
+                      for row in self.record["tournaments"] if row["genome"])
+        self.assertEqual(seen["shows"], [[f"Screens {totals['screens']}", "true"], [f"Changed the genome {changed}", "false"],
+                                         [f"All {totals['tournaments']}", "false"]])
         self.assertEqual(seen["first"][1], "The genome that ships now")
         self.assertEqual(seen["first"][4], f"{now['on']:,}")
         newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
@@ -620,11 +623,62 @@ class Drawn(unittest.TestCase):
         self.assertTrue(said["first"].startswith(chain[0]["date"]), said["first"])
         self.assertTrue(said["gone"])
 
-    def test_a_narrow_window_scrolls_the_table_and_not_the_page(self):
-        seen = self.section(480)
-        self.assertEqual(seen["page"][0], seen["page"][1])
-        self.assertGreater(seen["table"][0], seen["table"][1])
-        self.assertEqual(seen["lines"], 2)
+    def test_no_window_hides_a_figure_of_a_tournament(self):
+        # Until 2026-12-22 a phone's table was scrolled sideways for who won
+        # and what changed, 779 px of it, and a small window's too.
+        for width in (360, 480, 768, 1100, 1319, 1320, 1440):
+            with self.subTest(width=width):
+                seen = self.section(width)
+                self.assertEqual(seen["page"][0], seen["page"][1])
+                self.assertEqual(seen["lines"], 2)
+                self.assertEqual(self.dev.evaluate(
+                    "[...document.querySelectorAll('#self-play .sp-scroll')].map((box) => box.scrollWidth - box.clientWidth).join()"), "0,0")
+
+    def test_a_phone_reads_a_tournament_from_its_name_to_what_it_changed(self):
+        self.section(390)
+        seen = self.dev.evaluate("""(() => {
+          const row = [...document.querySelectorAll("#self-play [data-tournaments] tbody tr:not(.is-now):not(.sp-more)")]
+            .find((tr) => tr.querySelector(".sp-move"));
+          const at = (cls) => { const box = row.querySelector(cls).getBoundingClientRect(); return [Math.round(box.top), Math.round(box.width)]; };
+          return { wide: row.clientWidth, name: at("th"), day: at(".sp-day"), won: at(".sp-won-cell"), games: at(".sp-games"), moves: at(".sp-moves"),
+            same: [...document.querySelectorAll("#self-play .sp-moves.is-same")].filter((td) => td.offsetHeight).length }; })()""")
+        self.assertLess(abs(seen["name"][0] - seen["day"][0]), 6)
+        self.assertTrue(seen["name"][0] < seen["won"][0] < seen["games"][0] < seen["moves"][0], seen)
+        self.assertGreater(seen["won"][1], 0.9 * seen["wide"])
+        self.assertEqual(seen["same"], 0)
+
+    def test_who_won_is_said_in_figures_beside_its_bar(self):
+        self.section(1440)
+        newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
+        most, share = max(newest["endings"], key=lambda ending: ending[1])
+        self.assertEqual(self.dev.evaluate("document.querySelector('#self-play [data-tournaments] tbody tr:not(.is-now) .sp-won small').textContent"),
+                         f"{most.capitalize()} {int(100 * share + 0.5)}%")
+
+    def test_the_tournaments_that_changed_the_genome_are_listed_alone(self):
+        self.section(1440)
+        seen = self.dev.evaluate("""(() => { const box = document.getElementById("self-play");
+          box.querySelector('[data-show="moved"]').click();
+          const rows = [...box.querySelectorAll("[data-tournaments] tbody tr:not(.sp-more):not(.is-now)")];
+          return [rows.length, rows.filter((tr) => tr.querySelector(".sp-move")).length, box.querySelector('[data-show="moved"]').textContent]; })()""")
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[2], f"Changed the genome {seen[0]}")
+
+    def test_a_lane_is_marked_when_an_even_share_is_outside_its_margin(self):
+        lanes = self.record["lanes"]
+        if not lanes:
+            self.skipTest("the newest reports count no lanes")
+        self.section(1440)
+        shown = self.dev.evaluate("[...document.querySelectorAll('#self-play [data-lanes] tbody tr')].map((tr) => [...tr.cells].slice(1)"
+                                  ".map((td) => td.classList.contains('is-up') ? 1 : td.classList.contains('is-down') ? -1 : 0))")
+
+        def mark(seats: int, win: float) -> int:
+            z = 1.96
+            middle, half = win + z * z / (2 * seats), z * (win * (1 - win) / seats + z * z / (4 * seats * seats)) ** 0.5
+            low, high = (middle - half) / (1 + z * z / seats), (middle + half) / (1 + z * z / seats)
+            return 1 if low > 1 / 6 else -1 if high < 1 / 6 else 0
+
+        columns = [{lane: (seats, win) for lane, seats, win in rows} for rows in [lanes["all"], *lanes["masks"].values()]]
+        self.assertEqual(shown, [[mark(*column[lane]) if lane in column else 0 for column in columns] for lane, _, _ in lanes["all"]])
 
 
 if __name__ == "__main__":

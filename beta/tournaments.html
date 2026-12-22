@@ -614,9 +614,8 @@
   .sp-lanes h3 { margin: 0 0 4px; font-size: 13px; }
   .sp-lanes .sp-legend { margin-bottom: 6px; }
   .sp-scroll.is-short { max-height: none; }
-  .sp-lane-table { width: auto; min-width: 520px; }
-  .sp-lane-table td.is-up { color: var(--text); font-weight: 600; }
-  .sp-lane-table td.is-down { color: var(--faint); }
+  .sp-lane-table td.is-up { color: #7fb8f5; font-weight: 600; }
+  .sp-lane-table td.is-down { color: #e8906a; font-weight: 600; }
   .sp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .sp-table th, .sp-table td { padding: 4px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: middle; }
   .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--faint); font-size: 11.5px; font-weight: 500; }
@@ -631,6 +630,8 @@
   .sp-move:hover, .sp-move[aria-expanded="true"] { border-color: var(--accent); color: #fff; }
   .sp-ends { display: flex; gap: 2px; width: 132px; height: 10px; }
   .sp-ends span { min-width: 2px; border-radius: 2px; }
+  .sp-won { display: flex; align-items: center; gap: 8px; }
+  .sp-won small { color: var(--muted); font-size: 11.5px; }
   .sp-ends .is-science { background: var(--v-science); }
   .sp-ends .is-culture { background: var(--v-culture); }
   .sp-ends .is-diplomatic { background: var(--v-diplomatic); }
@@ -642,6 +643,42 @@
   /* The genes take the width the table has and never widen it: their own
      width is no part of the cell's. */
   .sp-genes { display: grid; gap: 6px; margin: 0; contain: inline-size; }
+  /* A window without the room for nine columns. Until 2026-12-22 it showed the
+     day, the name and the games, near enough the same in every row, and had
+     who won and what changed off its right edge. A tournament is a few lines
+     there: its name and day, who won across the whole width, its figures,
+     and what it changed in the genome when it changed something. */
+  @media (max-width: 1319px) {
+    .sp-list, .sp-list tbody { display: block; }
+    .sp-list thead { display: none; }
+    .sp-list tr:not([hidden]) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 8px 10px; border-top: 1px solid var(--border); }
+    .sp-list tr:first-child { border-top: 0; }
+    .sp-list tr.is-now { background: var(--panel-raised); }
+    .sp-list tr.sp-more { padding: 0 10px 10px; border-top: 0; background: var(--bg); }
+    .sp-list th, .sp-list td, .sp-list tr.sp-more td { padding: 0; border: 0; }
+    .sp-list td:empty, .sp-list td.is-same { display: none; }
+    .sp-list tbody th { order: 1; flex: 1 1 calc(100% - 100px); min-width: 0; }
+    .sp-list .sp-day { order: 2; }
+    .sp-list .sp-won-cell { order: 3; flex: 1 0 100%; }
+    .sp-list .sp-won .sp-ends { flex: 1; width: auto; }
+    .sp-list .sp-games { order: 4; }
+    .sp-list .sp-games::after { content: " games"; }
+    .sp-list .sp-on { order: 5; }
+    .sp-list .sp-on::after { content: " genes on"; }
+    .sp-list .sp-pool { order: 6; }
+    .sp-list .sp-pool::before { content: "of "; }
+    .sp-list .sp-pool { margin-left: -8px; }
+    .sp-list .sp-setup { order: 7; }
+    .sp-list .sp-wall { order: 8; }
+    .sp-list .sp-moves { order: 9; flex: 1 0 100%; padding-top: 2px; }
+    .sp-list tr.sp-more td { flex: 1 0 100%; padding-top: 6px; }
+  }
+  @media (max-width: 767px) {
+    .sp-lane-table { font-size: 12px; }
+    .sp-lane-table th, .sp-lane-table td { padding: 5px 3px; white-space: normal; }
+    .sp-lane-table thead th { font-size: 10px; line-height: 1.3; }
+    .sp-lane-table tbody th { min-width: 0; }
+  }
   .sp-genes dt { color: var(--faint); font-size: 11px; }
   .sp-genes dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
   .sp-gene { padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 11.5px; }
@@ -687,7 +724,9 @@
   .res-rates td.is-few { background: rgba(147, 163, 181, 0.14); color: var(--muted); }
   .res-rates td small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
   .res-rates td.is-rate small { color: inherit; opacity: 0.75; }
-  @media (max-width: 479px) {
+  /* On a phone, and in a small window that still has two to a row, where
+     the last column stood 7 to 58 px out. */
+  @media (max-width: 519px), (min-width: 860px) and (max-width: 1079px) {
     .res-rates { border-spacing: 2px; }
     .res-rates th { padding-right: 5px; }
     .res-rates td { padding: 6px 5px; font-size: 13.5px; line-height: 1.25; }
@@ -991,10 +1030,15 @@
   }
 
   /* The benchmark's win rate by level: every game, then day by day. */
-  .tour-bench-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .tour-bench-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; container: bench / inline-size; }
   .tour-bench-pane { overflow-x: auto; }
   /* In a narrow list, the last four of the days, and on a phone the last
-     two: seven ran off its edge. */
+     two: seven ran off its edge. The record of every game is under its rate
+     there, not beside it: beside it, it still pushed the newest day, or half
+     of it, off the edge (9 to 58 px, 2026-12-22). */
+  @container bench (max-width: 519px) {
+    .tour-bench td.is-all span { display: block; font-size: 11.5px; line-height: 1.3; }
+  }
   @container tour (max-width: 520px) {
     .tour-bench tr > :nth-last-child(n + 5):not(:nth-child(-n + 2)) { display: none; }
   }
@@ -1402,15 +1446,16 @@
       <ol class="sp-marks" data-marks aria-label="How the tournaments changed"></ol>
       <div class="sp-controls">
         <p class="sp-show" role="group" aria-label="Which tournaments to list">
-          <button type="button" data-show="screen" aria-pressed="true">Screens</button>
-          <button type="button" data-show="all" aria-pressed="false">All</button>
+          <button type="button" data-show="screen" aria-pressed="true" title="Each draws from every gene in the pool">Screens</button>
+          <button type="button" data-show="moved" aria-pressed="false" title="The genes on by default changed since the screen before">Changed the genome</button>
+          <button type="button" data-show="all" aria-pressed="false" title="With the probes, which draw only the few genes they name">All</button>
         </p>
         <input type="search" class="sp-search" data-sp-search placeholder="Filter tournaments or genes..." aria-label="Filter self-play tournaments">
         <span class="sp-count" data-sp-count></span>
         <p class="sp-legend" data-victories></p>
       </div>
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
-        <table class="sp-table" data-tournaments>
+        <table class="sp-table sp-list" data-tournaments>
           <thead><tr>
             <th scope="col">Reported</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
             <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
@@ -2570,7 +2615,7 @@
     const change = (cell, genome, tr) => {
       // The first standard screen has none before it to be compared with.
       if (!genome || !Array.isArray(genome.turned_on)) return;
-      if (!moved(genome)) { cell.textContent = "none"; return; }
+      if (!moved(genome)) { cell.textContent = "none"; cell.classList.add("is-same"); return; }
       const on = list(genome.turned_on), off = list(genome.turned_off), swapped = list(genome.upgraded);
       const words = [on.length ? "+" + on.length + " on" : "", off.length ? "−" + off.length + " off" : "", swapped.length ? swapped.length + " new version" + (swapped.length === 1 ? "" : "s") : ""].filter(Boolean).join(" · ");
       const button = el("button", "sp-move", words);
@@ -2618,7 +2663,7 @@
       name.scope = "row";
       if (t.scope === "probe") name.append(el("span", "sp-tag", "probe"));
       if (t.design === "paired") name.append(el("span", "sp-tag", "paired"));
-      const ends = el("td");
+      const ends = el("td", "sp-won-cell");
       if (list(t.endings).length) {
         const bar = el("div", "sp-ends");
         const said = [];
@@ -2631,12 +2676,17 @@
         }
         bar.setAttribute("role", "img");
         bar.setAttribute("aria-label", said.join(", "));
-        ends.append(bar);
+        // The victory that ended the most games, in figures: the bar has the
+        // others' under a pointer, which a finger is not.
+        const [most, share] = [...t.endings].sort((a, b) => b[1] - a[1])[0];
+        const won = el("div", "sp-won");
+        won.append(bar, el("small", "", named(most) + " " + Math.round(100 * share) + "%"));
+        ends.append(won);
       }
       const table = [t.players ? t.players + " on " + t.map : t.map, t.level, t.turns && t.turns !== 250 ? t.turns + " turns" : ""].filter(Boolean).join(" · ");
-      const moves = el("td");
-      tr.append(el("td", "", t.date || ""), name, el("td", "is-num", num(t.games)), el("td", "is-num", num(t.genes)),
-        el("td", "is-num", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "", table), el("td", "is-num", lasted(t.hours)));
+      const moves = el("td", "sp-moves");
+      tr.append(el("td", "sp-day", t.date || ""), name, el("td", "is-num sp-games", num(t.games)), el("td", "is-num sp-pool", num(t.genes)),
+        el("td", "is-num sp-on", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "sp-setup", table), el("td", "is-num sp-wall", lasted(t.hours)));
       body.append(tr);
       const extra = change(moves, t.genome, tr);
       return { tr, extra, scope: t.scope, hay: searchHay(t), isNow: false };
@@ -2651,8 +2701,8 @@
       const tr = el("tr", "is-now");
       const name = el("th", "", "The genome that ships now");
       name.scope = "row";
-      const moves = el("td");
-      tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num", num(now.on)), moves, el("td"), el("td"), el("td"));
+      const moves = el("td", "sp-moves");
+      tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num sp-on", num(now.on)), moves, el("td"), el("td"), el("td"));
       body.append(tr);
       const extra = change(moves, now, tr);
       builtRows.push({ tr, extra, scope: "screen", hay: searchHay({ title: "The genome that ships now", genome: now }), isNow: true });
@@ -2666,7 +2716,7 @@
       let shownRows = 0, totalRows = 0;
       const frag = scopeChanged ? document.createDocumentFragment() : null;
       for (const item of builtRows) {
-        const inScope = item.isNow || which === "all" || item.scope === "screen";
+        const inScope = item.isNow || which === "all" || (which === "moved" ? !!item.extra : item.scope === "screen");
         if (!inScope) {
           if (item.extra) {
             item.extra.more.hidden = true;
@@ -2692,7 +2742,8 @@
     };
     const buttons = box.querySelectorAll("[data-show]");
     for (const button of buttons) {
-      const count = button.dataset.show === "all" ? all.length : all.filter((t) => t.scope === "screen").length;
+      const count = builtRows.filter((item) => !item.isNow && (button.dataset.show === "all"
+        || (button.dataset.show === "moved" ? item.extra : item.scope === "screen"))).length;
       button.textContent += " " + num(count);
       button.addEventListener("click", () => {
         for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
@@ -2731,24 +2782,28 @@
             const wins = Math.round(win * seats);
             td.textContent = (100 * win).toFixed(1) + "%";
             let tipText = num(wins) + " wins in " + num(seats) + " seats";
+            // Marked when an even share is outside the win rate's own 95%
+            // interval. Until 2026-12-22 it was marked from 15% over even or
+            // under, whatever the seats: Diplomatic's 18.6% of 8,526 seats,
+            // three points clear of luck, was left grey.
             if (seats > 0) {
               const z = 1.96, z2 = z * z, p = wins / seats, d = 1 + z2 / seats;
               const c = (p + z2 / (2 * seats)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * seats)) / seats)) / d;
               const lo = (100 * Math.max(0, c - r)).toFixed(1), hi = (100 * Math.min(1, c + r)).toFixed(1);
+              if (c - r > even) td.classList.add("is-up");
+              else if (c + r < even) td.classList.add("is-down");
               const delta = 100 * (win - even);
               tipText += " (" + (100 * win).toFixed(1) + "%, 95% CI " + lo + "%–" + hi + "% · "
                 + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs 16.7% par)";
             }
             td.title = tipText;
-            if (win >= even * 1.15) td.classList.add("is-up");
-            else if (win <= even * 0.85) td.classList.add("is-down");
           }
           tr.append(td);
         }
         tbody.append(tr);
       }
       laneBox.querySelector("[data-lanes-sub]").textContent =
-        dealt.title + ", " + num(dealt.games) + " games. Even is 16.7%: six seats, one winner.";
+        dealt.title + ", " + num(dealt.games) + " games. An even share is 16.7%: six seats, one winner. Blue is above it and orange below, beyond a 95% margin; grey could be luck.";
       laneBox.hidden = false;
     }
 
