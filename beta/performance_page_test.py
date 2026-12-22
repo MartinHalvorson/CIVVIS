@@ -198,6 +198,10 @@ class TheSpeedup(unittest.TestCase):
         held = speedup_timeline.control_times.control
         speedup_timeline.control_times.control = lambda source: None
         self.addCleanup(setattr, speedup_timeline.control_times, "control", held)
+        # And the self-play stops their benchmark hours, likewise.
+        hours = speedup_timeline.self_play_hours.self_play
+        speedup_timeline.self_play_hours.self_play = lambda source: None
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", hours)
         with contextlib.redirect_stderr(io.StringIO()):
             record = performance_page.performance(ROOT)
         self.assertEqual(record["speedup"], speedup_timeline.worked(ROOT))
@@ -533,6 +537,35 @@ class TheHeadlessGame(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             alone = performance_page.headless(self.book(scratch, [self.counted("standard", 30.0)]))
         self.assertEqual(alone["rows"][0]["throughput"]["games_per_minute"], 30.0)
+
+    def test_the_best_benchmark_hour_is_a_run_of_the_standard_game(self):
+        read = {"taken": "2026-12-22T16:00:04Z", "games": 11105, "games_an_hour": 11046.5, "p": [3.8, 5.0, 6.4], "cpu_a_game": 4.9, "turns": 201,
+                "workers": 16, "cores": 16.2, "build": "60eb43fec", "machine": "Apple M5 Max", "machine_cores": 18, "full": True}
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [read]}
+        runs = [self.timed("standard", "sequential", 14.2, 28.1), self.counted("standard", 31.0), self.counted("duel", 138.0)]
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.headless(self.book(scratch, runs))
+        every = shown["rows"][0]["throughput"]
+        self.assertEqual((every["games_per_minute"], every["games_per_second"], every["workers"], every["taken"], every["build"], every["machine"]),
+                         (184.1, 3.068, 16, "2026-12-22", "60eb43fec", "Apple M5 Max, 18 cores"))
+        # It is the most games of any, though the duel is the quicker game:
+        # the page dates the two bars.
+        self.assertEqual((shown["throughput"]["key"], shown["rows"][1]["throughput"]["games_per_minute"]), ("standard", 138.0))
+        self.assertIn('(dated ? ", " + day(r.throughput.taken) : "")', self.SCRIPT)
+        # The latencies are of 12-10, and the simulator has moved since.
+        self.assertEqual(shown["behind"], {"taken": "2026-12-10", "times": "5.9x"})
+        self.assertIn('id="perf-headless-behind" hidden', self.SECTION)
+        # With new latencies there is nothing to say, and another machine's
+        # hour is no run of this one's.
+        with tempfile.TemporaryDirectory() as scratch:
+            fresh = performance_page.headless(self.book(scratch, [self.timed("standard", "sequential", 3.0, 5.0, taken="2026-12-22T18:00:00Z"), *runs[1:]]))
+        self.assertNotIn("behind", fresh)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [{**read, "machine": "AMD Threadripper 9985WX"}]}
+        with tempfile.TemporaryDirectory() as scratch:
+            other = performance_page.headless(self.book(scratch, runs))
+        self.assertEqual((other["rows"][0]["throughput"]["games_per_minute"], "behind" in other), (31.0, False))
 
     def test_a_revision_without_runs_has_no_part(self):
         with tempfile.TemporaryDirectory() as scratch:

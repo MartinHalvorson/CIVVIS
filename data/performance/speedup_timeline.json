@@ -2,7 +2,7 @@
   "about": [
     "The speed timeline, in the middle of CIVVIS Performance (`beta/performance.html`; it stood on the home page until 2026-11-24): five ways one game of Civilization VI gets played, and how many times faster each is than a person playing it by hand. `docs/SPEEDUP_TIMELINE.md` says how each stop is measured.",
     "Operator 2026-11-22: \"Above the 6 seconds video, lets have a timeline: right to left: 5 hrs for me to play a Civ 6 game, 10-15 minutes with CIVVIS computer control, how long with Firaxis Civ 6 Deity Sim? CIVVIS self-play should be down to 10s or so. Can scale across M5 Max cores to 1 game per second. which is on the left. We should track the multipliers for each one though and see how much we can push things. 1,000,000x speed imrpove would be a huge achievement over playing Civ 6 games. Provide a speedup number: Like 123,654x.\"",
-    "`stops` are listed slowest first as the operator listed them, and the first is the one the others are measured against. A stop's `readings` are its measurements, oldest first: `taken` the day, `seconds` the time one game takes, `from` how it was measured. The newest reading is the one shown; the older ones are the track of how far the stop has been pushed. A stop with `follows` keeps no readings: it is read from that ledger, one reading for every run that set a record.",
+    "`stops` are listed slowest first as the operator listed them, and the first is the one the others are measured against. A stop's `readings` are its measurements, oldest first: `taken` the day, `seconds` the time one game takes, `from` how it was measured. The newest reading is the one shown; the older ones are the track of how far the stop has been pushed. A stop with `follows` keeps no readings: it is read from that ledger, one reading for every run that set a record. A stop with `hour` also takes the self-play benchmark hour of its machine (`chip`) that finished the most games, where that is newer and faster: `game` is the middle game of the hour, `machine` the hour over its games (`docs/SPEEDUP_TIMELINE.md`, The benchmark hour).",
     "`goals` are the multipliers the line is marked with, each under a `key` the pages name it by, and the line ends at the largest. The operator's on 2026-11-22 was a million (\"1,000,000x speed imrpove would be a huge achievement\"). A billion stood beside it from later that day (\"Addd 1 billion x to the scaling scale as well\") until 2026-11-24, when he took it off: \"Change the timeline to just scale to 1,000,000x (drop the 1bX).\" A stop's `goal_seconds` is its own target (the operator's \"10s or so\" for a self-play game and \"1 game per second\" across the cores).",
     "`cloud` is what renting the rest of the way to a goal would cost (operator 2026-11-22: \"we should also estimate the cloud cost in $ to fill i nthe remaining amount (note that this is a Fable 5.2 best estimate of the numbers)\"). It is an estimate and not a measurement: nothing has been run in a cloud. Its entries are dated estimates, oldest first, the newest shown: who made it (`by`), the `machine` rented and its `cores`, the one-core stop whose game those cores play (`of`), the `single_thread` score of the machine's processor on the website of `data/performance/processors.json`, its list price for an hour (`dollars_an_hour`) and its spot price (`spot_dollars_an_hour`), and `from`, where each figure was read and what the estimate leaves out. A newer estimate is a new entry after the ones there. An entry whose `scaling` is `measured` does not take a rented machine's cores to play as fast as one core alone: it takes the share of that which our own every-core run reached, the only measurement of it there is. The entry of 2026-11-24 is the estimate worked out again when the operator asked for it: \"reclauclate the cloud costs to make sure they are accurate.\"",
     "`projected` are the stops past what was measured (operator 2026-11-22: \"add to out speedup timeline: 10x theoretical scale up from local hardware ... hardware scaleup is to the left of m5 max. potential distributed RL fleet: up to 1000+x\"). Nothing has run at one. Each names the measured stop it multiplies (`over`) and keeps dated `estimates`, oldest first, the newest shown: the day it was `taken`, the figure that stop's multiplier is multiplied by (`times`), `or_more` when the figure is open at its top (his \"1000+\"), and `from`, whose figure it is and what it stands for. A projected stop moves when the stop under it does, and it is never the page's number.",
@@ -107,6 +107,8 @@
       },
       "cores": 1,
       "tournament": true,
+      "hour": "game",
+      "chip": "Apple M5 Max",
       "goal_seconds": 10,
       "alone": [
         {"taken": "2026-11-22", "turns": 180, "seconds": 37, "from": "One standard self-play game with the machine to itself, build a57ffc68: 180 turns in 37 s, 4.9 turns a second. One seed, taken the day of the every-core record and written up with it (docs/GAMES_PER_MINUTE.md, \"Eighteen games at once run slower than one alone\")."},
@@ -124,7 +126,9 @@
       "of": "self_play",
       "amortized": true,
       "goal_seconds": 1,
-      "follows": "data/performance/games_per_minute.json"
+      "follows": "data/performance/games_per_minute.json",
+      "hour": "machine",
+      "chip": "Apple M5 Max"
     }
   ],
   "projected": [
