@@ -3230,13 +3230,26 @@ def reporting_write_command(report: str) -> list[str]:
     A completed reporting batch is evidence for the operator's recorded
     completed-seat-weighted selection rule.  The generator owns the strict
     threshold and family resolution, so the scheduler must ask it to reselect
-    rather than carrying a stale genome from the publication task's base.
+    rather than carrying a stale genome from the publication task's base. The
+    evidence floor then holds that selection to the flips the newest reports
+    resolve: alone it moves about 140 defaults a batch, most of them on noise.
     """
     return [
         sys.executable, "tools/genes.py", "write",
-        "--reselect-deployment-defaults",
+        "--reselect-deployment-defaults", "--evidence-floor",
         "--reporting-batch", report,
     ]
+
+
+def selection_note(worktree: Path) -> str | None:
+    """The default-genome change a publication made, as its ledger records it."""
+    try:
+        rules = json.loads((worktree / "docs/gene_ledger.json").read_text(encoding="utf-8"))["rules"]
+        now, before = set(rules["deployment_genome"]), set(rules["prior_deployment_genome"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return (f"**Default genome {len(before)} -> {len(now)}** (+{len(now - before)}/-{len(before - now)}). "
+            + str(rules.get("retained_selection_note") or "")).strip()
 
 
 def retried_note(batch: dict[str, Any]) -> str:
@@ -3248,7 +3261,7 @@ def retried_note(batch: dict[str, Any]) -> str:
 
 
 def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent: str,
-                     coordinated: str, computer: str) -> str:
+                     coordinated: str, computer: str, selection: str | None = None) -> str:
     source = batch["source"]
     return "\n".join((
         "## Ownership claim",
@@ -3274,8 +3287,10 @@ def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent:
         f"- The games were pinned to clean source `{source['commit']}` / binary "
         f"`{source['binary_sha256']}`. This publication changes no game mechanics; it updates "
         "the generated table evidence and reselects the default genome under the recorded "
-        "completed-seat-weighted latest-three-batch policy.",
+        "completed-seat-weighted latest-three-batch policy, held to the evidence floor "
+        "(`tools/evidence_floor.py`).",
         "",
+        *((selection, "") if selection else ()),
         "overwrite-guard: allow this report deliberately regenerates the complete ranking snapshot from "
         "a frozen batch, replacing its current table, ledger, and evidence rows.",
         "",
@@ -3628,7 +3643,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         check_quiet(worktree, number)
         body = publication_body(batch, report, machine=machine, agent=agent,
                                 coordinated=str(publication.get("coordinated") or "none"),
-                                computer=str(publication["computer"]))
+                                computer=str(publication["computer"]),
+                                selection=selection_note(worktree))
         run_checked(["gh", "pr", "edit", str(number), "--body", body], cwd=worktree,
                     description="write publication PR body")
         # A pull_request.edited workflow is allowed to start; wait through it
