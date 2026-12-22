@@ -23291,9 +23291,13 @@ impl AdvancedAi {
             g.observed_wall_tier_rules = next_wall_tier;
             g.observed_builders_avoid_mountains = next_builders_avoid;
             g.lump_quote_viewer = next_lump_viewer;
-            // The settings above are written on the board without an action.
-            // See `Game::keep_rival_yields`.
-            g.board_written();
+            // None of these three settings is read by city-yield, citizen-plan,
+            // or luxury-split derivations (they govern siege wall-tier combat,
+            // Builder mountain movement, and trade lump-gold quotes; movement
+            // reach checks `observed_builders_avoid_mountains` directly in its
+            // own cache key), so `own_yields` and `rival_yields` carried from
+            // `player_decision_view` remain exact without calling
+            // `g.board_written()`.
         }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
         self.seat_nusantara_site_planner(g, pid);
