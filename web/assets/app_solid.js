@@ -565,137 +565,210 @@ function tetraNetSyncSwapControl(button) {
   return true;
 }
 
-// Cliff escarpment rendering (extracted from app.js to stay under 40k lines).
-function drawCliffEscarpments(groups) {
-  cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const group of groups) {
-    const escarpments = group.cliffs;
-    if (!escarpments?.length) continue;
-    const scale = group.weight || 1;
-    const alpha = group.alpha ?? 1;
-
-    // A cliff needs to read as a landform at the same glance as a mountain or
-    // a river. The former face was only a quarter of a hex in depth, which
-    // made it look like an ordinary coastline shadow at the strategic zoom.
-    // This broader, high-contrast escarpment has a visible crest, wall, and
-    // waterline while still leaving most of the neighboring sea tile open.
-    const depth = 14.5 * scale;
-    const foot = depth * 1.18;
-
-    // Start with a cool silhouette under the rock. It is deliberately wider
-    // than the face: that thin seawater-side lip is what separates relief
-    // from an outline when a cliff meets deep blue water.
-    cx.fillStyle = "#10242b"; cx.globalAlpha = alpha * .88;
-    cx.beginPath();
-    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-      cx.lineTo(bx + nx * foot, by + ny * foot);
-      cx.lineTo(ax + nx * foot, ay + ny * foot);
-      cx.closePath();
-    }
-    cx.fill();
-
-    // The face has a sunward upper plane and a cooler lower cut. Keeping these
-    // as nested polygons is cheaper than per-edge gradients and remains crisp
-    // on the globe where projected cells are not axis-aligned.
-    cx.fillStyle = "#68503d"; cx.globalAlpha = alpha * .98;
-    cx.beginPath();
-    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-      cx.lineTo(bx + nx * depth, by + ny * depth);
-      cx.lineTo(ax + nx * depth, ay + ny * depth);
-      cx.closePath();
-    }
-    cx.fill();
-
-    cx.fillStyle = "#c29a68"; cx.globalAlpha = alpha * .68;
-    cx.beginPath();
-    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-      cx.lineTo(bx + nx * depth * .38, by + ny * depth * .38);
-      cx.lineTo(ax + nx * depth * .38, ay + ny * depth * .38);
-      cx.closePath();
-    }
-    cx.fill();
-
-    cx.fillStyle = "#30231f"; cx.globalAlpha = alpha * .72;
-    cx.beginPath();
-    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-      cx.moveTo(ax + nx * depth * .56, ay + ny * depth * .56);
-      cx.lineTo(bx + nx * depth * .56, by + ny * depth * .56);
-      cx.lineTo(bx + nx * foot, by + ny * foot);
-      cx.lineTo(ax + nx * foot, ay + ny * foot);
-      cx.closePath();
-    }
-    cx.fill();
-
-    // The waterline anchors the foot; a second dark stroke just under the
-    // crest makes the top lip read as a ledge instead of a painted border.
-    cx.strokeStyle = "#09191f"; cx.lineWidth = Math.max(.9, 2.65 * scale);
-    cx.globalAlpha = alpha * .92; cx.beginPath();
-    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-      cx.moveTo(ax + nx * foot, ay + ny * foot);
-      cx.lineTo(bx + nx * foot, by + ny * foot);
-    }
-    cx.stroke();
-    // An outlined pale crest is the shorthand that makes the mark legible as
-    // a cliff rather than a generic brown shore. It stays on the land/water
-    // seam, so it cannot be mistaken for an improvement inside either tile.
-    cx.strokeStyle = "#211914"; cx.lineWidth = Math.max(.9, 4.15 * scale);
-    cx.globalAlpha = alpha * .94; cx.beginPath();
-    for (const [ax, ay, bx, by] of escarpments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-    }
-    cx.stroke();
-    cx.strokeStyle = "#f2d79c"; cx.lineWidth = Math.max(.7, 2.15 * scale);
-    cx.globalAlpha = alpha; cx.beginPath();
-    for (const [ax, ay, bx, by] of escarpments) {
-      cx.moveTo(ax, ay); cx.lineTo(bx, by);
-    }
-    cx.stroke();
-
-    // Broken horizontal shelves give the broader face a geological texture.
-    // The gaps and unequal lengths keep a continuous run from becoming a
-    // fence, but their contrast remains large enough to survive survey zoom.
-    for (const [fraction, color, width, opacity] of [
-      [.25, "#efd09a", 1.45, .82],
-      [.53, "#3e2d25", 1.65, .94],
-      [.79, "#b7855b", 1.25, .84],
-    ]) {
-      cx.strokeStyle = color; cx.lineWidth = Math.max(.42, width * scale);
-      cx.globalAlpha = alpha * opacity; cx.beginPath();
-      for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-        const dx = bx - ax, dy = by - ay;
-        const along = dx * .035, down = dy * .035;
-        cx.moveTo(ax + dx * .10 + along + nx * depth * fraction,
-                  ay + dy * .10 + down + ny * depth * fraction);
-        cx.lineTo(bx - dx * .10 + along + nx * depth * fraction,
-                  by - dy * .10 + down + ny * depth * fraction);
-      }
-      cx.stroke();
-    }
-
-    // Three bold fractures give the symbol its vertical drop. They stay inside
-    // the face, where they clarify a cliff without becoming another shoreline
-    // or leaking into the neighboring water tile.
-    cx.strokeStyle = "#2d211b"; cx.lineWidth = Math.max(.5, 1.25 * scale);
-    cx.globalAlpha = alpha * .90; cx.beginPath();
-    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
-      const dx = bx - ax, dy = by - ay;
-      for (const [fraction, bend] of [[.19, -.34], [.50, .24], [.81, -.27]]) {
-        const px = ax + dx * fraction, py = ay + dy * fraction;
-        const midX = px + nx * depth * .46 + dx * bend * scale / 6;
-        const midY = py + ny * depth * .46 + dy * bend * scale / 6;
-        cx.moveTo(px + nx * depth * .10, py + ny * depth * .10);
-        cx.lineTo(midX, midY);
-        cx.lineTo(px + nx * depth * .82 + dx * bend * scale / 4,
-                  py + ny * depth * .82 + dy * bend * scale / 4);
-        cx.moveTo(midX, midY);
-        cx.lineTo(midX + nx * depth * .16 - dy * bend * scale / 8,
-                  midY + ny * depth * .16 + dx * bend * scale / 8);
-      }
-    }
-    cx.stroke();
-  }
-  cx.restore();
+// Sky-body surface palette rules (extracted from app.js to stay under 40k lines).
+function skyRanks(values) {
+  const order = values.map((value, index) => [value, index]).sort((a, b) => a[0] - b[0]);
+  const ranks = new Array(values.length);
+  const last = Math.max(1, values.length - 1);
+  order.forEach(([, index], place) => { ranks[index] = place / last; });
+  return ranks;
 }
+// One rule per world, reading the same two ranked fields: `broad` is the shape
+// of the ground and `fine` is what has happened to it since. Both run 0 to 1,
+// and `point` is the cell's own unit vector, so `point[2]` is the sine of its
+// latitude — which is how anything banded or capped is written.
+//
+// Every one of these is the thing that world is actually known for. That is the
+// whole point of putting the real solar system in: Io should be sulphur and
+// Europa should be cracked ice, because then a tiling of them is worth flying
+// out to look at rather than a differently tinted marble.
+const SKY_GROUND = {
+  // Maria are the dark floods the near side is famous for; everything else is
+  // the pale battered highland, with the brightest fine noise as the rays of
+  // ejecta thrown out of a young crater.
+  moon(point, broad, fine) {
+    if (broad < .34) return fine > .78 ? "#585d66" : "#464a53";
+    if (fine > .90) return "#d3d7dd";
+    if (fine < .10) return "#787e88";
+    return broad > .74 ? "#b3b8c0" : "#9aa0a9";
+  },
+  // Airless, unresurfaced, and the darkest of the rocky worlds: Mercury
+  // reflects about as much light as old asphalt. Smooth plains in the lows, the
+  // Caloris ejecta as the brightest fine noise, and a few permanently shadowed
+  // polar craters that hold ice on a planet that reaches 430 degrees.
+  mercury(point, broad, fine) {
+    if (Math.abs(point[2]) > .97 && fine < .35) return "#cfd6dd";
+    if (broad < .30) return fine > .8 ? "#6d675f" : "#5c5750";
+    if (fine > .93) return "#c3bab0";
+    return broad > .72 ? "#a09589" : "#867d73";
+  },
+  // What is drawn is the cloud deck, because that is all anyone has ever seen
+  // of Venus in visible light — a featureless pale yellow ball. The structure
+  // is the ultraviolet one: dark streaks in a band round the equator and the
+  // polar collars, in an atmosphere that laps the planet every four days.
+  venus(point, broad, fine) {
+    const polar = Math.abs(point[2]);
+    if (polar > .88) return fine > .5 ? "#d9c98f" : "#cbb87e";
+    if (broad < .28 && polar < .55) return "#c4ae74";
+    if (fine > .82) return "#f6ecc4";
+    return broad > .70 ? "#eee0ae" : "#e3d29b";
+  },
+  // Rust everywhere, dark volcanic plain where the ground is low, wind-blown
+  // dust where it is high, and a cap at each pole. The caps are latitude, not
+  // noise: they are the one feature of this world everybody can already picture.
+  mars(point, broad, fine) {
+    const polar = Math.abs(point[2]);
+    if (polar > .95 + (fine - .5) * .04) return "#e9eff3";
+    if (polar > .90 + (fine - .5) * .05) return "#d5ccc1";
+    if (broad < .26) return fine < .5 ? "#5f3120" : "#6f3a26";
+    if (broad > .72) return fine > .6 ? "#dfa273" : "#cf8a58";
+    return fine < .22 ? "#9c4d2d" : "#b45c36";
+  },
+  // Dark carbonaceous ground, and the bright spots in Occator that turned out
+  // to be salt left behind by brine reaching the surface.
+  ceres(point, broad, fine) {
+    if (fine > .965) return "#e8edf1";
+    if (broad < .35) return "#443f39";
+    return broad > .75 ? "#6a6259" : "#57504a";
+  },
+  // The most volcanically active body there is: sulphur and sulphur dioxide
+  // frost in yellows and whites, repaved fast enough that it has no craters at
+  // all, with black silicate lava at the vents.
+  io(point, broad, fine) {
+    if (fine > .93) return "#241d10";
+    if (broad < .22) return "#8e5a1c";
+    if (broad > .80) return "#f4ecc4";
+    return fine < .3 ? "#d9b447" : "#e8cf72";
+  },
+  // The smoothest solid surface in the system: water ice, cracked across by the
+  // lineae, stained rust-brown where salts have come up through them. Under it,
+  // more liquid water than every ocean on Earth put together.
+  europa(point, broad, fine) {
+    if (fine > .88) return "#9c6a4a";
+    if (fine > .80) return "#c39072";
+    if (broad < .30) return "#dfe6ee";
+    return broad > .74 ? "#f2f6fa" : "#e7edf3";
+  },
+  // The largest moon in the system, and the only one with a magnetic field of
+  // its own: dark cratered terrain two-thirds covered by younger bright grooved
+  // ground, with fresh craters punched white through both.
+  ganymede(point, broad, fine) {
+    if (fine > .95) return "#e9eef4";
+    if (broad < .38) return fine > .6 ? "#5d564c" : "#4c4640";
+    return fine > .55 ? "#b4ada1" : "#948d83";
+  },
+  // The most heavily cratered object known — a surface so old nothing has
+  // happened to it since it formed. Dark, and evenly so.
+  callisto(point, broad, fine) {
+    if (fine > .93) return "#cfc9bd";
+    if (fine < .12) return "#2c2823";
+    return broad > .6 ? "#6b6357" : "#544d44";
+  },
+  // The one moon with a real atmosphere, and the haze is what you see: orange
+  // all over. Under it the dark equatorial dune seas, the bright highlands of
+  // Xanadu, and lakes of liquid methane at the north pole.
+  titan(point, broad, fine) {
+    const polar = point[2];
+    if (polar > .84 && broad < .55) return "#3a3f52";
+    if (Math.abs(polar) < .35 && broad < .42) return "#6d5330";
+    if (broad > .78) return "#f0c98a";
+    return fine > .6 ? "#dda85e" : "#c9924c";
+  },
+  // A nitrogen-ice plain two thousand kilometres across, shaped like a heart,
+  // sitting in ground stained red-brown by tholins.
+  pluto(point, broad, fine) {
+    if (broad > .74) return fine > .5 ? "#f2ead8" : "#e5dbc6";
+    if (broad < .24) return "#5a4335";
+    return fine > .66 ? "#c3a892" : "#a98c74";
+  },
+
+  // ---- the giants, which have no ground at all.
+  //
+  // A gas giant tiled into hexagons is a strange object and it is meant to be:
+  // there is nothing to stand on, so what the tiling quantises is the cloud
+  // deck. Bands are latitude and only latitude — belts and zones are set by the
+  // rotation, not by anything underneath — so these read `point[2]` and use the
+  // noise only to ruffle the edges, which is what the real bands do to each
+  // other where they shear past in opposite directions.
+  jupiter(point, broad, fine) {
+    const lat = point[2] + (fine - .5) * .07;
+    const band = Math.abs(lat);
+    if (band > .93) return "#8f8375";
+    // The Great Red Spot: a storm wider than the Earth, in the south, and it
+    // has been there since somebody first had a telescope good enough to see it.
+    if (lat < -.28 && lat > -.46 && broad > .93) return "#b4552f";
+    const zone = Math.sin(lat * 13.2) > 0;
+    if (band < .09) return fine > .5 ? "#c9a273" : "#b98f61";
+    if (zone) return fine > .7 ? "#f2e6cd" : "#e6d5b4";
+    return fine < .3 ? "#8d6a44" : "#a37f55";
+  },
+  // The same construction, softer: Saturn's bands are the same physics seen
+  // through a deeper, colder haze, so they are there but barely.
+  saturn(point, broad, fine) {
+    const lat = point[2] + (fine - .5) * .05;
+    const band = Math.abs(lat);
+    if (band > .95) return "#7d8fa0";
+    // The hexagon: a standing wave round the north pole, six-sided, and drawn
+    // here on a world made of hexagons entirely by coincidence.
+    if (lat > .86) return "#93a7b8";
+    const zone = Math.sin(lat * 9.4) > 0;
+    if (zone) return fine > .6 ? "#f0dfae" : "#e6d3a0";
+    return fine < .35 ? "#c2a778" : "#d4bb8c";
+  },
+  // Almost nothing. Uranus is a flat pale disc in every photograph ever taken
+  // of it, and drawing bands that are not there would be inventing them.
+  uranus(point, broad, fine) {
+    const band = Math.abs(point[2] + (fine - .5) * .05);
+    if (band > .90) return "#cfeef0";
+    return broad > .5 ? "#b9e6e9" : "#a9dbe0";
+  },
+  // Deep blue from methane, and unlike Uranus it does have weather: the fastest
+  // winds in the system, bright cirrus streaks of methane ice, and dark storms
+  // that come and go over a few years.
+  neptune(point, broad, fine) {
+    const lat = point[2] + (fine - .5) * .06;
+    if (Math.abs(lat) > .92) return "#9dbde8";
+    if (lat < -.22 && lat > -.42 && broad > .94) return "#20356e";
+    if (fine > .88) return "#e2ecfb";
+    return Math.sin(lat * 7.1) > 0 ? "#6f9ade" : "#5b83c8";
+  },
+
+  // ---- the destination.
+  //
+  // Three worlds, because the roster grades its candidates three ways and the
+  // grade is the one thing actually claimed about a place nobody has seen. Each
+  // is the honest picture of that grade rather than a nicer version of the last
+  // one: `best` is the ocean world the expedition is hoping for, `good` is a
+  // world with water and land on it, and `marginal` is what the nearby
+  // candidates mostly are — a locked, scoured rock with an atmosphere piled up
+  // on the night side, which is still worth crossing four light-years to see.
+  exo_best(point, broad, fine) {
+    const polar = Math.abs(point[2]);
+    if (polar > .94 + (fine - .5) * .04) return "#dbeef2";
+    if (broad < .74) return broad < .40 ? "#0c3f4d" : "#14606f";
+    if (broad < .80) return "#2b8f93";
+    return fine > .55 ? "#6ea86f" : "#8fbb7d";
+  },
+  exo_good(point, broad, fine) {
+    const polar = Math.abs(point[2]);
+    if (polar > .93 + (fine - .5) * .04) return "#e2f0f4";
+    if (broad < .30) return "#0f4954";
+    if (broad < .55) return "#17697a";
+    if (broad < .61) return "#2b8f93";
+    if (broad > .90) return fine > .5 ? "#a9c78a" : "#7fae6e";
+    return fine > .62 ? "#63a869" : "#4a9159";
+  },
+  // Tidally locked: one face has faced its star for ever. The substellar point
+  // is baked, the far side is where everything the atmosphere still carries has
+  // frozen out, and the only temperate ground on the world is the ring between
+  // them. `point[0]` is the face that happens to be turned starward, which is
+  // as arbitrary as any other choice and the same every time for a given seed.
+  exo_marginal(point, broad, fine) {
+    const day = point[0];
+    if (day > .82) return fine > .6 ? "#b4653a" : "#9c5330";
+    if (day < -.74) return fine > .5 ? "#dfe9f2" : "#c6d4e2";
+    if (day < -.40) return "#6d7f92";
+    if (broad < .38) return "#4d5f5a";
+    return fine > .6 ? "#9a8f6a" : "#7f7757";
+  },
+};
