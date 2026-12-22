@@ -468,7 +468,7 @@
   .elo-table .elo-kind::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
   .elo-table .elo-kind.is-agent::before { background: color-mix(in srgb, #74cbff 70%, transparent); }
   .elo-table .elo-kind.is-level::before { background: color-mix(in srgb, #f0be40 65%, transparent); }
-  .elo-table .elo-kind.is-person::before { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .elo-table .elo-kind.is-person::before { background: color-mix(in srgb, #44c79a 65%, transparent); }
   .elo-table .elo-scroll { min-width: 0; overflow-x: auto; }
   .elo-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
   .elo-table th, .elo-table td { box-sizing: border-box; padding: 0 6px; text-align: right; white-space: nowrap; }
@@ -497,6 +497,8 @@
   .elo-table tbody tr.is-level td.is-ident { color: #f6dc8a; }
   .elo-table tbody tr.is-level td.is-ident small { color: #d8c690; }
   .elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .elo-table tbody tr.is-person td.is-ident { color: #9de8c5; }
+  .elo-table tbody tr.is-person td.is-ident small { color: #78bfa0; }
   .elo-table tbody td.is-ident { background: linear-gradient(var(--elo-ink, transparent), var(--elo-ink, transparent)), var(--panel); }
   .elo-table tbody tr.is-mods td, .elo-table tbody tr.is-beyond td { color: var(--faint); font-weight: 400; }
   .elo-table tbody tr.is-beyond td.is-cheat { color: var(--text); }
@@ -615,9 +617,14 @@
      level day by day, on one Elo axis. The agents are the ones Civilization
      VI can test, as in the table above (operator 2026-12-12: "we should only
      have testable strategies in the elo rankings"; `elo_page.agents`). */
-  .elo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
-  .elo-legend li { display: inline-flex; align-items: center; gap: 6px; cursor: default; }
-  .elo-legend li[data-dim] { opacity: 0.4; }
+  .elo-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
+  .elo-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+  .elo-legend li:hover { background: var(--panel-raised); }
+  .elo-legend li[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .elo-legend li[data-dim] { opacity: 0.36; }
+  .elo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 2px; }
+  .elo-band { fill-opacity: 0.13; pointer-events: none; }
+  .elo-band[data-dim] { fill-opacity: 0.02; }
   .elo-plot { position: relative; min-height: 40px; margin-top: 8px; }
   .elo-plot svg { display: block; overflow: visible; }
   .elo-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
@@ -800,10 +807,16 @@
 
       <section class="res-section" id="elo-over-time" data-elo-card hidden aria-labelledby="elo-over-time-title">
         <h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>
-        <p class="rank-sub" id="elo-over-time-sub">The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8.</p>
-        <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
-          <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
-          <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
+        <p class="rank-sub" id="elo-over-time-sub" title="Prince = 1000 anchor; hover to preview or click any name to pin its line.">The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8.</p>
+        <div class="elo-controls">
+          <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
+            <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
+            <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
+          </div>
+          <div class="res-seg" id="elo-ci-toggle" role="group" aria-label="Confidence intervals">
+            <button type="button" data-ci="off" aria-pressed="true">Lines only</button>
+            <button type="button" data-ci="on" aria-pressed="false">95% CI bands</button>
+          </div>
         </div>
         <ul class="elo-legend" id="elo-legend" aria-label="Lines"></ul>
         <div class="elo-plot" id="elo-plot"></div>
@@ -892,6 +905,7 @@
     const plot = document.getElementById("elo-plot");
     const tip = document.getElementById("elo-tip");
     let redraw = null;
+    let showBands = false;
     const parse = (iso) => Date.parse(iso);
     const linesOf = (view) => {
       const lines = [];
@@ -946,22 +960,31 @@
       for (const line of lines) {
         const li = el("li");
         li.dataset.key = line.key;
+        li.tabIndex = 0;
+        li.setAttribute("role", "button");
+        li.setAttribute("aria-pressed", "false");
+        li.title = "Hover to preview, click to pin " + (line.short || line.name);
         const key = el("span", "rank-swatch" + (line.dash === LEVEL_DASH ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
         li.append(key, document.createTextNode(line.short || line.name));
         legend.append(li);
         line.legend = li;
       }
-      let focus = null;
+      let focus = null, pinned = null;
       const dim = () => {
+        const active = focus || pinned;
         for (const line of lines) {
-          const off = focus && focus !== line.key;
-          for (const node of [line.path, line.label, line.legend]) if (node) node.toggleAttribute("data-dim", !!off);
+          const off = active && active !== line.key;
+          for (const node of [line.path, line.band, line.label, line.legend]) if (node) node.toggleAttribute("data-dim", !!off);
+          if (line.legend) line.legend.setAttribute("aria-pressed", String(pinned === line.key));
         }
       };
       for (const line of lines) {
         line.legend.addEventListener("mouseenter", () => { focus = line.key; dim(); });
         line.legend.addEventListener("mouseleave", () => { focus = null; dim(); });
+        const togglePin = () => { pinned = pinned === line.key ? null : line.key; dim(); };
+        line.legend.addEventListener("click", togglePin);
+        line.legend.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePin(); } });
       }
       const draw = () => {
         plot.textContent = "";
@@ -1004,6 +1027,31 @@
         const ends = [];
         for (const line of lines) {
           let d = "";
+          line.band = null;
+          if (showBands && line.points.some((p) => Number(p.margin) > 0)) {
+            const topPts = [], botPts = [];
+            line.points.forEach((p, i) => {
+              const mar = Number(p.margin) || 0;
+              const px = x(p.t), yHi = Math.max(m.top, Math.min(m.top + h, y(p.elo + mar))), yLo = Math.max(m.top, Math.min(m.top + h, y(p.elo - mar)));
+              if (line.step && i > 0) {
+                const prev = line.points[i - 1], pmar = Number(prev.margin) || 0;
+                topPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(prev.elo + pmar))).toFixed(1));
+                botPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(prev.elo - pmar))).toFixed(1));
+              }
+              topPts.push(px.toFixed(1) + "," + yHi.toFixed(1));
+              botPts.push(px.toFixed(1) + "," + yLo.toFixed(1));
+            });
+            if (line.step) {
+              const lastP = line.points[line.points.length - 1], lmar = Number(lastP.margin) || 0;
+              topPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lastP.elo + lmar))).toFixed(1));
+              botPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lastP.elo - lmar))).toFixed(1));
+            }
+            if (topPts.length > 1) {
+              const band = svg("path", { class: "elo-band", d: "M" + topPts.join("L") + "L" + botPts.reverse().join("L") + "Z", fill: line.colour });
+              root.append(band);
+              line.band = band;
+            }
+          }
           line.points.forEach((p, i) => {
             if (!i) d += "M" + x(p.t) + "," + y(p.elo);
             else d += line.step ? "H" + x(p.t) + "V" + y(p.elo) : "L" + x(p.t) + "," + y(p.elo);
@@ -1104,6 +1152,16 @@
       choice.hidden = !VIEWS.off;
       for (const button of choice.querySelectorAll("button")) {
         button.addEventListener("click", () => overTime(button.dataset.diplo));
+      }
+      const ciToggle = document.getElementById("elo-ci-toggle");
+      if (ciToggle) {
+        for (const button of ciToggle.querySelectorAll("button")) {
+          button.addEventListener("click", () => {
+            showBands = button.dataset.ci === "on";
+            for (const other of ciToggle.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
+            if (redraw) redraw();
+          });
+        }
       }
       overTime(drawn[0]);
       let lastWidth = document.documentElement.clientWidth, queued = 0;
@@ -1287,7 +1345,7 @@
     if (![...entries.values()].some(rated)) return;
     // The mods of Civilization VI's AI (operator 2026-11-27, last in the
     // format: "Mods"): none is rated yet, and the row holds their place.
-    const MODS = { kind: "mods", name: "Mods", tilt: "None rated yet", cheating: null, at: { control: {}, self: {} } };
+    const MODS = { kind: "mods", name: "Mods", tilt: "Rated on Home & Tournaments", cheating: null, at: { control: {}, self: {} } };
     const head = table.querySelector("thead"), body = table.querySelector("tbody");
     // The two parts of the columns, in the order they stand.
     const SIDES = ["control", "self"];

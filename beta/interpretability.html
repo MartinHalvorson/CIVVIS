@@ -577,6 +577,14 @@
   @media (max-width: 899px) { .int-lists { grid-template-columns: minmax(0, 1fr); } }
   .int-on { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--action-bg); color: #fff; font-size: 11.5px; font-weight: 700; }
   .int-off { color: var(--faint); font-size: 11.5px; }
+  .int-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 6px; }
+  .int-search {
+    min-width: 180px; max-width: 260px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: rgba(16, 22, 31, 0.65); color: #fff; font: 500 12.5px/1.2 var(--sans);
+  }
+  .int-search::placeholder { color: var(--faint); }
+  .int-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .int-tools-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
   /* One tooltip for every chart: the value first, then what it is. */
   .res-tip {
@@ -738,6 +746,7 @@
         <div class="int-strip" id="int-strip" role="img"></div>
         <details class="res-details">
           <summary>Every step as a list</summary>
+          <div class="int-tools" id="int-steps-tools"></div>
           <ol class="int-steps" id="int-steps"></ol>
         </details>
         <details class="fine">
@@ -835,9 +844,16 @@
         <p class="rank-sub">A gene switches one rule, such as <q>a Settler always has somewhere to go</q>. Its price, in Prince self-play with no Firaxis AI: the win rate with it on, less with it off.</p>
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
-          <p class="int-kind-sub">A dot is a gene. Right: seats win more with the rule on. Higher: surer that it helps.</p>
+          <p class="int-kind-sub">A dot is a gene. Right: seats win more with the rule on. Switch the y-axis or filter all genes below.</p>
+          <div class="int-tools" id="int-genes-tools"></div>
           <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
+          <div class="res-scroll" id="int-genes-matches" hidden>
+            <table class="rank-table" id="int-genes-filtered">
+              <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
         <div class="int-lists">
           <div class="res-kind">
@@ -853,7 +869,7 @@
             <h3 class="res-kind-title">The rules that cost the most</h3>
             <div class="res-scroll">
               <table class="rank-table" id="int-genes-worst">
-                <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+                <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it hurts</th><th scope="col">Best genome</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -957,7 +973,7 @@
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
     if (genes) tiles.push([fmt(genes.rows.length), "genes", "each a switch on one rule"]);
     if (genes) tiles.push([fmt(genes.on), "genes switched on", "the best genome so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "seats priced each gene", "a seat is one civ in one game"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "max seats pricing a gene", "Prince self-play; a seat is one civ"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));
@@ -995,6 +1011,7 @@
         cards.append(card);
       });
       const PATH = /^[\w./-]+$/;
+      const stepItems = [];
       steps.forEach((step, i) => {
         const cell = el("i", "int-cell k-" + step[2]);
         cell.dataset.i = i;
@@ -1003,7 +1020,25 @@
         if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
         item.append(el("i", "k-" + step[2]), link);
         list.append(item);
+        stepItems.push({ item, kind: step[2], text: (step[0] + " " + step[1]).toLowerCase() });
       });
+      const stepTools = $("int-steps-tools");
+      const stepSearch = el("input", "int-search");
+      stepSearch.type = "search";
+      stepSearch.placeholder = "Filter " + fmt(steps.length) + " steps…";
+      stepSearch.setAttribute("aria-label", "Filter turn steps by name or file");
+      const stepMeta = el("span", "int-tools-meta", fmt(steps.length) + " shown");
+      stepSearch.addEventListener("input", () => {
+        const q = stepSearch.value.trim().toLowerCase();
+        let shown = 0;
+        for (const s of stepItems) {
+          const hit = !q || s.text.includes(q);
+          s.item.hidden = !hit;
+          if (hit) shown++;
+        }
+        stepMeta.textContent = fmt(shown) + " of " + fmt(steps.length) + " shown";
+      });
+      stepTools.append(stepSearch, stepMeta);
       strip.setAttribute("aria-label", "The " + fmt(steps.length) + " steps of a turn in order: "
         + kinds.map((k) => fmt(steps.filter((s) => s[2] === k).length) + " " + KIND[k][0].toLowerCase()).join(", ") + ". Every step is in the list below.");
       let lit = null;
@@ -1086,10 +1121,11 @@
       const drawCounted = () => {
         const t = target(), line = $("int-counted");
         line.replaceChildren(el("b", "", fmt(t.seats) + " seats"));
-        if (state.target === "all") line.append(" in " + fmt(plans.games) + " games, every kind of seat together");
+        if (state.target === "all") line.append(" in " + fmt(plans.games) + " Prince self-play games");
         else if (state.target === "civvis") line.append(" told no victory: each chooses its own");
         else line.append(" told to aim for the " + AIM[state.target] + " victory");
-        if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " of them won (" + fmt(t.wins) + "), against an even share of " + pct(1 / 6));
+        if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " won (" + fmt(t.wins) + "), par " + pct(1 / 6));
+        if (plans.began) line.append(" · snapshot " + plans.began);
       };
 
       // What the turn is for: a column per span of turns, stacked to the
@@ -1222,7 +1258,7 @@
         if (!total) return;
         const shown = named.slice(0, 6), rest = named.slice(6).reduce((sum, [, n]) => sum + n, 0);
         if (rest) shown.push(["", rest]);
-        const most = shown[0][1];
+        const most = Math.max(...shown.map(([, n]) => n));
         for (const [name, n] of shown) {
           const item = el("li"), bar = el("i");
           bar.style.width = (100 * n / most).toFixed(2) + "%";
@@ -1388,18 +1424,85 @@
       const rows = genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])).sort((a, b) => b[2] - a[2]);
       const gcol = (r) => (r[1] ? "var(--g-on)" : "var(--g-off)");
       const on = rows.filter((r) => r[1]).length;
+      const gState = { axis: "volcano", status: "all", query: "" };
       for (const [colour, text] of [["var(--g-on)", "On in the best genome (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
         const item = el("li");
         item.append(key("dotkey", colour), text);
         $("int-genes-key").append(item);
       }
+      const matchesRow = (r) => (gState.status === "all" || (gState.status === "on" ? r[1] === 1 : r[1] === 0))
+        && (!gState.query || (r[0] + " " + (r[4] || "")).toLowerCase().includes(gState.query));
+      // Two-sided certainty (0% = coin flip, 100% = sure it helps or hurts):
+      // separates the 29 genes pinned at P(>0)=100% cleanly into volcano wings
+      // opposite the most harmful genes.
+      const yMetric = (r) => (gState.axis === "volcano" ? Math.abs(r[3] - 50) * 2 : r[3]);
+      const table = (id, list, hurts) => {
+        const body = $(id).querySelector("tbody");
+        body.replaceChildren();
+        for (const r of list) {
+          const tr = el("tr"), name = el("td");
+          name.append(el("code", "", r[0]));
+          if (r[4]) name.append(el("small", "", r[4]));
+          const kept = el("td");
+          kept.append(el("span", r[1] ? "int-on" : "int-off", r[1] ? "on" : "off"));
+          const prob = hurts ? 100 - r[3] : r[3];
+          tr.append(name, el("td", "", points(r[2])), el("td", "", prob.toFixed(1) + "%"), kept);
+          body.append(tr);
+        }
+      };
+      const gTools = $("int-genes-tools");
+      const axisSeg = el("div", "res-seg");
+      axisSeg.setAttribute("role", "group");
+      axisSeg.setAttribute("aria-label", "Gene plot vertical axis");
+      for (const [id, label] of [["volcano", "Volcano (certainty)"], ["prob", "Sure it helps P(>0)"]]) {
+        const b = el("button", "", label);
+        b.type = "button";
+        b.dataset.axis = id;
+        b.setAttribute("aria-pressed", String(gState.axis === id));
+        b.addEventListener("click", () => {
+          gState.axis = id;
+          for (const x of axisSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.axis === id));
+          drawGenes();
+        });
+        axisSeg.append(b);
+      }
+      const statusSeg = el("div", "res-seg");
+      statusSeg.setAttribute("role", "group");
+      statusSeg.setAttribute("aria-label", "Filter genes by best genome status");
+      for (const [id, label] of [["all", "All"], ["on", "On"], ["off", "Off"]]) {
+        const b = el("button", "", label);
+        b.type = "button";
+        b.dataset.status = id;
+        b.setAttribute("aria-pressed", String(gState.status === id));
+        b.addEventListener("click", () => {
+          gState.status = id;
+          for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === id));
+          drawGenes();
+        });
+        statusSeg.append(b);
+      }
+      const gSearch = el("input", "int-search");
+      gSearch.type = "search";
+      gSearch.placeholder = "Search " + fmt(rows.length) + " genes…";
+      gSearch.setAttribute("aria-label", "Search genes by name or description");
+      const gMeta = el("span", "int-tools-meta", "");
+      gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); drawGenes(); });
+      gTools.append(axisSeg, statusSeg, gSearch, gMeta);
       drawGenes = () => {
         const plot = $("int-genes-plot");
         plot.replaceChildren();
+        if (!rows.length) return;
+        const active = rows.filter(matchesRow);
+        const filtering = gState.status !== "all" || !!gState.query;
+        gMeta.textContent = filtering ? fmt(active.length) + " of " + fmt(rows.length) + " genes" : "";
+        const matchBox = $("int-genes-matches");
+        matchBox.hidden = !filtering || !active.length;
+        if (filtering && active.length) table("int-genes-filtered", active.slice(0, 40), false);
         const width = Math.max(260, plot.clientWidth), height = width < 520 ? 300 : 340, m = { l: 44, r: 14, t: 22, b: 40 };
         const inner = width - m.l - m.r, tall = height - m.t - m.b;
         const lo = Math.floor(rows[rows.length - 1][2]), hi = Math.ceil(rows[0][2]);
-        const x = (d) => m.l + ((d - lo) / (hi - lo)) * inner, y = (p) => m.t + (1 - p / 100) * tall;
+        const span = Math.max(1, hi - lo);
+        const x = (d) => m.l + ((d - lo) / span) * inner, y = (p) => m.t + (1 - p / 100) * tall;
         const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
         root.setAttribute("aria-label", fmt(rows.length) + " genes by the win rate with the rule on, less the win rate with it off, from "
           + points(rows[rows.length - 1][2]) + " to " + points(rows[0][2]) + " percentage points, and by how sure the estimate is that the rule helps. "
@@ -1412,7 +1515,7 @@
           root.append(label);
         }
         root.append(grid, svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
-        const step = inner / (hi - lo) >= 44 ? 1 : 2;
+        const step = inner / span >= 44 ? 1 : 2;
         for (let d = Math.ceil(lo / step) * step; d <= hi; d += step) {
           const label = svg("text", { class: "res-tick", x: x(d), y: height - m.b + 15, "text-anchor": "middle" });
           label.textContent = d === 0 ? "0" : points(d).replace(".00", "");
@@ -1420,16 +1523,16 @@
         }
         root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: height - m.b }));
         const sure = svg("text", { class: "res-axis-title", x: m.l, y: 10 });
-        sure.textContent = "Sure it helps";
+        sure.textContent = gState.axis === "volcano" ? "Certainty it helps or hurts" : "Sure it helps";
         const title = svg("text", { class: "res-axis-title", x: m.l + inner / 2, y: height - 4, "text-anchor": "middle" });
         title.textContent = inner < 460 ? "Win rate, on less off (points)" : "Win rate with the rule on, less the win rate with it off (percentage points)";
         root.append(sure, title);
         // The genes that are off first, so the best genome's stand over them.
-        const placed = rows.map((r) => ({ r, cx: x(r[2]), cy: y(r[3]) }));
+        const placed = rows.map((r) => ({ r, hit: matchesRow(r), cx: x(r[2]), cy: y(yMetric(r)) }));
         for (const pass of [0, 1]) {
           for (const p of placed) {
             if (p.r[1] !== pass) continue;
-            const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: 3.4, "fill-opacity": 0.85, "stroke-width": 0.75 });
+            const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: filtering && p.hit ? 4.2 : 3.4, "fill-opacity": filtering && !p.hit ? 0.14 : 0.85, "stroke-width": 0.75 });
             dot.style.fill = gcol(p.r);
             dot.style.stroke = "var(--panel)";
             root.append(dot);
@@ -1437,43 +1540,33 @@
         }
         // The two ends are named on the plot; every other name is a hover away.
         for (const [p, anchor, dx] of [[placed[0], "end", -8], [placed[placed.length - 1], "start", 8]]) {
-          const name = svg("text", { class: "int-mark-name", x: p.cx + dx, y: p.cy + (anchor === "end" ? 14 : -8), "text-anchor": anchor });
+          const name = svg("text", { class: "int-mark-name", x: p.cx + dx, y: p.cy + (p.cy < m.t + 20 ? 14 : -8), "text-anchor": anchor });
           name.textContent = p.r[0];
           root.append(name);
         }
         const ring = svg("circle", { r: 6.5, fill: "none", stroke: "#fff", "stroke-width": 2, visibility: "hidden" });
         root.append(ring);
+        const searchList = filtering && active.length ? placed.filter((p) => p.hit) : placed;
         root.addEventListener("pointermove", (event) => {
           const box = root.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
           let best = null, near = 18 * 18;
-          for (const p of placed) {
+          for (const p of searchList) {
             const d = (p.cx - px) * (p.cx - px) + (p.cy - py) * (p.cy - py);
             if (d < near) { near = d; best = p; }
           }
           if (!best) { ring.setAttribute("visibility", "hidden"); hideTip(); return; }
           ring.setAttribute("cx", best.cx); ring.setAttribute("cy", best.cy); ring.setAttribute("visibility", "visible");
+          const hurts = best.r[2] < 0;
           showTip(event, best.r[0], [
             { colour: gcol(best.r), shape: "dotkey", value: points(best.r[2]), name: "points of win rate, on less off" },
-            { value: best.r[3].toFixed(1) + "%", name: "sure it helps" },
+            { value: (hurts ? 100 - best.r[3] : best.r[3]).toFixed(1) + "%", name: hurts ? "sure it hurts" : "sure it helps" },
           ], (best.r[4] ? best.r[4] + " " : "") + (best.r[1] ? "On in the best genome." : "Off in the best genome."));
         });
         root.addEventListener("pointerleave", () => { ring.setAttribute("visibility", "hidden"); hideTip(); });
         plot.append(root);
       };
-      const table = (id, list) => {
-        const body = $(id).querySelector("tbody");
-        for (const r of list) {
-          const tr = el("tr"), name = el("td");
-          name.append(el("code", "", r[0]));
-          if (r[4]) name.append(el("small", "", r[4]));
-          const kept = el("td");
-          kept.append(el("span", r[1] ? "int-on" : "int-off", r[1] ? "on" : "off"));
-          tr.append(name, el("td", "", points(r[2])), el("td", "", r[3].toFixed(1) + "%"), kept);
-          body.append(tr);
-        }
-      };
-      table("int-genes-best", rows.slice(0, 8));
-      table("int-genes-worst", rows.slice(-8).reverse());
+      table("int-genes-best", rows.slice(0, 8), false);
+      table("int-genes-worst", rows.slice(-8).reverse(), true);
       $("int-genes").hidden = false;
     }
 
