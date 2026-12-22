@@ -470,6 +470,13 @@
   .elo-table .elo-kind.is-level::before { background: color-mix(in srgb, #f0be40 65%, transparent); }
   .elo-table .elo-kind.is-person::before { background: color-mix(in srgb, #44c79a 65%, transparent); }
   .elo-table .elo-scroll { min-width: 0; overflow-x: auto; }
+  /* More columns stand to the right than the card shows (seventeen at 1440px,
+     where it cut the eighth's head off mid-word): the last of what shows
+     fades out until the table is scrolled to its end. */
+  .elo-table .elo-scroll.is-more {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  }
   .elo-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
   .elo-table th, .elo-table td { box-sizing: border-box; padding: 0 6px; text-align: right; white-space: nowrap; }
   .elo-table thead th { height: 24px; line-height: 23px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
@@ -797,6 +804,7 @@
           <div class="elo-scroll">
             <table aria-label="ELO of every player, in Civilization VI under computer control and in CIVVIS self-play"><thead></thead><tbody></tbody></table>
           </div>
+          <p class="elo-note">A player&#8217;s Civilization VI figure differs from <a href="../../home/">Home&#8217;s leaderboard</a>: here it is placed against the strategies&#8217; self-play ratings, there against Lv 4 Prince at 1000.</p>
           <details class="elo-fine">
             <summary>How it is counted</summary>
             <p class="elo-note"><span data-elo-note></span> <a href="https://civvis.ai/github/blob/main/docs/ELO.md" target="_blank" rel="noreferrer">How the Elo works</a></p>
@@ -876,7 +884,15 @@
       oldguard: ["#9085e9", "2 3"], wheels: ["#e66767", "2 3"],
     };
     const SPARE = [["#3987e5", "2 3"], ["#d95926", "2 3"], ["#199e70", "2 3"], ["#c98500", "2 3"]];
+    // The Firaxis levels are one ordered family, so one grey in five steps:
+    // the higher the level, the lighter its line and the longer its dashes.
+    // Until 2026-12-22 all five were the same grey in the same dash, told
+    // apart by the labels at their ends alone, and where two crossed nobody
+    // could say which went on up. Each step is 10 or more of OKLab lightness
+    // from the next and the darkest stands 3.1:1 on the card (#18202c).
     const LEVEL_INK = "#b8c2ce", LEVEL_DASH = "7 4";
+    const LEVEL_INKS = { 8: "#f4f7fb", 7: "#ccd4de", 6: "#a6b1be", 5: "#828e9c", 4: "#626e7d" };
+    const LEVEL_DASHES = { 8: "11 3", 7: "8 4", 6: "6 4", 5: "4 4", 4: "2 4" };
     // Two readings of every figure (operator 2026-11-24: "add a second elo
     // for games with diplo off. we should maintain this because diplo on or
     // off makes a big difference"): the games with every victory on, the
@@ -915,7 +931,7 @@
       }
       for (const l of view.levels) {
         const points = (l.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3], games: p[4] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l), short: "Lv " + l.level + " " + l.name, colour: LEVEL_INK, dash: LEVEL_DASH, step: false, points, agent: false });
+        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l), short: "Lv " + l.level + " " + l.name, colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
       }
       return lines;
     };
@@ -964,7 +980,7 @@
         li.setAttribute("role", "button");
         li.setAttribute("aria-pressed", "false");
         li.title = "Hover to preview, click to pin " + (line.short || line.name);
-        const key = el("span", "rank-swatch" + (line.dash === LEVEL_DASH ? " is-dashed" : line.dash ? " is-dotted" : ""));
+        const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
         li.append(key, document.createTextNode(line.short || line.name));
         legend.append(li);
@@ -1100,7 +1116,7 @@
           const shown = lines.map((line) => ({ line, p: at(line, t) })).filter((s) => s.p).sort((a, b) => b.p.elo - a.p.elo);
           for (const { line, p } of shown) {
             const row = el("div");
-            const key = el("span", "rank-swatch" + (line.dash === LEVEL_DASH ? " is-dashed" : line.dash ? " is-dotted" : ""));
+            const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
             key.style.borderTopColor = line.colour;
             row.append(el("b", "", elo(p)), key, el("span", "", line.short || line.name));
             if (!p.between) row.append(el("span", "n", pm(p.margin) + (p.games ? " \u00b7 " + p.games + " g" : "")));
@@ -1525,7 +1541,15 @@
     // Scrolled sideways, the players' names stay, and their edge is marked
     // while columns are under it.
     const pane = table.querySelector(".elo-scroll");
-    pane.addEventListener("scroll", () => pane.classList.toggle("is-scrolled", pane.scrollLeft > 0), { passive: true });
+    // And while columns stand past its right edge, that edge fades.
+    const edges = () => {
+      pane.classList.toggle("is-scrolled", pane.scrollLeft > 0);
+      pane.classList.toggle("is-more", pane.scrollLeft + pane.clientWidth < pane.scrollWidth - 1);
+    };
+    pane.addEventListener("scroll", edges, { passive: true });
+    // The card is hidden until it is filled, and has no width to measure
+    // then: the observer answers when it is shown and whenever it is resized.
+    new ResizeObserver(edges).observe(pane);
     // How each column was measured.
     const fitted = SELF.map(([key, head, game]) => {
       const s = selfView(key) && selfView(key).strategies;
