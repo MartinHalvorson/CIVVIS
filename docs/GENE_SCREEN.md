@@ -1595,15 +1595,45 @@ rule.
 beneficial genes, exclude harmful ones, no drastic changes). Alone, the ±3
 average moves about 140 defaults a batch: on the 10,000-game batch
 `20261222T091925Z-4c1b` it proposed +53/−77. The floor pools the newest
-reports by inverse variance (three of them, or as many as hold 15,000 games)
-and makes a proposed flip only when the gene's win effect resolves: on at
-z ≥ 2, off at z ≤ −2 or when a sibling at z ≥ 2 takes its place. That made
-+10/−8 of the 130. Before those tests a gene with a resolved compute cost is
+200,000 games played by inverse variance and makes a proposed flip only when
+the gene's effect resolves: on at z ≥ 2, off at z ≤ −2 or when a sibling at
+z ≥ 2 takes its place (and, where the version on also clears, is resolved
+better). Before those tests a gene with a resolved compute cost is
 charged 0.25 points of win for each percent of compute. The games with
 Diplomatic and Religious Victory closed (the live Level 8 kind) can hold a
 flip or turn off an incumbent that reads harmful there at z ≤ −3, and over 90%
 of the genome the batch played stays on. The ledger keeps every flip and its z
 in `rules.retained_selection_note`.
+
+**Why twenty batches and not the three the ranking shows** (2026-12-22). A
+gene's effect hardly moves with the code around it: over the 140 published
+batches with a date, the true win effects of two batches agree at 0.97 a day
+apart, 0.90 three days apart and 0.84 after weeks. Trained on the batches
+before a cut and scored on the win effects of the six after it, 17 cuts:
+
+| Batches pooled | Turned on (right) | Turned off (right) | Win effect found in later batches |
+|---:|---:|---:|---:|
+| 3, wins alone (the first form) | 75 (83%) | 44 (76%) | 60.2 pp |
+| 3, wins and score share | 60 (92%) | 34 (86%) | 60.2 pp |
+| 10, wins and score share | 97 (90%) | 53 (82%) | 73.2 pp |
+| **20, wins and score share** | 124 (87%) | 70 (82%) | **79.9 pp** |
+| 30, wins and score share | 138 (86%) | 75 (81%) | 82.0 pp |
+
+Effects are counted from nothing selected, not from today's genome, so the last
+column compares rows and is not a gain to expect. Thirty is not used because
+the small effects drift: two pools twenty batches apart agree on them at 0.88,
+forty apart at 0.80.
+
+⚠ **Score share is a guide to wins with a gap that games do not close.** A point
+of share goes with three points of win, but a gene can trade score for science,
+and the win effect then lies about 0.2 points to either side. Counting the share
+without that gap makes it look far more certain than it is
+(`campus-before-the-army-2` read z −18.5 on a win effect of −0.21 points), and
+over 20 batches finds less than wins alone do.
+
+The window goes by when a batch was **played**. A machine that publishes a
+backlog puts old batches in the ranking's three columns; it does not put them
+ahead of newer games here.
 
 ⭐ **Moving a versioned family's ship.** Pin the version you want on and hold
 the one you want off: on 2026-08-26 `settler-target-hysteresis-2` joined

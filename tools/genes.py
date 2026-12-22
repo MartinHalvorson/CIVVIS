@@ -2079,12 +2079,13 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
     if str(ROOT / "beta") not in sys.path:
         sys.path.insert(0, str(ROOT / "beta"))
     import self_play_page
-    reports = [json.loads((ROOT / row["path"]).read_text(encoding="utf-8"))
-               for row in ledger["reporting_batches"]]
+    shown = ledger["reporting_batches"]
+    newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
+    reports = evidence_floor.published_reports(ROOT / "docs/gene_screens", newest)
     tags = screenable_tags()
     genome, why = evidence_floor.decide(
         set(prior), set(proposed), reports, families_of(tags), set(tags),
-        self_play_page.default_genome(reports[0]["profile"]) if reports else None,
+        self_play_page.default_genome(newest["profile"]) if newest else None,
         frozenset(OPERATOR_DEFAULT_OFF))
     return tuple(sorted(genome)), evidence_floor.note(why)
 
