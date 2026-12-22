@@ -133,3 +133,23 @@ fn a_native_board_is_unchanged() {
         );
     }
 }
+
+/// The live bridge's Gold gift goes out before the friendship ask, and our
+/// Delegation before both; each is remembered so neither is waited for twice.
+#[test]
+fn a_neutral_rival_waits_for_the_gift_the_bridge_expects() {
+    let mut game = three_majors();
+    let ai = seat(true);
+    reads(&mut game, 1, "NEUTRAL");
+    assert!(!ai.mission_goes_first(&game, 0, 1), "no Gold for a mission");
+    ai.expect_friend_gift(Some(1));
+    assert!(asked(&ai, &mut game).is_empty());
+    ai.expect_friend_gift(Some(2));
+    assert_eq!(asked(&ai, &mut game), vec![1], "only that rival waits");
+
+    assert!(!ai.friend_gift_sent_lately(4, 31));
+    ai.note_friend_gift(4, 31);
+    assert!(ai.friend_gift_sent_lately(4, 60));
+    assert!(!ai.friend_gift_sent_lately(4, 61));
+    assert!(!ai.friend_gift_sent_lately(5, 31));
+}

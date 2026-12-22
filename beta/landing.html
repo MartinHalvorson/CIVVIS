@@ -729,8 +729,8 @@
      switch between the games that rate it, Firaxis play or CIVVIS
      self-play, and the checks that say which players are listed. A row is
      tinted by what its player is, as on ELO Rankings; a mod's and a
-     person's have tints of their own. On a narrow screen the columns
-     scroll under the players' names. */
+     person's have tints of their own. On a phone the four kinds of game
+     stand side by side as they do everywhere else. */
   .fair-elo { display: grid; gap: 8px; min-width: 0; container: fair-elo / inline-size; }
   .fair-elo[hidden] { display: none; }
   .fair-elo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 2px 0; }
@@ -756,7 +756,7 @@
   .fair-elo-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 8px 8px; }
   .fair-elo-scroll { min-width: 0; overflow-x: auto; }
   .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .fair-elo-table th, .fair-elo-table td { padding: 0 7px; white-space: nowrap; }
+  .fair-elo-table th, .fair-elo-table td { padding: 0 6px; white-space: nowrap; }
   .fair-elo-table thead th { padding-top: 6px; padding-bottom: 7px; color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1.25; text-align: right; vertical-align: bottom; }
   .fair-elo-table thead th.is-ident { text-align: left; }
   .fair-elo-table thead th[data-fair-col] { width: 17%; }
@@ -768,6 +768,13 @@
   .fair-elo-table thead th[aria-sort] button b::after { content: " \25BE"; color: var(--accent); }
   .fair-elo-table thead th[aria-sort] button small { color: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
   .fair-elo-table thead th button b { font-weight: 600; }
+  .fair-elo-table thead th button i { font-style: normal; }
+  .fair-elo-table .fair-elo-kinds { display: none; }
+  .fair-elo-table .fair-elo-kinds td { height: 0; border: 0; }
+  .fair-elo-table .fair-elo-kinds th { padding-bottom: 0; color: var(--text); text-align: center; }
+  .fair-elo-table .fair-elo-kinds span { display: block; padding-bottom: 3px; border-bottom: 1px solid var(--border-strong); }
+  .fair-elo-name span { white-space: nowrap; }
+  .fair-elo-name wbr { display: none; }
   .fair-elo-table td { height: 32px; border-top: 1px solid color-mix(in srgb, var(--border) 82%, transparent); background: var(--fair-ink, transparent); }
   .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #74cbff 28%, transparent); }
   .fair-elo-table tr.is-agent td.is-ident { color: #bfe9ff; }
@@ -866,29 +873,70 @@
   .fair-elo-table tbody tr:hover td.is-sorted {
     box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent) 30%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 30%, transparent), inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent);
   }
+  /* Under the table, what its marks say: only the marks that are on it. */
+  .fair-elo-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 2px 6px 0; padding: 0; color: var(--faint); font-size: 11.5px; line-height: 1.45; list-style: none; }
+  .fair-elo-key:empty { display: none; }
+  .fair-elo-key b { color: var(--muted); font-weight: 600; }
   .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
   /* A card with less room than the table's one line takes, the left column
      of Tournaments or a tablet, lets a column's name take more lines and
      its cells a little less padding, and a card under 774px a little less
      again, so the four kinds of game stand side by side with nothing to
-     scroll wherever the card is 600px or more: Tournaments' on a 1280px
+     scroll wherever the card is 680px or more: Tournaments' on a 1280px
      laptop is 690px. A name keeps the width of the figures under it, so it
      never falls to a word a line. Home's page at its full width has the
-     room, and draws a name on one line. On a phone the names stay on one
-     line and the columns scroll under the players' names, as they always
-     did. */
-  @container fair-elo (min-width: 600px) and (max-width: 1055px) {
+     room, and draws a name on one line. */
+  @container fair-elo (min-width: 680px) and (max-width: 1055px) {
     .fair-elo-table th, .fair-elo-table td { padding: 0 6px; }
     .fair-elo-table thead th button { min-width: 8.5em; }
     .fair-elo-table thead th button b, .fair-elo-table thead th button small { white-space: normal; text-wrap: balance; }
   }
-  @container fair-elo (min-width: 600px) and (max-width: 773px) {
-    .fair-elo-table th, .fair-elo-table td { padding: 0 4px; }
+  @container fair-elo (min-width: 680px) and (max-width: 773px) {
+    .fair-elo-table th, .fair-elo-table td { padding: 0 3.5px; }
     .fair-elo-table thead th button { min-width: 7em; }
     .fair-elo-table thead th[aria-sort] button b { font-size: 12px; }
     .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
+    .fair-elo-table td.is-cheat.is-on { font-size: 10px; }
     .fair-elo-table td.is-sorted.is-value { font-size: 17.5px; }
+  }
+  /* A phone, or any card too narrow for the table's one line. Until
+     2026-12-22 the four kinds of game were off its right edge, to be
+     scrolled to: a leaderboard of names with no rating in sight. Now each is
+     a narrow column, its margin of error under its figure, and the three on
+     Continents have that name once, over them. A player's note is under the
+     name, with its stars after it, which are the Scale of Cheating's column
+     everywhere else. */
+  @container fair-elo (max-width: 679px) {
+    .fair-elo-card { padding: 2px 4px 8px; }
+    .fair-elo-table { font-size: 12.5px; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 2px; }
+    .fair-elo-table .is-cheat { display: none; }
+    .fair-elo-table .is-ident { min-width: 0; white-space: normal; line-height: 1.25; }
+    .fair-elo-table td.is-ident small { display: block; margin-left: 0; font-size: 10.5px; }
+    .fair-elo-table td.is-ident small[data-stars]::after { content: " " attr(data-stars); color: #f0a59f; font-weight: 700; }
+    .fair-elo-name wbr { display: inline; }
+    .fair-elo-table .fair-elo-kinds { display: table-row; }
+    .fair-elo-table thead th { padding-top: 4px; font-size: 10.5px; }
+    .fair-elo-table thead th[data-fair-col] { width: 15.5%; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 10.5px; white-space: normal; }
+    .fair-elo-table thead th button b[data-phone]::before { content: attr(data-phone); }
+    .fair-elo-table thead th button i, .fair-elo-table thead th button small { display: none; }
+    .fair-elo-table thead th[aria-sort] button b::after { content: "\A0\25BE"; }
+    .fair-elo-table tbody td { height: 38px; }
+    .fair-elo-table td.is-value { line-height: 1.2; }
+    .fair-elo-table td.is-value small, .fair-elo-table td.is-sorted.is-value small { display: block; min-width: 0; margin-left: 0; font-size: 10.5px; text-align: right; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 15px; }
+    .fair-elo-table td.is-value.is-cross::after { top: auto; right: auto; bottom: 7px; left: 3px; }
+    .fair-elo-table td.is-none::after, .fair-elo-table td.is-sorted.is-none::after { content: none; }
+  }
+  /* The smallest phones. */
+  @container fair-elo (max-width: 339px) {
+    .fair-elo-table { font-size: 11.5px; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 1.5px; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 13px; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 10px; }
+    .fair-elo-name span { white-space: normal; }
   }
   /* fair-elo: end */
 
@@ -1144,24 +1192,26 @@
             <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-holyroller is dev&#8217;s game to turn 54, counted at Online speed, played out from there by HolyRoller"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
           </fieldset>
         </div>
-        <p class="fair-elo-sub" data-fair-sub>Official games in Civilization VI against the Firaxis AI. Lv 4 Prince is 1000 on every scale.</p>
+        <p class="fair-elo-sub" data-fair-sub>Lv 4 Prince is 1000 in every column.</p>
         <div class="res-section fair-elo-card">
           <div class="fair-elo-scroll">
             <table class="fair-elo-table">
               <thead>
+                <tr class="fair-elo-kinds" aria-hidden="true"><td colspan="2"></td><th colspan="3"><span>6P Continents</span></th><td></td></tr>
                 <tr>
                   <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
                   <th class="is-ident" scope="col">Player</th>
                   <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: a star for each step of the AI bonuses a player is given, none at Lv 4 Prince to &#9733;&#9733;&#9733;&#9733; at Lv 8 Deity">Scale of Cheating</th>
-                  <th scope="col" data-fair-col="continents6"><button type="button"><b>6P Continents</b><small>All victories · often Diplomatic</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b>6P Continents · No Diplo</b><small>often Religious</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b>6P Continents · No Diplo or Religion</b><small>often Science or Culture</small></button></th>
+                  <th scope="col" data-fair-col="continents6"><button type="button"><b data-phone="All victories"><i>6P Continents</i></b><small>All victories · often Diplomatic</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b><i>6P Continents · </i>No Diplo</b><small>often Religious</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b><i>6P Continents · </i>No Diplo or Religion</b><small>often Science or Culture</small></button></th>
                   <th scope="col" data-fair-col="pangaea2_domination"><button type="button"><b>2P Pangaea Duel</b><small>Domination or Score only</small></button></th>
                 </tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
+          <ul class="fair-elo-key" data-fair-key aria-label="What the marks say"></ul>
           <p class="fair-elo-empty" data-fair-empty hidden>Check Non-cheating, Cheating or Include centaur games to list players.</p>
         </div>
       </div>
@@ -1855,16 +1905,28 @@
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
     const tables = fitted.reduce((sum, f) => sum + (f.tables || 0), 0);
-    const MARGIN = "± is the 95% margin of error, white where it is over " + UNSURE + ", a figure still uncertain; a dash is a player not rated there yet. "
-      + "A star on the Scale of Cheating is a step of the AI bonuses a player is given: none at Prince, " + stars(4) + " at Deity.";
-    const sub = () => (state.play === "self"
-      ? "From CIVVIS self-play in the simulator alone (" + count(tables) + " tables), no game in Civilization VI. Only the strategies that can also be "
-        + "tested in Civilization VI are listed. Each Firaxis AI level is the simulator’s "
-        + "stand-in for it, our agent with that level’s handicap; Lv 4 Prince’s is 1000 on every scale, and every other figure is measured from it. "
+    // The mods' games are among the ones that rate it, so it says so: until
+    // 2026-12-22 it said "against the Firaxis AI alone", of 2,128 games with
+    // some 800 against the mods.
+    const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
+    const sub = () => "Lv 4 Prince is 1000 in every column. " + (state.play === "self"
+      ? "Rated from " + count(tables) + " CIVVIS self-play tables in the simulator, where our agent with a level’s handicap stands in for the Firaxis AI. "
+        + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => nameOf(c.key) + " is read at the " + (FITS[c.self.fit] || c.self.fit) + " fit, the nearest one played. ").join("")
-      : "From official games in Civilization VI against the Firaxis AI alone, single player and hot seat (" + count(total) + " in the last "
-        + days + " days), no self-play. Lv 4 Prince is 1000 on every scale, and every other figure is measured from it. ") + MARGIN;
+          .map((c) => " " + nameOf(c.key) + " is read from the nearest kind played: " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
+      : "Rated from " + count(total) + " games in Civilization VI over the last " + days + " days, against the Firaxis AI" + (modded ? " and AI mods." : "."));
+    // What each mark on the table says, and whether it is on it.
+    const marks = (listed) => {
+      const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
+      return [
+        ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
+        ["≥", "unbeaten there, so at least this", shown.some((x) => x && x.bound === "lower")],
+        ["≤", "no win there yet, so at most this", shown.some((x) => x && x.bound === "upper")],
+        ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
+        ["–", "not rated there", shown.some((x) => !x)],
+        ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],
+      ].filter((mark) => mark[2]);
+    };
     const body = block.querySelector("tbody");
     const draw = () => {
       const listed = board.rows.filter(listing);
@@ -1910,8 +1972,20 @@
           }
         }
         row.append(rankCell);
-        const name = make("td", "is-ident", r.name);
-        if (r.note) name.append(make("small", "", r.note));
+        const name = make("td", "is-ident"), who = make("span", "fair-elo-name");
+        // A name may take two lines on a phone, broken between its words
+        // (MoonshotMaven's are two) and never inside a version's date.
+        for (const part of String(r.name).split(/(\([^)]*\))|(?<=[a-z])(?=[A-Z])/)) {
+          if (!part) continue;
+          if (who.firstChild && part[0] !== "(") who.append(make("wbr"));
+          who.append(part[0] === "(" ? make("span", "", part) : part);
+        }
+        name.append(who);
+        if (r.note) {
+          const note = make("small", "", r.note);
+          if (r.cheat > 0) note.dataset.stars = stars(r.cheat);
+          name.append(note);
+        }
         name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
           + (r.cheat_note ? ": " + r.cheat_note
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
@@ -1947,6 +2021,11 @@
         state.fair && !state.cheat ? "Scale of Cheating: no stars" : state.cheat && !state.fair ? "Scale of Cheating: " + stars(1) + " and up" : state.cheat ? "non-cheating and cheating" : "",
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
       block.querySelector("[data-fair-sub]").textContent = sub();
+      block.querySelector("[data-fair-key]").replaceChildren(...marks(listed).map(([mark, words]) => {
+        const item = make("li", "");
+        item.append(make("b", "", mark), " " + words);
+        return item;
+      }));
     };
     for (const head of block.querySelectorAll("[data-fair-col]")) {
       head.querySelector("button").addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });

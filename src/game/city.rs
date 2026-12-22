@@ -2140,16 +2140,6 @@ fn test_bit_128(bits: u128, bit: u8) -> bool {
     ((word >> (bit & 63)) & 1) != 0
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct OwnerTileYieldKey {
-    pid: u16,
-    has_auckland: bool,
-    seat_epoch: u64,
-    wonder_gen: u64,
-    rules_ptr: usize,
-}
-
-#[derive(Clone)]
 struct OwnerTileYieldCtx {
     locked_mask: u64,
     locked_stack: [Option<Name>; 16],
@@ -2165,19 +2155,6 @@ struct OwnerTileYieldCtx {
     empire_marsh_production: f64,
     empire_lake_food: f64,
     empire_lake_production: f64,
-}
-
-struct OwnerTileYieldSlot {
-    key: OwnerTileYieldKey,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
-    ctx: OwnerTileYieldCtx,
-}
-
-const OWNER_TILE_YIELD_TLS_CAP: usize = 16;
-
-thread_local! {
-    static OWNER_TILE_YIELD_CTX_TLS: std::cell::RefCell<Vec<OwnerTileYieldSlot>> =
-        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[derive(Default)]
@@ -3003,64 +2980,8 @@ impl Game {
             ctx.empire_lake_food = o.empire_lake_food;
             ctx.empire_lake_production = o.empire_lake_production;
         };
-        if let Ok(pid_u16) = u16::try_from(pid) {
-            let key = OwnerTileYieldKey {
-                pid: pid_u16,
-                has_auckland,
-                seat_epoch: self.players.seat_epoch(pid).unwrap_or(0),
-                wonder_gen: if self.cities.player_has_any_wonder(pid) {
-                    self.cities.owner_generation(pid)
-                } else {
-                    0
-                },
-                rules_ptr: Arc::as_ptr(&self.rules) as usize,
-            };
-            let hit = OWNER_TILE_YIELD_CTX_TLS.with(|cell| {
-                let mut lru = cell.borrow_mut();
-                // A freed ruleset's address can come back as another one:
-                // the slot answers only while its own rules are alive.
-                if let Some(pos) = lru
-                    .iter()
-                    .position(|s| s.key == key && s.rules_weak.strong_count() > 0)
-                {
-                    if pos != 0 {
-                        lru[..=pos].rotate_right(1);
-                    }
-                    apply_owner(&lru[0].ctx, ctx);
-                    true
-                } else {
-                    false
-                }
-            });
-            if !hit {
-                let built =
-                    self.build_owner_tile_yield_ctx(pid, player, tables, names, has_auckland);
-                apply_owner(&built, ctx);
-                OWNER_TILE_YIELD_CTX_TLS.with(|cell| {
-                    let mut lru = cell.borrow_mut();
-                    if lru.len() >= OWNER_TILE_YIELD_TLS_CAP {
-                        if let Some(dead) =
-                            lru.iter().position(|s| s.rules_weak.strong_count() == 0)
-                        {
-                            lru.remove(dead);
-                        } else {
-                            lru.pop();
-                        }
-                    }
-                    lru.insert(
-                        0,
-                        OwnerTileYieldSlot {
-                            key,
-                            rules_weak: Arc::downgrade(&self.rules),
-                            ctx: built,
-                        },
-                    );
-                });
-            }
-        } else {
-            let built = self.build_owner_tile_yield_ctx(pid, player, tables, names, has_auckland);
-            apply_owner(&built, ctx);
-        }
+        let built = self.build_owner_tile_yield_ctx(pid, player, tables, names, has_auckland);
+        apply_owner(&built, ctx);
         if !player.governor_roster.is_empty() {
             let mut unimproved_feature_gold = 0.0;
             let mut renewable_gold = 0.0;
