@@ -83,6 +83,15 @@ pub struct WarFinishingVolley {
     pub mean_finishes: usize,
 }
 
+impl WarFinishingVolley {
+    /// Whether any line of this volley has its target standing on `board`.
+    pub(crate) fn fires_on(&self, board: &crate::game::Game) -> bool {
+        self.execution
+            .iter()
+            .any(|(target, orders)| !orders.is_empty() && board.units.contains_key(target))
+    }
+}
+
 #[derive(Clone)]
 pub struct FinishingCandidate {
     pub unit: u32,
