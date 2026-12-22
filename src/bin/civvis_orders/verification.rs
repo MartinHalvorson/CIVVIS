@@ -34,6 +34,11 @@ pub(super) struct VerificationContext<'a> {
     later_policy_deck: bool,
 }
 
+/// The failure of a peace ask the mod closed before its question went out: the
+/// session opened only once the turn had ended (`deal_session`, `unasked`).
+/// The rival was asked nothing, so it is no refusal and starts no retry clock.
+pub(super) const PEACE_NOT_ASKED: &str = "peace_not_asked";
+
 /// A diplomatic reply proves that an offer was answered, not that war ended.
 fn verify_peace(
     subject: Option<i64>,
@@ -74,6 +79,14 @@ fn verify_peace(
         }
         Some(true) if war_now == Some(true) => failed("still_at_war"),
         Some(true) => Verdict::Unverifiable,
+        None if evidence.iter().filter(for_target).any(|event| {
+            event["kind"] == "deal_session"
+                && event["phase"] == "unasked"
+                && event["turn"].as_u64() == Some(turn)
+        }) =>
+        {
+            failed(PEACE_NOT_ASKED)
+        }
         None => failed("no_peace_response"),
     }
 }
