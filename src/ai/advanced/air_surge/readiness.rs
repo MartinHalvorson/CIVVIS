@@ -2,14 +2,34 @@
 
 use super::*;
 
+/// Minimum empire size at which a threatened frontier city no longer halts
+/// air-readiness preparation in safe interior cities. Two-city survival crises
+/// still keep every queue on immediate home defense.
+const AIR_READINESS_INTERIOR_MIN_CITIES: usize = 3;
+
 impl AdvancedAi {
+    fn city_safe_for_air_readiness(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        let hostiles = Self::visible_hostile_strengths(g, pid, &visible);
+        Self::city_pressure_from_hostiles(g, pid, cid, &hostiles) <= 0.0
+    }
+
     pub(super) fn domination_air_readiness_active(&self, g: &Game, pid: usize) -> bool {
+        let cities = g.player_city_ids(pid);
         self.air_surge_enabled()
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.players[pid]
                 .techs
                 .contains(&crate::name!("industrialization"))
-            && g.player_city_ids(pid).len() >= 2
+            && cities.len() >= 2
             && g.turn
                 .saturating_add(g.standard_duration(AIR_SURGE_ENDGAME_RESERVE))
                 < g.max_turns
@@ -20,8 +40,18 @@ impl AdvancedAi {
                 .count()
                 < self.decisive_air_wing_bombers(g, pid)
             // Last: it prices every city's pressure, and every gate above is
-            // a read that usually settles the answer first.
-            && self.threatened_city(g, pid).is_none()
+            // a read that usually settles the answer first. A larger empire
+            // with at least one unpressed interior city keeps arming its wing
+            // instead of letting a single frontier threat freeze all cities.
+            && match self.threatened_city(g, pid) {
+                None => true,
+                Some(threatened) => {
+                    cities.len() >= AIR_READINESS_INTERIOR_MIN_CITIES
+                        && cities
+                            .into_iter()
+                            .any(|cid| cid != threatened && self.city_safe_for_air_readiness(g, pid, cid))
+                }
+            }
     }
 
     /// Count all bomber generations, including pending orders, so a Jet Bomber
@@ -76,6 +106,10 @@ impl AdvancedAi {
         if !relevant || !self.domination_air_readiness_active(g, pid) {
             return None;
         }
+        if self.threatened_city(g, pid).is_some() && !self.city_safe_for_air_readiness(g, pid, cid)
+        {
+            return None;
+        }
         if self.air_surge_reserves_field_slot(g, pid, cid, item) {
             return Some(-10_000.0);
         }
@@ -115,10 +149,15 @@ impl AdvancedAi {
         if !self.domination_air_readiness_active(g, pid) {
             return false;
         }
+        let threatened = self.threatened_city(g, pid);
         let field = Self::air_surge_field(g, pid);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in g.player_city_ids(pid) {
-            if confirmed_defense_city == Some(cid) || !g.cities[&cid].queue.is_empty() {
+            if confirmed_defense_city == Some(cid)
+                || threatened == Some(cid)
+                || (threatened.is_some() && !self.city_safe_for_air_readiness(g, pid, cid))
+                || !g.cities[&cid].queue.is_empty()
+            {
                 continue;
             }
             for item in g.producible_items(pid, cid) {
