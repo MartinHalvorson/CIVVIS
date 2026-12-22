@@ -2835,11 +2835,27 @@ class PublicationMetadata(unittest.TestCase):
             scheduler.reporting_write_command("docs/gene_screens/example.json"),
             [
                 sys.executable, "tools/genes.py", "write",
-                "--reselect-deployment-defaults",
+                "--reselect-deployment-defaults", "--evidence-floor",
                 "--reporting-batch",
                 "docs/gene_screens/example.json",
             ],
         )
+
+    def test_the_publication_body_says_what_the_default_genome_changed_to(self):
+        batch = {"id": "b", "complete_games": 1, "complete_seats": 6, "wins": 1,
+                 "source": {"commit": "c", "binary_sha256": "s"}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertIsNone(scheduler.selection_note(root))
+            (root / "docs").mkdir()
+            (root / "docs/gene_ledger.json").write_text(json.dumps({"rules": {
+                "deployment_genome": ["kept", "new"], "prior_deployment_genome": ["gone", "kept", "left"],
+                "retained_selection_note": "Why."}}), encoding="utf-8")
+            note = scheduler.selection_note(root)
+        self.assertEqual(note, "**Default genome 3 -> 2** (+1/-2). Why.")
+        said = {"machine": "m", "agent": "a", "coordinated": "none", "computer": "c"}
+        self.assertIn(note, scheduler.publication_body(batch, "r.json", selection=note, **said).splitlines())
+        self.assertNotIn("Default genome", scheduler.publication_body(batch, "r.json", **said))
 
     def test_the_guard_knows_every_path_genes_py_write_records(self):
         """⭐ The allowed set is DERIVED from the writers, not restated here.

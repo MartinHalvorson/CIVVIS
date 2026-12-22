@@ -27,7 +27,6 @@ impl AdvancedAi {
         if g.difficulty != "deity"
             || g.map_script != crate::setup::MapScript::Pangaea
             || !battle_planner::DangerField::native_duel_city_trade(g, pid)
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !g.has_met(pid, 1)
             || g.same_team(pid, 1)
         {
@@ -337,6 +336,26 @@ mod tests {
             assessed_turn: g.turn,
         };
         (g, ai, cid, rival, plan)
+    }
+
+    /// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+    /// dealt a victory this lobby lacks holds no live target. The capital still
+    /// decides the game.
+    #[test]
+    fn the_bombers_are_answered_whatever_the_seat_aims_at() {
+        let (g, mut ai, cid, _, _) = bogota();
+        for target in [
+            Some(VictoryTarget::Score),
+            Some(VictoryTarget::Science),
+            None,
+        ] {
+            ai.victory_target = target;
+            assert_eq!(
+                ai.native_capital_bomber_contact(&g, 0),
+                Some(cid),
+                "{target:?}"
+            );
+        }
     }
 
     #[test]

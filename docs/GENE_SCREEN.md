@@ -1590,6 +1590,21 @@ version, so a version held on by the band alone yields to a sibling that
 clears +3. `tools/genes.py::retained_deployment_genome_from_batches` is the
 rule.
 
+⭐ **A publication then passes that reselection through the evidence floor**
+(`--evidence-floor`, `tools/evidence_floor.py`; operator, 2026-11-13: include
+beneficial genes, exclude harmful ones, no drastic changes). Alone, the ±3
+average moves about 140 defaults a batch: on the 10,000-game batch
+`20261222T091925Z-4c1b` it proposed +53/−77. The floor pools the newest
+reports by inverse variance (three of them, or as many as hold 15,000 games)
+and makes a proposed flip only when the gene's win effect resolves: on at
+z ≥ 2, off at z ≤ −2 or when a sibling at z ≥ 2 takes its place. That made
++10/−8 of the 130. Before those tests a gene with a resolved compute cost is
+charged 0.25 points of win for each percent of compute. The games with
+Diplomatic and Religious Victory closed (the live Level 8 kind) can hold a
+flip or turn off an incumbent that reads harmful there at z ≤ −3, and over 90%
+of the genome the batch played stays on. The ledger keeps every flip and its z
+in `rules.retained_selection_note`.
+
 ⭐ **Moving a versioned family's ship.** Pin the version you want on and hold
 the one you want off: on 2026-08-26 `settler-target-hysteresis-2` joined
 `OPERATOR_DEFAULT_ON` and `settler-target-hysteresis` joined

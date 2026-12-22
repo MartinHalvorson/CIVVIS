@@ -26,22 +26,6 @@ surge-arm-yields-to-the-capture
 # the score loss at t251 with 1.5-3x the Ottoman army.
 guns-keep-the-oil
 
-# In the live duel the capital is the game: its fall is the rival's Conquest
-# victory. Three of the five duel Conquest losses of 12-11..13 fell behind
-# Ancient Walls with Castles never learned; in Immortal 000445Z Georgia's
-# engines or a war party stood within eight tiles of Canberra at peace on 35
-# turns while it fielded 1.0-1.7x our power, then declared at t142 and took
-# the capital at t144 (`advanced/duel_war_learns_the_castle_2.rs`). The gene
-# reads only the live duel board (the mirrored host seat at Online speed), so
-# the native screen never fires it and cannot price it.
-# Version 3 (`advanced/duel_war_learns_the_castle_3.rs`) carries version 2 and
-# replaces it here: version 2's watch never read before a declaration in the
-# 21 live duels that carried it (12-13), and 11 of them held the capital a
-# tier below our technologies for 467 turns at peace against a rival at
-# 1.2-4.6x our power, five with no walls at all for 40-100 turns. Version 3
-# reads the rival's power alone at peace and raises Ancient Walls too.
-duel-war-learns-the-castle-3
-
 # A warring Domination seat's stranded Faith bank raises the Grand Master's
 # Chapel, the only building that puts soldiers on the host's Faith menu
 # (`advanced/faith_bank_raises_the_chapel.rs`). In the 25 Emperor-to-Deity
