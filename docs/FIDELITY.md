@@ -3847,6 +3847,46 @@ or arena game changes. To re-measure: join `orders.sqlite` (`turn`, `frame`,
 `subject`, `verb` of MOVE_TO and RANGE_ATTACK) to the run's `events.jsonl`
 `host_move` and `combat` rows by turn and unit.
 
+## The simulated seat's policy cards change only in the host's window (2026-12-22)
+
+Civilization VI opens the policy deck when a civic was completed this turn or
+a slot stands empty, and closes it once a change is confirmed
+(`GovernmentScreen.lua:842-852`, `IsAbleToChangePolicies`). The bridge has
+exported that window since 2026-11-04 (`Game::host_policy_windows`), and every
+pass that writes a card reads it, but only on a mirrored board: a native board
+named no window, so a simulated seat swapped any card on any turn, free.
+
+It used that on most turns. The base deck seats the cards the city yields
+price highest, the strategic pass puts its own back, and neither pass keeps
+the other's answer, so an open deck was dealt twice a frame and again on every
+replan. One standard game (seed 20261133000000) carried 3,566 card orders to
+the board for a net change of 826; 77% undid one another.
+
+`ai::player::policy_window` now names the window on the board a production
+player plans from, by the host's rule, and drops it when the turn ends. The
+passes that wait for a confirmed free window (`builder_policy`,
+`campus_policy`, `route_policy`) therefore also run in the simulator for the
+first time. Only `ai::player::take_turn` does this, which is every
+`AdvancedAi` seat that plans through fog: the gene screen's, the rating
+tables' and, under Fog-honest AI, civvis.ai's. A person's cards, a scripted
+player's and a seat that plans on the whole board are as they were. The paid unlock
+(`GetCostToUnlockPolicies`) is modelled on neither board, and neither is the
+host's rule that a government changes only on a civic's turn.
+
+Measured on 108 standard games a side, same seeds (20261135000000 on):
+
+| | Before | After | Change |
+|---|---:|---:|---:|
+| CPU cycles a game (36 paired runs) | | | -5.5% (se 1.4) |
+| Turns | 180.1 | 180.7 | +0.3% (z +0.4) |
+| Techs at turn 150 | 40.6 | 40.0 | -1.5% (z -4.1) |
+| Science a turn at the end | 216 | 206 | -4.9% (z -2.2) |
+| Wonders | 5.50 | 5.12 | -7.0% (z -3.3) |
+
+The slower economy is the size of what the free swaps were worth, in every
+seat alike. The live seat never had it, and a gene that needed it was
+measured on a rule it would not meet.
+
 <!-- live-divergence:begin -->
 ## Measured divergence: the engine's next turn against the game's
 

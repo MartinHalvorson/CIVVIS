@@ -8,6 +8,7 @@ use crate::Pos;
 
 pub mod aid;
 pub mod native_air_assault;
+pub(crate) mod policy_window;
 pub mod scripted;
 
 /// Changes to information access or the fixed policy bundle change the
@@ -205,6 +206,8 @@ impl PaceSample {
 
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     game.with_deferred_visibility(|game| take_turn_deferred(ai, game, pid));
+    // The window is this seat's turn's; see `policy_window`.
+    game.host_policy_windows.remove(&pid);
 }
 
 fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
@@ -250,6 +253,8 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             return;
         }
         game.flush_deferred_visibility_if_pending();
+        ai.policy_window.open(game, pid);
+        let deck = game.players[pid].policies.clone();
         let mut view = open_view(ai, game, &refused);
         // The live seat plans on the future tree the host has shown it, with
         // its own guess for every hidden node. See
@@ -370,6 +375,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
                 &mut ai.refused_city_sites,
             )
         };
+        ai.policy_window.note(game, pid, &deck);
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);
         // The hold drew its posts on the view; a post whose orders the
         // executor did not carry to the board is not held.
@@ -773,3 +779,6 @@ mod sim_seat_reads_the_settler_lens_tests;
 
 #[cfg(test)]
 mod exploration_replans_need_a_sighting_tests;
+
+#[cfg(test)]
+mod policy_window_tests;
