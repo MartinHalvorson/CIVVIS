@@ -81,7 +81,13 @@ estimate. A reference window can increase the weight of a public warning,
 such as a Moon landing. It can't trigger a counter by itself.
 
 The planner reads a seat's own assets, threats it can see and public standings
-for civilizations it has met. It chooses a long-term objective and at most
+for civilizations it has met. A teammate's space projects and diplomatic points
+do not trigger countermeasures. A teammate's religion can count toward the
+shared religious victory. In a culture race, each rival needs more visitors
+than the highest domestic tourist count outside its team. Rivals compares
+progress toward each target, including in games without teams.
+
+The planner chooses a long-term objective and at most
 one support priority. A distant war can prompt extra defenses while the main
 plan continues. A city under attack can temporarily replace that plan with
 emergency defense. Only units detected on visible tiles count. If the game
