@@ -953,7 +953,7 @@
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
-        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
+        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
@@ -3598,6 +3598,7 @@
     // Statue's ramp and on the dark one: a gene's control, then the gene.
     const [SCREEN, ARM, OURS] = ["screen", "arm", "science_ours100"].map(F);
     const SCREENS_DRAWN = 6;
+    let showAllScreens = false;
     // A gene named for a seat (`religion-seat-…`) acts only on that seat, so
     // its verdict reads that seat's games alone: pooled with the seats it
     // never touches, `religion-seat-takes-the-faith-beliefs` read "can
@@ -3708,13 +3709,17 @@
         return { value: d, lo: d - h, hi: d + h };
       };
       const genes = [...byGene.entries()].map(([place, rs]) => {
-        const arm = (on) => rs.filter((r) => r[ARM] === on);
         const named = place <= GAMES.screens.length && SEAT_GENES.find(([prefix]) => names[place - 1].startsWith(prefix));
         const ownAt = named ? (GAMES.targets || []).indexOf(named[1]) + 1 : 0;
         const own = ownAt > 0 ? rs.filter((r) => r[VICTORY] === ownAt) : null;
+        // For seat-specific genes, scope bar metrics to that seat's games when
+        // enough exist so pooled unrelated seats cannot dilute the visual bars,
+        // while keeping the summary table on the full screen rows `rs`.
+        const armOf = (set, on) => set.filter((r) => r[ARM] === on);
+        const scoped = own && own.length >= FEW ? own : rs;
         const days = rs.map((r) => r[DAY]);
-        const cities = (on) => averaged(arm(on).map((r) => r[CITIES]).filter((v) => v >= 0));
-        const science = (on) => averaged(arm(on).map((r) => r[OURS]).filter((v) => v >= 0));
+        const cities = (set, on) => averaged(armOf(set, on).map((r) => r[CITIES]).filter((v) => v >= 0));
+        const science = (set, on) => averaged(armOf(set, on).map((r) => r[OURS]).filter((v) => v >= 0));
         // The seats its games aimed for, the most first: a screen dealt
         // almost all to one seat speaks for that seat. At Deity
         // `near-rival-deterrence-opens-early`'s 120 games were 118
@@ -3727,14 +3732,18 @@
 
         return {
           name: names[place - 1],
+          scopedSeat: scoped === own && named ? named[1] : null,
           from: day(isoOf(first + Math.min(...days))),
           to: day(isoOf(first + Math.max(...days))),
           last: Math.max(...days),
-          won: [won(arm(0)), won(arm(1))],
-          invaded: [invaded(arm(0)), invaded(arm(1))],
+          won: [won(armOf(scoped, 0)), won(armOf(scoped, 1))],
+          invaded: [invaded(armOf(scoped, 0)), invaded(armOf(scoped, 1))],
+          allWon: [won(armOf(rs, 0)), won(armOf(rs, 1))],
+          allInvaded: [invaded(armOf(rs, 0)), invaded(armOf(rs, 1))],
           invadedGap: laned(rs, (r) => (r[INVADED] >= 0 ? 100 * early(r) : null), true),
-          cities: [cities(0), cities(1)],
-          science: [science(0), science(1)],
+          cities: [cities(scoped, 0), cities(scoped, 1)],
+          science: [science(scoped, 0), science(scoped, 1)],
+          allScience: [science(rs, 0), science(rs, 1)],
           wonGap: laned(rs, (r) => 100 * r[WON], true),
           scienceGap: laned(rs, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
           seats: "Seats: " + seats.slice(0, 2).join(", ") + (seats.length > 2 ? ", …" : ""),
@@ -3757,7 +3766,18 @@
       }
       grid.hidden = false;
       none.hidden = true;
-      const drawn = genes.slice(0, SCREENS_DRAWN);
+      const drawn = showAllScreens ? genes : genes.slice(0, SCREENS_DRAWN);
+      let toggleBtn = document.getElementById("civ-screens-toggle");
+      if (!toggleBtn) {
+        toggleBtn = el("button", "", "");
+        toggleBtn.id = "civ-screens-toggle";
+        toggleBtn.type = "button";
+        toggleBtn.style.cssText = "margin:8px 0 4px;padding:4px 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1.2 var(--sans);cursor:pointer;";
+        toggleBtn.addEventListener("click", () => { showAllScreens = !showAllScreens; screens(); });
+        grid.after(toggleBtn);
+      }
+      toggleBtn.hidden = genes.length <= SCREENS_DRAWN;
+      toggleBtn.textContent = showAllScreens ? "Show newest " + SCREENS_DRAWN : "Show all " + fmt(genes.length) + " screens";
       const ARMS = [["Gene off, the control", OFFER_INK], ["Gene on", BUILT_INK]];
       // One small chart: a band per gene, its name above two bars, off then
       // on, each a 95% interval through a dot at the figure.
@@ -3793,7 +3813,7 @@
             root.append(svg("line", { class: "line", x1: x(fig.lo), x2: x(fig.hi), y1: y, y2: y, stroke: ink }));
             root.append(svg("circle", { class: "dot" + (fig.n < FEW ? " is-few" : ""), cx: x(fig.value), cy: y, r: 3.5, fill: ink }));
             const hit = svg("rect", { class: "hit", x: x(fig.lo) - 4, y: y - 5, width: Math.max(8, x(fig.hi) - x(fig.lo) + 8), height: 10 });
-            tipped(hit, say(fig), g.name + ", " + armName.toLowerCase() + ": " + plural(fig.n, "game", "games")
+            tipped(hit, say(fig), g.name + (g.scopedSeat ? " (" + g.scopedSeat + " seat only)" : "") + ", " + armName.toLowerCase() + ": " + plural(fig.n, "game", "games")
               + ", " + g.from + " to " + g.to + ". The bar is the 95% interval.");
             root.append(hit);
           }
@@ -3863,9 +3883,9 @@
         const said = g.seat ? "on " + g.seat.label + " seats, " + verdict(g.seat) : verdict(g);
         name.append(el("span", "civ-verdict", said), el("span", "civ-verdict", g.seats));
         tr.append(name);
-        for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
-          both(g.won, (f) => share(f.value)), gap(g, g.wonGap), both(g.invaded, (f) => share(f.value)), gap(g, g.invadedGap),
-          both(g.science, (f) => String(Math.round(f.value))), gap(g, g.scienceGap)]) {
+        for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.allWon, (f) => fmt(f.n)),
+          both(g.allWon, (f) => share(f.value)), gap(g, g.wonGap), both(g.allInvaded, (f) => share(f.value)), gap(g, g.invadedGap),
+          both(g.allScience, (f) => String(Math.round(f.value))), gap(g, g.scienceGap)]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);
@@ -4602,12 +4622,12 @@
       // reached them would give the games themselves a third of its width.
       // What is off the right is counted under the chart.
       let lo = Math.min(...filled), hi = Math.min(Math.max(...filled), Math.floor(PER * Math.log10(Number(w.p[4]))) + 12);
-      const off = filled.filter((i) => i > hi).reduce((sum, i) => sum + counts[i], 0);
       // A span is a column; where a column would be a hairline (a phone),
       // spans are counted two or four to a column.
       const group = [1, 2, 4].find((g) => inner / ((hi - lo + 1) / g) >= 7) || 4;
       lo = Math.floor(lo / group) * group;
       hi = Math.ceil((hi + 1) / group) * group - 1;
+      const off = filled.filter((i) => i > hi).reduce((sum, i) => sum + counts[i], 0);
       const cols = [];
       for (let i = lo; i <= hi; i += group) {
         let n = 0;

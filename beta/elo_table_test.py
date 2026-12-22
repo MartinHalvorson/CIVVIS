@@ -1395,12 +1395,53 @@ class Drawn(unittest.TestCase):
             self.assertTrue(seen["fits"], seen)
         self.assertEqual(self.dev.console, [])
 
-    def test_on_a_phone_the_columns_scroll_under_the_players_names(self):
-        # The table is wider than a phone: it scrolls sideways inside its
+    def test_a_phone_shows_the_ranking_it_is_in_and_a_list_to_pick_another(self):
+        # Until 2026-12-22 a phone showed the names, "(none)" and the edge of
+        # one figure of seventeen, ranked by a column out of sight.
+        shown = """(() => { const table = document.querySelector('.elo-table'), pane = table.querySelector('.elo-scroll');
+          const on = node => node.offsetWidth > 0;
+          return {fits: pane.scrollWidth <= pane.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+            heads: [...table.querySelectorAll('thead th')].filter(on).map(head => head.textContent),
+            columns: [...new Set([...table.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td[data-elo-side]')].filter(on).map(cell => cell.dataset.eloSide).join(' ')))],
+            names: [...table.querySelectorAll('td.is-ident')].every(on), pick: on(table.querySelector('.elo-pick')), value: table.querySelector('[data-elo-pick]').value,
+            stars: [...table.querySelectorAll('td.is-ident small[data-stars]')].filter(on).map(note => note.dataset.stars.length),
+            by: table.querySelector('[data-elo-by]').textContent, any: on(table.querySelector('.elo-any'))}; })()"""
+        choose = "(value => { const pick = document.querySelector('[data-elo-pick]'); pick.value = value; pick.dispatchEvent(new Event('change')); })"
+        self.drawn("elo", width=390)
+        phone = self.dev.evaluate(shown)
+        self.assertEqual((phone["fits"], phone["names"], phone["pick"], phone["any"]), (True, True, True, False), phone)
+        # As it opens: by two columns, both in sight, and it says which ranks whom.
+        self.assertEqual((phone["heads"], phone["columns"], phone["value"]),
+                         (["", "Player", "Civilization VI", "Self-play"], ["control self"], "both:continents6_no_diplo"))
+        self.assertEqual(phone["by"], "Ranked by 6P Continents · Diplo off: CIVVIS AI by self-play, the Firaxis AI and people by Civilization VI.")
+        self.assertEqual(sorted(phone["stars"]), [1, 2, 3, 4, 5, 6])
+        # Every column of the table is in the list, under the part it is of.
+        options = self.dev.evaluate("[...document.querySelectorAll('[data-elo-pick] option')].map(option => option.value)")
+        sorts = self.dev.evaluate("[...document.querySelectorAll('.elo-table .rank-sort')].map(button => button.dataset.sort)")
+        self.assertEqual(options, ["both:continents6_no_diplo", *sorts])
+        for value, heads, columns, by in (
+                ("self:pangaea2", ["", "Player", "Self-play"], ["self"], "Ranked by 2P Pangaea · Religion on in CIVVIS self-play."),
+                ("control:continents6", ["", "Player", "Civilization VI"], ["control"], "Ranked by 6P Continents · Diplo on in Civilization VI.")):
+            with self.subTest(value=value):
+                self.dev.evaluate(f"{choose}({json.dumps(value)})")
+                picked = self.dev.evaluate(shown)
+                self.assertEqual((picked["heads"], picked["columns"], picked["by"], picked["fits"]), (heads, columns, by, True))
+                self.assertEqual(self.dev.evaluate(self.READ)["pressed"], [value])
+        # With more room: every column, its own head to press, and no list,
+        # which still says what a pressed head ranks by.
+        self.drawn("elo", width=1280)
+        self.dev.evaluate("document.querySelector('.rank-sort[data-sort=\"self:pangaea4\"]').click()")
+        wide = self.dev.evaluate(shown)
+        self.assertEqual((wide["pick"], wide["any"], wide["value"]), (False, True, "self:pangaea4"))
+        self.assertEqual(wide["columns"], [" ".join(["control"] * 4 + ["self"] * 13)])
+        self.assertEqual(self.dev.console, [])
+
+    def test_on_a_tablet_the_columns_scroll_under_the_players_names(self):
+        # The table is wider than a tablet: it scrolls sideways inside its
         # card, the page itself does not, and the player's name stays at the
         # card's edge, opaque, with a line down its side while anything is
         # under it.
-        self.drawn("elo", width=390)
+        self.drawn("elo", width=768)
         moved = self.dev.evaluate("""new Promise(done => {
           const table = document.querySelector('.elo-table'), pane = table.querySelector('.elo-scroll');
           // Under the page's head, a phone's height and more.
