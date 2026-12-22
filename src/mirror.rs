@@ -3061,6 +3061,7 @@ const CITY_KEYS: &[&str] = &[
     "food_focus_managed",
     "food_focus_release_blocked",
     "food_focus_rescue_turn",
+    "food_focus_stalled_pop",
     "production_favored",
     "production_disfavored",
     "production_focus_managed",

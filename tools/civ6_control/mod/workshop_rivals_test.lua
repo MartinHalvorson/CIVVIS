@@ -401,6 +401,57 @@ local function availableCapacity()
 end
 availableCapacity()
 
+local function spyMenus()
+    local row=world("moonshot")
+    row.turn=146
+    row.p.met[3]=true
+    row.players[3].stats.GetNumProjectsAdvanced=constant(1)
+    row.p.GetSpyCapacity=constant(2)
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),CountOutgoingRoutes=constant(0)})
+    row.env.MilitaryFormationTypes={STANDARD_MILITARY_FORMATION=0}
+    local first,second=row:addCity():GetBuildQueue(),row:addCity():GetBuildQueue()
+    local checks,wrong=0,0
+    local function menu(listed,ready)
+        return function(_,params,exclude,results)
+            checks=checks+1
+            if type(params)~="table" or params.UnitType~=125 or params.MilitaryFormationType~=0
+                or (exclude and results~=nil) or (not exclude and (not listed or results~=true)) then
+                wrong=wrong+1
+            end
+            if exclude then return listed end
+            return ready,{}
+        end
+    end
+    first.CanProduce=menu(false,false)
+    second.CanProduce=menu(true,false)
+    assert(not row:active(1,"DENY_SPACE") and row:active(1,"TRADE"), "no city can start a Spy")
+    assert(checks==3 and wrong==0, "check listing and availability once, using standard formation")
+    second.CanProduce=menu(true,true)
+    row:next()
+    assert(row:active(1,"DENY_SPACE"), "the second city can now train a Spy")
+    second.CanProduce=function() error("no menu data") end
+    row:next()
+    assert(row:active(1,"DENY_SPACE"), "one missing menu is not an explicit refusal")
+    second.CanProduce=menu(true,false)
+    row.env.MilitaryFormationTypes={STANDARD_FORMATION=0}
+    row:next()
+    assert(not row:active(1,"DENY_SPACE") and wrong==0, "alternate formation spelling")
+    local before=checks
+    row.env.MilitaryFormationTypes=nil
+    row:next()
+    assert(row:active(1,"DENY_SPACE") and checks==before, "missing formation keeps the fallback")
+    row.env.MilitaryFormationTypes={STANDARD_FORMATION=0}
+    row.p.GetNumSpiesOffMap=constant(2)
+    row:next()
+    assert(not row:active(1,"DENY_SPACE") and checks==before, "no menu queries with a full corps")
+    row.p.GetNumSpiesOffMap=constant(0)
+    row.off.VICTORY_TECHNOLOGY=true
+    row:load()
+    row:next()
+    assert(not row:active(1,"DENY_SPACE") and checks==before, "science victory disabled")
+end
+spyMenus()
+
 local function recruitableProphet()
     local row=world("holy")
     local people={GetTimeline=constant({{Individual=1},{Individual=2,Claimant=1}})}

@@ -97,10 +97,16 @@ visible tiles count. At peace, a clear report and intact garrisons let
 the empire resume its plan early. If the game cannot supply unit
 visibility, the original army-strength rule applies.
 
-Rivals count Traders and Spies in production. They check the recruitment
-list before chasing a Prophet, and the city's production options before
-committing to the Statue of Liberty. A science rival can favor research
-while its next project is locked, then work on launches or lasers. After
+Rivals count Traders and Spies in production. When an opponent reaches
+the Moon, a rival can train a Spy to slow it down. If every city rules
+out training this turn, the rival can address another threat or keep
+working on its main plan. If a city cannot report its options, the
+usual checks on Spy capacity and current production still apply.
+
+Rivals check the recruitment list before chasing a Prophet and city
+production options before pursuing the Statue of Liberty. A science
+rival can favor research while the next project is locked, then work
+on launches or lasers as the technology becomes available. After
 the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
