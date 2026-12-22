@@ -88,6 +88,27 @@ impl AdvancedAi {
         self.campus_and_library_seat(g)
     }
 
+    /// A founded Religion seat still needs Campuses to survive mid- and
+    /// late-game military eras: once `cid` already holds both its Holy Site
+    /// and its Shrine, open the free-slot Campus claim under the normal holds
+    /// so its second district slot does not stay empty until turn 150.
+    fn religion_seat_opens_post_holy_site_campus(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        if self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || g.players[pid].religion.is_none()
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        city.owner == pid
+            && g.city_has_district_family(city, crate::name!("holy_site"))
+            && city
+                .buildings
+                .iter()
+                .any(|building| g.building_is_family(*building, crate::name!("shrine")))
+    }
+
     /// The Campus `cid` would claim and how long it takes: the first Campus
     /// (`BasicAi::first_campus_item`) of an unthreatened city of ours with
     /// [`FREE_SLOT_CAMPUS_MIN_POP`] citizens, none standing or queued, and
@@ -128,6 +149,7 @@ impl AdvancedAi {
             return None;
         }
         if !self.campus_and_library_opens_free_slot(g)
+            && !self.religion_seat_opens_post_holy_site_campus(g, pid, cid)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.science_campus_pause_safe(g, pid, cid, plan)
             && !through_hold
@@ -194,6 +216,7 @@ impl AdvancedAi {
             return false;
         }
         if !self.campus_and_library_opens_free_slot(g)
+            && !self.religion_seat_opens_post_holy_site_campus(g, pid, cid)
             && !self.first_campus_before_the_settler_safe(g, pid, cid, plan)
             && !self.outgrown_hold_holds_first_campus(g, pid, cid, plan)
             && !(self.science_campus_pause_safe(g, pid, cid, plan)
@@ -220,10 +243,14 @@ impl AdvancedAi {
     /// a turn. Exact no-op with the gene off.
     pub(super) fn claim_free_slot_campus(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let campus_and_library = self.campus_and_library_opens_free_slot(g);
+        let religion_post_holy_site = self.active_victory_target(g)
+            == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some();
         let first_campus_before_settler = (self.first_campus_before_the_settler
             && self.conquest_or_score_seat(g))
             || self.science_seat_takes_the_first_campus(g);
         if !campus_and_library
+            && !religion_post_holy_site
             && !first_campus_before_settler
             && !self.science_campus_before_repeat_settler
         {
@@ -231,7 +258,7 @@ impl AdvancedAi {
         }
         // Version 2 and `campus-and-library` claim every eligible city each
         // turn (matching `claim_campus_building`).
-        let claims = if campus_and_library {
+        let claims = if campus_and_library || religion_post_holy_site {
             g.player_city_ids(pid).len()
         } else {
             1
@@ -305,6 +332,7 @@ impl AdvancedAi {
             // Settler exception, not the ordinary idle/deferrable-queue
             // Campus claims.
             if !self.campus_and_library_opens_free_slot(g)
+                && !self.religion_seat_opens_post_holy_site_campus(g, pid, cid)
                 && !through_hold
                 && !campus_before_settler
             {
@@ -453,3 +481,118 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod religion_campus_tests {
+    use super::*;
+    use crate::rules::Yields;
+    use crate::setup::GameSpeed;
+    use std::sync::Arc;
+
+    fn religion_city_board() -> (Game, AdvancedAi, u32) {
+        let mut game = Game::new_full(2, 32, 20, 95_331, 250, 0, false);
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let cid = game.found_city_for(0, (6, 8), None);
+        game.found_city_for(1, (24, 8), None);
+        game.game_speed = GameSpeed::Online;
+        game.turn = 60;
+        game.players[0].gold = 200.0;
+        game.players[0].gold_per_turn = 10.0;
+        for tech in [
+            "pottery",
+            "writing",
+            "astrology",
+            "mining",
+            "bronze_working",
+        ] {
+            game.players[0].techs.insert(Name::new(tech));
+        }
+        game.cities.get_mut(&cid).unwrap().pop = 4;
+        Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+            cid,
+            Yields {
+                production: 25.0,
+                ..Default::default()
+            },
+        );
+        let mut ai = AdvancedAi::new();
+        ai.victory_target = Some(VictoryTarget::Religion);
+        (game, ai, cid)
+    }
+
+    #[test]
+    fn religion_seat_opens_campus_only_after_founding_holy_site_and_shrine() {
+        let (mut game, ai, cid) = religion_city_board();
+        let knight = Item::Unit {
+            unit: crate::name!("knight"),
+        };
+        game.cities.get_mut(&cid).unwrap().queue = vec![knight.clone()];
+        let plan = ai.assess(&game, 0);
+
+        // Before founding a religion, no Campus claim opens.
+        ai.claim_free_slot_campus(&mut game, 0, &plan);
+        assert_eq!(game.cities[&cid].queue.first(), Some(&knight));
+
+        // After founding a religion, a city without Holy Site + Shrine stays closed.
+        game.players[0].religion = Some("TestReligion".to_string());
+        ai.claim_free_slot_campus(&mut game, 0, &plan);
+        assert_eq!(game.cities[&cid].queue.first(), Some(&knight));
+
+        crate::game::install_test_district(&mut game, cid, "holy_site");
+        ai.claim_free_slot_campus(&mut game, 0, &plan);
+        assert_eq!(game.cities[&cid].queue.first(), Some(&knight));
+
+        // Once both Holy Site and Shrine stand, the free 2nd district slot claims a Campus.
+        game.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("shrine"));
+        let campus = BasicAi::first_campus_item(&game, 0, cid).expect("legal 2nd-slot campus");
+        assert!(ai.free_slot_campus_item(&game, 0, cid, &plan).is_some());
+        ai.claim_free_slot_campus(&mut game, 0, &plan);
+        assert_eq!(game.cities[&cid].queue.first(), Some(&campus));
+        assert!(ai.free_slot_campus_holds(&game, 0, cid, &plan, &campus));
+    }
+
+    #[test]
+    fn religion_post_holy_site_campus_still_protects_wartime_military_and_temples() {
+        let (mut game, ai, cid) = religion_city_board();
+        game.players[0].religion = Some("TestReligion".to_string());
+        crate::game::install_test_district(&mut game, cid, "holy_site");
+        game.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("shrine"));
+
+        // Temple is never displaced.
+        let temple = Item::Building {
+            building: crate::name!("temple"),
+        };
+        game.cities.get_mut(&cid).unwrap().queue = vec![temple.clone()];
+        let plan = ai.assess(&game, 0);
+        ai.claim_free_slot_campus(&mut game, 0, &plan);
+        assert_eq!(game.cities[&cid].queue.first(), Some(&temple));
+
+        // Military queue during a major war is never displaced.
+        let knight = Item::Unit {
+            unit: crate::name!("knight"),
+        };
+        game.cities.get_mut(&cid).unwrap().queue = vec![knight.clone()];
+        game.record_contact(0, 1);
+        game.at_war.insert((0, 1));
+        let war_plan = ai.assess(&game, 0);
+        ai.claim_free_slot_campus(&mut game, 0, &war_plan);
+        assert_eq!(game.cities[&cid].queue.first(), Some(&knight));
+    }
+}
