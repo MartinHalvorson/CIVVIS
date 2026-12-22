@@ -2842,6 +2842,96 @@ console.log("defeated order checks passed");
         self.assertIn("defeated order checks passed", done.stdout)
 
 
+class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
+    """Operator, 2026-12-22: "lets add a 10turns/s speed. and lets convert
+    turns/s < 1 to s/turn. so 2, 5, 10 instrad of 0.5, 0.2, 0.1".
+
+    A cap's value is its whole-turn budget in milliseconds, and its name is
+    worked out from that value here, so a cap cannot be renamed, or a new one
+    added, with a name that says something else."""
+
+    def offered(self) -> list[tuple[int, str]]:
+        page = INDEX.read_text(encoding="utf-8")
+        block = re.search(r'<select id="specspeed".*?</select>', page, re.S)
+        self.assertIsNotNone(block, "#specspeed is not on the page")
+        caps = re.findall(r'<option value="(\d+)"[^>]*>([^<]*)</option>', block.group(0))
+        self.assertEqual(len(caps), block.group(0).count("<option"), "an option the test cannot read")
+        return [(int(ms), label.strip()) for ms, label in caps]
+
+    def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
+        for ms, label in self.offered():
+            if ms == 0:
+                wanted = "Max"
+            elif ms <= 1000:
+                self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
+                rate = 1000 // ms
+                wanted = f"{rate} turn{'' if rate == 1 else 's'}/s"
+            else:
+                self.assertEqual(ms % 1000, 0, f"{ms} ms is not a whole number of seconds a turn")
+                wanted = f"{ms // 1000} s/turn"
+            self.assertEqual(label, wanted, f"the {ms} ms cap")
+
+    def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
+        budgets = [ms for ms, _ in self.offered()]
+        self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
+        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_a_visitor_who_kept_the_four_second_cap_still_watches_slowly(self):
+        """0.25 turns/s, four seconds a turn, became 5 s/turn. A browser that
+        kept the old pick would find it off the list and open at Max, forty
+        times faster than the game its owner asked for. This runs the viewer's
+        own `restorePace` and the shim's own `openingSettings` over the list
+        the page offers."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        shim = (REPO / "beta/shim.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin) + len(end)]
+
+        restore = cut(app, "function paceOffered(", "\n}\n") + cut(app, "function restorePace() {", "\n}\n")
+        opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
+                   + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
+                   + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  function openingSettings() {", "\n  }\n"))
+        script = r"""
+const offered = JSON.parse(process.argv[1]);
+let kept = null;
+const localStorage = {getItem: () => kept};
+const window = {CIVVIS_PUBLISHED_SITE: true};
+function viewer(stored) {
+  kept = stored;
+  const select = {value: "", options: offered.map(ms => ({value: String(ms)}))};
+  const document = {getElementById: () => select};
+  const PACE_KEY = "civvis-watch-pace", PUBLISHED_SITE_PACE_MS = 0;
+  let paceChoice = null, pacePreference = null;
+  eval(process.argv[2] + "\nrestorePace();");
+  if (paceChoice !== pacePreference || String(paceChoice) !== select.value)
+    throw Error("the control, the choice and the preference disagree");
+  return paceChoice;
+}
+function page(stored) {
+  kept = stored;
+  const OPENING_PRESET = null, FINALE_OPTIONS_MS = new Set([5000]);
+  return eval("(() => {" + process.argv[3] + "\nreturn openingSettings().ms; })()");
+}
+const cases = [["4000", 5000], ["5000", 5000], ["100", 100], ["2000", 2000], ["10000", 10000],
+               ["0", 0], [null, 0], ["", 0], ["250", 0], ["nonsense", 0]];
+for (const [stored, pace] of cases) {
+  for (const [who, read] of [["the viewer", viewer], ["the page", page]]) {
+    const got = read(stored);
+    if (got !== pace) throw Error(`${who}, having kept ${JSON.stringify(stored)}, opens at ${got} and not ${pace}`);
+  }
+}
+"""
+        offered = json.dumps([ms for ms, _ in self.offered()])
+        done = subprocess.run([NODE, "-e", script, offered, restore, opening],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-2000:])
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):
     def test_fresh_visitors_spin_with_two_turn_trails_and_saved_choices_win(self):
