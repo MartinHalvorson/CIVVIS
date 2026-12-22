@@ -11135,10 +11135,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 				tradeable_luxuries = theirLuxuries,
 				luxury_asks_unpriced = CivvisTrade.allLuxuriesUnpriced(otherId, theirLuxuries, turn),
 				-- Imports can appear in our stock without being transferable.
-				-- Read our column for the swap and the following turn's
-				-- surplus sale. A buyer need not have a luxury to barter.
+				-- Read our column for the swap, the following turn's surplus
+				-- sale and the strategics' own market turn (2 modulo 6). A
+				-- buyer need not have a luxury to barter.
 				our_tradeable_resources = try(function()
-					if turn % 6 == 5 and (frame or 0) == 0 and cfg.Hotseat ~= true then
+					if (turn % 6 == 5 or turn % 6 == 2) and (frame or 0) == 0 and cfg.Hotseat ~= true then
 						return CivvisK.offerAmounts(player, pid, otherId, true);
 					end
 					if turn % 6 ~= 4 or theirLuxuries == nil or #theirLuxuries == 0 then return nil; end
@@ -14810,6 +14811,17 @@ CivvisTrade.spareLuxury = function(pid, row)
 	return type(copies) == "number" and copies >= 2 and copies < math.huge;
 end;
 
+-- What the market may put up: one spare luxury, or a strategic lot that
+-- leaves the ten units the planner's barter rule keeps back.
+CivvisTrade.spareLot = function(pid, row, amount)
+	if row == nil or row.ResourceClassType ~= "RESOURCECLASS_STRATEGIC" then
+		return amount == 1 and CivvisTrade.spareLuxury(pid, row);
+	end
+	if CivvisK.resourcePromised(row.Index) then return false; end
+	local held = Players[pid]:GetResources():GetResourceAmount(row.Index);
+	return type(held) == "number" and held >= amount + 10 and held < math.huge;
+end;
+
 CivvisTrade.marketTerms = function(deal, pid, other, market, quantity)
 	local kind, luxury = market.kind, market.luxury;
 	local owner = kind == "buy" and other or pid;
@@ -14822,9 +14834,10 @@ CivvisTrade.marketTerms = function(deal, pid, other, market, quantity)
 				or type(duration) ~= "number" or not (duration >= 0 and duration < math.huge) then
 			return nil;
 		end
-		if luxury and from == pid and itemType == DealItemTypes.RESOURCES and duration == 30
-				and item:GetValueType() == luxury.Index and amount == 1 then
-			offered = offered + 1;
+		if luxury and from == pid and itemType == DealItemTypes.RESOURCES
+				and duration == market.duration and item:GetValueType() == luxury.Index
+				and amount == market.amount then
+			offered = offered + amount;
 		elseif not luxury and from == owner and itemType == DealItemTypes.FAVOR and duration == 0 then
 			offered = offered + amount;
 		elseif from == payer and itemType == DealItemTypes.GOLD then
@@ -14882,7 +14895,7 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 						or current.gpt ~= terms.gpt or not DealManager.AreWorkingDealsEqual(pid, other) then
 					return false;
 				end
-				if market.luxury and not trade.spareLuxury(pid, market.luxury) then return false; end
+				if market.luxury and not trade.spareLot(pid, market.luxury, pending.amount) then return false; end
 				DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other);
 				return true;
 			end, false);
@@ -14898,13 +14911,15 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 		end
 	end
 	local resource = market.luxury and market.luxury.ResourceType;
-	emit(resource and "luxury_market_quote" or "favor_market_quote", {
+	local strategic = resource and market.luxury.ResourceClassType == "RESOURCECLASS_STRATEGIC";
+	emit(strategic and "strategic_market_quote" or resource and "luxury_market_quote" or "favor_market_quote", {
 		turn = market.turn, target = other, direction = market.kind, resource = resource,
 		amount = pending.amount, gold = terms and terms.gold, gold_per_turn = terms and terms.gpt,
 		total = terms and terms.total, limit = limit, qualified = good, commit = pending.commit, sent = sent });
 	if sent then
 		emit("deal_closed", { turn = market.turn, from = other, direction = market.kind,
-			gave = resource and (resource .. "=1x30") or ("FAVOR=" .. tostring(pending.amount)), sent = true,
+			gave = resource and string.format("%s=%dx%d", resource, pending.amount, market.duration)
+				or ("FAVOR=" .. tostring(pending.amount)), sent = true,
 			gold = not buying and terms.gold or 0, gold_per_turn = not buying and terms.gpt or 0,
 			worth = not buying and terms.total or 0, pay = buying and terms.total or 0,
 			want = buying and "FAVOR" or nil, market = true });
@@ -14940,14 +14955,14 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	if market.luxury then
 		-- Expansion2/UI/Replacements/DiplomacyDealView.lua:1304-1341
 		-- OnClickAvailableResource. Recheck availability on the final ask.
-		if not trade.spareLuxury(pid, market.luxury) then return false; end
+		if not trade.spareLot(pid, market.luxury, amount) then return false; end
 		local available = CivvisK.offerAmounts(Players[pid], pid, other, true);
-		if not available or (available[market.luxury.ResourceType] or 0) < 1 then return false; end
+		if not available or (available[market.luxury.ResourceType] or 0) < amount then return false; end
 		item = deal:AddItemOfType(DealItemTypes.RESOURCES, pid);
 		if item == nil then return false; end
 		item:SetValueType(market.luxury.Index);
-		item:SetAmount(1);
-		item:SetDuration(30);
+		item:SetDuration(market.duration);
+		item:SetAmount(amount);
 	else
 		item = deal:AddItemOfType(DealItemTypes.FAVOR, buying and other or pid);
 		if item == nil then return false; end
@@ -15050,8 +15065,12 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 		end
 	end
 	if not luxury and #targets < 2 then return nil; end
+	-- A stockpiled strategic changes hands at once, as in the `sell` arm.
+	local stock = luxury and luxury.ResourceClassType == "RESOURCECLASS_STRATEGIC"
+		and try(function() return GameInfo.Resource_Consumption[luxury.ResourceType].Accumulate; end, nil);
 	trade.favorMarket = { pid = pid, turn = turn, kind = kind, amount = amount, limit = limit,
-		targets = targets, index = 1, until_at = now + 6, luxury = luxury };
+		targets = targets, index = 1, until_at = now + 6, luxury = luxury,
+		duration = (stock == true or stock == 1) and 0 or 30 };
 	return true;
 end;
 
@@ -20422,14 +20441,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- and the enacted trade shows in the next export as gold up and the
 	-- stock or favor down.
 	if kind == "luxury_market" then
-		local name, others = string.match(verb, "^(RESOURCE_[%w_]+);([%d,]*)$");
+		local name, lot, others = string.match(verb, "^(RESOURCE_[%w_]+)=?(%d*);([%d,]*)$");
 		local row = name and try(function() return GameInfo.Resources[name]; end, nil);
+		lot = lot == "" and 1 or tonumber(lot);
 		if cfg.Hotseat == true or subject < 0 or subject == pid
 				or not (x and x > 0 and x < math.huge) or not row
-				or not try(function() return CivvisTrade.spareLuxury(pid, row); end, false) then
+				or (row.ResourceClassType == "RESOURCECLASS_STRATEGIC" and lot < 10)
+				or not try(function() return CivvisTrade.spareLot(pid, row, lot); end, false) then
 			return false, "luxury_market_invalid";
 		end
-		local started = CivvisTrade.favorMarketStart(pid, turn, "sell", subject, others, 1, x, row);
+		local started = CivvisTrade.favorMarketStart(pid, turn, "sell", subject, others, lot, x, row);
 		return started == true, started and "luxury_market_started" or "luxury_market_unavailable";
 	end
 	if kind == "favor_market" then
