@@ -2099,7 +2099,24 @@ fn append_border_buy_order(
 // kept clear (every recorded ask was per-turn), and by the cap. A ceiling
 // under `LUXURY_BUY_CEILING_MIN` — two Gold a turn, the cheapest ask on
 // record — is not worth a deal window.
-const LUXURY_BUY_MIN_DEFICIT: f64 = 2.0;
+//
+// One round, every seller. Live 2026-12-16..22 (143 games, 1,230 asks): a
+// Gold-only ask closed 51% of the time (54% at Deity, a median of 41 Gold;
+// the 644 refusals of October no longer hold), and rounds of one, two and
+// three asks brought in 0.54, 1.18 and 1.79 luxuries, so an ask does not
+// spoil its neighbour. Two rounds in three still sent one ask, while 6.5
+// types we lacked stood for sale and 42% of our cities ran 10% short on
+// every yield at turn 100. So the round asks as many peaceful sellers as
+// the shortage wants, from one Amenity short, and splits what the income
+// carries between them.
+const LUXURY_BUY_MIN_DEFICIT: f64 = 1.0;
+/// One luxury gives one Amenity in this many cities.
+const LUXURY_CITIES_PER_COPY: f64 = 4.0;
+/// Asks sent for each copy wanted: about half of them close.
+const LUXURY_BUY_ASKS_PER_COPY: usize = 2;
+/// The least of the budget one ask gets when a round sends several: three
+/// closed purchases in four cost 75 Gold or less.
+const LUXURY_BUY_SPLIT: i32 = 80;
 const LUXURY_BUY_EMERGENCY_DEFICIT: f64 = 4.0;
 const LUXURY_BUY_GOLD_RESERVE: i64 = 60;
 const LUXURY_BUY_INCOME_FLOOR: f64 = 4.0;
@@ -2553,7 +2570,7 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
 }
 
 /// Why no luxury-purchase order was appended this turn, for the note; `None`
-/// when one was.
+/// when one or more were.
 fn append_luxury_buy_order(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<Order>,
@@ -2596,8 +2613,15 @@ fn append_luxury_buy_order(
     }
     // One working deal per rival at a time is the mod's rule; a rival with a
     // sale or purchase already heading its way this turn is passed over for
-    // the next-richest, not held against.
-    let seller = state
+    // the next-richest, not held against. So is one a diplomatic session is
+    // about to open with, and one whose list holds only types we own.
+    let lacked = |name: &String| {
+        state
+            .luxury_counts
+            .as_ref()
+            .is_none_or(|counts| counts.get(name).copied().unwrap_or(0.0) < 1.0)
+    };
+    let mut sellers: Vec<&civvis::mirror::StateRival> = state
         .rivals
         .iter()
         .filter(|rival| !rival.at_war)
@@ -2605,33 +2629,31 @@ fn append_luxury_buy_order(
             rival
                 .tradeable_luxuries
                 .as_ref()
-                .is_some_and(|luxuries| !luxuries.is_empty())
+                .is_some_and(|luxuries| luxuries.iter().any(lacked))
         })
         .filter(|rival| {
             !orders.iter().any(|order| {
-                (order.kind == "sell" || order.kind == "buy")
-                    && order.subject == Some(rival.player as i64)
+                matches!(
+                    order.kind,
+                    "sell" | "buy" | "aid_gift" | "war" | "peace" | "friendship" | "alliance"
+                ) && order.subject == Some(rival.player as i64)
             })
         })
-        .max_by(|left, right| {
-            let gold = |rival: &civvis::mirror::StateRival| {
-                if rival.gold.is_finite() {
-                    rival.gold
-                } else {
-                    0.0
-                }
-            };
-            right
-                .luxury_asks_unpriced
-                .cmp(&left.luxury_asks_unpriced)
-                .then_with(|| {
-                    gold(left)
-                        .partial_cmp(&gold(right))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .then_with(|| right.player.cmp(&left.player))
-        });
-    let Some(seller) = seller else {
+        .collect();
+    let gold = |rival: &civvis::mirror::StateRival| {
+        if rival.gold.is_finite() {
+            rival.gold
+        } else {
+            0.0
+        }
+    };
+    sellers.sort_by(|left, right| {
+        left.luxury_asks_unpriced
+            .cmp(&right.luxury_asks_unpriced)
+            .then_with(|| gold(right).total_cmp(&gold(left)))
+            .then_with(|| left.player.cmp(&right.player))
+    });
+    if sellers.is_empty() {
         let mut peaceful_rivals = state.rivals.iter().filter(|rival| !rival.at_war);
         let has_peaceful_rival = peaceful_rivals.clone().next().is_some();
         let all_catalogues_known = has_peaceful_rival
@@ -2649,14 +2671,49 @@ fn append_luxury_buy_order(
         } else {
             "luxury_buy_hold:no_seller"
         });
-    };
-    orders.push(Order {
-        kind: "buy",
-        subject: Some(seller.player as i64),
-        verb: Some("LUXURY_ANY".to_string()),
-        pos: Some((ceiling, 0)),
-    });
+    }
+    // The swap ahead of this one on the slot is an ask for a copy too.
+    let asked = orders
+        .iter()
+        .filter(|order| {
+            order.kind == "buy"
+                && order
+                    .verb
+                    .as_deref()
+                    .is_some_and(|verb| verb.starts_with("LUXURY_ANY"))
+        })
+        .count();
+    let asks = (LUXURY_BUY_ASKS_PER_COPY * luxury_copies_wanted(state))
+        .saturating_sub(asked)
+        .min(sellers.len())
+        .min((carried / LUXURY_BUY_SPLIT).max(1) as usize)
+        .max(1);
+    let share = ceiling.min(carried / asks as i32);
+    // `LUXURY_ANY`: the Lua arm picks a type the seat holds none of and has
+    // not asked another rival for this turn.
+    for seller in sellers.into_iter().take(asks) {
+        orders.push(Order {
+            kind: "buy",
+            subject: Some(seller.player as i64),
+            verb: Some("LUXURY_ANY".to_string()),
+            pos: Some((share, 0)),
+        });
+    }
     None
+}
+
+/// Luxury types that would close the shortage: one gives an Amenity in four
+/// cities, so a city two short needs two and five cities one short need two.
+fn luxury_copies_wanted(state: &civvis::mirror::StateSnapshot) -> usize {
+    let worst = state
+        .cities
+        .iter()
+        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
+        .map(|city| city.amenities_needed - city.amenities)
+        .fold(0.0, f64::max);
+    (amenity_deficit(state) / LUXURY_CITIES_PER_COPY)
+        .max(worst)
+        .ceil() as usize
 }
 
 // ★★★★ THE SPARE COPY, SWAPPED FOR A LUXURY THE SEAT LACKS
@@ -6068,10 +6125,8 @@ fn decide(
             }
         }
     }
-    // `luxury-buy-asks`: no rival has ever priced a luxury for us -- 644
-    // EQUALIZE asks of October 4-5, every answer a refusal with nothing on our
-    // side (364 of them to rivals we had not denounced) -- while each ask held
-    // the rival's one working deal and the trade cooldown the sales share.
+    // `luxury-buy-asks`: Gold for a luxury the seat lacks, from every peaceful
+    // seller the shortage wants. See `append_luxury_buy_order`.
     // `luxury-swap-asks`: a spare copy for a luxury the seat lacks, ahead of
     // the Gold-only ask on the same slot.
     // `luxury-swap-asks-2` fits the spare to the partner by the board: the
@@ -11153,6 +11208,10 @@ mod input_capture_tests;
 #[cfg(test)]
 #[path = "civvis_orders/defending_district_tests.rs"]
 mod defending_district_tests;
+
+#[cfg(test)]
+#[path = "civvis_orders/luxury_buy_tests.rs"]
+mod luxury_buy_tests;
 
 #[cfg(test)]
 #[path = "civvis_orders/army_upgrade_materials_tests.rs"]
