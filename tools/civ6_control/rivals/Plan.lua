@@ -91,8 +91,15 @@ local function choose(s, old)
             opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
         end
     end
+    -- The game's AI founds a religion whatever plan it was dealt. That is a
+    -- reason to go for a religious victory only for a seat that set out for
+    -- one, or that weighs every path (JackOfAllTrades). It pulled every
+    -- science, culture and diplomacy seat of the first measured game off its
+    -- plan by turn 35.
+    local pilgrim = opening == "holy" or s.mode == "jack"
+    local faith = pilgrim and (s.founded and 42 or 0) + (s.prophet and 30 or 0) or (s.founded and 14 or 0)
     local pressure = {
-        holy = (s.founded and 42 or 0) + (s.prophet and 30 or 0) + math.min(s.sites * 7, 21),
+        holy = faith + math.min(s.sites * 7, 21),
         tourist = math.min(s.theaters * 9, 36) + math.min(35, s.tourism / 4)
             + math.min(14, math.max(0, (s.culture - s.science) / 3)),
         moonshot = math.min(s.campuses * 8, 32) + math.min(16, math.max(0, (s.science - s.culture) / 3))

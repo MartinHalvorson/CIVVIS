@@ -819,9 +819,21 @@ local function checkStrongest()
     end
     local kept={lane="moonshot",opening="moonshot",since=0}
     assert(h.choose(seat("strong",all,false),kept)=="moonshot","a religion is not a reason to stop")
-    assert(h.choose(seat("mixed",all,false),kept)=="holy","the other lineups still follow the position")
+    -- The game's AI founds a religion on any plan. Only a seat that set out for
+    -- one, or that weighs every path, goes for the religious victory over it.
+    local function faithful(mode,lane,opening)
+        local s=seat(mode,all,false)
+        s.troops,s.atWar,s.advantage=0,false,false
+        return h.choose(s,{lane=lane,opening=opening,since=0})
+    end
+    for _,lane in ipairs{"moonshot","tourist","swing","siege"} do
+        assert(faithful("mixed",lane,lane)==lane,lane.." keeps its plan")
+    end
+    assert(faithful("mixed","moonshot","holy")=="holy","its own plan again")
+    assert(faithful("jack","moonshot","jack")=="holy","jack follows the position")
     assert(h.choose(seat("strong",{holy=true,siege=true},false),{})~="score","no proven path: the ratings deal")
-    assert(h.choose(seat("strong",all,true),kept)=="holy","a duel keeps the ratings")
+    -- A duel deals the ratings' first choice, so that is the plan it opened on.
+    assert(h.choose(seat("strong",all,true),{lane="holy",opening="holy",since=0})=="holy","a duel keeps the ratings")
 end
 checkStrongest()
 
