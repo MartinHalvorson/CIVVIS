@@ -893,6 +893,17 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         })
         config.pop("HotseatFastAnimations", None)
         config.pop("HotseatFastRollover", None)
+    if getattr(args, "free_for_all", False):
+        # Keep the controller list for turn routing. No CIVVIS civilization is
+        # protected in the host or marked as a fellow seat on the board.
+        config.update({
+            "HotseatFreeForAll": True,
+            "HotseatSeatsNeverWar": False,
+            "HotseatFellowSeats": False,
+            "HotseatSpiesSpareSeats": False,
+            "HotseatSparesSeatFaith": False,
+            "HotseatBuysSeatFaith": False,
+        })
     # `--person-board` (off unless asked): the person's own board, for a mirror
     # of the game as their seat sees it (CivvisPersonBoard.lua). Read by the
     # installer (`install.hotseat_person_board_wanted`) and by that script.
@@ -2414,7 +2425,7 @@ TABLE = "table.json"
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off",
-            "agent_cheat_level", "firaxis_cheat_level", "rival_mods")
+            "agent_cheat_level", "firaxis_cheat_level", "rival_mods", "free_for_all")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2463,6 +2474,7 @@ def settings_from_config(config: dict) -> dict:
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
+        "free_for_all": bool(config.get("HotseatFreeForAll")),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in sorted(agents, key=int)] or None,
         "victory": config.get("VictoryLane"),
@@ -3809,6 +3821,18 @@ class Monitor:
                                      "size", "speed", "victory_types", "players")}
             self.read_back_victories(seat, event)
             self.read_back_rival_mods(seat, event)
+            if getattr(self.args, "free_for_all", False):
+                teams = event.get("free_for_all_teams")
+                self.seat_info[seat].update(free_for_all=event.get("free_for_all"), teams=teams)
+                if (event.get("free_for_all") is not True or not isinstance(teams, list)
+                        or len(teams) != self.args.players
+                        or not all(type(t) is int and t >= 0 for t in teams)
+                        or len(set(teams)) != len(teams)):
+                    if self.setup_fault is None:
+                        self.setup_fault = "free-for-all requires independent CIVVIS seats and distinct game teams"
+                        self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+                else:
+                    self.say(f"{self.name(seat)}: free-for-all verified, native teams {teams}")
         if kind == "hotseat_seat":
             self.say(f"seat {seat} is {event.get('shown')!r} "
                      f"(asked {event.get('name')!r}, applied {event.get('applied')})")
@@ -4008,6 +4032,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         # The Firaxis AI seats' AI mods: asked for, and what the game said.
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
         "rival_mods_active": monitor.rival_mods_active,
+        "free_for_all": bool(getattr(args, "free_for_all", False)),
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -5664,6 +5689,9 @@ def main(argv: list[str] | None = None) -> int:
                          "(the host policy's CIVVIS_VICTORIES_OFF is not read here); each "
                          "is read back from the started game, and an unattended table "
                          "whose game still has one on stops without a result")
+    ap.add_argument("--free-for-all", action="store_true",
+                    help="let CIVVIS seats compete as independent rivals, including wars, "
+                         "espionage, religious pressure and peace decisions. A save keeps its format.")
     ap.add_argument("--rival-mods", default="", metavar="NAME[,...]",
                     help="unattended tables only: the AI mods the Firaxis AI seats play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; tools/civ6_control/"
@@ -5965,6 +5993,7 @@ def run(args: argparse.Namespace) -> int:
         args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
         args.victories_off = list(attach_config.get("VictoriesOff") or [])
         args.rival_mods = list(attach_config.get("RivalMods") or [])
+        args.free_for_all = bool(attach_config.get("HotseatFreeForAll"))
         args.agent_cheat_level = settings_from_config(attach_config)["agent_cheat_level"]
         args.firaxis_cheat_level = settings_from_config(attach_config).get("firaxis_cheat_level")
         # The installed game's own: an install from before these keys had neither.

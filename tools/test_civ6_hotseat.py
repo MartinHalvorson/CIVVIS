@@ -1756,6 +1756,17 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
             self.assertEqual(hotseat.main(list(flags)), 0)
         return run.call_args.args[0]
 
+    def test_free_for_all_is_a_property_of_the_saved_game(self) -> None:
+        fresh = self.resumed("--players", "6", "--civvis-seats", "3", "--free-for-all")
+        self.assertTrue(fresh.free_for_all)
+        self.a_run(dict(LIVE_6P, HotseatFreeForAll=True), 1000)
+        fake_save(self.saves / "auto" / "AutoSave_0016.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
+        restored = self.resumed("--resume")
+        self.assertTrue(restored.free_for_all)
+        cfg = hotseat.hotseat_config(restored, self.root, self.root / "orders.sqlite")
+        self.assertFalse(cfg["HotseatFellowSeats"])
+        self.assertFalse(cfg["HotseatSeatsNeverWar"])
+
     def test_a_bare_resume_plays_the_game_the_save_is_of(self) -> None:
         self.a_run(LIVE_6P, 1000)
         fake_save(self.saves / "auto" / "AutoSave_0016.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
@@ -2044,6 +2055,38 @@ class UnattendedTableTest(unittest.TestCase):
         self.assertEqual(config["HumanPlayers"], 2)
         self.assertEqual(hotseat.agent_seats(6, None, 2), [0, 1])
         self.assertEqual(hotseat.jack_seats(4), [1, 2, 3], "the operator's table is unchanged")
+
+    def test_free_for_all_keeps_all_controllers_but_no_teammate_protections(self) -> None:
+        args = game_args(players=6, civvis_seats=3, leader=None, agents=["holy", "tourist", "moonshot"])
+        root = Path("/tmp/run")
+        normal = hotseat.hotseat_config(args, root, root / "o.sqlite")
+        self.assertNotIn("HotseatFreeForAll", normal)
+        args.free_for_all = True
+        config = hotseat.hotseat_config(args, root, root / "o.sqlite")
+        self.assertEqual(config["HotseatSeats"], [0, 1, 2])
+        self.assertEqual(config["HotseatHumanSeats"], [])
+        for i, lane in enumerate(("religious", "culture", "science")):
+            seat = install.hotseat_seat_config(config, i)
+            self.assertEqual(seat["VictoryLane"], lane)
+            self.assertTrue(seat["HotseatFreeForAll"])
+            for key in ("HotseatSeatsNeverWar", "HotseatFellowSeats", "HotseatSpiesSpareSeats",
+                        "HotseatSparesSeatFaith", "HotseatBuysSeatFaith"):
+                self.assertIs(seat[key], False)
+                self.assertNotIn(key, normal)
+        self.assertIn("free_for_all", hotseat.SAVE_OWN)
+        self.assertTrue(hotseat.table_settings(args, {})["free_for_all"])
+        self.assertTrue(hotseat.settings_from_config(config)["free_for_all"])
+        self.assertFalse(hotseat.settings_from_config(normal)["free_for_all"])
+
+    def test_free_for_all_checks_the_loaded_rules_and_native_teams(self) -> None:
+        for enabled, teams, ok in [(True, [0, 1, 2, 3], True), (None, [0, 1, 2, 3], False),
+                                   (True, [0, 0, 1, 2], False), (True, [0, 1, 2, -1], False),
+                                   (True, [0, 1, 2], False), (True, None, False)]:
+            with self.subTest(enabled=enabled, teams=teams), tempfile.TemporaryDirectory() as tmp:
+                args = game_args(players=4, civvis_seats=2, free_for_all=True)
+                with contextlib.closing(hotseat.Monitor(Path(tmp), "hs", [0, 1], args, lambda text: None)) as m:
+                    m.feed_seat(0, {"kind": "seat", "free_for_all": enabled, "free_for_all_teams": teams})
+                    self.assertEqual(m.setup_fault is None, ok)
 
     def test_play_flags_reach_every_seats_settings(self) -> None:
         args = game_args(players=6, civvis_seats=2, leader=None,

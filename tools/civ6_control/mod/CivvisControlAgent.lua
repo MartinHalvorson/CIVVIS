@@ -1446,6 +1446,18 @@ local function survey()
 	if type(body_sha) ~= "string" or #body_sha ~= 64 or not body_sha:match("^[0-9a-f]+$") then body_sha = nil; end
 	emit("seat", {
 		agent_body_sha256 = body_sha,
+		-- Read the active settings back from each loaded seat, independently
+		-- of the launcher's configuration. Report only the native team IDs.
+		free_for_all = cfg.HotseatFreeForAll == true and cfg.HotseatSeatsNeverWar == false
+			and cfg.HotseatFellowSeats == false and cfg.HotseatSpiesSpareSeats == false
+			and cfg.HotseatSparesSeatFaith == false and cfg.HotseatBuysSeatFaith == false or nil,
+		free_for_all_teams = cfg.HotseatFreeForAll == true and (function()
+			local ids = {};
+			for id = 0, (tonumber(cfg.HotseatPlayers) or 0) - 1 do
+				ids[#ids + 1] = try(function() return Players[id]:GetTeam(); end, -1);
+			end
+			return ids;
+		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
 		civ = (pid ~= nil and pid >= 0) and try(function()
@@ -16832,13 +16844,15 @@ end;
 --   offered back (`peace_ai_offer` phase `unpaid_losing`), and our own ask
 --   carries no tribute, sweetener (`CivvisPeaceSweetener`) or ceded town
 --   (`CivvisPeaceCedeOccupied`): we do not pay a side losing ground to stop.
--- Never against a fellow CIVVIS seat (`HotseatSeats`: that war only costs the
--- shared result) and never off a hotseat table. Off with
+-- At a cooperative table the other CIVVIS seats share the result. In a
+-- free-for-all they are rivals like every other major. Off with
 -- `HotseatHoldsAWinningWar = false`.
 CivvisHotseatPeaceHold = function(pid, subject)
 	if cfg.Hotseat ~= true or cfg.HotseatHoldsAWinningWar == false then return nil; end
-	for _, seat in ipairs(cfg.HotseatSeats or {}) do
-		if tonumber(seat) == subject then return nil; end
+	if cfg.HotseatFreeForAll ~= true then
+		for _, seat in ipairs(cfg.HotseatSeats or {}) do
+			if tonumber(seat) == subject then return nil; end
+		end
 	end
 	local function seen(x, y)
 		return try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) == true;
