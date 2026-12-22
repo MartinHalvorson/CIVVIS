@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::advanced::objective_board::TaskForce;
 use crate::ai::Ai;
 use crate::game::Game;
 use crate::name;
@@ -456,6 +457,59 @@ fn the_positions_plan_leaves_this_turns_posts_alone() {
     ai.preview_hold_members(&g, 0);
     assert!(!ai.defend_hold_member_v2(warrior));
     assert!(ai.defend_hold_members.is_empty());
+}
+
+/// A Defend task force for our city, holding `units`.
+fn defended_by(ai: &mut AdvancedAi, g: &Game, city: Pos, units: Vec<u32>) {
+    let cid = g.city_at(city).expect("our city");
+    ai.objective_board_state.forces.push(TaskForce {
+        id: 1,
+        objective_key: ObjectiveKey::Defend(cid),
+        domain: ForceDomain::Land,
+        units,
+        rally: city,
+        doctrine_state: ForcePosture::Engage,
+        aimed_at: city,
+        formed: g.turn,
+    });
+}
+
+#[test]
+fn a_soldier_turns_away_marches_to_the_threatened_city() {
+    // civvis-t12-20261221T055338Z, turns 74-79: a force of eleven was drawn to
+    // Mbanza Mbata, none within a turn's walk, and stood five to nine tiles
+    // off until the city fell.
+    let (mut g, city) = front();
+    spawn(&mut g, "archer", 0, city);
+    let far = at(15, 8);
+    let spear = spawn(&mut g, "spearman", 0, far);
+    let bow = spawn(&mut g, "archer", 0, at(15, 10));
+    let bow_far = g.units[&bow].pos;
+    let beside = ring_tile_toward(&g, city, at(4, 8));
+    spawn(&mut g, "swordsman", 1, beside);
+    let mut ai = v2_on();
+    defended_by(&mut ai, &g, city, vec![spear, bow]);
+    let mut before = [g.wdist(far, city), g.wdist(bow_far, city)];
+    assert!(
+        before.iter().all(|tiles| *tiles > 4),
+        "neither can arrive now"
+    );
+    for _ in 0..2 {
+        ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+        let after = [spear, bow].map(|uid| g.wdist(g.units[&uid].pos, city));
+        for (was, now) in before.iter().zip(after) {
+            assert!(now < *was, "it walks towards the city: {was} then {now}");
+        }
+        assert_eq!(ai.defend_hold_plan.posts[&spear].at, g.units[&spear].pos);
+        before = after;
+        g.turn += 1;
+        for uid in [spear, bow] {
+            let moves = g.unit_max_moves(uid);
+            let unit = g.units.get_mut(&uid).unwrap();
+            unit.moves_left = moves;
+            unit.acted = false;
+        }
+    }
 }
 
 // ----------------------------------------------------------------------
