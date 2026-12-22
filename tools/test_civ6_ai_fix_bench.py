@@ -34,7 +34,7 @@ def game(seats=(1, 2, 3), turns=60, winner=1, build="abc123abc123", edit=lambda 
          ending=True, **row) -> list[dict]:
     """The rows of a game in which the mod's seats score half as much again."""
     out = [{"kind": "autoplay", "started": True, "ai_fix_seats": ",".join(map(str, seats)),
-            "ai_fix_build": build, **row}]
+            "ai_fix_build": build, "ai_fix_lineup": "mixed", **row}]
     for turn in range(1, turns + 1):
         majors = [major(seat, seat in seats, score=150 if seat in seats else 100) for seat in range(6)]
         out.append({"kind": "turn", "self_play": True, "turn": turn, "majors": edit(turn, majors)})
@@ -100,7 +100,7 @@ class Games(unittest.TestCase):
         games.append(self.read(game(ending=False), tag="stopped"))
         result = bench.report(games)
         self.assertEqual((result["counted"], list(result["left_out"])), (4, ["stopped"]))
-        block = result["builds"]["abc123abc123"]
+        block = result["builds"]["abc123abc123 mixed"]
         self.assertEqual((block["wins"]["games"], block["wins"]["won"]), (3, 2), "seat 0's win is nobody's")
         self.assertAlmostEqual(block["wins"]["expected"], 1.8)
         edge = block["edges"]["turn 50"]["score"]
@@ -111,8 +111,8 @@ class Games(unittest.TestCase):
 
     def test_builds_are_never_pooled(self) -> None:
         result = bench.report([self.read(game(), tag="a"), self.read(game(build="fff"), tag="b")])
-        self.assertEqual({k: v["games"] for k, v in result["builds"].items()}, {"abc123abc123": 1, "fff": 1})
-        self.assertIsNone(result["builds"]["fff"]["edges"]["turn 50"]["score"]["low"])
+        self.assertEqual({k: v["games"] for k, v in result["builds"].items()}, {"abc123abc123 mixed": 1, "fff mixed": 1})
+        self.assertIsNone(result["builds"]["fff mixed"]["edges"]["turn 50"]["score"]["low"])
 
     def test_the_interval_is_student_s(self) -> None:
         read = bench.interval([0.1, 0.2, 0.3])
@@ -130,7 +130,7 @@ class Playing(unittest.TestCase):
 
     def args(self, **more) -> SimpleNamespace:
         return SimpleNamespace(**{"first": 0, "games": 3, "seed": 0, "difficulty": "DIFFICULTY_DEITY",
-                                  "extra": [], "plan": False, **more})
+                                  "extra": [], "plan": False, "lineups": "mixed,strong", **more})
 
     def test_the_operator_s_halt_starts_nothing(self) -> None:
         started: list = []
@@ -144,11 +144,16 @@ class Playing(unittest.TestCase):
         self.assertEqual(len(started), 2)
 
     def test_the_command_is_one_civ6_play_accepts(self) -> None:
-        words = bench.command((1, 3, 5), "DIFFICULTY_DEITY", [])[2:]
+        words = bench.command((1, 3, 5), "strong", "DIFFICULTY_DEITY", [])[2:]
         args = civ6_play.build_parser().parse_args(words)
         self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
         config = civ6_play.build_config(args)
         self.assertEqual((config["AiFixSeats"], config["Play"]), ("1,3,5", False))
+        self.assertEqual(config["GameValues"]["CIVVIS_LINEUP"], "strong")
+
+    def test_each_lineup_plays_both_deals_of_the_seats(self) -> None:
+        self.assertEqual([bench.lineup(i, ["mixed", "strong"]) for i in range(6)],
+                         ["mixed", "mixed", "strong", "strong", "mixed", "mixed"])
 
     def test_the_autoplay_seat_and_nonsense_are_refused(self) -> None:
         for seats in ("0,1", "", "one", "1,,2", "-1"):

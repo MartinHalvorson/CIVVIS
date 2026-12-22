@@ -37357,6 +37357,9 @@ function CivvisSelfPlay.begin()
 		scale = CivvisClock.scale, majors = CivvisSelfPlay.majors(),
 		ai_fix_seats = cfg.AiFixSeats ~= "" and cfg.AiFixSeats or nil,
 		ai_fix_build = try(function() return ExposedMembers.CivvisAiFixBuild; end, nil),
+		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()
+			return GameConfiguration.GetValue("CIVVIS_LINEUP") or "mixed";
+		end, nil) or nil,
 	});
 	-- The turn row either way: the board is live, which is what the harness's
 	-- setup waits to be told. A hand-over that failed is in the row above,

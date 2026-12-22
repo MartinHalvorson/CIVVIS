@@ -11,6 +11,7 @@ VALUES
 
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'Mixed rivals', 'Deal different specialties from the enabled victories, starting with top CIVVIS performers.', 10),
+  ('CivvisLineups', 'strong',   'Strongest', 'Every opponent takes the path the game''s AI wins with most: science, and culture for one in five.', 15),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every rival weighs its position and chooses its own path.', 20),
   ('CivvisLineups', 'holy',     'HolyRoller', 'Race for a Great Prophet, then spread a religion.', 30),
   ('CivvisLineups', 'tourist',  'TouristTrap', 'Build a cultural core and turn Great Works into tourism.', 40),

@@ -17,7 +17,8 @@ Seat 0 is the human slot the autoplay manager takes. The game counts it as a
 person's (no difficulty bonus, and the mod leaves it alone), so it is in
 neither side. Of the five computer seats a random three play with the mod in
 one game and the other two in the next, which cancels anything a slot number
-does.
+does. The next pair of games plays the next lineup of `--lineups`, so the
+mod's default ("mixed") and "strong" are measured side by side and never pooled.
 
 `report` compares the two sides inside each game and treats the GAME as the
 unit: seats of one game share a map, so five seats are not five samples. A game
@@ -65,9 +66,13 @@ def deal(index: int, seed: int = 0) -> tuple[int, ...]:
     return tuple(three) if index % 2 == 0 else tuple(s for s in COMPUTER_SEATS if s not in three)
 
 
-def command(seats: tuple[int, ...], difficulty: str, extra: list[str]) -> list[str]:
+def lineup(index: int, lineups: list[str]) -> str:
+    return lineups[index // 2 % len(lineups)]
+
+
+def command(seats: tuple[int, ...], mode: str, difficulty: str, extra: list[str]) -> list[str]:
     return [sys.executable, str(HERE / "civ6_play.py"), "--firaxis-self-play",
-            "--ai-fix-seats", ",".join(map(str, seats)), "--difficulty", difficulty,
+            "--ai-fix-seats", ",".join(map(str, seats)), "--ai-fix-lineup", mode, "--difficulty", difficulty,
             "--firaxis-self-play-observe", "none", *extra]
 
 
@@ -89,7 +94,7 @@ def read_game(events: Path) -> dict | None:
 
     `problem` says why a game does not count; `turns` is {turn: {seat: major}}.
     """
-    game: dict = {"tag": events.parent.name, "seats": None, "build": None, "turns": {},
+    game: dict = {"tag": events.parent.name, "seats": None, "build": None, "lineup": None, "turns": {},
                   "winner": None, "victory": None, "ended": False, "problem": None}
     for row in rows(events):
         kind = row.get("kind")
@@ -98,7 +103,7 @@ def read_game(events: Path) -> dict | None:
             if not named:
                 return None
             game["seats"] = tuple(int(seat) for seat in str(named).split(","))
-            game["build"] = row.get("ai_fix_build")
+            game["build"], game["lineup"] = row.get("ai_fix_build"), row.get("ai_fix_lineup") or "unknown"
             if row.get("started") is not True:
                 game["problem"] = "the autoplay manager did not take the seat"
         elif kind == "turn" and row.get("self_play") is True:
@@ -185,8 +190,8 @@ def report(games: list[dict]) -> dict:
     good = [g for g in games if not g["problem"]]
     out: dict = {"counted": len(good), "left_out": {g["tag"]: g["problem"] for g in games if g["problem"]},
                  "builds": {}}
-    for build in sorted({g["build"] for g in good}):
-        group = [g for g in good if g["build"] == build]
+    for key in sorted({(g["build"], g["lineup"]) for g in good}):
+        group = [g for g in good if (g["build"], g["lineup"]) == key]
         marks: dict = {}
         for name, turn_of in [*((f"turn {t}", lambda g, t=t: t) for t in CHECKPOINTS),
                               ("the end", lambda g: max(g["turns"]))]:
@@ -196,7 +201,7 @@ def report(games: list[dict]) -> dict:
                 if values:
                     readings[metric] = interval(values)
             marks[name] = readings
-        out["builds"][build] = {"games": len(group), "wins": wins(group), "edges": marks}
+        out["builds"][" ".join(key)] = {"games": len(group), "wins": wins(group), "edges": marks}
     return out
 
 
@@ -225,7 +230,7 @@ def show(result: dict) -> str:
 def play(args: argparse.Namespace, run=subprocess.call, halted=gamelock.operator_halt_description) -> int:
     failures = 0
     for index in range(args.first, args.first + args.games):
-        line = command(deal(index, args.seed), args.difficulty, args.extra)
+        line = command(deal(index, args.seed), lineup(index, args.lineups.split(",")), args.difficulty, args.extra)
         if args.plan:
             print(" ".join(line))
             continue
@@ -233,7 +238,8 @@ def play(args: argparse.Namespace, run=subprocess.call, halted=gamelock.operator
         if why:
             print(f"not started: {why}", file=sys.stderr)
             return 3
-        print(f"[ai-fix] game {index}: seats {line[line.index('--ai-fix-seats') + 1]}", flush=True)
+        print(f"[ai-fix] game {index}: seats {line[line.index('--ai-fix-seats') + 1]}, "
+              f"lineup {line[line.index('--ai-fix-lineup') + 1]}", flush=True)
         failures = failures + 1 if run(line) else 0
         if failures == 2:
             print("two games in a row did not finish; stopping", file=sys.stderr)
@@ -249,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("--first", type=int, default=0, help="number of the first game (to go on with a series)")
     one.add_argument("--seed", type=int, default=0, help="which random deal of the seats")
     one.add_argument("--difficulty", default="DIFFICULTY_DEITY")
+    one.add_argument("--lineups", default="mixed,strong", help="the mod's lineups, one per pair of games")
     one.add_argument("--plan", action="store_true", help="print the commands and start nothing")
     one.add_argument("extra", nargs="*", help="further civ6_play.py options, after --")
     two = sub.add_parser("report", help="compare the two sides over the games on this host")

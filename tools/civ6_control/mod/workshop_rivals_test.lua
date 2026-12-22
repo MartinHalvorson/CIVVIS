@@ -98,9 +98,9 @@ local function world(mode, multiplayer, hotseat)
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
         env.GameEvents={CivvisRivalsActive=signal(), PlayerTurnStartComplete=signal(), BuildingConstructed=signal()}
-        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference", "CivvisRivals.lua"))
+        local run = assert(loadstring(script .. "\nreturn plan, conditions, observe, windows, reference, choose", "CivvisRivals.lua"))
         setfenv(run,env)
-        self.plan, self.conditions, self.observe, self.windows, self.reference = run()
+        self.plan, self.conditions, self.observe, self.windows, self.reference, self.choose = run()
     end
     function h:active(id, key)
         local enabled = env.GameEvents.CivvisRivalsActive(id, assert(ids[key], key))
@@ -658,7 +658,7 @@ for lane,suffix in pairs(solo) do
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","jack","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs({"mixed","strong","jack","holy","tourist","moonshot","swing","siege"}) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -674,6 +674,31 @@ for mask=0,31 do
         end
     end
 end
+
+-- Strongest: science for four of five seats and culture for the fifth. A
+-- religion or an army does not pull a seat off a path the game's AI wins with.
+local function checkStrongest()
+    local row=world("strong")
+    local science,culture=0,0
+    for seat=1,5 do
+        if row:active(seat,"CAMPUS") then science=science+1 end
+        if row:active(seat,"STAGE") then culture=culture+1 end
+    end
+    assert(science==4 and culture==1, science.." science, "..culture.." culture")
+    local elo={holy=1942,tourist=1668,moonshot=1476,swing=1452,siege=1433}
+    local all={holy=true,tourist=true,moonshot=true,swing=true,siege=true}
+    local function seat(mode,enabled,duel)
+        return {mode=mode,enabled=enabled,duel=duel,seat=1,seed=0,seats=5,age=60,era=2,goal=20,
+            founded=true,prophet=true,sites=4,theaters=0,tourism=0,culture=20,science=20,campuses=0,
+            spaceports=0,dvp=0,favor=0,troops=12,atWar=true,advantage=true}
+    end
+    local kept={lane="moonshot",opening="moonshot",since=0}
+    assert(h.choose(seat("strong",all,false),kept)=="moonshot","a religion is not a reason to stop")
+    assert(h.choose(seat("mixed",all,false),kept)=="holy","the other lineups still follow the position")
+    assert(h.choose(seat("strong",{holy=true,siege=true},false),{})~="score","no proven path: the ratings deal")
+    assert(h.choose(seat("strong",all,true),kept)=="holy","a duel keeps the ratings")
+end
+checkStrongest()
 
 local function checkPhases()
     local war=world("siege")
@@ -888,4 +913,4 @@ local function handoff()
     assert(reads==3)
 end
 handoff()
-print("CIVVIS Rivals: verified the subscriber scripts, 32 victory masks, 7 lineups and local report.")
+print("CIVVIS Rivals: verified the subscriber scripts, 32 victory masks, 8 lineups and local report.")

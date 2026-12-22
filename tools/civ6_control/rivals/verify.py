@@ -34,7 +34,7 @@ def _check_cache(cache: Path, payload: dict) -> dict:
         if not db.execute("SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup'").fetchone():
             db.executescript(payload["CivvisSetup.sql"])
         modes = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain='CivvisLineups'"))
-        if set(modes) != {"mixed", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
+        if set(modes) != {"mixed", "strong", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
             raise ValueError("CIVVIS lineups missing from the configuration database")
         options = dict(db.execute("""
             SELECT ConfigurationId, DefaultValue FROM Parameters

@@ -2900,9 +2900,13 @@ def build_config(args: argparse.Namespace) -> dict:
     if firaxis_self_play(args):
         config["FiraxisSelfPlay"] = True
         config["FiraxisSelfPlayObserve"] = getattr(args, "firaxis_self_play_observe", "seat")
-        # A strength test of our own Workshop mod: which seats play with it.
+        # A strength test of our own Workshop mod: which seats play with it,
+        # and the lineup, set as the player's own setup screen sets it.
         if getattr(args, "ai_fix_seats", None):
             config["AiFixSeats"] = args.ai_fix_seats
+            if getattr(args, "ai_fix_lineup", None):
+                config["GameValues"] = {**(config.get("GameValues") or {}),
+                                        "CIVVIS_LINEUP": args.ai_fix_lineup}
         config["Play"] = False
     return config
 
@@ -10328,6 +10332,8 @@ def main(argv: list[str] | None = None) -> int:
     apply_tree_mod_arms(args)
     if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
+    if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
+        ap.error("--ai-fix-lineup needs --ai-fix-seats")
     if firaxis_self_play(args) and not args.status:
         refusal = apply_firaxis_self_play(args)
         if refusal is not None:
@@ -10896,6 +10902,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --firaxis-self-play: the computer seats that play "
                          "with CIVVIS AI fix, our Workshop mod, against the stock "
                          "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
+    ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
+                    choices=("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege"),
+                    help="with --ai-fix-seats: the mod's lineup (its setup option); "
+                         "without this the game's default")
     ap.add_argument("--firaxis-self-play-observe", dest="firaxis_self_play_observe",
                     choices=("seat", "none"), default="seat",
                     help="what a self-play game draws: our seat's view, as a lane "
