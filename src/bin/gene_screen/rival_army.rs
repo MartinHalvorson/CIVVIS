@@ -59,7 +59,10 @@ pub fn army(g: &Game, pid: usize) -> f64 {
 
 /// Bring chair `pid` toward [`live_army`]. See the module.
 pub fn raise(g: &mut Game, pid: usize, seed: u64) {
-    let want = live_army(g.turn);
+    raise_to(g, pid, seed, live_army(g.turn));
+}
+
+fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
     if army(g, pid) >= want {
         return;
     }
@@ -156,8 +159,23 @@ mod tests {
             .expect("fixture: a settler");
         g.apply(1, &Action::FoundCity { unit: settler })
             .expect("fixture: a city");
+        // A city with a soldier in it has no room for a bought one.
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for unit in g.player_unit_ids(1) {
+            let _ = civvis::hex::neighbors(home)
+                .into_iter()
+                .find(|&to| g.apply(1, &Action::Move { unit, to }).is_ok());
+        }
         g.turn = turn;
         g
+    }
+
+    /// A seed whose draw for the chair's first city on turn 50 is a
+    /// front-liner: a city with no siege tech trains nothing on a siege draw.
+    fn front_line_seed() -> u64 {
+        (0..)
+            .find(|&seed| roll(seed, 50, 1, 0) >= 0.6)
+            .expect("a front-line draw")
     }
 
     #[test]
@@ -175,7 +193,7 @@ mod tests {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
         let before = (army(&g, 1), g.player_unit_ids(1).len());
-        raise(&mut g, 1, 7);
+        raise(&mut g, 1, front_line_seed());
         assert!(army(&g, 1) > before.0, "{} -> {}", before.0, army(&g, 1));
         assert!(g.player_unit_ids(1).len() > before.1);
         assert!(g.players[1].gold < 1_000.0);
@@ -189,16 +207,15 @@ mod tests {
     }
 
     #[test]
-    fn a_chair_at_the_live_army_is_left_alone() {
-        let mut g = chair_with_a_city(1);
-        let home = g.cities[&g.player_city_ids(1)[0]].pos;
-        while army(&g, 1) < live_army(1) {
-            g.spawn_unit("warrior", 1, home);
-        }
+    fn a_chair_with_the_army_it_wants_is_left_alone() {
+        let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
         let before = g.player_unit_ids(1).len();
-        raise(&mut g, 1, 7);
+        let has = army(&g, 1);
+        raise_to(&mut g, 1, 7, has);
         assert_eq!(g.player_unit_ids(1).len(), before);
         assert_eq!(g.players[1].gold, 1_000.0);
+        raise(&mut g, 1, front_line_seed());
+        assert!(g.players[1].gold < 1_000.0, "short of the live army");
     }
 }

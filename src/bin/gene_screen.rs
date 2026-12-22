@@ -1142,9 +1142,6 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
         .collect()
 }
 
-/// A `firaxis-faithful` chair: the deployment genome on its own lane. It
-/// takes no genome argument on purpose — nothing a measured arm drew, and no
-/// `--live-genome` file, can reach the opposition.
 /// The AI mods `--rival-mod` can seat in the rival chairs.
 const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE];
 /// RHAI v5's rules, and its army, assaults and strength as live games show them.
@@ -1166,8 +1163,8 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
-/// (`RHAI_RATES`), join each other's wars and carry [`RHAI_LIVE_EDGE`]. It
-/// needs `--rival-host-tactics` and `--rival-war-pace`.
+/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
+/// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
         "rhai-5" | RHAI_LIVE => Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"]),
@@ -1175,8 +1172,27 @@ fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> AdvancedAi {
-    let mut ai = seat_from_bits(genes, &faithful_genome(genes), false);
+/// The genome of a [`RHAI_LIVE`] chair, frozen: live RHAI stays as it is when
+/// our defaults move. The 91 defaults that moved on 2026-12-22 alone took our
+/// seat's survival to turn 100 from 75% to 63% (240 paired games). A gene the
+/// registry no longer carries is passed over; one it gained since is off.
+fn rhai_live_genome(genes: &[Gene]) -> Vec<bool> {
+    let on: BTreeSet<&str> = include_str!("gene_screen/rhai_live_chairs.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    genes.iter().map(|gene| on.contains(gene.tag)).collect()
+}
+
+/// A [`faithful_rival_seat`] on `genome`.
+fn rival_seat_on(
+    genes: &[Gene],
+    genome: &[bool],
+    seed: u64,
+    offset: usize,
+    pace: bool,
+) -> AdvancedAi {
+    let mut ai = seat_from_bits(genes, genome, false);
     if let Some(target) = faithful_lane(seed, offset) {
         ai.retarget(target);
     }
@@ -1201,6 +1217,13 @@ fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> 
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
     ai
+}
+
+/// A `firaxis-faithful` chair: the deployment genome on its own lane. It
+/// takes no genome argument on purpose — nothing a measured arm drew, and no
+/// `--live-genome` file, can reach the opposition.
+fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> AdvancedAi {
+    rival_seat_on(genes, &faithful_genome(genes), seed, offset, pace)
 }
 
 /// ⭐ `--rival-pace`: the cities over the live curve a faithful chair may
@@ -3631,7 +3654,10 @@ fn play_game_with_target(
                     // ⭐ A faithful chair is built from the registry alone:
                     // `genomes[index]` — the arm's draw — never reaches it.
                     (None, Some(offset)) => {
-                        let mut ai = if profile.faithful {
+                        let mut ai = if rhai_live && profile.faithful {
+                            let genome = rhai_live_genome(genes);
+                            rival_seat_on(genes, &genome, seed, offset, profile.rival_pace)
+                        } else if profile.faithful {
                             faithful_rival_seat(genes, seed, offset, profile.rival_pace)
                         } else {
                             rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
@@ -12431,6 +12457,23 @@ mod tests {
             }
         }
         assert!((0u64..200).any(|seed| faithful_lane(seed, 0).is_none()));
+    }
+
+    /// The `rhai-5-live` chairs' frozen genome is the list it was matched with,
+    /// not the defaults of the day, and the registry still carries most of it.
+    /// If this fails for want of genes, match the field to live again.
+    #[test]
+    fn a_rhai_live_chair_plays_its_frozen_genome() {
+        let genes = gene_table();
+        let genome = rhai_live_genome(&genes);
+        let on = genome.iter().filter(|&&on| on).count();
+        let listed = include_str!("gene_screen/rhai_live_chairs.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .count();
+        assert_eq!(listed, 486);
+        assert!(on * 10 >= listed * 7, "{on} of {listed} still exist");
+        assert_ne!(genome, faithful_genome(&genes));
     }
 
     /// ⭐ THE ARM NEVER REACHES THE OPPOSITION. A faithful chair plays the
