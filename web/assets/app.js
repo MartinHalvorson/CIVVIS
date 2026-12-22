@@ -27387,7 +27387,8 @@ function drawPlanetMini() {
       const paintReach = Math.min(Math.PI - .01, Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
       const towardFloor = Math.cos(paintReach);
       const screen = planetMiniCornerScreen(projection);
-      const batches = new Map(), seams = planetMiniSeams(index), {shown} = seams;
+      const batches = new Map();
+      const seams = planetMiniSeams(index), {shown} = seams;
       shown.fill(-1);
       for (let cell = 0; cell < index.entries.length; cell++) {
         const entry = index.entries[cell];
