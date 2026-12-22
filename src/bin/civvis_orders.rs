@@ -5191,9 +5191,15 @@ fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String
                 tag
             }
             Some(tag) => {
-                if deployment
-                    .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
-                    .contains(&tag)
+                // A version the ledger turns on already ships, even when the
+                // version collapse runs another member of its family in its
+                // place: #8409 turned `settler-shelters-from-the-war-2` on
+                // beside `-3`, the collapse kept `-3`, and the compiled force
+                // bundle (which names `-2`) refused to start.
+                if civvis::ai::gene_ledger::ledger_default_on(tag) == Some(true)
+                    || deployment
+                        .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
+                        .contains(&tag)
                 {
                     if !already_deployed.contains(&tag) {
                         already_deployed.push(tag);
