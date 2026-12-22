@@ -45,7 +45,6 @@ SIDEWAYS = {
     "tournaments.html": ("tour-reel",),
     "elo.html": ("elo-scroll",),
     "interpretability.html": ("res-scroll",),
-    "random.html": ("civ-gap-wide", "res-scroll", "elo-scroll"),
 }
 
 #: With every fold open, each box that hides some of what is in it.
