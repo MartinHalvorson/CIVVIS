@@ -20262,6 +20262,7 @@ impl AdvancedAi {
         self.production_value_with_ctx(g, pid, cid, item, plan, counts, &ctx)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn production_value_with_ctx(
         &self,
         g: &Game,
