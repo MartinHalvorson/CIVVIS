@@ -17922,11 +17922,12 @@ function drawPlanetNaturalWonderPerimeters(cells) {
     }
   }
   if (!byWeight.size) return;
+  const lanes = [["#201707", 6.2, .86], ["#d7a928", 3.6, .98], ["#fff0a6", 1.15, .96]];
+  if (typeof planetGpuOverlayQueueWonderEdges === "function" &&
+      planetGpuOverlayQueueWonderEdges(byWeight, lanes)) return;
   cx.save();
   cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [color, width, alpha] of [
-    ["#201707", 6.2, .86], ["#d7a928", 3.6, .98], ["#fff0a6", 1.15, .96],
-  ]) {
+  for (const [color, width, alpha] of lanes) {
     cx.strokeStyle = color; cx.globalAlpha = alpha;
     for (const [weight, segments] of byWeight) {
       cx.lineWidth = width * weight;
@@ -25403,6 +25404,9 @@ function drawPlanetMap() {
   // The planet is another projection of the strategic map, not a lower-detail
   // terrain mode. Its rivers, cliffs, landmarks, improvements, deposits and
   // yields therefore use the same authored vocabulary as the flat board.
+  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
+  const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
+    planetGpuOverlayBegin(PLANET_GPU, spectator);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     if (gpuInk) drawPlanetNaturalWonders(cells, turnVisible, spectator);
     else drawPlanetStrategicTerrain(cells, turnVisible, spectator);
@@ -25468,9 +25472,6 @@ function drawPlanetMap() {
         (inkOnly || gpuMap) && !camera.solid && typeof planetCellInradiusFromCache === "function"
           ? (cell, center) => planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) : null)
     : new Map();
-  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
-  const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
-    planetGpuOverlayBegin(PLANET_GPU, spectator);
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);
