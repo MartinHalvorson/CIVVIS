@@ -1903,6 +1903,7 @@ function syncMapViewport() {
   // replace a backing store, so doing this beside `cv` prevents a blurry
   // one-frame stretch on a 4K display.
   syncPlanetGpuCanvas();
+  if (changed && state) keepWholePlanetInView();
   syncMapAreaReadout();
   return changed;
 }
@@ -2979,7 +2980,9 @@ let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
   if (!hud) return false;
-  let moved = syncRatedPlayerFloors(hud);
+  // Everything read here is read before the first floor is written, the bias
+  // `syncPlayerHudColumns` wants below included (it is kept once read).
+  playerHudColumnBias(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
     const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
@@ -2987,6 +2990,9 @@ function syncPlayerHudEloFloor() {
       eloDeltaFloorKey = key;
       eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
     }
+  }
+  let moved = syncRatedPlayerFloors(hud);
+  if (scores.length) {
     const floor = eloDeltaFloorValue;
     if (hud.style.getPropertyValue("--hud-ident-num-min") !== floor) {
       hud.style.setProperty("--hud-ident-num-min", floor);
@@ -3035,11 +3041,13 @@ function syncRatedPlayerFloors(hud) {
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
-  for (const [property, cells, typeSize] of [
+  // Both are measured before either is written: a floor written in between has
+  // the browser style the whole table again for the second measurement.
+  const floors = [
     ["--hud-player-min", names, HUD_PLAYER_MIN_TYPE_SIZE],
-    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]]) {
-    if (!cells.length) continue;
-    const floor = `${widestPlayerHudText(cells, typeSize)}px`;
+    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]].filter(([, cells]) => cells.length)
+    .map(([property, cells, typeSize]) => [property, `${widestPlayerHudText(cells, typeSize)}px`]);
+  for (const [property, floor] of floors) {
     if (hud.style.getPropertyValue(property) === floor) continue;
     hud.style.setProperty(property, floor);
     moved = true;
@@ -3930,7 +3938,7 @@ const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
     if (liveClockTickKeepsShape(record)) continue;
-    if (hudNumericTickKeepsShape(record)) continue;
+    if (hudNumericTickKeepsShape(record) || hudOutsideTheFitter(record)) continue;
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -7344,9 +7352,10 @@ function updateSpecPauseButtons() {
   const icon = specPaused ? "▶" : "⏸";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
-  main.textContent = `${icon} ${action}`;
+  // Asked on every turn, so a label that already reads so is left alone.
+  if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
   main.setAttribute("aria-pressed", String(specPaused));
-  collapsed.textContent = icon;
+  if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
@@ -7987,6 +7996,7 @@ let specFetchGeneration = 0;
 // follower that reads it because the frame loop below starts on the line it is
 // written on, and a `let` cannot be read before then.
 let lastSpecFrameAt = Date.now();
+let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 function specFetch() {
   if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
   const generation = specFetchGeneration;
@@ -8015,10 +8025,12 @@ function specFetch() {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
   const st = specPending;
-  if (!st) { specFetch(); return; }
+  if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   specPending = null;
   try {
     if (samePausedSnapshot(state, st)) { specFetch(); return; }
+    const rest = heldFinishedWorld(state, st);
+    if (rest) { specRestUntil = performance.now() + rest; return; }
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
@@ -8157,8 +8169,10 @@ setInterval(followLiveServer, FOLLOW_POLL_MS);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) followLiveServer();
 });
-// Max Speed is a whole-turn budget shown as a cap in turns/s (operator 11-15:
-// Max default, then 5, 2, 1, 0.5, 0.25, 0.1). Max is zero: no wait at all. A
+// Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
+// second and in s/turn below it, where a rate is a fraction nobody reads at a
+// glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
+// 10 s/turn; the list is `#specspeed`). Max is zero: no wait at all. A
 // pick has to outlive the server that received it: every game is a new
 // process on the server's default (Max since 11-15; it was half a second),
 // where a viewer's slower cap would quietly lapse at the next world. So a pace
@@ -8207,7 +8221,10 @@ function restorePace() {
   if (!select) return;
   let stored = null;
   try { stored = localStorage.getItem(PACE_KEY); } catch (e) {}
-  const picked = stored === null || stored === "" ? NaN : +stored;
+  // The cap that read 0.25 turns/s, four seconds a turn, is 5 s/turn now. A
+  // visitor who kept it is still watching slowly, and is not sent to Max.
+  const kept = stored === null || stored === "" ? NaN : +stored;
+  const picked = kept === 4000 ? 5000 : kept;
   const ms = Number.isFinite(picked) && paceOffered(select, picked) ? picked
     : window.CIVVIS_PUBLISHED_SITE ? PUBLISHED_SITE_PACE_MS : null;
   if (ms === null) return;
@@ -8380,7 +8397,7 @@ function refreshRenderResolution() {
 // At rapid exhibition speeds the acting seat changes too quickly to read; its
 // marker becomes a flickering distraction rather than useful turn context.
 // Two seconds is the first pace where the viewer can follow a whole turn, so
-// only 0.5 turns/s and slower mark the acting civilization in the HUD.
+// only 2 s/turn and slower mark the acting civilization in the HUD.
 const PLAYER_HUD_ACTIVE_MIN_PACE_MS = 2000;
 function highlightActingPlayerInHud() {
   const pace = Number(state?.pace);
@@ -16285,12 +16302,15 @@ function planetGpuMapDirtyCells(map, bake, frame) {
 // A turn can change a road at one corner of a face and a border at the
 // opposite corner. Keep those patches separate: one bounding box between
 // them would redraw the entire face, including all the ink in between.
-// Every dirty cell still has a full cell of padding for its strokes. Merge
+// Every dirty cell keeps a quarter of a cell of padding for its strokes: a
+// cell's ink runs past its own box by its lines' half width, a tenth of a cell
+// at most (every pixel a turn changed, docs/VIEWER_SMOOTHNESS.md). Merge
 // touching rectangles (including any the merged box now touches), so no
 // pixel is painted twice. A busy face gets one whole paint as before.
+const PLANET_GPU_MAP_INK_REACH = .25;
 function planetGpuMapDirtyRects(geometry, dirty, size, k) {
   const rects = [];
-  const pad = geometry.reach;
+  const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
   for (const index of dirty) {
     const entry = geometry.byIndex.get(index);
     if (!entry) continue;
@@ -16312,6 +16332,55 @@ function planetGpuMapDirtyRects(geometry, dirty, size, k) {
     rects.push({x0, y0, x1, y1});
   }
   return rects;
+}
+
+const PLANET_GPU_MAP_SHEET = 512;
+// A turn's patches, painted side by side on one sheet and handed over from it.
+// A canvas of its own size for each patch was a canvas made and thrown away for
+// each, and a picture of it taken for each upload: on a slow computer that was
+// more than the painting. The sheet only grows (until a big one is let go,
+// below), it is painted whole before the first hand-over, and a patch is
+// clipped to its place on it as its own canvas's edge clipped it.
+function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
+  const canvas = map.patchCanvas, g = map.patchContext, canvasContext = cx;
+  let wide = PLANET_GPU_MAP_SHEET, x = 0, y = 0, shelf = 0;
+  for (const {rect} of patches) wide = Math.max(wide, rect.x1 - rect.x0);
+  patches.sort((a, b) => (b.rect.y1 - b.rect.y0) - (a.rect.y1 - a.rect.y0));
+  for (const patch of patches) {
+    const {rect} = patch;
+    patch.width = rect.x1 - rect.x0; patch.height = rect.y1 - rect.y0;
+    if (x + patch.width > wide) { x = 0; y += shelf; shelf = 0; }
+    patch.x = x; patch.y = y;
+    x += patch.width; shelf = Math.max(shelf, patch.height);
+  }
+  const tall = Math.max(PLANET_GPU_MAP_SHEET, y + shelf);
+  if (canvas.width < wide || canvas.height < tall) {
+    canvas.width = Math.max(canvas.width, wide); canvas.height = Math.max(canvas.height, tall);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 1;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  try {
+    for (const {geometry, rect, x, y, width, height} of patches) {
+      const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+      const entries = planetGpuMapFaceEntries(map, geometry, [
+        (rect.x0 - size / 2) / k - pad, (rect.y0 - size / 2) / k - pad,
+        (rect.x1 - size / 2) / k + pad, (rect.y1 - size / 2) / k + pad]);
+      g.save();
+      g.beginPath(); g.rect(x, y, width, height); g.clip();
+      g.setTransform(k, 0, 0, k, size / 2 - rect.x0 + x, size / 2 - rect.y0 + y);
+      cx = g;
+      planetGpuMapPaintGround(entries, bakeFrame);
+      cx = canvasContext;
+      g.restore();
+    }
+  } finally { cx = canvasContext; }
+  for (const {face, rect, x, y, width, height} of patches) {
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+    gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, rect.x0, rect.y0, width, height,
+                     gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  }
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
 
 // A zoom, a flight (Watch as frames an empire by flying and zooming at once)
@@ -16353,7 +16422,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
   const size = bake.faceSize, k = 2 * size / (Math.PI * bake.radius);
   const bakeFrame = {...frame, radius:bake.radius, scale:bake.radius / Math.max(1e-9, frame.radius) * frame.scale};
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  const canvasContext = cx; let painted = 0, usedFace = false;
+  const canvasContext = cx, patches = []; let painted = 0, usedFace = false;
   try {
     for (let face = 0; face < 6; face++) {
       if (whole && defer && !planetGpuMapFaceVisible(face, frame)) {
@@ -16370,37 +16439,23 @@ function planetGpuMapBakeLines(gl, map, frame) {
       if (fullFace) usedFace = true;
       if (pending) bake.pendingFaces.delete(face);
       for (const rect of rects) {
-        // Paint the whole face, or just the patch the dirty cells can reach.
-        const canvas = rect ? map.patchCanvas : map.faceCanvas;
-        const g = rect ? map.patchContext : map.faceContext;
-        const width = rect ? rect.x1 - rect.x0 : size, height = rect ? rect.y1 - rect.y0 : size;
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width; canvas.height = height;
-        }
-        const x0 = rect ? rect.x0 : 0, y0 = rect ? rect.y0 : 0;
-        const box = rect ? [(x0 - size / 2) / k - geometry.reach, (y0 - size / 2) / k - geometry.reach,
-                            (x0 + width - size / 2) / k + geometry.reach,
-                            (y0 + height - size / 2) / k + geometry.reach] : null;
-        const entries = planetGpuMapFaceEntries(map, geometry, box);
+        if (rect) { patches.push({face, geometry, rect}); continue; }
+        const canvas = map.faceCanvas, g = map.faceContext;
+        if (canvas.width !== size || canvas.height !== size) { canvas.width = size; canvas.height = size; }
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.globalAlpha = 1;
-        g.clearRect(0, 0, width, height);
+        g.clearRect(0, 0, size, size);
         g.save();
-        g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
+        g.setTransform(k, 0, 0, k, size / 2, size / 2);
         cx = g;
-        planetGpuMapPaintGround(entries, bakeFrame);
+        planetGpuMapPaintGround(planetGpuMapFaceEntries(map, geometry), bakeFrame);
         cx = canvasContext;
         g.restore();
-        if (rect) {
-          gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA,
-                           gl.UNSIGNED_BYTE, canvas);
-        } else {
-          gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA,
-                        gl.UNSIGNED_BYTE, canvas);
-        }
+        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
       }
       painted++;
     }
+    if (patches.length) planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame);
   } finally {
     cx = canvasContext; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
@@ -17267,7 +17322,8 @@ async function ensurePlanetGeometry() {
       // Only now can a tile be turned into a camera point, so an automatic
       // frame taken before the cells arrived was the whole-world fallback.
       // Take it again on the seat it was meant for.
-      if (pangaeaOverviewAutoFrame || (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
+      if (pangaeaOverviewAutoFrame || planetFacingOwed ||
+          (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
         setObservedPlayersView(false);
       draw(); drawMini();
     }
@@ -17770,6 +17826,34 @@ function planetLaneEnd(lane, edge, cornerId, px, py, off) {
   }
   return [px + edge.nx * d, py + edge.ny * d];
 }
+// One weight's edges as the lines they make: each run is the edges that meet
+// end to end, in order, with whether each is walked from its `b` to its `a`.
+// An edge stroked by itself has two round ends, and the ends were most of the
+// work of painting a border (2026-12-22, docs/VIEWER_SMOOTHNESS.md). A round
+// join covers exactly what two round ends at one point do.
+function planetFrontierRuns(lane, edges) {
+  const left = new Set(edges), runs = [];
+  const meets = (edge, corner) => {
+    const meeting = lane.corners.get(corner);
+    if (meeting?.length !== 2) return null;
+    const other = meeting[0] === edge ? meeting[1] : meeting[0];
+    return left.delete(other) ? other : null;
+  };
+  for (const edge of edges) {
+    if (!left.delete(edge)) continue;
+    const ahead = [[edge, false]], behind = [];
+    for (let at = edge, corner = edge.ib; (at = meets(at, corner));) {
+      const back = at.ib === corner;
+      ahead.push([at, back]); corner = back ? at.ia : at.ib;
+    }
+    for (let at = edge, corner = edge.ia; (at = meets(at, corner));) {
+      const back = at.ia === corner;
+      behind.push([at, back]); corner = back ? at.ib : at.ia;
+    }
+    runs.push(behind.length ? [...behind.reverse(), ...ahead] : ahead);
+  }
+  return runs;
+}
 function drawPlanetFrontiers(cells, baked = false) {
   const lanes = planetFrontierLanes(cells);
   if (!lanes.size) return;
@@ -17793,17 +17877,22 @@ function drawPlanetFrontiers(cells, baked = false) {
     const passes = empire
       ? [[10.2, .86, "#070b0d", 1.5], [4.1, 1, dark, 1.5], [4.1, 1, light, 5.3]]
       : [[7.6, .78, "#090d12", 1.5], [2.8, 1, dark, 1.5], [2.8, 1, light, 4.2]];
+    const weights = [...lane.weights].map(([weight, edges]) => [weight, planetFrontierRuns(lane, edges)]);
     for (const [w, alpha, color, off] of passes) {
       cx.strokeStyle = color; cx.globalAlpha = alpha * presence;
-      for (const [weight, edges] of lane.weights) {
+      for (const [weight, runs] of weights) {
         cx.lineWidth = w * weight * hierarchyScale;
         cx.beginPath();
-        for (const edge of edges) {
-          const [x1, y1] = planetLaneEnd(lane, edge, edge.ia, edge.ax, edge.ay,
-                                        off * hierarchyScale);
-          const [x2, y2] = planetLaneEnd(lane, edge, edge.ib, edge.bx, edge.by,
-                                        off * hierarchyScale);
-          cx.moveTo(x1, y1); cx.lineTo(x2, y2);
+        for (const run of runs) {
+          let x = NaN, y = NaN;
+          for (const [edge, back] of run) {
+            const a = planetLaneEnd(lane, edge, edge.ia, edge.ax, edge.ay, off * hierarchyScale);
+            const b = planetLaneEnd(lane, edge, edge.ib, edge.bx, edge.by, off * hierarchyScale);
+            const [from, to] = back ? [b, a] : [a, b];
+            // Two edges too straight or too crushed to mitre end a little apart.
+            if (!(Math.abs(from[0] - x) + Math.abs(from[1] - y) < .05)) cx.moveTo(from[0], from[1]);
+            [x, y] = to; cx.lineTo(x, y);
+          }
         }
         cx.stroke();
       }
@@ -18349,6 +18438,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
   const before = new Map((prev.players || []).map(player => [player.id, player]));
   const majors = (next.players || []).filter(player =>
     player.alive && !player.is_minor && !player.is_barbarian);
+  // How fast this frame's launches are played (`skyLaunchRate`, app_launches.js).
+  const rate = skyLaunchRate(next);
   for (const player of next.players || []) {
     if (player.is_minor || player.is_barbarian) continue;
     const old = before.get(player.id);
@@ -18377,8 +18468,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
       // the endpoint races off-screen and makes a three-second launch look as
       // though the following turn cut it short.
       anim.skyLaunches.push({
-        playerId:player.id, player:{id:player.id}, mission, t0:now,
-        duration:flight.duration, endsAt:now + flight.duration,
+        playerId:player.id, player:{id:player.id}, mission, t0:now, rate,
+        duration:flight.duration / rate, endsAt:now + flight.duration / rate,
         originPos:Array.isArray(origin) ? [...origin] : null,
         crew:launchCrew,
         expeditionProgress:Math.max(0, Math.min(1,
@@ -18393,8 +18484,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
         !anim.skyLaunches.some(launch =>
           launch.playerId === player.id && launch.mission === "arrival"))
       anim.skyLaunches.push({
-        playerId:player.id, player:{id:player.id}, mission:"arrival", t0:now,
-        duration:0, endsAt:now, labelPause:SKY_TOUCHDOWN_MS, touchdown:{},
+        playerId:player.id, player:{id:player.id}, mission:"arrival", t0:now, rate,
+        duration:0, endsAt:now, labelPause:SKY_TOUCHDOWN_MS / rate, touchdown:{},
       });
   }
 }
@@ -20106,11 +20197,12 @@ function skyNavShowing() {
   // Mars wants a way back.
   const focus = skyFocusBody();
   if (!focus || focus.body.id !== "earth") return true;
-  // Measured with the bar's own strip handed back. The fitted shot of the world
-  // is the same size with or without that strip, so taking it off this stage
-  // would keep the bar down on the very view it belongs on.
+  // Measured with the bar's own strip handed back, so the strip cannot decide
+  // whether the bar stands on it. The fitted shot of the world is 1 / 1.05 of
+  // its stage at most (`planetWholeScale`), .952, and is the very view the bar
+  // belongs on, so the bar comes up just above that.
   const stage = Math.max(160, Math.min(MAPW, MAPH + (MAP_AREA.auto ? mapAreaInsets.bottom : 0)));
-  return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .9);
+  return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .96);
 }
 // Its box, in canvas coordinates, so a caption out there dodges the bar the
 // same way it dodges the standings and the world map.
@@ -20340,14 +20432,22 @@ function drawSkyStars(depth, radius) {
       SKY_STAR_BUCKETS[b].stars.push(hash2(i, 11), hash2(i, 23), .5 + 1.2 * hash2(i, 31));
     }
   }
+  // Over the GPU's globe the stars would land on the ground: keep them to the
+  // sky around it, which is all the Canvas globe leaves of them. Each is asked
+  // where it is, and filled as a square of its own. A clip round the disc and
+  // a path a brightness are as wide as the stage, which the browser paints in
+  // memory and uploads, every frame: 16 ms of one on a 4 GB laptop.
+  const [earthX, earthY] = PLANET_GPU?.mapActive ? planetEarthCenter(radius) : [0, 0];
+  const covered = PLANET_GPU?.mapActive ? radius * radius : -1;
   cx.save();
   cx.fillStyle = "#dceaf6";
-  for (let b = 0; b < 4; b++) {
-    const {alpha, stars} = SKY_STAR_BUCKETS[b];
+  for (const {alpha, stars} of SKY_STAR_BUCKETS) {
     cx.globalAlpha = shown * alpha;
-    cx.beginPath();
-    for (let i = 0; i < stars.length; i += 3) cx.rect(stars[i] * MAPW, stars[i + 1] * MAPH, stars[i + 2], stars[i + 2]);
-    cx.fill();
+    for (let i = 0; i < stars.length; i += 3) {
+      const x = stars[i] * MAPW, y = stars[i + 1] * MAPH, side = stars[i + 2];
+      const dx = x + side / 2 - earthX, dy = y + side / 2 - earthY;
+      if (dx * dx + dy * dy > covered) cx.fillRect(x, y, side, side);
+    }
   }
   cx.restore();
 }
@@ -20932,8 +21032,8 @@ function skySettleLandingSite(launch, player, place, crew, now) {
   // is in sight if the turn never comes. Now counts as well: a flight aims at a
   // seat it can see from its first frame.
   const period = WORLD_SPIN && SPEC && spinAvailable() ? worldSpinPeriodMs : Infinity;
-  const lenses = [0, arrivesIn, arrivesIn + SKY_TOUCHDOWN_MS,
-                  arrivesIn + SKY_TOUCHDOWN_MS + SKY_SITE_STAYS_MS]
+  const down = arrivesIn + skyLaunchMs(launch, SKY_TOUCHDOWN_MS);
+  const lenses = [0, arrivesIn, down, down + SKY_SITE_STAYS_MS]
     .map(wait => ({...camera, longitude:camera.longitude - 2 * Math.PI * wait / period}));
   // The least a site faces the viewer over the landing, and nothing at all if it
   // spends any of it out of the picture.
@@ -21057,7 +21157,8 @@ function skyLandingUnderway(playerId, bodyId, now) {
   const launch = activeSkyLaunches(now).find(candidate => candidate.touchdown &&
     candidate.playerId === playerId && candidate.mission === mission);
   const begun = launch ? now - launch.t0 - launch.duration : -1;
-  return begun < 0 ? null : {launch, progress:Math.min(1, begun / SKY_TOUCHDOWN_MS)};
+  return begun < 0 ? null
+    : {launch, progress:Math.min(1, begun / skyLaunchMs(launch, SKY_TOUCHDOWN_MS))};
 }
 // A ship needs a world big enough to stand it on and a neighbour far enough off
 // not to touch.
@@ -21254,23 +21355,18 @@ function drawSkySatellites(crew, camera, radius, centerX, centerY, alpha, now) {
   });
   // The track belongs in the sky around the limb, not across Earth's face: a
   // ring laid straight over the tiles reads as a scratch on the lens rather
-  // than as an orbit. The Earth disk is an explicit even-odd hole, so the
-  // satellite itself can still pass over the daylight side below.
+  // than as an orbit. `drawSkySatelliteOrbitPath` leaves the Earth's disc out,
+  // so the satellite itself can still pass over the daylight side below.
   const rimOff = !camera.chart && !camera.solid &&
     Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < radius - 1;
   if (!rimOff) {
     cx.save();
-    cx.beginPath();
-    cx.rect(0, 0, MAPW, MAPH);
-    cx.arc(centerX, centerY, radius, 0, 7);
-    cx.clip("evenodd");
     cx.lineWidth = .8;
     for (const {player, basis, deployed} of flight) {
       if (!deployed) continue;
       cx.globalAlpha = shown * .3 * deployed;
       cx.strokeStyle = pcol(player.id);
-      if (typeof drawSkySatelliteOrbitPath === "function") drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
-      else { cx.beginPath(); for (let step = 0; step <= 72; step++) { const point = planetProject(skySatelliteSite(basis, step / 72 * 6.283), view, radius, centerX, centerY); step ? cx.lineTo(point.x, point.y) : cx.moveTo(point.x, point.y); } cx.stroke(); }
+      drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
     }
     cx.restore();
   }
@@ -21625,7 +21721,7 @@ function skyLaunchPassesHere(place, centerX, centerY, stage) {
     < Math.hypot(place.x - centerX, place.y - centerY) - place.r;
 }
 function skyLaunchFlyby(launch, stage, margin) {
-  launch.duration = SKY_FLYBY_MS; launch.endsAt = launch.t0 + SKY_FLYBY_MS;
+  launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS); launch.endsAt = launch.t0 + launch.duration;
   const busy = new Set(anim.skyLaunches.flatMap(other =>
     other !== launch && other.flybyLane !== undefined && other.t0 + other.duration > launch.t0
       ? [other.flybyLane] : []));
@@ -22149,7 +22245,7 @@ function drawLaunchFlight(launch, player, flight, film, size, now, pixel, stage,
     launch.labelPause = SKY_LABEL_PAUSE;
   // Its name stays up over the landing, and `drawSkyLander` flies the rest.
   if (film.lands) {
-    launch.labelPause = SKY_TOUCHDOWN_MS;
+    launch.labelPause = skyLaunchMs(launch, SKY_TOUCHDOWN_MS);
     launch.touchdown = {size, hover:film.hover};
   }
   if (launch.labelPause && clock >= 1) {
@@ -23847,52 +23943,6 @@ function planetGroundMiddle(members, spacing) {
 function planetSpotNearness(a, b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
-function planetEmpireLabelSpots(visible, spectator, spacing) {
-  const owned = new Map();
-  for (const tile of state.map.tiles) {
-    const player = state.players[tile.owner];
-    if (!player || player.is_barbarian || player.met === false || !player.civ) continue;
-    const at = key(tile.pos);
-    if (!spectator && !visible.has(at)) continue;
-    const cell = PLANET.cells.get(at);
-    if (cell) owned.set(at, {tile, cell});
-  }
-  const spots = [], seen = new Set();
-  for (const [startKey, start] of owned) {
-    if (seen.has(startKey)) continue;
-    const owner = start.tile.owner;
-    const members = [], pending = [start];
-    seen.add(startKey);
-    while (pending.length) {
-      const member = pending.pop();
-      members.push(member);
-      for (const neighbourKey of member.cell.nbrs || []) {
-        const neighbour = owned.get(neighbourKey);
-        if (!neighbour || seen.has(neighbourKey) || neighbour.tile.owner !== owner) continue;
-        seen.add(neighbourKey);
-        pending.push(neighbour);
-      }
-    }
-    if (members.length < 2) continue;
-    const name = state.players[owner].civ.toUpperCase();
-    const minor = Boolean(state.players[owner].is_minor);
-    const whole = planetGroundMiddle(members, spacing);
-    if (whole.reach >= PLANET_EMPIRE_LABEL_SPLIT_REACH) {
-      spots.push({owner, name, minor, spot:whole.spot, size:members.length});
-      continue;
-    }
-    const quadrants = [[], [], [], []];
-    for (const member of members) {
-      const [x, y] = member.cell.center;
-      quadrants[Math.min(3, Math.floor((Math.atan2(y, x) + Math.PI) / (Math.PI / 2)))].push(member);
-    }
-    for (const part of quadrants) {
-      if (part.length < Math.max(2, members.length * .12)) continue;
-      spots.push({owner, name, minor, spot:planetGroundMiddle(part, spacing).spot, size:part.length});
-    }
-  }
-  return spots.sort((a, b) => b.size - a.size);
-}
 // Once per state: territories only change when one arrives. A label keeps its
 // place until its territory's middle has moved by more than a tile, so ordinary
 // border growth leaves it exactly where it was, and a real move is a glide.
@@ -25260,16 +25310,7 @@ function drawPlanetMap() {
   // and the bodies, orbits, satellites and launches in `drawPlanetSky` — is
   // ever painted over or around it.
   const depth = skyDepth(radius);
-  // Over the GPU's globe the stars would land on the ground: keep them to the
-  // sky around it, which is all the Canvas globe leaves of them.
-  const starsAroundGpuGlobe = gpuMap && depth > 0;
-  if (starsAroundGpuGlobe) {
-    cx.save();
-    cx.beginPath(); cx.rect(0, 0, MAPW, MAPH); cx.arc(centerX, centerY, radius, 0, 7);
-    cx.clip("evenodd");
-  }
   if (depth > 0 && !camera.chart) drawSkyStars(depth, radius);
-  if (starsAroundGpuGlobe) cx.restore();
 
   // Everything that belongs to the Earth is painted through one camera. On a
   // known globe that camera was tilted in 3D before projection, preserving the
@@ -27360,7 +27401,10 @@ function drawPlanetMini() {
       const towardFloor = Math.cos(paintReach);
       const screen = planetMiniCornerScreen(projection);
       const batches = new Map();
-      for (const entry of index.entries) {
+      const seams = planetMiniSeams(index), {shown} = seams;
+      shown.fill(-1);
+      for (let cell = 0; cell < index.entries.length; cell++) {
+        const entry = index.entries[cell];
         if (projection.kind !== "globe" &&
             dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
         if (!planetMiniCellShows(entry, projection, screen)) continue;
@@ -27368,18 +27412,28 @@ function drawPlanetMini() {
         const packed = ((color[0] + .5) | 0) << 16 | ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
         let batch = batches.get(packed);
         if (!batch) { batch = []; batches.set(packed, batch); }
-        batch.push(entry);
+        batch.push(cell); shown[cell] = packed;
       }
       mx2.save();
       planetMiniClipPath(projection); mx2.clip();
       mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
+      // The square is all cells, so its commonest colour (open sea, or ground
+      // not seen yet) is laid under the others at one stroke.
+      if (projection.kind !== "globe" && batches.size) {
+        let under = null;
+        for (const [packed, cells] of batches) if (!(cells.length <= batches.get(under)?.length)) under = packed;
+        batches.delete(under);
+        mx2.fillStyle = planetMiniRgbStyle(under);
+        mx2.fillRect(0, 0, projection.width, projection.height);
+      }
       for (const [packed, cells] of batches) {
         const style = typeof planetMiniRgbStyle === "function" ? planetMiniRgbStyle(packed) : `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
         mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
+        if (planetMiniPatchPath(seams, cells, packed, screen)) { mx2.fill(); mx2.stroke(); continue; }
         for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
           const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
           mx2.beginPath();
-          for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
+          for (let cell = start; cell < end; cell++) planetMiniCellPath(index.entries[cells[cell]], screen);
           mx2.fill(); mx2.stroke();
         }
       }
@@ -28802,11 +28856,14 @@ function patchHudMarkup(root, markup) {
   const parts = typeof pendingHudParts !== "undefined" && pendingHudParts?.root === root ? pendingHudParts : null;
   if (parts) pendingHudParts = null;
   if (parts && typeof patchPlayerHudFast === "function" && patchPlayerHudFast(root, parts)) return;
+  const byText = !parts && typeof hudWriteChanges === "function";
+  if (byText && hudWriteChanges(root, markup, null, true)) return;
   const next = typeof hudPatchParse === "function" ? null : document.createElement("template");
   const content = next ? (next.innerHTML = markup, next.content) : hudPatchParse(markup);
   patchHudChildren(root, content);
   if (!next) clearHudPatchTemplate();
-  if (parts && typeof playerHudPartsCache !== "undefined") playerHudPartsCache.set(root, parts);
+  if (parts && typeof playerHudPartsCache !== "undefined") { playerHudPartsCache.set(root, parts); hudForgetRows(root); }
+  if (byText) hudRemember(root, markup, true);
 }
 
 // The major civilizations in the order the masthead lists them, under whatever
@@ -29194,6 +29251,14 @@ function drawPlayerHud() {
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();
+  // The floors are measured from the first table, and with them it can seat a
+  // column fewer than it was built with. Build it again now, before anything
+  // else is measured on a table that is about to go.
+  if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {
+    drawPlayerHud();
+    reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+    return;
+  }
   const playerRibbon = hud.querySelector(".diplomacy-ribbon");
   if (playerRibbon && playerScroll) playerRibbon.scrollTop = playerScroll;
   // The first paint, or a table rebuilt around a new structure, puts new

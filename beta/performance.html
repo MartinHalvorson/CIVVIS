@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<link rel="expect" href="#slots-read" blocking="render">
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>CIVVIS Performance · CIVVIS.ai</title>
 <meta name="description" content="How fast the CIVVIS simulator plays: how many times faster than a game played by hand, the fastest complete game on video, how long a self-play game takes at the 1st, 10th, 50th, 90th and 99th percentile, and game time batch by batch.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Charts and Tournaments pages repeat them: the pages are one site
      and read as one. Each is a single file with no shared stylesheet, so
@@ -570,7 +572,28 @@
   /* The sums table is wider than a phone: its first column stays in view. */
   .perf-sum-scroll .rank-table th:first-child,
   .perf-sum-scroll .rank-table td:first-child { position: sticky; left: 0; background: var(--panel); }
-  @media (max-width: 719px) { .perf-sum-table td:first-child { min-width: 150px; max-width: 190px; } }
+  /* A window without the room for them. Until 2026-12-22 a phone had the
+     name and the multiplier in sight and 422 to 584 px of what the multiplier
+     is made of off its edge. A row is its name and its multiplier there, and
+     under them each other figure below its column's name (`data-label`). */
+  @media (max-width: 1079px) {
+    .perf-sum-table, .perf-sum-table tbody { display: block; }
+    .perf-sum-table thead { display: none; }
+    .perf-sum-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px 14px; padding: 10px 0; border-top: 1px solid var(--border); }
+    .perf-sum-table tbody tr:first-child { border-top: 0; }
+    .rank-table.perf-sum-table td { min-width: 0; max-width: none; padding: 0; border: 0; text-align: left; white-space: normal; }
+    .perf-sum-scroll .perf-sum-table td:first-child { position: static; grid-column: 1 / -2; }
+    .rank-table.perf-sum-table td.perf-times { grid-column: -2 / -1; text-align: right; }
+    .perf-sum-table td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; line-height: 1.35; }
+    .perf-sum-table td.is-dash { display: none; }
+    .rank-table.perf-proc-table td small, .rank-table.perf-proc-table td.perf-age { min-width: 0; max-width: none; }
+    .perf-sum-table tr.is-measured { padding-left: 10px; box-shadow: inset 2px 0 0 var(--series); }
+    .perf-sum-table tr.is-measured td:first-child { padding-left: 0; box-shadow: none; }
+  }
+  @media (max-width: 639px) {
+    .perf-sum-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 10px; }
+    .rank-table.perf-sum-table td.perf-sum { grid-column: 1 / -1; order: 1; }
+  }
   /* The headless game: its two record tiles are the measured ones, and under
      them every game is a bar for each figure. A latency bar is a time, so
      the short one is the fast one; a throughput bar is a rate. */
@@ -589,6 +612,20 @@
   .perf-headless-table td b { color: #fff; font-size: 14px; }
   .perf-headless-table td:first-child { white-space: normal; min-width: 150px; max-width: 280px; }
   .perf-headless-table td:first-child small { margin-left: 0; }
+  /* The tables folded under the charts, on a phone: the few columns of two
+     of them wrap, and the many of the other two are below their names. */
+  @media (max-width: 899px) {
+    .rank-table.perf-headless-table th, .rank-table.perf-headless-table td, #perf-history-table th, #perf-history-table td { min-width: 0; padding-right: 6px; white-space: normal; }
+    .rank-table.perf-headless-table td { font-size: 12px; }
+    .rank-table.perf-headless-table td small { font-size: 11px; }
+    .rank-table.perf-headless-table td b { display: block; font-size: 13px; }
+    #perf-control-table, #perf-control-table tbody, #perf-path-table, #perf-path-table tbody { display: block; }
+    #perf-control-table thead, #perf-path-table thead { display: none; }
+    #perf-control-table tbody tr, #perf-path-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+    #perf-path-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #perf-control-table td, #perf-path-table td { padding: 0; border: 0; text-align: left; white-space: normal; }
+    #perf-control-table td::before, #perf-path-table td::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; line-height: 1.35; }
+  }
   /* The benchmarks processor by processor. A figure worked out from the
      scores has its sum under it, which wraps to a second line and no
      further, so on a phone the table scrolls sideways as the two above it
@@ -1147,6 +1184,7 @@
     <p class="intro">
       How fast CIVVIS plays a complete game of <cite>Civilization VI</cite>, at the game&#8217;s own controls and in the simulator, against a game played by hand.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The figures. `beta/publish.sh` fills the `performance-data` slot
          below (`beta/performance_page.py`): the record videos from
@@ -1456,6 +1494,7 @@
         <div class="perf-tiles perf-control-tiles" id="perf-control-tiles"></div>
         <p class="perf-facts" id="perf-control-split" hidden></p>
         <ul class="res-legend" aria-label="What is drawn">
+          <li id="perf-control-lately" hidden><span class="res-linekey" style="background: var(--series-3)"></span>Middle game of seven days</li>
           <li><span class="res-linekey"></span>The day&#8217;s middle game</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
         </ul>
@@ -2012,6 +2051,11 @@
         ["Single thread score", "Multithread score", "Benchmark age"].forEach(column);
         const procHead = document.querySelector("#perf-processors-table thead");
         procHead.append(head);
+        const figured = (value, said, cls) => {
+          const cell = el("td", cls || "", value ? text(value) : "—");
+          if (value && said) cell.append(el("small", "", text(said)));
+          return cell;
+        };
         const rows = document.querySelector("#perf-processors-table tbody");
         const procRows = [];
         const numVal = (s) => {
@@ -3231,8 +3275,8 @@
       const count = (n) => fmt(n) + (n === 1 ? " game" : " games");
       // What the chart times, by the button that picks it.
       const MEASURES = {
-        game: { p: (d) => d.p, words: span, axis: "Time of one game, end to end" },
-        turn: { p: (d) => (three(d.a_turn) ? d.a_turn : null), words: turnTime, axis: "Time of one turn: a game’s time over the turn it ended on" },
+        game: { p: (d) => d.p, lately: 1, words: span, axis: "Time of one game, end to end" },
+        turn: { p: (d) => (three(d.a_turn) ? d.a_turn : null), lately: 2, words: turnTime, axis: "Time of one turn: a game’s time over the turn it ended on" },
       };
       const cstate = { measure: "game" };
 
@@ -3275,7 +3319,8 @@
       }
 
       const all = control.all && typeof control.all === "object" ? control.all : {};
-      document.getElementById("perf-control-note").textContent = "The line is each day’s middle game and the band holds eight games in ten. "
+      document.getElementById("perf-control-note").textContent = "The blue line is each day’s middle game and the band holds eight of its games in ten. "
+        + (counted ? "The green line is the middle game of the " + fmt(counted) + " days to each day, every game counted once: the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
         + "The scale goes by multiples, so the same drop anywhere on it is the same share of the time saved. "
         + "A game counts when it was played to a victory, ours or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
@@ -3377,20 +3422,23 @@
             root.append(dot);
             continue;
           }
-          const line = svg("path", { d: "M" + run.map((d) => place(d, 1)).join("L"), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+          const line = svg("path", { d: "M" + run.map((d) => place(d, 1)).join("L"), fill: "none", "stroke-width": 1.4, "stroke-linejoin": "round", "stroke-linecap": "round" });
           line.style.stroke = "var(--series)";
           root.append(line);
         }
-        // 7-day rolling median trend across recorded days so multi-week speedups
-        // stand out from single-day jitter.
-        const rolling7 = points.map((d) => {
-          const endAt = at(d.day), winVals = points.filter((q) => { const dt = endAt - at(q.day); return dt >= 0 && dt < 7 * DAY_MS; }).map((q) => measure.p(q)[1]).sort((a, b) => a - b);
-          const mid = winVals.length >> 1;
-          return winVals.length >= 3 ? (winVals.length % 2 ? winVals[mid] : (winVals[mid - 1] + winVals[mid]) / 2) : null;
-        });
-        const rollPts = points.map((d, i) => (rolling7[i] != null ? x(d).toFixed(1) + "," + y(rolling7[i]).toFixed(1) : null)).filter(Boolean);
-        if (rollPts.length >= 2) {
-          const trend = svg("path", { d: "M" + rollPts.join("L"), fill: "none", "stroke-width": 1.6, "stroke-dasharray": "5 3", opacity: "0.85" });
+        // What the chart is for: the benchmark's reading as it stood each
+        // day, the middle of every game of the seven days to it
+        // (`control_times.record` `lately`), so its last point is the first
+        // tile's figure. Until 2026-12-22 it was a middle of the days'
+        // middles, a day of three games and one of forty alike, drawn
+        // straight over seven weeks with no games.
+        const lately = (d) => (Array.isArray(d.lately) && Number(d.lately[measure.lately]) > 0 ? Number(d.lately[measure.lately]) : null);
+        document.getElementById("perf-control-lately").hidden = !points.some(lately);
+        for (const run of runs) {
+          const held = run.filter(lately);
+          if (held.length < 2) continue;
+          const trend = svg("path", { class: "perf-lately", d: "M" + held.map((d) => x(d).toFixed(1) + "," + y(lately(d)).toFixed(1)).join("L"),
+            fill: "none", "stroke-width": 2.6, "stroke-linejoin": "round", "stroke-linecap": "round" });
           trend.style.stroke = "var(--series-3)";
           root.append(trend);
         }
@@ -3404,6 +3452,16 @@
         const now = svg("text", { class: "perf-now", x: x(last) + 9, y: y(measure.p(last)[1]) + 4 });
         now.textContent = measure.words(measure.p(last)[1]);
         root.append(marker(last, 4.5), now);
+        // And the seven days' figure at the end of its line, the day's own
+        // moved off it where the two are close.
+        if (lately(last)) {
+          const end = y(lately(last)), mine = y(measure.p(last)[1]);
+          const week = svg("text", { class: "perf-now", x: x(last) + 9, y: end + 4 });
+          week.textContent = measure.words(lately(last));
+          now.style.fill = "var(--muted)";
+          if (Math.abs(end - mine) < 14) now.setAttribute("y", end + 4 + (mine < end ? -14 : 14));
+          root.append(week);
+        }
         const cross = svg("line", { class: "res-cross", y1: m.t, y2: bottom, visibility: "hidden" });
         const held = marker(last, 4.5);
         held.setAttribute("visibility", "hidden");
@@ -3421,7 +3479,7 @@
           const rows = [
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
             { colour: "var(--series)", value: measure.words(p[1]), name: "the middle game" },
-            ...(rolling7[idx] != null ? [{ colour: "var(--series-3)", value: measure.words(rolling7[idx]), name: "7-day rolling median" }] : []),
+            ...(lately(d) ? [{ colour: "var(--series-3)", value: measure.words(lately(d)), name: "the middle of seven days, " + count(d.lately[0]) }] : []),
             { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
           ];
           if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
@@ -3472,6 +3530,17 @@
     }
 
     document.getElementById("perf-empty").hidden = true;
+    // Each figure of a table of sums carries its column's name, which a
+    // window too narrow for the columns writes over it.
+    for (const table of document.querySelectorAll(".perf-sum-table, #perf-control-table, #perf-path-table")) {
+      const names = Array.from(table.querySelectorAll("thead tr:last-child th"), (th) => th.textContent.trim());
+      for (const tr of table.querySelectorAll("tbody tr")) {
+        Array.from(tr.cells).forEach((cell, i) => {
+          if (i > 1 || !table.classList.contains("perf-sum-table")) cell.dataset.label = names[i] || "";
+          if (cell.textContent.trim() === "—") cell.classList.add("is-dash");
+        });
+      }
+    }
     document.getElementById("perf-record").hidden = false;
     // The line's words are measured for their room now that they are laid
     // out.
@@ -3491,6 +3560,5 @@
     }
   })();
   </script>
-  <span id="slots-read" hidden></span>
 </body>
 </html>

@@ -90,7 +90,7 @@ function rects(boxes, reach=1) {
 }
 const a = [-28,-28,-21,-21], b = [21,21,28,28];
 assert.deepEqual(rects([a,b]), [
-  {x0:0,y0:0,x1:10,y1:10}, {x0:90,y0:90,x1:100,y1:100}
+  {x0:0,y0:0,x1:9,y1:9}, {x0:91,y0:91,x1:100,y1:100}
 ]);
 assert.deepEqual(rects([[26,26,28,28]]), []);
 assert.deepEqual(rects([[-20,-20,20,20]]), [null]);
@@ -149,10 +149,12 @@ const main=cx, uploads=[], PLANET_GPU_MAP_STATS={faceBakes:0,fullBakes:0,bakeMs:
 const planetGpuMapFaceSize=()=>100;
 const gl={TEXTURE_CUBE_MAP_POSITIVE_X:10, bindTexture(){}, pixelStorei(){},
   texImage2D(face){uploads.push(face)},
-  texSubImage2D(face,l,x,y,format,type,c){uploads.push([face,x,y,c.width,c.height])},
+  texSubImage2D(face,l,x,y,w,h,format,type,c){
+    assert.equal(c,map.patchCanvas); uploads.push([face,x,y,w,h]);
+  },
   generateMipmap(){uploads.push("mip")}};
-const context={setTransform(){},clearRect(){},save(){},restore(){}};
-const map={maxCube:100, lines:1, faceCanvas:{}, patchCanvas:{},
+const context={setTransform(){},clearRect(){},save(){},restore(){},beginPath(){},rect(){},clip(){}};
+const map={maxCube:100, lines:1, faceCanvas:{}, patchCanvas:{width:1,height:1},
   faceContext:context, patchContext:context, cells:[{nbrs:[]},{nbrs:[]}],
   cellIndex:new Map([["0,0",0],["1,0",1]])};
 function planetGpuMapFaceGeometry(map,bake,face) {
@@ -177,6 +179,69 @@ state.turn++;
 state.map.tiles=state.map.tiles.map(t=>({...t,appeal:1}));
 paint();
 assert.deepEqual(uploads,[]);
+""")
+
+    def test_a_turns_patches_share_one_sheet_and_one_picture_of_it(self):
+        self.check_js("""
+const DPR=1, PLANET_STRATEGIC_DETAIL_SCALE=.3, SKY_MARKERS=10,
+      PLANET_GPU_MAP_SETTLE_MS=100, PLANET_GPU_MAP_REBAKE_DRIFT=.1;
+let cameraZoom, cameraFlight, touchGesture, cx={};
+const main=cx, PLANET_GPU_MAP_STATS={faceBakes:0,fullBakes:0,bakeMs:0,lineMs:0};
+const SIZE=1024, planetGpuMapFaceSize=()=>SIZE;
+const log=[], skip={11:0, 12:0};
+let resizes=0, clip=null, transform=null;
+const sheet=(w=1,h=1)=>({get width(){return w}, set width(v){w=v; resizes++}, get height(){return h}, set height(v){h=v}});
+const gl={TEXTURE_CUBE_MAP_POSITIVE_X:20, UNPACK_SKIP_PIXELS:11, UNPACK_SKIP_ROWS:12,
+  bindTexture(){}, pixelStorei(p,v){skip[p]=v}, texImage2D(){}, generateMipmap(){},
+  texSubImage2D(face,l,x,y,w,h,f,t,c){
+    assert.equal(c, map.patchCanvas);
+    log.push({upload:true, face, x, y, w, h, sx:skip[11], sy:skip[12]});
+  }};
+const context={clearRect(){log.push({clear:true})}, save(){}, restore(){clip=null}, beginPath(){},
+  setTransform(a,b,c,d,e,f){transform=[a,e,f]}, rect(x,y,w,h){clip=[x,y,w,h]}, clip(){clip.on=true}};
+const map={maxCube:SIZE, lines:1, faceCanvas:{}, patchCanvas:sheet(), faceContext:context, patchContext:context};
+// Nine cells of 40 x 60 on two faces, far enough apart to be nine patches.
+const spots=[[-400,-400],[0,-400],[400,-400],[-400,0],[0,0],[400,0]], cells=[];
+for (const face of [0, 3]) for (const at of spots) cells.push({face, at});
+map.cells=cells.map(()=>({nbrs:[]})); map.cellIndex=new Map(cells.map((c,i)=>[`${i},0`,i]));
+function planetGpuMapFaceGeometry(m,bake,face) {
+  return {reach:60, byIndex:new Map(cells.flatMap((c,i)=>c.face!==face?[]:
+    [[i,{box:[c.at[0]-20,c.at[1]-30,c.at[0]+20,c.at[1]+30]}]]))};
+}
+const planetGpuMapFaceEntries=(m,g,box)=>box;
+function planetGpuMapPaintGround(box) {
+  if (!box) return;                                   // a whole face
+  assert.equal(cx, context); assert.ok(clip.on);
+  log.push({paint:true, clip:[...clip], box, transform});
+}
+const world=turn=>{state={seed:7, turn, map:{tiles:cells.map((c,i)=>({pos:[i,0], owner:turn}))}};
+  TMAP=new Map(state.map.tiles.map(t=>[key(t.pos),t]));};
+const frame={radius:2*SIZE/Math.PI, scale:1, spectator:true};
+world(1); planetGpuMapBakeLines(gl,map,frame); log.length=0; resizes=0;
+world(2); planetGpuMapBakeLines(gl,map,frame);
+assert.equal(cx, main);
+const paints=log.filter(o=>o.paint), ups=log.filter(o=>o.upload);
+assert.equal(ups.length, cells.length); assert.equal(paints.length, cells.length);
+// One wipe, every patch painted, and only then the uploads: one picture of the sheet serves them all.
+assert.equal(log.filter(o=>o.clear).length, 1);
+assert.ok(log.findLastIndex(o=>o.paint) < log.findIndex(o=>o.upload));
+for (const [i,u] of ups.entries()) {
+  // A quarter of a cell round each changed cell, no more.
+  assert.deepEqual([u.w,u.h], [70,90]);
+  const p=paints.find(o=>o.clip[0]===u.sx && o.clip[1]===u.sy);
+  assert.deepEqual(p.clip.slice(2,4), [u.w,u.h]);
+  // The painter's origin puts the patch's own corner at its place on the sheet.
+  assert.deepEqual(p.transform, [1, SIZE/2-u.x+u.sx, SIZE/2-u.y+u.sy]);
+  assert.ok(u.sx+u.w <= map.patchCanvas.width && u.sy+u.h <= map.patchCanvas.height);
+  for (const v of ups.slice(i+1))
+    assert.ok(u.sx+u.w<=v.sx || v.sx+v.w<=u.sx || u.sy+u.h<=v.sy || v.sy+v.h<=u.sy, "patches overlap on the sheet");
+}
+assert.deepEqual(new Set(ups.map(u=>u.face)), new Set([20,23]));
+assert.deepEqual([skip[11],skip[12]], [0,0]);         // nobody else's upload starts part way in
+assert.equal(resizes, 1);
+// The next turn uses the same canvas.
+world(3); planetGpuMapBakeLines(gl,map,frame);
+assert.equal(resizes, 1);
 """)
 
     def test_mark_atlas_streams_without_full_atlas_canvas(self):

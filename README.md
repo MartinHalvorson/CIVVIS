@@ -11,7 +11,7 @@ CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist
 
 ## Battle CIVVIS AI in Civ 6
 
-[**CIVVIS Rivals for Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
+[**CIVVIS AI fix on the Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
 CIVVIS strategies as normal single-player computer opponents inside Civ VI (public beta).
 
 **Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.

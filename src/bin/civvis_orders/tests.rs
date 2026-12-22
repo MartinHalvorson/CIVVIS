@@ -7869,9 +7869,9 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
         },
     };
     let state = StateSnapshot {
-        // 251 - the 100 reserve is exactly the 151 score needed to pass
+        // 161 - the 10 reserve is exactly the 151 score needed to pass
         // the 200-point leader from our 50.
-        gold: 251,
+        gold: 161,
         emergencies: Some(vec![aid]),
         rivals: vec![StateRival {
             player: 4,
@@ -8024,10 +8024,10 @@ fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
         assert!(no_order.is_empty());
     }
 
-    // The 100-Gold reserve and a known peaceful major recipient are both
+    // The Gold reserve and a known peaceful major recipient are both
     // hard guards.  No amount inferred from the tracker overrides either.
     let mut poor = state.clone();
-    poor.gold = 150; // only 50 spendable, one short of the 51 gift
+    poor.gold = 60; // only 50 spendable, one short of the 51 gift
     let mut no_order = Vec::new();
     assert_eq!(
         append_aid_gift_order(&poor, &mut no_order),

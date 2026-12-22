@@ -461,7 +461,8 @@ class TheRunTests(unittest.TestCase):
     def test_a_finished_game_is_counted_and_a_stopped_one_is_not(self) -> None:
         # After the summary is on disk (the record is read from it), before
         # the run leaves, and only with an ending.
-        counted = ("        if reading[\"outcome\"]:\n"
+        # A game our own Workshop mod played in is not one of them.
+        counted = ("        if reading[\"outcome\"] and not getattr(args, \"ai_fix_seats\", None):\n"
                    "            record_self_play_in_background(run_dir)\n"
                    "        return 0 if reading[\"outcome\"] else 1\n")
         self.assertEqual(self.source.count("record_self_play_in_background("), 1)

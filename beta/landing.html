@@ -4,23 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<!-- The parts of this page are shown by the scripts at its foot, each from
-     its own slot, and not in the order they stand in: ELO Rankings, the
-     first part, is shown by the last script. A slow computer paints between
-     two of those scripts, so a part appeared and the next one shoved it a
-     screen down (2026-12-06, a 4 GB Snapdragon laptop: a layout shift of
-     0.20 to 0.25 on Home, Tournaments and ELO Rankings, in 10 of 33 loads
-     with the page's files cached and in all four cold loads of Home). So
-     the first paint waits for the mark after the last script,
-     `#slots-read`, the last element of the page. Chromium holds it; a
-     browser that does not know `rel="expect"` paints as it did.
-     `beta/page_jump_test.py` holds the two ends of it. -->
-<link rel="expect" href="#slots-read" blocking="render">
+<!-- The header and the introduction are painted as soon as they arrive, and
+     the rest all at once when the last script at the foot of the page has
+     run: until then it is laid out and not seen, so a part that shows late
+     moves nothing a reader is looking at. `beta/page_jump_test.py` has what
+     this replaced, and the figures. -->
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>CIVVIS.ai</title>
 <meta name="description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <link rel="canonical" href="https://civvis.ai/home/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   :root {
     color-scheme: dark;
     --bg: #10161f;
@@ -1122,6 +1118,7 @@
       with some new ideas built on top. Whole site remains a best-effort work
       in progress. Lots still to polish.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The ELO Leaderboard, first on Home: its head, the title and at the
          right the page with the ratings over time, and under it the
@@ -1237,7 +1234,7 @@
       <div class="games-head" aria-hidden="true">
         <span>Game mode</span>
         <span>Games</span>
-        <span>Trend</span>
+        <span>8-week trend</span>
         <span>Time / game</span>
         <span>YouTube</span>
       </div>
@@ -1269,8 +1266,8 @@
           <span class="games-tile-max" data-games-max hidden></span>
         </span>
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
-        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per game (fast 2P duels under 1 second up to ~1 minute for 6P Continents)">
-          <span class="games-tile-time-val">&lt;1s–1 min</span>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">4–6 s</span>
           <span class="games-tile-meta-lbl">per game</span>
         </span>
         <span class="games-tile-videos" data-games-videos>
@@ -1288,8 +1285,8 @@
           <span class="games-tile-max" data-games-max hidden></span>
         </span>
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
-        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per single-player benchmark game (median ~10 minutes across finished runs)">
-          <span class="games-tile-time-val">4–20 min</span>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">10–31 min</span>
           <span class="games-tile-meta-lbl">per game</span>
         </span>
         <span class="games-tile-videos" data-games-videos>
@@ -1306,8 +1303,8 @@
           <span class="games-tile-value" data-games-total></span>
         </span>
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
-        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per automated multi-seat Hot Seat game">
-          <span class="games-tile-time-val">15–45 min</span>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">2–5 hrs</span>
           <span class="games-tile-meta-lbl">per game</span>
         </span>
         <span class="games-tile-videos" data-games-videos>
@@ -1553,7 +1550,8 @@
   // peak single UTC day (`max(daily)`) on self-play and Firaxis Single Player
   // Benchmarking (matching Charts/General's "Each day" bar chart and table),
   // the 7-day rolling trend line over the last eight weeks (General's own
-  // curve, ending in a dot today), and the count of YouTube videos posted to
+  // curve, ending in a dot today), how long a game takes where the record
+  // measured it (`time`), and the count of YouTube videos posted to
   // @civvis (`videos`). A kind the record does not hold keeps its row hidden,
   // and with no row the section stays hidden.
   (() => {
@@ -1567,8 +1565,19 @@
     const span = Number.isInteger(GAMES.span) && GAMES.span > 0 ? GAMES.span : 7;
     const fmt = (n) => Number(n).toLocaleString("en-US");
     const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
-    // The days the trend sparkline reads back over.
+    // The days the trend sparkline reads back over, the same for every row:
+    // a kind that began since stands at none until it did. Until 2026-12-22
+    // each line ran from its own first game, so sixteen days of one took the
+    // width of another's fifty-six.
     const TREND = 56;
+    const date = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
+    // The middle eight in ten games, in seconds under two minutes, in minutes
+    // under two hours and in hours from there: "4–6 s", "10–31 min", "2–5 hrs".
+    const clock = (secs) => (secs >= 7200 ? String(+(secs / 3600).toFixed(1)) + " hours" : secs < 120 ? (secs < 10 ? String(+secs.toFixed(1)) : String(Math.round(secs))) + " s" : (secs / 60 < 100 ? String(+(secs / 60).toFixed(1)) : fmt(Math.round(secs / 60))) + " min");
+    const range = (low, high) => {
+      const [unit, per] = high < 120 ? ["s", 1] : high < 7200 ? ["min", 60] : ["hrs", 3600], ends = [low, high].map((secs) => String(Math.max(1, Math.round(secs / per))));
+      return (ends[0] === ends[1] ? ends[0] : ends.join("–")) + " " + unit;
+    };
     let shown = 0;
     for (const [key, id] of [
       ["firaxis_self_play", "games-firaxis-self-play"],
@@ -1606,6 +1615,13 @@
           maxEl.hidden = true;
         }
       }
+      const timeEl = tile.querySelector("[data-games-time]"), took = part.time;
+      if (timeEl && took && Array.isArray(took.p) && took.p.length === 3 && took.p.every((secs) => Number.isFinite(secs) && secs > 0)) {
+        const [low, middle, high] = took.p;
+        timeEl.querySelector(".games-tile-time-val").textContent = range(low, high);
+        timeEl.title = "Half of the games take under " + clock(middle) + ", and eight in ten take " + clock(low) + " to " + clock(high)
+          + ": " + fmt(took.games) + " games timed, " + (took.from === took.to ? "" : date(took.from) + "–") + date(took.to);
+      }
       const videosEl = tile.querySelector("[data-games-videos]");
       if (videosEl) {
         const vids = Number.isFinite(part.videos) ? count(part.videos) : 0;
@@ -1620,7 +1636,7 @@
       let sum = 0;
       daily.forEach((games, at) => { sum += games - (at >= span ? daily[at - span] : 0); rolling.push(sum); });
       if (rolling.length && week !== null) rolling[rolling.length - 1] = week;
-      const trend = rolling.slice(-TREND);
+      const trend = rolling.length ? [...new Array(Math.max(0, TREND - rolling.length)).fill(0), ...rolling.slice(-TREND)] : [];
       spark.replaceChildren();
       if (trend.length > 1) {
         const W = Number(spark.getAttribute("width")) || 104, H = Number(spark.getAttribute("height")) || 36;
@@ -1631,7 +1647,7 @@
         let spanText = "Last " + trend.length + " days";
         if (/^\d{4}-\d{2}-\d{2}$/.test(String(part.from))) {
           const firstMs = Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10));
-          const startDay = new Date(firstMs + Math.max(0, rolling.length - trend.length) * DAY);
+          const startDay = new Date(firstMs + (rolling.length - trend.length) * DAY);
           const endDay = new Date(firstMs + (rolling.length - 1) * DAY);
           spanText = MONTHS[startDay.getUTCMonth()] + " " + startDay.getUTCDate() + "–" + MONTHS[endDay.getUTCMonth()] + " " + endDay.getUTCDate();
         }
@@ -2405,6 +2421,5 @@
   </script>
   <!-- Every script over this has run: the first paint was waiting for it
        (the `rel="expect"` link in the head). Nothing goes under it. -->
-  <span id="slots-read" hidden></span>
 </body>
 </html>

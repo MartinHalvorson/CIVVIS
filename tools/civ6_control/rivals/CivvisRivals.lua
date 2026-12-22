@@ -9,11 +9,31 @@ local settings
 -- engine is asking this copy of the mod for priorities.
 local answered, failed
 
+local function excluded(id)
+    if exclusions[id] ~= nil then return exclusions[id] end
+    local config = PlayerConfigurations[id]
+    local traits = {}
+    local leader, civ = config:GetLeaderTypeName(), config:GetCivilizationTypeName()
+    for row in GameInfo.LeaderTraits() do
+        if row.LeaderType == leader then traits[row.TraitType] = true end
+    end
+    for row in GameInfo.CivilizationTraits() do
+        if row.CivilizationType == civ then traits[row.TraitType] = true end
+    end
+    exclusions[id] = false
+    for row in GameInfo.ExcludedGreatPersonClasses() do
+        if row.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" and traits[row.TraitType] then
+            exclusions[id] = true
+        end
+    end
+    return exclusions[id]
+end
+
 local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
-    local mode = GameConfiguration.GetValue("CIVVIS_LINEUP")
-    if not victories[mode] and mode ~= "jack" then mode = "mixed" end
+    local mode = lineup
+    if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
@@ -30,32 +50,15 @@ local function getSettings()
     table.sort(order)
     local seat = {}
     for _, id in ipairs(order) do seat[id], seats = seats, seats + 1 end
-    settings = {
+    local config = {
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
         duel = duelTable(), seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
         speed = speed and speed.CostMultiplier or 100,
         goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
     }
+    config.openings = mixedOpenings(config, order, excluded)
+    settings = config
     return settings
-end
-
-local function excluded(id)
-    if exclusions[id] ~= nil then return exclusions[id] end
-    local config = PlayerConfigurations[id]
-    local traits = {}
-    for row in GameInfo.LeaderTraits() do
-        if row.LeaderType == config:GetLeaderTypeName() then traits[row.TraitType] = true end
-    end
-    for row in GameInfo.CivilizationTraits() do
-        if row.CivilizationType == config:GetCivilizationTypeName() then traits[row.TraitType] = true end
-    end
-    exclusions[id] = false
-    for row in GameInfo.ExcludedGreatPersonClasses() do
-        if row.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" and traits[row.TraitType] then
-            exclusions[id] = true
-        end
-    end
-    return exclusions[id]
 end
 
 -- A Prophet can be taken turns before the corresponding religion is
@@ -87,7 +90,8 @@ local function founding(id, config)
             count = count + 1
         end
     end
-    return nil, (not config.limit or count < config.limit) and not excluded(id) and prophetAvailable(id)
+    local open = (not config.limit or count < config.limit) and prophetAvailable(id)
+    return nil, open and not excluded(id), open
 end
 
 local function remember(player, turn, choice)
@@ -110,8 +114,8 @@ local function assess(player, turn)
     local opening, lane, since, guardUntil = string.match(player:GetProperty(memoryKey) or "",
         "^(%a+)|(%a+)|(%d+)|(%d+)$")
     local old = {opening = opening, lane = lane, since = tonumber(since), guardUntil = tonumber(guardUntil)}
-    local religion, canFound
-    if config.enabled.holy then religion, canFound = founding(id, config) end
+    local religion, canFound, raceOpen
+    if config.enabled.holy then religion, canFound, raceOpen = founding(id, config) end
     local s
     if ExposedMembers and ExposedMembers.CivvisRivalsObserve then
         local ok, result = pcall(ExposedMembers.CivvisRivalsObserve, id, religion)
@@ -124,6 +128,7 @@ local function assess(player, turn)
     s.founded, s.canFound = religion ~= nil, canFound
     s.statueOpen = GameInfo.Buildings.BUILDING_STATUE_LIBERTY ~= nil and not Game:GetProperty(statueKey)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
+    s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
     return plan(s, old)
 end
@@ -139,7 +144,7 @@ local function current(id)
         local ok, choice = pcall(assess, player, turn)
         if not ok then
             failed = turn
-            print("CIVVIS Rivals could not plan", id, turn, tostring(choice))
+            print("CIVVIS AI fix could not plan", id, turn, tostring(choice))
         else
             entry.choice = choice
         end
@@ -159,12 +164,13 @@ local function active(id, threshold)
     return yes
 end
 
-if localGame() then
+if civvisGame then
     if ExposedMembers then
         -- Never expose a seat ID, the number of opponents or their decisions.
         ExposedMembers.CivvisRivalsStatus = function()
             return settings and settings.mode, answered, failed
         end
+        ExposedMembers.CivvisAiFixBuild = build
     end
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
@@ -178,6 +184,9 @@ if localGame() then
         if statue and index == statue.Index then Game:SetProperty(statueKey, true) end
     end)
 else
-    if ExposedMembers then ExposedMembers.CivvisRivalsStatus = nil end
+    if ExposedMembers then
+        ExposedMembers.CivvisRivalsStatus = nil
+        ExposedMembers.CivvisAiFixBuild = nil
+    end
     GameEvents.CivvisRivalsActive.Add(function() return false end)
 end

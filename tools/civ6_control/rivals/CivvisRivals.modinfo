@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="4">
   <Properties>
-    <Name>CIVVIS Rivals</Name>
+    <Name>CIVVIS AI fix</Name>
     <Teaser>Face five CIVVIS playbooks in a regular game of Civilization VI.</Teaser>
-    <Description>Start a new single-player or local Hot Seat game with computer opponents. After a computer turn, open Reports → CIVVIS Rivals to check the connection and explore each playbook. Choose a lineup in Advanced Setup. No separate app or downloads required.</Description>
+    <Description>Open Single Player → Create Game. Choose AI defaults to CIVVIS - Mixed AI Strategies. Pick your difficulty and start with computer opponents. Switch to Firaxis (original AI) or face both in one game. Civ VI applies its usual bonuses. No separate app required.</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>

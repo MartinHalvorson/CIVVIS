@@ -1,6 +1,9 @@
 -- A new Reports button, no replacement of a stock UI script. This context
 -- also exposes the current seat's own measurements to its gameplay callback.
-if not localGame() then return end
+if not civvisGame then
+    if ExposedMembers then ExposedMembers.CivvisRivalsObserve = nil end
+    return
+end
 if ExposedMembers then ExposedMembers.CivvisRivalsObserve = observe end
 
 local books = {
@@ -67,33 +70,37 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed rivals", jack="JackOfAllTrades"}
+local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 local function connection()
     local badge = Controls.Connection
     local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
     local ok, mode, answered, failed
     if status then ok, mode, answered, failed = pcall(status) end
-    mode = mode or GameConfiguration.GetValue("CIVVIS_LINEUP")
+    mode = mode or lineup
     local prefix = (lineups[mode] or lineups.mixed) .. "   /   "
     local computer = false
     for _, player in ipairs(PlayerManager.GetAliveMajors()) do
         if eligible(player) then computer = true break end
     end
-    if not computer then
+    if not computer and mode == "split" then
+        badge:SetText("No CIVVIS opponents")
+        badge:SetToolTipString("No remaining computer opponent is using CIVVIS strategies.")
+        return
+    elseif not computer then
         badge:SetText("No computer opponents")
-        badge:SetToolTipString("In a new game, set each rival slot to Computer. Rivals leaves every Human slot alone.")
+        badge:SetToolTipString("In a new game, set each rival slot to Computer. AI fix leaves every Human slot alone.")
         return
     end
     if not ok then
         badge:SetText(prefix .. "Unconfirmed")
-        badge:SetToolTipString("Rivals cannot check the game script. Check Additional Content and start a new game with a computer opponent.")
+        badge:SetToolTipString("AI fix cannot check the game script. Check Additional Content and start a new game with a computer opponent.")
     elseif failed and (not answered or failed >= answered) then
         badge:SetText(prefix .. "Check setup")
-        badge:SetToolTipString("The planner had an error. Try a new game with Rivals as the only AI overhaul.")
+        badge:SetToolTipString("The planner had an error. Try a new game with AI fix as the only AI overhaul.")
     elseif answered then
         badge:SetText(prefix .. "Connected")
-        local tip = "Civ VI requested a strategy and Rivals answered on turn " .. answered .. ". Civ VI chooses the moves."
+        local tip = "Civ VI requested a strategy and AI fix answered on turn " .. answered .. ". Civ VI chooses the moves."
         if victories[mode] and not enabledVictories()[mode] then
             tip = tip .. " " .. labels[mode] .. " victory is disabled, so rivals will adapt."
         end
@@ -195,7 +202,7 @@ local function display(direction)
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."
-        or "Playbook guide   /   Choose your rivals in Advanced Setup")
+        or "Playbook guide   /   Create Game → Choose AI")
 end
 
 local function close()

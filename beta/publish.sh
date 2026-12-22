@@ -239,6 +239,23 @@ if [ -f "$size_tool" ]; then
   fi
 fi
 
+# The engine's brotli copy, started now and taken up with the others below.
+# Nothing after this line changes the engine, and at the slowest setting it is
+# one core's work for 47 s of the publish (2026-12-22), where every other file
+# of the viewer together is a second or two. Started last, as it was until
+# then, that was a wait at the end of each lane with the other cores idle.
+# Now the pages are filled and the openings baked beside it. Written outside
+# the lane until it is whole.
+engine_br_pid=""
+if command -v brotli >/dev/null; then
+  if [ -z "$scratch" ]; then
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+  fi
+  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
+  engine_br_pid=$!
+fi
+
 echo "==> assembling the pages"
 # The viewer's two scripts of its own are the lane's like the rest of it: the
 # shim speaks to the engine built above, so it has to be that revision's.
@@ -921,6 +938,31 @@ else
   echo "   npx is not installed; publishing the viewer scripts as written"
 fi
 
+# The scripts the page names are compiled while they download. A browser
+# compiles a script's functions one at a time, each on the page's own thread
+# the first time it is called, and a visit's first world calls 1,250 of them:
+# 38 ms of the freeze in which that world is drawn, four times that on a slow
+# computer. This line, the first of a script, has Chrome (136 and on) compile
+# all of them on another thread as the script comes in, 21 ms more there and
+# 31 ms less here; other browsers read a comment. The longest freeze of a visit
+# went from 781 to 710 ms with the processor held to a quarter, on first visits
+# and return visits alike (docs/VIEWER_SMOOTHNESS.md). A script the page writes
+# a tag for later (`data-lazy-script`) is left as it is: most visits never run
+# it. After the minifier, which would take the line out with the comments, and
+# before cache_bust.py reads what the files hold.
+python3 - "$out" <<'PY'
+import pathlib, re, sys
+
+out = pathlib.Path(sys.argv[1])
+HINT = "//# allFunctionsCalledOnLoad\n"
+page = (out / "index.html").read_text(encoding="utf-8")
+for name in dict.fromkeys(re.findall(r'<script src="(assets/[^"?#]+\.js)"></script>', page)):
+    script = out / name
+    text = script.read_text(encoding="utf-8")
+    if not text.startswith(HINT):
+        script.write_text(HINT + text, encoding="utf-8")
+PY
+
 # The landing and download pages are lane content too, so the same rule
 # holds: every link between pages stays inside the lane. Head's sources are
 # authored lane-relative already; these needles translate OLDER pinned
@@ -1123,6 +1165,7 @@ if command -v brotli >/dev/null; then
   [ "$jobs" -gt 8 ] && jobs=8
   br_pids=()
   while IFS= read -r file; do
+    [ "$file" != "$out/civvis.wasm" ] || continue
     case "$file" in *.wasm|*.js|*.json|*.css) ;; *) continue ;; esac
     (
       case "$file" in
@@ -1135,7 +1178,11 @@ if command -v brotli >/dev/null; then
       br_pids=()
     fi
   done < <(viewer_files)
-  for pid in "${br_pids[@]}"; do wait "$pid"; done
+  # The list is empty when the last batch was a full one, and the bash a Mac
+  # comes with (3.2) then stopped the script here, with 0 for its status.
+  for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
+  wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
+  mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
 fi
 # The engine has a gzip copy as well, and it is the only file that does.
 # Cloudflare Pages takes no file over 25 MiB and the engine is on its way

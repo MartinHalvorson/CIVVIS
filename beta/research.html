@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<link rel="expect" href="#slots-read" blocking="render">
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>Win Analytics · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS win analytics: who wins, how and when. Game length and victory type, the games against Civilization VI's own AI beside the CIVVIS self-play games, and the benchmark's win rate at each level.">
 <link rel="canonical" href="https://civvis.ai/charts/win-analytics/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -439,6 +441,7 @@
     #res-window-self_play .res-wide { display: none; }
     #res-window-self_play button { padding: 0 8px; }
   }
+  @media (max-width: 359px) { #res-window-self_play button, #res-window-ai button { padding: 0 4px; font-size: 11.5px; } }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* The level of Civilization VI's AI: a slider over the games against
      it, Lv 4 Prince to Lv 8 Deity (operator, 2026-11-22: "civvis vs lv 8
@@ -500,6 +503,16 @@
   .res-legend button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .res-legend button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .res-legend.is-filtered button[aria-pressed="false"] { opacity: 0.42; }
+  .res-legend small { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  /* What a side's charts come to, in a line, and under a chart against the
+     AI the key to its own colours: each victory's share of its games. The
+     one legend is a screen above them. */
+  .res-say { margin: 2px 0 6px; color: var(--text); font-size: 13.5px; line-height: 1.45; }
+  .res-say[hidden], .res-mix[hidden] { display: none; }
+  .res-say b { color: #fff; font-weight: 700; }
+  .res-mix { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
+  .res-mix li { display: inline-flex; align-items: center; gap: 6px; }
+  .res-mix b { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
   .res-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
   .res-linekey { width: 16px; height: 2px; border-radius: 1px; flex: none; }
   .res-median { stroke: rgba(255, 255, 255, 0.72); stroke-width: 1.25; stroke-dasharray: 3 3; pointer-events: none; }
@@ -608,7 +621,9 @@
   /* On a phone a cell is two lines, the rate over its games, a heading
      loses its "Last" and a level its name, so the four windows are on
      screen without the table scrolling in its card, down to 320px. */
-  @media (max-width: 479px) {
+  /* On a phone, and in a small window that still has two to a row, where
+     the last column stood 7 to 58 px out. */
+  @media (max-width: 519px), (min-width: 860px) and (max-width: 1079px) {
     .res-rates { border-spacing: 2px; }
     .res-rates th { padding-right: 5px; }
     .res-rates td { padding: 6px 5px; font-size: 13.5px; line-height: 1.25; }
@@ -749,6 +764,7 @@
     <p class="intro">
       Who wins, how and when: CIVVIS against <cite>Civilization VI</cite>&#8217;s own AI, and against itself.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The figures. `beta/publish.sh` fills the slot below, the
          `research-data` slot (`beta/research_page.py`), with the games'
@@ -932,6 +948,7 @@
             </div>
             <div class="res-kind" id="res-kind-self_play">
               <h3 class="res-kind-title"><span data-title>Every victory</span> <small data-count></small></h3>
+              <p class="res-say" id="res-say-self_play" hidden></p>
               <div class="res-plot" data-plot></div>
             </div>
           </div>
@@ -976,16 +993,20 @@
             </div>
           </header>
           <div class="res-section">
+            <p class="res-say" id="res-say-ai" hidden></p>
             <div class="res-kind" id="res-kind-ai">
               <h3 class="res-kind-title"><span data-title>Turn Length and Victory Type Histogram of All Games</span> <small data-count></small></h3>
+              <ul class="res-mix" data-mix hidden></ul>
               <div class="res-plot" data-plot></div>
             </div>
             <div class="res-kind" id="res-kind-ai-rival">
               <h3 class="res-kind-title"><span data-title>Deity AI wins</span> <small data-count></small></h3>
+              <ul class="res-mix" data-mix hidden></ul>
               <div class="res-plot" data-plot></div>
             </div>
             <div class="res-kind" id="res-kind-ai-civvis">
               <h3 class="res-kind-title"><span data-title>CIVVIS wins against Deity AI</span> <small data-count></small></h3>
+              <ul class="res-mix" data-mix hidden></ul>
               <div class="res-plot" data-plot></div>
             </div>
             <details class="fine">
@@ -997,6 +1018,7 @@
               The games against Civilization VI&#8217;s own AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
+              The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
           </div>
@@ -1193,7 +1215,7 @@
       btn.title = "Show only " + NAMES[v] + " victories (click again for all)";
       const swatch = el("span", "res-swatch");
       swatch.style.background = colour(v);
-      btn.append(swatch, NAMES[v]);
+      btn.append(swatch, NAMES[v], el("small"));
       btn.addEventListener("click", () => {
         onlyVictory = onlyVictory === v ? null : v;
         legend.classList.toggle("is-filtered", !!onlyVictory);
@@ -1243,6 +1265,86 @@
       const med = medianTurn(w, chart.side, active);
       return { w, active, bins, totals, games, med };
     };
+    // ---- What the charts come to, in words (2026-12-22): how each side
+    // wins, and what the tall columns are. Each is worked out from the
+    // games on the page, so it follows the level and the window chosen, and
+    // a side with fewer than `LEAST` wins is said to have too few.
+    const LEAST = 10;
+    const plus = (counts) => counts.reduce((sum, n) => sum + (Number(n) || 0), 0);
+    const wins = (w, side) => {
+      const by = VICTORIES.map((v) => ({ v, n: plus(sided(w.victories[v], side)) })).filter((r) => r.n > 0);
+      return { by, n: by.reduce((sum, r) => sum + r.n, 0) };
+    };
+    // The victories that make up three quarters of a side's wins, at most three.
+    const ways = (side) => {
+      const named = [];
+      let held = 0;
+      for (const r of side.by.slice().sort((a, b) => b.n - a.n)) {
+        if (held >= 0.75 * side.n || named.length === 3) break;
+        named.push(r);
+        held += r.n;
+      }
+      return named;
+    };
+    const listed = (words) => (words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1]);
+    const sayAi = () => {
+      const node = document.getElementById("res-say-ai"), w = win("ai");
+      node.replaceChildren();
+      const rival = w && w.games ? wins(w, "rival") : { n: 0 }, own = w && w.games ? wins(w, "civvis") : { n: 0 };
+      node.hidden = Math.max(rival.n, own.n) < LEAST;
+      if (node.hidden) return;
+      const by = (side) => listed(ways(side).map((r) => NAMES[r.v] + " (" + pct(r.n / side.n) + ")"));
+      const few = (who, n) => " " + who + (n ? " won only " + fmt(n) + (n === 1 ? " game" : " games") + ": too few to say how." : " won none.");
+      const ai = worded("The {rung} AI");
+      const said = [];
+      if (rival.n >= LEAST) said.push(ai + " wins by " + by(rival) + ".");
+      if (own.n >= LEAST) {
+        const sooner = rival.n >= LEAST ? medianTurn(w, "rival", VICTORIES) - medianTurn(w, "civvis", VICTORIES) : 0;
+        said.push("CIVVIS wins by " + by(own) + (Math.abs(sooner) >= 3 ? ", typically " + Math.abs(sooner) + " turns " + (sooner > 0 ? "sooner" : "later") : "") + ".");
+      }
+      node.append(el("b", "", said.join(" ")));
+      if (rival.n < LEAST) node.append(few(ai, rival.n));
+      if (own.n < LEAST) node.append(few("CIVVIS", own.n));
+      // Where CIVVIS's wins are Diplomatic and Religious, the table over
+      // the graphs that plays with both off says what is left of them.
+      if (own.n >= LEAST && ways(own).map((r) => r.v).sort().join() === "diplomatic,religious") {
+        const table = (data.tournament_rates && data.tournament_rates.tables && data.tournament_rates.tables.religion_off) || {};
+        const row = (table.levels || []).find((r) => String(r.level) === state.level);
+        const cell = row && (row.windows || []).find((c) => String(c.days == null ? "all" : c.days) === state.windows.ai);
+        if (cell && cell.games >= 2 * LEAST) node.append(" With both switched off, it won " + fmt(cell.wins) + " of " + fmt(cell.games) + " tournament games.");
+      }
+    };
+    // A Diplomatic victory is decided by a World Congress vote, and at
+    // Online speed one comes every 20 turns (docs/FIDELITY.md), so its
+    // columns stand far over their neighbours. Said when the three tallest
+    // turns are votes apart and hold half of them.
+    const saySelf = () => {
+      const node = document.getElementById("res-say-self_play"), w = win("self_play");
+      const turns = w ? sided(w.victories.diplomatic, "all").map((n) => Number(n) || 0) : [], n = plus(turns);
+      const peaks = turns.map((_, i) => i).sort((a, b) => turns[b] - turns[a]).slice(0, 3).sort((a, b) => a - b);
+      const held = plus(peaks.map((i) => turns[i]));
+      node.replaceChildren();
+      node.hidden = (onlyVictory && onlyVictory !== "diplomatic") || n < 100 || held < n / 2 || new Set(peaks.map((i) => i % 20)).size > 1;
+      if (node.hidden) return;
+      node.append(el("b", "", "The green spikes are World Congress votes."),
+        " " + pct(held / n) + " of Diplomatic victories land on turns " + listed(peaks.map((i) => String(i + 1))) + ".");
+    };
+    // A chart's own key: each victory's share of its games. Isolating one
+    // victory says its share beside the title instead.
+    const drawMix = (box, s, chart) => {
+      const mix = box.querySelector("[data-mix]");
+      if (!mix) return;
+      mix.replaceChildren();
+      mix.hidden = !s || !s.games || !!onlyVictory;
+      if (mix.hidden) return;
+      for (const r of wins(s.w, chart.side).by) {
+        const item = el("li"), swatch = el("span", "res-swatch");
+        swatch.style.background = colour(r.v);
+        item.append(swatch, NAMES[r.v], el("b", "", pct(r.n / s.games)));
+        item.title = fmt(r.n) + " of " + fmt(s.games) + " · med t" + medianTurn(s.w, chart.side, [r.v]);
+        mix.append(item);
+      }
+    };
     const drawStacks = (chart, ymax) => {
       const box = document.getElementById("res-kind-" + chart.id);
       const plot = box.querySelector("[data-plot]");
@@ -1253,6 +1355,7 @@
       box.hidden = !s && chart.kind === "ai" && chart.side !== "all";
       box.querySelector("[data-title]").textContent = worded(chart.head);
       if (onlyVictory) box.querySelector("[data-title]").textContent += " · " + NAMES[onlyVictory];
+      drawMix(box, s, chart);
       const tally = box.querySelector("[data-count]");
       const medText = s && s.med != null ? " · med t" + s.med : "";
       tally.textContent = !s ? ""
@@ -1270,7 +1373,7 @@
       // counts back from the level's own newest game: none here is none yet.
       if (!s) { plot.append(el("p", "is-none", chart.kind === "ai" ? worded("No games against the {level} AI yet.") : "No games of this kind in the window.")); return; }
       if (!s.games) { plot.append(el("p", "is-none", onlyVictory ? "No " + NAMES[onlyVictory] + " victories in this window." : worded(chart.none))); return; }
-      const width = Math.max(280, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 16, b: 38 };
+      const width = Math.max(220, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 16, b: 38 };
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const top = s.active.map((v) => NAMES[v] + " " + pct1(s.bins[v].reduce((sum, n) => sum + n, 0) / s.w.games)).join(", ");
       root.setAttribute("aria-label", worded(chart.label) + ": " + fmt(s.games) + (chart.side === "all" && !onlyVictory ? "" : " of " + fmt(s.w.games))
@@ -1350,7 +1453,7 @@
         root.append(tag);
       }
       const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 3, "text-anchor": "middle" });
-      title.textContent = "Online game turn" + (turnFrom ? ", from turn " + turnFrom : "") + " · a column is " + state.span + " turns";
+      title.textContent = (width < 300 ? "Online turn" : "Online game turn" + (turnFrom ? ", from turn " + turnFrom : "")) + " · a column is " + state.span + " turns";
       root.append(title);
       plot.append(root);
     };
@@ -1491,6 +1594,11 @@
         ymax[chart.kind] = Math.max(ymax[chart.kind] || 0, s ? Math.max(...s.totals) / s.w.games : 0);
       }
       for (const chart of CHARTS) drawStacks(chart, ymax[chart.kind]);
+      sayAi();
+      saySelf();
+      // The legend stands in self-play's panel: beside each name, its share there.
+      const own = win("self_play");
+      for (const [v, b] of Object.entries(legendButtons)) b.querySelector("small").textContent = own && own.games ? pct(plus(sided(own.victories[v], "all")) / own.games) : "";
     };
     const render = () => { notes(); draw(); };
 
@@ -1554,6 +1662,5 @@
   })();
   </script>
 
-  <span id="slots-read" hidden></span>
 </body>
 </html>

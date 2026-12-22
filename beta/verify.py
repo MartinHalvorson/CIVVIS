@@ -1318,6 +1318,26 @@ for (const name of names) {
 """
 
 
+#: What a filled page's record says of a file beside the page that it asks
+#: for: Civ Analytics' tables (`civs_page.split`).
+REST_FILE = re.compile(r'"rest":\s*"([^"/]+\.json)"')
+
+
+def rest_problem(folder: pathlib.Path, pages: list) -> str | None:
+    """Why a chart page's filters would find nothing, if they would: a page
+    that keeps some of its figures in a file has that file beside it, whole."""
+    for name in pages:
+        page = folder / name / "index.html"
+        for rest in REST_FILE.findall(page.read_text(encoding="utf-8") if page.is_file() else ""):
+            try:
+                whole = json.loads((page.parent / rest).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return f"{name} asks for {rest}, and it is not there or cannot be read"
+            if not isinstance(whole, dict) or not whole.get("tables"):
+                return f"{name} asks for {rest}, and it holds no tables"
+    return None
+
+
 def bank_copies_problem(folder: pathlib.Path, names: list) -> str | None:
     """What is wrong with the brotli copies beside the bank's gzip files
     `names` in `folder`, or `None` when each is its file's text."""
@@ -1672,6 +1692,11 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+
+    problem = rest_problem(dist / lane, pages)
+    if problem:
+        print(f"    {problem}", file=sys.stderr)
+        return 1
 
     print(
         f"    the viewer is relative-pathed for /{lane}; JS, WASM, and atlases are content-versioned"
