@@ -8,9 +8,11 @@ played, so most of what is held here is a game that must NOT count.
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -21,7 +23,7 @@ sys.path.insert(0, str(HERE))
 import civ6_ai_fix_bench as bench  # noqa: E402
 import civ6_play  # noqa: E402
 import live_status  # noqa: E402
-from civ6_control import rival_mods, rivals  # noqa: E402
+from civ6_control import install, rival_mods, rivals  # noqa: E402
 
 
 def major(seat: int, fix: bool, **values) -> dict:
@@ -177,6 +179,79 @@ class Playing(unittest.TestCase):
     def test_each_lineup_plays_both_deals_of_the_seats(self) -> None:
         self.assertEqual([bench.lineup(i, ["mixed", "strong"]) for i in range(6)],
                          ["mixed", "mixed", "strong", "strong", "mixed", "mixed"])
+
+    def test_choose_ai_reaches_the_actual_create_game_database(self) -> None:
+        # Run the files referenced by the installed FrontEnd action. A value in
+        # the control Lua alone cannot change the Create Game screen on macOS.
+        for mode in ("strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "mixed"):
+            words = bench.command((1, 3, 5), mode, "DIFFICULTY_DEITY", [])[2:]
+            args = civ6_play.build_parser().parse_args(words)
+            self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp)
+                install._write_mod(target, civ6_play.build_config(args))
+                control = ET.parse(target / "CivvisControl.modinfo")
+                actions = control.findall("FrontEndActions/UpdateDatabase")
+                files = {file.text for file in control.findall("Files/File")}
+                additions = [a for a in actions if a.get("id") != "CivvisControlSetupDefaults"]
+                self.assertEqual(len(additions), int(mode != "mixed"), mode)
+                for published in (True, False):
+                    with self.subTest(mode=mode, published=published), sqlite3.connect(":memory:") as db:
+                        db.executescript("""
+                            CREATE TABLE Parameters(ParameterId PRIMARY KEY, Name, Description, Domain,
+                                DefaultValue, ConfigurationGroup, ConfigurationId, GroupId, SortIndex,
+                                SupportsLANMultiplayer, SupportsInternetMultiplayer, SupportsPlayByCloud,
+                                Visible DEFAULT 1);
+                            CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex);
+                            CREATE TABLE ParameterDependencies(ParameterId, ConfigurationGroup,
+                                ConfigurationId, Operator, ConfigurationValue);
+                            INSERT INTO Parameters (ParameterId, DefaultValue)
+                                VALUES ('GameDifficulty', 'DIFFICULTY_DEITY');
+                        """)
+                        if published:
+                            db.executescript((rivals.SOURCE / "CivvisSetup.sql").read_text())
+                        for action in additions:
+                            self.assertGreater(int(action.findtext("Properties/LoadOrder", "0")), 0)
+                            name = action.findtext("File")
+                            self.assertIn(name, files)
+                            db.executescript((target / name).read_text())
+                        rows = db.execute("""
+                            SELECT p.DefaultValue, p.Visible FROM Parameters p
+                            JOIN DomainValues v ON v.Domain = p.Domain AND v.Value = p.DefaultValue
+                            WHERE p.ConfigurationGroup = 'Game' AND p.ConfigurationId = 'CIVVIS_LINEUP'
+                        """).fetchall()
+                        want = [(mode, int(published))] if published or mode != "mixed" else []
+                        self.assertEqual(rows, want)
+                        difficulty = db.execute("SELECT DefaultValue FROM Parameters WHERE "
+                                                "ParameterId='GameDifficulty'").fetchone()
+                        self.assertEqual(difficulty, ("DIFFICULTY_DEITY",))
+
+    def test_only_explicit_benchmarks_get_a_lineup_override(self) -> None:
+        values = {"GameValues": {"CIVVIS_LINEUP": "holy"}}
+        for other in ({}, {"AiFixSeats": "1"}, {"FiraxisSelfPlay": True},
+                      {"FiraxisSelfPlay": True, "AiFixSeats": "1", "GameValues": {}}):
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp)
+                install._write_mod(target, {**values, **other})
+                self.assertEqual((target / "CivvisControl.modinfo").read_bytes(),
+                                 (install.MOD_SOURCE / "CivvisControl.modinfo").read_bytes())
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            install._write_mod(Path(tmp), {"FiraxisSelfPlay": True, "AiFixSeats": "1",
+                                          "GameValues": {"CIVVIS_LINEUP": "not-a-lineup"}})
+
+    def test_autoplay_confirms_the_requested_lineup(self) -> None:
+        for wanted, observed, mismatch in (("strong", "strong", False), ("strong", "mixed", True),
+                                            ("holy", None, True), (None, None, False)):
+            row = {"kind": "autoplay", "ctx": "agent", "started": True}
+            if observed:
+                row["ai_fix_lineup"] = observed
+            reading = {"requested_lineup": wanted}
+            civ6_play.firaxis_self_play_note(reading, row)
+            self.assertEqual(reading["autoplay"].get("ai_fix_lineup"), observed)
+            self.assertEqual(reading["autoplay"].get("requested_lineup"), wanted)
+            self.assertEqual(bool(reading["autoplay"].get("lineup_error")), mismatch)
+            self.assertTrue(reading["autoplay"]["started"])
+            self.assertNotIn("lineup_error", row)
 
     def test_the_autoplay_seat_and_nonsense_are_refused(self) -> None:
         for seats in ("0,1", "", "one", "1,,2", "-1"):
