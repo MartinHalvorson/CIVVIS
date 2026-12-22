@@ -44,7 +44,6 @@ SLOT = re.compile(r'<script type="application/json" id="([\w-]+)">\s*(.*?)\s*</s
 SIDEWAYS = {
     "tournaments.html": ("tour-reel",),
     "interpretability.html": ("res-scroll",),
-    "random.html": ("civ-gap-wide", "res-scroll", "elo-scroll"),
 }
 
 #: With every fold open, each box that hides some of what is in it.
