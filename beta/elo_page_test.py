@@ -1040,11 +1040,11 @@ class Testable(unittest.TestCase):
         self.assertEqual(PAGE.count(said), 1)
         self.assertIn("data.unlisted", PAGE)
         self.assertNotIn(said, tournaments)
-        self.assertIn("Only the strategies that can also be \"\n        + \"tested in Civilization VI are listed. ", tournaments)
+        self.assertIn("Only the strategies Civilization VI can test are listed.", tournaments)
         self.assertIn("Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>", PAGE)
         self.assertEqual(PAGE.count("The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."), 2)
         self.assertNotIn("top 10", PAGE)
-        self.assertIn("Only the strategies that can also be \"\n        + \"tested in Civilization VI are listed. ", landing)
+        self.assertIn("Only the strategies Civilization VI can test are listed.", landing)
 
 
 class Agents(unittest.TestCase):
