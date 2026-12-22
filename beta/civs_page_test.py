@@ -185,10 +185,12 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<h3 class="rank-title" id="civ-techs-title">Techs, in the order CIVVIS really researched them</h3>', part)
         # The techs sort by the order they were really researched, how often
         # one came before the others, how far ahead of the tree, and the win
-        # rate when early; the cards best win rate first, by the column picked.
+        # rate when early; the cards by the part of their edge that is
+        # outside its margin, or best win rate first by the column picked.
         for sort in ("order", "before", "ahead", "early"):
             self.assertIn(f'<button type="button" data-value="{sort}"', part)
-        self.assertIn('const sorts = { cards: "any", techs: "order" };', PAGE)
+        self.assertIn('const sorts = { cards: "edge", techs: "order" };', PAGE)
+        self.assertIn('key === "edge" ? r.sure', PAGE)
         self.assertIn("rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a)", PAGE)
         self.assertIn("techsChart();\n        cardsChart();", PAGE)
         self.assertIn('let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];', PAGE)
@@ -201,6 +203,39 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("a game that ends early never reaches a late card", PAGE)
         self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+
+    def test_a_column_and_its_interval_are_drawn_to_one_scale(self):
+        # Until 2026-12-22 the interval was a share of a height 20px less
+        # than the column's, so it stood a sixth too low beside it. Both, and
+        # the rate over them, are `share` of the same box.
+        script = PAGE[PAGE.index("const chart = (box, tally, city) => {"):PAGE.index("// A list of win rates, best first")]
+        self.assertIn('const share = (rate) => (100 * Math.min(1, rate / top)).toFixed(2) + "%";', script)
+        for drawn in ("bar.style.height = b.games ? share(rates[i])", "whisker.style.bottom = share(ci[0]);",
+                      'whisker.style.top = "calc(100% - " + share(ci[1]) + ")";', 'cap.style.bottom = ci ? share(ci[1]) : "0";'):
+            self.assertIn(drawn, script)
+        # The hairline is in the plot, whose padding is over the columns.
+        self.assertEqual(re.findall(r"100% - (\d+)px", script), ["20"])
+        self.assertIn("padding-top: 20px;", PAGE[PAGE.index(".civ-plot {"):].split("}")[0])
+        for part in (".civ-bar {", ".civ-ci {", ".civ-cap {"):
+            self.assertIn("position: absolute;", PAGE[PAGE.index(part):].split("}")[0])
+
+    def test_an_edge_inside_its_margin_is_not_said_to_be_one(self):
+        # The page's own sum, run here on its figures: a card that never won
+        # in a dozen games is no worse than chance, one that never won in a
+        # hundred is, and a card of few games does not lead one of many.
+        def edge_of(edge: float, rate: float, games: int) -> tuple[float, float]:
+            n = games + 4
+            p = (rate * games + 2) / n
+            margin = 1.96 * (p * (1 - p) / n) ** 0.5
+            return margin, (1 if edge > 0 else -1) * max(0.0, abs(edge) - margin)
+
+        self.assertIn("const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);", PAGE)
+        self.assertIn("sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin)", PAGE)
+        self.assertEqual(edge_of(-0.085, 0.0, 12)[1], 0)
+        self.assertLess(edge_of(-0.094, 0.0, 109)[1], 0)
+        self.assertGreater(edge_of(0.10, 0.22, 222)[1], edge_of(0.12, 0.25, 28)[1])
+        self.assertIn('r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"', PAGE)
+        self.assertIn("about one in twenty passes by luck", PAGE)
 
     def test_the_spans_of_counts_cover_every_count_once(self):
         # The cities at turn 50 and the science at turn 100 are counts, not
@@ -586,11 +621,21 @@ class TheRecord(unittest.TestCase):
             repo = ledger(scratch, rows, runs)
             out = civs_page.game_rows(repo, rows, held)
         self.assertEqual(out["capital_settlement"], {
-            1: {"games": 3, "wins": 2}, 2: {"games": 1, "wins": 0},
-            3: {"games": 1, "wins": 1}, 4: {"games": 1, "wins": 0},
-            5: {"games": 1, "wins": 1},
+            # Deity won 3 of its 5 games here and Emperor 1 of its 2.
+            1: {"games": 3, "wins": 2, "par": round((0.6 + 0.6 + 0.5) / 3, 4)}, 2: {"games": 1, "wins": 0, "par": 0.5},
+            3: {"games": 1, "wins": 1, "par": 0.6}, 4: {"games": 1, "wins": 0, "par": 0.6},
+            5: {"games": 1, "wins": 1, "par": 0.6},
         })
 
+    def test_a_turn_s_par_is_what_its_levels_alone_would_win(self):
+        # Turn 1 looks three times as good as turn 2, and is not: it was
+        # played at Prince, and at each level the two turns won alike.
+        settled = {(1, 4): [90, 45], (1, 8): [10, 1], (2, 4): [10, 5], (2, 8): [90, 9]}
+        out = civs_page.level_pars(settled)
+        self.assertEqual((out[1], out[2]), ({"games": 100, "wins": 46, "par": 0.46}, {"games": 100, "wins": 14, "par": 0.14}))
+        self.assertEqual(out[3], {"games": 0, "wins": 0, "par": None})
+        self.assertEqual(list(out), list(civs_page.CAPITAL_TURNS))
+        self.assertIn('"Par " + (100 * par).toFixed(1) + "%"', PAGE)
 
     def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
         count = civs_page.settlers_for_army
