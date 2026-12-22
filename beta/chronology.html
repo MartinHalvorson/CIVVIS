@@ -428,7 +428,12 @@
     .chr-tile { padding: 10px 11px 9px; }
     .chr-tile-now { font-size: 21px; }
   }
-  .chr-tile { position: relative; overflow: hidden; min-width: 0; padding: 14px 16px 13px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
+  .chr-tile { position: relative; overflow: hidden; min-width: 0; padding: 14px 16px 13px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
+  .chr-tile:hover, .chr-tile:focus-visible { border-color: var(--border-strong); outline: none; }
+  .chr-tile.is-picked { border-color: rgba(108, 179, 240, 0.55); box-shadow: 0 0 0 1px rgba(108, 179, 240, 0.3), var(--shadow-card); }
+  .chr-empty-filter { margin: 14px 0 4px; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .chr-empty-filter button { min-height: 30px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px var(--sans); cursor: pointer; }
+  .chr-empty-filter button:hover { color: #fff; border-color: var(--accent); }
   .chr-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, rgba(102, 192, 244, 0.4), rgba(215, 182, 106, 0.25), transparent 82%); opacity: 0.85; }
   .chr-tile-label { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
   .chr-tile-now { margin: 5px 0 0; color: #fff; font-size: 26px; font-weight: 700; line-height: 1.15; }
@@ -726,20 +731,39 @@
       && (!state.query || `${milestone.title} ${milestone.detail || ""} ${milestone.date}`.toLowerCase().includes(state.query)));
     const swatch = key => el("span", `chr-swatch chr-${key}`);
 
-    // ---- The progress row.
+    // ---- The progress row (clicking a tile filters to its category).
     const tiles = document.getElementById("chr-tiles");
+    const tileNodes = [];
     for (const figure of Array.isArray(data.progress) ? data.progress : []) {
       if (!named.has(figure.category)) continue;
       const tile = el("li", "chr-tile");
+      tile.tabIndex = 0;
+      tile.dataset.category = figure.category;
       const label = el("p", "chr-tile-label");
       label.append(swatch(figure.category), el("span", "", figure.label));
       tile.append(label, el("p", "chr-tile-now", figure.now), el("p", "chr-tile-was", `from ${figure.was}`), el("p", "chr-tile-span", figure.span));
-      tile.title = named.get(figure.category).name;
+      tile.title = `${named.get(figure.category).name} (click to filter)`;
+      const toggleCat = () => {
+        state.category = state.category === figure.category ? "all" : figure.category;
+        syncSwitches();
+        draw();
+      };
+      tile.addEventListener("click", toggleCat);
+      tile.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleCat(); }
+      });
       tiles.append(tile);
+      tileNodes.push(tile);
     }
 
     // ---- The switches.
     const cats = document.getElementById("chr-cats");
+    const syncSwitches = () => {
+      for (const other of cats.querySelectorAll("button[data-category]")) {
+        other.setAttribute("aria-pressed", String(other.dataset.category === state.category));
+      }
+      for (const t of tileNodes) t.classList.toggle("is-picked", state.category === t.dataset.category);
+    };
     const pick = (key, name, count) => {
       const button = el("button");
       button.type = "button";
@@ -756,7 +780,7 @@
       const button = event.target.closest("button[data-category]");
       if (!button) return;
       state.category = button.dataset.category;
-      for (const other of cats.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
+      syncSwitches();
       draw();
     });
     const order = document.getElementById("chr-order");
@@ -830,10 +854,29 @@
       let y = 0;
       const grid = svg("g", { class: "chr-grid" });
       chart.append(grid);
+      const markByAt = new Map();
       for (const lane of lanes) {
         const top = y;
         const head = wide ? 0 : 20;
-        const band = lane.named ? 20 : 8;
+        // Pre-compute non-overlapping label rows for major milestones in this lane.
+        const labeled = lane.placed
+          .filter(dot => dot.milestone.major && dot.milestone.label)
+          .slice()
+          .sort((a, b) => a.cx - b.cx);
+        const rowEnds = [];
+        const labelSpecs = labeled.map(dot => {
+          const anchor = dot.cx < left + (right - left) * 0.25 ? "start" : dot.cx > left + (right - left) * 0.75 ? "end" : "middle";
+          const lx = anchor === "start" ? Math.max(left, dot.cx - BIG) : anchor === "end" ? Math.min(right, dot.cx + BIG) : dot.cx;
+          const estW = dot.milestone.label.length * 6.5 + 8;
+          const x0 = anchor === "start" ? lx : anchor === "end" ? lx - estW : lx - estW / 2;
+          const x1 = x0 + estW;
+          let lrow = 0;
+          while (lrow < rowEnds.length && rowEnds[lrow] > x0) lrow += 1;
+          rowEnds[lrow] = x1;
+          return { dot, anchor, lx, lrow };
+        });
+        const labelRows = rowEnds.length;
+        const band = labelRows ? 8 + labelRows * 14 : 8;
         const bottom = top + head + band + lane.rows * STEP + 8;
         const count = `${lane.placed.length}`;
         if (wide) {
@@ -851,10 +894,8 @@
         const base = bottom - 8 - R;
         for (const dot of lane.placed) dot.cy = base - dot.row * STEP;
         // Names first, so a dot is drawn over a line that ends on it.
-        for (const dot of lane.placed.filter(dot => dot.milestone.major && dot.milestone.label)) {
-          const anchor = dot.cx < left + (right - left) * 0.3 ? "start" : dot.cx > left + (right - left) * 0.7 ? "end" : "middle";
-          const lx = anchor === "start" ? dot.cx - BIG : anchor === "end" ? dot.cx + BIG : dot.cx;
-          const ly = top + head + 12;
+        for (const { dot, anchor, lx, lrow } of labelSpecs) {
+          const ly = top + head + 12 + lrow * 14;
           chart.append(svg("line", { class: "chr-leader", x1: dot.cx, x2: dot.cx, y1: ly + 4, y2: dot.cy - dot.r - 1 }));
           const label = svg("text", { class: "chr-label", x: lx, y: ly, "text-anchor": anchor });
           label.textContent = dot.milestone.label;
@@ -874,9 +915,11 @@
           mark.addEventListener("pointerleave", hide);
           mark.addEventListener("blur", hide);
           chart.append(mark);
+          markByAt.set(milestone.at, { mark, dot, category: lane.category });
         }
         y = bottom + 1;
       }
+      chart._markByAt = markByAt;
       // The months: a faint rule down every row at each month's first day,
       // named once, under the last row. The first day is named too, where
       // the first month's rule leaves its name room.
@@ -888,8 +931,10 @@
         const gx = Math.round(left + (at.getTime() - t0) / (t1 - t0) * (right - left)) + 0.5;
         if (firstRule === null) firstRule = gx;
         grid.append(svg("line", { x1: gx, x2: gx, y1: 0, y2: y }));
-        const tick = svg("text", { class: "chr-tick", x: gx + 4, y: y + 14 });
-        tick.textContent = MONTHS[at.getUTCMonth()].slice(0, 3) + (at.getUTCMonth() === 0 ? ` ${at.getUTCFullYear()}` : "");
+        const txt = MONTHS[at.getUTCMonth()].slice(0, 3) + (at.getUTCMonth() === 0 ? ` ${at.getUTCFullYear()}` : "");
+        const nearRight = gx + txt.length * 6.5 + 6 > W;
+        const tick = svg("text", { class: "chr-tick", x: nearRight ? gx - 4 : gx + 4, y: y + 14, "text-anchor": nearRight ? "end" : "start" });
+        tick.textContent = txt;
         chart.append(tick);
       }
       if (firstRule === null || firstRule - left >= 70) {
@@ -915,7 +960,7 @@
       const leftAt = Math.max(0, Math.min(width - w, dot.cx - w / 2));
       const above = dot.cy - dot.r - 8 - h;
       tip.style.left = `${leftAt}px`;
-      tip.style.top = `${above >= -40 ? above : dot.cy + dot.r + 8}px`;
+      tip.style.top = `${above >= 0 ? above : dot.cy + dot.r + 8}px`;
     }
     function hide() {
       tip.hidden = true;
@@ -924,9 +969,28 @@
 
     // ---- The list.
     const months = document.getElementById("chr-months");
+    function resetFilters() {
+      state.category = "all";
+      state.major = false;
+      state.query = "";
+      if (majorBtn) majorBtn.setAttribute("aria-pressed", "false");
+      if (searchInput) searchInput.value = "";
+      syncSwitches();
+      draw();
+    }
     function list() {
       months.textContent = "";
       const rows = shown().slice();
+      if (!rows.length) {
+        const empty = el("div", "chr-empty-filter");
+        empty.append(el("span", "", "No milestones match the current filters."));
+        const btn = el("button", "", "Reset filters");
+        btn.type = "button";
+        btn.addEventListener("click", resetFilters);
+        empty.append(btn);
+        months.append(empty);
+        return;
+      }
       if (state.order === "newest") rows.reverse();
       let heading = "", into = null;
       for (const milestone of rows) {
@@ -939,6 +1003,14 @@
         }
         const item = el("li", "chr-item");
         item.id = `chr-m-${milestone.at}`;
+        item.addEventListener("pointerenter", () => {
+          const m = chart._markByAt && chart._markByAt.get(milestone.at);
+          if (m) m.mark.classList.add("is-on");
+        });
+        item.addEventListener("pointerleave", () => {
+          const m = chart._markByAt && chart._markByAt.get(milestone.at);
+          if (m) m.mark.classList.remove("is-on");
+        });
         const when = el("time", "chr-item-date", short(milestone.date));
         when.dateTime = milestone.date;
         const body = el("div", "chr-item-body");
@@ -970,9 +1042,17 @@
       const rows = shown();
       const counted = document.getElementById("chr-counted");
       const span = `${data.from} to ${data.to}`;
-      counted.textContent = state.category === "all"
-        ? `${rows.length} milestones in ${data.days} days, ${span}.`
-        : `${rows.length} of ${milestones.length} milestones: ${named.get(state.category).name}. ${named.get(state.category).says}`;
+      const filtered = state.category !== "all" || state.major || !!state.query;
+      if (!filtered) {
+        counted.textContent = `${rows.length} milestones in ${data.days} days, ${span}.`;
+        return;
+      }
+      const tags = [];
+      if (state.category !== "all") tags.push(named.get(state.category).name);
+      if (state.major) tags.push("major only");
+      if (state.query) tags.push(`matching “${state.query}”`);
+      const extra = state.category !== "all" && !state.major && !state.query ? ` ${named.get(state.category).says}` : "";
+      counted.textContent = `${rows.length} of ${milestones.length} milestones: ${tags.join(" · ")}.${extra}`;
     }
     function draw() {
       said();

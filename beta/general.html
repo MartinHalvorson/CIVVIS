@@ -960,8 +960,13 @@
       const shown = state.range === "all" ? reach : Math.min(reach, Number(state.range)), start = reach - shown;
       return { shown, start, own: Math.max(0, start - c.lead) };
     };
+    const dailyAvgs = (c, own) => c.rolling.slice(own).map((v, nth) => v / Math.min(span, own + nth + 1));
     const axis = c => {
-      const { step, top } = scale(Math.max(1, ...(summed(c) ? c.rolling : c.daily).slice(extent(c).own)));
+      const own = extent(c).own;
+      const peak = summed(c)
+        ? Math.max(1, ...c.rolling.slice(own))
+        : Math.max(1, ...c.daily.slice(own), ...(c.few ? [] : dailyAvgs(c, own)));
+      const { step, top } = scale(peak);
       // An axis that reaches ten thousand is written short (10K), every
       // tick of it; one that does not is written in full.
       const label = top >= 10000 ? compact : fmt, ticks = [];
@@ -1032,7 +1037,7 @@
         values.forEach((value, nth) => {
           const idx = own + nth, at = from + nth;
           const denom = Math.min(span, idx + 1);
-          avgPts.push(`${x(at).toFixed(1)},${y(Math.min(top, c.rolling[idx] / denom)).toFixed(1)}`);
+          avgPts.push(`${x(at).toFixed(1)},${y(c.rolling[idx] / denom).toFixed(1)}`);
           if (!value) return;
           const tall = Math.max(1, y(0) - y(value)), round = Math.min(4, wide / 2, tall), x0 = x(at) - wide / 2, y0 = y(0) - tall;
           const partial = idx === days - 1 ? " is-partial" : "";
@@ -1055,7 +1060,8 @@
       body.replaceChildren();
       for (let at = days - 1; at >= own; at--) {
         const row = el("tr");
-        row.title = `Cumulative total: ${fmt(c.cumulative[at] + c.undated)}`;
+        const cum = c.cumulative[at] + c.undated;
+        row.title = `Cumulative total: ${fmt(cum)}` + (c.undated ? ` (includes ${fmt(c.undated)} undated)` : "");
         row.append(el("td", "", long(c.first + at * DAY) + (at === days - 1 ? " (so far)" : "")), el("td", "", fmt(c.daily[at])), el("td", "", fmt(c.rolling[at])));
         body.append(row);
       }
