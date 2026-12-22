@@ -79,7 +79,7 @@ class TheOrderOfThePage(unittest.TestCase):
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
         self.assertEqual(sections, [
             "civ-capital-settlement", "res-side-builds",
-            "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-techs", "civ-cards",
+            "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-cities100", "civ-techs", "civ-cards",
             "civ-pantheons", "civ-founders", "civ-followers",
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
@@ -167,8 +167,10 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertLess(body.index('id="civ-cities50"'), body.index('id="civ-step-faith"'))
         self.assertLess(body.index('id="civ-step-science"'), body.index('id="civ-science100"'))
         self.assertLess(body.index('id="civ-science100"'), body.index('id="civ-step-victory"'))
-        for chart in ("cities50", "science100"):
-            self.assertIn(f'id="civ-{chart}-stand"', body)
+        self.assertLess(body.index('id="civ-cities50"'), body.index('id="civ-cities100"'))
+        self.assertLess(body.index('id="civ-cities100"'), body.index('id="civ-cities50-stand"'))
+        for chart in ("cities50", "cities100", "science100"):
+            self.assertTrue(chart == "cities100" or f'id="civ-{chart}-stand"' in body)
             self.assertIn(f'chart(document.getElementById("civ-{chart}"), c.{chart}, "{chart}");', PAGE)
         self.assertIn("A column says what went with winning, not what made the win", PAGE)
         self.assertIn('<h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 9: win rate by what CIVVIS did</h2>', PAGE)
@@ -245,10 +247,10 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("about one in twenty passes by luck", PAGE)
 
     def test_the_spans_of_counts_cover_every_count_once(self):
-        # The cities at turn 50 and the science at turn 100 are counts, not
+        # The cities at turns 50 and 100 and the science at turn 100 are counts, not
         # turns: their spans run on from the first with no gap, the last
         # with no end.
-        for name in ("cities50", "science100"):
+        for name in ("cities50", "cities100", "science100"):
             listed = json.loads(re.search(name + r": (\[.*?\]\]),", PAGE).group(1))
             self.assertIsNone(listed[-1][1])
             for (lo, hi), (after, _) in zip(listed, listed[1:]):
@@ -268,7 +270,7 @@ class TheOrderOfThePage(unittest.TestCase):
         # Operator 2026-12-14: use ≤ and ≥ on the left of the number rather
         # than mixing ≤ with a trailing +.
         self.assertIn('hi === 250 ? "\\u2265" + lo : lo === 1 ? "\\u2264" + hi', PAGE)
-        self.assertIn('hi === null ? "\\u2265" + lo : String(lo)', PAGE)
+        self.assertIn('hi === null ? "\\u2265" + lo : hi > lo ? "\\u2264" + hi : String(lo)', PAGE)
         self.assertIn('hi === null ? "\\u2265" + lo + "%"', PAGE)
 
     def test_the_page_carries_one_empty_slot_and_publishing_fills_it(self):
@@ -1225,9 +1227,12 @@ def made_record() -> dict:
     return {
         "build_orders": None, "self_play": None, "civs": None,
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
-                             "cities50", "rival_cities50", "science100"],
+                             "cities50", "rival_cities50", "science100", "cities100"],
                   "first": "2026-11-01", "names": ["Tithe"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
-                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40] for i in range(24)]},
+                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1] for i in range(24)]
+                  # Wide and won half, narrow and won none; and at turn 50
+                  # five cities or two, which won 5 of 20 each.
+                  + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2] for i in range(40)]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
@@ -1356,6 +1361,21 @@ class Drawn(unittest.TestCase):
                          [written(*games) for games in
                           ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60, 0.15, 0.25))])
         self.assertEqual([re.search(r"is-(up|down|unsure)", row["look"])[1] for row in told], ["up", "up", "unsure", "down"])
+
+    def test_a_chart_says_its_answer_and_when_it_could_be_luck(self):
+        for width in (1440, 390):
+            self.opened(width)
+            said = json.loads(self.dev.evaluate(
+                "JSON.stringify(Object.fromEntries(['city2', 'cities50', 'cities100'].map((n) => {"
+                " const b = document.querySelector('#civ-' + n + ' .civ-says'); return [n, b && b.textContent]; })))"))
+            # Every second city here went down on turn 15: nothing to set it against.
+            self.assertEqual(said, {"city2": None, "cities50": "With five or more, 25% won; with two or fewer, 25%, which could be luck.",
+                                    "cities100": "With nine or more, 50% won; with three or fewer, 0%."})
+            self.assertEqual(json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-cities50-stand .civ-tile')].map((t) => [...t.children].map((n) => n.textContent)))")),
+                [["CIVVIS\u2019s cities at turn 50", "3", "median over 52 games \u00b7 the best rival it had met held 4"],
+                 ["Level with the best rival or ahead", "38%", "20 of 52 games held as many cities as the best rival at turn 50, or more"],
+                 ["Nine or more cities at turn 100", "50%", "20 of 40 games \u00b7 the median held 6"]])
 
     def test_a_card_s_edge_and_its_shading_are_over_its_par(self):
         self.opened(1440)
