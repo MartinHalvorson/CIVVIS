@@ -2602,7 +2602,7 @@ impl WholeMapText {
     }
 
     /// How many bytes [`WholeMapText::write_into`] adds to the document's own.
-    #[cfg(any(target_arch = "wasm32", test))]
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn len(&self) -> usize {
         self.0.len() + 1
     }
