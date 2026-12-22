@@ -469,6 +469,71 @@ class FromALedgerTree(unittest.TestCase):
             self.assertIn("stock    Diplomatic off", live_status.text(state))
             self.assertIn("| modded | off | 0 / 1 |", live_status.markdown(state))
 
+    def test_the_report_names_the_ai_each_game_was_played_against(self):
+        """By level and by registry name, from the seat's readback; a game
+        whose opponent was not read is counted as such, never as stock."""
+        from civ6_control import rival_mods
+        rhai = rival_mods.REGISTRY["rhai-5"].mod_id
+        seats = {ROWS[1]["tag"]: [], ROWS[2]["tag"]: [rhai.upper()], ROWS[3]["tag"]: ["some-other-id"]}
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            for tag, mods in seats.items():
+                (folder / tag).mkdir()
+                # The mods the launcher asked for are never evidence of what was played.
+                (folder / tag / "summary.json").write_text(json.dumps(
+                    {"rival_mods": ["real-strategy"], "seat": {"kind": "seat", "rival_mods": mods}}))
+            read = lambda at: live_status.game_summaries(folder, None, folder, at)  # noqa: E731
+            state = live_status.status(ROWS, since=None, genes_section=None, read_opponents=read)
+            state["source"] = "test"
+        rows = {row["opponent"]: row for row in state["opponents"]["rows"]}
+        self.assertEqual(set(rows), {"stock", "rhai-5", "some-other-id", "not read"})
+        self.assertEqual(list(rows)[-1], "not read")
+        self.assertEqual(sum(row["games"] for row in rows.values()), state["counting"]["games"])
+        self.assertEqual(sum(row["wins"] for row in rows.values()), sum(lv["wins"] for lv in state["levels"]))
+        self.assertIn("Record by the AI the seat played", live_status.text(state))
+        self.assertIn("| rival AI |", live_status.markdown(state))
+        # Without a reader the section is absent, not empty.
+        self.assertNotIn("opponents", live_status.status(ROWS, since=None, genes_section=None))
+
+    def test_a_run_of_games_against_one_ai_is_called_out(self):
+        """2026-12-20: the win rate by day fell at every level because the
+        opponent had changed. Said only when an older game had another one."""
+        def game(n, mods):
+            row = dict(ROWS[1], tag=f"g{n:03}", utc=f"2026-12-{1 + n // 24:02}T{n % 24:02}:00:00Z")
+            return {"key": row["tag"], "row": row, "runs": [row]}, {"seat": {"rival_mods": mods}}
+        need = live_status.ONE_OPPONENT_RUN
+        for older, newest, noted in ((1, need, True), (1, need - 1, False), (0, need, False)):
+            made = [game(n, []) for n in range(older)] + [game(n, ["m"]) for n in range(older, older + newest)]
+            found = live_status.opponents([g for g, _ in made], {g["key"]: summary for g, summary in made})
+            self.assertEqual((found["latest"], found["latest_run"]), ("m", newest))
+            self.assertEqual(live_status.one_opponent_note(found) is not None, noted)
+        # The newest game's opponent was not read: nothing can be said of the run.
+        found = live_status.opponents([g for g, _ in made], {})
+        self.assertIsNone(live_status.one_opponent_note(found))
+
+    def test_summaries_a_filtered_clone_lacks_are_fetched_in_one_request(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as root:
+            host, clone = Path(root) / "host", Path(root) / "clone"
+            host.mkdir()
+            git = ["git", "-C", str(host), "-c", "user.name=t", "-c", "user.email=noreply@anthropic.com"]
+            subprocess.run(git[:3] + ["init", "-q"], check=True)
+            for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+                subprocess.run(git[:3] + ["config", key, "true"], check=True)
+            write_runs(host / "runs", summary_files())
+            subprocess.run(git + ["add", "-A"], check=True)
+            subprocess.run(git + ["commit", "-q", "-m", "ledger"], check=True)
+            subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", host.as_uri(), str(clone)],
+                           check=True)
+            at = [game for game in live_status.games(SUMMARY_ROWS) if live_status.level(game["row"]["difficulty"]) == 8]
+            # No ledger remote: nothing to ask, and nothing read.
+            self.assertEqual(live_status.game_summaries(clone, "HEAD", None, at, limit=3)["source"]["read"], 0)
+            subprocess.run(["git", "-C", str(clone), "config", "remote.origin-ledger.url", host.as_uri()], check=True)
+            paths = [f"runs/{game['runs'][-1]['tag']}/summary.json" for game in at]
+            self.assertGreater(live_status.top_up(clone, "HEAD", paths), 0)
+            self.assertEqual(live_status.top_up(clone, "HEAD", paths), 0)
+            self.assertEqual(live_status.game_summaries(clone, "HEAD", None, at, limit=3)["source"]["read"], 3)
+
     def test_stock_races_separate_the_full_victory_rules_without_changing_the_diplomatic_split(self):
         enabled = dict(conquest=True, culture=True, diplomatic=True, religious=True,
                        score=True, technology=True)

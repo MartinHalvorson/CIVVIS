@@ -171,6 +171,13 @@ RAW_WORKERS = 8
 RAW_TIMEOUT = 30.0
 RAW_DEADLINE = 45.0
 
+#: Seconds one request for the summaries a filtered clone lacks may take, and
+#: the newest games of the window whose opponent is read (`opponents`).
+TOP_UP_TIMEOUT = 60.0
+OPPONENT_LIMIT = 400
+#: This many of the newest games against one AI, and the report says so.
+ONE_OPPONENT_RUN = 20
+
 #: The clock margin's sign, in `tools/clock_margin.py`'s own words.
 MARGIN_SIGN = ("margin = the rival's clock - our turns short: positive, we were ahead; "
                "at a rival's win it is minus our turns short")
@@ -421,6 +428,48 @@ def opponent_records(at: list[dict], seats: SeatSettings) -> list[dict]:
         groups.setdefault((opponent, switch), []).append(game)
     return [{"opponents": opponent, "diplomatic": switch, **race_record(group)}
             for (opponent, switch), group in sorted(groups.items())]
+
+
+def opponent_name(summary: dict | None) -> str | None:
+    """The AI a game was played against, from the seat's own readback: "stock",
+    the rival mod by its registry name, or None when it was not read. The game
+    reports mod ids; one the registry does not know keeps its id."""
+    seat = (summary or {}).get("seat")
+    kind = opponent_kind(seat) if isinstance(seat, dict) else None
+    if kind != "modded":
+        return kind
+    from civ6_control import rival_mods  # noqa: PLC0415 - stdlib-only sibling, read only when a mod was played
+    names = {mod.mod_id.lower(): mod.name for mod in rival_mods.REGISTRY.values()}
+    return " + ".join(sorted(names.get(mod.lower(), mod) for mod in seat["rival_mods"]))
+
+
+def opponents(counted: list[dict], by_key: dict[str, dict]) -> dict:
+    """The window's record by the AI it was played against, at every level.
+
+    The live host changes the rival AI for days at a time, and the AIs are not
+    equally strong: from 2026-12-20 every game was against `rhai-5`, and the
+    win rate by day fell at every level with no change of ours behind it. A
+    trend is only readable inside one row of this table."""
+    named = {game["key"]: opponent_name(by_key.get(game["key"])) for game in counted}
+    groups: dict[str, list[dict]] = {}
+    for game in counted:
+        groups.setdefault(named[game["key"]] or "not read", []).append(game)
+    newest = sorted(counted, key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)
+    latest = named[newest[0]["key"]] if newest else None
+    run = 0
+    for game in newest:
+        if latest is None or named[game["key"]] != latest:
+            break
+        run += 1
+    levels = sorted({lv for lv in (level(game["row"].get("difficulty")) for game in counted) if lv})
+    ended = lambda group: sorted(str(last_segment(game).get("utc") or "")[:10] for game in group)  # noqa: E731
+    return {
+        "levels": levels, "latest": latest, "latest_run": run,
+        "rows": [{"opponent": name, "first": ended(group)[0], "last": ended(group)[-1], **race_record(group),
+                  "levels": {str(lv): record([g for g in group if level(g["row"].get("difficulty")) == lv])
+                             for lv in levels}}
+                 for name, group in sorted(groups.items(), key=lambda item: (item[0] == "not read", -len(item[1])))],
+    }
 
 
 def ratios(rows: list[dict]) -> dict | None:
@@ -786,6 +835,36 @@ def tree_blobs(repo: Path, ref: str, paths: list[str]):
         batch.stdout.close()
 
 
+def top_up(repo: Path, ref: str | None, paths: list[str], timeout: float = TOP_UP_TIMEOUT) -> int:
+    """Fetch the files of `paths` this clone does not hold, in one request, and
+    say how many it asked for. The managed ledger fetch is filtered
+    (`civvis_collab.fetch_ledger_without_logs`), and once more than 500 small
+    files are missing it brings the results table and no summary. `tree_blobs`
+    then finds none, because nothing here may fetch file by file."""
+    if not ref or not paths:
+        return 0
+    name = "origin-ledger"
+    try:
+        if _git(repo, "config", "--get", f"remote.{name}.url").returncode != 0:
+            return 0
+        listing = _git(repo, "ls-tree", "-r", ref, "--", *paths)
+        wanted = [line.split()[2] for line in listing.stdout.decode().splitlines()]
+        held = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+                              input="\n".join(wanted) + "\n", capture_output=True, text=True, check=False,
+                              env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+        lacking = [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
+        if lacking:
+            subprocess.run(["git", "-C", str(repo), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop",
+                            "fetch", "--quiet", name, "--no-tags", "--no-write-fetch-head",
+                            "--recurse-submodules=no", "--filter=blob:none", "--stdin"],
+                           input="\n".join(lacking) + "\n", text=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        return len(lacking)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+
+
 # ─── The clock margin and the seat's reach, read from each game's summary ────
 
 
@@ -871,6 +950,7 @@ def game_summaries(repo: Path, ref: str | None, runs_dir: Path | None, at: list[
         elif not ref and len(raw_wanted) < raw_limit:
             raw_wanted[tag] = game["key"]
     from_tree = 0
+    top_up(repo, ref, list(wanted))
     for path, blob in tree_blobs(repo, ref, list(wanted)) if ref else ():
         summary = _slim(blob)
         if summary is not None:
@@ -1155,10 +1235,11 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
-           source: dict | None = None, read_summaries=None) -> dict:
+           source: dict | None = None, read_summaries=None, read_opponents=None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
-    `read_summaries` is `focus`'s: the level's games in, their summaries out."""
+    `read_summaries` is `focus`'s: the level's games in, their summaries out.
+    `read_opponents` answers the same way for the whole window."""
     counted_all = games(rows)
     through = max((parse_utc(row.get("utc")) for row in rows if parse_utc(row.get("utc"))), default=None)
     if since == "" and through is not None:
@@ -1192,6 +1273,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         "levels": [{"level": lv, "name": level_name(lv),
                     **record([game for game in counted if level(game["row"].get("difficulty")) == lv])}
                    for lv in levels],
+        **({"opponents": opponents(counted, read_opponents(counted)["by_key"])} if read_opponents else {}),
         "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
@@ -1336,6 +1418,33 @@ def summary_lines(f: dict) -> list[str]:
     return out
 
 
+def opponent_cells(row: dict, levels: list[int]) -> list[str]:
+    return [f"{rec['wins']}/{rec['games']}" if rec["games"] else "-"
+            for rec in (row["levels"][str(lv)] for lv in levels)]
+
+
+def one_opponent_note(o: dict) -> str | None:
+    if o["latest"] is None or o["latest_run"] < ONE_OPPONENT_RUN or len(o["rows"]) < 2:
+        return None
+    return (f"the newest {o['latest_run']} games are all against {o['latest']}: a change in the win rate by day "
+            f"or level is a change of opponent until one row here shows it too")
+
+
+def opponent_lines(o: dict) -> list[str]:
+    """The record by rival AI, as text."""
+    width = max([len(row["opponent"]) for row in o["rows"]] + [8]) + 2
+    out = ["", "Record by the AI the seat played  (wins/games at each level; the game's own readback)",
+           "  " + "rival AI".ljust(width) + "".join(f"Lv {lv}".rjust(9) for lv in o["levels"])
+           + "      all  eliminated  days ended"]
+    for row in o["rows"]:
+        out.append("  " + row["opponent"].ljust(width)
+                   + "".join(cell.rjust(9) for cell in opponent_cells(row, o["levels"]))
+                   + f"{row['wins']}/{row['games']}".rjust(9) + str(row["eliminated"]).rjust(12)
+                   + f"  {row['first']} to {row['last']}")
+    note = one_opponent_note(o)
+    return out + ([f"  NOTE: {note}"] if note else [])
+
+
 def text(state: dict) -> str:
     f = state["focus"]
     out = [
@@ -1353,6 +1462,8 @@ def text(state: dict) -> str:
     for rec in state["levels"]:
         out.append(f"  {rec['name']:<14}{rec['wins']:>5}/{rec['games']:<5}{pct(rec['rate']):>7}"
                    f"{interval_text(rec):>11}{pct(rec['par']):>6}  {rec['verdict'] or '-'}")
+    if state.get("opponents"):
+        out += opponent_lines(state["opponents"])
     rec = f["record"]
     out += ["", f"{f['name']}: {rec['wins']}/{rec['games']} = {pct(rec['rate'])} "
                 f"(95% {interval_text(rec)}, par {pct(rec['par'])}, {rec['verdict'] or 'no games'})"]
@@ -1528,6 +1639,16 @@ def markdown(state: dict) -> str:
     for rec in state["levels"]:
         out.append(f"| {rec['name']} | {rec['wins']} / {rec['games']} | {pct(rec['rate'])} | "
                    f"{interval_text(rec)} | {pct(rec['par'])} | {rec['verdict'] or '-'} |")
+    if state.get("opponents"):
+        o = state["opponents"]
+        out += ["", "| rival AI | " + " | ".join(f"Lv {lv}" for lv in o["levels"]) + " | all | eliminated | days ended |",
+                "|---|" + "---:|" * (len(o["levels"]) + 2) + "---|"]
+        for row in o["rows"]:
+            out.append(f"| {row['opponent']} | " + " | ".join(opponent_cells(row, o["levels"]))
+                       + f" | {row['wins']}/{row['games']} | {row['eliminated']} | {row['first']} to {row['last']} |")
+        note = one_opponent_note(o)
+        if note:
+            out += ["", f"**Note:** {note}."]
     out += ["", f"**{f['name']}** by UTC day the game ended:", "", "| day | wins / games | rate |", "|---|---:|---:|"]
     for day in f["by_day"]:
         out.append(f"| {day['day']} | {day['wins']} / {day['games']} | {pct(day['rate'])} |")
@@ -1659,9 +1780,16 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as error:  # noqa: BLE001 - the summaries must not cost the win rates
                 return {"by_key": {}, "source": {"games": len(at), "read": 0,
                                                  "error": f"run summaries unreadable: {error!r}"}}
+    read_opponents = None
+    if runs_dir is not None or tree:
+        def read_opponents(at: list[dict]) -> dict:
+            try:
+                return game_summaries(repo, tree, runs_dir, at, OPPONENT_LIMIT)
+            except Exception:  # noqa: BLE001 - the opponents must not cost the win rates
+                return {"by_key": {}}
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
                    victory_settings=settings, genes_section=genes_section, source=origin,
-                   read_summaries=read_summaries)
+                   read_summaries=read_summaries, read_opponents=read_opponents)
     if args.json:
         print(json.dumps(state, indent=1, sort_keys=False))
     elif args.markdown:
