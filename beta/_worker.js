@@ -282,13 +282,22 @@ const PRECOMPRESSED =
 // as its text. A world is 140 KB that way where it is 190 KB in gzip
 // (2026-12-06).
 const BANKED = /^((?:\/test)?\/assets\/openings\/[^/]+\.json)\.gz$/;
+// Engine deltas (`beta/engine_delta.mjs`) also carry a brotli copy beside each
+// `.bin.gz`: `<hash16>.bin.br`, compressed from the raw CVD1 bytes at brotli
+// quality 11. `worker.js` already checks for gzip magic before gunzipping, so a
+// browser that accepts brotli receives raw CVD1 bytes after transport decode,
+// saving ~20-25% over the wire and skipping client-side gunzip.
+const DELTA = /^((?:\/test)?\/assets\/engine-deltas\/[^/]+\.bin)\.gz$/;
 
 /// The file whose brotli copy answers a request, if publish.sh may have
-/// written one: the file asked for, or the text of one of the bank's.
+/// written one: the file asked for, or the text of one of the bank's or a
+/// delta's raw CVD1 bytes.
 function precompressedPath(pathname) {
   if (PRECOMPRESSED.test(pathname)) return pathname;
   const banked = BANKED.exec(pathname);
-  return banked ? banked[1] : null;
+  if (banked) return banked[1];
+  const delta = DELTA.exec(pathname);
+  return delta ? delta[1] : null;
 }
 
 // The engine is the one file that also has a gzip copy, `civvis.wasm.gz`
@@ -726,19 +735,27 @@ async function pageAnswer(request, env, url) {
 // Only an exact match counts: a lane can be promoted back to an older build,
 // and an `If-Modified-Since` later than that build is not proof the copy the
 // browser holds is still the one served.
+const STAMPS = new WeakMap();
+
 async function laneStamp(env, url) {
   const lane = url.pathname === "/test" || url.pathname.startsWith("/test/") ? "/test" : "";
   try {
     const build = await laneBuild(env, url, lane);
     if (!build) return null;
+    if (STAMPS.has(build)) return STAMPS.get(build);
     const id = String(build.commit || build.short || "").slice(0, 12);
     const at = Date.parse(build.built_at || "");
-    if (!id && !Number.isFinite(at)) return null;
+    if (!id && !Number.isFinite(at)) {
+      STAMPS.set(build, null);
+      return null;
+    }
     const when = Number.isFinite(at) ? Math.floor(at / 1000) : null;
-    return {
+    const stamp = {
       etag: `W/"${[lane.slice(1) || "stable", id, when === null ? "" : when.toString(36)].filter(Boolean).join("-")}"`,
       lastModified: when === null ? null : new Date(when * 1000).toUTCString(),
     };
+    STAMPS.set(build, stamp);
+    return stamp;
   } catch {
     return null;
   }
@@ -832,6 +849,34 @@ async function asset(request, env, gated) {
     request = new Request(url, { method: request.method, headers: request.headers });
   }
   const path = url.pathname;
+  // Conditional revalidation fast path for known HTML pages: when the client's
+  // validator already matches this lane's cached `build.json` stamp, answer 304
+  // directly without paying an `env.ASSETS.fetch` round-trip.
+  if (!absent && (request.method === "GET" || request.method === "HEAD") &&
+      (request.headers.has("If-None-Match") || request.headers.has("If-Modified-Since"))) {
+    const isViewer = VIEWER_ADDRESS.test(path);
+    const pageMatch = !isViewer ? PAGE_ADDRESS.exec(path) : null;
+    const lane = path === "/test" || path.startsWith("/test/") ? "/test" : "";
+    const build = (isViewer || pageMatch) ? await laneBuild(env, url, lane) : null;
+    const knownPage = isViewer || Boolean(
+      pageMatch && Array.isArray(build?.pages) && build.pages.includes(pageMatch[2]),
+    );
+    if (knownPage) {
+      const stamp = await laneStamp(env, url);
+      if (stamp && unchanged(request, stamp)) {
+        const headers = new Headers({
+          "Cache-Control": "public, max-age=0, must-revalidate",
+          ETag: stamp.etag,
+          Link: PAGE_LINK,
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "strict-origin-when-cross-origin",
+        });
+        if (stamp.lastModified) headers.set("Last-Modified", stamp.lastModified);
+        if (gated) headers.set("X-Robots-Tag", "noindex");
+        return new Response(null, { status: 304, headers });
+      }
+    }
+  }
   const encoded = await precompressedCopy(request, env, url) || await engineFromItsGzipCopy(request, env, url);
   const response = encoded ? encoded.copy : await env.ASSETS.fetch(request);
   const copy = Boolean(encoded);
@@ -893,6 +938,7 @@ async function asset(request, env, gated) {
     if (served.endsWith(".js")) headers.set("Content-Type", "text/javascript; charset=utf-8");
     if (served.endsWith(".json")) headers.set("Content-Type", "application/json");
     if (served.endsWith(".css")) headers.set("Content-Type", "text/css; charset=utf-8");
+    if (served.endsWith(".bin")) headers.set("Content-Type", "application/octet-stream");
     // `manual`: these bytes are already encoded, so the runtime must not encode
     // them again or decode them to re-encode at a weaker setting.
     const body = request.method === "HEAD" ? null : response.body;

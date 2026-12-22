@@ -483,11 +483,16 @@
      time in seconds so the five compare at a glance, the same time in
      minutes where it runs past one, and what the percentile means. Five
      across; three and two on a phone. */
+  /* Four buttons, each with its days: two to a line on a phone. */
+  @media (max-width: 639px) {
+    #perf-window { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #perf-window button { border-left: 0; white-space: normal; }
+  }
   .perf-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
-  @media (max-width: 639px) { .perf-tiles { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); } }
+  @media (max-width: 639px) { .perf-tiles { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); } }
   .perf-tile { min-width: 0; padding: 10px 12px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 50%), var(--panel-raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
   .perf-tile-label { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
-  .perf-tile-value { display: block; color: #fff; font-size: clamp(19px, 2.6vw, 26px); font-weight: 700; line-height: 1.25; white-space: nowrap; }
+  .perf-tile-value { display: block; color: #fff; font-size: clamp(16px, 2.6vw, 26px); font-weight: 700; line-height: 1.25; white-space: nowrap; }
   .perf-tile-clock { display: block; min-height: 1.45em; color: var(--text); font-size: 12px; }
   .perf-tile-say { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.35; }
   .perf-facts { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -1452,7 +1457,7 @@
         <p class="perf-facts" id="perf-control-split" hidden></p>
         <ul class="res-legend" aria-label="What is drawn">
           <li><span class="res-linekey"></span>The day&#8217;s middle game</li>
-          <li><span class="res-swatch" style="opacity: 0.42"></span>Eight games in ten</li>
+          <li><span class="res-swatch" style="opacity: 0.42"></span><span>Eight games in ten<span id="perf-control-cut" hidden>, cut at the chart&#8217;s edge</span></span></li>
         </ul>
         <div class="res-plot" id="perf-control-plot"></div>
         <details class="res-details">
@@ -1702,7 +1707,7 @@
         <h2 class="rank-title" id="perf-path-title">The path through one game</h2>
         <p class="rank-sub">Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
         <div class="perf-tiles" id="perf-path-tiles"></div>
-        <div class="res-kind">
+        <div class="res-kind" id="perf-path-kind" hidden>
           <h3 class="res-kind-title">Steps in one game, reading by reading</h3>
           <ul class="perf-keys" id="perf-path-keys"></ul>
           <div class="res-plot" id="perf-path-plot"></div>
@@ -1758,18 +1763,20 @@
            p50, p90, p99 times for games for self-play games"). -->
       <section class="res-section" id="perf-times" aria-labelledby="perf-times-title" hidden>
         <h2 class="rank-title" id="perf-times-title">How long a self-play game takes</h2>
-        <p class="rank-sub">Six CIVVIS AI agents, a Continents map, Online speed, 250 turns. A tournament&#8217;s times, not a benchmark&#8217;s.</p>
+        <p class="rank-sub">Six CIVVIS AI agents, a Continents map, Online speed, 250 turns, many games side by side on one machine.</p>
         <div class="res-controls">
-          <!-- Which games the tiles count. It opens on the newest finished
-               batch, the games of the newest build: the simulator gets
-               faster build by build, and a longer window mixes the old
-               builds' times into the new one's. -->
+          <!-- Which games the tiles count. It opens on the newest full
+               benchmark hour, the games of the newest build: the simulator
+               gets faster build by build, and a longer window mixes the old
+               builds' times into the new one's. The rest are a snapshot of
+               one tournament's batches, and each says its days. -->
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="perf-window">
-              <button type="button" data-window="latest" aria-pressed="true">Latest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">Last 7 days</button>
-              <button type="button" data-window="all" aria-pressed="false">Every game</button>
+              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
+              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
+              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
+              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
             </div>
           </div>
         </div>
@@ -1781,7 +1788,7 @@
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Seven games are played at once on one MacBook Pro (M5 Max) that is doing other work too, so a time moves with the machine&#8217;s load as well as with the code.
+              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in the hour, so a time moves with the machine&#8217;s load as well as with the code.
             </p>
             <p id="perf-note"></p>
           </div>
@@ -2836,7 +2843,9 @@
           el("td", "", r.instructions ? billions(r.instructions) : "—"), el("td", "", r.replay_instructions ? billions(r.replay_instructions) : "—"));
         table.append(tr);
       }
-      watched(document.getElementById("perf-path-plot"), (width) => {
+      // A column a reading, from the second: one alone is the first tile.
+      document.getElementById("perf-path-kind").hidden = walked.length < 2;
+      if (walked.length > 1) watched(document.getElementById("perf-path-plot"), (width) => {
         const plot = document.getElementById("perf-path-plot");
         const height = 230, m = { l: 56, r: 14, t: 22, b: 24 }, n = walked.length;
         const top = Math.max(...walked.map((r) => r.steps));
@@ -3076,12 +3085,22 @@
     }
 
     // ---- The self-play games' times.
-    const WINDOWS = data.windows && typeof data.windows === "object" ? data.windows : {};
+    const WINDOWS = data.windows && typeof data.windows === "object" ? { ...data.windows } : {};
+    // The newest benchmark hour stands first: the batches are a snapshot,
+    // and this is what a game takes now. It keeps three of the percentiles.
+    const HOUR = data.hour && Array.isArray(data.hour.p) && data.hour.p.length === 3 && data.hour.p.every((s) => Number(s) > 0) ? data.hour : null;
+    if (HOUR) WINDOWS.hour = { games: HOUR.games, from: HOUR.taken, to: HOUR.taken, p: [null, ...HOUR.p, null], turns: HOUR.turns, batches: [] };
     const BATCHES = (Array.isArray(data.batches) ? data.batches : []).filter((b) => b && Array.isArray(b.p) && b.p.length === 5);
     const PERCENTILES = [1, 10, 50, 90, 99];
     const SAID = ["1 game in 100 is faster", "1 game in 10 is faster", "the middle game", "1 game in 10 is slower", "1 game in 100 is slower"];
     const windowButtons = Array.from(document.querySelectorAll("#perf-window button"));
-    for (const button of windowButtons) button.hidden = !WINDOWS[button.dataset.window];
+    // Each says its days: "latest" and "last 7 days" alone read as today's.
+    const DATED = { hour: (w) => ", " + day(w.to), latest: (w) => ", " + day(w.from), 7: (w) => ", " + days(w.from, w.to), all: (w) => ", " + days(w.from, w.to) };
+    for (const button of windowButtons) {
+      const w = WINDOWS[button.dataset.window];
+      button.hidden = !w;
+      if (w) button.append(DATED[button.dataset.window](w));
+    }
     const state = { window: (windowButtons.find((b) => !b.hidden) || { dataset: {} }).dataset.window };
     const win = () => WINDOWS[state.window];
     const COMMIT = /^[0-9a-f]{7,40}$/;
@@ -3113,11 +3132,14 @@
       const counted = document.getElementById("perf-counted");
       counted.replaceChildren(el("b", "", fmt(w.games) + (w.games === 1 ? " game" : " games")));
       const held = BATCHES.filter((b) => w.batches.includes(b.batch));
-      if (held.length === 1) counted.append(" · the batch begun " + began(held[0]) + " · build ", build(held[0].commit));
+      const hour = state.window === "hour";
+      if (hour) counted.append(" finished in " + fmt(HOUR.minutes) + " minutes, " + (HOUR.workers ? fmt(HOUR.workers) + " at once, " : "") + "on one " + HOUR.machine + " · build ", build(HOUR.build));
+      else if (held.length === 1) counted.append(" · the batch begun " + began(held[0]) + " · build ", build(held[0].commit));
       else counted.append(" · " + fmt(w.batches.length) + " batches · " + days(w.from, w.to));
       const tiles = document.getElementById("perf-tiles");
       tiles.replaceChildren();
       PERCENTILES.forEach((p, i) => {
+        if (w.p[i] == null) return;
         const tile = el("div", "perf-tile");
         const x = Number(w.p[i]);
         tile.append(
@@ -3130,12 +3152,13 @@
       });
       const facts = document.getElementById("perf-facts");
       const f = w.fastest || {};
-      facts.replaceChildren("Fastest game ", el("b", "", secs(Number(f.secs))),
+      if (hour) facts.replaceChildren(HOUR.turns ? "The middle game runs " + fmt(HOUR.turns) + " turns" + (HOUR.cpu ? " and takes " + secs(HOUR.cpu) + " of processor time" : "") + "." : "");
+      else facts.replaceChildren("Fastest game ", el("b", "", secs(Number(f.secs))),
         (NAMES[f.victory] ? ", a " + NAMES[f.victory] + " victory on turn " + f.turn : "") + ". The middle game runs "
         + fmt(w.turns) + " turns, at " + Number(w.a_turn).toFixed(2) + " s a turn.");
     };
 
-    if (win() && BATCHES.length) {
+    if (win() && (HOUR || BATCHES.length)) {
       const group = document.getElementById("perf-window");
       for (const button of windowButtons) button.setAttribute("aria-pressed", String(button.dataset.window === state.window));
       group.addEventListener("click", (event) => {
@@ -3145,10 +3168,9 @@
         state.window = button.dataset.window;
         drawTiles();
       });
-      document.getElementById("perf-note").textContent = "A batch counts once it is finished; the one still being played is left out. "
-        + "A percentile is read off the games themselves: p10 is the time one game in ten beats. "
-        + "“Last 7 days” counts back from the newest batch’s last game"
-        + (data.taken ? ", and the times are a snapshot taken " + day(data.taken) : "") + ".";
+      document.getElementById("perf-note").textContent = "A percentile is read off the games themselves: p10 is the time one game in ten beats. "
+        + (HOUR ? "The newest hour is the self-play benchmark’s last in which the games had the machine. " : "")
+        + (BATCHES.length ? "The batches are every one finished by " + day(data.taken || WINDOWS.all.to) + ", when they were last read, and seven days count back from the newest." : "");
       document.getElementById("perf-times").hidden = false;
     }
 
@@ -3341,11 +3363,7 @@
         root.append(cross, held);
         const loVal = Math.pow(10, lo), hiVal = Math.pow(10, hi);
         const clippedAny = points.some((d) => measure.p(d)[0] < loVal || measure.p(d)[2] > hiVal);
-        if (clippedAny) {
-          const note = svg("text", { class: "res-tick", x: width - m.r, y: m.t + 8, "text-anchor": "end" });
-          note.textContent = "p10–p90 band clipped at ±1.75× median";
-          root.append(note);
-        }
+        document.getElementById("perf-control-cut").hidden = !clippedAny;
         const hit = svg("rect", { x: m.l - 6, y: m.t, width: inner + 12, height: bottom - m.t, fill: "transparent" });
         hit.addEventListener("pointermove", (event) => {
           const px = event.clientX - root.getBoundingClientRect().left;

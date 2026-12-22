@@ -68,6 +68,7 @@ from __future__ import annotations
 import datetime
 import functools
 import json
+import math
 import pathlib
 import re
 import statistics
@@ -169,7 +170,7 @@ def described(tag: str, text: str) -> str:
     if BOILERPLATE.match(text):
         return ""
     text = re.sub(rf"^`{re.escape(tag)}`\s*(?:\(OptIn\))?:\s*", "", text).replace("`", "")
-    if re.fullmatch(r"see [\w/.:]+\.?", text, re.I):
+    if re.fullmatch(r"see [\w/.:]+\.?", text, re.I) or text.rstrip(".").lower() == tag.lower():
         return ""
     text = text[:1].upper() + text[1:]
     if len(text) > DESCRIPTION_LIMIT:
@@ -177,12 +178,36 @@ def described(tag: str, text: str) -> str:
     return text
 
 
+#: How often, were every rule to do nothing, even one of them would be called
+#: clear of chance.
+FALSE_ALARM = 0.05
+
+#: One arm of a gene in the ranking: its win rate and the seats behind it.
+ARM = re.compile(r"([\d.]+)% \(n=([\d,]+)\)")
+
+
+def standard_error(on: str, off: str, diff: float) -> float | None:
+    """The standard error of a gene's on-minus-off win rate, in percentage
+    points, from the ranking's two *Total* cells. A gene of several versions
+    has an arm for each: the one the row's difference is of is read, the
+    nearest where the versions were pooled. `None` where a cell has no count."""
+    arms = []
+    for one, other in zip(ARM.findall(on), ARM.findall(off)):
+        (a, n), (b, k) = [(float(rate) / 100, int(seats.replace(",", ""))) for rate, seats in (one, other)]
+        if n and k:
+            arms.append((abs(100 * (a - b) - diff), 100 * math.sqrt(a * (1 - a) / n + b * (1 - b) / k)))
+    return round(min(arms)[1], 3) if arms and min(arms)[1] > 0 else None
+
+
 def genes(source: pathlib.Path) -> dict | None:
-    """Every ranked gene, best first, each `[tag, on, diff, sure, about]`:
+    """Every ranked gene, best first, each `[tag, on, diff, sure, about, se]`:
     whether the deployed genome has it on, the on-minus-off win rate in
     percentage points over every seat that priced it, the estimated
-    probability it helps in percent, and its description. With them the most
-    seats any one gene was priced on."""
+    probability it helps in percent, its description, and the difference's
+    standard error. With them the most seats any one gene was priced on, and
+    `bar`: how many standard errors from nought a gene has to stand to be
+    clear of chance when this many are looked at (Bonferroni's, at
+    `FALSE_ALARM`)."""
     try:
         text = (source / RANKING).read_text(encoding="utf-8")
     except OSError as error:
@@ -200,14 +225,15 @@ def genes(source: pathlib.Path) -> dict | None:
             diff, sure = float(cells[11].rstrip("%")), float(cells[5].rstrip("%"))
         except ValueError:
             continue
-        rows.append([tag, 1 if "on" in cells[4] else 0, diff, sure, described(tag, cells[2])])
+        rows.append([tag, 1 if "on" in cells[4] else 0, diff, sure, described(tag, cells[2]), standard_error(cells[9], cells[10], diff)])
         counts = [int(n.replace(",", "")) for cell in (cells[9], cells[10]) for n in re.findall(r"\(n=([\d,]+)\)", cell)[:1]]
         if len(counts) == 2:
             seats = max(seats, sum(counts))
     if not rows:
         print(f"interpretability_page: {RANKING} holds no ranked gene", file=sys.stderr)
         return None
-    return {"seats": seats, "on": sum(row[1] for row in rows), "rows": rows}
+    bar = statistics.NormalDist().inv_cdf(1 - FALSE_ALARM / len(rows) / 2)
+    return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "rows": rows}
 
 
 def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:
