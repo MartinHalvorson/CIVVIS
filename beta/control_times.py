@@ -174,6 +174,17 @@ def game_times(rows: list[dict]) -> tuple[list[dict], int]:
     out, untimed = [], 0
     for runs in games.values():
         runs.sort(key=lambda row: str(row["utc"]))
+        # Scope computer-control speed strictly to standard 6-player Continents
+        # full-length games against unmodded AI when those fields are recorded,
+        # so 2P duels or short turn-limit tests never skew the daily benchmark.
+        if any(row.get("rival_mods") for row in runs):
+            continue
+        if any(isinstance(row.get("players"), int) and not isinstance(row.get("players"), bool) and row["players"] != 6 for row in runs):
+            continue
+        if any(isinstance(row.get("map"), str) and row["map"] and row["map"] != "Continents.lua" for row in runs):
+            continue
+        if any(isinstance(row.get("max_turns"), int) and not isinstance(row.get("max_turns"), bool) and row["max_turns"] < 250 for row in runs):
+            continue
         ending = min((str(row.get("outcome")) for row in runs), key=lambda o: OUTCOMES.index(o) if o in OUTCOMES else len(OUTCOMES))
         last = runs[-1]
         ended = moment(last["utc"])

@@ -701,6 +701,16 @@ class BuildOrders(unittest.TestCase):
         self.assertEqual(research_page.build_games(rows, level=5), [("civvis-20261122T090000Z", ["civvis-20261122T090000Z"], True, "2026-11-22")])
         self.assertEqual(research_page.BUILD_LEVEL, home_rankings.CIV6_RUNGS.index("deity") + 1)
 
+    def test_build_games_and_level_groups_exclude_duels_short_games_and_modded_rivals(self):
+        standard = run("civvis-20261122T010000Z", "win", 190, victory="VICTORY_TECHNOLOGY")
+        duel = run("civvis-20261122T020000Z", "win", 90, victory="VICTORY_CONQUEST", players=2, map="Pangaea.lua")
+        short = run("civvis-20261122T030000Z", "win", 100, victory="VICTORY_SCORE", max_turns=150)
+        modded = run("civvis-20261122T040000Z", "win", 180, victory="VICTORY_TECHNOLOGY", rival_mods=["rhai"])
+        rows = [standard, duel, short, modded]
+        self.assertEqual([g[0] for g in research_page.build_games(rows)], ["civvis-20261122T010000Z"])
+        levels = research_page.level_groups(rows, lambda tags: {tag: FULL for tag in tags})
+        self.assertEqual(sum(g["games"] for g in levels[8]), 1)
+
     def test_the_tree_lists_each_build_best_win_rate_first(self):
         tree = research_page.build_orders(research_page.build_games(self.rows()), self.known())
         self.assertEqual({key: tree[key] for key in ("level", "games", "wins", "finished", "from", "to", "depth")}, {

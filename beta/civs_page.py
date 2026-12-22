@@ -1177,11 +1177,20 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
                 file=sys.stderr,
             )
         known.update(read_policy_techs(source, unread[:POLICY_TECH_READ_AT_PUBLISH]))
-    switched = research_page.switches(source, sorted({tag for game in games for tag in game[1] if game[0] in known}))
+    tags_needed = sorted({tag for game in games for tag in game[1] if game[0] in known})
+    meta = research_page.summaries(
+        source,
+        tags_needed,
+        lambda summary: (research_page.diplomatic(summary), bool(summary.get("rival_mods"))),
+    )
+    switched = {tag: on for tag, (on, _) in meta.items() if on is not None}
+    modded_tags = {tag for tag, (_, modded) in meta.items() if modded}
     tree = tree_places(source)
     by_level: dict[int, list[dict]] = {}
     finished: dict[str, int] = {}
     for key, tags, won, day, level in games:
+        if any(tag in modded_tags for tag in tags):
+            continue
         finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
         if not found or not day:
