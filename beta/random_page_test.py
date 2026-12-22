@@ -930,7 +930,7 @@ class ScreensDrawn(InChrome):
                 side: cell.classList.contains("is-better") ? 1 : cell.classList.contains("is-worse") ? -1 : 0,
                 tip: cell.querySelector(".scr-track").dataset.tipValue, text: cell.querySelector(".scr-track").dataset.tipText })) })),
             luck: box.querySelector(".scr-luck").textContent, few: box.querySelector(".scr-few").textContent,
-            wide: [document.documentElement.scrollWidth, innerWidth] }; })()""" % width
+            wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }; })()""" % width
         deadline = time.time() + 20
         while time.time() < deadline:
             with contextlib.suppress(Exception):  # the page may be between two documents
