@@ -120,6 +120,17 @@ reconciliation and audit (3,060 lines) was read on its own afterwards:
 The yields kept inside one read-only pass and across passes of one turn
 (`query_memo`, `keep_rival_yields`, `keep_own_yields`) are unchanged.
 
+**The two sight tables are gone as well.** `TLS_RAYS_FROM` (2,048 sets of four
+rays a thread) and `VISION_FRAME_TLS` (256 sets of eight whole frames) stood in
+front of tables every board already keeps for itself: rays by where they were
+cast, and each seat's last frame. The board's ray table now holds each ray
+already trimmed, so a hit does not scan its words again.
+
+| Removed against kept | Games | Cycles | Instructions |
+|---|---:|---:|---:|
+| Tournament | 18 pairs of 3 | -1.05% (0.12) | -0.3% |
+| civvis.ai's world (120 turns) | 8 pairs | -0.6% [-4.0, +1.1] | +0.1% |
+
 ## 2026-12-16: seven speed changes that save 0.2% between them, and the count that shows it
 
 Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or

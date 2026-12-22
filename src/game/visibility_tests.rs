@@ -2031,12 +2031,12 @@ fn a_moved_units_sight_reads_the_ray_its_reveal_cast() {
         let cache = game.vision.borrow();
         let slot = cache.entries.units.binary_search(&scout).unwrap();
         assert!(
-            Arc::ptr_eq(cache.entries.seen[slot].bits(), &revealed),
+            Arc::ptr_eq(cache.entries.seen[slot].bits(), revealed.bits()),
             "the scout's sight is the ray its reveal cast, not a second cast"
         );
     }
     assert!(
-        *revealed
+        **revealed.bits()
             == game.visible_tiles_from(&mut heights, to, at.radius, at.viewer_height, false, false),
         "the kept ray is a fresh cast's"
     );
