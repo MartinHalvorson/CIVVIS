@@ -200,6 +200,19 @@ _INCLUDE_FROM_MANIFEST = re.compile(
     r'\s*,\s*"/?([^"]+)"\s*\)\s*\)')
 PREBUILD_LOCK_NAME = "prebuild.lock"
 PREBUILT_SOURCE_NAME = "next-source.json"
+#: Minimum age before an unreferenced detached source worktree under
+#: ``sources/<commit>`` is removed. Protects a newly prewarmed source staged
+#: before the next cut while reclaiming obsolete sources after rotation.
+SOURCE_PRUNE_MIN_AGE_SECONDS = 6 * 3600.0
+#: How many newest confirmed-published batches keep raw ``rows-*.jsonl`` and
+#: ``parts/`` files for rolling-window tools before older published raw rows
+#: are pruned (frozen analysis JSON, logs, and state files are always kept).
+PUBLISHED_BATCH_ROWS_RETAIN = 3
+#: State subdirectories that may hold handed-off publication roots (the stock
+#: ``publishing/`` queue and pipelined host wrappers' ``publications/``).
+PUBLICATION_ROOT_DIRECTORIES = (PUBLISHING_DIRECTORY, "publications")
+#: Raw per-batch artifacts safe to prune once a batch is confirmed published.
+PUBLISHED_BATCH_PRUNABLE_NAMES = ("parts", "rows-continuous.jsonl", "rows-deadline-cutoff.jsonl")
 PREBUILT_SOURCE_SCHEMA = "continuous_batch_prebuilt_source/v1"
 # A prebuilt source older than this is built again rather than adopted.
 PREBUILT_MAX_AGE_SECONDS = 6 * 3600.0
@@ -1700,6 +1713,44 @@ def llvm_profdata() -> Path | None:
     return tool if tool.is_file() else None
 
 
+def prune_pinned_build_intermediates(source_dir: Path) -> int:
+    """Remove intermediate Cargo/PGO build files after ``gene_screen`` is built.
+
+    A detached batch source is immutable and never rebuilt; keeping only the
+    release binary (and ``target/pgo/merged.profdata``, when produced) shrinks
+    each pinned source's ``target/`` from ~550 MB to ~25 MB. Returns how many
+    entries were removed.
+    """
+    release = source_dir / "target" / "release"
+    if not (release / "gene_screen").is_file():
+        return 0
+    removed = 0
+    for path in (
+        release / "deps",
+        release / "incremental",
+        release / "build",
+        release / ".fingerprint",
+        release / "examples",
+        release / "gene_screen.d",
+        release / "gene_screen.dSYM",
+        source_dir / "target" / "pgo" / "instrumented",
+        source_dir / "target" / "pgo" / "raw",
+        source_dir / "target" / "pgo" / "training.jsonl",
+    ):
+        if path.is_symlink():
+            continue
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            removed += 1
+        elif path.is_file():
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
                       profdata: Path | None = None) -> str:
     """Build `target/release/gene_screen` in `source_dir`; say how it was built.
@@ -1744,6 +1795,7 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
                         description="merge gene_screen's profile")
             run_checked(build, cwd=source_dir, description="build pinned gene_screen",
                         env={"RUSTFLAGS": f"-Cprofile-use={merged}"})
+            prune_pinned_build_intermediates(source_dir)
             return "pgo"
         except (SchedulerError, OSError) as error:
             print(f"{utc_now()} profile-guided build failed, building without a profile: {error}",
@@ -1752,7 +1804,47 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
             # The instrumented build is several gigabytes and is not needed again.
             shutil.rmtree(instrumented, ignore_errors=True)
     run_checked(build, cwd=source_dir, description="build pinned gene_screen")
+    prune_pinned_build_intermediates(source_dir)
     return "plain"
+
+
+def checkout_detached_source(repo: Path, source_dir: Path, commit: str) -> None:
+    """Create a detached source worktree, sharing unchanged large files copy-on-write.
+
+    Each plain worktree writes ~1.5 GB of unchanged evidence under ``docs/``.
+    Reusing :func:`civvis_collab.populate_worktree` clones unchanged large files
+    copy-on-write on APFS/reflink filesystems and falls back to Git's normal
+    checkout everywhere else.
+    """
+    source_dir.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import civvis_collab
+    except ImportError:
+        civvis_collab = None
+    if civvis_collab is not None and hasattr(civvis_collab, "populate_worktree"):
+        run_checked(
+            ["git", "-C", str(repo), "worktree", "add", "--no-checkout", "--detach",
+             str(source_dir), commit],
+            cwd=repo,
+            description="create detached batch source",
+        )
+        if not source_dir.is_dir():
+            return
+        try:
+            civvis_collab.populate_worktree(repo, source_dir)
+            return
+        except Exception:
+            run_checked(
+                ["git", "-C", str(source_dir), "reset", "--hard", "-q", commit],
+                cwd=source_dir,
+                description="checkout detached batch source",
+            )
+            return
+    run_checked(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(source_dir), commit],
+        cwd=repo,
+        description="create detached batch source",
+    )
 
 
 def prepare_source(state_root: Path, repo: Path, *, build_jobs: int | None = None,
@@ -1775,12 +1867,7 @@ def prepare_source(state_root: Path, repo: Path, *, build_jobs: int | None = Non
         if actual != commit:
             raise SchedulerError(f"source worktree {source_dir} is {actual}, expected {commit}")
     else:
-        source_dir.parent.mkdir(parents=True, exist_ok=True)
-        run_checked(
-            ["git", "-C", str(repo), "worktree", "add", "--detach", str(source_dir), commit],
-            cwd=repo,
-            description="create detached batch source",
-        )
+        checkout_detached_source(repo, source_dir, commit)
     if git_output(source_dir, "status", "--porcelain"):
         raise SchedulerError(f"detached batch source is dirty: {source_dir}")
     built = build_gene_screen(source_dir, build_jobs)
@@ -3674,6 +3761,7 @@ class PublicationQueue:
             line = (f"{utc_now()} publication_merged batch={head['batch']} "
                     f"pr={batch['publication'].get('pr_number')}")
             print(line, flush=True)
+            reclaim_retired_artifacts_best_effort(state_root, state, self.repo)
             return line
         if not self.publish or scheduler_is_running(child_root):
             return None
@@ -3708,6 +3796,339 @@ class PublicationQueue:
                 f"stage={batch['publication'].get('stage', 'not_started')}")
         print(line, flush=True)
         return line
+
+
+def _add_source_names(target: set[str], source: Any) -> None:
+    if not isinstance(source, dict):
+        return
+    commit = source.get("commit")
+    if isinstance(commit, str) and commit:
+        target.add(commit)
+    worktree = source.get("worktree")
+    if isinstance(worktree, str) and worktree:
+        target.add(Path(worktree).name)
+
+
+def _scan_publication_children(state_root: Path) -> dict[str, tuple[Path, dict[str, Any]]] | None:
+    """Read every child scheduler state under ``publishing/`` and ``publications/``.
+
+    Returns None (fail closed) if a hand-off ``*.partial`` directory is present
+    or any child's ``scheduler-state.json`` cannot be parsed.
+    """
+    children: dict[str, tuple[Path, dict[str, Any]]] = {}
+    for dirname in PUBLICATION_ROOT_DIRECTORIES:
+        parent = state_root / dirname
+        if not parent.is_dir() or parent.is_symlink():
+            continue
+        try:
+            entries = sorted(parent.iterdir())
+        except OSError:
+            return None
+        for entry in entries:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if entry.name.endswith(".partial"):
+                return None
+            state_file = entry / "scheduler-state.json"
+            if not state_file.is_file():
+                continue
+            try:
+                child = json.loads(state_file.read_text(encoding="utf-8"))
+                current = child.get("current")
+                if not isinstance(current, dict) or not isinstance(current.get("id"), str):
+                    return None
+            except (OSError, ValueError, AttributeError):
+                return None
+            children[current["id"]] = (entry, current)
+    return children
+
+
+def referenced_source_names(state_root: Path, state: dict[str, Any]) -> set[str] | None:
+    """Source directory names under ``sources/`` still needed by live or pending work.
+
+    Returns None to fail closed whenever a prebuild, hand-off, or publication
+    state cannot be inspected cleanly.
+    """
+    if lock_is_held(state_root / PREBUILD_LOCK_NAME):
+        return None
+    protected: set[str] = set()
+    current = state.get("current")
+    if isinstance(current, dict):
+        _add_source_names(protected, current.get("source"))
+    prebuilt = state_root / PREBUILT_SOURCE_NAME
+    if prebuilt.exists():
+        try:
+            record = json.loads(prebuilt.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(record, dict):
+            return None
+        _add_source_names(protected, record)
+    for entry in state.get("publications") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("state_dir"), str):
+            return None
+        try:
+            child = read_publication_child(state_root, entry)
+        except (SchedulerError, OSError):
+            return None
+        _add_source_names(protected, child["current"].get("source"))
+    children = _scan_publication_children(state_root)
+    if children is None:
+        return None
+    for _batch_id, (_child_dir, child_current) in children.items():
+        if child_current.get("phase") != "published":
+            _add_source_names(protected, child_current.get("source"))
+    prewarm_root = state_root / "prewarm"
+    if prewarm_root.is_dir() and not prewarm_root.is_symlink():
+        attempt = prewarm_root / "last-attempt.json"
+        if attempt.is_file():
+            try:
+                data = json.loads(attempt.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("commit"), str) and data["commit"]:
+                    protected.add(data["commit"])
+            except (OSError, ValueError):
+                return None
+        ready = prewarm_root / "ready"
+        if ready.is_dir() and not ready.is_symlink():
+            try:
+                for item in ready.iterdir():
+                    if item.is_dir() and not item.is_symlink():
+                        protected.add(item.name)
+            except OSError:
+                return None
+    return protected
+
+
+def source_last_activity_epoch(source_dir: Path) -> float:
+    """Most recent modification timestamp across key markers of a pinned source."""
+    newest = 0.0
+    for candidate in (
+        source_dir,
+        source_dir / ".git",
+        source_dir / "target",
+        source_dir / "target" / "release",
+        source_dir / "target" / "release" / "gene_screen",
+        source_dir / "target" / "curated-screen-build.json",
+    ):
+        try:
+            newest = max(newest, candidate.lstat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def path_in_command_lines(path: Path, lines: Iterable[str]) -> bool:
+    """Whether any process command line references ``path`` (raw or resolved)."""
+    needles = {str(path), str(path.resolve())}
+    boundaries = ("", " ", "\t", "/", ":", "'", '"', ",", ";", ")", "=")
+    for line in lines:
+        for needle in needles:
+            start = 0
+            while True:
+                idx = line.find(needle, start)
+                if idx < 0:
+                    break
+                end = idx + len(needle)
+                after = line[end:end + 1]
+                if after in boundaries:
+                    return True
+                start = idx + 1
+    return False
+
+
+def prune_unused_sources(state_root: Path, state: dict[str, Any], repo: Path, *,
+                         min_age_seconds: float = SOURCE_PRUNE_MIN_AGE_SECONDS,
+                         dry_run: bool = False, now: float | None = None) -> list[Path]:
+    """Safely remove clean obsolete detached ``sources/<commit>`` worktrees.
+
+    Never touches a source referenced by the current batch, ``next-source.json``,
+    any unpublished publication, a prewarm candidate, a live process, or any
+    dirty/recent worktree. Fails closed if process or publication state cannot
+    be inspected.
+    """
+    candidates: list[tuple[Path, bool]] = []
+    sources_dir = state_root / "sources"
+    if sources_dir.is_dir() and not sources_dir.is_symlink():
+        try:
+            for entry in sorted(sources_dir.iterdir()):
+                if entry.is_dir() and not entry.is_symlink():
+                    candidates.append((entry, False))
+        except OSError:
+            return []
+    children = _scan_publication_children(state_root)
+    if children is None:
+        return []
+    for _batch_id, (child_dir, child_current) in children.items():
+        if child_current.get("phase") != "published":
+            continue
+        child_sources = child_dir / "sources"
+        if child_sources.is_dir() and not child_sources.is_symlink():
+            try:
+                for entry in sorted(child_sources.iterdir()):
+                    if entry.is_dir() and not entry.is_symlink():
+                        candidates.append((entry, True))
+            except OSError:
+                return []
+    if not candidates or not (repo / ".git").exists():
+        return []
+    protected = referenced_source_names(state_root, state)
+    if protected is None:
+        return []
+    lines = command_lines()
+    if lines is None:
+        return []
+    clock = time.time() if now is None else now
+    removed: list[Path] = []
+    for entry, from_published_child in candidates:
+        if not from_published_child and entry.name in protected:
+            continue
+        if not (entry / ".git").exists():
+            continue
+        if min_age_seconds > 0 and clock - source_last_activity_epoch(entry) < min_age_seconds:
+            continue
+        if path_in_command_lines(entry, lines):
+            continue
+        status = subprocess.run(
+            ["git", "-C", str(entry), "status", "--porcelain"],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+        if status.returncode != 0 or status.stdout.strip():
+            continue
+        if dry_run:
+            removed.append(entry)
+            continue
+        done = subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(entry)],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        if done.returncode == 0 or not entry.exists():
+            removed.append(entry)
+    if removed and not dry_run:
+        subprocess.run(["git", "-C", str(repo), "worktree", "prune"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return removed
+
+
+def confirmed_published_batch_ids(state_root: Path, state: dict[str, Any]) -> list[str] | None:
+    """Batch IDs confirmed merged/published, oldest first, excluding active/pending ones.
+
+    Returns None to fail closed if any handed-off publication root is partial
+    or unreadable.
+    """
+    children = _scan_publication_children(state_root)
+    if children is None:
+        return None
+    current_id = str((state.get("current") or {}).get("id") or "")
+    active_pub_ids = {
+        str(item.get("batch"))
+        for item in (state.get("publications") or [])
+        if isinstance(item, dict) and item.get("batch")
+    }
+    published: set[str] = set()
+    for batch_id, (_child_dir, child_current) in children.items():
+        if batch_id == current_id or batch_id in active_pub_ids:
+            continue
+        if child_current.get("phase") == "published":
+            published.add(batch_id)
+    for entry in state.get("history") or []:
+        if not isinstance(entry, dict):
+            continue
+        batch_id = entry.get("id")
+        if not isinstance(batch_id, str) or not batch_id:
+            continue
+        if batch_id == current_id or batch_id in active_pub_ids:
+            continue
+        if batch_id in children:
+            # Handed-off batch: only its own child state decides whether it merged.
+            continue
+        publication = entry.get("publication")
+        if isinstance(publication, dict) and publication.get("stage") == "merged":
+            published.add(batch_id)
+    return sorted(published)
+
+
+def prune_published_batches(state_root: Path, state: dict[str, Any], *,
+                            retain: int = PUBLISHED_BATCH_ROWS_RETAIN,
+                            dry_run: bool = False) -> list[Path]:
+    """Remove redundant raw ``parts/`` and ``rows-*.jsonl`` from older published batches.
+
+    Keeps the newest ``retain`` confirmed-published batches' raw rows intact,
+    and always preserves ``analysis*.json``, ``logs/``, ``scheduler-state.json``,
+    and ``publish.log``. Fails closed if process or publication state cannot be
+    inspected.
+    """
+    published_ids = confirmed_published_batch_ids(state_root, state)
+    if published_ids is None:
+        return []
+    eligible = published_ids[:-retain] if retain > 0 else published_ids
+    if not eligible:
+        return []
+    targets: list[tuple[Path, list[Path]]] = []
+    for batch_id in eligible:
+        batch_dirs = [state_root / "batches" / batch_id]
+        for dirname in PUBLICATION_ROOT_DIRECTORIES:
+            batch_dirs.append(state_root / dirname / batch_id / "batches" / batch_id)
+        for batch_dir in batch_dirs:
+            if not batch_dir.is_dir() or batch_dir.is_symlink():
+                continue
+            artifacts = [
+                batch_dir / name
+                for name in PUBLISHED_BATCH_PRUNABLE_NAMES
+                if (batch_dir / name).exists() and not (batch_dir / name).is_symlink()
+            ]
+            if artifacts:
+                targets.append((batch_dir, artifacts))
+    if not targets:
+        return []
+    lines = command_lines()
+    if lines is None:
+        return []
+    removed: list[Path] = []
+    for batch_dir, artifacts in targets:
+        if path_in_command_lines(batch_dir, lines):
+            continue
+        for artifact in artifacts:
+            if dry_run:
+                removed.append(artifact)
+                continue
+            try:
+                if artifact.is_dir():
+                    shutil.rmtree(artifact)
+                else:
+                    artifact.unlink()
+                removed.append(artifact)
+            except OSError:
+                continue
+    return removed
+
+
+def reclaim_retired_artifacts(state_root: Path, state: dict[str, Any], repo: Path, *,
+                              min_source_age_seconds: float = SOURCE_PRUNE_MIN_AGE_SECONDS,
+                              retain_published_rows: int = PUBLISHED_BATCH_ROWS_RETAIN,
+                              dry_run: bool = False) -> tuple[list[Path], list[Path]]:
+    """Prune obsolete source worktrees and older published raw batch rows."""
+    removed_sources = prune_unused_sources(
+        state_root, state, repo, min_age_seconds=min_source_age_seconds, dry_run=dry_run,
+    )
+    removed_rows = prune_published_batches(
+        state_root, state, retain=retain_published_rows, dry_run=dry_run,
+    )
+    if removed_sources or removed_rows:
+        prefix = "dry-run prune:" if dry_run else "pruned retired artifacts:"
+        print(
+            f"{utc_now()} {prefix} {len(removed_sources)} unused source worktree(s), "
+            f"{len(removed_rows)} published batch raw row/parts artifact(s)",
+            flush=True,
+        )
+    return removed_sources, removed_rows
+
+
+def reclaim_retired_artifacts_best_effort(state_root: Path, state: dict[str, Any], repo: Path) -> None:
+    """Reclaim retired disk artifacts without ever interrupting a live rotation."""
+    try:
+        reclaim_retired_artifacts(state_root, state, repo)
+    except (OSError, SchedulerError, subprocess.SubprocessError) as error:
+        print(f"{utc_now()} retired-artifact prune skipped: {error}", flush=True)
 
 
 def poll_publications(state_root: Path, state_pathname: Path, state: dict[str, Any],
@@ -3870,6 +4291,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
         return "published"
     if phase == "published":
         rotate(state_pathname, state)
+        reclaim_retired_artifacts_best_effort(state_root, state, repo)
         return "rotated"
     if phase == "blocked":
         raise SchedulerError("batch is blocked; inspect its retained state and logs before retrying")
@@ -4108,14 +4530,15 @@ def machine_from_config(repo: Path) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("run", "status", "cut", "publish", "prebuild"), nargs="?",
-                        default="run",
+    parser.add_argument("command", choices=("run", "status", "cut", "publish", "prebuild", "prune"),
+                        nargs="?", default="run",
                         help=("run: serve rotations (the launchd service); status: read-only "
                               "progress, safe while the service runs; cut: ask the running "
                               "service to freeze at --at/--in and stop; publish: open the "
                               "table PR for a frozen batch once (used after --no-publish); "
                               "prebuild: build the next batch's source now for a running "
-                              "--overlap-publication daemon to adopt (it starts this itself)"))
+                              "--overlap-publication daemon to adopt (it starts this itself); "
+                              "prune: remove obsolete source worktrees and older published raw rows"))
     parser.add_argument("--state-dir", type=Path, required=True,
                         help="private durable scheduler state and batch rows")
     parser.add_argument("--repo", type=Path, default=ROOT,
@@ -4196,6 +4619,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--in", dest="in_minutes", type=float, metavar="MINUTES",
                         help="cut: stop this many minutes from now")
     parser.add_argument("--note", help="cut: free-text reason kept in the deadline record")
+    parser.add_argument("--min-source-age-hours", type=float,
+                        default=SOURCE_PRUNE_MIN_AGE_SECONDS / 3600.0,
+                        help="prune: minimum age in hours before an unused source worktree is removed")
+    parser.add_argument("--retain-published-rows", type=int,
+                        default=PUBLISHED_BATCH_ROWS_RETAIN,
+                        help="prune: number of newest published batches whose raw rows are retained")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="prune: report what would be removed without deleting anything")
     args = parser.parse_args(argv)
     if args.stop_after_publish and (args.no_publish or args.command != "run"):
         parser.error("--stop-after-publish requires run with publication enabled")
@@ -4203,6 +4634,22 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--overlap-publication is a run option and starts a successor; "
                      "it cannot be combined with --stop-after-publish")
     try:
+        if args.command == "prune":
+            if args.min_source_age_hours < 0:
+                raise SchedulerError("--min-source-age-hours must not be negative")
+            if args.retain_published_rows < 0:
+                raise SchedulerError("--retain-published-rows must not be negative")
+            state_root = args.state_dir.expanduser().resolve()
+            repo = args.repo.expanduser().resolve()
+            reclaim_retired_artifacts(
+                state_root,
+                read_state(state_root),
+                repo,
+                min_source_age_seconds=args.min_source_age_hours * 3600.0,
+                retain_published_rows=args.retain_published_rows,
+                dry_run=args.dry_run,
+            )
+            return 0
         if args.command == "prebuild":
             return run_prebuild(args.state_dir.expanduser().resolve(),
                                 args.repo.expanduser().resolve(),
