@@ -364,6 +364,21 @@ pub fn propose(
     own_works: &BTreeMap<String, String>,
     person_window: bool,
 ) -> Option<Proposal> {
+    propose_where(position, rivals, board, own_works, person_window, |_, _| {
+        true
+    })
+}
+
+/// Apply the host's item restrictions before ranking. A blocked offer
+/// leaves room for another proposal on the same opening frame.
+pub fn propose_where(
+    position: &Position,
+    rivals: &[StateRival],
+    board: &DealBoard,
+    own_works: &BTreeMap<String, String>,
+    person_window: bool,
+    eligible: impl Fn(&StateRival, &Terms) -> bool,
+) -> Option<Proposal> {
     let turn = i64::from(position.turn);
     let mut best: Option<(Proposal, (bool, f64))> = None;
     for partner in rivals {
@@ -396,6 +411,9 @@ pub fn propose(
             continue;
         }
         for terms in candidates(position, partner, &history) {
+            if !eligible(partner, &terms) {
+                continue;
+            }
             let Some(key) = terms.key() else { continue };
             if history.refused.contains(&key) {
                 continue;
