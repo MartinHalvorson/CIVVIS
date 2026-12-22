@@ -913,6 +913,11 @@ Survival was level in both. With Diplomacy closed, 1,798 of the 1,800 games
 were won by Science and none by Religion, although 95 in 100 of the seats with
 no assigned race founded a religion.
 
+That test assigned Science directly, so the rule itself was then checked on 600
+of the same maps. On the build without it, assigned Science led seats with no
+race by 14.1 points (standard error 1.4). On the build with it the difference
+was -1.1 (1.5): seats with no race now open the same way.
+
 An earlier test of the same two rules read as a loss for both and was withdrawn.
 Its switch took the seat's side from `g.seed` inside the AI. The planning view
 carries a seed of its own that changes every turn, so no seat stayed on one side.
