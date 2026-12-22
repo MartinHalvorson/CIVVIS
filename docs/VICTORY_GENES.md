@@ -871,3 +871,62 @@ victory"* line and the turn of the first `PROJECT_LAUNCH_*` build in
 `events.jsonl` — `tools/civ6_run_report.py` prints both in its `science race`
 section, against a corpus baseline of **13 of 237 endgame runs that ever
 launched anything and none that completed the chain**.
+
+## 12. A gene's average can hide the lobby (2026-12-22)
+
+A third of the screened games are played with every victory open, a third with
+Diplomacy closed and a third with Diplomacy and Religion closed. The ranking
+averages the three. Over the 202,588 games of the 21 newest batches a few
+genes that ship on lose wins in one of them (points of win rate, standard error
+about 0.14):
+
+| Gene | Every victory open | Diplomacy closed | Both closed |
+|---|---:|---:|---:|
+| `campus-before-the-army-2` | **-1.19** | +0.55 | +0.28 |
+| `first-pad-in-the-forge` | **-0.49** | +0.29 | +0.14 |
+| `adaptive-early-victory` | +2.05 | **-0.82** | +1.56 |
+| `campus-building-claims-the-queue` (off) | -1.01 | +0.41 | +0.54 |
+
+With every victory open, 93 in 100 of the games are won by Diplomacy, around
+turn 181. A Campus started ahead of the army gains 0.17 Science wins per
+100 seats there and loses 1.54 Diplomatic ones.
+
+Two genes now read the lobby:
+
+- `campus-before-the-army-2` stands aside when Diplomacy is open and there are
+  four or more majors.
+- `adaptive-early-victory` opens on Science in a lobby of four or more majors
+  with Diplomacy closed, whether or not Religion is open. It opened on the
+  Prophet race there when `religion-lane-hands-over` was on, and on nothing
+  when it was off, as in the default genome.
+
+Both rules were played before they shipped, each over 1,800 games of the
+default genome with half the seats on each side of the rule, drawn by
+`gene_screen` itself and compared inside each game:
+
+| Seat | Lobby | Win rate | Cities lost per seat | Score share |
+|---|---|---:|---:|---:|
+| Assigned Science from the first turn, against no assigned race | Diplomacy closed | 24.7% against 10.6% (z +17) | 0.045 against 0.075 | +9% |
+| `campus-before-the-army-2` off, against on | Every victory open | 17.9% against 15.1% (z +3.2) | 0.052 against 0.072 | +3% |
+
+Survival was level in both. With Diplomacy closed, 1,798 of the 1,800 games
+were won by Science and none by Religion, although 95 in 100 of the seats with
+no assigned race founded a religion.
+
+That test assigned Science directly, so the rule itself was then checked on 600
+of the same maps. On the build without it, assigned Science led seats with no
+race by 14.1 points (standard error 1.4). On the build with it the difference
+was -1.1 (1.5): seats with no race now open the same way.
+
+An earlier test of the same two rules read as a loss for both and was withdrawn.
+Its switch took the seat's side from `g.seed` inside the AI. The planning view
+carries a seed of its own that changes every turn, so no seat stayed on one side.
+A per-seat test has to draw its sides outside the planning view.
+
+Two wider questions came back empty, from 120,000 seats split into two halves.
+Gene pairs do not repeat from one half to the other: over 342,341 pairs the
+correlation is 0.001, and the few that do repeat all involve
+`lane-delegates-production-2`. A separate default genome for each victory
+target gains an unassigned seat +0.3 points (standard error 0.7). Choosing
+genes one at a time, for every target at once, loses nothing that can be
+measured.

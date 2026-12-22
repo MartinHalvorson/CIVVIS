@@ -18911,6 +18911,17 @@ CivvisLedger.onCombatVisEnd = function(kVisData)
 	});
 end;
 
+-- Both a CIVVIS order and the fallback may spend a Great Person. Mark
+-- the request before issuing it: UnitRemovedFromMap can fire inside
+-- RequestCommand. A refused command cannot explain a later removal.
+CivvisLedger.activateGreatPerson = function(unit, id, turn)
+	local activationKey = tostring(id);
+	CivvisLedger.expected_gp_activation[activationKey] = turn;
+	if commandUnit(unit, CMD["UNITCOMMAND_ACTIVATE_GREAT_PERSON"]) then return true; end
+	CivvisLedger.expected_gp_activation[activationKey] = nil;
+	return false;
+end;
+
 -- One of OUR units left the map — combat, disband, capture, deletion, or a
 -- successful Great Person activation. Named with the kind the last export
 -- knew, and with the treasury, so a bankruptcy disband and a battlefield loss
@@ -22381,8 +22392,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local spaceCity = CivvisSpaceBoost.cityKey(player, spaceTargets,
 				unit:GetX(), unit:GetY());
 			if not spaceCity then return false, "reserved_space_boost"; end
-			local activated = commandUnit(
-				unit, CMD["UNITCOMMAND_ACTIVATE_GREAT_PERSON"]);
+			local activated = CivvisLedger.activateGreatPerson(unit, subject, turn);
 			if not activated then
 				emit("great_person_refused", {
 					turn = turn, unit = subject,
@@ -27044,13 +27054,8 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 	local spaceCity = CivvisSpaceBoost.cityKey(player, spaceTargets,
 		unit:GetX(), unit:GetY());
 	-- 1. If the engine will take Activate here and the project is worth it, press it.
-	-- UnitRemovedFromMap is the host's completion witness for this command;
-	-- retain the turn BEFORE requesting it because a host event may fire
-	-- synchronously inside commandUnit.
-	local activationKey = tostring(id);
-	CivvisLedger.expected_gp_activation[activationKey] = turn;
 	if spaceCity and CivvisComandante.usefulAt(comandanteTargets, unit:GetX(), unit:GetY())
-			and commandUnit(unit, CMD["UNITCOMMAND_ACTIVATE_GREAT_PERSON"]) then
+			and CivvisLedger.activateGreatPerson(unit, id, turn) then
 		if spaceTargets ~= nil then CivvisSpaceBoost.spent[spaceCity] = turn; end
 		gpPending[id] = nil;
 		emit("gp", { turn = turn, unit = id, individual = individual,
@@ -27059,7 +27064,6 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 			y = try(function() return unit:GetY(); end, -1) });
 		return "activated";
 	end
-	CivvisLedger.expected_gp_activation[activationKey] = nil;
 	-- 2. Otherwise walk toward the nearest plot where the work can actually
 	-- land. ⚠ THE ENGINE'S HIGHLIGHT IS A PLACE, NOT A PROMISE:
 	-- `GetActivationHighlightPlots` names a cultural person's districts
@@ -32340,7 +32344,7 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.firstOrder(subject);
 				CivvisQueue.pending[subject].paced_first = true;
-				firstRun[subject] = { expect = nil };
+				firstRun[subject] = { activates = row.verb == "ACTIVATE_GREAT_PERSON" };
 				if foundRetry[subject] ~= nil and tostring(row.verb or "") == "MOVE_TO" then
 					CivvisQueue.push(subject, foundRetry[subject], nil);
 					foundRetry[subject] = nil;
@@ -32369,7 +32373,8 @@ local function applyOrders(player, pid, turn, rows)
 				end
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
-					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil };
+					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil,
+						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
 					if ok and tostring(row.verb or "") == "MOVE_TO" then
 						CivvisQueue.departing[subject] = true;
@@ -32397,16 +32402,20 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] then runOrder(index, row); end
 	end
 
-	-- Great People go first, before the unmentioned-unit holding pass: they
-	-- cannot be represented on the planner's unit board, and the mirror drops
-	-- `UNIT_GREAT_*`, so CIVVIS cannot mention them. See `orderGreatPerson` for
-	-- what this is and is not.
+	-- A direct activation can leave the person visible until the next
+	-- frame. Under --watch the first order may still be waiting for the
+	-- camera. In either case leave the charge to that one CIVVIS order.
 	local gpActivated, gpMoving, gpRetired, gpIdle = 0, 0, 0, 0;
 	local gpHandled = {};
 	if cfg.GreatPeopleUse ~= false then
 		eachUnit(player, function(unit)
 			local id = try(function() return unit:GetID(); end, -1);
 			if id == -1 then return; end
+			if firstRun[id] and firstRun[id].activates then
+				gpPending[id] = nil;
+				gpHandled[id] = true;
+				return;
+			end
 			local acted = orderGreatPerson(player, unit, id, turn, firstRun[id] == nil, rows);
 			if acted == nil then return; end
 			gpHandled[id] = true;
@@ -32556,8 +32565,7 @@ local function applyOrders(player, pid, turn, rows)
 		-- Follow-up orders waiting in the per-unit queue; their outcome lands
 		-- in this turn's `orders_queue` event, not in `applied` above.
 		queued = CivvisQueue.pendingCount(),
-		-- Also not part of `applied`: Great People driven to their own use —
-		-- an actuation formality, not a CIVVIS decision. See `orderGreatPerson`.
+		-- These counts cover only the Great Person fallback pass.
 		gp_activated = gpActivated,
 		gp_moving = gpMoving,
 		gp_retired = gpRetired,

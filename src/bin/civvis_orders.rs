@@ -7108,7 +7108,9 @@ fn decide(
     // `own-price-proposes-the-deal`: this turn's one proposal by the seat's
     // own price. See `hotseat_deals`.
     if proposes_deals {
-        if let Some((order, note)) = hotseat_deals::propose_order(state, ai.victory_target()) {
+        if let Some((order, note)) =
+            hotseat_deals::propose_order(state, ai.victory_target(), host_order_refusals)
+        {
             deal_orders.push(order);
             note_bits.push(note);
         }

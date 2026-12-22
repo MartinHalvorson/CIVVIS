@@ -146,6 +146,26 @@ pub(super) fn answer_orders(
     (orders, notes)
 }
 
+/// The single opening proposal can fail before the other player ever
+/// receives it. Remember only our own refused item for the next opening.
+/// A refused item on the other side says nothing about our supply.
+fn refused_offer_item(refusals: &super::HostOrderRefusals, turn: u32) -> Option<(usize, &str)> {
+    let previous = turn.checked_sub(1)?;
+    refusals.failed_on.iter().find_map(|(key, &failed)| {
+        let (kind, Some(verb), Some(to), _) = key else {
+            return None;
+        };
+        if failed != previous || kind != "deal" {
+            return None;
+        }
+        let (give, _) = verb.strip_prefix("PROPOSE;give=")?.split_once(";get=")?;
+        let (name, _) = give.split_once('=')?;
+        let why = &refusals.seen.get(key)?.reason;
+        (why.strip_prefix("deal_refused:deal_item_refused:")? == name)
+            .then_some((usize::try_from(*to).ok()?, name))
+    })
+}
+
 /// `own-price-proposes-the-deal`: this turn's one proposal, if the seat has
 /// a deal worth proposing (`trade_decider::propose`), as a `PROPOSE` order,
 /// with its journal note. Nothing off the opening frame or without a board.
@@ -155,6 +175,7 @@ pub(super) fn answer_orders(
 pub(super) fn propose_order(
     state: &civvis::mirror::StateSnapshot,
     lane: Option<civvis::ai::VictoryTarget>,
+    refusals: &super::HostOrderRefusals,
 ) -> Option<(super::Order, String)> {
     if state.frame != 0 {
         return None;
@@ -166,12 +187,29 @@ pub(super) fn propose_order(
         i64::try_from(state.seat.players).unwrap_or(0),
         i64::from(state.turn),
     );
-    let proposal = civvis::trade_decider::propose::propose(
+    let refused = refused_offer_item(refusals, state.turn);
+    let proposal = civvis::trade_decider::propose::propose_where(
         &position,
         &state.rivals,
         &board,
         &own_works(state),
         person_window,
+        |partner, terms| {
+            let Some((to, name)) = refused else {
+                return true;
+            };
+            // An empty column alone can hide a usable spare. A fresh
+            // positive quote overrides the previous refusal immediately.
+            partner.player != to
+                || partner
+                    .our_tradeable_resources
+                    .as_ref()
+                    .and_then(|offers| offers.get(name))
+                    .is_some_and(|n| *n > 0)
+                || !terms.give.iter().any(|item| {
+                    item.class.as_deref() == Some("luxury") && item.name.as_deref() == Some(name)
+                })
+        },
     )?;
     let items = proposal.terms.render()?;
     Some((
@@ -416,8 +454,12 @@ mod tests {
     #[test]
     fn the_seat_proposes_the_deal_it_gains_most_from_to_a_seat_first() {
         let state = ottoman_with_table();
-        let (order, note) =
-            propose_order(&state, Some(civvis::ai::VictoryTarget::Religion)).expect("a proposal");
+        let (order, note) = propose_order(
+            &state,
+            Some(civvis::ai::VictoryTarget::Religion),
+            &Default::default(),
+        )
+        .expect("a proposal");
         assert_eq!(
             order.to_json(),
             r#"{"kind":"deal","subject":3,"verb":"PROPOSE;give=GOLD=2@30,GOLD=30;get=RESOURCE_FURS=1@30","x":null,"y":null}"#
@@ -426,12 +468,12 @@ mod tests {
         let mut later = state.clone();
         later.frame = 1;
         assert!(
-            propose_order(&later, None).is_none(),
+            propose_order(&later, None, &Default::default()).is_none(),
             "the opening frame only"
         );
         let mut bare = state;
         bare.deals = None;
-        assert!(propose_order(&bare, None).is_none());
+        assert!(propose_order(&bare, None, &Default::default()).is_none());
     }
 
     #[test]
@@ -702,6 +744,70 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_spare_gives_the_next_trade_a_turn() {
+        use super::super::{HostOrderRefusals, OrderCheck, Verdict};
+        let mut state = ottoman_with_table();
+        state.luxury_counts = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 2.0)]));
+        let proposal = |state: &_, refusals: &_| {
+            let (order, _) = propose_order(state, None, refusals).expect("a trade with Canada");
+            assert_eq!(order.subject, Some(3));
+            order.verb.unwrap()
+        };
+        let blocked = "PROPOSE;give=RESOURCE_COCOA=1@30;get=RESOURCE_FURS=1@30";
+        let refused = |seat, verb: &str, reason: &str| {
+            let mut refusals = HostOrderRefusals::default();
+            refusals.observe(
+                &[OrderCheck {
+                    order: issued(seat, verb, None),
+                    verdict: Verdict::Failed(reason.into()),
+                }],
+                31,
+            );
+            refusals
+        };
+        let issue = "deal_refused:deal_item_refused:RESOURCE_COCOA";
+        assert_eq!(proposal(&state, &Default::default()), blocked);
+        let history = refused(3, blocked, issue);
+        let alternative = proposal(&state, &history);
+        assert!(
+            alternative.starts_with("PROPOSE;give=GOLD="),
+            "{alternative}"
+        );
+        assert!(alternative.ends_with(";get=RESOURCE_FURS=1@30"));
+
+        // The host refused our Cocoa for this buyer. Changing the ask cannot fix it.
+        let sale = "PROPOSE;give=RESOURCE_COCOA=1@30;get=GOLD=20";
+        assert_eq!(proposal(&state, &refused(3, sale, issue)), alternative);
+        for other in [
+            refused(0, blocked, issue),
+            refused(3, blocked, "deal_refused:deal_session_open"),
+            refused(3, blocked, "deal_refused:deal_item_refused:RESOURCE_FURS"),
+            refused(3, "COUNTER;give=RESOURCE_COCOA=1@30;get=GOLD=20", issue),
+        ] {
+            assert_eq!(proposal(&state, &other), blocked);
+        }
+        let mut next = state.clone();
+        next.turn += 1;
+        assert_eq!(proposal(&next, &history), blocked);
+        let seller = &mut state
+            .rivals
+            .iter_mut()
+            .find(|p| p.player == 3)
+            .unwrap()
+            .our_tradeable_resources;
+        *seller = Some(BTreeMap::new());
+        assert_eq!(proposal(&state, &history), alternative);
+        // A new quote overrides the old refusal as soon as it arrives.
+        state
+            .rivals
+            .iter_mut()
+            .find(|p| p.player == 3)
+            .unwrap()
+            .our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 1)]));
+        assert_eq!(proposal(&state, &history), blocked);
+    }
+
+    #[test]
     fn a_proposal_refused_three_turns_running_is_held_back() {
         use super::super::{HostOrderRefusals, OrderCheck, Verdict};
         let verb = "PROPOSE;give=GOLD=30;get=RESOURCE_FURS=1@30";
@@ -801,13 +907,27 @@ mod tests {
         state.seat.local_player = 1;
         state.seat.players = 6;
         // Player 1's window is turns 3-5 of every 18: turn 32 is player 4's.
-        assert!(propose_order(&state, Some(civvis::ai::VictoryTarget::Religion)).is_none());
+        assert!(propose_order(
+            &state,
+            Some(civvis::ai::VictoryTarget::Religion),
+            &Default::default()
+        )
+        .is_none());
         state.turn = 39;
-        let (order, _) = propose_order(&state, Some(civvis::ai::VictoryTarget::Religion))
-            .expect("the person, in our window");
+        let (order, _) = propose_order(
+            &state,
+            Some(civvis::ai::VictoryTarget::Religion),
+            &Default::default(),
+        )
+        .expect("the person, in our window");
         assert_eq!(order.subject, Some(0));
         // A seat whose id the board does not carry never asks the person.
         state.seat.local_player = -1;
-        assert!(propose_order(&state, Some(civvis::ai::VictoryTarget::Religion)).is_none());
+        assert!(propose_order(
+            &state,
+            Some(civvis::ai::VictoryTarget::Religion),
+            &Default::default()
+        )
+        .is_none());
     }
 }

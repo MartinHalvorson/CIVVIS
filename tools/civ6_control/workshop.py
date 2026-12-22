@@ -428,6 +428,9 @@ def main(argv: list[str] | None = None) -> int:
     live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
     live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
     live.add_argument("--item", help="require this Workshop item ID")
+    for checker in (check, live):
+        checker.add_argument("--expect-ai", choices=("civvis", "firaxis", "split"), default="civvis",
+                             help="check the log for all CIVVIS, all original or alternating opponents")
     sub.add_parser("where", help="the settings file and any copy the game will load")
     sub.add_parser("sideload", help="copy the build into the game's DLC folder (no Workshop)")
     sub.add_parser("unsideload", help="remove a sideloaded copy")
@@ -436,11 +439,13 @@ def main(argv: list[str] | None = None) -> int:
         print(build_item(args.out, companion=args.companion))
     elif args.cmd == "verify":
         from civ6_control.rivals.verify import verify
-        print(json.dumps(verify(args.content, args.cache, args.logs), indent=2))
+        if args.expect_ai != "civvis" and not args.logs:
+            ap.error("verify --expect-ai needs --logs")
+        print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai), indent=2))
     elif args.cmd == "check-subscription":
         from civ6_control.rivals.verify import subscription
         try:
-            result = subscription(args.logs or env.logs_dir(), args.item)
+            result = subscription(args.logs or env.logs_dir(), args.item, expect_ai=args.expect_ai)
         except (OSError, ValueError) as error:
             print(f"AI fix subscription unconfirmed. {error}", file=sys.stderr)
             return 1

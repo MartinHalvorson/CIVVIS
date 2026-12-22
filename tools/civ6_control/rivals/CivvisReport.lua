@@ -1,6 +1,9 @@
 -- A new Reports button, no replacement of a stock UI script. This context
 -- also exposes the current seat's own measurements to its gameplay callback.
-if not localGame() then return end
+if not civvisGame then
+    if ExposedMembers then ExposedMembers.CivvisRivalsObserve = nil end
+    return
+end
 if ExposedMembers then ExposedMembers.CivvisRivalsObserve = observe end
 
 local books = {
@@ -67,20 +70,24 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed rivals", strong="Strongest", jack="JackOfAllTrades"}
+local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 local function connection()
     local badge = Controls.Connection
     local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
     local ok, mode, answered, failed
     if status then ok, mode, answered, failed = pcall(status) end
-    mode = mode or GameConfiguration.GetValue("CIVVIS_LINEUP")
+    mode = mode or lineup
     local prefix = (lineups[mode] or lineups.mixed) .. "   /   "
     local computer = false
     for _, player in ipairs(PlayerManager.GetAliveMajors()) do
         if eligible(player) then computer = true break end
     end
-    if not computer then
+    if not computer and mode == "split" then
+        badge:SetText("No CIVVIS opponents")
+        badge:SetToolTipString("No remaining computer opponent is using CIVVIS strategies.")
+        return
+    elseif not computer then
         badge:SetText("No computer opponents")
         badge:SetToolTipString("In a new game, set each rival slot to Computer. AI fix leaves every Human slot alone.")
         return
@@ -195,7 +202,7 @@ local function display(direction)
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."
-        or "Playbook guide   /   Choose your rivals in Advanced Setup")
+        or "Playbook guide   /   Create Game → Choose AI")
 end
 
 local function close()
