@@ -917,25 +917,61 @@ class Drawn(InChrome):
             # Its own first figure is one there is nothing to say of.
             ["CIVVIS self-play", "Share"], ["", "Median turn"]])
 
-    def test_a_week_s_share_has_its_range_and_a_thin_week_only_a_dot(self):
+    def test_a_thin_week_is_counted_with_the_week_before_it(self):
+        # Until 2026-12-22 it was a faint dot off the line, and the newest
+        # games counted for nothing until their week had ten.
         won = self.panels(1440)["CIVVIS won"]
-        weeks = [[row for row in self.rows if row[3] // 7 == week] for week in range(3)]
-        sure = [wilson(sum(row[2] for row in week), len(week)) for week in weeks if len(week) >= 10]
-        self.assertEqual((won["dots"], len(won["ranges"])), (3, 2))
+        weeks = [[row for row in self.rows if row[3] // 7 in held] for held in ((0,), (1, 2))]
+        sure = [wilson(sum(row[2] for row in week), len(week)) for week in weeks]
+        self.assertEqual((won["dots"], len(won["ranges"])), (2, 2))
         top = max(int(tick[:-1]) for tick in won["ticks"] if tick.endswith("%"))
         for (low, high), drawn in zip(sure, won["ranges"]):
             self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
             self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
+        # The scale is the points': the four games alone reach past 60%.
+        self.assertGreater(wilson(1, 4)[1], 60)
+        self.assertLess(top, 60)
+
+    def test_weeks_are_joined_from_what_each_was_made_of(self):
+        self.panels(1440)
+        made = PAGE[PAGE.index("    const mean = (xs) =>"):PAGE.index("    const weekly = () => {")]
+        line = PAGE[PAGE.index("    const rangeOf = (value, n) =>"):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => { const FEW = 10;" + made + line + """
+          const week = (i, k, month = "Dec") => ({ monday: 7 * i, label: month + " " + (1 + 7 * i), k });
+          const of = (n, v) => Array.from({ length: n }, () => v);
+          const read = (weeks, ranged) => points(weeks, "k", ranged).map((p) => [p.weeks, p.label, Math.round(10 * p.fig[0]) / 10, p.fig[1]]);
+          return {
+            median: read([week(0, middle(of(20, 5))), week(1, middle(of(3, 9))), week(2, middle(of(4, 9)))]),
+            share: read([week(0, [10, 20]), week(1, [50, 4])], true),
+            pooled: read([week(0, pooled(10, 100, 12)), week(1, pooled(9, 10, 5))]),
+            oldest: read([week(0, [100, 2], "Nov"), week(1, [10, 30])], true),
+            apart: read([week(0, [0, 26]), week(5, [100, 2])], true),
+            count: read([week(0, [31, 30]), week(1, [2, 3])]),
+            alone: read([week(0, [40, 4])], true) };
+        })()""")
+        self.assertEqual(said, {
+            # The middle of all 27 readings, not of the weeks' two figures.
+            "median": [["Dec 1\u201315", "Dec 1", 5, 27]],
+            "share": [["Dec 1\u20138", "Dec 1", 16.7, 24]],
+            # Nineteen things of 110, over the seventeen games.
+            "pooled": [["Dec 1\u20138", "Dec 1", 17.3, 17]],
+            # The oldest has no week before it, and joins the one after.
+            "oldest": [["Nov 1\u2013Dec 8", "Dec 8", 15.6, 32]],
+            # Five weeks apart is not one stretch of games.
+            "apart": [["Dec 1", "Dec 1", 0, 26], ["Dec 36", "Dec 36", 100, 2]],
+            # Games a day do not add up.
+            "count": [["Dec 1", "Dec 1", 31, 30], ["Dec 8", "Dec 8", 2, 3]],
+            "alone": [["Dec 1", "Dec 1", 40, 4]]})
 
     def test_a_week_s_mean_and_median_have_their_ranges_too(self):
         # Only shares of the games had one, and a mean of eleven games read
         # as sure as one of three hundred.
         panels = self.panels(1440)
         cities = panels["Cities at turn 50"]
-        # Two lines over two weeks of ten games or more, the first line first.
+        # Two lines of two points, the first line first.
         self.assertEqual(len(cities["ranges"]), 4)
-        for drawn, week in zip(cities["ranges"], (0, 1)):
-            held = [row[6] for row in self.rows if row[3] // 7 == week]
+        for drawn, weeks in zip(cities["ranges"], ((0,), (1, 2))):
+            held = [row[6] for row in self.rows if row[3] // 7 in weeks]
             mean, half = sum(held) / len(held), 1.96 * statistics.stdev(held) / math.sqrt(len(held))
             top = max(int(tick) for tick in cities["ticks"] if tick.isdigit())
             self.assertAlmostEqual(drawn[0], (mean - half) / top, delta=0.01)
@@ -948,8 +984,8 @@ class Drawn(InChrome):
             self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
             self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
 
-    def test_a_line_says_its_first_full_week_and_its_last(self):
-        # The third week holds four games: it is in no change.
+    def test_a_line_says_its_first_point_and_its_last(self):
+        # The third week's four games are counted with the second's.
         panels = self.panels(1440)
         self.assertEqual(panels["Science at turn 100, share of the best rival\u2019s"]["moved"], [["21% \u2192 41%", ""]])
         # The same cities both weeks, and a share that moved by a game or two.
@@ -973,7 +1009,7 @@ class Drawn(InChrome):
         thin = self.panels(1440)["Our cities at turn 100 that cannot grow freely"]
         self.assertEqual(thin["dots"], 0)
         self.assertEqual(thin["thin"], "Housing-capped, the mean share: 40% in 4 games, Nov 16"
-                         "Short of Amenities, the mean share: 20% in 4 games, Nov 16Too few weeks of 10 games to draw a line.")
+                         "Short of Amenities, the mean share: 20% in 4 games, Nov 16Too few games to draw a line.")
 
 
 
