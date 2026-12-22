@@ -20815,8 +20815,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 							end, nil) or nil;
 							local key = "RESOURCES:" .. tostring(entry.ForType);
 							local selling = false;
-							for _, other in pairs(trade.pending) do
+							for rival, other in pairs(trade.pending) do
 								if other.gave ~= nil and other.gave[key] ~= nil then selling = true; end
+								-- Another rival is being asked for this type now: a second
+								-- copy adds no Amenity.
+								if rival ~= subject and other.want == key and other.turn == turn then selling = true; end
 							end
 							local untried = not trade.unpricedLuxury(subject, row.ResourceType, turn);
 							if owned == 0 and not selling and ((untried and not fresh)
