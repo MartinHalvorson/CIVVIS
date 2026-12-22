@@ -3072,7 +3072,8 @@ each mask's lanes sorted (`cycle:none,diplomatic,diplomatic+religious`).
 its own `victories_off`, so `--analyze`'s *Victory masks* section reads a
 cycling batch the same way it reads a rotation. The continuous batch decides
 the mask per batch, never mid-batch, because a batch's segments must share a
-header.
+header. It plays this cycle unless its `--victory-mask` says otherwise
+(`tools/continuous_batch_scheduler.py`, `VICTORY_MASK`).
 
 ### Who wins, by the lane a seat was dealt: `endings.by_target` (2026-12-11)
 

@@ -23,6 +23,34 @@ fn the_lobby_releases_only_disabled_assignments() {
 }
 
 #[test]
+fn domination_only_lobby_retargets_disabled_lanes_to_domination() {
+    let mut game = Game::new_full(2, 30, 18, 773, 300, 0, false);
+    game.victory_conditions = VictoryConditions::parse("domination").unwrap();
+    for disabled in [
+        VictoryTarget::Religion,
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Diplomacy,
+        VictoryTarget::Score,
+    ] {
+        let mut ai = AdvancedAi::targeting(disabled);
+        ai.release_disabled_target(&game);
+        assert_eq!(
+            ai.victory_target(),
+            Some(VictoryTarget::Domination),
+            "domination-only lobby should retarget disabled {disabled:?} to Domination"
+        );
+    }
+
+    // When Score is also enabled, release_disabled_target still hands off to
+    // adaptive_early_victory so points-opening rules decide.
+    game.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.release_disabled_target(&game);
+    assert_eq!(ai.victory_target(), None);
+}
+
+#[test]
 fn an_unavailable_assignment_plays_the_adaptive_opening() {
     let mut opening = Game::new_full(2, 30, 18, 774, 300, 0, false);
     opening.victory_conditions =

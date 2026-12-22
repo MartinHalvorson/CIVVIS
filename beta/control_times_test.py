@@ -131,6 +131,15 @@ class TheGames(unittest.TestCase):
             game = control_times.game_times([run("civvis-20261124T100000Z", "2026-11-24T10:12:00Z", turns=turns)])[0][0]
             self.assertIsNone(game["turns"], turns)
 
+    def test_non_standard_duels_short_games_and_modded_runs_are_excluded(self):
+        standard = run("civvis-20261124T100000Z", "2026-11-24T10:12:00Z", players=6, map="Continents.lua", max_turns=250)
+        duel = run("civvis-20261124T110000Z", "2026-11-24T11:04:00Z", players=2, map="Pangaea.lua")
+        short = run("civvis-20261124T120000Z", "2026-11-24T12:06:00Z", players=6, map="Continents.lua", max_turns=150)
+        modded = run("civvis-20261124T130000Z", "2026-11-24T13:15:00Z", players=6, rival_mods=["rhai"])
+        games, untimed = control_times.game_times([standard, duel, short, modded])
+        self.assertEqual((len(games), untimed), (1, 0))
+        self.assertEqual(games[0]["seconds"], 720.0)
+
     def test_the_line_the_harness_writes_is_the_line_the_page_reads(self):
         # The names on the run's line are the ladder's (`tools/civ6_ladder.py`
         # `result_row`), from the summary the harness writes: read here from

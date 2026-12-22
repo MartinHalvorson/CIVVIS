@@ -15,9 +15,11 @@ fresh isolated CIVVIS task and its green squash PR.  That is intentionally
 slower than an optimistic loop: a table that was not safely published must not
 be represented by a silently advancing tournament.
 
-The game command has no profile or game-rule flags.  It only sets the standard
-screen's game count, target count, fresh seed, output path, and worker cap
-(floor 85% of logical cores, or ``--cpu-share`` percent of them).  Each batch pins a detached clean ``origin/main``
+The game command has one profile flag, the victories each game closes
+(``--victory-mask``; the documented cycle unless told otherwise).  Otherwise it
+only sets the standard screen's game count, target count, fresh seed, output
+path, and worker cap (floor 85% of logical cores, or ``--cpu-share`` percent of
+them).  Each batch pins a detached clean ``origin/main``
 source worktree and its release binary; the next batch refreshes that source
 only after the previous table publication has merged.
 
@@ -248,6 +250,16 @@ GOVERNOR_RECOVERY = 0.5
 # running flat out and about 200 ms alone. A sliced worker restarts on a cold
 # cache and a slowed core twice a second; a whole worker does not.
 GAME_WORKER_NAME = "gene_screen"
+#: The victories each game of a batch closes: a third with every lane open, a
+#: third with no Diplomatic, a third with neither Diplomatic nor Religious,
+#: which are the kinds of game the live Lv 8 testing plays (`GENE_SCREEN.md`,
+#: "An explicit cycle"). It used to be the launching host's to remember, and
+#: three launches forgot it (`20261211T171649Z-2658`, `20261217T014407Z-8d25`
+#: and `20261222T074707Z-8626`, the last caught at 1,233 games: 1,049 of the
+#: first 1,153 had ended in a Diplomatic victory), so it is the default here.
+VICTORY_MASK = "cycle:none,diplomatic,diplomatic+religious"
+#: ``--victory-mask`` for a batch whose every game keeps all six lanes open.
+ALL_LANES_OPEN = "none"
 # One more worker starts only when a whole core is free under the ceiling, and
 # one stops only when the games are this far over it: a band of 1.5 cores, so
 # a host near its ceiling does not start and stop a worker every window.
@@ -1789,6 +1801,7 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
                         env={"RUSTFLAGS": f"-Cprofile-generate={raw}", "CARGO_TARGET_DIR": str(instrumented)})
             run_checked([str(instrumented / "release" / "gene_screen"), "--games", str(PGO_TRAINING_GAMES),
                          "--start-seed", str(PGO_TRAINING_SEED), "--jobs", "1", "--quiet",
+                         "--victory-mask", VICTORY_MASK,
                          "--out", str(work / "training.jsonl")],
                         cwd=source_dir, description="play gene_screen's training games")
             run_checked([str(tool), "merge", "-o", str(merged), str(raw)], cwd=source_dir,
@@ -2482,13 +2495,31 @@ def terminate_recorded_process(reservation: dict[str, Any]) -> str:
     return utc_now()
 
 
+def settle_victory_mask(rows: Path, batch: dict[str, Any], requested: str) -> str:
+    """The victories this batch's games close, settled by its first segment.
+
+    One batch is one header, so a daemon restarted with another ``requested``
+    mask finishes the batch as it began. A batch from before the mask was
+    recorded says it in the header of the rows it already holds.
+    """
+    if "victory_mask" not in batch:
+        batch["victory_mask"] = requested
+        if rows.is_file():
+            with rows.open(encoding="utf-8") as lines:
+                first = lines.readline()
+            if first.strip():
+                batch["victory_mask"] = json.loads(first).get("victory_mask") or ALL_LANES_OPEN
+    return str(batch["victory_mask"])
+
+
 def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 batch: dict[str, Any], reservation: dict[str, Any], *, jobs: int,
                 deadline_at: dt.datetime | None = None,
                 governor: CpuGovernor | None = None,
                 progress: ProgressLog | None = None,
                 publications: PublicationQueue | None = None,
-                prebuilder: Prebuilder | None = None) -> SegmentResult:
+                prebuilder: Prebuilder | None = None,
+                victory_mask: str = VICTORY_MASK) -> SegmentResult:
     """Run one reservation, stopping at a durable absolute deadline when set."""
     source = batch.get("source")
     if not isinstance(source, dict):
@@ -2510,6 +2541,9 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
         "--out", str(rows),
         "--append",
     ]
+    mask = settle_victory_mask(rows, batch, victory_mask)
+    if mask != ALL_LANES_OPEN:
+        command += ["--victory-mask", mask]
     caffeinate = Path("/usr/bin/caffeinate")
     if caffeinate.is_file():
         command = [str(caffeinate), "-dims", *command]
@@ -4163,7 +4197,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
          governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
          overlap: bool = False, publications: PublicationQueue | None = None,
          prebuilder: Prebuilder | None = None, speculate: bool = False,
-         games_stopped: bool = False) -> str:
+         games_stopped: bool = False, victory_mask: str = VICTORY_MASK) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
@@ -4251,7 +4285,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
         result = run_segment(
             state_root, state_pathname, state, batch, reservation, jobs=jobs,
             deadline_at=deadline, governor=governor, progress=progress,
-            publications=publications, prebuilder=prebuilder)
+            publications=publications, prebuilder=prebuilder, victory_mask=victory_mask)
         atomic_json(state_pathname, state)
         if result.stopped_at_deadline:
             return finish_deadline(result.stopped_at)
@@ -4333,6 +4367,7 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
         "remaining_games": goal - complete,
         "reserved_segments": len(batch["reservations"]),
         "next_seed": state["next_seed"],
+        "victory_mask": batch.get("victory_mask"),
         "publication": batch["publication"].get("stage", "not_started"),
         "publication_pr": batch["publication"].get("pr_number"),
         "source_commit": (batch.get("source") or {}).get("commit"),
@@ -4455,6 +4490,8 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
              "plain": " (plain build: no profile, 3-5% more cycles a game)"}.get(
                  report["source_build"] or "", "")
     print(f"  source: {report['source_commit'] or 'not pinned yet'}{built if report['source_commit'] else ''}")
+    if report["victory_mask"]:
+        print(f"  victories closed: {report['victory_mask']}")
     pr = f" (PR #{report['publication_pr']})" if report["publication_pr"] else ""
     print(f"  publication: {report['publication']}{pr}")
     print(f"  scheduler: {'running (lock held)' if report['scheduler_running'] else 'not running'}")
@@ -4555,6 +4592,10 @@ def main(argv: list[str] | None = None) -> int:
                               "required with a deadline"))
     parser.add_argument("--jobs", type=int,
                         help="game workers; default is floor(85%% of logical cores)")
+    parser.add_argument("--victory-mask", metavar="MASK", default=VICTORY_MASK,
+                        help=("victories each game of a new batch closes, as gene_screen reads "
+                              f"them (default: {VICTORY_MASK}); '{ALL_LANES_OPEN}' leaves every "
+                              "lane open; a batch under way keeps the mask it began with"))
     parser.add_argument("--cpu-share", type=int, metavar="PERCENT",
                         help="game workers as floor(PERCENT%% of logical cores), at most 85")
     parser.add_argument("--machine-cpu-ceiling", type=float, metavar="PERCENT",
@@ -4783,7 +4824,7 @@ def main(argv: list[str] | None = None) -> int:
                     machine=machine, agent=args.publisher_agent, publish=publish,
                     governor=governor, progress=progress,
                     overlap=args.overlap_publication, publications=publications,
-                    prebuilder=prebuilder,
+                    prebuilder=prebuilder, victory_mask=args.victory_mask,
                     speculate=not (args.overlap_publication or args.stop_after_publish
                                    or args.no_speculative_build),
                     games_stopped=not (args.overlap_publication or args.stop_after_publish),

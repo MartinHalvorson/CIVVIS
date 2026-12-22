@@ -3292,6 +3292,54 @@ class OperatorCommands(unittest.TestCase):
             self.assertTrue((root / batch["directory"] / scheduler.CUT_REQUEST_NAME).is_file())
 
 
+    def segment_command(self, root: Path, state: dict, path: Path, **options) -> list[str]:
+        """What one segment of ``state``'s batch is launched with."""
+        batch = state["current"]
+        binary = root / "fake-gene-screen"
+        binary.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {root}/command\n', encoding="utf-8")
+        binary.chmod(0o755)
+        batch["source"] = {"binary": str(binary), "worktree": str(root), "commit": "a"}
+        scheduler.run_segment(root, path, state, batch, batch["reservations"][-1], jobs=1,
+                              **options)
+        return (root / "command").read_text(encoding="utf-8").splitlines()
+
+    @staticmethod
+    def closed_by(command: list[str]) -> str | None:
+        return command[command.index("--victory-mask") + 1] if "--victory-mask" in command else None
+
+    def test_a_batch_plays_the_victory_cycle_unless_told_otherwise(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, path = self.running_state(root, seed=2_400)
+            self.assertEqual(self.closed_by(self.segment_command(root, state, path)),
+                             "cycle:none,diplomatic,diplomatic+religious")
+            self.assertEqual(state["current"]["victory_mask"], scheduler.VICTORY_MASK)
+            self.assertEqual(scheduler.status_report(root, state)["victory_mask"],
+                             scheduler.VICTORY_MASK)
+
+    def test_every_lane_open_is_a_batchs_own_choice(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, path = self.running_state(root, seed=2_500)
+            command = self.segment_command(root, state, path,
+                                           victory_mask=scheduler.ALL_LANES_OPEN)
+            self.assertIsNone(self.closed_by(command))
+            # A later segment of the same batch: one batch is one header.
+            self.assertIsNone(self.closed_by(self.segment_command(root, state, path)))
+
+    def test_a_batch_begun_before_the_mask_was_recorded_reads_it_from_its_rows(self):
+        for header, closed in ((
+                {"kind": "header", "victory_mask": "rotate:2"}, "rotate:2"),
+                ({"kind": "header", "victory_mask": ""}, None),
+                ({"kind": "header"}, None)):
+            with self.subTest(header=header), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state, path = self.running_state(root, seed=2_600)
+                rows = scheduler.rows_path(root, state["current"])
+                rows.parent.mkdir(parents=True, exist_ok=True)
+                rows.write_text(json.dumps(header) + "\n", encoding="utf-8")
+                self.assertEqual(self.closed_by(self.segment_command(root, state, path)), closed)
+
     def test_repeated_tick_outcomes_are_logged_once_with_their_count(self):
         log = scheduler.OutcomeLog()
         self.assertTrue(log.note("active_segment").endswith(" active_segment"))
