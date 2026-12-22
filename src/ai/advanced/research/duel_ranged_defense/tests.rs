@@ -196,3 +196,23 @@ fn faraway_hidden_unsupported_or_unanswerable_columns_do_not_interrupt() {
         );
     }
 }
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn the_archer_upgrade_is_researched_whatever_the_seat_aims_at() {
+    let (g, mut ai, _, _, _, _) = native_peacetime_column();
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        ai.victory_target = target;
+        assert_eq!(
+            ai.native_duel_ranged_defense_goal(&g, 0),
+            Some(tech()),
+            "{target:?}"
+        );
+    }
+}
