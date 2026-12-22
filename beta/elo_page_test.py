@@ -1042,7 +1042,7 @@ class Testable(unittest.TestCase):
         self.assertNotIn(said, tournaments)
         self.assertIn("Only the strategies Civilization VI can test are listed.", tournaments)
         self.assertIn("Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>", PAGE)
-        self.assertEqual(PAGE.count("The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."), 2)
+        self.assertIn("CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
         self.assertIn("Only the strategies Civilization VI can test are listed.", landing)
 

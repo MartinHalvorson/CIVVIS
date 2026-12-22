@@ -38,6 +38,24 @@ ROOT = BETA.parent
 SLOT = re.compile(r'<script type="application/json" id="([\w-]+)">\s*(.*?)\s*</script>', re.S)
 
 
+#: The boxes a phone may still scroll sideways, by their first class. The row
+#: of tournaments is made to be, with arrows; the rest are tables folded under
+#: a chart that are not yet laid out for a phone. Take one out when it is.
+SIDEWAYS = {
+    "tournaments.html": ("tour-reel",),
+    "interpretability.html": ("res-scroll",),
+    "random.html": ("civ-gap-wide", "res-scroll", "elo-scroll"),
+}
+
+#: With every fold open, each box that hides some of what is in it.
+HIDDEN = """(() => {
+  for (const fold of document.querySelectorAll("details")) fold.open = true;
+  return [...document.querySelectorAll("body *")].filter((box) => box.clientWidth && box.scrollWidth > box.clientWidth + 2
+      && ["auto", "scroll"].includes(getComputedStyle(box).overflowX))
+    .map((box) => [box.classList[0] || box.id || box.tagName, box.scrollWidth - box.clientWidth, box.textContent.trim().replace(/\\s+/g, " ").slice(0, 60)]);
+})()"""
+
+
 def fillers() -> dict[str, list[str]]:
     """Each page's file and the scripts that fill it, in the publish's order."""
     publish = (BETA / "publish.sh").read_text(encoding="utf-8")
@@ -68,6 +86,45 @@ def filled(stage: pathlib.Path, file: str, scripts: list[str]) -> pathlib.Path:
     return page
 
 
+def browser(test: unittest.TestCase) -> Devtools:
+    """A page of Chrome for one test, closed when the test is over."""
+    chrome = find_chrome()
+    if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        test.skipTest("no Chrome on this machine to open the pages in")
+    profile, port = fresh_profile("civvis-pages-draw-profile-"), free_port()
+    test.addCleanup(shutil.rmtree, profile, ignore_errors=True)
+    chromium = subprocess.Popen(
+        [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
+         "--no-first-run", "--disable-gpu", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tether(chromium)
+    test.addCleanup(chromium.wait)
+    test.addCleanup(chromium.terminate)
+    target, deadline = None, time.time() + 60
+    while target is None and time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
+                target = next((one for one in json.load(answer) if one.get("type") == "page"), None)
+        except OSError:
+            time.sleep(0.2)
+    test.assertIsNotNone(target, "Chrome never offered a debuggable page within 60s")
+    dev = Devtools(target["webSocketDebuggerUrl"])
+    dev.call("Page.enable")
+    dev.call("Runtime.enable")
+    return dev
+
+
+def opened(dev: Devtools, address: str, width: int) -> None:
+    dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+    dev.console.clear()
+    dev.call("Page.navigate", {"url": address})
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        with contextlib.suppress(Exception):  # the page may be between two documents
+            if dev.evaluate(f"location.href === {json.dumps(address)} && document.readyState === 'complete'"):
+                break
+        time.sleep(0.05)
+
+
 class EveryPageDraws(unittest.TestCase):
     def test_the_publish_s_pages_are_found(self):
         found = fillers()
@@ -77,54 +134,27 @@ class EveryPageDraws(unittest.TestCase):
         self.assertIn("civs_page.py", found["random.html"])
 
     def test_each_page_draws_what_it_is_given_and_no_script_stops(self):
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
-            self.skipTest("no Chrome on this machine to open the pages in")
         stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-pages-draw-"))
         self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             jobs = {file: pool.submit(filled, stage, file, scripts) for file, scripts in fillers().items()}
         pages = {file: job.result() for file, job in jobs.items()}
-        profile, port = fresh_profile("civvis-pages-draw-profile-"), free_port()
-        self.addCleanup(shutil.rmtree, profile, ignore_errors=True)
-        browser = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
-             "--no-first-run", "--disable-gpu", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(browser)
-        self.addCleanup(browser.wait)
-        self.addCleanup(browser.terminate)
-        target, deadline = None, time.time() + 60
-        while target is None and time.time() < deadline:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    target = next((one for one in json.load(answer) if one.get("type") == "page"), None)
-            except OSError:
-                time.sleep(0.2)
-        self.assertIsNotNone(target, "Chrome never offered a debuggable page within 60s")
-        dev = Devtools(target["webSocketDebuggerUrl"])
-        dev.call("Page.enable")
-        dev.call("Runtime.enable")
+        dev = browser(self)
         for file, page in pages.items():
             slots = dict(SLOT.findall(page.read_text(encoding="utf-8")))
             for width in (1280, 390):
                 with self.subTest(page=file, width=width):
-                    dev.call("Emulation.setDeviceMetricsOverride",
-                             {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": False})
-                    dev.console.clear()
-                    address = f"{page.as_uri()}?{width}"
-                    dev.call("Page.navigate", {"url": address})
-                    deadline = time.time() + 30
-                    while time.time() < deadline:
-                        with contextlib.suppress(Exception):  # the page may be between two documents
-                            if dev.evaluate(f"location.href === {json.dumps(address)} && document.readyState === 'complete'"):
-                                break
-                        time.sleep(0.05)
+                    opened(dev, f"{page.as_uri()}?{width}", width)
                     empty = dev.evaluate("[...document.querySelectorAll('[id$=\"-empty\"]')].filter((n) => n.offsetHeight)"
                                          ".map((n) => n.textContent.trim()).join()")
                     self.assertEqual(uncaught_problems(dev.console), [])
                     # A page given part of its figures may say which it lacks.
                     if slots and "null" not in slots.values():
                         self.assertEqual(empty, "", f"given {', '.join(slots)} and says it has nothing")
+                    if width == 390:
+                        hidden = dev.evaluate(HIDDEN)
+                        self.assertEqual([box for box in hidden if box[0] not in SIDEWAYS.get(file, ())], [],
+                                         "a phone has these off the edge of their box: its class, the px, its first words")
 
 
 if __name__ == "__main__":

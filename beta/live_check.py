@@ -386,7 +386,9 @@ def files_of(site: Path, where: str) -> Optional[dict]:
     # In the tree that is uploaded, the other lanes are folders of the root one.
     inside = [other for other in LANES.values() if other] if not where else []
     asks = [(address, version) for address, version in asked_for(lane, holds, apart=inside) if address != ENGINE]
-    return {"holds": holds, "asks": asks}
+    unpacked = {address: hashlib.sha256(gzip.decompress((lane / address).read_bytes())).hexdigest()
+                for address, _ in asks if address.endswith(".gz") and (lane / address).is_file()}
+    return {"holds": holds, "asks": asks, "unpacked": unpacked}
 
 
 def keeping(headers: dict) -> Tuple[bool, bool, str]:
@@ -400,11 +402,14 @@ def keeping(headers: dict) -> Tuple[bool, bool, str]:
 
 
 def judged_file(version: str, what: str, answer: Tuple[int, dict, bytes],
-                decode_brotli: Callable[[bytes], Optional[bytes]] = brotli_decoded) -> Tuple[str, str]:
+                decode_brotli: Callable[[bytes], Optional[bytes]] = brotli_decoded,
+                unpacked: Optional[str] = None) -> Tuple[str, str]:
     """What an answer at a file's versioned address came to, and the line
     that says so. "right": the bytes the version names, to be kept for a
     year. "slow": those bytes, told anything less. "wrong": other bytes, or
-    no file. "unlearned": an answer that says nothing of the file."""
+    no file. "unlearned": an answer that says nothing of the file.
+    `unpacked` is the sha256 of what a gzip file holds: those bytes are the
+    file too (`asked_as`)."""
     got, bad, unknown = sent(what, answer, decode_brotli, "the file")
     if bad:
         return "wrong", bad
@@ -412,7 +417,7 @@ def judged_file(version: str, what: str, answer: Tuple[int, dict, bytes],
         return "unlearned", unknown or f"{what}: nothing to judge"
     a_year, _, told = keeping(answer[1])
     digest = hashlib.sha256(got).hexdigest()
-    if not digest.startswith(version):
+    if not digest.startswith(version) and digest != unpacked:
         kept = ", and told to keep it for a year: a cache that took this answer holds it until it is emptied" if a_year else ""
         return "wrong", (f"{what}: sent {len(got):,} bytes (sha256 {digest[:12]}) where the version asked for is "
                          f"{version[:12]}{kept}")
@@ -459,15 +464,19 @@ def asked_as(address: str) -> Tuple[Optional[str], str]:
     """What a request at a versioned address reads, and the request as a
     line names it. Brotli, as a browser asks; but a file that is gzip
     already (`.gz`: the engine's differences, the opening bank) is asked for
-    as it is, since its version is of those bytes and nothing recompresses
-    them. (A browser that reads brotli is sent a bank file as its text, in
-    brotli: `BANKED` in `beta/_worker.js`. No version names that answer.)"""
+    as it is, since its version is of those bytes. A browser that reads
+    brotli is sent what such a file holds, in brotli, at the same address
+    (`BANKED` and `DELTA` in `beta/_worker.js`), and once Cloudflare's edge
+    keeps that answer it decodes it for whoever reads no encoding: the file
+    unpacked, which no version names and the page reads as well. On
+    2026-12-22 a good deployment was called wrong for one."""
     accepts = None if address.partition("?")[0].endswith(".gz") else "br"
     return accepts, f"{address} asked for {accepts or 'no encoding'}"
 
 
 def file_answered(fetcher: Fetch, base: str, address: str, version: Optional[str], *, pause: float,
-                  decode_brotli: Callable[[bytes], Optional[bytes]], sleep: Callable[[float], None]) -> Tuple[str, str]:
+                  decode_brotli: Callable[[bytes], Optional[bytes]], sleep: Callable[[float], None],
+                  unpacked: Optional[str] = None) -> Tuple[str, str]:
     """What one request at a versioned address came to (`judged_file`), or
     with no `version` what one at a version not held did (`judged_other`)."""
     accepts, what = asked_as(address)
@@ -475,7 +484,7 @@ def file_answered(fetcher: Fetch, base: str, address: str, version: Optional[str
         answer = asked(fetcher, base + address, accepts, pause=pause, sleep=sleep)
     except Unlearned as none:
         return "unlearned", str(none)
-    return judged_other(what, answer) if version is None else judged_file(version, what, answer, decode_brotli)
+    return judged_other(what, answer) if version is None else judged_file(version, what, answer, decode_brotli, unpacked)
 
 
 def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_SECONDS, every: float = ASK_EVERY,
@@ -546,6 +555,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                 unlearned.append(line)
 
         doubted: List[Tuple[str, Optional[str], str]] = []
+        unpacked: dict = {}  # by the address asked for: the sha256 of what a gzip file holds
         for lane in lanes:
             at = lane["at"]
             try:
@@ -554,6 +564,8 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                     continue
                 wanted: List[Tuple[str, Optional[str]]] = [
                     (f"{at}/{urllib.parse.quote(address)}?v={version}", version) for address, version in told["asks"]]
+                unpacked.update((f"{at}/{urllib.parse.quote(address)}?v={version}", told["unpacked"].get(address))
+                                for address, version in told["asks"])
                 other = not_held(lane, told["holds"])
                 if other:
                     wanted.append((f"{at}/{urllib.parse.quote(other[0])}?v={other[1]}", None))
@@ -566,7 +578,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                     unasked += 1
                     continue
                 try:
-                    kind, line = file_answered(fetcher, base, address, version, **how)
+                    kind, line = file_answered(fetcher, base, address, version, unpacked=unpacked.get(address), **how)
                 except Exception as fault:  # this request's own: the others are still judged
                     kind, line = "unlearned", f"{asked_as(address)[1]}: could not be judged ({said(fault)})"
                 if kind == "wrong":
@@ -587,7 +599,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                                      f"answer that was not ({line[len(what) + 2:]})")
                     continue
                 try:
-                    again, line_again = file_answered(fetcher, base, address, version, **how)
+                    again, line_again = file_answered(fetcher, base, address, version, unpacked=unpacked.get(address), **how)
                 except Exception as fault:
                     again, line_again = "unlearned", f"{what}: could not be judged ({said(fault)})"
                 if again in ("right", "slow"):
