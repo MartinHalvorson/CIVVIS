@@ -135,7 +135,10 @@ relations. Verify in-game execution separately.
    It compares the downloaded files, checks the applied components and
    matches `Following` records in `AI_Victories.csv`
    to the major AI seats in `GameCore.log`. It rejects human and minor
-   seats. Omit `--item ID` for automatic ID detection. Use `--logs DIR`
+   seats and logs that predate any downloaded file. Steam updates the
+   same folder in place. After an update, restart Civ VI and play a new
+   match before checking again. Preserve timestamps if copying logs.
+   Omit `--item ID` for automatic ID detection. Use `--logs DIR`
    for a custom log location. The separate `verify OUT --logs DIR` check
    can also inspect a local build but cannot establish Steam delivery.
 4. Confirm the setup options, chart and absence of unknown rivals. Save and

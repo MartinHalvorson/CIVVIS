@@ -552,8 +552,7 @@ for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end
 
 -- Use the actual UI script in a second sandbox, with the same shared bridge
 -- as the game, and deliberately deny its access to an unmet player's history.
-local function screen()
-    local row=world("tourist")
+local function reportUI(row)
     local buttons, controls, chart = {}, {}, {}
     for id in source("CivvisReport.xml"):gmatch('ID="(%w+)"') do
         local c={hidden=true}
@@ -593,6 +592,12 @@ local function screen()
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
     assert(row.env.ExposedMembers.CivvisRivalsObserve)
     assert(controls.RivalsButton.parent)
+    return buttons, controls, chart, ctx, events, lua
+end
+
+local function screen()
+    local row=world("tourist")
+    local buttons,controls,chart,ctx,events,lua=reportUI(row)
     row.players[0].met[1]=true
     row.players[2].GetProperty=function() error("unmet rival's private report") end
     row:start(1)
@@ -672,4 +677,46 @@ local function screen()
     assert(controls.Connection.text=="No computer opponents")
 end
 screen()
+
+-- Two humans have met different opponents. Neither the screen nor a read of
+-- the previous player's history should survive a pass between their seats.
+local function handoff()
+    local row=world("mixed",true,true)
+    local seat,reads=0,0
+    row.env.Game.GetLocalPlayer=function() return seat end
+    row.players[4].IsHuman=constant(true)
+    row.players[0].met[1],row.players[4].met[3]=true,true
+    for id=0,5 do
+        row.players[id].GetProperty=function(p,key)
+            assert(row.open and key=="CivvisRivalsHistory1")
+            assert((seat==0 and p.id==1) or (seat==4 and p.id==3),"history read for the wrong player")
+            reads=reads+1
+            return p.id==1 and "201:LASER/-" or "201:STAGE/SCREEN"
+        end
+    end
+    local buttons,controls,_,ctx,events=reportUI(row)
+    for _,id in ipairs({0,4,0}) do
+        seat=id
+        events.LocalPlayerChanged()
+        assert(ctx.hidden and controls.Report.hidden)
+        row.open=true
+        buttons.RivalsButton()
+        assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
+        assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
+        buttons.Next()
+        assert(controls.Title.text=="Victory pace" and controls.Page.text=="2  /  7")
+        events.LocalPlayerTurnEnd()
+        assert(ctx.hidden and controls.Report.hidden)
+        seat=-1
+        events.LocalPlayerChanged()
+        buttons.RivalsButton()
+        assert(controls.Guide.hidden and controls.Page.text=="1  /  6")
+    end
+    seat,row.open=4,false
+    events.LocalPlayerChanged()
+    buttons.RivalsButton()
+    assert(controls.Guide.hidden and controls.Page.text=="1  /  6")
+    assert(reads==3)
+end
+handoff()
 print("CIVVIS Rivals: verified the subscriber scripts, 32 victory masks, 7 lineups and local report.")
