@@ -2158,9 +2158,18 @@ function planetMiniCornerScreen(projection) {
 function planetMiniCellShows(entry, projection, screen) {
   const ids = entry.cell.ids;
   if (projection.kind !== "globe") {
-    for (let index = 0; index < ids.length; index++)
-      if (Number.isNaN(screen.x[ids[index]])) return false;
-    return true;
+    // The square holds four fifths of the world: a cell off it is not drawn.
+    const reach = projection.half + 1, {centerX, centerY} = projection;
+    let left = false, right = false, above = false, below = false;
+    for (let index = 0; index < ids.length; index++) {
+      const dx = screen.x[ids[index]] - centerX, dy = screen.y[ids[index]] - centerY;
+      if (Number.isNaN(dx)) return false;
+      if (dx > -reach) left = true;
+      if (dx < reach) right = true;
+      if (dy > -reach) above = true;
+      if (dy < reach) below = true;
+    }
+    return left && right && above && below;
   }
   let front = false, points = 0;
   for (let index = 0; index < ids.length; index++) {
@@ -2180,6 +2189,81 @@ function planetMiniCellPath(entry, screen) {
     else { mx2.moveTo(px, screen.y[id]); started = true; }
   }
   mx2.closePath();
+}
+
+// Where every empire's name belongs. A turn moves the borders of one empire or
+// two, so a spectator's page keeps what it worked out for the rest: finding
+// every territory again was a thirtieth of a slow computer's turn (2026-12-22,
+// docs/VIEWER_SMOOTHNESS.md).
+let PLANET_EMPIRE_GROUND = null;
+function planetEmpireLabelSpots(visible, spectator, spacing) {
+  const tiles = state.map.tiles;
+  let ground = PLANET_EMPIRE_GROUND;
+  const place = (tile, take) => {
+    if (tile.owner === null || tile.owner === undefined) return;
+    ground.moved.add(tile.owner);
+    const at = key(tile.pos);
+    let cells = ground.cells.get(tile.owner);
+    if (!take) { cells?.delete(at); return; }
+    const cell = PLANET.cells.get(at);
+    if (!cell || (!spectator && !visible.has(at))) return;
+    if (!cells) ground.cells.set(tile.owner, cells = new Map());
+    cells.set(at, cell);
+  };
+  if (spectator && ground?.planet === PLANET && ground.tiles && ground.tiles === tiles._prevTiles && tiles._changedIndices) {
+    for (const index of tiles._changedIndices) {
+      const was = ground.tiles[index], now = tiles[index];
+      if (was.owner !== now.owner) { place(was, false); place(now, true); }
+    }
+  } else {
+    ground = PLANET_EMPIRE_GROUND = {planet:PLANET, cells:new Map(), spots:new Map(), moved:new Set()};
+    for (const tile of tiles) place(tile, true);
+  }
+  // What a seat sees moves with its units, so its answer is not kept.
+  ground.tiles = spectator ? tiles : null;
+  for (const owner of ground.moved) ground.spots.set(owner, planetEmpireGroundSpots(ground.cells.get(owner), spacing));
+  ground.moved.clear();
+  const spots = [];
+  for (const [owner, own] of ground.spots) {
+    const player = state.players[owner];
+    if (!player || player.is_barbarian || player.met === false || !player.civ) continue;
+    const name = player.civ.toUpperCase(), minor = Boolean(player.is_minor);
+    for (const {spot, size} of own) spots.push({owner, name, minor, spot, size});
+  }
+  return spots.sort((a, b) => b.size - a.size);
+}
+// One empire's: a spot for each stretch of ground it holds, or four for a
+// stretch that wraps too much of the globe to have a middle.
+function planetEmpireGroundSpots(cells, spacing) {
+  const spots = [], left = new Map(cells);
+  for (const [startKey, start] of left) {
+    left.delete(startKey);
+    const members = [], pending = [start];
+    while (pending.length) {
+      const cell = pending.pop();
+      members.push({cell});
+      for (const neighbourKey of cell.nbrs || []) {
+        const neighbour = left.get(neighbourKey);
+        if (neighbour) { left.delete(neighbourKey); pending.push(neighbour); }
+      }
+    }
+    if (members.length < 2) continue;
+    const whole = planetGroundMiddle(members, spacing);
+    if (whole.reach >= PLANET_EMPIRE_LABEL_SPLIT_REACH) {
+      spots.push({spot:whole.spot, size:members.length});
+      continue;
+    }
+    const quadrants = [[], [], [], []];
+    for (const member of members) {
+      const [x, y] = member.cell.center;
+      quadrants[Math.min(3, Math.floor((Math.atan2(y, x) + Math.PI) / (Math.PI / 2)))].push(member);
+    }
+    for (const part of quadrants) {
+      if (part.length < Math.max(2, members.length * .12)) continue;
+      spots.push({spot:planetGroundMiddle(part, spacing).spot, size:part.length});
+    }
+  }
+  return spots;
 }
 
 // ---- WebGL 2 batched globe overlays on lean pages

@@ -17811,6 +17811,34 @@ function planetLaneEnd(lane, edge, cornerId, px, py, off) {
   }
   return [px + edge.nx * d, py + edge.ny * d];
 }
+// One weight's edges as the lines they make: each run is the edges that meet
+// end to end, in order, with whether each is walked from its `b` to its `a`.
+// An edge stroked by itself has two round ends, and the ends were most of the
+// work of painting a border (2026-12-22, docs/VIEWER_SMOOTHNESS.md). A round
+// join covers exactly what two round ends at one point do.
+function planetFrontierRuns(lane, edges) {
+  const left = new Set(edges), runs = [];
+  const meets = (edge, corner) => {
+    const meeting = lane.corners.get(corner);
+    if (meeting?.length !== 2) return null;
+    const other = meeting[0] === edge ? meeting[1] : meeting[0];
+    return left.delete(other) ? other : null;
+  };
+  for (const edge of edges) {
+    if (!left.delete(edge)) continue;
+    const ahead = [[edge, false]], behind = [];
+    for (let at = edge, corner = edge.ib; (at = meets(at, corner));) {
+      const back = at.ib === corner;
+      ahead.push([at, back]); corner = back ? at.ia : at.ib;
+    }
+    for (let at = edge, corner = edge.ia; (at = meets(at, corner));) {
+      const back = at.ia === corner;
+      behind.push([at, back]); corner = back ? at.ib : at.ia;
+    }
+    runs.push(behind.length ? [...behind.reverse(), ...ahead] : ahead);
+  }
+  return runs;
+}
 function drawPlanetFrontiers(cells, baked = false) {
   const lanes = planetFrontierLanes(cells);
   if (!lanes.size) return;
@@ -17834,17 +17862,22 @@ function drawPlanetFrontiers(cells, baked = false) {
     const passes = empire
       ? [[10.2, .86, "#070b0d", 1.5], [4.1, 1, dark, 1.5], [4.1, 1, light, 5.3]]
       : [[7.6, .78, "#090d12", 1.5], [2.8, 1, dark, 1.5], [2.8, 1, light, 4.2]];
+    const weights = [...lane.weights].map(([weight, edges]) => [weight, planetFrontierRuns(lane, edges)]);
     for (const [w, alpha, color, off] of passes) {
       cx.strokeStyle = color; cx.globalAlpha = alpha * presence;
-      for (const [weight, edges] of lane.weights) {
+      for (const [weight, runs] of weights) {
         cx.lineWidth = w * weight * hierarchyScale;
         cx.beginPath();
-        for (const edge of edges) {
-          const [x1, y1] = planetLaneEnd(lane, edge, edge.ia, edge.ax, edge.ay,
-                                        off * hierarchyScale);
-          const [x2, y2] = planetLaneEnd(lane, edge, edge.ib, edge.bx, edge.by,
-                                        off * hierarchyScale);
-          cx.moveTo(x1, y1); cx.lineTo(x2, y2);
+        for (const run of runs) {
+          let x = NaN, y = NaN;
+          for (const [edge, back] of run) {
+            const a = planetLaneEnd(lane, edge, edge.ia, edge.ax, edge.ay, off * hierarchyScale);
+            const b = planetLaneEnd(lane, edge, edge.ib, edge.bx, edge.by, off * hierarchyScale);
+            const [from, to] = back ? [b, a] : [a, b];
+            // Two edges too straight or too crushed to mitre end a little apart.
+            if (!(Math.abs(from[0] - x) + Math.abs(from[1] - y) < .05)) cx.moveTo(from[0], from[1]);
+            [x, y] = to; cx.lineTo(x, y);
+          }
         }
         cx.stroke();
       }
@@ -23888,52 +23921,6 @@ function planetGroundMiddle(members, spacing) {
 function planetSpotNearness(a, b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
-function planetEmpireLabelSpots(visible, spectator, spacing) {
-  const owned = new Map();
-  for (const tile of state.map.tiles) {
-    const player = state.players[tile.owner];
-    if (!player || player.is_barbarian || player.met === false || !player.civ) continue;
-    const at = key(tile.pos);
-    if (!spectator && !visible.has(at)) continue;
-    const cell = PLANET.cells.get(at);
-    if (cell) owned.set(at, {tile, cell});
-  }
-  const spots = [], seen = new Set();
-  for (const [startKey, start] of owned) {
-    if (seen.has(startKey)) continue;
-    const owner = start.tile.owner;
-    const members = [], pending = [start];
-    seen.add(startKey);
-    while (pending.length) {
-      const member = pending.pop();
-      members.push(member);
-      for (const neighbourKey of member.cell.nbrs || []) {
-        const neighbour = owned.get(neighbourKey);
-        if (!neighbour || seen.has(neighbourKey) || neighbour.tile.owner !== owner) continue;
-        seen.add(neighbourKey);
-        pending.push(neighbour);
-      }
-    }
-    if (members.length < 2) continue;
-    const name = state.players[owner].civ.toUpperCase();
-    const minor = Boolean(state.players[owner].is_minor);
-    const whole = planetGroundMiddle(members, spacing);
-    if (whole.reach >= PLANET_EMPIRE_LABEL_SPLIT_REACH) {
-      spots.push({owner, name, minor, spot:whole.spot, size:members.length});
-      continue;
-    }
-    const quadrants = [[], [], [], []];
-    for (const member of members) {
-      const [x, y] = member.cell.center;
-      quadrants[Math.min(3, Math.floor((Math.atan2(y, x) + Math.PI) / (Math.PI / 2)))].push(member);
-    }
-    for (const part of quadrants) {
-      if (part.length < Math.max(2, members.length * .12)) continue;
-      spots.push({owner, name, minor, spot:planetGroundMiddle(part, spacing).spot, size:part.length});
-    }
-  }
-  return spots.sort((a, b) => b.size - a.size);
-}
 // Once per state: territories only change when one arrives. A label keeps its
 // place until its territory's middle has moved by more than a tile, so ordinary
 // border growth leaves it exactly where it was, and a real move is a glide.
@@ -27414,6 +27401,15 @@ function drawPlanetMini() {
       mx2.save();
       planetMiniClipPath(projection); mx2.clip();
       mx2.lineJoin = (typeof leanEffects === "function" && leanEffects()) ? "miter" : "round";
+      // The square is all cells, so its commonest colour (open sea, or ground
+      // not seen yet) is laid under the others at one stroke.
+      if (projection.kind !== "globe" && batches.size) {
+        let under = null;
+        for (const [packed, cells] of batches) if (!(cells.length <= batches.get(under)?.length)) under = packed;
+        batches.delete(under);
+        mx2.fillStyle = planetMiniRgbStyle(under);
+        mx2.fillRect(0, 0, projection.width, projection.height);
+      }
       for (const [packed, cells] of batches) {
         const style = typeof planetMiniRgbStyle === "function" ? planetMiniRgbStyle(packed) : `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
         mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
