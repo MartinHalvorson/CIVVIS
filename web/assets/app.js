@@ -16622,6 +16622,10 @@ function planetGpuMapMarks(gl, map, frame) {
     }
     return {wanted, plan, stage:null};
   };
+  // A sheet begun while the camera moves is finished as it was begun: started
+  // again at every size a zoom passes through, it would never be shown.
+  const ahead = map.marksAhead;
+  if (ahead?.about === about && signature !== marks?.signature && planetGpuMapSettling(map)) ({signature, asked:slot} = ahead);
   let {wanted, plan, stage} = lay();
   if (!plan) return "too many marks for one atlas";
   // Another size or another detail: a sheet of its own, a few rows a frame,

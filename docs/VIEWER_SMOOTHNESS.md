@@ -942,7 +942,9 @@ frame's cost.
 - A sharper ground is made beside the one on show, about 8 ms of squares a
   frame, and takes its place once every square on the stage is painted and the
   turns that passed meanwhile are in it. The marks' sheet is made the same way,
-  a row at a time.
+  a row at a time. A sheet begun during a zoom is finished at the size it was
+  begun: started again at every size on the way, the first marks of a zoom from
+  afar were missing for two seconds.
 - While the camera moves the new ground is half as sharp, a quarter of the
   painting. The full one is made as soon as it stops, also on a paused game,
   which used to keep the soft one.
@@ -950,15 +952,16 @@ frame's cost.
   before the cells are inked one by one (it was two either way).
 
 Zooming in and out twice on `/test/?game=132624161&fx=lean` served from disk,
-page thread held to a quarter of an M5 Max, three runs each in the order old,
-new, new, old, old, new:
+page thread held to a quarter of an M5 Max, three runs each in the order new,
+old, old, new, new, old:
 
 | zooming, playing | before | after |
 |---|---|---|
-| longest frame (mean of 6 zooms) | 456 ms | 217 ms |
-| slowest 5% of frames | 283 ms | 131 ms |
-| frames a second | 16 | 21 |
-| page held up, whole run | 11.2 s | 8.6 s |
+| longest frame (mean of 6 zooms) | 481 ms | 169 ms |
+| slowest 5% of frames | 228 ms | 117 ms |
+| frames a second | 18 | 25 |
+| turns a second | 6.5 | 7.7 |
+| page held up, whole run | 9.6 s | 6.9 s |
 
 What is left in the longest frames is a turn landing in the middle of a zoom.
 Dragging the globe straight after a zoom stays at 60 frames a second with

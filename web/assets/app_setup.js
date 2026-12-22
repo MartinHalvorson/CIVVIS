@@ -4158,13 +4158,15 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
       slotOf:new Map(), keyOf:new Map(), free:[], next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ahead.atlas, ahead.atlas, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
+  // The first marks of a zoom from afar are missed until they are there.
+  const budget = PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && planetGpuMapSettling(map) ? 1 : 3);
   const size = ahead.slot, columns = ahead.atlas / size, left = wanted.filter(item => !ahead.slotOf.has(item.tileKey));
   gl.bindTexture(gl.TEXTURE_2D, ahead.texture);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   let done = 0;
   try {
     while (done < left.length && ahead.next < ahead.capacity) {
-      if (done && performance.now() - started > PLANET_GPU_MAP_AHEAD_MS) { gpuNeedsSettledPaint = true; return false; }
+      if (done && performance.now() - started > budget) { gpuNeedsSettledPaint = true; return false; }
       const column = ahead.next % columns, row = left.slice(done, done + columns - column);
       map.markCanvas.width = row.length * size; map.markCanvas.height = size;
       row.forEach((item, at) => {

@@ -346,6 +346,12 @@ painted.length=0; planetGpuMapMarks(gl, map, bigger); assert.deepEqual(painted, 
 planetGpuMapMarks(gl, map, {...frame, radius:2700}); assert.ok(map.marksAhead);
 planetGpuMapMarks(gl, map, {...frame, radius:10, scale:.1}); assert.equal(map.marksAhead, null); assert.deepEqual(dropped, [1, "sheet2"]);
 
+// A zoom through size after size from afar, no marks yet: the sheet begun is the one that is shown.
+const held=map.marks_; map.marks_=null; cameraZoom={}; painted.length=0;
+let zoomed=1300, frames=0; do { assert.equal(planetGpuMapMarks(gl, map, {...frame, radius:zoomed}), ""); zoomed*=1.5; frames++; } while (map.marksAhead);
+assert.equal(painted.length, 60); assert.ok(frames>1 && frames<6, frames); assert.equal(map.marks_.asked, 32);
+cameraZoom=null; clock+=1000; map.marks_=held;
+
 // 4. A jump to quite other tiles: no mark is placed past the end of the sheet.
 const sheet=map.marks_;
 state={...state, turn:8, map:{tiles:state.map.tiles.map(t=>({pos:[t.pos[0]+100,0], terrain:"grass", hills:true}))}};
