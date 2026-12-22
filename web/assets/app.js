@@ -2980,7 +2980,9 @@ let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
   if (!hud) return false;
-  let moved = syncRatedPlayerFloors(hud);
+  // Everything read here is read before the first floor is written, the bias
+  // `syncPlayerHudColumns` wants below included (it is kept once read).
+  playerHudColumnBias(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
     const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
@@ -2988,6 +2990,9 @@ function syncPlayerHudEloFloor() {
       eloDeltaFloorKey = key;
       eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
     }
+  }
+  let moved = syncRatedPlayerFloors(hud);
+  if (scores.length) {
     const floor = eloDeltaFloorValue;
     if (hud.style.getPropertyValue("--hud-ident-num-min") !== floor) {
       hud.style.setProperty("--hud-ident-num-min", floor);
@@ -3036,11 +3041,13 @@ function syncRatedPlayerFloors(hud) {
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
-  for (const [property, cells, typeSize] of [
+  // Both are measured before either is written: a floor written in between has
+  // the browser style the whole table again for the second measurement.
+  const floors = [
     ["--hud-player-min", names, HUD_PLAYER_MIN_TYPE_SIZE],
-    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]]) {
-    if (!cells.length) continue;
-    const floor = `${widestPlayerHudText(cells, typeSize)}px`;
+    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]].filter(([, cells]) => cells.length)
+    .map(([property, cells, typeSize]) => [property, `${widestPlayerHudText(cells, typeSize)}px`]);
+  for (const [property, floor] of floors) {
     if (hud.style.getPropertyValue(property) === floor) continue;
     hud.style.setProperty(property, floor);
     moved = true;
@@ -29250,6 +29257,14 @@ function drawPlayerHud() {
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();
+  // The floors are measured from the first table, and with them it can seat a
+  // column fewer than it was built with. Build it again now, before anything
+  // else is measured on a table that is about to go.
+  if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {
+    drawPlayerHud();
+    reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+    return;
+  }
   const playerRibbon = hud.querySelector(".diplomacy-ribbon");
   if (playerRibbon && playerScroll) playerRibbon.scrollTop = playerScroll;
   // The first paint, or a table rebuilt around a new structure, puts new

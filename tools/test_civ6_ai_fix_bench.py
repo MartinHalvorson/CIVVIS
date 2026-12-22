@@ -60,7 +60,7 @@ class Games(unittest.TestCase):
         read = self.read(game())
         self.assertIsNone(read["problem"])
         self.assertEqual((read["seats"], read["winner"], read["build"]), ((1, 2, 3), 1, "abc123abc123"))
-        self.assertAlmostEqual(bench.edge(read, 50, "score"), 0.5)
+        self.assertAlmostEqual(bench.percent(bench.edge(read, 50, "score")), 0.5)
         self.assertAlmostEqual(bench.edge(read, 50, "cities"), 0.0)
         self.assertIsNone(bench.edge(read, 100, "score"), "the game was over by then")
         self.assertIsNone(bench.edge(read, 50, "culture"), "a reading nobody took is not a zero")
@@ -68,12 +68,22 @@ class Games(unittest.TestCase):
     def test_the_seat_the_autoplay_took_is_on_neither_side(self) -> None:
         read = self.read(game(edit=lambda turn, majors: [{**m, "score": 9999} if m["player"] == 0 else m
                                                          for m in majors]))
-        self.assertAlmostEqual(bench.edge(read, 50, "score"), 0.5)
+        self.assertAlmostEqual(bench.percent(bench.edge(read, 50, "score")), 0.5)
 
-    def test_a_seat_out_of_the_game_stands_at_nothing(self) -> None:
+    def test_the_same_ai_on_both_sides_reads_zero(self) -> None:
+        # One runaway seat. A ratio of means says the mod is ahead here,
+        # whichever side the runaway is dealt to more often.
+        science = {0: 0, 1: 400, 2: 60, 3: 90, 4: 120, 5: 75}
+        table = {50: {seat: {"science": value} for seat, value in science.items()}}
+        reads = [bench.edge({"turns": table, "seats": bench.deal(index)}, 50, "science") for index in range(40)]
+        self.assertAlmostEqual(sum(reads), 0.0)
+        self.assertGreater(max(reads), 0.5)
+
+    def test_a_seat_out_of_the_game_counts_against_its_side(self) -> None:
         read = self.read(game(edit=lambda turn, majors: [m for m in majors if turn < 40 or m["player"] != 1]))
         self.assertIsNone(read["problem"])
-        self.assertAlmostEqual(bench.edge(read, 50, "score"), 0.0)
+        self.assertAlmostEqual(bench.percent(bench.edge(read, 50, "score")), (0.1 * 1.5 * 1.5 / 1.0) ** (1 / 3) - 1,
+                               msg="a tenth of the median seat, 100")
 
     def test_an_ordinary_self_play_game_is_not_one_of_these(self) -> None:
         self.assertIsNone(self.read([{"kind": "autoplay", "started": True, "seat": 0}, *game()[1:]]))
@@ -105,6 +115,7 @@ class Games(unittest.TestCase):
         self.assertAlmostEqual(block["wins"]["expected"], 1.8)
         edge = block["edges"]["turn 50"]["score"]
         self.assertEqual(edge["games"], 4, "four games, not twenty seats")
+        self.assertAlmostEqual(edge["mean"], 0.5)
         text = bench.show(result)
         self.assertIn("left out stopped: the game has no ending", text)
         self.assertIn("2 of 3 a computer seat won", text)
