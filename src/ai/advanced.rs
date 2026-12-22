@@ -15626,7 +15626,7 @@ impl AdvancedAi {
                                     .is_none_or(|civic| g.players[pid].civics.contains(civic))
                         });
                     let tile_yields = if tile.resource.is_some() && resource.is_none() {
-                        let mut visible_tile = tile.clone();
+                        let mut visible_tile = *tile;
                         visible_tile.resource = None;
                         g.rules.tile_yields(&visible_tile)
                     } else {
@@ -17208,7 +17208,7 @@ impl AdvancedAi {
                     && g.map
                         .get(*pos)
                         .and_then(|tile| tile.district)
-                        .and_then(|district| g.rules.districts.get(&district))
+                        .and_then(|district| g.rules.districts.get(district))
                         .is_some_and(|district| district.defense > 0.0)
             }
             _ => Self::active_queue_is_defensive(g, item),
@@ -19593,13 +19593,12 @@ impl AdvancedAi {
         // `no-city-limit`: several Settlers at once, never more than the
         // seats still short. `None` with the gene off. See
         // `advanced/no_city_limit.rs`.
-        let width = match self.no_city_limit_width(g, pid) {
+        match self.no_city_limit_width(g, pid) {
             Some(wide) if city_count + settlers < desired_cities => {
                 width.max(wide.min(desired_cities - city_count))
             }
             _ => width,
-        };
-        width
+        }
     }
 
     fn settler_in_flight_allowed(
@@ -22306,7 +22305,7 @@ impl AdvancedAi {
                 && g.units.get(&uid).is_some_and(|unit| {
                     g.rules
                         .units
-                        .get(&unit.kind)
+                        .get(unit.kind)
                         .is_some_and(|spec| spec.promotion_class == "religious_apostle")
                 });
             if apostle {
