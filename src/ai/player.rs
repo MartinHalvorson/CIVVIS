@@ -300,7 +300,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         if let Some(directives) = view_directives {
             game.players[pid].citizen_food_bias = view_food_bias;
             game.players[pid].city_directives = directives;
-            game.board_written();
+            game.owner_yields_written(pid);
         }
         let mut executed_movement = Vec::new();
         // `districts-price-the-improvement`: like the live bridge, which sends
