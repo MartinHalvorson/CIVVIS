@@ -513,6 +513,11 @@
      over the other, and side by side once the chart stands over them. */
   .civ-tiles.civ-stand { grid-template-columns: minmax(0, 1fr); align-content: start; }
   @media (max-width: 719px) { .civ-tiles.civ-stand { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* Three of them, in a row under a pair of charts. */
+  .civ-tiles.civ-stand-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 719px) { .civ-tiles.civ-stand-row { grid-template-columns: minmax(0, 1fr); } }
+  /* What a chart answers, said over what it counts. */
+  .civ-says { display: block; margin-bottom: 2px; color: var(--text); font-weight: 600; }
   @media (max-width: 479px) { .civ-tiles.civ-stand { grid-template-columns: minmax(0, 1fr); } }
 
   .res-block { display: grid; gap: 8px; min-width: 0; }
@@ -905,7 +910,7 @@
       <ol class="civ-steps-list">
         <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-expand" style="--from: 1; --to: 50"><span class="civ-step-n">3</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;50</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-expand" style="--from: 1; --to: 100"><span class="civ-step-n">3</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;100</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-techs" style="--from: 1; --to: 250"><span class="civ-step-n">4</span><span class="civ-step-name">Which techs to research first</span><span class="civ-step-turns">Turns 1&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-cards" style="--from: 9; --to: 250"><span class="civ-step-n">5</span><span class="civ-step-name">Which policy cards to slot</span><span class="civ-step-turns">Turns 9&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">6</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
@@ -1019,7 +1024,7 @@
           </div>
         </div>
         <header class="civ-step" id="civ-step-expand">
-          <h3 class="civ-step-title"><span class="civ-step-n">3</span><span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;50</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">3</span><span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;100</span></span></h3>
           <p class="civ-step-why">An early city yields all game, and the land runs out fast.</p>
         </header>
         <div class="civ-pair">
@@ -1034,17 +1039,25 @@
             <div data-chart></div>
           </section>
         </div>
-        <!-- How many cities CIVVIS held at turn 50, beside where it stands
-             against the best rival it had met (operator 2026-11-24: "make a
-             top chart or two that shows monitors the problem"). -->
+        <!-- How many cities CIVVIS held at turns 50 and 100, over where it
+             stands against the best rival it had met (operator 2026-11-24:
+             "make a top chart or two that shows monitors the problem"). By
+             2026-12-22 no mark told a Deity win from a loss as well as the
+             cities at turn 100: none of 144 games won with three or fewer,
+             a quarter of 287 with nine or more. -->
         <div class="civ-pair">
           <section class="res-section" id="civ-cities50" aria-labelledby="civ-cities50-title">
             <h3 class="rank-title" id="civ-cities50-title">Cities at turn 50</h3>
             <p class="rank-sub" data-sub></p>
             <div data-chart></div>
           </section>
-          <div class="civ-tiles civ-stand" id="civ-cities50-stand" aria-label="Where CIVVIS stands at turn 50"></div>
+          <section class="res-section" id="civ-cities100" aria-labelledby="civ-cities100-title">
+            <h3 class="rank-title" id="civ-cities100-title">Cities at turn 100</h3>
+            <p class="rank-sub" data-sub></p>
+            <div data-chart></div>
+          </section>
         </div>
+        <div class="civ-tiles civ-stand civ-stand-row" id="civ-cities50-stand" aria-label="Where CIVVIS&#8217;s cities stand at turns 50 and 100"></div>
         <!-- Operator 2026-12-03: "also, add a ranking of the techs in the
              tree most accelerate too. which were more consistently before
              the others in the tree. which were really gotten first?". A row
@@ -1152,8 +1165,8 @@
           A city is one CIVVIS founded, not one it took, on the turn it went down.
           A religion&#8217;s founder and follower beliefs are the two chosen when it was founded; the beliefs added when it is enhanced are not counted.
           A game is first invaded on the first turn another civilization&#8217;s unit fights CIVVIS on its own ground: it attacks one of our cities or districts, or one of our units while it or its attacker stands on our land. A barbarian&#8217;s or a city-state&#8217;s attack does not count, and neither does a fight past our borders. Never means no civ invaded us before the game ended, however early that was.
-          Cities at turn 50 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
-          The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart.
+          Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
+          The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart. The sentence over a chart sets one end of it against the other, split at the same places under every filter (chosen on the Deity games to 22 December 2026), and says when the gap is inside its own 95% margin.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
           A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the middle game. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later, and Edge when early is how far above par the first won, less how far the second did. A late tech is researched only in games that last, and those are its games.
           A game&#8217;s par is the win rate of the games begun the same week with the same victories on, for a card those still being played on the same turns, for a tech those that had it. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later: beside every game together, a card only the first had would look like one that loses.
@@ -1378,14 +1391,15 @@
     // span of `invaded` (2026-11-24: first invasions at turns 29, 38, 47,
     // 58, 72, 87, 103, 125 and 149 mark the tenths); a quarter of the games
     // were never invaded.
-    // cities50 and science100 are not turns: the cities CIVVIS held at turn 50,
-    // and its science at turn 100 as a whole percent of the best rival's. A
-    // span ending in `null` has no end.
+    // cities50, cities100 and science100 are not turns: the cities CIVVIS held
+    // at turns 50 and 100, and its science at turn 100 as a whole percent of
+    // the best rival's. A span ending in `null` has no end.
     const SPANS = {
       city2: [[1, 10], [11, 13], [14, 16], [17, 19], [20, 23], [24, 29], [30, 39], [40, 250], [0, 0]],
       city3: [[1, 17], [18, 21], [22, 25], [26, 29], [30, 34], [35, 41], [42, 54], [55, 250], [0, 0]],
       invaded: [[1, 30], [31, 45], [46, 60], [61, 75], [76, 90], [91, 110], [111, 130], [131, 150], [151, 250], [0, 0]],
       cities50: [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, null]],
+      cities100: [[1, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [11, null]],
       science100: [[0, 24], [25, 49], [50, 74], [75, null]],
     };
     const FEW = 10;
@@ -1399,7 +1413,7 @@
       // Where the game stood at turns 50 and 100: -1 is a mark no summary
       // holds. (The victory it aimed for, the row's last field, is counted
       // on Unreviewed Gen AI Charts.)
-      const [CITIES50, RIVAL50, SCIENCE100] = ["cities50", "rival_cities50", "science100"].map(F);
+      const [CITIES50, RIVAL50, CITIES100, SCIENCE100] = ["cities50", "rival_cities50", "cities100", "science100"].map(F);
       const levels = GAMES ? [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a) : [];
       const pick = {
         games: levels.includes(Number(GAMES && GAMES.level)) ? String(GAMES.level) : levels.length ? String(levels[0]) : "self",
@@ -1433,9 +1447,10 @@
         const out = { city2: {}, city3: {}, invaded: {}, religion: {}, pantheon: {}, founder: {}, follower: {}, games: 0, wins: 0, beliefs: !!GAMES, from: null, to: null };
         // The marks counted, and where CIVVIS stood at them: its cities at
         // turn 50 and the best rival's, the games level with that rival or
-        // ahead, its science at turn 100 as a share of the best rival's, and
-        // the games at half of it or more.
-        Object.assign(out, { cities50: {}, science100: {}, stand: { cities: [], rivals: [], paired: 0, level: 0, science: [], half: 0 } });
+        // ahead, its cities at turn 100 and the games with nine or more, its
+        // science then as a share of the best rival's, and the games at half
+        // of it or more.
+        Object.assign(out, { cities50: {}, cities100: {}, science100: {}, stand: { cities: [], rivals: [], paired: 0, level: 0, later: [], wide: 0, science: [], half: 0 } });
         if (pick.games === "self") {
           out.beliefs = false;
           const batches = SELF.batches;
@@ -1485,6 +1500,11 @@
               out.stand.level += r[CITIES50] >= r[RIVAL50] ? 1 : 0;
             }
           }
+          if (CITIES100 >= 0 && r[CITIES100] >= 0) {
+            add(out.cities100, r[CITIES100], won);
+            out.stand.later.push(r[CITIES100]);
+            out.stand.wide += r[CITIES100] > 8 ? 1 : 0;
+          }
           if (SCIENCE100 >= 0 && r[SCIENCE100] >= 0) {
             add(out.science100, r[SCIENCE100], won);
             out.stand.science.push(r[SCIENCE100]);
@@ -1514,6 +1534,33 @@
             : "No game here has its cities on record."),
         };
       };
+      const heldWords = (turn) => ({
+        sub: "Win rate by cities held",
+        when: ([lo, hi]) => (hi === null ? lo + " or more cities" : hi > lo ? hi + " or fewer cities" : lo + (lo === 1 ? " city" : " cities")) + " at turn " + turn,
+        axis: "Cities at turn " + turn,
+        name: ([lo, hi]) => (hi === null ? "\u2265" + lo : hi > lo ? "\u2264" + hi : String(lo)),
+        column: "Cities",
+        none: (self) => (self ? "A self-play seat does not record its cities at turn " + turn + "." : "No game here has its turn " + turn + " on record."),
+      });
+      // What each chart answers: two ends of it, each a name and the counts
+      // it takes in, set against each other in a sentence (`says`).
+      const ENDS = {
+        city2: [["Founded by turn 29", (n) => n > 0 && n < 30], ["later or never", (n) => n === 0 || n > 29]],
+        city3: [["Founded by turn 41", (n) => n > 0 && n < 42], ["later or never", (n) => n === 0 || n > 41]],
+        invaded: [["Never invaded", (n) => n === 0], ["invaded by turn 75", (n) => n > 0 && n < 76]],
+        cities50: [["With five or more", (n) => n > 4], ["with two or fewer", (n) => n < 3]],
+        cities100: [["With nine or more", (n) => n > 8], ["with three or fewer", (n) => n < 4]],
+        science100: [["With half the leader\u2019s or more", (n) => n > 49], ["with under a quarter", (n) => n < 25]],
+      };
+      const says = (city, tally) => {
+        const [[g1, w1], [g2, w2]] = ENDS[city].map(([, holds]) => Object.entries(tally)
+          .reduce((t, [n, [g, w]]) => (holds(Number(n)) ? [t[0] + g, t[1] + w] : t), [0, 0]));
+        if (g1 < FEW || g2 < FEW) return "";
+        // The margin of the gap, as `earlyEdge` takes it.
+        const [p1, p2] = [(w1 + 1) / (g1 + 2), (w2 + 1) / (g2 + 2)];
+        const luck = Math.abs(w1 / g1 - w2 / g2) <= 1.96 * Math.sqrt((p1 * (1 - p1)) / (g1 + 2) + (p2 * (1 - p2)) / (g2 + 2));
+        return ENDS[city][0][0] + ", " + pct(w1 / g1) + " won; " + ENDS[city][1][0] + ", " + pct(w2 / g2) + (luck ? ", which could be luck." : ".");
+      };
       const WORDS = {
         city2: cityWords("second"),
         city3: cityWords("third"),
@@ -1523,16 +1570,10 @@
           axis: "Turn another civ first invaded",
           none: (self) => (self ? "A self-play seat does not record when it was invaded." : "No game here has its invasions on record."),
         },
-        // Two charts of a count, not a turn: each names its spans (`name`)
+        // Three charts of a count, not a turn: each names its spans (`name`)
         // and its table's first column (`column`) itself.
-        cities50: {
-          sub: "Win rate by cities held",
-          when: ([lo, hi]) => (hi === null ? lo + " or more cities at turn 50" : lo + (lo === 1 ? " city" : " cities") + " at turn 50"),
-          axis: "Cities at turn 50",
-          name: ([lo, hi]) => (hi === null ? "\u2265" + lo : String(lo)),
-          column: "Cities",
-          none: (self) => (self ? "A self-play seat does not record its cities at turn 50." : "No game here has its turn 50 on record."),
-        },
+        cities50: heldWords(50),
+        cities100: heldWords(100),
         science100: {
           sub: "Win rate by share of the best rival\u2019s science",
           when: ([lo, hi]) => "Science at turn 100 " + (hi === null ? lo + "% or more" : lo === 0 ? "under " + (hi + 1) + "%" : lo + "\u2013" + hi + "%") + " of the best rival\u2019s",
@@ -1558,7 +1599,9 @@
         });
         const total = spans.reduce((s, b) => s + b.games, 0), won = spans.reduce((s, b) => s + b.wins, 0);
         const words = WORDS[city];
-        sub.textContent = words.sub + "." + (total ? " Line: all " + plural(total, one, many) + ", " + pct(won / total) + "." : "");
+        const answer = says(city, tally);
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []),
+          words.sub + "." + (total ? " Line: all " + plural(total, one, many) + ", " + pct(won / total) + "." : ""));
         if (!total) {
           host.replaceChildren(el("p", "civ-none", words.none(pick.games === "self")));
           return;
@@ -1674,7 +1717,9 @@
             ours === null ? unsaid("its cities at turn 50") : "median over " + plural(s.cities.length, "game", "games")
               + (theirs === null ? "" : " \u00b7 the best rival it had met held " + num(theirs))),
           tile("Level with the best rival or ahead", s.paired ? pct(s.level / s.paired) : "\u2014",
-            s.paired ? fmt(s.level) + " of " + fmt(s.paired) + " " + many + " held as many cities as the best rival at turn 50" : unsaid("its rivals\u2019 cities")),
+            s.paired ? fmt(s.level) + " of " + fmt(s.paired) + " " + many + " held as many cities as the best rival at turn 50, or more" : unsaid("its rivals\u2019 cities")),
+          tile("Nine or more cities at turn 100", s.later.length ? pct(s.wide / s.later.length) : "\u2014",
+            s.later.length ? fmt(s.wide) + " of " + plural(s.later.length, "game", "games") + " \u00b7 the median held " + num(median(s.later)) : unsaid("its cities at turn 100")),
         );
         document.getElementById("civ-science100-stand").replaceChildren(
           tile("CIVVIS\u2019s science at turn 100", share === null ? "\u2014" : num(share) + "%",
@@ -2130,6 +2175,7 @@
         chart(document.getElementById("civ-city3"), c.city3, "city3");
         chart(document.getElementById("civ-invaded"), c.invaded, "invaded");
         chart(document.getElementById("civ-cities50"), c.cities50, "cities50");
+        chart(document.getElementById("civ-cities100"), c.cities100, "cities100");
         chart(document.getElementById("civ-science100"), c.science100, "science100");
         stand(c);
         techsChart();

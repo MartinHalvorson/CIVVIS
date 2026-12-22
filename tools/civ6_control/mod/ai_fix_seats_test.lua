@@ -31,13 +31,27 @@ for id = 0, 11 do
 	assert(plays("11", id) == (id == 11), "seat 1 is not seat 11")
 end
 
+-- A trial build plays the seats dealt, under a key of its own, and the published
+-- copy plays the rest or nothing.
+local function trial(rest)
+	local env = setmetatable({ cfg = { AiFixSeats = "2,5", AiFixTrial = true, AiFixRest = rest },
+		ExposedMembers = {} }, { __index = _G })
+	local set = assert(loadstring(publish)); setfenv(set, env); set()
+	return env.ExposedMembers.CivvisAiFixTrialOnly, env.ExposedMembers.CivvisAiFixOnly
+end
+local mine, theirs = trial(nil)
+assert(mine == ",2,5," and theirs == ",,", "the published copy sits out")
+mine, theirs = trial("1,3,4")
+assert(mine == ",2,5," and theirs == ",1,3,4,", "the published copy plays the rest")
+
 -- The seat event: our mod counts as active only when it plays.
 local expr = assert(agent:match("rival_mods = (%(function%(%).-end%)%(%)),"))
 local OWN = "68ba6efa-9e24-4568-8a44-08180ed9d7e2"
-local function active(seats, build)
+local function active(seats, build, trial, rest)
 	local env = setmetatable({
 		try = function(fn, fallback) local ok, v = pcall(fn); if ok then return v end; return fallback end,
-		cfg = { RivalModIds = { OWN, "other" }, AiFixId = OWN, AiFixSeats = seats },
+		cfg = { RivalModIds = { OWN, "other" }, AiFixId = OWN, AiFixSeats = seats,
+			AiFixTrial = trial, AiFixRest = rest },
 		Modding = { IsModActive = function() return true end },
 		ExposedMembers = { CivvisAiFixBuild = build },
 	}, { __index = _G })
@@ -47,5 +61,8 @@ end
 assert(active("", "abc") == "other", "a build that sits out is not an opponent")
 assert(active("", nil) == OWN .. ",other", "an older build plays whatever the list says, and is reported")
 assert(active("1,3", "abc") == OWN .. ",other", "a test game reports it")
+
+assert(active("1,3", "abc", true) == "other", "it sits out a trial against the stock AI")
+assert(active("1,3", "abc", true, "2,4,5") == OWN .. ",other", "and is reported when it plays the rest")
 
 print("AI fix seat checks passed")

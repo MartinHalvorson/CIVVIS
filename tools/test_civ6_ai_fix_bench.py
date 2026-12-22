@@ -65,6 +65,18 @@ class Games(unittest.TestCase):
         self.assertIsNone(bench.edge(read, 100, "score"), "the game was over by then")
         self.assertIsNone(bench.edge(read, 50, "culture"), "a reading nobody took is not a zero")
 
+    def test_a_trial_against_the_published_build(self) -> None:
+        def both(turn, majors):
+            return [{**m, "fix_rest": "holy|holy|0|0"} if m["player"] in (4, 5) else m for m in majors]
+        named = {"ai_fix_trial": True, "ai_fix_rest": "4,5", "ai_fix_rest_build": "def456"}
+        read = self.read(game(edit=both, **named))
+        self.assertIsNone(read["problem"])
+        block = bench.report([read, self.read(game(), "firaxis-selfplay-2")])["builds"]
+        self.assertEqual(sorted(block), ["abc123abc123 mixed", "abc123abc123 mixed against published def456"])
+        self.assertIn("over the published def456 seats", bench.show(bench.report([read])))
+        self.assertIn("published build had no plan for seat 4", self.read(game(**named), "firaxis-selfplay-3")["problem"])
+        self.assertIn("seat 4 played with the published build", self.read(game(edit=both), "firaxis-selfplay-4")["problem"])
+
     def test_the_seat_the_autoplay_took_is_on_neither_side(self) -> None:
         read = self.read(game(edit=lambda turn, majors: [{**m, "score": 9999} if m["player"] == 0 else m
                                                          for m in majors]))
@@ -141,7 +153,7 @@ class Playing(unittest.TestCase):
 
     def args(self, **more) -> SimpleNamespace:
         return SimpleNamespace(**{"first": 0, "games": 3, "seed": 0, "difficulty": "DIFFICULTY_DEITY",
-                                  "extra": [], "plan": False, "lineups": "mixed,strong", **more})
+                                  "extra": [], "plan": False, "trial": False, "rest": "stock", "lineups": "mixed,strong", **more})
 
     def test_the_operator_s_halt_starts_nothing(self) -> None:
         started: list = []
@@ -186,6 +198,45 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
     def test_a_game_of_ours_seats_nobody_with_it(self) -> None:
         config = civ6_play.build_config(civ6_play.build_parser().parse_args(["--tag", "civvis-1"]))
         self.assertEqual((config["AiFixSeats"], config["AiFixId"]), ("", self.OWN))
+
+    def test_a_trial_build_is_asked_for_and_read_back(self) -> None:
+        trial = SimpleNamespace(rival_mods=[], ai_fix_seats="1,3", ai_fix_trial=True, ai_fix_rest="stock")
+        both = SimpleNamespace(**{**vars(trial), "ai_fix_rest": "published"})
+        mine = rival_mods.TRIAL_MOD_ID
+        self.assertEqual(rivals.TRIAL_ID, mine)
+        self.assertIn(mine, rival_mods.known_ids())
+        self.assertEqual(civ6_play.rival_mods_drift({"rival_mods": [mine]}, trial), [])
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [self.OWN]}, trial), "the published build played")
+        self.assertEqual(civ6_play.rival_mods_drift({"rival_mods": [self.OWN, mine]}, both), [])
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [mine]}, both))
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [mine]}, SimpleNamespace(rival_mods=[])),
+                        "a trial left behind stops a lane game")
+
+    def test_the_trial_seats_and_the_rest_reach_the_game(self) -> None:
+        def config(*more):
+            args = civ6_play.build_parser().parse_args(
+                ["--firaxis-self-play", "--ai-fix-seats", "4,2", "--ai-fix-trial", *more])
+            self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
+            return civ6_play.build_config(args)
+        with patch.object(rival_mods, "own_subscribed", return_value=Path("steam")):
+            alone, both = config(), config("--ai-fix-rest", "published")
+        self.assertEqual((alone["AiFixSeats"], alone["AiFixTrial"], alone.get("AiFixRest")), ("2,4", True, None))
+        self.assertEqual(both["AiFixRest"], "1,3,5", "seat 0 is on neither side")
+        args = civ6_play.build_parser().parse_args(
+            ["--firaxis-self-play", "--ai-fix-seats", "2", "--ai-fix-trial", "--ai-fix-rest", "published"])
+        with patch.object(rival_mods, "own_subscribed", return_value=None):
+            self.assertIn("none", civ6_play.apply_firaxis_self_play(args))
+
+    def test_the_trial_is_installed_beside_steam_s_copy_and_removed(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            parent = Path(scratch)
+            with patch.object(rival_mods, "own_subscribed", return_value=Path("steam")):
+                self.assertTrue(rival_mods.sync(parent, [], False, True))
+                self.assertFalse(rival_mods.sync(parent, [], False, True), "unchanged the second time")
+            folder, = parent.iterdir()
+            self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in folder.iterdir()}, rivals.trial_files())
+            self.assertTrue(rival_mods.sync(parent, []))
+            self.assertEqual(list(parent.iterdir()), [])
 
     def test_a_lane_game_is_filed_against_it_and_a_test_game_needs_it(self) -> None:
         lane = SimpleNamespace(rival_mods=[], ai_fix_seats=None)

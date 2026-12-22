@@ -1556,7 +1556,8 @@ local function survey()
 			local on = {};
 			-- Our own Workshop mod counts only when it plays: a build that reads
 			-- the seat list (it publishes its number) sits out on an empty one.
-			local out = cfg.AiFixSeats == "" and try(function()
+			-- A trial build (`AiFixTrial`) leaves it the seats of `AiFixRest`.
+			local out = (cfg.AiFixSeats == "" or (cfg.AiFixTrial and not cfg.AiFixRest)) and try(function()
 				return ExposedMembers.CivvisAiFixBuild ~= nil;
 			end, false) and cfg.AiFixId or nil;
 			for _, id in ipairs(cfg.RivalModIds or {}) do
@@ -37337,8 +37338,12 @@ CivvisSelfPlay.EVENTS = {
 -- unattended game sends an empty list, which keeps the mod out of a game that
 -- is filed against another AI: a Steam subscription switches it on in every
 -- game of every Mac on the account. A game a person plays has no key.
+-- With `AiFixTrial` the seats named play this checkout's build instead, which is
+-- installed under names of its own (`rivals.trial_files`), and the published
+-- copy plays the seats of `AiFixRest`, or none.
 if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
-	ExposedMembers.CivvisAiFixOnly = "," .. cfg.AiFixSeats .. ",";
+	ExposedMembers.CivvisAiFixOnly = "," .. (cfg.AiFixTrial and (cfg.AiFixRest or "") or cfg.AiFixSeats) .. ",";
+	ExposedMembers.CivvisAiFixTrialOnly = cfg.AiFixTrial and "," .. cfg.AiFixSeats .. "," or nil;
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
@@ -37363,12 +37368,17 @@ function CivvisSelfPlay.majors()
 	return out;
 end
 -- What a strength test compares, and whether the seat really played with the
--- mod: `fix` is the plan the mod saved for it, absent for a stock seat. The
+-- mod: `fix` is the plan the mod saved for it, absent for a stock seat, and
+-- `fix_rest` the published copy's plan in a game that tests a trial build. The
 -- readings are the World Rankings' and the diplomacy ribbon's own
 -- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
 -- left out, never written as a zero.
 function CivvisSelfPlay.measure(row, player)
 	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
+	if cfg.AiFixTrial then
+		row.fix_rest = row.fix;
+		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
+	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
 	row.culture = try(function() return player:GetCulture():GetCultureYield(); end, nil);
@@ -37424,7 +37434,12 @@ function CivvisSelfPlay.begin()
 		manager = type(manager), error = (not ok) and tostring(err) or nil,
 		scale = CivvisClock.scale, majors = CivvisSelfPlay.majors(),
 		ai_fix_seats = cfg.AiFixSeats ~= "" and cfg.AiFixSeats or nil,
-		ai_fix_build = try(function() return ExposedMembers.CivvisAiFixBuild; end, nil),
+		ai_fix_build = try(function()
+			return ExposedMembers[cfg.AiFixTrial and "CivvisAiFixTrialBuild" or "CivvisAiFixBuild"];
+		end, nil),
+		ai_fix_trial = cfg.AiFixTrial or nil,
+		ai_fix_rest = cfg.AiFixRest,
+		ai_fix_rest_build = cfg.AiFixRest and try(function() return ExposedMembers.CivvisAiFixBuild; end, nil) or nil,
 		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()
 			return GameConfiguration.GetValue("CIVVIS_LINEUP") or "mixed";
 		end, nil) or nil,

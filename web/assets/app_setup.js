@@ -2319,8 +2319,8 @@ function planetEmpireGroundSpots(cells, spacing) {
 // Canvas 2D Skia RasterDecoder ops per frame for city badges, movement tails,
 // unit flags, small health bars, and the atmosphere rim (~30-45 ms/frame in
 // CrGpuMain on a 4 GB ARM64 laptop). On lean `gpuInk` frames with no
-// interactive under-unit Canvas overlays, batch all five layers directly onto
-// `PLANET_GPU.canvas` in <= 4 WebGL 2 instanced draw calls (~1 ms GPU), with
+// interactive under-unit Canvas overlays, batch all seven layers directly onto
+// `PLANET_GPU.canvas` in <= 6 WebGL 2 instanced draw calls (~1 ms GPU), with
 // async `KHR_parallel_shader_compile` (zero boot stall) and incremental dirty-
 // rect atlas sync (zero steady-frame texture uploads).
 //
@@ -2331,7 +2331,7 @@ function planetEmpireGroundSpots(cells, spacing) {
 // every lean page painted all of this on its canvas. `highp` is also what they
 // need: at 16 bits a distance across the globe is good to a pixel.
 const PLANET_GPU_OVERLAY_STATS = {
-  frames: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
+  frames: 0, wonders: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
 };
 const PLANET_GPU_OVERLAY_QUAD_VS = `#version 300 es
 layout(location=0) in vec2 aCorner;
@@ -2513,7 +2513,12 @@ function planetGpuOverlayColor(css) {
 
 const planetGpuOverlayState = {
   active: false, paused: false, gpu: null, overlay: null,
-  citySheet: null, unitSheet: null, rim: null,
+  citySheet: null, unitSheet: null, wonderSheet: null, rim: null,
+  // Set when a wonder was painted on the page's own canvas, which lies over
+  // this one: its outline then has to be painted there too, over the wonder.
+  wonderOnPage: false,
+  wonder: {data: new Float32Array(16 * 12), count: 0},
+  wonderEdge: {data: new Float32Array(256 * 9), count: 0},
   city: {data: new Float32Array(64 * 12), count: 0},
   // The units' flags and their health bars, in the order they are painted: a
   // unit that stands over another covers its bar as well.
@@ -2619,6 +2624,7 @@ function planetGpuOverlayResources(gpu) {
       state: "ready", quad, tail, rim, cornerBuf, quadBuf, quadVao, tailBuf, tailVao, rimVao,
       cityTex: planetGpuOverlayMakeTexture(gl),
       unitTex: planetGpuOverlayMakeTexture(gl),
+      wonderTex: planetGpuOverlayMakeTexture(gl),
       scratch: null, scratchCtx: null,
     });
     return ov;
@@ -2639,7 +2645,8 @@ function planetGpuOverlayBegin(gpu, spectator) {
   const s = planetGpuOverlayState;
   s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
   s.city.count = 0; s.unit.count = 0; s.tail.count = 0;
-  s.citySheet = null; s.unitSheet = null; s.rim = null;
+  s.wonder.count = 0; s.wonderEdge.count = 0; s.wonderOnPage = false;
+  s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
   if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
   if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
       unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
@@ -2677,6 +2684,30 @@ function planetGpuOverlayQueueUnitFlag(sheet, picture, x, y, w, h) {
   planetGpuOverlayState.unitSheet = sheet;
   planetGpuOverlayQueueSprite(planetGpuOverlayState.unit, sheet, picture, x, y, w, h, 1);
   PLANET_GPU_OVERLAY_STATS.units++;
+  return true;
+}
+function planetGpuOverlayQueueWonder(sheet, picture, x, y, w, h) {
+  planetGpuOverlayState.wonderSheet = sheet;
+  planetGpuOverlayQueueSprite(planetGpuOverlayState.wonder, sheet, picture, x, y, w, h, 1);
+}
+// The outlines of the natural wonders: `drawPlanetNaturalWonderPerimeters`'
+// own segments and lanes, each segment a line with round ends as the canvas
+// draws it. False when they have to be painted on the page's canvas.
+function planetGpuOverlayQueueWonderEdges(byWeight, lanes) {
+  const s = planetGpuOverlayState;
+  if (!planetGpuOverlayActive() || s.wonderOnPage) return false;
+  for (const [color, width, alpha] of lanes) {
+    const c = planetGpuOverlayColor(color);
+    for (const [weight, segments] of byWeight) {
+      const data = planetGpuOverlayGrow(s.wonderEdge, 9, segments.length);
+      for (const [ax, ay, bx, by] of segments) {
+        const at = s.wonderEdge.count++ * 9;
+        data[at] = ax; data[at + 1] = ay; data[at + 2] = bx; data[at + 3] = by;
+        data[at + 4] = c[0]; data[at + 5] = c[1]; data[at + 6] = c[2]; data[at + 7] = c[3] * alpha;
+        data[at + 8] = width * weight;
+      }
+    }
+  }
   return true;
 }
 function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1) {
@@ -2780,30 +2811,36 @@ function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex) {
   gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
 }
+function planetGpuOverlayDrawLines(gl, ov, gpu, batch) {
+  if (!batch.count) return;
+  gl.useProgram(ov.tail.program);
+  gl.bindVertexArray(ov.tailVao);
+  gl.uniform2f(ov.tail.at.uViewport, gpu.width, gpu.height);
+  gl.uniform1f(ov.tail.at.uMapH, MAPH);
+  gl.uniform1f(ov.tail.at.uDpr, DPR);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ov.tailBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 9), gl.STREAM_DRAW);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+}
 function planetGpuOverlayFlush() {
   const s = planetGpuOverlayState;
   if (!s.active) return;
   const gpu = s.gpu, ov = s.overlay, gl = gpu.gl;
   s.active = false; s.paused = false;
-  if (!s.city.count && !s.tail.count && !s.unit.count && !s.rim) return;
+  if (!s.city.count && !s.tail.count && !s.unit.count && !s.rim &&
+      !s.wonder.count && !s.wonderEdge.count) return;
   gl.viewport(0, 0, gpu.width, gpu.height);
   gl.activeTexture(gl.TEXTURE0);
   gl.disable(gl.SCISSOR_TEST);
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
   gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  if (s.wonder.count && planetGpuOverlaySyncSheet(gl, ov, ov.wonderTex, s.wonderSheet))
+    planetGpuOverlayDrawQuads(gl, ov, gpu, s.wonder, ov.wonderTex.tex);
+  planetGpuOverlayDrawLines(gl, ov, gpu, s.wonderEdge);
   if (s.city.count && planetGpuOverlaySyncSheet(gl, ov, ov.cityTex, s.citySheet))
     planetGpuOverlayDrawQuads(gl, ov, gpu, s.city, ov.cityTex.tex);
-  if (s.tail.count) {
-    gl.useProgram(ov.tail.program);
-    gl.bindVertexArray(ov.tailVao);
-    gl.uniform2f(ov.tail.at.uViewport, gpu.width, gpu.height);
-    gl.uniform1f(ov.tail.at.uMapH, MAPH);
-    gl.uniform1f(ov.tail.at.uDpr, DPR);
-    gl.bindBuffer(gl.ARRAY_BUFFER, ov.tailBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, s.tail.data.subarray(0, s.tail.count * 9), gl.STREAM_DRAW);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.tail.count);
-  }
+  planetGpuOverlayDrawLines(gl, ov, gpu, s.tail);
   // Bars alone, with every flag on the page's own canvas, need no sheet.
   if (s.unit.count && (!s.unitSheet || planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet)))
     planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex);
@@ -2829,6 +2866,7 @@ function planetGpuOverlayFlush() {
   gl.activeTexture(gl.TEXTURE0);
   gl.disable(gl.BLEND);
   PLANET_GPU_OVERLAY_STATS.frames++;
+  PLANET_GPU_OVERLAY_STATS.wonders += s.wonder.count;
   PLANET_GPU_OVERLAY_STATS.badges += s.city.count;
   PLANET_GPU_OVERLAY_STATS.tails += s.tail.count;
 }
@@ -3125,8 +3163,7 @@ function wipeUnitFlagSheet() {
 // into a slot on one compact 512x512 sheet and stamped with a single drawImage.
 const CITY_BADGE_SHEET_SIDE = 512;
 const cityBadgeSheet = {canvas: null, context: null, side: CITY_BADGE_SHEET_SIDE, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
-function cityBadgeSheetPlace(side) {
-  const sheet = cityBadgeSheet;
+function cityBadgeSheetPlace(side, sheet = cityBadgeSheet) {
   let shelf = sheet.shelves.get(side);
   if (!shelf || shelf.x + side > CITY_BADGE_SHEET_SIDE) {
     if (side > CITY_BADGE_SHEET_SIDE || sheet.below + side > CITY_BADGE_SHEET_SIDE) return null;
@@ -3138,8 +3175,7 @@ function cityBadgeSheetPlace(side) {
   shelf.x += side;
   return place;
 }
-function wipeCityBadgeSheet() {
-  const sheet = cityBadgeSheet;
+function wipeCityBadgeSheet(sheet = cityBadgeSheet) {
   sheet.places.clear();
   sheet.shelves.clear();
   sheet.below = 0;
@@ -3214,6 +3250,79 @@ drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState
 drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital, badge = true) {
   return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false, badge);
 };
+
+// ---- On a lean page a natural wonder is stamped from a sheet too
+//
+// A wonder on the globe was a dozen canvas shapes inside a clip of its own
+// hexes, and all of the wonders' outlines three strokes round the whole ball
+// for each weight of line, on every frame it turned: 8.6 ms a frame of the
+// graphics process on a 4 GB laptop, with seven of them in the world. The same
+// painters now paint each wonder once, at the next size up a ladder a factor
+// of 1.25 apart, and `planetGpuOverlayFlush` stamps it under the outlines,
+// the cities and the units. The picture is not clipped: the art is laid out to
+// stand inside its hexes and the outline is drawn over what reaches them.
+const WONDER_PICTURE_STEP = 1.25;
+const wonderPictureSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0, serial: 0, dirty: []};
+// How far from its middle a wonder's art reaches, in the painters' own units:
+// the tallest silhouette there is, on `hexes` of them (`paintNaturalWonder`).
+function wonderPictureReach(hexes) {
+  return 34 * (S / 31) * Math.max(1, Math.sqrt(hexes) * .92) * .66;
+}
+// The picture of one wonder at `scale`, or null when the sheet cannot hold it.
+function wonderPicture(feature, entries, scale) {
+  const sheet = wonderPictureSheet;
+  const step = Math.ceil(Math.log(Math.max(.25, scale * DPR)) / Math.log(WONDER_PICTURE_STEP) - 1e-9);
+  const key = `${feature}|${entries.length}|${step}|${LITF}`;
+  const held = sheet.places.get(key);
+  if (held) return held;
+  const made = WONDER_PICTURE_STEP ** step;
+  const half = Math.ceil(wonderPictureReach(entries.length) * made) + 1, side = half * 2;
+  if (side > CITY_BADGE_SHEET_SIDE || !NATURAL_WONDER_ART[feature]) return null;
+  if (!sheet.canvas) {
+    sheet.canvas = document.createElement("canvas");
+    sheet.canvas.width = sheet.canvas.height = CITY_BADGE_SHEET_SIDE;
+    sheet.context = sheet.canvas.getContext("2d");
+  }
+  let place = cityBadgeSheetPlace(side, sheet);
+  if (!place) { wipeCityBadgeSheet(sheet); place = cityBadgeSheetPlace(side, sheet); }
+  const g = sheet.context, page = cx;
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.beginPath(); g.rect(place.x, place.y, side, side); g.clip();
+  g.setTransform(made, 0, 0, made, place.x + half, place.y + half);
+  cx = g;
+  try { paintNaturalWonder(feature, 0, 0, entries); } finally { cx = page; g.restore(); }
+  const picture = {x: place.x, y: place.y, side, half: half / made};
+  sheet.places.set(key, picture);
+  sheet.serial++;
+  if (sheet.dirty.length <= 8) sheet.dirty.push({x: place.x, y: place.y, w: side, h: side});
+  return picture;
+}
+{
+  const paint = drawPlanetNaturalWonders;
+  const mean = (entries, of) => entries.reduce((sum, entry) => sum + of(entry), 0) / entries.length;
+  drawPlanetNaturalWonders = function (cells, visible, spectator) {
+    if (!planetGpuOverlayActive()) return paint(cells, visible, spectator);
+    const wonders = [...buildPlanetNaturalWonderPlacements(cells).values()].map(({feature, entries}) => ({
+      feature, entries, scale: mean(entries, planetStrategicScale),
+      x: mean(entries, entry => entry.center.x), y: mean(entries, entry => entry.center.y)}));
+    // A sheet wiped for a later picture has lost the earlier ones: ask again.
+    let pictures, wiped;
+    for (let tries = 0; tries < 2; tries++) {
+      wiped = wonderPictureSheet.wiped;
+      pictures = wonders.map(wonder => wonderPicture(wonder.feature, wonder.entries, wonder.scale));
+      if (wiped === wonderPictureSheet.wiped) break;
+    }
+    if (wiped !== wonderPictureSheet.wiped || pictures.includes(null)) {
+      planetGpuOverlayState.wonderOnPage = true;
+      return paint(cells, visible, spectator);
+    }
+    wonders.forEach(({x, y, scale}, index) => {
+      const half = pictures[index].half * scale;
+      planetGpuOverlayQueueWonder(wonderPictureSheet, pictures[index], x - half, y - half, half * 2, half * 2);
+    });
+  };
+}
 
 // ---- Active movement tails resolve their planet cells once per turn
 //
