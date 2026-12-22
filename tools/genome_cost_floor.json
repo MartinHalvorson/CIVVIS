@@ -3,9 +3,9 @@
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
  "deployed_genes": 485,
  "priced": 485,
- "resolved_beyond_one_se": 163,
- "summed_cost_pct": 0.863,
- "summed_positive_cost_pct": 17.539,
+ "resolved_beyond_one_se": 162,
+ "summed_cost_pct": 0.921,
+ "summed_positive_cost_pct": 17.411,
  "genes": [
   {
    "tag": "naval-recon",
@@ -82,16 +82,6 @@
    "compute_cost_pct": 0.327,
    "compute_cost_se_pct": 0.123,
    "win_diff_pp": 0.250272,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "watched-capital-keeps-its-defender-gold",
-   "compute_cost_pct": 0.326,
-   "compute_cost_se_pct": 0.124,
-   "win_diff_pp": 0.482205,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
@@ -302,6 +292,16 @@
    "compute_cost_pct": 0.2,
    "compute_cost_se_pct": 0.121,
    "win_diff_pp": 0.156769,
+   "resolved": true,
+   "cost_clock": "cpu",
+   "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "diplo-seat-claims-the-competition",
+   "compute_cost_pct": 0.198,
+   "compute_cost_se_pct": 0.121,
+   "win_diff_pp": 0.333847,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
@@ -2058,6 +2058,16 @@
    "cost_per_point": null
   },
   {
+   "tag": "culture-and-religion-build-the-statue",
+   "compute_cost_pct": 0.024,
+   "compute_cost_se_pct": 0.119,
+   "win_diff_pp": 0.607353,
+   "resolved": false,
+   "cost_clock": "cpu",
+   "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
+   "cost_per_point": null
+  },
+  {
    "tag": "religion-seat-builds-the-worship-house",
    "compute_cost_pct": 0.024,
    "compute_cost_se_pct": 0.122,
@@ -2968,16 +2978,6 @@
    "cost_per_point": null
   },
   {
-   "tag": "science-seat-writes-first",
-   "compute_cost_pct": -0.045,
-   "compute_cost_se_pct": 0.12,
-   "win_diff_pp": 0.357373,
-   "resolved": false,
-   "cost_clock": "cpu",
-   "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "trader-fills-the-idle-route",
    "compute_cost_pct": -0.045,
    "compute_cost_se_pct": 0.123,
@@ -3032,6 +3032,16 @@
    "compute_cost_pct": -0.052,
    "compute_cost_se_pct": 0.122,
    "win_diff_pp": -0.335821,
+   "resolved": false,
+   "cost_clock": "cpu",
+   "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "tier-gap-reads-the-fielded-line",
+   "compute_cost_pct": -0.054,
+   "compute_cost_se_pct": 0.119,
+   "win_diff_pp": -0.630161,
    "resolved": false,
    "cost_clock": "cpu",
    "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
@@ -4502,16 +4512,6 @@
    "compute_cost_pct": -0.183,
    "compute_cost_se_pct": 0.13,
    "win_diff_pp": 0.080849,
-   "resolved": true,
-   "cost_clock": "cpu",
-   "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "napoleon-studies-the-great-captains",
-   "compute_cost_pct": -0.186,
-   "compute_cost_se_pct": 0.121,
-   "win_diff_pp": 0.356279,
    "resolved": true,
    "cost_clock": "cpu",
    "source": "2026-12-22-standard-continuous-60000-total-seats-20261220T120203Z-8ca2.json",
