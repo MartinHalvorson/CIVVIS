@@ -9,7 +9,8 @@ words "This copy of the page has no figures".
 
 The pages and what fills each are read off `publish.sh`. A record this tree
 cannot make (the runner that tests a pull request has no `origin/ledger`)
-leaves its slot `null`, and that page is opened empty.
+leaves its slot `null`: that page is opened as it is and may say what it lacks,
+and no script of it may stop.
 
     python3 beta/pages_draw_test.py
 """
@@ -104,7 +105,7 @@ class EveryPageDraws(unittest.TestCase):
         dev.call("Page.enable")
         dev.call("Runtime.enable")
         for file, page in pages.items():
-            given = [name for name, record in SLOT.findall(page.read_text(encoding="utf-8")) if record != "null"]
+            slots = dict(SLOT.findall(page.read_text(encoding="utf-8")))
             for width in (1280, 390):
                 with self.subTest(page=file, width=width):
                     dev.call("Emulation.setDeviceMetricsOverride",
@@ -121,8 +122,9 @@ class EveryPageDraws(unittest.TestCase):
                     empty = dev.evaluate("[...document.querySelectorAll('[id$=\"-empty\"]')].filter((n) => n.offsetHeight)"
                                          ".map((n) => n.textContent.trim()).join()")
                     self.assertEqual(uncaught_problems(dev.console), [])
-                    if given:
-                        self.assertEqual(empty, "", f"given {', '.join(given)} and says it has nothing")
+                    # A page given part of its figures may say which it lacks.
+                    if slots and "null" not in slots.values():
+                        self.assertEqual(empty, "", f"given {', '.join(slots)} and says it has nothing")
 
 
 if __name__ == "__main__":
