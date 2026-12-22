@@ -1373,7 +1373,7 @@
       // counts back from the level's own newest game: none here is none yet.
       if (!s) { plot.append(el("p", "is-none", chart.kind === "ai" ? worded("No games against the {level} AI yet.") : "No games of this kind in the window.")); return; }
       if (!s.games) { plot.append(el("p", "is-none", onlyVictory ? "No " + NAMES[onlyVictory] + " victories in this window." : worded(chart.none))); return; }
-      const width = Math.max(280, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 16, b: 38 };
+      const width = Math.max(220, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 16, b: 38 };
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const top = s.active.map((v) => NAMES[v] + " " + pct1(s.bins[v].reduce((sum, n) => sum + n, 0) / s.w.games)).join(", ");
       root.setAttribute("aria-label", worded(chart.label) + ": " + fmt(s.games) + (chart.side === "all" && !onlyVictory ? "" : " of " + fmt(s.w.games))

@@ -115,8 +115,9 @@ class Findings(unittest.TestCase):
         self.assertIsNotNone(self.said("self_play"))
 
     def test_nothing_runs_past_the_narrowest_phone(self):
-        # At 320 px the five windows' buttons took the page 17 px past it.
-        for width in (320, 360):
+        # At 320 px the five windows' buttons took the page 17 px past it. A
+        # scrollbar that takes room, as on Linux, leaves 305 of those.
+        for width in (305, 320, 360):
             opened(self.dev, self.address, width)
             past = self.dev.evaluate("""[...document.querySelectorAll("#res-record *")]
                 .filter((one) => one.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
