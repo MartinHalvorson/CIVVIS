@@ -1474,9 +1474,18 @@ impl AdvancedAi {
                     // otherwise let it evict a lower-ranked wanted card, and
                     // live King 2026-10-03T081800Z t206-t208 kept Conscription
                     // out behind Logistics (rank 21) while the treasury drained.
+                    // In a drain the card may also borrow a wildcard from an
+                    // ordinary Economic or Diplomatic card, by the drain's own
+                    // rule below. A Classical Republic has no military seat:
+                    // live Deity 2026-12-21T010720Z t92 kept Urban Planning at
+                    // -8.3 Gold a turn with 16 to save.
+                    let drain_borrows_a_wildcard =
+                        drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
+                            && g.rules.policies[current].slot != "military";
                     if (upgrade_funding_relief
                         || (self.policy_deck_hysteresis_2 && maintenance_emergency))
                         && matches!(card, "conscription" | "levee_en_masse")
+                        && !(drain_borrows_a_wildcard && current.as_str() != "praetorium")
                     {
                         // Ordinary desired military cards must not lock out
                         // the cash needed by the upgrade discount itself.
