@@ -565,110 +565,137 @@ function tetraNetSyncSwapControl(button) {
   return true;
 }
 
-// Everything a tile's mark is painted from, as one string: the tile's own
-// fields, and what the painters read beside it.
-const PLANET_GPU_MARK_TILES = new WeakMap();
-// Sea ice is baked into the ground with the lines; it has no sprite.
-function planetGpuMapMarkFeature(tile) {
-  return tile.feature && tile.feature !== "ice";
-}
-function planetGpuMapMarkKeys(frame, prevKeys = null) {
-  const campSet = new Set(), cityTiles = new Set(), disasters = new Map();
-  for (const pos of state.camps) campSet.add(key(pos));
-  for (const city of state.cities) cityTiles.add(key(city.pos));
-  const districtBuildings = districtBuildingsByTile();
-  for (const event of state.active_disasters || []) {
-    if (!PLANET_GPU_MARK_DISASTERS.has(event.kind)) continue;
-    for (const pos of event.tiles || []) { const k = key(pos); if (!disasters.has(k)) disasters.set(k, event.kind); }
-  }
-  const turn = state.turn || 0;
-  const tiles = state.map.tiles;
-  const buildEntry = tile => {
-    let own = PLANET_GPU_MARK_TILES.get(tile);
-    if (!own) {
-      own = {tileKey:key(tile.pos), wonder:isNaturalWonder(tile.feature),
-             marked:Boolean(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) ||
-               tile.hills ||
-               tile.improvement || tile.resource || tile.district || tile.wonder ||
-               tile.storm || tile.drought || tile.flooded || tile.submerged ||
-               tile.fallout_until > 0)};
-      PLANET_GPU_MARK_TILES.set(tile, own);
+// Cliff escarpment rendering (extracted from app.js to stay under 40k lines).
+function drawCliffEscarpments(groups) {
+  cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
+  for (const group of groups) {
+    const escarpments = group.cliffs;
+    if (!escarpments?.length) continue;
+    const scale = group.weight || 1;
+    const alpha = group.alpha ?? 1;
+
+    // A cliff needs to read as a landform at the same glance as a mountain or
+    // a river. The former face was only a quarter of a hex in depth, which
+    // made it look like an ordinary coastline shadow at the strategic zoom.
+    // This broader, high-contrast escarpment has a visible crest, wall, and
+    // waterline while still leaving most of the neighboring sea tile open.
+    const depth = 14.5 * scale;
+    const foot = depth * 1.18;
+
+    // Start with a cool silhouette under the rock. It is deliberately wider
+    // than the face: that thin seawater-side lip is what separates relief
+    // from an outline when a cliff meets deep blue water.
+    cx.fillStyle = "#10242b"; cx.globalAlpha = alpha * .88;
+    cx.beginPath();
+    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+      cx.moveTo(ax, ay); cx.lineTo(bx, by);
+      cx.lineTo(bx + nx * foot, by + ny * foot);
+      cx.lineTo(ax + nx * foot, ay + ny * foot);
+      cx.closePath();
     }
-    if (own.wonder) return null;
-    const tileKey = own.tileKey;
-    const camp = campSet.size > 0 && campSet.has(tileKey);
-    const disaster = disasters.size ? disasters.get(tileKey) || "" : "";
-    if (!own.marked && !camp && !disaster) return null;
-    const resource = resourceMarkerVisible(tile);
-    const fallout = tile.fallout_until > turn;
-    if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
-          tile.improvement ||
-          camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
-          tile.flooded || tile.submerged || fallout || disaster)) return null;
-    const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
-    const buildings = tile.district ? JSON.stringify(districtBuildings.get(tileKey) || null) : "";
-    const markKey = `${planetGpuMapMarkFields(tile)}|${camp ? 1 : 0}${resource ? 1 : 0}` +
-      `${hillSeatsLow(tile, tileKey, cityTiles) ? 1 : 0}${fallout ? 1 : 0}|${disaster}|${alpha}|${buildings}`;
-    return {tile, tileKey, markKey, alpha};
-  };
-  const canIncremental = Boolean(
-    prevKeys && prevKeys.byIndex && prevKeys.indexByKey &&
-    prevKeys.tiles === tiles._prevTiles && prevKeys.tiles.length === tiles.length &&
-    Array.isArray(tiles._changedIndices) &&
-    (frame.spectator || prevKeys.visible === frame.visible));
-  if (canIncremental) {
-    const byIndex = prevKeys.byIndex;
-    const indexByKey = prevKeys.indexByKey;
-    const falloutIndices = prevKeys.falloutIndices;
-    const dirty = new Set(tiles._changedIndices);
-    const markKeyDirty = k => { const idx = indexByKey.get(k); if (idx !== undefined) dirty.add(idx); };
-    const prevCamps = prevKeys.context.campSet;
-    for (const k of campSet) if (!prevCamps.has(k)) markKeyDirty(k);
-    for (const k of prevCamps) if (!campSet.has(k)) markKeyDirty(k);
-    const prevCities = prevKeys.context.cityTiles;
-    for (const k of cityTiles) if (!prevCities.has(k)) markKeyDirty(k);
-    for (const k of prevCities) if (!cityTiles.has(k)) markKeyDirty(k);
-    const prevDisasters = prevKeys.disasters;
-    for (const [k, v] of disasters) if (prevDisasters.get(k) !== v) markKeyDirty(k);
-    for (const k of prevDisasters.keys()) if (!disasters.has(k)) markKeyDirty(k);
-    const prevBuildings = prevKeys.context.districtBuildings;
-    const sameList = (a, b) => {
-      if (a === b) return true;
-      if (!a || !b || a.length !== b.length) return false;
-      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-      return true;
-    };
-    for (const [k, v] of districtBuildings) if (!sameList(prevBuildings.get(k), v)) markKeyDirty(k);
-    for (const k of prevBuildings.keys()) if (!districtBuildings.has(k)) markKeyDirty(k);
-    if (turn !== prevKeys.turn) for (const idx of falloutIndices) dirty.add(idx);
-    for (const idx of dirty) {
-      const tile = tiles[idx];
-      if (!tile) continue;
-      if (tile.fallout_until > 0) falloutIndices.add(idx);
-      else falloutIndices.delete(idx);
-      const prevItem = byIndex[idx];
-      const nextItem = buildEntry(tile);
-      if (nextItem && prevItem && prevItem.center !== undefined) nextItem.center = prevItem.center;
-      byIndex[idx] = nextItem;
+    cx.fill();
+
+    // The face has a sunward upper plane and a cooler lower cut. Keeping these
+    // as nested polygons is cheaper than per-edge gradients and remains crisp
+    // on the globe where projected cells are not axis-aligned.
+    cx.fillStyle = "#68503d"; cx.globalAlpha = alpha * .98;
+    cx.beginPath();
+    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+      cx.moveTo(ax, ay); cx.lineTo(bx, by);
+      cx.lineTo(bx + nx * depth, by + ny * depth);
+      cx.lineTo(ax + nx * depth, ay + ny * depth);
+      cx.closePath();
     }
-    const wanted = [];
-    for (let i = 0; i < byIndex.length; i++) if (byIndex[i]) wanted.push(byIndex[i]);
-    return {wanted, context:{campSet, cityTiles, districtBuildings},
-            tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
+    cx.fill();
+
+    cx.fillStyle = "#c29a68"; cx.globalAlpha = alpha * .68;
+    cx.beginPath();
+    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+      cx.moveTo(ax, ay); cx.lineTo(bx, by);
+      cx.lineTo(bx + nx * depth * .38, by + ny * depth * .38);
+      cx.lineTo(ax + nx * depth * .38, ay + ny * depth * .38);
+      cx.closePath();
+    }
+    cx.fill();
+
+    cx.fillStyle = "#30231f"; cx.globalAlpha = alpha * .72;
+    cx.beginPath();
+    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+      cx.moveTo(ax + nx * depth * .56, ay + ny * depth * .56);
+      cx.lineTo(bx + nx * depth * .56, by + ny * depth * .56);
+      cx.lineTo(bx + nx * foot, by + ny * foot);
+      cx.lineTo(ax + nx * foot, ay + ny * foot);
+      cx.closePath();
+    }
+    cx.fill();
+
+    // The waterline anchors the foot; a second dark stroke just under the
+    // crest makes the top lip read as a ledge instead of a painted border.
+    cx.strokeStyle = "#09191f"; cx.lineWidth = Math.max(.9, 2.65 * scale);
+    cx.globalAlpha = alpha * .92; cx.beginPath();
+    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+      cx.moveTo(ax + nx * foot, ay + ny * foot);
+      cx.lineTo(bx + nx * foot, by + ny * foot);
+    }
+    cx.stroke();
+    // An outlined pale crest is the shorthand that makes the mark legible as
+    // a cliff rather than a generic brown shore. It stays on the land/water
+    // seam, so it cannot be mistaken for an improvement inside either tile.
+    cx.strokeStyle = "#211914"; cx.lineWidth = Math.max(.9, 4.15 * scale);
+    cx.globalAlpha = alpha * .94; cx.beginPath();
+    for (const [ax, ay, bx, by] of escarpments) {
+      cx.moveTo(ax, ay); cx.lineTo(bx, by);
+    }
+    cx.stroke();
+    cx.strokeStyle = "#f2d79c"; cx.lineWidth = Math.max(.7, 2.15 * scale);
+    cx.globalAlpha = alpha; cx.beginPath();
+    for (const [ax, ay, bx, by] of escarpments) {
+      cx.moveTo(ax, ay); cx.lineTo(bx, by);
+    }
+    cx.stroke();
+
+    // Broken horizontal shelves give the broader face a geological texture.
+    // The gaps and unequal lengths keep a continuous run from becoming a
+    // fence, but their contrast remains large enough to survive survey zoom.
+    for (const [fraction, color, width, opacity] of [
+      [.25, "#efd09a", 1.45, .82],
+      [.53, "#3e2d25", 1.65, .94],
+      [.79, "#b7855b", 1.25, .84],
+    ]) {
+      cx.strokeStyle = color; cx.lineWidth = Math.max(.42, width * scale);
+      cx.globalAlpha = alpha * opacity; cx.beginPath();
+      for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+        const dx = bx - ax, dy = by - ay;
+        const along = dx * .035, down = dy * .035;
+        cx.moveTo(ax + dx * .10 + along + nx * depth * fraction,
+                  ay + dy * .10 + down + ny * depth * fraction);
+        cx.lineTo(bx - dx * .10 + along + nx * depth * fraction,
+                  by - dy * .10 + down + ny * depth * fraction);
+      }
+      cx.stroke();
+    }
+
+    // Three bold fractures give the symbol its vertical drop. They stay inside
+    // the face, where they clarify a cliff without becoming another shoreline
+    // or leaking into the neighboring water tile.
+    cx.strokeStyle = "#2d211b"; cx.lineWidth = Math.max(.5, 1.25 * scale);
+    cx.globalAlpha = alpha * .90; cx.beginPath();
+    for (const [ax, ay, bx, by, nx, ny] of escarpments) {
+      const dx = bx - ax, dy = by - ay;
+      for (const [fraction, bend] of [[.19, -.34], [.50, .24], [.81, -.27]]) {
+        const px = ax + dx * fraction, py = ay + dy * fraction;
+        const midX = px + nx * depth * .46 + dx * bend * scale / 6;
+        const midY = py + ny * depth * .46 + dy * bend * scale / 6;
+        cx.moveTo(px + nx * depth * .10, py + ny * depth * .10);
+        cx.lineTo(midX, midY);
+        cx.lineTo(px + nx * depth * .82 + dx * bend * scale / 4,
+                  py + ny * depth * .82 + dy * bend * scale / 4);
+        cx.moveTo(midX, midY);
+        cx.lineTo(midX + nx * depth * .16 - dy * bend * scale / 8,
+                  midY + ny * depth * .16 + dx * bend * scale / 8);
+      }
+    }
+    cx.stroke();
   }
-  const byIndex = new Array(tiles.length);
-  const indexByKey = new Map();
-  const falloutIndices = new Set();
-  const wanted = [];
-  for (let i = 0; i < tiles.length; i++) {
-    const tile = tiles[i];
-    const item = buildEntry(tile);
-    const tileKey = item ? item.tileKey : (PLANET_GPU_MARK_TILES.get(tile)?.tileKey || key(tile.pos));
-    indexByKey.set(tileKey, i);
-    if (tile.fallout_until > 0) falloutIndices.add(i);
-    byIndex[i] = item;
-    if (item) wanted.push(item);
-  }
-  return {wanted, context:{campSet, cityTiles, districtBuildings},
-          tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
+  cx.restore();
 }
