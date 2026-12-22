@@ -15217,6 +15217,54 @@ fn the_expansion_pantheon_keeps_god_king_until_the_pantheon_is_founded() {
     assert!(!AdvancedAi::new().base.expansion_pantheon);
 }
 
+/// The second civic's base review slots Urban Planning over God-King before the
+/// portfolio runs, and `urban-planning-fills-the-slot` then protects it as a
+/// wanted card. Live `civvis-t12-20261222T071533Z` lost the card that way at 11
+/// Faith on t21 and founded on t32. God-King takes the slot back while it is
+/// what pays for the pantheon, and only then.
+#[test]
+fn god_king_takes_urban_plannings_slot_until_the_pantheon_is_paid() {
+    let deck = |treated: bool, pantheon: Option<&str>, faith: f64| {
+        let mut game = Game::new(2, 32, 24, 5_417, 250, 0);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .expect("starting settler");
+        game.apply(0, &Action::FoundCity { unit: settler })
+            .expect("found city");
+        game.players[0].government = Some("chiefdom".to_string());
+        game.players[0].civics.extend([
+            crate::name!("code_of_laws"),
+            crate::name!("craftsmanship"),
+        ]);
+        game.players[0].policies = [crate::name!("urban_planning"), crate::name!("discipline")]
+            .into_iter()
+            .collect();
+        game.players[0].pantheon = pantheon.map(str::to_string);
+        game.players[0].faith = faith;
+        let mut ai = AdvancedAi::new();
+        ai.urban_planning_fills_the_slot = true;
+        if treated {
+            ai.enable_expansion_pantheon();
+        }
+        ai.refresh_research_weight(&game);
+        ai.strategic_policies(&mut game, 0, GrandStrategy::Expansion);
+        let held = |card: &str| game.players[0].policies.contains(&Name::new(card));
+        (held("god_king"), held("urban_planning"))
+    };
+
+    assert_eq!(deck(true, None, 11.0), (true, false), "one Faith short");
+    assert_eq!(deck(true, None, 12.0), (false, true), "the price is banked");
+    assert_eq!(
+        deck(true, Some("fertility_rites"), 0.0),
+        (false, true),
+        "a founded pantheon leaves Urban Planning alone"
+    );
+    assert_eq!(deck(false, None, 11.0), (false, true), "gene off");
+}
+
 /// Every Great Person class stays recruitable to the Information era.
 ///
 /// ★★★★★ A CLASS THAT RUNS OUT STOPS BEING AN ECONOMY AND BECOMES FAITH.
