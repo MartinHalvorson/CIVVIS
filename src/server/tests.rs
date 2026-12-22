@@ -871,7 +871,7 @@ fn browser_gives_every_shipped_improvement_a_named_tile_marker() {
 #[test]
 fn seat_waits_add_up_to_the_chosen_turn_pace() {
     for (majors, minors) in [(2, 0), (4, 4), (8, 12), (6, 3)] {
-        for pace in [100, 500, 1_000, 4_000, 10_000] {
+        for pace in [100, 200, 500, 1_000, 2_000, 5_000, 10_000] {
             let round = majors as u64 * seat_delay_ms(pace, majors, minors, false)
                 + minors as u64 * seat_delay_ms(pace, majors, minors, true);
             // Each seat rounds to whole milliseconds; nothing beyond that.
@@ -898,7 +898,14 @@ fn player_turn_frames_begin_at_blitz() {
         "Lightning stays round-by-round"
     );
     assert!(!publishes_player_turn_frames(499));
-    for pace in [500, 1_000, 2_000, 4_000, 60_000] {
+    // 10 and 5 turns/s, the two caps the page offers above 2 turns/s.
+    for pace in [100, 200] {
+        assert!(
+            !publishes_player_turn_frames(pace),
+            "{pace}ms is faster than Blitz"
+        );
+    }
+    for pace in [500, 1_000, 2_000, 5_000, 10_000, 60_000] {
         assert!(
             publishes_player_turn_frames(pace),
             "{pace}ms is Blitz or slower"
@@ -914,7 +921,7 @@ fn lightning_fleet_leaves_a_tenth_of_the_cores_free() {
     assert_eq!(nine_tenths_of(10), 9);
     assert_eq!(nine_tenths_of(16), 14);
     assert_eq!(nine_tenths_of(128), 115);
-    for pace in [500, 1_000, 2_000, 4_000, 60_000] {
+    for pace in [100, 200, 500, 1_000, 2_000, 5_000, 10_000, 60_000] {
         assert_eq!(
             simultaneous_jobs_for(pace),
             1,
@@ -9859,21 +9866,25 @@ fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
     );
 }
 
-/// The control is Max Speed (operator 2026-11-15): a cap in turns per second,
-/// Max first and unpaced, then 5, 2, 1, 0.5, 0.25 and 0.1 turns a second.
-/// Each value is the whole-turn budget in milliseconds the server already
-/// takes, so a pace remembered under the old names keeps its meaning.
+/// The control is Max Speed (operator 2026-11-15): a cap, Max first and
+/// unpaced, then 10, 5, 2 and 1 turns a second. Below one turn a second a
+/// rate is a fraction nobody reads at a glance, so those caps are named the
+/// other way up, in seconds a turn: 2, 5 and 10 (operator 2026-12-22: "lets
+/// add a 10turns/s speed. and lets convert turns/s < 1 to s/turn. so 2, 5,
+/// 10"). Each value is the whole-turn budget in milliseconds the server
+/// already takes, so a pace remembered under the old names keeps its meaning.
 #[test]
 fn max_speed_offers_turns_per_second_caps() {
     assert!(EMBEDDED_INDEX.contains("<div class=\"speed-row\"><span>Max Speed</span>"));
     let ladder = concat!(
         "<option value=\"0\" selected>Max</option>\n",
+        "              <option value=\"100\">10 turns/s</option>\n",
         "              <option value=\"200\">5 turns/s</option>\n",
         "              <option value=\"500\">2 turns/s</option>\n",
         "              <option value=\"1000\">1 turn/s</option>\n",
-        "              <option value=\"2000\">0.5 turns/s</option>\n",
-        "              <option value=\"4000\">0.25 turns/s</option>\n",
-        "              <option value=\"10000\">0.1 turns/s</option>\n",
+        "              <option value=\"2000\">2 s/turn</option>\n",
+        "              <option value=\"5000\">5 s/turn</option>\n",
+        "              <option value=\"10000\">10 s/turn</option>\n",
         "            </select>",
     );
     assert!(
@@ -17225,7 +17236,9 @@ fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
         .split_once("\n}\n")
         .expect("the end of the flyby route")
         .0;
-    assert!(flyby.contains("launch.duration = SKY_FLYBY_MS;"));
+    // At its own launch's rate: four times as fast in a world watched at Max.
+    assert!(flyby.contains("launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS);"));
+    assert!(flyby.contains("launch.endsAt = launch.t0 + launch.duration;"));
     assert!(flyby.contains("return {start:{x:left, y}, end:{x:right, y},"));
     assert!(js.contains("const SKY_FLYBY_MS = 2200;"));
     assert!(js.contains("const SKY_FLYBY_TOP = SKY_LABEL_TOP + 18,"));
@@ -17336,8 +17349,9 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
     // In sight from now until the flag has stood a while, on a world that
     // turns whenever the spin is switched on, and clear of the frame and of
     // every panel.
-    assert!(settle.contains("const lenses = [0, arrivesIn, arrivesIn + SKY_TOUCHDOWN_MS,"));
-    assert!(settle.contains("arrivesIn + SKY_TOUCHDOWN_MS + SKY_SITE_STAYS_MS]"));
+    // The landing takes as long as this launch is played at.
+    assert!(settle.contains("const down = arrivesIn + skyLaunchMs(launch, SKY_TOUCHDOWN_MS);"));
+    assert!(settle.contains("const lenses = [0, arrivesIn, down, down + SKY_SITE_STAYS_MS]"));
     assert!(settle.contains(
         "const period = WORLD_SPIN && SPEC && spinAvailable() ? worldSpinPeriodMs : Infinity;"
     ));

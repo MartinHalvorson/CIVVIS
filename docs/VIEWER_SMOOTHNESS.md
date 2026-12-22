@@ -219,7 +219,6 @@ out (`turnPlateMaxWidth`, `drawSide`'s scroll position, the tracker's names,
 from memory moved the layout to the next reader and saved nothing (a median of
 72.6 ms a turn before, 74.1 after, alternate turns). It pays only if every read
 of a turn comes before its first write.
-||||||| 7b55e54004
 
 ### A turn draws only what shows (2026-12-22)
 
@@ -236,6 +235,13 @@ work nobody could see.
   square, which holds four fifths of the world, and about 1,220 are one colour,
   open sea. The first are left out and the second are laid under the rest at
   one stroke.
+  Later the same day the rest stopped being drawn cell by cell: half their
+  sides lie between two cells of one colour, so each colour is drawn as the
+  outlines of its patches (`planetMiniPatchPath`), and one pass over the
+  corners says which cells are on the square. With the browser's drawing
+  counted, the minimap takes 8.9 ms of a turn where it took 10.4 (lean) and
+  8.8 where it took 9.9 (full effects), processor held to a quarter. 0.004% of
+  its pixels differ by more than 16 levels of 255, none by more than 37.
 - **Empire names.** Every territory was found again each turn to place them.
   Some border moves on nearly every turn (154 of 159), but one empire's or two,
   so a spectator's page keeps the rest (`planetEmpireLabelSpots`). 182 turns
@@ -250,6 +256,41 @@ work nobody could see.
 Set aside the same day: keeping the minimap's picture from turn to turn. A turn
 changes a median of 7 of its cells, but the turning globe moves the chart by
 1.3 px a turn and by 4.7 at most, so a kept picture would jump.
+
+### The panels write only what changed (2026-12-22)
+
+The standings and the victory tracker are some 75 KB of markup a turn, 3,000
+tags and runs of text, of which a turn changes about 200 and their shape on one
+turn in fifty. All of it was read as HTML to find those.
+
+- `hudWriteChanges` compares the markup with the markup before it, as text, and
+  writes the differences to the nodes they name. A part with a `data-key` keeps
+  its node and follows its key. A change it cannot carry (another shape, a
+  menu, a node somebody else replaced) goes to the parsed patch, whole, as
+  before: one row in ten, mostly a mark that comes or goes. The panels' own
+  patch takes 3.7 ms a turn where it took 8.5.
+- The Pause button's label was written again every turn with the words it had,
+  and each write had the whole side panel scanned for type to fit. It is
+  written when it changes.
+- Rows changing places in the victory paths woke the type fitter for the
+  tracker, which sizes nothing in them (`hudOutsideTheFitter`).
+
+| processor held to a quarter, alternate turns of one page, type fitting and layout included | before | now |
+|---|---|---|
+| lean, 1366x768 | 57.1 ms | 46.2 ms |
+| lean, another world | 55.3 ms | 47.9 ms |
+| lean, 1920x1080 at 1.25 | 80.6 ms | 68.8 ms |
+| full effects, 1366x768 | 52.7 ms | 41.9 ms |
+
+Every panel written this way was compared with its markup parsed afresh, on
+every turn of two worlds and through sorting, folding, locking a row, opening
+its cities and changing the speed. They were the same but for what the page's
+own scripts add (a grip's reading, a held row's pin), which is now left alone
+where every turn took it off and put it back.
+
+Set aside the same day: putting every layout read of a turn before its first
+write. With all of them answered from memory a turn took 45.0 ms where it took
+47.6, so that is the most a rewrite of both panels could save.
 
 Alternatives considered and set aside on 2026-11-29:
 
