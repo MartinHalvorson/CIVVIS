@@ -2258,8 +2258,11 @@ const RANSOM_FAVOR_CAP: i64 = 150;
 const RANSOM_FAVOR_MIN: i64 = 20;
 /// While the bank is held for Congress (`favor_banked_for_votes`: a rival or
 /// the seat itself at [`FAVOR_HOLD_DVP`] or more, which on the live Deity lane
-/// is every turn past 100), this much Favor stays for the votes.
-const RANSOM_FAVOR_VOTE_RESERVE: i64 = 120;
+/// is every turn past 100), this much Favor stays for the votes: twelve
+/// votes, which paid nine in ten of the 196 Diplomatic Victory claims won in
+/// six-player games of 2026-12-05..22. At 120, five of those games paid 142 to
+/// 151 Favor for one Spy and met the next session short of its claim.
+const RANSOM_FAVOR_VOTE_RESERVE: i64 = 264;
 /// A rival this near a Diplomatic Victory keeps the whole bank for Congress.
 const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
 
@@ -3716,7 +3719,16 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 /// banked) and lost on 16; civvis-t11-20261205T135816Z sold 74 at t90 and
 /// t104 on 4 and 5 against 2 and 3, and won at t172 with its last claim. A
 /// seat at four of its own holds the bank exactly as a rival at four makes it
-/// hold; the drained-treasury and conquest exceptions stand.
+/// hold; the drained-treasury exception stands.
+///
+/// ★ A CONQUEST SEAT HOLDS IT TOO. Until 2026-12-22 a Domination or Score plan
+/// sold past this hold, on forty Deity games of 2026-11-11/12 of which none
+/// ended on a Diplomatic Victory. Live six-player games with that victory on,
+/// 2026-12-05..22: Domination seats won 14 of 19, 11 on Diplomatic Victory,
+/// 3 on Science and none by conquest. King civvis-t12-20261222T152134Z sold
+/// 131 Favor by t117, 61 of it to the rival that won, met the t141 session
+/// with 0 against a claim priced at 112, and lost 18 points to 22. With the
+/// victory off the bank still sells ([`diplomatic_victory_off`]).
 fn favor_banked_for_votes(state: &civvis::mirror::StateSnapshot) -> bool {
     let sell_anyway = std::env::var("CIVVIS_SELL_IDLE_FAVOR")
         .is_ok_and(|value| !value.is_empty() && value != "0");
@@ -3767,44 +3779,6 @@ fn drain_sells_the_bank(state: &civvis::mirror::StateSnapshot) -> bool {
             .rivals
             .iter()
             .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_DRAIN_HOLD_DVP)
-}
-
-/// Whether a Domination plan sells its bank past the vote hold: the seat's
-/// victory target is Domination and no met rival has reached
-/// [`FAVOR_BUY_LEADER_DVP`], the count at which `favor-bought-before-congress`
-/// starts buying Favor back for the deciding session.
-///
-/// ★ THE CONQUEST SEAT BANKED ITS FAVOR AND RAN ON ELEVEN GOLD A TURN. Live
-/// Deity Gran Colombia, forty Domination games of 2026-11-11/12: the bank
-/// read 23 Favor at t60, 64 at t80, 102 at t100 and 137 at t120 (one to three
-/// points a turn) while net Gold read 10 to 16 a turn and 83 in hand at
-/// t100. A rival reached [`FAVOR_HOLD_DVP`] by t76 in 38 of the 40, so
-/// nothing sold unless the treasury was already drained; the 26 sales that
-/// did close then paid about 0.22 Gold a turn for each point (150 Favor for
-/// 33 Gold a turn at t115 and again at t132). None of those games ended on a
-/// Diplomatic Victory: rivals won on Culture by t111-149 and on Science by
-/// t184-195, with the highest rival count a median 11 points at the end.
-/// A seat that wins by taking capitals casts no vote that decides its game
-/// before then, and the bank is the one income it was leaving unsold. It
-/// keeps the cadence and the drained treasury's reserve.
-///
-/// ★ A SCORE SEAT BANKS IT THE SAME WAY, AND ITS GAME ENDS AT THE TURN
-/// LIMIT. Live Deity Rome, Score target, 6 players, limit 160, sixteen to
-/// eighteen games of 2026-11-13: the bank read a median 20 Favor at t50, 79
-/// at t75, 154 at t100 and 250 at t150 while net Gold read 10 a turn to t75
-/// and 25 at t100, with 94 to 138 in hand; the richest met rival made 46
-/// Gold a turn at t75, 129 at t100 and 574 at t150. Not one sale was
-/// journalled. A seat that wins on points at the limit casts no deciding
-/// vote either, so it sells on the same reading, to the same stop.
-fn conquest_sells_the_bank(
-    plan: Option<(&str, Option<&str>)>,
-    state: &civvis::mirror::StateSnapshot,
-) -> bool {
-    plan.is_some_and(|(_, victory)| matches!(victory, Some("domination" | "score")))
-        && !state
-            .rivals
-            .iter()
-            .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_BUY_LEADER_DVP)
 }
 
 /// ★ Until 2026-08-24 the floor was a flat Gold a point; the engine's own
@@ -3891,8 +3865,7 @@ fn drop_off_lane_alliances(
 /// Drop the planner's own favor sales when the plan means to cast that favor,
 /// or once a rival's DVP or our own makes the bank votes
 /// ([`favor_banked_for_votes`]),
-/// unless the treasury is drained or the plan is a conquest
-/// ([`drain_sells_the_bank`], [`conquest_sells_the_bank`]).
+/// unless the treasury is drained ([`drain_sells_the_bank`]).
 /// `Game::quick_deals` quotes a ten-favor block to any partner two DVP richer,
 /// plan-blind — a sale to a rival nearer the win than we are. Returns how many
 /// orders were held back.
@@ -3903,9 +3876,7 @@ fn hold_planner_favor_sales(
 ) -> usize {
     if !plan_keeps_favor(plan)
         && (!plan_races_diplomacy(plan) || diplomatic_victory_off(state))
-        && (!favor_banked_for_votes(state)
-            || drain_sells_the_bank(state)
-            || conquest_sells_the_bank(plan, state))
+        && (!favor_banked_for_votes(state) || drain_sells_the_bank(state))
     {
         return 0;
     }
@@ -4076,10 +4047,7 @@ fn append_favor_sale_order(
     // See `treasury_drained`: a drained treasury sells past the vote hold,
     // off the cadence, and down to a smaller reserve.
     let drained = drain_sells_the_bank(state);
-    // See `conquest_sells_the_bank`: a Domination plan sells past the vote
-    // hold too, on the cadence, down to the same smaller reserve.
-    let conquest = conquest_sells_the_bank(plan, state);
-    if favor_banked_for_votes(state) && !drained && !conquest {
+    if favor_banked_for_votes(state) && !drained {
         return Some("favor_hold:contender");
     }
     if !drained && state.turn % FAVOR_SALE_CADENCE != FAVOR_SALE_PHASE {
@@ -4089,7 +4057,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || conquest || victory_off {
+        - if drained || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE

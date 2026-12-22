@@ -95,11 +95,13 @@ local redirect = review({ UNCAST, sel(1, 1, "1", 5), sel(2, 1, "2", 1), sel(3, 1
 o, s, n, rec = choose({ review = redirect, option = 1, selection = 5, votes = 5, favor = 81 })
 check("redirect: A on us", o == 1 and PLAYERS[s] == 0, true)
 check("redirect: six votes", n, 6)
--- ... and with 19 Favor left (59 in all) it cannot: the join stands as before.
+-- ... and with 19 Favor left (59 in all) it cannot: the redirect stands, on the
+-- four votes that carry it (six on rival 4 against rival 1's five).
 o, s, n, rec = choose({ review = redirect, option = 1, selection = 5, votes = 5, favor = 19 })
 check("redirect, short: unaffordable", rec.claim_why, "claim_unaffordable")
 check("redirect, short: the ballot's vote already matches", rec.why, "already")
-check("redirect, short: stands", o, nil)
+check("redirect, short: still on rival 4", o == 1 and PLAYERS[s] == 4, true)
+check("redirect, short: one vote back", n .. "/" .. tostring(rec.choice), "4/trim")
 
 -- 4. A won claim that bought more than it needed (20261204T234201Z t113: seven
 -- votes against rival 5's five): trimmed to six, 24 Favor back.
