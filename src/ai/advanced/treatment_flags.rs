@@ -822,6 +822,10 @@ impl AdvancedAi {
         /// seat's next Settler before the first Shrine and Prayers; see
         /// `advanced/religion_seat_third_city_first.rs`.
         religion_seat_third_city_first => enable_religion_seat_third_city_first, disable_religion_seat_third_city_first;
+        /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
+        /// as Neutral is asked for a friendship too; see
+        /// `advanced/friendship_asks_the_neutral.rs`.
+        friendship_asks_the_neutral => enable_friendship_asks_the_neutral, disable_friendship_asks_the_neutral;
         /// Opt-in gene `refused-friendship-waits`: a major that refused our
         /// friendship is not asked again for ten turns; see
         /// `advanced/refused_friendship_waits.rs`.

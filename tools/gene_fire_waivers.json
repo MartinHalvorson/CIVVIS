@@ -22,5 +22,7 @@
     "    --json docs/gene_screens/fires/<tag>.json",
     "-- then DELETE the entry here, or the stale-waiver check fails."
   ],
-  "waivers": {}
+  "waivers": {
+    "friendship-asks-the-neutral": "Live only: it acts on the host's reading of a rival's attitude (`Player::observed_diplomatic_state`), which a native board never carries, so no simulator screen can fire it. Its live record is the `friendship_asked_neutral` reason in the ledger."
+  }
 }

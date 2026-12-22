@@ -20180,6 +20180,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- asked either. The rival answers inside the session; acceptance crosses as
 	-- GetDeclaredFriendshipTurn on a later frame, so nothing here may claim
 	-- more than "asked".
+	-- `FriendshipAsksNeutral` (`friendship-asks-the-neutral`): a Neutral rival
+	-- is asked too. That ask has its own clock and its own reason, so a
+	-- refusal does not hold back the ask of a rival Friendly the next turn.
 	if kind == "friendship" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -20198,10 +20201,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)];
 			return row ~= nil and row.StateType or nil;
 		end);
-		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" then
+		local neutralAsk = state == "DIPLO_STATE_NEUTRAL" and cfg.FriendshipAsksNeutral == true;
+		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk then
 			return false, "friendship_not_friendly";
 		end
-		local key = "DECLARE_FRIEND" .. subject;
+		local key = (neutralAsk and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND") .. subject;
 		local asked = peaceAsked[key];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "friendship_cooldown";
@@ -20210,7 +20214,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
 		end);
 		if ok then peaceAsked[key] = turn; end
-		return ok, ok and "friendship_asked" or "throw";
+		return ok, ok and (neutralAsk and "friendship_asked_neutral" or "friendship_asked") or "throw";
 	end
 
 	-- See `CivvisAllianceStep`: the planner's alliance, on a Diplomatic seat.

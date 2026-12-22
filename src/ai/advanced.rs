@@ -7828,6 +7828,13 @@ pub struct AdvancedAi {
     /// first Shrine, Prayers and routine work. See
     /// `advanced/religion_seat_third_city_first.rs`. Off by default.
     religion_seat_third_city_first: bool,
+    /// `friendship-asks-the-neutral`: a rival the host reads as Neutral is
+    /// asked for a friendship too, once, on the turn we meet it. See
+    /// `advanced/friendship_asks_the_neutral.rs`. Off by default.
+    friendship_asks_the_neutral: bool,
+    /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
+    /// asked, by seat. Empty with the gene off.
+    neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
     /// `refused-friendship-waits`: a major whose last friendship ask the host
     /// refused is not asked again for ten turns. See
     /// `advanced/refused_friendship_waits.rs`. Off by default.
@@ -9922,6 +9929,9 @@ mod recon_disruption;
 /// `recovery-holds-the-muster`: no siege muster while losing ground at
 /// home. Opt-in; see `advanced/recovery_holds_the_muster.rs`.
 mod recovery_holds_the_muster;
+/// `friendship-asks-the-neutral`: see
+/// `advanced/friendship_asks_the_neutral.rs`.
+mod friendship_asks_the_neutral;
 /// `refused-friendship-waits`: see `advanced/refused_friendship_waits.rs`.
 mod refused_friendship_waits;
 /// The religious corps: the four opt-in genes for what a founder buys with
