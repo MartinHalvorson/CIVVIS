@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>Win Analytics · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS win analytics: who wins, how and when. Game length and victory type, the games against Civilization VI's own AI beside the CIVVIS self-play games, and the benchmark's win rate at each level.">
 <link rel="canonical" href="https://civvis.ai/charts/win-analytics/">
@@ -1353,7 +1354,7 @@
       }
       for (const chart of CHARTS) drawStacks(chart, ymax[chart.kind]);
     };
-    const render = () => { notes(); drawRates(); draw(); };
+    const render = () => { notes(); draw(); };
 
     const choose = (groupId, attr, apply) => {
       const group = document.getElementById(groupId);
@@ -1410,9 +1411,11 @@
 
     document.getElementById("res-empty").hidden = true;
     document.getElementById("res-record").hidden = false;
+    drawRates();
     render();
   })();
   </script>
 
+  <span id="slots-read" hidden></span>
 </body>
 </html>

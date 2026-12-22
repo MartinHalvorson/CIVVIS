@@ -1453,6 +1453,32 @@ class Page(unittest.TestCase):
         self.assertEqual(len(solid), 8)
         self.assertEqual(len(set(colours.values())), len(colours))
 
+    def test_for_page_keeps_only_the_fields_each_page_reads(self):
+        full = {
+            "agents": [{"id": "holy"}],
+            "firaxis": {"days": 7, "games": 20, "levels": [{"level": 8, "name": "Deity", "now": {"elo": 1600}, "points": [{"day": "2026-12-10"}]}]},
+            "simulator": [{"level": 8, "name": "Deity", "elo": 1500}],
+            "off": {"agents": [], "firaxis": {"days": 7, "levels": [{"level": 8, "name": "Deity", "now": {"elo": 1700}, "points": [1]}]}, "simulator": []},
+            "setups": {"continents6": {}},
+            "control": {"pangaea2_domination": {}},
+            "verified": {"continents6": {}},
+            "scoreboard": {"rows": [{"name": "HolyRoller"}]},
+            "unlisted": ["OldGuard"],
+        }
+        home = (BETA / "landing.html").read_text(encoding="utf-8")
+        tours = (BETA / "tournaments.html").read_text(encoding="utf-8")
+        random = (BETA / "random.html").read_text(encoding="utf-8")
+        self.assertEqual(elo_page.for_page(full, home), {"scoreboard": full["scoreboard"]})
+        self.assertEqual(elo_page.for_page(full, tours), {"scoreboard": full["scoreboard"]})
+        elo_trimmed = elo_page.for_page(full, PAGE)
+        self.assertNotIn("scoreboard", elo_trimmed)
+        self.assertNotIn("verified", elo_trimmed)
+        self.assertIn("setups", elo_trimmed)
+        rand_trimmed = elo_page.for_page(full, random)
+        self.assertEqual(set(rand_trimmed), {"firaxis", "simulator", "off"})
+        self.assertNotIn("points", rand_trimmed["firaxis"]["levels"][0])
+        self.assertIs(elo_page.for_page(full, "<html></html>"), full)
+
     def test_the_graph_is_drawn_after_the_record_is_shown(self):
         # A hidden card has no width: the record is shown before the graph
         # is measured.

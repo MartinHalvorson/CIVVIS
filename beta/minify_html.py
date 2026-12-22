@@ -139,6 +139,7 @@ def run_esbuild_blocks(
             *esbuild_bin,
             *[str(p) for p in files],
             "--minify-whitespace",
+            "--minify-syntax",
             "--charset=utf8",
             "--legal-comments=none",
             "--log-level=warning",

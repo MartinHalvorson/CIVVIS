@@ -698,12 +698,22 @@ impl AdvancedAi {
         let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
         let continuing_wonder = city.queue.first() == Some(item)
             || (self.victory_planning && g.item_invested_production(cid, item) > 0.0);
+        let at_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && g.is_at_war(pid, other.id)
+        });
         // A Domination contract needs production for its campaign,
-        // not a new race for fifteen score points. Keep an existing
-        // investment's valuation so adopting the target does not
-        // cancel a wonder already under construction.
+        // not a new race for fifteen score points. Likewise, an active war
+        // with a major civilization must not open brand-new score-padding
+        // wonder races across interior cities. Keep an existing investment's
+        // valuation so adopting the target or entering a war does not cancel
+        // a wonder already under construction.
         let score_race_allowed = !science_target
-            && (self.victory_target != Some(VictoryTarget::Domination) || continuing_wonder);
+            && ((self.victory_target != Some(VictoryTarget::Domination) && !at_major_war)
+                || continuing_wonder);
         let already_queued = g.cities.values().any(|other| {
             (!self.victory_planning || other.owner == pid)
                 && other.id != cid
@@ -716,11 +726,13 @@ impl AdvancedAi {
         // score, and a wonder is fifteen score points -- the largest
         // single item on the board, against two for a district and
         // three for a civic. The live King seat finished seven to the
-        // leader's thirteen.
+        // leader's thirteen. Do not start new score-padding wonders while
+        // actively at war with a major civilization.
         let lane_opens = plan.strategy == GrandStrategy::Culture
-            || self.victory_target == Some(VictoryTarget::Score)
-            || self.lane_lost
-            || (wonder_civ && self.victory_target.is_none());
+            || (!at_major_war
+                && (self.victory_target == Some(VictoryTarget::Score)
+                    || self.lane_lost
+                    || (wonder_civ && self.victory_target.is_none())));
         // `religion_founding_site` is the data-level marker for a
         // Stonehenge-like wonder, rather than a name check. Once this
         // civilization has founded its religion, that site and its

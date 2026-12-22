@@ -266,11 +266,20 @@ fn river_defence_against(g: &Game, threat: &Threat, tile: Pos) -> f64 {
     }
 }
 
+/// Whether `at` borders at least one water tile and can therefore be attacked
+/// directly by naval melee ships or besieged from the sea.
+fn city_is_coastal(g: &Game, at: Pos) -> bool {
+    g.nbrs(at)
+        .into_iter()
+        .any(|tile| g.map.get(tile).is_some_and(|t| g.rules.is_water(t)))
+}
+
 /// A visible enemy soldier near a held city, and its reach next turn.
 struct Threat {
     uid: u32,
     pos: Pos,
     melee: bool,
+    sea: bool,
     strength: f64,
     reach: BTreeSet<Pos>,
     /// What the fitted host's strike decision reads about the unit.
@@ -301,7 +310,10 @@ impl AdvancedAi {
 
     /// Visible enemy soldiers at war within [`HOLD_ENEMY_RADIUS`] of `at`.
     /// `all_reach` (version two) reads every one's reach, not only melee's.
+    /// Coastal cities also track naval threats so garrisoning and city-fall
+    /// checks see warships that can bombard or capture over water.
     fn hold_threats(&self, g: &Game, pid: usize, at: Pos, all_reach: bool) -> Vec<Threat> {
+        let coastal = city_is_coastal(g, at);
         let mut out = Vec::new();
         for tile in g.wdisk(at, HOLD_ENEMY_RADIUS) {
             for id in g.unit_ids_at(tile) {
@@ -309,10 +321,12 @@ impl AdvancedAi {
                     continue;
                 };
                 let spec = &g.rules.units[enemy.kind];
+                let sea = spec.domain.as_deref() == Some("sea");
                 if enemy.owner == pid
                     || enemy.hp <= 0
                     || spec.class != "military"
-                    || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    || spec.domain.as_deref() == Some("air")
+                    || (sea && !coastal)
                     || !g.is_at_war(pid, enemy.owner)
                     || !self.battlefront_unit_visible(g, pid, *id)
                 {
@@ -323,6 +337,7 @@ impl AdvancedAi {
                     uid: *id,
                     pos: enemy.pos,
                     melee,
+                    sea,
                     strength: g.unit_strength(enemy, false),
                     hp: enemy.hp,
                     class: match spec.promotion_class.as_str() {
@@ -384,7 +399,7 @@ impl AdvancedAi {
         let base_defence = defence_at_tile(g, unit, tile, false);
         threats
             .iter()
-            .filter(|threat| threat.melee)
+            .filter(|threat| threat.melee && !threat.sea)
             .filter_map(|threat| {
                 let still = g.wdist(threat.pos, tile) <= 1;
                 if !still
@@ -765,6 +780,7 @@ impl AdvancedAi {
             let melee_reach = |tile: Pos| {
                 threats.iter().any(|threat| {
                     threat.melee
+                        && !threat.sea
                         && (g.wdist(threat.pos, tile) <= 1
                             || threat
                                 .reach
@@ -1219,6 +1235,13 @@ impl AdvancedAi {
 /// Whether `threat` can land a blow on `tile` next turn, and whether without
 /// moving.
 fn threat_strikes(g: &Game, threat: &Threat, tile: Pos) -> Option<bool> {
+    if threat.sea
+        && threat.melee
+        && g.city_at(tile).is_none()
+        && g.map.get(tile).is_some_and(|t| !g.rules.is_water(t))
+    {
+        return None;
+    }
     let still = g.wdist(threat.pos, tile) <= threat.range;
     (still
         || threat
@@ -1290,22 +1313,43 @@ impl AdvancedAi {
             })
     }
 
-    /// Version two: a visible land soldier of a civilization that can take
-    /// the city (a major or a city-state at war with us) within `radius`.
+    /// Version two: a visible land soldier — or, for a coastal city, a
+    /// warship that can reach or bombard the City Center — of a civilization
+    /// that can take the city (a major or a city-state at war with us) within
+    /// `radius`.
     fn capturer_within(&self, g: &Game, pid: usize, at: Pos, radius: i32) -> bool {
+        let coastal = city_is_coastal(g, at);
         g.wdisk(at, radius).into_iter().any(|tile| {
             g.unit_ids_at(tile).iter().any(|id| {
                 g.units.get(id).is_some_and(|enemy| {
                     let spec = &g.rules.units[enemy.kind];
                     let player = &g.players[enemy.owner];
-                    enemy.owner != pid
-                        && enemy.hp > 0
-                        && spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                        && !player.is_barbarian
-                        && !player.is_free_city
-                        && g.is_at_war(pid, enemy.owner)
-                        && self.battlefront_unit_visible(g, pid, *id)
+                    if enemy.owner == pid
+                        || enemy.hp <= 0
+                        || spec.class != "military"
+                        || spec.domain.as_deref() == Some("air")
+                        || player.is_barbarian
+                        || player.is_free_city
+                        || !g.is_at_war(pid, enemy.owner)
+                        || !self.battlefront_unit_visible(g, pid, *id)
+                    {
+                        return false;
+                    }
+                    if spec.domain.as_deref() != Some("sea") {
+                        return true;
+                    }
+                    if !coastal {
+                        return false;
+                    }
+                    let naval_melee_threat = spec.is_melee_capable()
+                        && (g.wdist(tile, at) <= 1
+                            || g.threat_reach_arc(*id).iter().any(|p| {
+                                g.wdist(*p, at) == 1
+                                    && g.map.get(*p).is_some_and(|t| g.rules.is_water(t))
+                            }));
+                    let naval_bombard_threat =
+                        spec.has_ranged_attack() && g.attack_reach(*id).binary_search(&at).is_ok();
+                    naval_melee_threat || naval_bombard_threat
                 })
             })
         })
@@ -1375,12 +1419,18 @@ impl AdvancedAi {
         }
         let none = BTreeSet::new();
         for (cid, at) in self.held_cities_v2(g, pid) {
+            let threats = self.hold_threats(g, pid, at, true);
+            let sea_only = !threats.is_empty() && threats.iter().all(|threat| threat.sea);
             let members = self.hold_force_members(cid);
             for uid in g.player_unit_ids(pid) {
-                let near = members.contains(&uid)
-                    || g.units
-                        .get(&uid)
-                        .is_some_and(|unit| g.wdist(unit.pos, at) <= HOLD_RADIUS);
+                let unit_dist = g.units.get(&uid).map(|unit| g.wdist(unit.pos, at));
+                let near = if sea_only {
+                    unit_dist.is_some_and(|dist| {
+                        dist <= 2 || (is_shooter(g, uid) && dist <= HOLD_RADIUS)
+                    })
+                } else {
+                    members.contains(&uid) || unit_dist.is_some_and(|dist| dist <= HOLD_RADIUS)
+                };
                 if near
                     && self.hold_candidate(g, pid, uid, &none)
                     && !Self::guards_a_civilian(g, pid, uid)
@@ -1586,6 +1636,7 @@ impl AdvancedAi {
                         .filter(|threat| {
                             threat.capturer
                                 && threat.melee
+                                && !threat.sea
                                 && (g.wdist(threat.pos, tile) <= 1 || threat.reach.contains(&tile))
                         })
                         .map(|threat| g.wdist(threat.pos, tile))
@@ -1683,7 +1734,10 @@ impl AdvancedAi {
         }
 
         // 3. Everyone else stands ready within two tiles, where the enemy
-        //    cannot strike next turn if such a tile is in reach.
+        //    cannot strike next turn if such a tile is in reach. Under a
+        //    sea-only threat, only shooters deploy to fire at the ships;
+        //    land melee units outside the centre stay free for land fronts.
+        let sea_only = !threats.is_empty() && threats.iter().all(|threat| threat.sea);
         let rest: Vec<u32> = candidates
             .iter()
             .copied()
@@ -1691,6 +1745,9 @@ impl AdvancedAi {
             .collect();
         for uid in rest {
             let shooter = is_shooter(g, uid);
+            if sea_only && !shooter {
+                continue;
+            }
             let role = if shooter {
                 HoldRole::Shooter
             } else {
@@ -1915,3 +1972,91 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod coastal_hold_tests {
+    use super::*;
+    use crate::name;
+
+    fn coastal_war_board() -> (Game, Pos, u32) {
+        let centre = crate::hex::offset_to_axial(8, 8);
+        let mut g = Game::new_full(2, 36, 22, 77_401, 1_000, 0, false);
+        for unit in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(unit);
+        }
+        g.barb_camps.clear();
+        g.barb_naval_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let cid = g.found_city_for(0, centre, None);
+        g.found_city_for(1, crate::hex::offset_to_axial(28, 8), None);
+        for pid in 0..2 {
+            g.players[pid].met.insert(1 - pid);
+            g.players[pid].explored.extend(g.map.tiles.keys().copied());
+        }
+        g.at_war.clear();
+        g.at_war.insert((0, 1));
+        g.turn = 100;
+        g.current = 0;
+        (g, centre, cid)
+    }
+
+    fn spawn_ready(g: &mut Game, kind: &str, pid: usize, pos: Pos) -> u32 {
+        let uid = g.spawn_test_unit(kind, pid, pos);
+        let moves = g.unit_max_moves(uid);
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.moves_left = moves;
+        unit.attacks_left = 1;
+        uid
+    }
+
+    #[test]
+    fn coastal_city_garrisons_centre_under_naval_siege_without_pulling_land_melee() {
+        let (mut g, centre, cid) = coastal_war_board();
+        let water_near = crate::hex::offset_to_axial(9, 8);
+        let water_out = crate::hex::offset_to_axial(10, 8);
+        for pos in [water_near, water_out] {
+            g.map.tiles.get_mut(&pos).unwrap().terrain = name!("coast");
+        }
+        let archer = spawn_ready(&mut g, "archer", 0, crate::hex::offset_to_axial(7, 8));
+        let distant_melee = spawn_ready(&mut g, "swordsman", 0, crate::hex::offset_to_axial(5, 8));
+        spawn_ready(&mut g, "caravel", 1, water_out);
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_defend_force_holds_the_city_2();
+        ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+
+        assert!(
+            ai.defend_hold_plan.cities.contains(&cid),
+            "approaching naval capturer should hold the coastal city"
+        );
+        assert_eq!(g.units[&archer].pos, centre);
+        assert_eq!(ai.defend_hold_plan.posts[&archer].role, HoldRole::Centre);
+        assert!(
+            !ai.defend_hold_plan.posts.contains_key(&distant_melee),
+            "sea-only threat must not pull distant land melee off land fronts"
+        );
+
+        // Moving the Caravel adjacent to the coastal centre triggers capture_soon.
+        let mut g2 = g.clone();
+        spawn_ready(&mut g2, "caravel", 1, water_near);
+        assert!(ai.city_capture_soon(&g2, 0, cid));
+    }
+
+    #[test]
+    fn inland_city_ignores_enemy_ships() {
+        let (mut g, _centre, _cid) = coastal_war_board();
+        let sea_tile = crate::hex::offset_to_axial(10, 8);
+        g.map.tiles.get_mut(&sea_tile).unwrap().terrain = name!("coast");
+        spawn_ready(&mut g, "caravel", 1, sea_tile);
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_defend_force_holds_the_city_2();
+        assert!(ai.held_cities_v2(&g, 0).is_empty());
+    }
+}

@@ -1860,7 +1860,8 @@ class Page(unittest.TestCase):
             self.assertNotIn('"Lv " + row.level', page)
         self.assertIn('const td = el("td", rated ? "is-rate" : games ? "is-few" : "is-zero", rated ? pct(wins / games) : "—");', PAGE)
         self.assertIn('td.append(" ", el("small", "", "(" + fmt(games) + ")"));', PAGE)
-        self.assertIn("const render = () => { notes(); drawRates(); draw(); };", PAGE)
+        self.assertIn("const render = () => { notes(); draw(); };", PAGE)
+        self.assertIn("drawRates();\n    render();", PAGE)
         # A record with no tournament games hides the block, and a hidden
         # block is not drawn (a block is a grid, which `hidden` alone would
         # not hide).
