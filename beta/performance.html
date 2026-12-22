@@ -2015,6 +2015,11 @@
         ["Single thread score", "Multithread score", "Benchmark age"].forEach(column);
         const procHead = document.querySelector("#perf-processors-table thead");
         procHead.append(head);
+        const figured = (value, said, cls) => {
+          const cell = el("td", cls || "", value ? text(value) : "—");
+          if (value && said) cell.append(el("small", "", text(said)));
+          return cell;
+        };
         const rows = document.querySelector("#perf-processors-table tbody");
         const procRows = [];
         const numVal = (s) => {

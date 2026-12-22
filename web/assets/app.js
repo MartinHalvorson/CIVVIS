@@ -16288,12 +16288,15 @@ function planetGpuMapDirtyCells(map, bake, frame) {
 // A turn can change a road at one corner of a face and a border at the
 // opposite corner. Keep those patches separate: one bounding box between
 // them would redraw the entire face, including all the ink in between.
-// Every dirty cell still has a full cell of padding for its strokes. Merge
+// Every dirty cell keeps a quarter of a cell of padding for its strokes: a
+// cell's ink runs past its own box by its lines' half width, a tenth of a cell
+// at most (every pixel a turn changed, docs/VIEWER_SMOOTHNESS.md). Merge
 // touching rectangles (including any the merged box now touches), so no
 // pixel is painted twice. A busy face gets one whole paint as before.
+const PLANET_GPU_MAP_INK_REACH = .25;
 function planetGpuMapDirtyRects(geometry, dirty, size, k) {
   const rects = [];
-  const pad = geometry.reach;
+  const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
   for (const index of dirty) {
     const entry = geometry.byIndex.get(index);
     if (!entry) continue;
@@ -16315,6 +16318,55 @@ function planetGpuMapDirtyRects(geometry, dirty, size, k) {
     rects.push({x0, y0, x1, y1});
   }
   return rects;
+}
+
+const PLANET_GPU_MAP_SHEET = 512;
+// A turn's patches, painted side by side on one sheet and handed over from it.
+// A canvas of its own size for each patch was a canvas made and thrown away for
+// each, and a picture of it taken for each upload: on a slow computer that was
+// more than the painting. The sheet only grows (until a big one is let go,
+// below), it is painted whole before the first hand-over, and a patch is
+// clipped to its place on it as its own canvas's edge clipped it.
+function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
+  const canvas = map.patchCanvas, g = map.patchContext, canvasContext = cx;
+  let wide = PLANET_GPU_MAP_SHEET, x = 0, y = 0, shelf = 0;
+  for (const {rect} of patches) wide = Math.max(wide, rect.x1 - rect.x0);
+  patches.sort((a, b) => (b.rect.y1 - b.rect.y0) - (a.rect.y1 - a.rect.y0));
+  for (const patch of patches) {
+    const {rect} = patch;
+    patch.width = rect.x1 - rect.x0; patch.height = rect.y1 - rect.y0;
+    if (x + patch.width > wide) { x = 0; y += shelf; shelf = 0; }
+    patch.x = x; patch.y = y;
+    x += patch.width; shelf = Math.max(shelf, patch.height);
+  }
+  const tall = Math.max(PLANET_GPU_MAP_SHEET, y + shelf);
+  if (canvas.width < wide || canvas.height < tall) {
+    canvas.width = Math.max(canvas.width, wide); canvas.height = Math.max(canvas.height, tall);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 1;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  try {
+    for (const {geometry, rect, x, y, width, height} of patches) {
+      const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+      const entries = planetGpuMapFaceEntries(map, geometry, [
+        (rect.x0 - size / 2) / k - pad, (rect.y0 - size / 2) / k - pad,
+        (rect.x1 - size / 2) / k + pad, (rect.y1 - size / 2) / k + pad]);
+      g.save();
+      g.beginPath(); g.rect(x, y, width, height); g.clip();
+      g.setTransform(k, 0, 0, k, size / 2 - rect.x0 + x, size / 2 - rect.y0 + y);
+      cx = g;
+      planetGpuMapPaintGround(entries, bakeFrame);
+      cx = canvasContext;
+      g.restore();
+    }
+  } finally { cx = canvasContext; }
+  for (const {face, rect, x, y, width, height} of patches) {
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+    gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, rect.x0, rect.y0, width, height,
+                     gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  }
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
 
 // A zoom, a flight (Watch as frames an empire by flying and zooming at once)
@@ -16356,7 +16408,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
   const size = bake.faceSize, k = 2 * size / (Math.PI * bake.radius);
   const bakeFrame = {...frame, radius:bake.radius, scale:bake.radius / Math.max(1e-9, frame.radius) * frame.scale};
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  const canvasContext = cx; let painted = 0, usedFace = false;
+  const canvasContext = cx, patches = []; let painted = 0, usedFace = false;
   try {
     for (let face = 0; face < 6; face++) {
       if (whole && defer && !planetGpuMapFaceVisible(face, frame)) {
@@ -16373,37 +16425,23 @@ function planetGpuMapBakeLines(gl, map, frame) {
       if (fullFace) usedFace = true;
       if (pending) bake.pendingFaces.delete(face);
       for (const rect of rects) {
-        // Paint the whole face, or just the patch the dirty cells can reach.
-        const canvas = rect ? map.patchCanvas : map.faceCanvas;
-        const g = rect ? map.patchContext : map.faceContext;
-        const width = rect ? rect.x1 - rect.x0 : size, height = rect ? rect.y1 - rect.y0 : size;
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width; canvas.height = height;
-        }
-        const x0 = rect ? rect.x0 : 0, y0 = rect ? rect.y0 : 0;
-        const box = rect ? [(x0 - size / 2) / k - geometry.reach, (y0 - size / 2) / k - geometry.reach,
-                            (x0 + width - size / 2) / k + geometry.reach,
-                            (y0 + height - size / 2) / k + geometry.reach] : null;
-        const entries = planetGpuMapFaceEntries(map, geometry, box);
+        if (rect) { patches.push({face, geometry, rect}); continue; }
+        const canvas = map.faceCanvas, g = map.faceContext;
+        if (canvas.width !== size || canvas.height !== size) { canvas.width = size; canvas.height = size; }
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.globalAlpha = 1;
-        g.clearRect(0, 0, width, height);
+        g.clearRect(0, 0, size, size);
         g.save();
-        g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
+        g.setTransform(k, 0, 0, k, size / 2, size / 2);
         cx = g;
-        planetGpuMapPaintGround(entries, bakeFrame);
+        planetGpuMapPaintGround(planetGpuMapFaceEntries(map, geometry), bakeFrame);
         cx = canvasContext;
         g.restore();
-        if (rect) {
-          gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA,
-                           gl.UNSIGNED_BYTE, canvas);
-        } else {
-          gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA,
-                        gl.UNSIGNED_BYTE, canvas);
-        }
+        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
       }
       painted++;
     }
+    if (patches.length) planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame);
   } finally {
     cx = canvasContext; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;

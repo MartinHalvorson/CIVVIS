@@ -160,6 +160,37 @@ Memory (standing rule since 2026-11-23: size for an 8 GB laptop): the worker
 holds a second copy of the cube faces (6 × faceSize² × 4 bytes; 6 MB at 512,
 24 MB at 1024) plus the tiles. Budget it, and release it when a world ends.
 
+### The ground's patches, painted on one sheet (2026-12-22)
+
+On a lean page with the processor held to a quarter, the ground's part of a
+turn (`planetGpuMapBakeLines`) was 30-34 ms of a 71-78 ms paint, and only 6 of
+those were the painting. A turn has about six patches. Each was painted on the
+same canvas, resized to it first, so each made a canvas and threw one away
+(5.5 ms), and each upload took a picture of that canvas, which is when a
+canvas kept in memory is drawn at all (14 ms).
+
+- A turn's patches are now painted side by side on one sheet that keeps its
+  size (512 px square, 1 MB, more only for a turn that needs it), and uploaded
+  from their places on it. One picture serves them all.
+- A patch reached a whole cell past the cells that changed. Their ink does
+  not: whole faces painted at each of 512 repaints, in two worlds at three
+  sizes, and compared with the repaint before, had 98.6-99.2% of the changed
+  pixels within a tenth of a cell of a changed cell. The rest are not ink: they
+  lie at every distance up to eleven cells, where nothing changed, and are the
+  smoothing below. The reach is now a quarter of a cell.
+
+| processor held to a quarter, alternate turns of one page | the ground, before | now | the whole turn, before | now |
+|---|---|---|---|---|
+| lean, 1366x768 | 30.4 ms | 10.0 ms | 71.5 ms | 49.0 ms |
+| lean, 1920x1080 at 1.25 | 48.1 ms | 15.9 ms | 100.7 ms | 69.1 ms |
+| full effects, 1366x768 | 8.5 ms | 3.4 ms | 53.7 ms | 48.8 ms |
+
+The texture was read back every fourth turn and compared with whole faces
+painted afresh. It differs from them as it did before, in the softness of
+some border edges (a browser smooths a short path and a long one by two
+methods): 0.13% of the ink by more than 16 levels of 255, against 0.05%, the
+worst pixel by 170 against 168, and no line missing in either.
+
 ### A finished world is painted once (2026-12-22)
 
 A paused world stopped being painted again for every poll on 2026-12-05. A
@@ -188,6 +219,7 @@ out (`turnPlateMaxWidth`, `drawSide`'s scroll position, the tracker's names,
 from memory moved the layout to the next reader and saved nothing (a median of
 72.6 ms a turn before, 74.1 after, alternate turns). It pays only if every read
 of a turn comes before its first write.
+||||||| 7b55e54004
 
 Alternatives considered and set aside on 2026-11-29:
 
