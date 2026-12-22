@@ -350,7 +350,11 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .as_deref()
                 .filter(|held| held.len() == tile_count);
             let mut marks = Vec::with_capacity(tile_count);
-            let mut values = Vec::with_capacity(tile_count);
+            // A page that holds no tiles is sent every one of them, and a
+            // caller that can carry them as text is spared a tree of each.
+            let mut text = (request.whole_map_as_text && held_slice.is_none())
+                .then(|| WholeMapText::with_capacity(tile_count));
+            let mut values = Vec::with_capacity(if text.is_some() { 0 } else { tile_count });
             let mut skipped = false;
             for tile in g.map.tiles.values() {
                 if !dense && !g.map.tiles.contains_key(&tile.pos) {
@@ -380,6 +384,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 }
                 let mark = tile_mark::mark_of(&doc);
                 marks.push(mark);
+                if let Some(text) = &mut text {
+                    text.push(&doc);
+                    continue;
+                }
                 let emit = skipped || held_slice.is_none_or(|held| held[at] != mark);
                 values.push(emit.then(|| serde_json::to_value(&doc).unwrap_or(Value::Null)));
             }
@@ -418,6 +426,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
                     marks,
                     values,
+                    text,
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
                 }))
@@ -526,6 +535,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
                     marks,
                     values,
+                    text: None,
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
                 }))
@@ -2242,14 +2252,14 @@ fn revealed_resources(g: &Game, pid: usize, omniscient: bool) -> RevealedResourc
 /// numbers round-trip).
 #[derive(Serialize)]
 struct TileDoc<'a> {
-    adjacency: Option<Vec<crate::game::AdjacencySource>>,
+    adjacency: Option<Vec<AdjacencyDoc>>,
     appeal: Option<i32>,
     cliff_edges: [bool; 6],
     coastal_lowland: u8,
     continent: Option<usize>,
     disaster_yields: DisasterDoc,
     district: Option<Name>,
-    district_yields: Option<crate::rules::Yields>,
+    district_yields: Option<YieldsDoc>,
     drought: bool,
     fallout_until: u32,
     feature: Option<Name>,
@@ -2257,7 +2267,7 @@ struct TileDoc<'a> {
     hills: bool,
     improvement: Option<Name>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    improvement_yields: Option<Box<crate::rules::Yields>>,
+    improvement_yields: Option<Box<YieldsDoc>>,
     owner: Option<usize>,
     owner_city: Option<u32>,
     owner_city_name: Option<&'a str>,
@@ -2275,7 +2285,7 @@ struct TileDoc<'a> {
     terrain: Name,
     tourism: Option<f64>,
     wonder: Option<Name>,
-    yields: Option<crate::rules::Yields>,
+    yields: Option<YieldsDoc>,
 }
 
 #[derive(Serialize)]
@@ -2287,9 +2297,71 @@ struct DisasterDoc {
 
 #[derive(Serialize)]
 struct PlannedDoc<'a> {
-    adjacency: Vec<crate::game::AdjacencySource>,
+    adjacency: Vec<AdjacencyDoc>,
     district: &'a str,
-    yields: crate::rules::Yields,
+    yields: YieldsDoc,
+}
+
+/// [`crate::rules::Yields`] with its fields in the order a `Value` keeps them,
+/// so a tile written straight out is the text its tree would have been.
+#[derive(Serialize)]
+struct YieldsDoc {
+    culture: f64,
+    faith: f64,
+    food: f64,
+    gold: f64,
+    production: f64,
+    science: f64,
+}
+
+impl From<crate::rules::Yields> for YieldsDoc {
+    fn from(yields: crate::rules::Yields) -> Self {
+        let crate::rules::Yields {
+            food,
+            production,
+            gold,
+            science,
+            culture,
+            faith,
+        } = yields;
+        Self {
+            culture,
+            faith,
+            food,
+            gold,
+            production,
+            science,
+        }
+    }
+}
+
+/// [`crate::game::AdjacencySource`], in the same order for the same reason.
+#[derive(Serialize)]
+struct AdjacencyDoc {
+    count: usize,
+    percent: f64,
+    raw: YieldsDoc,
+    source: String,
+    yields: YieldsDoc,
+}
+
+impl From<crate::game::AdjacencySource> for AdjacencyDoc {
+    fn from(line: crate::game::AdjacencySource) -> Self {
+        let crate::game::AdjacencySource {
+            source,
+            count,
+            percent,
+            yields,
+            raw,
+        } = line;
+        Self {
+            count,
+            percent,
+            raw: raw.into(),
+            source,
+            yields: yields.into(),
+        }
+    }
 }
 
 struct TileObsCtx<'a> {
@@ -2332,17 +2404,17 @@ fn tile_doc<'a>(
         .filter(|district| live && g.rules.districts.contains_name(*district))
         .map(|district| {
             (
-                Some(g.district_yields(district, tile.pos)),
-                Some(g.district_adjacency_sources(district, tile.pos)),
+                Some(g.district_yields(district, tile.pos).into()),
+                Some(adjacency_docs(g, district, tile.pos)),
             )
         })
         .unwrap_or((None, None));
     let planned_district = planned
         .filter(|district| tile.district.is_none() && g.rules.districts.contains_name(*district))
         .map(|district| PlannedDoc {
-            adjacency: g.district_adjacency_sources(district, tile.pos),
+            adjacency: adjacency_docs(g, district, tile.pos),
             district: district.as_str(),
-            yields: g.district_yields(district, tile.pos),
+            yields: g.district_yields(district, tile.pos).into(),
         });
     TileDoc {
         adjacency,
@@ -2366,7 +2438,7 @@ fn tile_doc<'a>(
         // Only a live Pasture needs a research-aware override. Do not send
         // a current owner's research through a remembered tile.
         improvement_yields: (live && tile.improvement == Some(crate::name!("pasture")))
-            .then(|| Box::new(g.pasture_yields(tile, owner.owner))),
+            .then(|| Box::new(g.pasture_yields(tile, owner.owner).into())),
         owner: owner.owner,
         owner_city: tile.owner_city,
         owner_city_name: if live { owner.city_name } else { None },
@@ -2401,12 +2473,19 @@ fn tile_doc<'a>(
         wonder: tile.wonder,
         yields: on_map.then(|| {
             if tile.resource.is_some() && resource.is_none() {
-                g.unrevealed_tile_yields(tile)
+                g.unrevealed_tile_yields(tile).into()
             } else {
-                g.workable_tile_yields(tile.pos)
+                g.workable_tile_yields(tile.pos).into()
             }
         }),
     }
+}
+
+fn adjacency_docs(g: &Game, district: Name, pos: Pos) -> Vec<AdjacencyDoc> {
+    g.district_adjacency_sources(district, pos)
+        .into_iter()
+        .map(AdjacencyDoc::from)
+        .collect()
 }
 
 #[cfg(test)]
@@ -2465,6 +2544,10 @@ fn tile_json(
 pub(crate) struct FrameTileMarks {
     pub(crate) marks: Vec<u64>,
     values: Vec<Option<Value>>,
+    /// Every tile already written out, for a caller that asked for a whole map
+    /// as text ([`with_whole_map_as_text`]). `values` is empty then.
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    text: Option<WholeMapText>,
     #[cfg(any(target_arch = "wasm32", test))]
     held: Option<Vec<u64>>,
 }
@@ -2476,7 +2559,13 @@ impl FrameTileMarks {
         self.values[at].take().unwrap_or(Value::Null)
     }
 
-    /// Reclaim the `held` mark vector handed to [`with_frame_tiles`] so a
+    /// The whole map as text, when that is how it was built.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn take_text(&mut self) -> Option<WholeMapText> {
+        self.text.take()
+    }
+
+    /// Reclaim the `held` mark vector handed to [`with_whole_map_as_text`] so a
     /// single-viewer caller (`wasm.rs`) can compare it without cloning it twice.
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn take_held(&mut self) -> Option<Vec<u64>> {
@@ -2484,10 +2573,85 @@ impl FrameTileMarks {
     }
 }
 
+/// Every tile of a map as the JSON array `map.tiles` holds.
+///
+/// A first frame carries all of them (3,242 on the site's globe). Each was
+/// built as a tree of thirty-one allocated keys, written out from that tree
+/// and dropped again; the fields of [`TileDoc`] are declared in the tree's
+/// order, so the text can be written from the tile itself and is the same,
+/// byte for byte.
+pub(crate) struct WholeMapText(Vec<u8>);
+
+impl WholeMapText {
+    fn with_capacity(tiles: usize) -> Self {
+        // A tile of the site's opening world is about 700 bytes.
+        let mut text = Vec::with_capacity(tiles * 768 + 2);
+        text.push(b'[');
+        Self(text)
+    }
+
+    fn push(&mut self, tile: &TileDoc) {
+        if self.0.len() > 1 {
+            self.0.push(b',');
+        }
+        let start = self.0.len();
+        if serde_json::to_writer(&mut self.0, tile).is_err() {
+            self.0.truncate(start);
+            self.0.extend_from_slice(b"null");
+        }
+    }
+
+    /// How many bytes [`WholeMapText::write_into`] adds to the document's own.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn len(&self) -> usize {
+        self.0.len() + 1
+    }
+
+    /// Write `document` with this map as its `map.tiles`, where a placeholder
+    /// stands. Everything else is written as `serde_json` writes it.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn write_into(&self, document: &Value, out: &mut Vec<u8>) -> serde_json::Result<()> {
+        fn object(
+            out: &mut Vec<u8>,
+            value: &Value,
+            special: &str,
+            write_special: &mut dyn FnMut(&mut Vec<u8>, &Value) -> serde_json::Result<()>,
+        ) -> serde_json::Result<()> {
+            let Value::Object(map) = value else {
+                return serde_json::to_writer(out, value);
+            };
+            out.push(b'{');
+            for (at, (key, value)) in map.iter().enumerate() {
+                if at > 0 {
+                    out.push(b',');
+                }
+                serde_json::to_writer(&mut *out, key)?;
+                out.push(b':');
+                if key == special {
+                    write_special(out, value)?;
+                } else {
+                    serde_json::to_writer(&mut *out, value)?;
+                }
+            }
+            out.push(b'}');
+            Ok(())
+        }
+        object(out, document, "map", &mut |out, map| {
+            object(out, map, "tiles", &mut |out, _| {
+                out.extend_from_slice(&self.0);
+                out.push(b']');
+                Ok(())
+            })
+        })
+    }
+}
+
 struct TileRequest {
     /// The marks of the tiles the page holds, if it holds a frame.
     held: Option<Vec<u64>>,
     sight_from_tiles: bool,
+    /// Whether a whole map may come back as [`WholeMapText`].
+    whole_map_as_text: bool,
 }
 
 enum MarkRequest {
@@ -2516,6 +2680,7 @@ pub(crate) fn with_tile_marks<T>(
 
 /// Mark a frame's tiles and optionally let a full-map spectator derive
 /// visibility from them. Seated views always carry their own sight lists.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn with_frame_tiles<T>(
     held: Option<Vec<u64>>,
     sight_from_tiles: bool,
@@ -2524,7 +2689,31 @@ pub(crate) fn with_frame_tiles<T>(
     let request = TileRequest {
         held,
         sight_from_tiles,
+        whole_map_as_text: false,
     };
+    observe_with_tiles(request, observe)
+}
+
+/// [`with_frame_tiles`] for a caller that writes its own answer: a page that
+/// holds no tiles gets a spectator's whole map as [`WholeMapText`].
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn with_whole_map_as_text<T>(
+    held: Option<Vec<u64>>,
+    sight_from_tiles: bool,
+    observe: impl FnOnce() -> T,
+) -> (T, Option<FrameTileMarks>) {
+    let request = TileRequest {
+        held,
+        sight_from_tiles,
+        whole_map_as_text: true,
+    };
+    observe_with_tiles(request, observe)
+}
+
+fn observe_with_tiles<T>(
+    request: TileRequest,
+    observe: impl FnOnce() -> T,
+) -> (T, Option<FrameTileMarks>) {
     TILE_MARKS.with(|slot| *slot.borrow_mut() = Some(MarkRequest::Asked(request)));
     let answer = observe();
     let tiles = TILE_MARKS.with(|slot| match slot.borrow_mut().take() {

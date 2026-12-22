@@ -2811,6 +2811,7 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     }
     let observers: [fn(&Game, usize) -> Value; 2] =
         [observation_spectator, observation_player_view];
+    let mut whole_maps = 0;
     for observe in observers {
         let plain = observe(&game, 0);
         let tiles = plain["map"]["tiles"].as_array().expect("tiles").clone();
@@ -2827,13 +2828,29 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         expected["map"]["tiles"] = json!([]);
         assert_eq!(document, expected, "the rest of the document is unchanged");
 
+        // Asked for as text, a spectator's whole map is the same bytes the
+        // tree would have written. A seated view's is still built as tiles.
+        let (mut document, marked) = with_whole_map_as_text(None, false, || observe(&game, 0));
+        let mut marked = marked.expect("marked");
+        assert_eq!(marked.marks, marks);
+        if let Some(text) = marked.take_text() {
+            document["map"]["tiles"] = Value::Null;
+            let mut out = Vec::new();
+            text.write_into(&document, &mut out).unwrap();
+            assert_eq!(out, serde_json::to_vec(&plain).unwrap());
+            whole_maps += 1;
+        } else {
+            assert_eq!(&marked.take(5), &tiles[5]);
+        }
+
         // Holding the same marks but two: only those two are built, and
         // nothing about an unchanged tile moves its mark.
         let mut held = marks.clone();
         held[3] ^= 1;
         held[9] ^= 1;
-        let (_, marked) = with_tile_marks(Some(held), || observe(&game, 0));
+        let (_, marked) = with_whole_map_as_text(Some(held), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
+        assert!(marked.take_text().is_none(), "a patch is made of tiles");
         assert_eq!(marked.marks, marks);
         for (at, tile) in tiles.iter().enumerate() {
             let built = marked.take(at);
@@ -2849,6 +2866,8 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         let mut marked = marked.expect("marked");
         assert_eq!(&marked.take(0), &tiles[0]);
     }
+
+    assert_eq!(whole_maps, 1, "the spectator's map came as text");
 
     // A tile that changes marks apart.
     let (_, before) = with_tile_marks(None, || observation_spectator(&game, 0));
