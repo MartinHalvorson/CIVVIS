@@ -119,7 +119,9 @@
 use civvis::ai::player::ViewYields;
 use civvis::ai::{run_game_observed, AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
-use civvis::host_tactics::{HostTactics, HostTacticsSeat, TacticsCensus};
+use civvis::host_tactics::{
+    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES,
+};
 use civvis::reasoning::{Journal, Level, Topic};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
@@ -150,6 +152,8 @@ mod host_tactics_tests;
 mod one_upgrade_lifts_every_city_tests;
 #[path = "gene_screen/replay.rs"]
 mod replay;
+#[path = "gene_screen/rival_army.rs"]
+mod rival_army;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/seat_fit.rs"]
@@ -1142,7 +1146,12 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 /// takes no genome argument on purpose — nothing a measured arm drew, and no
 /// `--live-genome` file, can reach the opposition.
 /// The AI mods `--rival-mod` can seat in the rival chairs.
-const RIVAL_MODS: &[&str] = &["rhai-5"];
+const RIVAL_MODS: &[&str] = &["rhai-5", RHAI_LIVE];
+/// RHAI v5's rules, and its army, assaults and strength as live games show them.
+const RHAI_LIVE: &str = "rhai-5-live";
+/// Combat Strength a `rhai-5-live` chair's soldiers carry over the rung's own:
+/// RHAI's extra level of Diplomatic Visibility (audit: `docs/CHEAT_SCALE.md`).
+const RHAI_LIVE_EDGE: f64 = 3.0;
 
 /// ⭐ `--rival-mod`: the runtime modifier bundles (`data/modifiers.json`) a
 /// rival chair carries to play under an AI mod's AI-only rules, by the mod's
@@ -1154,9 +1163,14 @@ const RIVAL_MODS: &[&str] = &["rhai-5"];
 /// cost, a Corps/Army discount and Siege Move-and-Shoot. The rest of the
 /// audit (free strategics and amenities, Tourism, faith-bought civilians,
 /// free Settlers and Builders from buildings, the gold vault) is not modelled.
+///
+/// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
+/// does. They keep its army (`rival_army`), attack our cities at its rates
+/// (`RHAI_RATES`), join each other's wars and carry [`RHAI_LIVE_EDGE`]. It
+/// needs `--rival-host-tactics` and `--rival-war-pace`.
 fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
     match name {
-        "rhai-5" => Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"]),
+        "rhai-5" | RHAI_LIVE => Some(&["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"]),
         _ => None,
     }
 }
@@ -3592,6 +3606,15 @@ fn play_game_with_target(
                 .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
         }
     }
+    let rhai_live = profile.rival_mod.as_deref() == Some(RHAI_LIVE);
+    if rhai_live {
+        // The measured seats are off the handicap, so the rung's bonus is the
+        // chairs' alone.
+        let rules = std::sync::Arc::make_mut(&mut world.rules);
+        if let Some(rung) = rules.difficulties.get_mut(difficulty.as_str()) {
+            rung.ai_combat_strength += RHAI_LIVE_EDGE;
+        }
+    }
     let pinned = pinned_seats(profile.players, game, &profile.field);
     let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
     let mut majors = Vec::new();
@@ -3824,6 +3847,7 @@ fn play_game_with_target(
             seed,
             victims: measured.clone(),
             gate: profile.rival_host_tactics,
+            rates: if rhai_live { RHAI_RATES } else { FIRAXIS_RATES },
         });
     let host_for = |pid: usize| host_tactics.clone().filter(|_| chairs.contains(&pid));
     let mut chair_tactics = TacticsCensus::default();
@@ -3842,6 +3866,7 @@ fn play_game_with_target(
                     opening: difficulty == "deity",
                     // An oldguard chair declares for itself after it.
                     own_wars: profile.oldguard && difficulty == "deity",
+                    live_army: rhai_live,
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })
@@ -9213,6 +9238,16 @@ fn main() {
         }
         if !rivals {
             eprintln!("--rival-mod sets the rival chairs' rules, so it needs --rivals");
+            std::process::exit(2);
+        }
+        if name == RHAI_LIVE
+            && !(rival_host_tactics
+                && present(&args, "--rival-war-pace")
+                && handicap_arg.as_deref() == Some(HANDICAP_RIVALS))
+        {
+            eprintln!(
+                "--rival-mod {RHAI_LIVE} needs --handicap rivals, --rival-host-tactics and --rival-war-pace"
+            );
             std::process::exit(2);
         }
     }

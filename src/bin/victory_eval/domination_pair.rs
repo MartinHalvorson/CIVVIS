@@ -681,6 +681,7 @@ fn trial(seed: u64, config: &Config, enabled: bool) -> Trial {
             seed,
             victims: vec![0],
             gate: true,
+            rates: civvis::host_tactics::FIRAXIS_RATES,
         };
         let mut seats: Vec<HostTacticsSeat<AdvancedAi>> = ais
             .drain(..)
