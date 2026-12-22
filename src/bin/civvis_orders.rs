@@ -7119,13 +7119,29 @@ fn decide(
     }
     // Last among the session writers. A spare can fund a purchase but
     // must never displace the deal, peace or rescue already being asked.
-    if let Some((first, verb)) = luxury_market::sale(state, &orders) {
+    // What the plan just made still needs its strategics: read the spares
+    // after it, less what the guns and the army's upgrades are waiting on.
+    let market_spares = {
+        let wants = ai.siege_gun_resource_wants(&planned_game, 0);
+        let mut held = ai.siege_gun_resources_held(&planned_game, 0, &wants);
+        if ai.army_upgrade_materials_enabled() {
+            held.extend(
+                ai.army_upgrade_material_wants(&planned_game, 0)
+                    .into_iter()
+                    .map(|want| want.resource),
+            );
+        }
+        ai.siege_barter_spares(&planned_game, 0, &held)
+    };
+    if let Some((first, verb, floor)) =
+        luxury_market::offer(state, &orders, &market_spares, planned_game.map.width)
+    {
         note_bits.push(format!("luxury_market={verb}"));
         orders.push(Order {
             kind: "luxury_market",
             subject: Some(first),
             verb: Some(verb),
-            pos: Some((LUXURY_BUY_CEILING_MIN, 0)),
+            pos: Some((floor, 0)),
         });
     }
     if let Some((target, needed)) = envoy_reclaim {

@@ -1714,12 +1714,30 @@ class Page(unittest.TestCase):
         out = subprocess.run(
             ["node", "-e", script + f"console.log(JSON.stringify([stalled('2026-12-09 06:24Z', {at} + 119 * 6e4),"
              f" stalled('2026-12-09 06:24Z', {at} + 3.7 * 36e5), stalled('2026-12-09 06:24Z', {at} + 30 * 36e5),"
-             f" stalled('', {at})]));"],
+             f" stalled('', {at}), stalled('2026-12-09 06:24Z', {at} + 47.9 * 36e5),"
+             f" stalled('2026-12-09 06:24Z', {at} + 149 * 36e5)]));"],
             check=True, capture_output=True, text=True,
         ).stdout
+        # From two days on it is said in days (2026-12-22: the page read
+        # "149 hours ago").
         self.assertEqual(json.loads(out), ["", " (3 hours ago: none has finished since)",
-                                           " (30 hours ago: none has finished since)", ""])
+                                           " (30 hours ago: none has finished since)", "",
+                                           " (47 hours ago: none has finished since)",
+                                           " (6 days ago: none has finished since)"])
         self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());', PAGE)
+
+    def test_the_turn_axis_opens_where_the_games_begin_to_end(self):
+        # 2026-12-22: no game ends in its first hundred turns, and an axis
+        # from 0 left two fifths of every histogram empty. The axis opens on
+        # the fifty turns of the earliest ending, the same in every chart.
+        self.assertIn("      const x = (turn) => m.l + ((turn - turnFrom) / (TURNS - turnFrom)) * (width - m.l - m.r);\n", PAGE)
+        self.assertIn("      for (let t = turnFrom; t <= TURNS; t += every) {\n", PAGE)
+        self.assertIn("        if (i * state.span < turnFrom) return;\n", PAGE)
+        self.assertIn('          const at = sided(w.victories[v], "all").findIndex((n) => Number(n) > 0);\n', PAGE)
+        # Fifty is a multiple of both spans a column can be (5 and 10 turns)
+        # and of both tick steps (25 and 50), so no column is cut by the edge.
+        self.assertIn("      turnFrom = Math.min(Math.floor(first / 50) * 50, Math.floor(Math.max(0, TURNS - 100) / 50) * 50);\n", PAGE)
+        self.assertIn('(turnFrom ? ", from turn " + turnFrom : "")', PAGE)
 
     def test_a_cell_of_fewer_than_5_games_is_grey_and_has_no_rate(self):
         # Operator 2026-11-26: "for the firaxis civ 6 ai benchmark, lets

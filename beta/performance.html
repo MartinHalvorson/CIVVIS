@@ -620,6 +620,9 @@
   .res-axis-title { fill: var(--faint); font: 11px var(--sans); }
   .res-cross { stroke: var(--muted); stroke-width: 1; shape-rendering: crispEdges; }
   .perf-end { fill: var(--muted); font: 600 11px var(--sans); }
+  /* A goal's name stands on the chart's own ground, so a line that runs
+     behind it does not strike it through. */
+  .perf-goal-name { stroke: var(--panel-raised); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
 
   /* The figures as tables: every number the charts draw, without hovering. */
   .res-scroll { overflow-x: auto; }
@@ -1623,6 +1626,7 @@
         <div class="perf-tiles perf-headless-tiles" id="perf-headless-tiles"></div>
         <div class="res-kind" id="perf-headless-latency" hidden>
           <h3 class="res-kind-title">Latency: the fastest game, in seconds</h3>
+          <p class="rank-sub" id="perf-headless-behind" hidden></p>
           <ul class="perf-keys" id="perf-headless-keys"></ul>
           <div class="perf-hbars" id="perf-headless-latency-bars"></div>
         </div>
@@ -1650,7 +1654,7 @@
             <p>
               A latency is the fastest of twelve games, each a program of its own, timed from its launch to its exit; the middle game is in the table.
               A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
-              Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one.
+              Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one. For the standard game it is that or the self-play tournament&#8217;s best full hour, whichever is more.
             </p>
             <p id="perf-headless-note"></p>
           </div>
@@ -1941,7 +1945,7 @@
 
       // One machine, every core: the run, the theory, the goals.
       const TOLD = {
-        measured: (row) => "A run: a worker on each of the " + (cores || "machine’s") + " cores, the games counted as they finish."
+        measured: (row) => "A run on " + (cores ? "all " + cores : "the machine’s") + " cores: the games counted as they finish."
           + (row.had && cores ? " The workers were given " + text(row.had) + " of the " + cores + " cores." : ""),
         one_core: (row) => "Every core as fast as the one core of the table above: " + text(row.one_game) + " a game on each.",
         alone: (row) => "Every core as fast as one game with the machine to itself: " + text(row.one_game) + " a game on each.",
@@ -2630,7 +2634,7 @@
     if (trends.length) {
       const LINES = {
         readings: "Benchmark readings", days: "Every day’s middle game", tournament: "Tournament, the middle game of a batch",
-        hours: "Benchmark hour, processor time a game", production: "Benchmark hour, beside the live game",
+        hours: "Hourly benchmark, processor time a game", production: "Hourly benchmark, from one finished game to the next",
       };
       const COLOURS = { readings: "var(--series)", days: "var(--series)", tournament: "var(--series-2)", hours: "var(--series-3)", production: "var(--series-3)" };
       const MARKS = { tournament: "is-second", hours: "is-third", production: "is-third" };
@@ -2638,6 +2642,7 @@
       // A point taken at a moment of its day stands at that moment.
       const placed = (point) => (point.at && Number.isFinite(Date.parse(point.at)) ? Date.parse(point.at) : stamp(point.taken));
       const DAY_MS = 24 * 60 * 60 * 1000;
+      const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
       const short = (s) => (s < 0.9995 ? Math.round(s * 1000) + " ms" : s < 60 ? +s.toFixed(1) + " s" : s < 3600 ? +(s / 60).toFixed(1) + " min" : +(s / 3600).toFixed(1) + " h");
       // The marks of a chart's scale of seconds, the roundest first: a mark
       // is kept when it is on the chart and clear of every mark kept before.
@@ -2730,9 +2735,6 @@
           // The stop's own goal, a mark across the chart with its name.
           if (goal) {
             root.append(svg("line", { class: "perf-goal-line", x1: m.l, x2: width - m.r, y1: Math.round(y(goal)) + 0.5, y2: Math.round(y(goal)) + 0.5 }));
-            const name = svg("text", { class: "perf-end", x: m.l + 6, y: y(goal) - 5 });
-            name.textContent = "Goal " + text(row.goal);
-            root.append(name);
           }
           for (const line of row.lines) {
             const colour = COLOURS[line.kind] || "var(--series)";
@@ -2749,6 +2751,15 @@
               dot.style.stroke = point.worked ? colour : "var(--panel-raised)";
               root.append(dot);
             }
+          }
+          // The goal's name is drawn over the lines, at the end of the chart
+          // whose readings are the further from it, and says when it was met.
+          if (goal) {
+            const away = (left) => Math.min(...all.filter((point) => (x(point.at) < m.l + (width - m.l - m.r) / 2) === left).map((point) => Math.abs(y(point.seconds) - y(goal))), height);
+            const left = away(true) >= away(false);
+            const name = svg("text", { class: "perf-end perf-goal-name", x: left ? m.l + 6 : width - m.r - 6, y: y(goal) - 5, "text-anchor": left ? "start" : "end" });
+            name.textContent = "Goal " + text(row.goal) + (DAY_ONLY.test(String(row.met)) ? ", met " + day(row.met) : "");
+            root.append(name);
           }
           // The pointer finds the nearest reading; for multi-series panels,
           // include each series' reading on the same calendar day (or nearest
@@ -2978,19 +2989,21 @@
       const quick = bare.latency, most = bare.throughput;
       if (quick && Number(quick.seconds) > 0) {
         const way = WAYS.find((w) => w[0] === quick.mode);
-        tile("Fastest latency", lap(quick.seconds), text(quick.name) + (way ? ", " + way[2] : ""), "one game, " + ended(quick), true);
+        tile("Fastest latency", lap(quick.seconds), text(quick.name) + (way ? ", " + way[2] : ""), "one game, " + ended(quick) + " · " + day(quick.taken), true);
       }
       if (most && Number(most.games_per_second) > 0) {
-        tile("Highest throughput", perSecond(most.games_per_second), text(most.name) + ", " + fmt(most.workers) + " workers", aDay(most.games_per_second), true);
+        tile("Highest throughput", perSecond(most.games_per_second), text(most.name) + ", " + fmt(most.workers) + " workers", aDay(most.games_per_second) + " · " + day(most.taken), true);
       }
       // The standard game, the one every other figure on this page is of.
       const standard = played[0];
       for (const [mode, , short] of WAYS) {
         const cell = standard.latency[mode];
-        if (cell && Number(cell.seconds) > 0) tile(short.charAt(0).toUpperCase() + short.slice(1), lap(cell.seconds), text(standard.name) + ", " + fmt(cell.threads) + (cell.threads === 1 ? " thread" : " threads"), "middle game " + lap(cell.median));
+        if (cell && Number(cell.seconds) > 0) tile(short.charAt(0).toUpperCase() + short.slice(1), lap(cell.seconds), text(standard.name) + ", " + fmt(cell.threads) + (cell.threads === 1 ? " thread" : " threads"), "middle game " + lap(cell.median) + " · " + day(cell.taken));
       }
-      if (standard.throughput && Number(standard.throughput.games_per_second) > 0) {
-        tile("Every core", perSecond(standard.throughput.games_per_second), text(standard.name) + ", " + fmt(standard.throughput.workers) + " workers", aDay(standard.throughput.games_per_second));
+      // Its every-core figure has a tile of its own unless it is the record
+      // of them all, whose tile it then is.
+      if (standard.throughput && Number(standard.throughput.games_per_second) > 0 && !(most && most.key === standard.key)) {
+        tile("Every core", perSecond(standard.throughput.games_per_second), text(standard.name) + ", " + fmt(standard.throughput.workers) + " workers", aDay(standard.throughput.games_per_second) + " · " + day(standard.throughput.taken));
       }
       const bar = (into, name, share, cls, value, title) => {
         const track = el("div", "perf-hbars-track");
@@ -3015,13 +3028,20 @@
         const longest = Math.max(...laps.map((l) => l.cell.seconds));
         const into = document.getElementById("perf-headless-latency-bars");
         for (const l of laps) bar(into, l.name, l.cell.seconds / longest, l.cls, lap(l.cell.seconds), "The fastest of " + fmt(l.cell.games) + " games, " + ended(l.cell) + "; the middle game took " + lap(l.cell.median));
+        // The latencies are timed by hand and the throughput every six hours,
+        // so the page says how far the simulator has moved between the two.
+        const behind = bare.behind && bare.behind.times ? bare.behind : null, said = document.getElementById("perf-headless-behind");
+        if (behind) said.textContent = "Last timed " + day(behind.taken) + ". Throughput is up " + text(behind.times) + " since, so a game today should be faster than this.";
+        said.hidden = !behind;
         document.getElementById("perf-headless-latency").hidden = false;
       }
       const rates = played.filter((r) => r.throughput && Number(r.throughput.games_per_second) > 0);
       if (rates.length) {
         const top = Math.max(...rates.map((r) => r.throughput.games_per_second));
+        // Bars counted on different days are of different builds, and say so.
+        const dated = new Set(rates.map((r) => r.throughput.taken)).size > 1;
         const into = document.getElementById("perf-headless-throughput-bars");
-        for (const r of rates) bar(into, text(r.name), r.throughput.games_per_second / top, "is-third", perSecond(r.throughput.games_per_second), fmt(r.throughput.games_per_minute) + " games a minute on " + fmt(r.throughput.workers) + " workers");
+        for (const r of rates) bar(into, text(r.name) + (dated ? ", " + day(r.throughput.taken) : ""), r.throughput.games_per_second / top, "is-third", perSecond(r.throughput.games_per_second), fmt(r.throughput.games_per_minute) + " games a minute on " + fmt(r.throughput.workers) + " workers");
         document.getElementById("perf-headless-throughput").hidden = false;
       }
       const table = document.querySelector("#perf-headless-table tbody");

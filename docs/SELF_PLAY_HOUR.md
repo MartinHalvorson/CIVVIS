@@ -105,7 +105,7 @@ finished. Its line on the ledger reads 36.3 processor seconds a game. The
 hour before it read 57.1 from 161 games. Nothing about the simulator had
 changed. One game is not a reading of a game.
 
-Two rules follow.
+Three rules follow.
 
 - **A scheduled hour runs on until it has games.** An hour that ends with
   fewer than twenty finished games (`--min-games`, `LEAST_GAMES`) keeps
@@ -118,6 +118,11 @@ Two rules follow.
   the hour, its count, its rate and its conditions, and leaves `p`,
   `cpu_a_turn`, `cpu_a_game` and `turns` empty. The 20:00Z line stays on the
   ledger as it was written and is read this way.
+- **The page leads with the best `full` hour.** An hour is full when the
+  workers kept at least half of the processors busy and finished a hundred
+  games. The one that finished the most is CIVVIS Performance's self-play
+  speed and throughput
+  ([The benchmark hour](SPEEDUP_TIMELINE.md#the-benchmark-hour)).
 
 ## Running it
 

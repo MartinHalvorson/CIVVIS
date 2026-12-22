@@ -251,25 +251,30 @@ class Benchmark(unittest.TestCase):
         points = [point("2026-11-01T00:00:00Z", moonshot=(1000, 0, ""), jack=(1000, 0, ""))]
         games = []
         start = at("2026-11-10T00:00:00Z")
-        for day in range(10):
+        # Thirty days, as Home's reading and Win Analytics' tables count: at
+        # seven a category held too few games to place five levels.
+        window = elo_page.WINDOW_DAYS
+        self.assertEqual(window, 30)
+        days = window + 3
+        for day in range(days):
             for k in range(6):
                 games.append({"at": start + datetime.timedelta(days=day, hours=k), "level": 8, "won": k == 0, "twin": "moonshot"})
         # Two Prince games only: never enough for a point on the line.
-        games += [{"at": start + datetime.timedelta(days=9, hours=7 + k), "level": 4, "won": True, "twin": "jack"} for k in range(2)]
+        games += [{"at": start + datetime.timedelta(days=days - 1, hours=7 + k), "level": 4, "won": True, "twin": "jack"} for k in range(2)]
         games.sort(key=lambda g: g["at"])
         record = elo_page.firaxis(games, points)
         self.assertEqual(record["days"], elo_page.WINDOW_DAYS)
-        self.assertEqual(record["to"], "2026-11-19T08:00:00Z")
+        self.assertEqual(record["to"], "2026-12-12T08:00:00Z")
         deity, prince = record["levels"]
         self.assertEqual((deity["level"], deity["name"], prince["level"]), (8, "Deity", 4))
         # A seat that wins one table in six against five rivals: level with them.
         self.assertAlmostEqual(deity["now"]["elo"], 1000.0, delta=0.05)
-        self.assertEqual(deity["now"]["games"], 7 * 6)
+        self.assertEqual(deity["now"]["games"], window * 6)
         # A point at the end of every day the benchmark played, the last at
         # the newest game, each over the days before it.
         self.assertEqual([p[0] for p in deity["series"]][:2], ["2026-11-11T00:00:00Z", "2026-11-12T00:00:00Z"])
-        self.assertEqual(deity["series"][-1][0], "2026-11-19T08:00:00Z")
-        self.assertEqual([p[4] for p in deity["series"]], [6, 12, 18, 24, 30, 36, 42, 42, 42, 42])
+        self.assertEqual(deity["series"][-1][0], "2026-12-12T08:00:00Z")
+        self.assertEqual([p[4] for p in deity["series"]], [min(day + 1, window) * 6 for day in range(days)])
         self.assertEqual(prince["series"], [])
         self.assertEqual((prince["now"]["games"], prince["now"]["bound"]), (2, "upper"))
         # And our agents, each from its own lane's games of that window
@@ -278,9 +283,9 @@ class Benchmark(unittest.TestCase):
         # never beaten at Prince, is rated at least a little over it. With a
         # roster each has its handle; without one, its id.
         jack, moonshot = sorted(record["agents"], key=lambda agent: agent["id"])
-        self.assertEqual((moonshot["id"], moonshot["name"], moonshot["levels"]), ("moonshot", "moonshot", [[8, 42, 7]]))
+        self.assertEqual((moonshot["id"], moonshot["name"], moonshot["levels"]), ("moonshot", "moonshot", [[8, window * 6, window]]))
         self.assertAlmostEqual(moonshot["now"]["elo"], deity["now"]["elo"], delta=0.05)
-        self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (42, 7, ""))
+        self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (window * 6, window, ""))
         self.assertEqual((jack["levels"], jack["now"]["bound"]), ([[4, 2, 2]], "lower"))
         self.assertGreater(jack["now"]["elo"], prince["now"]["elo"])
         named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotMaven", "tilt": "Science"}})["agents"]
