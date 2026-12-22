@@ -2666,6 +2666,60 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
         self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
         self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
 
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_a_visitor_who_kept_the_four_second_cap_still_watches_slowly(self):
+        """0.25 turns/s, four seconds a turn, became 5 s/turn. A browser that
+        kept the old pick would find it off the list and open at Max, forty
+        times faster than the game its owner asked for. This runs the viewer's
+        own `restorePace` and the shim's own `openingSettings` over the list
+        the page offers."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        shim = (REPO / "beta/shim.js").read_text(encoding="utf-8")
+
+        def cut(source: str, start: str, end: str) -> str:
+            begin = source.index(start)
+            return source[begin:source.index(end, begin) + len(end)]
+
+        restore = cut(app, "function paceOffered(", "\n}\n") + cut(app, "function restorePace() {", "\n}\n")
+        opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
+                   + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
+                   + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  function openingSettings() {", "\n  }\n"))
+        script = r"""
+const offered = JSON.parse(process.argv[1]);
+let kept = null;
+const localStorage = {getItem: () => kept};
+const window = {CIVVIS_PUBLISHED_SITE: true};
+function viewer(stored) {
+  kept = stored;
+  const select = {value: "", options: offered.map(ms => ({value: String(ms)}))};
+  const document = {getElementById: () => select};
+  const PACE_KEY = "civvis-watch-pace", PUBLISHED_SITE_PACE_MS = 0;
+  let paceChoice = null, pacePreference = null;
+  eval(process.argv[2] + "\nrestorePace();");
+  if (paceChoice !== pacePreference || String(paceChoice) !== select.value)
+    throw Error("the control, the choice and the preference disagree");
+  return paceChoice;
+}
+function page(stored) {
+  kept = stored;
+  const OPENING_PRESET = null, FINALE_OPTIONS_MS = new Set([5000]);
+  return eval("(() => {" + process.argv[3] + "\nreturn openingSettings().ms; })()");
+}
+const cases = [["4000", 5000], ["5000", 5000], ["100", 100], ["2000", 2000], ["10000", 10000],
+               ["0", 0], [null, 0], ["", 0], ["250", 0], ["nonsense", 0]];
+for (const [stored, pace] of cases) {
+  for (const [who, read] of [["the viewer", viewer], ["the page", page]]) {
+    const got = read(stored);
+    if (got !== pace) throw Error(`${who}, having kept ${JSON.stringify(stored)}, opens at ${got} and not ${pace}`);
+  }
+}
+"""
+        offered = json.dumps([ms for ms, _ in self.offered()])
+        done = subprocess.run([NODE, "-e", script, offered, restore, opening],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-2000:])
+
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):

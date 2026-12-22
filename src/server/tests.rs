@@ -871,7 +871,7 @@ fn browser_gives_every_shipped_improvement_a_named_tile_marker() {
 #[test]
 fn seat_waits_add_up_to_the_chosen_turn_pace() {
     for (majors, minors) in [(2, 0), (4, 4), (8, 12), (6, 3)] {
-        for pace in [100, 500, 1_000, 4_000, 10_000] {
+        for pace in [100, 200, 500, 1_000, 2_000, 5_000, 10_000] {
             let round = majors as u64 * seat_delay_ms(pace, majors, minors, false)
                 + minors as u64 * seat_delay_ms(pace, majors, minors, true);
             // Each seat rounds to whole milliseconds; nothing beyond that.
@@ -898,7 +898,14 @@ fn player_turn_frames_begin_at_blitz() {
         "Lightning stays round-by-round"
     );
     assert!(!publishes_player_turn_frames(499));
-    for pace in [500, 1_000, 2_000, 4_000, 60_000] {
+    // 10 and 5 turns/s, the two caps the page offers above 2 turns/s.
+    for pace in [100, 200] {
+        assert!(
+            !publishes_player_turn_frames(pace),
+            "{pace}ms is faster than Blitz"
+        );
+    }
+    for pace in [500, 1_000, 2_000, 5_000, 10_000, 60_000] {
         assert!(
             publishes_player_turn_frames(pace),
             "{pace}ms is Blitz or slower"
@@ -914,7 +921,7 @@ fn lightning_fleet_leaves_a_tenth_of_the_cores_free() {
     assert_eq!(nine_tenths_of(10), 9);
     assert_eq!(nine_tenths_of(16), 14);
     assert_eq!(nine_tenths_of(128), 115);
-    for pace in [500, 1_000, 2_000, 4_000, 60_000] {
+    for pace in [100, 200, 500, 1_000, 2_000, 5_000, 10_000, 60_000] {
         assert_eq!(
             simultaneous_jobs_for(pace),
             1,

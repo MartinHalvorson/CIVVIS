@@ -1116,7 +1116,9 @@
     };
     const settings = {};
     if (OPENING_PRESET === null) {
-      const picked = stored(WATCH_PACE_KEY);
+      // The four-second cap is five now, as in the viewer's `restorePace`.
+      const kept = stored(WATCH_PACE_KEY);
+      const picked = kept === 4000 ? 5000 : kept;
       if (WATCH_PACES_MS.has(picked)) settings.ms = picked;
       else if (window.CIVVIS_PUBLISHED_SITE) settings.ms = PUBLISHED_SITE_PACE_MS;
     }

@@ -8212,7 +8212,10 @@ function restorePace() {
   if (!select) return;
   let stored = null;
   try { stored = localStorage.getItem(PACE_KEY); } catch (e) {}
-  const picked = stored === null || stored === "" ? NaN : +stored;
+  // The cap that read 0.25 turns/s, four seconds a turn, is 5 s/turn now. A
+  // visitor who kept it is still watching slowly, and is not sent to Max.
+  const kept = stored === null || stored === "" ? NaN : +stored;
+  const picked = kept === 4000 ? 5000 : kept;
   const ms = Number.isFinite(picked) && paceOffered(select, picked) ? picked
     : window.CIVVIS_PUBLISHED_SITE ? PUBLISHED_SITE_PACE_MS : null;
   if (ms === null) return;
