@@ -3385,8 +3385,9 @@ def wc_carry_offered_mode(requested: bool | None, environ=None,
 def wc_join_competitions_mode(requested: bool | None, environ=None,
                               path: Path | None = None) -> bool:
     """Whether a Science, Culture or Religious seat votes itself into every
-    scored competition while the Diplomatic victory is on
-    (`civ6_play.py --wc-join-competitions`, `CivvisCongressJoin.choose`).
+    scored competition while the Diplomatic victory is on, and any other seat
+    into the Aid Requests (`civ6_play.py --wc-join-competitions`,
+    `CivvisCongressJoin.choose`).
 
     `--wc-join-competitions` / `--no-wc-join-competitions`, else
     `CIVVIS_WC_JOIN_COMPETITIONS` (see `policy_switch`). Opt-in: without it
@@ -4100,7 +4101,8 @@ def _main(resources: ExitStack) -> int:
                     action="store_const", const=True, default=None,
                     help="forwarded to civ6_play.py: a Science, Culture or Religious seat "
                          "votes itself into every scored competition while the Diplomatic "
-                         "victory is on (default: CIVVIS_WC_JOIN_COMPETITIONS, else off)")
+                         "victory is on, and any other seat into the Aid Requests "
+                         "(default: CIVVIS_WC_JOIN_COMPETITIONS, else off)")
     ap.add_argument("--no-wc-join-competitions", dest="wc_join_competitions",
                     action="store_const", const=False,
                     help="join only the lane's own competitions, whatever the policy says")

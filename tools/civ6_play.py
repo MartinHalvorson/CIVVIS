@@ -2856,7 +2856,8 @@ def build_config(args: argparse.Namespace) -> dict:
         # carry a target the ballot offers (`CivvisWcJoinCast`, `offer`).
         "WcCarryOffered": bool(getattr(args, "wc_carry_offered", False)),
         # A Science, Culture or Religious seat votes itself into every scored
-        # competition while the Diplomatic victory is on (`CivvisCongressJoin`).
+        # competition while the Diplomatic victory is on, and any other seat
+        # into the Aid Requests (`CivvisCongressJoin`).
         "WcJoinCompetitions": bool(getattr(args, "wc_join_competitions", False)),
         # The Diplomatic Victory resolution claims A on us with the fewest
         # votes the rivals' cast votes leave winning, when the bank pays it
@@ -10755,7 +10756,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "carry a target the ballot offers (opt-in)")
     ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", action="store_true",
                     help="a Science, Culture or Religious seat votes itself into every scored "
-                         "competition while the Diplomatic victory is on (opt-in)")
+                         "competition while the Diplomatic victory is on, and any other seat "
+                         "into the Aid Requests (opt-in)")
     ap.add_argument("--wc-military-edge", dest="wc_military_edge", action="store_true",
                     help="in a two-major game, Military Advisory votes B on the rival's own "
                          "class (or A on ours) with the votes that carry it (opt-in)")
