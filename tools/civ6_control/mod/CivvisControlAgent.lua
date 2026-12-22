@@ -32838,6 +32838,7 @@ local function beginTurn(player, pid, turn)
 	-- trigger so its captured board cannot contain the previous turn's map.
 	exportTiles(player, pid, turn);
 	exportState(player, pid, turn);
+	CivvisK.guard(function() CivvisCongressAvailable(pid, turn); end);
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--
 	-- Seven Settler games of 2026-08-16 ended early on a rival's DIPLOMATIC
@@ -36816,6 +36817,65 @@ CivvisEmergencyTypeName = function(raw)
 	if type(name) == "string" and name ~= "" then return name; end
 	return tostring(raw);
 end
+
+-- ★★★ THE SPECIAL SESSIONS THIS SEAT COULD CALL, WHICH NOTHING HAS EVER SAID.
+--
+-- A crisis goes to the World Congress when a player it touched asks: "for an
+-- Aid Request, the player who is damaged by the natural disaster may request a
+-- Special Session" (DLC/Expansion2/Text/en_US). It costs 30 Favor
+-- (`FAVOR_COST_FOR_EMERGENCY`). The seat has never asked. In 153 six-player
+-- games of 2026-12-12 to 2026-12-22 the engine stopped the turn 152 times with
+-- `ENDTURN_BLOCKING_WORLD_CONGRESS_LOOK`, "We have an Emergency of our own to
+-- discuss: shall we add it to the agenda?", and the soft-blocker arm passed
+-- each time. No log says which Emergency it was, and the answer matters: the
+-- civilization that asks for aid is paid the Gold its helpers score, and on
+-- Immortal and Deity rivals sent a median of 1,723 (requests from turn 120)
+-- and 4,746 (from turn 150).
+--
+-- This reads the list the shipped "Available Proposals" tab shows
+-- (`GetEmergencies(pid).Proposals`, WorldCongressPopup.lua `HasEmergencyProposals`)
+-- and logs it when it changes, down to the turn it empties. It proposes
+-- nothing. The signature hangs off `envoyTally` for the reason `wc_outcome`'s
+-- does.
+CivvisCongressAvailable = function(pid, turn)
+	local wc = Game.GetWorldCongress();
+	if wc == nil then return; end
+	local open = wc:GetEmergencies(pid);
+	local categories = type(open) == "table" and open.Proposals or nil;
+	local rows, signature = {}, {};
+	for _, category in pairs(type(categories) == "table" and categories or {}) do
+		local list = type(category) == "table" and category.ProposalsOfType or nil;
+		for _, prop in pairs(type(list) == "table" and list or {}) do
+			if type(prop) == "table" then
+				local blocker = nil;
+				if prop.ProposalBlockerType ~= nil then
+					blocker = try(function()
+						return GameInfo.ProposalBlockers[prop.ProposalBlockerType].ProposalBlockerType;
+					end, nil) or tostring(prop.ProposalBlockerType);
+				end
+				local target = tonumber(prop.Target) or -1;
+				local row = {
+					type = tostring(prop.TypeName or prop.Type or ""), target = target,
+					ours = target == pid, cost = tonumber(category.FavorCost),
+					disabled = prop.Disabled and true or false, blocker = blocker,
+				};
+				rows[#rows + 1] = row;
+				signature[#signature + 1] = table.concat({ row.type, tostring(target),
+					tostring(row.cost), tostring(row.disabled), tostring(blocker) }, ":");
+			end
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.type ~= b.type then return a.type < b.type; end
+		return a.target < b.target;
+	end);
+	table.sort(signature);
+	local key = table.concat(signature, "|");
+	if key == (envoyTally.wc_available_signature or "") then return; end
+	envoyTally.wc_available_signature = key;
+	emit("wc_available", { turn = turn, proposals = rows,
+		favor = tonumber(try(function() return Players[pid]:GetFavor(); end, nil)) });
+end;
 
 -- ★★★★★ A SCORED COMPETITION IS JOINED BY VOTING FOR IT, AND THE SEAT NEVER DID.
 --
