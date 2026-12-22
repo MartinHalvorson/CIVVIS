@@ -1903,6 +1903,7 @@ function syncMapViewport() {
   // replace a backing store, so doing this beside `cv` prevents a blurry
   // one-frame stretch on a 4K display.
   syncPlanetGpuCanvas();
+  if (changed && state) keepWholePlanetInView();
   syncMapAreaReadout();
   return changed;
 }
@@ -2979,7 +2980,9 @@ let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
   if (!hud) return false;
-  let moved = syncRatedPlayerFloors(hud);
+  // Everything read here is read before the first floor is written, the bias
+  // `syncPlayerHudColumns` wants below included (it is kept once read).
+  playerHudColumnBias(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
     const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
@@ -2987,6 +2990,9 @@ function syncPlayerHudEloFloor() {
       eloDeltaFloorKey = key;
       eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
     }
+  }
+  let moved = syncRatedPlayerFloors(hud);
+  if (scores.length) {
     const floor = eloDeltaFloorValue;
     if (hud.style.getPropertyValue("--hud-ident-num-min") !== floor) {
       hud.style.setProperty("--hud-ident-num-min", floor);
@@ -3035,11 +3041,13 @@ function syncRatedPlayerFloors(hud) {
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
-  for (const [property, cells, typeSize] of [
+  // Both are measured before either is written: a floor written in between has
+  // the browser style the whole table again for the second measurement.
+  const floors = [
     ["--hud-player-min", names, HUD_PLAYER_MIN_TYPE_SIZE],
-    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]]) {
-    if (!cells.length) continue;
-    const floor = `${widestPlayerHudText(cells, typeSize)}px`;
+    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]].filter(([, cells]) => cells.length)
+    .map(([property, cells, typeSize]) => [property, `${widestPlayerHudText(cells, typeSize)}px`]);
+  for (const [property, floor] of floors) {
     if (hud.style.getPropertyValue(property) === floor) continue;
     hud.style.setProperty(property, floor);
     moved = true;
@@ -3930,7 +3938,7 @@ const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
     if (liveClockTickKeepsShape(record)) continue;
-    if (hudNumericTickKeepsShape(record)) continue;
+    if (hudNumericTickKeepsShape(record) || hudOutsideTheFitter(record)) continue;
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -7344,9 +7352,10 @@ function updateSpecPauseButtons() {
   const icon = specPaused ? "▶" : "⏸";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
-  main.textContent = `${icon} ${action}`;
+  // Asked on every turn, so a label that already reads so is left alone.
+  if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
   main.setAttribute("aria-pressed", String(specPaused));
-  collapsed.textContent = icon;
+  if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
@@ -8160,8 +8169,10 @@ setInterval(followLiveServer, FOLLOW_POLL_MS);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) followLiveServer();
 });
-// Max Speed is a whole-turn budget shown as a cap in turns/s (operator 11-15:
-// Max default, then 5, 2, 1, 0.5, 0.25, 0.1). Max is zero: no wait at all. A
+// Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
+// second and in s/turn below it, where a rate is a fraction nobody reads at a
+// glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
+// 10 s/turn; the list is `#specspeed`). Max is zero: no wait at all. A
 // pick has to outlive the server that received it: every game is a new
 // process on the server's default (Max since 11-15; it was half a second),
 // where a viewer's slower cap would quietly lapse at the next world. So a pace
@@ -8210,7 +8221,10 @@ function restorePace() {
   if (!select) return;
   let stored = null;
   try { stored = localStorage.getItem(PACE_KEY); } catch (e) {}
-  const picked = stored === null || stored === "" ? NaN : +stored;
+  // The cap that read 0.25 turns/s, four seconds a turn, is 5 s/turn now. A
+  // visitor who kept it is still watching slowly, and is not sent to Max.
+  const kept = stored === null || stored === "" ? NaN : +stored;
+  const picked = kept === 4000 ? 5000 : kept;
   const ms = Number.isFinite(picked) && paceOffered(select, picked) ? picked
     : window.CIVVIS_PUBLISHED_SITE ? PUBLISHED_SITE_PACE_MS : null;
   if (ms === null) return;
@@ -8383,7 +8397,7 @@ function refreshRenderResolution() {
 // At rapid exhibition speeds the acting seat changes too quickly to read; its
 // marker becomes a flickering distraction rather than useful turn context.
 // Two seconds is the first pace where the viewer can follow a whole turn, so
-// only 0.5 turns/s and slower mark the acting civilization in the HUD.
+// only 2 s/turn and slower mark the acting civilization in the HUD.
 const PLAYER_HUD_ACTIVE_MIN_PACE_MS = 2000;
 function highlightActingPlayerInHud() {
   const pace = Number(state?.pace);
@@ -18424,6 +18438,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
   const before = new Map((prev.players || []).map(player => [player.id, player]));
   const majors = (next.players || []).filter(player =>
     player.alive && !player.is_minor && !player.is_barbarian);
+  // How fast this frame's launches are played (`skyLaunchRate`, app_launches.js).
+  const rate = skyLaunchRate(next);
   for (const player of next.players || []) {
     if (player.is_minor || player.is_barbarian) continue;
     const old = before.get(player.id);
@@ -18452,8 +18468,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
       // the endpoint races off-screen and makes a three-second launch look as
       // though the following turn cut it short.
       anim.skyLaunches.push({
-        playerId:player.id, player:{id:player.id}, mission, t0:now,
-        duration:flight.duration, endsAt:now + flight.duration,
+        playerId:player.id, player:{id:player.id}, mission, t0:now, rate,
+        duration:flight.duration / rate, endsAt:now + flight.duration / rate,
         originPos:Array.isArray(origin) ? [...origin] : null,
         crew:launchCrew,
         expeditionProgress:Math.max(0, Math.min(1,
@@ -18468,8 +18484,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
         !anim.skyLaunches.some(launch =>
           launch.playerId === player.id && launch.mission === "arrival"))
       anim.skyLaunches.push({
-        playerId:player.id, player:{id:player.id}, mission:"arrival", t0:now,
-        duration:0, endsAt:now, labelPause:SKY_TOUCHDOWN_MS, touchdown:{},
+        playerId:player.id, player:{id:player.id}, mission:"arrival", t0:now, rate,
+        duration:0, endsAt:now, labelPause:SKY_TOUCHDOWN_MS / rate, touchdown:{},
       });
   }
 }
@@ -20181,11 +20197,12 @@ function skyNavShowing() {
   // Mars wants a way back.
   const focus = skyFocusBody();
   if (!focus || focus.body.id !== "earth") return true;
-  // Measured with the bar's own strip handed back. The fitted shot of the world
-  // is the same size with or without that strip, so taking it off this stage
-  // would keep the bar down on the very view it belongs on.
+  // Measured with the bar's own strip handed back, so the strip cannot decide
+  // whether the bar stands on it. The fitted shot of the world is 1 / 1.05 of
+  // its stage at most (`planetWholeScale`), .952, and is the very view the bar
+  // belongs on, so the bar comes up just above that.
   const stage = Math.max(160, Math.min(MAPW, MAPH + (MAP_AREA.auto ? mapAreaInsets.bottom : 0)));
-  return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .9);
+  return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .96);
 }
 // Its box, in canvas coordinates, so a caption out there dodges the bar the
 // same way it dodges the standings and the world map.
@@ -21007,8 +21024,8 @@ function skySettleLandingSite(launch, player, place, crew, now) {
   // is in sight if the turn never comes. Now counts as well: a flight aims at a
   // seat it can see from its first frame.
   const period = WORLD_SPIN && SPEC && spinAvailable() ? worldSpinPeriodMs : Infinity;
-  const lenses = [0, arrivesIn, arrivesIn + SKY_TOUCHDOWN_MS,
-                  arrivesIn + SKY_TOUCHDOWN_MS + SKY_SITE_STAYS_MS]
+  const down = arrivesIn + skyLaunchMs(launch, SKY_TOUCHDOWN_MS);
+  const lenses = [0, arrivesIn, down, down + SKY_SITE_STAYS_MS]
     .map(wait => ({...camera, longitude:camera.longitude - 2 * Math.PI * wait / period}));
   // The least a site faces the viewer over the landing, and nothing at all if it
   // spends any of it out of the picture.
@@ -21132,7 +21149,8 @@ function skyLandingUnderway(playerId, bodyId, now) {
   const launch = activeSkyLaunches(now).find(candidate => candidate.touchdown &&
     candidate.playerId === playerId && candidate.mission === mission);
   const begun = launch ? now - launch.t0 - launch.duration : -1;
-  return begun < 0 ? null : {launch, progress:Math.min(1, begun / SKY_TOUCHDOWN_MS)};
+  return begun < 0 ? null
+    : {launch, progress:Math.min(1, begun / skyLaunchMs(launch, SKY_TOUCHDOWN_MS))};
 }
 // A ship needs a world big enough to stand it on and a neighbour far enough off
 // not to touch.
@@ -21700,7 +21718,7 @@ function skyLaunchPassesHere(place, centerX, centerY, stage) {
     < Math.hypot(place.x - centerX, place.y - centerY) - place.r;
 }
 function skyLaunchFlyby(launch, stage, margin) {
-  launch.duration = SKY_FLYBY_MS; launch.endsAt = launch.t0 + SKY_FLYBY_MS;
+  launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS); launch.endsAt = launch.t0 + launch.duration;
   const busy = new Set(anim.skyLaunches.flatMap(other =>
     other !== launch && other.flybyLane !== undefined && other.t0 + other.duration > launch.t0
       ? [other.flybyLane] : []));
@@ -22224,7 +22242,7 @@ function drawLaunchFlight(launch, player, flight, film, size, now, pixel, stage,
     launch.labelPause = SKY_LABEL_PAUSE;
   // Its name stays up over the landing, and `drawSkyLander` flies the rest.
   if (film.lands) {
-    launch.labelPause = SKY_TOUCHDOWN_MS;
+    launch.labelPause = skyLaunchMs(launch, SKY_TOUCHDOWN_MS);
     launch.touchdown = {size, hover:film.hover};
   }
   if (launch.labelPause && clock >= 1) {
@@ -27389,7 +27407,10 @@ function drawPlanetMini() {
       const towardFloor = Math.cos(paintReach);
       const screen = planetMiniCornerScreen(projection);
       const batches = new Map();
-      for (const entry of index.entries) {
+      const seams = planetMiniSeams(index), {shown} = seams;
+      shown.fill(-1);
+      for (let cell = 0; cell < index.entries.length; cell++) {
+        const entry = index.entries[cell];
         if (projection.kind !== "globe" &&
             dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
         if (!planetMiniCellShows(entry, projection, screen)) continue;
@@ -27397,7 +27418,7 @@ function drawPlanetMini() {
         const packed = ((color[0] + .5) | 0) << 16 | ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
         let batch = batches.get(packed);
         if (!batch) { batch = []; batches.set(packed, batch); }
-        batch.push(entry);
+        batch.push(cell); shown[cell] = packed;
       }
       mx2.save();
       planetMiniClipPath(projection); mx2.clip();
@@ -27414,10 +27435,11 @@ function drawPlanetMini() {
       for (const [packed, cells] of batches) {
         const style = typeof planetMiniRgbStyle === "function" ? planetMiniRgbStyle(packed) : `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
         mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
+        if (planetMiniPatchPath(seams, cells, packed, screen)) { mx2.fill(); mx2.stroke(); continue; }
         for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
           const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
           mx2.beginPath();
-          for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
+          for (let cell = start; cell < end; cell++) planetMiniCellPath(index.entries[cells[cell]], screen);
           mx2.fill(); mx2.stroke();
         }
       }
@@ -28840,11 +28862,14 @@ function patchHudMarkup(root, markup) {
   const parts = typeof pendingHudParts !== "undefined" && pendingHudParts?.root === root ? pendingHudParts : null;
   if (parts) pendingHudParts = null;
   if (parts && typeof patchPlayerHudFast === "function" && patchPlayerHudFast(root, parts)) return;
+  const byText = !parts && typeof hudWriteChanges === "function";
+  if (byText && hudWriteChanges(root, markup, null, true)) return;
   const next = typeof hudPatchParse === "function" ? null : document.createElement("template");
   const content = next ? (next.innerHTML = markup, next.content) : hudPatchParse(markup);
   patchHudChildren(root, content);
   if (!next) clearHudPatchTemplate();
-  if (parts && typeof playerHudPartsCache !== "undefined") playerHudPartsCache.set(root, parts);
+  if (parts && typeof playerHudPartsCache !== "undefined") { playerHudPartsCache.set(root, parts); hudForgetRows(root); }
+  if (byText) hudRemember(root, markup, true);
 }
 
 // The major civilizations in the order the masthead lists them, under whatever
@@ -29232,6 +29257,14 @@ function drawPlayerHud() {
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();
+  // The floors are measured from the first table, and with them it can seat a
+  // column fewer than it was built with. Build it again now, before anything
+  // else is measured on a table that is about to go.
+  if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {
+    drawPlayerHud();
+    reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+    return;
+  }
   const playerRibbon = hud.querySelector(".diplomacy-ribbon");
   if (playerRibbon && playerScroll) playerRibbon.scrollTop = playerScroll;
   // The first paint, or a table rebuilt around a new structure, puts new

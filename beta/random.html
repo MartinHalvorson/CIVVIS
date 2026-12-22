@@ -427,6 +427,21 @@
   .rnd-from { margin: 0 0 -6px; color: var(--gold); font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
   .rnd-from a { color: inherit; text-decoration: none; border-bottom: 1px solid rgba(215, 182, 106, 0.45); }
   .rnd-from a:hover, .rnd-from a:focus-visible { color: #fff; border-bottom-color: #fff; }
+  /* A table wider than its box, on a phone first of all, is laid out down
+     instead of across: a row takes a line, and its figures stand under it,
+     each below its column's name (`data-label`). The script that measures
+     the box says when (`is-stacked`). A column the table groups under a
+     heading opens a line with it (`data-group`), and a figure there is
+     nothing to say of is left out (`is-none`). */
+  .rnd-group .rnd-fit.is-stacked table, .rnd-group .rnd-fit.is-stacked tbody { display: block; }
+  .rnd-group .rnd-fit.is-stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .rnd-group .rnd-fit.is-stacked tbody > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px 10px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
+  .rnd-group .rnd-fit.is-stacked tbody > tr > * { min-width: 0; max-width: none; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .rnd-group .rnd-fit.is-stacked tbody > tr > *:first-child { position: static; grid-column: 1 / -1; color: #fff; font-weight: 600; }
+  .rnd-group .rnd-fit.is-stacked tbody > tr > .is-none { display: none; }
+  .rnd-group .rnd-fit.is-stacked tbody > tr > [data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; font-weight: 400; line-height: 1.35; }
+  .rnd-group .rnd-fit.is-stacked tbody > tr > [data-group] { grid-column: 1 / -1; }
+  .rnd-group .rnd-fit.is-stacked tbody > tr > [data-group]::before { content: attr(data-group) "\A" attr(data-label); white-space: pre-line; }
   /* What a chart counts, closed until it is pressed (operator, 2026-11-24:
      "there is too much text on pages ... should be a more visual
      experience"), as on the pages they came from. */
@@ -722,6 +737,7 @@
     .rnd-research #res-window-self_play .res-wide { display: none; }
     .rnd-research #res-window-self_play button { padding: 0 8px; }
   }
+  @media (max-width: 359px) { .rnd-research #res-window-self_play button, .rnd-research #res-window-ai button { padding: 0 4px; font-size: 11.5px; } }
   .rnd-research .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* The level of Civilization VI's AI: a slider, Lv 4 Prince to Lv 8 Deity
      (operator, 2026-11-22: "should have a lv 1 to lv 8 slider at the top.
@@ -840,7 +856,12 @@
   .rnd-elo .rank-table td small { margin-left: 3px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .rnd-elo .rank-table td.is-sim { color: var(--muted); }
   .rnd-elo .rank-table th:last-child, .rnd-elo .rank-table td:last-child { padding-right: 2px; }
-  @media (max-width: 479px) { .rnd-elo .rank-table th, .rnd-elo .rank-table td { padding-right: 7px; } .rnd-elo .rank-table td small { display: block; margin-left: 0; } }
+  @media (max-width: 479px) {
+    .rnd-elo .rank-table th, .rnd-elo .rank-table td { padding-right: 5px; }
+    .rnd-elo .rank-table .is-split { padding-left: 6px; }
+    .rnd-elo .rank-table td:first-child { white-space: normal; }
+    .rnd-elo .rank-table td small { display: block; margin-left: 0; }
+  }
 
   /* From CIVVIS Performance. */
   /* The charts moved from CIVVIS Performance (`beta/performance.html`), each
@@ -1702,6 +1723,56 @@
       if (present) { group.hidden = false; any = true; }
     }
     document.getElementById("rnd-empty").hidden = any;
+  })();
+  // A table is as wide as its columns want, and its box as wide as the
+  // window allows: until 2026-12-22 a phone had up to 1,197 px of seventeen
+  // tables off its edge, and a desktop up to 499 px of five. One that does
+  // not fit is laid out down (`is-stacked`, by the rules above), at whatever
+  // width that is, measured again when its box or its figures change.
+  (() => {
+    // Each column's name and the heading it is grouped under, read down the
+    // head through whatever it spans.
+    const columns = (head) => {
+      const named = [];
+      [...head.rows].forEach((row, r) => {
+        let c = 0;
+        for (const cell of row.cells) {
+          while (named[c] && named[c][r] !== undefined) c++;
+          for (let i = 0; i < cell.colSpan; i++) for (let j = 0; j < cell.rowSpan; j++) (named[c + i] = named[c + i] || [])[r + j] = cell.textContent.trim();
+          c += cell.colSpan;
+        }
+      });
+      return named.map((down) => ({ name: down[down.length - 1] || "", group: down.length > 1 && down[0] !== down[down.length - 1] ? down[0] : "" }));
+    };
+    const none = (cell) => /^[\u2013\u2014-]?$/.test(cell.textContent.trim()) || (cell.classList.contains("is-zero") && cell.textContent.trim() === "0");
+    const label = (table) => {
+      const named = columns(table.tHead);
+      for (const body of table.tBodies) {
+        for (const row of body.rows) {
+          let group = "";
+          [...row.cells].forEach((cell, i) => {
+            const column = named[i];
+            if (!i || !column) return;
+            cell.dataset.label = column.name;
+            cell.classList.toggle("is-none", none(cell));
+            delete cell.dataset.group;
+            if (column.group && column.group !== group && !none(cell)) { cell.dataset.group = column.group; group = column.group; }
+          });
+        }
+      }
+    };
+    const fit = (box) => {
+      box.classList.remove("is-stacked");
+      if (!box.clientWidth || box.scrollWidth <= box.clientWidth + 1) return;
+      for (const table of box.querySelectorAll("table")) if (table.tHead) label(table);
+      box.classList.add("is-stacked");
+    };
+    for (const box of document.querySelectorAll(".civ-gap-wide, .res-scroll, .elo-scroll")) {
+      box.classList.add("rnd-fit");
+      let wide = 0;
+      new ResizeObserver(() => { if (box.clientWidth !== wide) { wide = box.clientWidth; fit(box); } }).observe(box);
+      new MutationObserver(() => fit(box)).observe(box, { childList: true, subtree: true });
+    }
   })();
   </script>
   <script>
@@ -3910,7 +3981,7 @@
       // The figures, every screen, newest first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 100", "On less off", "Cities at 50", "On less off", "Science at 100", "On less off"]) {
+      for (const h of ["Gene", "Ran", "Games", "Won", "Won, on less off", "Invaded before 100", "Invaded, on less off", "Cities at 50", "Cities, on less off", "Science at 100", "Science, on less off"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);

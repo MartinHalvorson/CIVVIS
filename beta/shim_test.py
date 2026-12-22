@@ -226,6 +226,10 @@ def check_opening_settings_match_the_viewer(here: pathlib.Path) -> None:
     assert constant(shim, "FINALE_KEY") == constant(viewer, "BETWEEN_GAME_COUNTDOWN_KEY"), "hold key"
     assert constant(shim, "PUBLISHED_SITE_PACE_MS") == constant(viewer, "PUBLISHED_SITE_PACE_MS")
     assert numbers(constant(shim, "WATCH_PACES_MS")) == offered("specspeed"), "offered paces"
+    # A pace kept from before the list changed is read the same way by both.
+    retired = "const picked = kept === 4000 ? 5000 : kept;"
+    assert retired in shim and retired in viewer, "the two read a retired pace differently"
+    assert 4000 not in offered("specspeed") and 5000 in offered("specspeed"), "the retired pace and its heir"
     assert numbers(constant(shim, "FINALE_OPTIONS_MS")) == offered("between-game-countdown")
     # The hold a full game opens on when nothing was picked by hand.
     assert "const ms = tactics ? 3_000 : 5_000;" in viewer, "the viewer's default hold moved"

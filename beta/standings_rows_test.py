@@ -124,6 +124,51 @@ class FloorsAreMeasuredForATableNotAnOrder(unittest.TestCase):
         self.assertEqual(out["measured"], 2)
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class EverythingIsReadBeforeAnythingIsWritten(unittest.TestCase):
+    """A floor written between two readings has the browser style the whole
+    table again for the second one, and a first visit's table did that five
+    times over (2026-12-22)."""
+
+    #: The page's own two functions over a table of one row, noting in order
+    #: what is measured, what is written and when the tracks are laid.
+    ORDER = """
+const did = [], written = {};
+const HUD_ELO_MIN_FLOOR = 24, HUD_ELO_MAX_TYPE_SIZE = 13;
+const cells = {".diplomacy-player": ["TouristTrap"], ".diplomacy-elo-value": ["1286"], ".diplomacy-elo-delta-value": ["+12"]};
+const hud = {
+  querySelectorAll: selector => cells[selector].map(textContent => ({textContent})),
+  style: {getPropertyValue: name => written[name] || "", setProperty(name, value) { did.push(`write ${name}`); written[name] = value; }},
+};
+const document = {fonts: {status: "loaded"}, getElementById: () => hud};
+const namedTableInPlay = () => true;
+const playerHudColumnBias = () => { did.push("read bias"); return 1; };
+const widestPlayerHudText = cells => { did.push(`read ${cells[0].textContent}`); return 40; };
+const syncPlayerHudColumns = () => did.push("tracks");
+"""
+
+    def test_no_reading_follows_a_floor(self):
+        out = node(self.ORDER + cut("let eloDeltaFloorKey =", "// A heading cell *is* its column") + """
+            const first = syncPlayerHudEloFloor(), firstDid = did.splice(0);
+            const again = syncPlayerHudEloFloor(), againDid = did.splice(0);
+            console.log(JSON.stringify({first, firstDid, again, againDid}));
+        """)
+        self.assertEqual((out["first"], out["again"]), (True, False))
+        self.assertEqual(out["firstDid"], [
+            "read bias", "read +12", "read TouristTrap", "read 1286",
+            "write --hud-player-min", "write --hud-elo-min", "write --hud-ident-num-min", "tracks"])
+        # A table that says what it said writes nothing.
+        self.assertEqual(out["againDid"], ["read bias"])
+
+    def test_a_first_table_that_must_lose_a_column_is_built_again_before_it_is_measured(self):
+        draw = cut("function drawPlayerHud() {", "\n}\n")
+        floors = draw.index("const eloFloorMoved = syncPlayerHudEloFloor();")
+        again = draw.index("if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {\n    drawPlayerHud();")
+        self.assertLess(floors, again)
+        for later in ("observePlayerRibbon();", "syncPlayerHudColumns();", "syncTurnPlateWidth();", "measureTurnPlateNeed(hud)"):
+            self.assertLess(again, draw.index(later), later)
+
+
 class TheKeyIsTheTablesContent(unittest.TestCase):
     def test_the_key_sorts_each_column_and_keeps_the_fonts_state(self):
         rule = cut("function syncRatedPlayerFloors(hud) {", "\n}\n")
@@ -151,6 +196,7 @@ class TheKeyIsTheTablesContent(unittest.TestCase):
             "    getBoundingClientRect() { return {width: this.textContent.length * 10}; } }) };\n"
             "const syncRatedPlayerFloors = () => false;\n"
             "const syncPlayerHudColumns = () => { colSyncs++; };\n"
+            "const playerHudColumnBias = () => 1;\n"
             + probe_block + "\n"
             "const origWidest = widestPlayerHudText;\n"
             "widestPlayerHudText = (cells, sz) => { measuredCalls++; return origWidest(cells, sz); };\n"

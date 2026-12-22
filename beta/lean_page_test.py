@@ -734,6 +734,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "const miniIdx = {entries: miniEntries, coloured: null};\n"
             "const planetMiniCellIndex = () => miniIdx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
+            "const planetMiniSeams = index => ({shown: new Int32Array(index.entries.length)}), planetMiniPatchPath = () => true;\n"
             "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
             "const planetMiniCellColor = (t, v, s, out) => { miniColorCalls++; const c = t.c === '#112233' ? [17,34,51] : [68,85,102]; if (out) { out[0]=c[0]; out[1]=c[1]; out[2]=c[2]; return out; } return c; };\n"
             "const AZIMUTHAL_MINI_SQUARE_HALF = 1.9, AZIMUTHAL_MINI_FILL_CHUNK = 48, PARCH = '#d8c184';\n"

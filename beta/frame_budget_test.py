@@ -743,6 +743,48 @@ class MinimapCorners(unittest.TestCase):
         # The chart's exact antipode and the globe's centre behind it have no point.
         self.assertGreater(seen["nan"], 0)
 
+    def test_a_patch_of_one_colour_is_one_outline_of_all_its_outer_sides(self):
+        body = self.SCRIPT[:self.SCRIPT.index("    let PLANET = null, seen")]
+        out = node(
+            "const AZIMUTHAL_MINI_SQUARE_HALF = 1.994;\n"
+            + next(line for line in (ASSETS / "app.js").read_text(encoding="utf-8").splitlines()
+                   if line.startswith("const dot3 = ")) + "\n"
+            + cut("app_setup.js", MINI_CORNERS, SHED) + body + r"""
+    let PLANET = goldberg(2), mx2 = null, seed = 11;
+    const roll = n => { seed = seed * 48271 % 0x7fffffff; return (seed >>> 7) % n; };
+    const {cells} = PLANET, sideOf = new Map(), pair = (a, b) => a + ">" + b;
+    cells.forEach((cell, c) => cell.ids.forEach((id, i) => sideOf.set(pair(id, cell.ids[(i + 1) % cell.ids.length]), c)));
+    for (const cell of cells) cell.nbrs = cell.ids.map((id, i) => "c" + sideOf.get(pair(cell.ids[(i + 1) % cell.ids.length], id)));
+    const index = {entries: cells.map((cell, c) => ({cell, key: "c" + c}))}, seams = planetMiniSeams(index), said = {sides: 0, drawn: 0, wrong: 0, open: 0, refused: 0};
+    said.linked = [...seams.across].every(c => c >= 0);
+    // Every corner stands at its own number, so a path names the corners it takes.
+    const screen = {x: Float64Array.from({length: PLANET.corners.length / 3}, (_, i) => i), y: new Float64Array(PLANET.corners.length / 3)};
+    for (let round = 0; round < 60; round++) {
+      const colours = 2 + roll(5);
+      seams.shown.forEach((_, c) => { seams.shown[c] = roll(12) ? roll(3) ? round % 3 : roll(colours) : -1; });
+      for (let colour = 0; colour < colours; colour++) {
+        const mine = cells.map((_, c) => c).filter(c => seams.shown[c] === colour), want = new Set(), got = [];
+        for (const c of mine) cells[c].ids.forEach((id, i) => { said.sides++;
+          if (seams.shown[seams.across[seams.first[c] + i]] !== colour) want.add(pair(id, cells[c].ids[(i + 1) % cells[c].ids.length])); });
+        let first = null, at = null;
+        mx2 = {beginPath() {}, moveTo(x) { if (first !== null) said.open++; first = at = x; }, lineTo(x) { got.push(pair(at, x)); at = x; },
+               closePath() { got.push(pair(at, first)); first = null; }};
+        if (!planetMiniPatchPath(seams, mine, colour, screen)) said.refused++;
+        said.drawn += got.length;
+        if (got.length !== want.size || !got.every(side => want.has(side)) || new Set(got).size !== got.length) said.wrong++;
+      }
+    }
+    // Four cells round one corner, two of them one colour: which way the outline turns there is not known.
+    let paths = 0; mx2 = {beginPath() { paths++; }, moveTo() {}, lineTo() {}, closePath() {}};
+    const bare = {first: Int32Array.of(0, 3, 6), corner: Int32Array.of(0, 1, 2, 0, 3, 4), across: Int32Array.of(-1, -1, -1, -1, -1, -1),
+                  next: new Int32Array(5), mark: new Int32Array(5), stamp: 0, shown: Int32Array.of(7, 7)};
+    said.bare = [planetMiniPatchPath(bare, [0, 1], 7, screen), paths];
+    console.log(JSON.stringify(said));
+""")
+        self.assertTrue(out["linked"])
+        self.assertEqual((out["wrong"], out["open"], out["refused"], out["bare"]), (0, 0, 0, [False, 0]), out)
+        self.assertLess(out["drawn"], .75 * out["sides"])
+
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class TurnLookups(unittest.TestCase):
@@ -1771,6 +1813,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const idx = {entries:[sea[0], entry, sea[1]], coloured:null};\n"
             "const planetMiniCellIndex = () => idx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
+            "const planetMiniSeams = index => ({shown: new Int32Array(index.entries.length)}), planetMiniPatchPath = () => true;\n"
             "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
             "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
             "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
@@ -1801,14 +1844,20 @@ class GlobeOverlayFastPaths(unittest.TestCase):
 
     def test_a_minimap_cell_off_the_square_is_not_drawn(self):
         out = node(
-            function("app_setup.js", "planetMiniCellShows") + "\n}\n"
-            "const projection = {kind:'azimuthal', half:50, centerX:60, centerY:50};\n"
-            "const shows = points => planetMiniCellShows({cell:{ids:points.map((_, i) => i)}}, projection,\n"
-            "  {x:points.map(p => p[0]), y:points.map(p => p[1])});\n"
+            "const AZIMUTHAL_MINI_SQUARE_HALF = 1.994, dot3 = () => 0;\n"
+            + cut("app_setup.js", MINI_CORNERS, SHED) +
+            "const projection = {kind:'azimuthal', half:50, centerX:60, centerY:50, basis:{out:[0,0,1], right:[1,0,0], up:[0,1,0]}};\n"
+            "let PLANET = null;\n"
+            # The point of the globe the chart puts at (x, y).
+            "const from = ([x, y]) => { const dx = (x - 60) / 50 * 1.994, dy = (50 - y) / 50 * 1.994, a = Math.hypot(dx, dy);\n"
+            "  return a ? [Math.sin(a) * dx / a, Math.sin(a) * dy / a, Math.cos(a)] : [0, 0, 1]; };\n"
+            "const antipode = [0, 0, -1];\n"
+            "const shows = points => { PLANET = {corners: points.flatMap(p => p === antipode ? p : from(p))};\n"
+            "  return planetMiniCellShows({cell:{ids:points.map((_, i) => i)}}, projection, planetMiniCornerScreen(projection)); };\n"
             "console.log(JSON.stringify({\n"
-            "  inside: shows([[50,50],[53,50],[52,53]]), over: shows([[8,40],[12,40],[10,44]]), covering: shows([[-90,-90],[300,-90],[60,400]]),\n"
+            "  inside: shows([[50,50],[53,50],[52,53]]), over: shows([[8,40],[12,40],[10,44]]), covering: shows([[60,-28],[-6,88],[126,88]]),\n"
             "  left: shows([[2,40],[7,40],[5,44]]), right: shows([[112,40],[118,40],[115,44]]),\n"
-            "  above: shows([[60,-9],[63,-9],[61,-4]]), below: shows([[60,102],[63,102],[61,109]]), antipode: shows([[50,50],[NaN,NaN],[52,53]]),\n"
+            "  above: shows([[60,-9],[63,-9],[61,-4]]), below: shows([[60,102],[63,102],[61,109]]), antipode: shows([[50,50],antipode,[52,53]]),\n"
             "}));\n"
         )
         self.assertEqual([name for name, seen in out.items() if seen], ["inside", "over", "covering"])

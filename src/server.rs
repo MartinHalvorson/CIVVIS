@@ -1714,8 +1714,8 @@ const UNLIMITED_BREATH_MS: u64 = 100;
 /// mirror opens on its own game's pace.
 const DEFAULT_PACE_MS: u64 = 0;
 /// 2 turns/s (once Blitz) is the fastest Max Speed cap where every player's
-/// completed turn becomes its own frame. Max and 5 turns/s keep one frame per
-/// round; every offered cap at or above this threshold is seat-by-seat.
+/// completed turn becomes its own frame. Max, 10 and 5 turns/s keep one frame
+/// per round; every offered cap at or above this threshold is seat-by-seat.
 const PLAYER_TURN_FRAME_MIN_PACE_MS: u64 = 500;
 /// Minor civilizations and barbarians take a quarter of a major's slice.
 const MINOR_SHARE: f64 = 0.25;
