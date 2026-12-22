@@ -4499,6 +4499,30 @@ class HarnessSpeedAndReloadHardeningTest(unittest.TestCase):
             finally:
                 monitor.close()
 
+    def test_ai_phase_stall_reports_do_not_restart_the_congress_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            log = hotseat.Log(run_dir / "hotseat.log")
+            with contextlib.closing(hotseat.Monitor(run_dir, "hs", [0, 1, 2], game_args(), log)) as monitor:
+                monitor.active = 2
+                with patch.object(hotseat.time, "monotonic", return_value=100.0) as clock:
+                    monitor.feed_seat(2, {"kind": "wc_vote", "turn": 121, "cast": 2})
+                    clock.return_value = 124.0
+                    monitor.feed_seat(2, {"kind": "ai_phase_stall", "turn": 121, "active_players": [2]})
+                    self.assertEqual(monitor.last_event, 124.0)
+                    self.assertEqual(monitor.last_progress, 100.0)
+                    clock.return_value = 125.0
+                    monitor.feed_seat(2, {"kind": "ai_phase_stall_flush", "turn": 121})
+                    self.assertEqual(monitor.last_event, 125.0)
+                    self.assertFalse(monitor.stalled(90.0))
+                    clock.return_value = 191.0
+                    self.assertTrue(monitor.stalled(90.0))
+                    monitor.active_human = True
+                    self.assertFalse(monitor.stalled(90.0))
+                    monitor.active_human = False
+                    monitor.feed_seat(2, {"kind": "wc_vote", "turn": 121, "cast": 1})
+                    self.assertFalse(monitor.stalled(90.0))
+
     def test_reset_session_storage_archives_old_game_and_preserves_new_loaded(self) -> None:
         import civ6_brain
         with tempfile.TemporaryDirectory() as tmp:

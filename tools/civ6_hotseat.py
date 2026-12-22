@@ -3345,6 +3345,9 @@ class Monitor:
     _DIAGNOSTIC_KINDS = frozenset({
         "seat_quiet", "seat_stuck", "seat_between", "frame_rate",
         "controller_wake", "stand_in_stuck", "cover_flush",
+        # The AI reports a stall about 30 s after the local turn ends.
+        # A second activation for Congress can still be waiting on NEXT TURN.
+        "ai_phase_stall", "ai_phase_stall_flush",
     })
 
     def note_progress(self) -> None:
