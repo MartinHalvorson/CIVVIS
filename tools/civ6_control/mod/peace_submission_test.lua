@@ -245,6 +245,30 @@ submitted = peaceOrder(3, 6, cappedPlayer, 66, 300)
 check("retry respects Firaxis gold maximum", submitted and capped.goldAmount, 125)
 check("capped retry sends direct proposal", capped.sendArgs[1], "proposed")
 
+-- Without a deciding process the full five-turn window stands.  A seat whose
+-- process paces its own asks (five turns, two in a quiet war) keeps only a
+-- two-turn floor here, and a hotseat keeps the full window.
+local function askAgain(subject, gap)
+	local _, first = fixture()
+	peaceOrder(3, subject, first, 80)
+	local _, again = fixture()
+	return peaceOrder(3, subject, again, 80 + gap)
+end
+submitted, reason = askAgain(31, 2)
+check("two turns on, the old window still holds", submitted, false)
+check("the held ask is named", reason, "peace_cooldown")
+CivvisControlConfig.CivvisDecides = true
+submitted = askAgain(32, 2)
+check("a deciding seat may ask again after two turns", submitted, true)
+submitted, reason = askAgain(33, 1)
+check("a deciding seat never asks on the next turn", submitted, false)
+check("the floor is the same cooldown", reason, "peace_cooldown")
+CivvisControlConfig.PeaceQuietRetryTurns = 5
+submitted = askAgain(34, 2)
+check("the floor can be put back", submitted, false)
+CivvisControlConfig.PeaceQuietRetryTurns = nil
+CivvisControlConfig.CivvisDecides = nil
+
 -- An existing pending deal is already in the engine.  Do not overwrite it or
 -- call the proposal surface again; the caller will retain its normal cooldown.
 local pending, pendingPlayer = fixture({ pending = true })

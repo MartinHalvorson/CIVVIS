@@ -12340,11 +12340,11 @@ fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
     };
     let orders = || vec![wire(&friendship), wire(&denounce)];
     let (allowed, withheld, spared) =
-        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |_| false);
+        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |_, _| false);
     assert!(allowed.is_empty(), "off: both struck orders are withheld");
     assert_eq!((withheld.len(), spared), (2, 0));
     let (allowed, withheld, spared) =
-        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |order| {
+        withhold_refused_orders_sparing(orders(), &state, &mut refusals, |order, _| {
             order.kind == "friendship"
         });
     assert_eq!(allowed.len(), 1);
