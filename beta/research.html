@@ -1147,11 +1147,20 @@
     const hideTip = () => { tip.hidden = true; };
 
     // The frame every chart shares: gridlines and share ticks on the left,
-    // turns along the foot with the game's 250 turns marked every 25.
-    // The axis tops out at its highest tick, so every tick is inside the plot.
+    // turns along the foot marked every 25, from `turnFrom` to the game's
+    // 250. The axis tops out at its highest tick, so every tick is inside
+    // the plot.
+    //
+    // `turnFrom` (2026-12-22) is the fifty turns the earliest game of any
+    // chart ended in (`draw`). No game ends in the first hundred turns, so
+    // an axis from 0 kept two fifths of every plot empty and a column of 5
+    // turns 14 px wide. Every chart shares it, so a turn stands at the same
+    // place in all four, and it is read off every victory, so isolating one
+    // in the legend does not move the axis.
+    let turnFrom = 0;
     const frame = (root, width, height, m, ymax, ylabel) => {
       const marks = ticks(ymax), top = marks[marks.length - 1];
-      const x = (turn) => m.l + (turn / TURNS) * (width - m.l - m.r);
+      const x = (turn) => m.l + ((turn - turnFrom) / (TURNS - turnFrom)) * (width - m.l - m.r);
       const y = (v) => height - m.b - (top > 0 ? v / top : 0) * (height - m.t - m.b);
       const grid = svg("g", { class: "res-grid" });
       for (const t of marks) {
@@ -1162,8 +1171,8 @@
       }
       root.append(grid);
       const every = width - m.l - m.r < 360 ? 50 : 25;
-      for (let t = 0; t <= TURNS; t += every) {
-        const label = svg("text", { class: "res-tick", x: x(t), y: height - m.b + 15, "text-anchor": t === 0 ? "start" : t === TURNS ? "end" : "middle" });
+      for (let t = turnFrom; t <= TURNS; t += every) {
+        const label = svg("text", { class: "res-tick", x: x(t), y: height - m.b + 15, "text-anchor": t === turnFrom ? "start" : t === TURNS ? "end" : "middle" });
         label.textContent = String(t);
         root.append(label);
       }
@@ -1271,6 +1280,8 @@
       root.append(hover);
       const slot = x(state.span) - x(0), barW = Math.min(24, Math.max(1, slot - 2));
       s.totals.forEach((total, i) => {
+        // A span before the axis opens holds no game (`turnFrom`).
+        if (i * state.span < turnFrom) return;
         const left = x(i * state.span) + (slot - barW) / 2;
         let base = y(0);
         const parts = s.active.filter((v) => s.bins[v][i] > 0);
@@ -1315,7 +1326,7 @@
         root.append(tag);
       }
       const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 3, "text-anchor": "middle" });
-      title.textContent = "Online game turn · a column is " + state.span + " turns";
+      title.textContent = "Online game turn" + (turnFrom ? ", from turn " + turnFrom : "") + " · a column is " + state.span + " turns";
       root.append(title);
       plot.append(root);
     };
@@ -1359,7 +1370,9 @@
     const stalled = (to, now) => {
       const at = Date.parse(String(to).replace(" ", "T"));
       const hours = Math.floor((now - at) / 36e5);
-      return Number.isFinite(hours) && hours >= 2 ? " (" + fmt(hours) + " hours ago: none has finished since)" : "";
+      // Two days and more are said in days: "149 hours ago" is a sum to do.
+      const ago = hours >= 48 ? fmt(Math.floor(hours / 24)) + " days" : fmt(hours) + " hours";
+      return Number.isFinite(hours) && hours >= 2 ? " (" + ago + " ago: none has finished since)" : "";
     };
     const drawRates = () => {
       document.getElementById("res-side-tourney").hidden = !BENCH;
@@ -1430,6 +1443,19 @@
       // of 20% and more (one game in five), and on that scale the thousands
       // of self-play games would lie flat.
       const ymax = {};
+      // Where the turn axis opens (`turnFrom`): the fifty turns holding the
+      // earliest ending of any chart's window, and never past the game's
+      // last hundred turns.
+      let first = TURNS;
+      for (const chart of CHARTS) {
+        const w = win(chart.kind);
+        if (!w || !w.games) continue;
+        for (const v of VICTORIES) {
+          const at = sided(w.victories[v], "all").findIndex((n) => Number(n) > 0);
+          if (at >= 0 && at < first) first = at;
+        }
+      }
+      turnFrom = Math.min(Math.floor(first / 50) * 50, Math.floor(Math.max(0, TURNS - 100) / 50) * 50);
       for (const chart of CHARTS) {
         const s = stacks(chart);
         ymax[chart.kind] = Math.max(ymax[chart.kind] || 0, s ? Math.max(...s.totals) / s.w.games : 0);
