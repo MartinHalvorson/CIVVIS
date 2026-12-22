@@ -7872,19 +7872,9 @@ function adoptTiles(st) {
     if (!Array.isArray(patch)) return st;
     if (!tileStore || tileStore.seed !== st.seed)
       throw new Error("tile patch for a world this page is not holding");
-    const prev = tileStore.tiles;
-    const tiles = prev.slice();
-    const changed = new Array(patch.length);
-    for (let k = 0; k < patch.length; k++) {
-      const entry = patch[k];
-      const at = entry[0];
-      tiles[at] = entry[1];
-      changed[k] = at;
-    }
-    Object.defineProperties(tiles, {
-      _prevTiles: {value: prev},
-      _changedIndices: {value: changed},
-    });
+    const prev = tileStore.tiles, tiles = prev.slice(), changed = new Array(patch.length);
+    for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
+    Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed} });
     map.tiles = tiles;
   }
   if (map.sight_from_tiles === true) {
@@ -16255,53 +16245,32 @@ function planetGpuMapDirtyCells(map, bake, frame) {
   };
   // A player's own view lists only the tiles it knows, so the list grows as
   // it explores: then the old tiles are matched by position, not by index.
-  if (bake.tiles === tiles._prevTiles && bake.tiles.length === tiles.length &&
-      Array.isArray(tiles._changedIndices)) {
-    const fallout = map.falloutIndices || (map.falloutIndices = (() => {
-      const s = new Set();
-      for (let i = 0; i < bake.tiles.length; i++) if (bake.tiles[i]?.fallout_until) s.add(i);
-      return s;
-    })());
+  if (bake.tiles === tiles._prevTiles && bake.tiles.length === tiles.length && Array.isArray(tiles._changedIndices)) {
+    let fallout = map.falloutIndices;
+    if (!fallout) { fallout = new Set(); for (let i = 0; i < bake.tiles.length; i++) if (bake.tiles[i]?.fallout_until) fallout.add(i); map.falloutIndices = fallout; }
     for (const index of tiles._changedIndices) {
       const tile = tiles[index], old = bake.tiles[index];
       if (tile?.fallout_until) fallout.add(index); else fallout.delete(index);
-      if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile))
-        touch(key(tile.pos));
+      if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
       if (tile === old) continue;
-      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) {
-        touch(key(tile.pos), tile, old);
-      } else {
-        if (tile) touch(key(tile.pos));
-        if (old) touch(key(old.pos));
-      }
+      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) touch(key(tile.pos), tile, old);
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
     }
-    if (fallout.size) {
-      for (const index of fallout) {
-        const tile = tiles[index];
-        if (!tile?.fallout_until) { fallout.delete(index); continue; }
-        if (falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
-      }
+    for (const index of fallout) {
+      const tile = tiles[index];
+      if (!tile?.fallout_until) { fallout.delete(index); continue; }
+      if (falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
     }
   } else {
-    const fallout = new Set();
-    const before = bake.tiles.length !== tiles.length
-      ? new Map(bake.tiles.map(tile => [key(tile.pos), tile])) : null;
+    const fallout = new Set(), before = bake.tiles.length !== tiles.length ? new Map(bake.tiles.map(t => [key(t.pos), t])) : null;
     for (let index = 0; index < tiles.length; index++) {
-      const tile = tiles[index];
-      if (tile?.fallout_until) fallout.add(index);
-      const pos = before && key(tile.pos);
-      const old = before ? before.get(pos) : bake.tiles[index];
+      const tile = tiles[index]; if (tile?.fallout_until) fallout.add(index);
+      const pos = before && key(tile.pos), old = before ? before.get(pos) : bake.tiles[index];
       if (before) before.delete(pos);
-      // Fallout fades over its last ten turns even on an unchanged tile.
-      if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile))
-        touch(key(tile.pos));
+      if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
       if (tile === old) continue;
-      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) {
-        touch(key(tile.pos), tile, old);
-      } else {
-        if (tile) touch(key(tile.pos));
-        if (old) touch(key(old.pos));
-      }
+      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) touch(key(tile.pos), tile, old);
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
     }
     if (before) for (const tileKey of before.keys()) touch(tileKey);
     map.falloutIndices = fallout;
@@ -16741,25 +16710,18 @@ function planetGpuMapInstances(gl, map, frame) {
       if (index < dirtyMin) dirtyMin = index; if (index > dirtyMax) dirtyMax = index;
     }
   };
-  if (sameCtx && sourceTiles && current.sourceTiles && current.sourceTiles === sourceTiles._prevTiles &&
-      current.sourceTiles.length === sourceTiles.length && Array.isArray(sourceTiles._changedIndices)) {
+  if (sameCtx && sourceTiles && current.sourceTiles === sourceTiles._prevTiles && current.sourceTiles.length === sourceTiles.length && Array.isArray(sourceTiles._changedIndices)) {
     for (const ti of sourceTiles._changedIndices) {
       const tile = sourceTiles[ti], old = current.sourceTiles[ti];
       if (tile === old) continue;
-      if (tile) {
-        const tk = key(tile.pos), idx = map.cellIndex.get(tk);
-        if (idx !== undefined) updateCell(idx, tk, tile);
-      }
+      if (tile) { const tk = key(tile.pos), idx = map.cellIndex.get(tk); if (idx !== undefined) updateCell(idx, tk, tile); }
       if (old && (!tile || tile.pos[0] !== old.pos[0] || tile.pos[1] !== old.pos[1])) {
         const otk = key(old.pos), oidx = map.cellIndex.get(otk);
         if (oidx !== undefined) updateCell(oidx, otk, TMAP.get(otk));
       }
     }
   } else {
-    for (let index = 0; index < count; index++) {
-      const tileKey = map.cellKeys[index];
-      updateCell(index, tileKey, TMAP.get(tileKey));
-    }
+    for (let index = 0; index < count; index++) { const tk = map.cellKeys[index]; updateCell(index, tk, TMAP.get(tk)); }
   }
   if (dirtyMax >= dirtyMin) {
     gl.bindBuffer(gl.ARRAY_BUFFER, map.dynamicBuffer);
@@ -16990,22 +16952,17 @@ function planetGpuMapWonderKeys(map) {
   const cached = map.wonderKeys;
   if (cached?.state === state) return cached.keys;
   const tiles = state.map.tiles;
-  if (cached && cached.tiles === tiles._prevTiles && cached.tiles.length === tiles.length &&
-      Array.isArray(tiles._changedIndices)) {
-    const keys = cached.keys;
+  if (cached && cached.tiles === tiles._prevTiles && cached.tiles.length === tiles.length && Array.isArray(tiles._changedIndices)) {
     for (const i of tiles._changedIndices) {
       const tile = tiles[i], old = cached.tiles[i];
-      if (old && isNaturalWonder(old.feature) && (!tile || !sameTilePosition(tile, old) || !isNaturalWonder(tile.feature)))
-        keys.delete(key(old.pos));
-      if (tile && isNaturalWonder(tile.feature)) keys.add(key(tile.pos));
+      if (old && isNaturalWonder(old.feature) && (!tile || !sameTilePosition(tile, old) || !isNaturalWonder(tile.feature))) cached.keys.delete(key(old.pos));
+      if (tile && isNaturalWonder(tile.feature)) cached.keys.add(key(tile.pos));
     }
-    cached.state = state;
-    cached.tiles = tiles;
-    return keys;
+    cached.state = state; cached.tiles = tiles;
+    return cached.keys;
   }
   const keys = new Set();
-  for (const tile of tiles)
-    if (isNaturalWonder(tile.feature)) keys.add(key(tile.pos));
+  for (const tile of tiles) if (isNaturalWonder(tile.feature)) keys.add(key(tile.pos));
   map.wonderKeys = {state, tiles, keys};
   return keys;
 }
