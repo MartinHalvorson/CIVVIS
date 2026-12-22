@@ -4,8 +4,9 @@
 //! they are estimates, not win probabilities or permission to issue an order.
 //! The planner decides on today's pace. The clocks published to the standings
 //! are fitted to how self-play games really ended from a board like the one
-//! read (`learned_clock`); a road with no fitted clock publishes the
-//! forecaster's own, read with that pace still rising
+//! read (`learned_clock`), in a game at the table those games were played
+//! at; a road with no fitted clock, and every road of any other game,
+//! publishes the forecaster's own, read with that pace still rising
 //! (`YieldGrowth::EXPECTED`).
 //! Missing capacity stays visible as a bottleneck. In particular, progress
 //! percentages from different victory conditions are never compared as clocks.

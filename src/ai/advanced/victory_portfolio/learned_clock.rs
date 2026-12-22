@@ -11,7 +11,10 @@
 //! for fitting (`clock_export`) and when a clock is published, so a fit never
 //! sees a number the live clock would compute differently.
 //!
-//! Display only: the planner keeps `AdvancedAi::victory_forecasts`.
+//! Display only: the planner keeps `AdvancedAi::victory_forecasts`. And only
+//! for games like the recorded ones, which the engine plays itself with six
+//! majors at Online speed: any other game keeps the forecaster's own clocks
+//! (`fitted_for`).
 
 use super::clock_model::MODELS;
 use super::{
@@ -27,8 +30,11 @@ use crate::rules::Yields;
 pub(super) const LOG_OFFSET: f64 = 3.0;
 
 /// The speed every recorded game was played at: clocks are fitted in its
-/// turns and stretched to the speed of the game they are published for.
+/// turns, and a game of another speed is read in them (`stretch`).
 const FITTED_TURN_LIMIT: f64 = 250.0;
+
+/// The majors every recorded game seated.
+pub(super) const FITTED_SEATS: usize = 6;
 
 /// The four launches of the Science victory, in the order they are built.
 pub(super) const LAUNCHES: [&str; 4] = [
@@ -82,6 +88,7 @@ impl Regime {
         }
     }
 
+    #[cfg(test)]
     pub(super) const fn target(self) -> VictoryTarget {
         match self {
             Self::ScienceFlight | Self::ScienceBuild => VictoryTarget::Science,
@@ -311,16 +318,24 @@ pub(super) fn culture_bar(g: &Game, pid: usize) -> i64 {
         .unwrap_or(0)
 }
 
+/// A team's score, as the World Rankings add it up.
+fn team_score(g: &Game, pid: usize) -> i64 {
+    g.team_members(pid)
+        .into_iter()
+        .map(|member| g.score(member))
+        .sum()
+}
+
 /// The readings every road shares: how far through its stock clock the game
 /// is, the turns left on it, the seat's cities and its share of the score
 /// against its best rival.
 fn shared(g: &Game, pid: usize, rivals: &[usize]) -> [f64; 4] {
     let limit = f64::from(g.game_speed.turn_limit());
     let turn = f64::from(g.turn);
-    let own = g.team_score_rank_key(pid).0.max(0) as f64;
+    let own = team_score(g, pid).max(0) as f64;
     let best = rivals
         .iter()
-        .map(|other| g.team_score_rank_key(*other).0)
+        .map(|other| team_score(g, *other))
         .max()
         .unwrap_or(0)
         .max(0) as f64;
@@ -330,6 +345,21 @@ fn shared(g: &Game, pid: usize, rivals: &[usize]) -> [f64; 4] {
         size(g.player_city_ids(pid).len() as f64),
         own / (own + best).max(1.0),
     ]
+}
+
+/// What every road's readings start from for one seat, read once: the
+/// rivals it has to beat and the readings all its roads share.
+pub(super) struct Seat {
+    rivals: Vec<usize>,
+    shared: [f64; 4],
+}
+
+impl Seat {
+    pub(super) fn read(g: &Game, pid: usize) -> Self {
+        let rivals = rivals(g, pid);
+        let shared = shared(g, pid, &rivals);
+        Self { rivals, shared }
+    }
 }
 
 /// Living rivals the seat has not met.
@@ -577,8 +607,12 @@ pub(super) fn rival_converted(g: &Game, rivals: &[usize]) -> i64 {
     rivals
         .iter()
         .filter_map(|other| {
-            let theirs = self::rivals(g, *other);
-            FaithTally::read(g, *other, &theirs).map(|tally| theirs.len() as i64 - tally.holdouts)
+            let faith = g.players[*other].religion.as_deref()?;
+            let converted = self::rivals(g, *other)
+                .into_iter()
+                .filter(|third| g.civ_follows_religion(*third, faith))
+                .count();
+            Some(converted as i64)
         })
         .max()
         .unwrap_or(0)
@@ -626,9 +660,9 @@ pub(super) fn bar_rise(g: &Game, rivals: &[usize]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn science_readings(g: &Game, pid: usize, yields: Yields, rivals: &[usize]) -> Option<Readings> {
+fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option<Readings> {
+    let shared = seat.shared;
     let parts = ScienceParts::read(g, pid, yields.science);
-    let shared = shared(g, pid, rivals);
     if let Some((distance, speed)) = parts.flying {
         if speed <= 0.0 {
             return None;
@@ -674,11 +708,11 @@ fn science_readings(g: &Game, pid: usize, yields: Yields, rivals: &[usize]) -> O
     })
 }
 
-fn culture_readings(g: &Game, pid: usize, yields: Yields, rivals: &[usize]) -> Option<Readings> {
+fn culture_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option<Readings> {
+    let (rivals, shared) = (seat.rivals.as_slice(), seat.shared);
     if rivals.is_empty() {
         return None;
     }
-    let shared = shared(g, pid, rivals);
     let visitors = g.foreign_tourists(pid).max(0) as f64;
     let bar = culture_bar(g, pid) as f64 + 1.0;
     let gap = (bar - visitors).max(0.5);
@@ -716,11 +750,11 @@ fn culture_readings(g: &Game, pid: usize, yields: Yields, rivals: &[usize]) -> O
     })
 }
 
-fn religion_readings(g: &Game, pid: usize, yields: Yields, rivals: &[usize]) -> Option<Readings> {
+fn religion_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option<Readings> {
+    let (rivals, shared) = (seat.rivals.as_slice(), seat.shared);
     if rivals.is_empty() {
         return None;
     }
-    let shared = shared(g, pid, rivals);
     let player = &g.players[pid];
     let Some(faith) = player.religion.as_deref() else {
         let founded = g.religions_founded();
@@ -787,8 +821,8 @@ fn religion_readings(g: &Game, pid: usize, yields: Yields, rivals: &[usize]) -> 
     })
 }
 
-fn diplomacy_readings(g: &Game, pid: usize, rivals: &[usize]) -> Option<Readings> {
-    let shared = shared(g, pid, rivals);
+fn diplomacy_readings(g: &Game, pid: usize, seat: &Seat) -> Option<Readings> {
+    let (rivals, shared) = (seat.rivals.as_slice(), seat.shared);
     let player = &g.players[pid];
     let required = crate::game::DIPLOMATIC_VICTORY_POINTS as f64;
     let points = player.dvp.max(0) as f64;
@@ -845,13 +879,13 @@ pub(super) fn readings(
     pid: usize,
     target: VictoryTarget,
     yields: Yields,
+    seat: &Seat,
 ) -> Option<Readings> {
-    let rivals = rivals(g, pid);
     match target {
-        VictoryTarget::Science => science_readings(g, pid, yields, &rivals),
-        VictoryTarget::Culture => culture_readings(g, pid, yields, &rivals),
-        VictoryTarget::Religion => religion_readings(g, pid, yields, &rivals),
-        VictoryTarget::Diplomacy => diplomacy_readings(g, pid, &rivals),
+        VictoryTarget::Science => science_readings(g, pid, yields, seat),
+        VictoryTarget::Culture => culture_readings(g, pid, yields, seat),
+        VictoryTarget::Religion => religion_readings(g, pid, yields, seat),
+        VictoryTarget::Diplomacy => diplomacy_readings(g, pid, seat),
         VictoryTarget::Domination | VictoryTarget::Score => None,
     }
 }
@@ -871,20 +905,47 @@ pub(super) fn turns_left(
     pid: usize,
     target: VictoryTarget,
     yields: Yields,
+    seat: &Seat,
 ) -> Option<f64> {
-    let readings = readings(g, pid, target, yields)?;
+    let readings = readings(g, pid, target, yields, seat)?;
     let model = readings.regime.model();
     model
         .fitted()
         .then(|| model.turns(&readings.values) * stretch(g))
 }
 
+/// Whether the fitted clocks speak for this game: one the engine is playing
+/// itself, at the table the recorded games were played at.
+///
+/// A board mirrored from a game of Civilization VI carries the host's own
+/// public figures, and keeps the forecaster's clocks, which were fitted to
+/// host games (`docs/eval/2026-12-06-victory-clock-fit.md`); no self-play
+/// game has Firaxis's rivals in it. And a fit made at one table does not
+/// carry to another: on four seats, on eight, and at Standard speed the
+/// fitted clocks were further from the real ending than the forecaster's
+/// (`docs/eval/2026-12-22-victory-clock-self-play-fit.md`), so those games
+/// keep the forecaster's too.
+fn fitted_for(g: &Game) -> bool {
+    let seats = g
+        .players
+        .iter()
+        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .count();
+    g.observed_public_empire_stats.is_empty()
+        && seats == FITTED_SEATS
+        && g.game_speed.turn_limit() == FITTED_TURN_LIMIT as u32
+}
+
 /// Replace the forecaster's clock with the fitted one wherever a road has
 /// readings and their regime a fit. Any other road keeps the forecaster's
 /// own clock, or its lack of one.
 pub(super) fn publish(g: &Game, pid: usize, yields: Yields, forecasts: &mut [VictoryEstimate]) {
+    if !fitted_for(g) {
+        return;
+    }
+    let seat = Seat::read(g, pid);
     for forecast in forecasts {
-        let Some(turns) = turns_left(g, pid, forecast.target, yields) else {
+        let Some(turns) = turns_left(g, pid, forecast.target, yields, &seat) else {
             continue;
         };
         if forecast.bottleneck == "unmet_rivals" {

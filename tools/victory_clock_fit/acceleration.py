@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """What a seat's own acceleration is worth to its victory clocks.
 
-    python3 tools/victory_clock_fit/acceleration.py site.jsonl screen.jsonl
+    python3 tools/victory_clock_fit/acceleration.py site.jsonl --write
+
+`--write` keeps the answers beside the fit's record, as `acceleration.json`.
 
 Two questions, both answered from the exported games' per-turn readings (`pulse`):
 
@@ -17,6 +19,7 @@ The readings the engine takes already hold a seat's acceleration over its whole 
 need no history, so they are part of the shipped clocks. The second fit also drops them, to
 show what they carry.
 """
+import json
 import os
 import pickle
 import sys
@@ -122,38 +125,56 @@ def clocks_with(corpus, train, weight, extra=None, drop=None):
             x = np.column_stack([x, recent(corpus, sid, extra[regime])])
             all_x = np.column_stack([all_x, recent(corpus, all_sid, extra[regime])])
         rows = train[game]
-        model = fitting.fit_regime(x[rows], y[rows], obs[rows], weight, hidden=fit.HIDDEN[regime])
+        model = fitting.fit_regime(x[rows], y[rows], obs[rows], weight[regime], hidden=fit.HIDDEN[regime],
+                                   seeds=fit.SEEDS)
         out[all_sid, C.ROAD[C.REGIME_ROAD[regime]]] = fitting.turns(model, all_x) * corpus.stretch(all_sid)
     return out
 
 
+RECORD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "acceleration.json")
+
+
 def main():
-    paths = sys.argv[1:]
+    paths = [arg for arg in sys.argv[1:] if arg != "--write"]
     if len(paths) == 1 and paths[0].endswith(".pkl"):
         corpus = pickle.load(open(paths[0], "rb"))
     else:
         corpus = C.load(paths)
     print(f"{len(corpus.games)} games")
+    record = {"games": len(corpus.games), "fields": sorted(set(corpus.field)), "persistence": {},
+              "clocks": {}}
     print("1. past growth (last 20 turns) against future growth (next 30), as exponents of the turn")
     for name in ("science", "production", "culture", "tourism"):
-        r = persistence(corpus, name)
+        r = record["persistence"][name] = persistence(corpus, name)
         print(f"  {name:10s} n={r['rows']:6d} median past {r['past']:.2f}, future {r['future']:.2f}; "
               f"correlation {r['correlation']:+.3f} (lifetime growth {r['lifetime_correlation']:+.3f}); "
               f"variance of future growth explained: turn {r['turn_only']:.3f}, + past "
               f"{r['with_past']:.3f}, + lifetime {r['with_lifetime']:.3f}, + level {r['with_level']:.3f}")
     held = C.held_out(corpus.seed)
     samples = held[corpus.sample["game"]]
-    weight = float(os.environ.get("CLOCK_CENSORED_WEIGHT", "0.05"))
+    with open(fit.JSON_PATH) as handle:       # each road's censored weight, as the shipped fit chose it
+        weight = json.load(handle)["censored_weight"]
+    record["fitted_games"], record["held_out_games"] = int((~held).sum()), int(held.sum())
     print(f"2. clocks fitted three ways on the same {int((~held).sum())} games, scored on the {int(held.sum())} held out")
-    for label, extra, drop in (
-        ("the board's readings (shipped)", None, None),
-        ("without lifetime growth", None, LIFETIME),
-        ("with the last 10, 20 and 30 turns' rates", RECENT, None),
+    for key, label, extra, drop in (
+        ("shipped", "the board's readings (shipped)", None, None),
+        ("no_lifetime", "without lifetime growth", None, LIFETIME),
+        ("recent", "with the last 10, 20 and 30 turns' rates", RECENT, None),
     ):
         m = score.measure(corpus, clocks_with(corpus, ~held, weight, extra, drop), samples)
+        record["clocks"][key] = {
+            "winner_mean": m["winner_mean"], "soonest_mean": m["phases"]["all"]["mean"],
+            "right": m["phases"]["all"]["right"],
+            "roads": {road: v["mean"] for road, v in m["roads"].items()},
+        }
         roads = ", ".join(f"{road} {v['mean']:.2f}" for road, v in m["roads"].items())
         print(f"  {label}: winner's clock {m['winner_mean']:.2f} ({roads}); soonest clock "
               f"{m['phases']['all']['mean']:.2f}, road named {m['phases']['all']['right']:.2f}")
+    if "--write" in sys.argv:
+        with open(RECORD, "w") as handle:
+            json.dump(fit.emit.plain(record), handle, indent=1, sort_keys=True, allow_nan=False)
+            handle.write("\n")
+        print(f"wrote {RECORD}")
 
 
 if __name__ == "__main__":

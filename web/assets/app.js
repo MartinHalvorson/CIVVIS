@@ -2682,7 +2682,7 @@ function closestVictoryTitle(player) {
   const others = rest.length
     ? ` · then ${rest.map(([other, count]) => `${titleCase(other)} ${closestVictoryTurnsLabel(count)}`).join(", ")}`
     : "";
-  return `${head}${others} · estimated from how self-play games ended from a board like this one`;
+  return `${head}${others} · estimated from this board and the pace of past games`;
 }
 
 function comparePlayerHudSortValues(left, right) {

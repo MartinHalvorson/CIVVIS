@@ -3,11 +3,22 @@ use crate::game::GameOptions;
 use std::sync::Arc;
 
 fn world() -> Game {
+    seated(3, 40, 28)
+}
+
+/// The table the fitted clocks were recorded at: six majors at Online speed.
+fn table() -> Game {
+    seated(6, 60, 38)
+}
+
+/// An Online game in which every major has founded its capital and met
+/// every other.
+fn seated(players: usize, width: i32, height: i32) -> Game {
     let mut g = Game::new_with(GameOptions {
         speed: "online".into(),
-        ..GameOptions::new(3, 40, 28, 914_356_900, 250, 0)
+        ..GameOptions::new(players, width, height, 914_356_900, 250, 0)
     });
-    for pid in 0..3 {
+    for pid in 0..players {
         let settler = g
             .player_unit_ids(pid)
             .into_iter()
@@ -15,7 +26,7 @@ fn world() -> Game {
             .unwrap();
         g.found_city_for(pid, g.units[&settler].pos, None);
         g.remove_unit(settler);
-        for other in 0..3 {
+        for other in 0..players {
             g.record_contact(pid, other);
         }
     }
@@ -74,7 +85,10 @@ fn growing(g: &Game, target: VictoryTarget) -> VictoryEstimate {
 /// Everything researched, a pad standing, and the economy set by hand, so the
 /// only clocks left are launch production and the flight.
 fn ready_to_launch(turn: u32, science: f64) -> Game {
-    let mut g = world();
+    launch_ready(world(), turn, science)
+}
+
+fn launch_ready(mut g: Game, turn: u32, science: f64) -> Game {
     g.turn = turn;
     g.players[0].techs = g.rules.techs.keys().cloned().collect();
     let cid = g.player_city_ids(0)[0];
@@ -343,10 +357,11 @@ fn the_growing_culture_clock_closes_the_gap_on_a_rising_curve() {
     assert!(shown < planner && shown > 150.0, "{planner} {shown}");
 }
 
-/// A board the fitted clocks can read every road of: everything researched,
-/// a pad standing, some science, and points on the Diplomatic road.
+/// A board the fitted clocks can read every road of, at the table they were
+/// recorded at: everything researched, a pad standing, some science, and
+/// points on the Diplomatic road.
 fn late_board() -> Game {
-    let mut g = ready_to_launch(150, 300.0);
+    let mut g = launch_ready(table(), 150, 300.0);
     g.players[0].dvp = 8;
     g
 }
@@ -355,6 +370,7 @@ fn late_board() -> Game {
 fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
     let g = late_board();
     let yields = empire_yields(&g, 0);
+    let seat = learned_clock::Seat::read(&g, 0);
     let now = f64::from(g.turn);
     for target in [
         VictoryTarget::Science,
@@ -368,7 +384,7 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
         );
         assert_eq!(
             published(&g, target).finish_turn,
-            learned_clock::turns_left(&g, 0, target, yields).map(|turns| now + turns),
+            learned_clock::turns_left(&g, 0, target, yields, &seat).map(|turns| now + turns),
             "{target:?}"
         );
     }
@@ -383,9 +399,39 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
     );
 }
 
+/// The fit saw six majors at Online speed. Any other table keeps the
+/// forecaster's clocks: the fit was measured there and was no better.
+#[test]
+fn a_table_the_fit_never_saw_keeps_the_forecasters_clocks() {
+    let mut g = ready_to_launch(150, 300.0);
+    g.players[0].dvp = 8;
+    assert_eq!(g.players.iter().filter(|p| !p.is_minor).count(), 3);
+    for target in VictoryTarget::ALL {
+        assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+    }
+}
+
+/// The fit saw only games the engine played. A game mirrored from
+/// Civilization VI keeps the clocks fitted to host games.
+#[test]
+fn a_mirrored_host_game_keeps_the_forecasters_clocks() {
+    let mut g = late_board();
+    assert_ne!(
+        published(&g, VictoryTarget::Diplomacy).finish_turn,
+        growing(&g, VictoryTarget::Diplomacy).finish_turn
+    );
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .domestic_tourists = Some(40);
+    for target in VictoryTarget::ALL {
+        assert_eq!(published(&g, target), growing(&g, target), "{target:?}");
+    }
+}
+
 #[test]
 fn more_points_are_a_sooner_published_diplomatic_clock() {
-    let mut g = world();
+    let mut g = table();
     g.turn = 150;
     let mut last = f64::INFINITY;
     for points in [2, 6, 10, 14, 17, 19] {
@@ -408,7 +454,7 @@ fn more_points_are_a_sooner_published_diplomatic_clock() {
 
 #[test]
 fn a_published_flight_lands_about_when_its_distance_runs_out() {
-    let mut g = world();
+    let mut g = table();
     g.turn = 180;
     // Online's trip is 25 light-years, so 20 travelled leaves 5.
     expedition(&mut g, 0, 20.0);
@@ -421,9 +467,9 @@ fn a_published_flight_lands_about_when_its_distance_runs_out() {
 
 #[test]
 fn research_still_to_do_is_a_later_published_science_clock() {
-    let done = ready_to_launch(150, 150.0);
+    let done = launch_ready(table(), 150, 150.0);
     let mut owed = done.clone();
-    owed.players[0].techs = world().players[0].techs.clone();
+    owed.players[0].techs = table().players[0].techs.clone();
     let (done, owed) = (
         published(&done, VictoryTarget::Science)
             .finish_turn
@@ -440,7 +486,7 @@ fn research_still_to_do_is_a_later_published_science_clock() {
 /// fitted on boards that count every living rival, as the victory does.
 #[test]
 fn a_rival_not_yet_met_does_not_blank_the_published_culture_clock() {
-    let mut g = world();
+    let mut g = table();
     g.turn = 150;
     g.players[0].met.remove(&2);
     assert_eq!(forecast(&g, VictoryTarget::Culture).finish_turn, None);
@@ -455,23 +501,24 @@ fn a_rival_not_yet_met_does_not_blank_the_published_culture_clock() {
 
 #[test]
 fn a_religious_clock_needs_a_religion_or_one_still_to_found() {
-    let mut g = world();
+    let mut g = table();
     g.turn = 60;
     assert!(g.religions_founded() < g.max_religions());
     assert!(
         published(&g, VictoryTarget::Religion).finish_turn.unwrap() > 60.0 + 50.0,
         "a religion still to found is a long road, and a road"
     );
-    for (pid, faith) in [(1, "first"), (2, "second")] {
-        g.players[pid].religion = Some(faith.into());
+    for pid in 1..6 {
+        if g.religions_founded() < g.max_religions() {
+            g.players[pid].religion = Some(format!("faith {pid}"));
+        }
     }
-    if g.religions_founded() >= g.max_religions() {
-        assert_eq!(
-            published(&g, VictoryTarget::Religion).finish_turn,
-            None,
-            "every religion founded by somebody else"
-        );
-    }
+    assert!(g.religions_founded() >= g.max_religions());
+    assert_eq!(
+        published(&g, VictoryTarget::Religion).finish_turn,
+        None,
+        "every religion founded by somebody else"
+    );
 }
 
 #[test]

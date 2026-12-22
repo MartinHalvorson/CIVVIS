@@ -56,8 +56,23 @@ class Corpus:
         winners = set(game["winners"] or [])
         end, limit = game["end_turn"], game["max_turns"]
         enabled = np.array([road in game["victories"] for road in ROADS])
+        # A field is who sat at the table; the stock table is six seats at Online speed, and
+        # any other shape is a field of its own.
+        field = game["field"]
+        if len(majors) != 6:
+            field += f"-{len(majors)}p"
+        if game["speed"] != "online":
+            field += f"-{game['speed']}"
+        if game.get("map", "continents") != "continents":
+            field += f"-{game['map']}"
+        if game["field"] == "site" and game.get("difficulty", "prince") != "prince":
+            field += f"-{game['difficulty']}"
+        off = [road for road in ("science", "culture", "religious", "diplomatic")
+               if road not in game["victories"]]
+        if off and game["field"] == "site":
+            field += "-no-" + "-".join(off)
         self.games.append({
-            "seed": game["seed"], "field": game["field"], "end": end, "limit": limit,
+            "seed": game["seed"], "field": field, "end": end, "limit": limit,
             "victory": game["victory"], "players": len(majors), "speed": game["speed"],
             "pulse": np.array(game["pulse"], dtype=np.float32),
         })
@@ -122,11 +137,17 @@ class Corpus:
         return sid, x, y, obs, s["game"][sid]
 
 
-def held_out(seeds, share=0.3):
+def held_out(seeds, share=0.3, salt=0x9E3779B97F4A7C15):
     """Games held out of a fit, chosen by seed so that the same games stay out however the
     corpus is assembled."""
-    mixed = (np.asarray(seeds, dtype=np.uint64) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)
+    mixed = (np.asarray(seeds, dtype=np.uint64) * np.uint64(salt)) >> np.uint64(40)
     return (mixed % np.uint64(1000)).astype(float) < share * 1000
+
+
+def set_aside(seeds, share=0.2):
+    """The training games a censored weight is chosen on: by seed as well, and by another
+    hash than the games held out."""
+    return held_out(seeds, share, salt=0xC2B2AE3D27D4EB4F)
 
 
 def load(paths):

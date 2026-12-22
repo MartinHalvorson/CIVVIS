@@ -6,8 +6,12 @@
     python3 tools/victory_clock_fit/fit.py site.jsonl screen.jsonl --write
 
 Three in ten games (chosen by seed) are held out. The clocks are fitted on the rest, scored on
-the held-out games beside the clocks the exporting build published, and then fitted again on
+the held-out games beside the clocks the forecaster alone gives, and then fitted again on
 every game for the table that ships. The record of all of it is `clock_model.json`.
+
+`--check FIELD ...` names fields that are scored and never fitted on: another pool of agents,
+another table size, another game speed. A field is the exporter's `--field`, with `-4p` or
+`-standard` after it when the table is not six seats at Online speed.
 """
 import argparse
 import os
@@ -34,12 +38,20 @@ HIDDEN = {
 }
 # A regime with fewer winners' rows than this keeps the forecaster's own clock.
 FEWEST_WINNERS = 60
+# The starts a shipped network is fitted from (the likeliest is kept), and the starts tried
+# while a censored weight is being chosen.
+SEEDS = (1, 2, 3, 4)
+CHOOSING_SEEDS = (1, 2)
 
 
-def fit_models(corpus, games, weight, seed=1, hidden=HIDDEN, epochs=120, log=None):
-    """Every regime's model, fitted on the rows of `games` (a mask over the corpus's games)."""
+def fit_models(corpus, games, weight, seeds=SEEDS, hidden=HIDDEN, epochs=120, log=None,
+               field_weight=None, only=None):
+    """Every regime's model, fitted on the rows of `games` (a mask over the corpus's games).
+    `field_weight` maps a field to what each of its rows counts for; one is the default."""
     models = {}
-    for regime in emit.REGIMES:
+    game_weight = np.array([(field_weight or {}).get(field, 1.0) for field in corpus.field])
+    games = games & (game_weight > 0)
+    for regime in only or emit.REGIMES:
         _, x, y, obs, game = corpus.regime(regime)
         rows = games[game]
         if obs[rows].sum() < FEWEST_WINNERS:
@@ -48,12 +60,13 @@ def fit_models(corpus, games, weight, seed=1, hidden=HIDDEN, epochs=120, log=Non
             continue
         w = weight[regime] if isinstance(weight, dict) else weight
         model = fitting.fit_regime(x[rows], y[rows], obs[rows], w, hidden=hidden[regime],
-                                   seed=seed, epochs=epochs)
+                                   seeds=seeds, epochs=epochs, row_weight=game_weight[game[rows]])
         model["readings"] = [corpus.names[regime][i] for i in model["index"]]
         models[regime] = emit.tidy(model)
         if log:
+            starts = ", ".join(f"{start} {value:.4f}" for start, value in model["likelihood"].items())
             log(f"  {regime}: {model['rows']} rows, {model['winners']} of them winners', "
-                f"sigma {model['sigma']:.3f}")
+                f"sigma {model['sigma']:.3f}" + (f"; start {model['seed']} of {starts}" if starts else ""))
     return models
 
 
@@ -87,36 +100,85 @@ def checks(corpus, models, each=6):
 def summary(corpus):
     counts = {}
     for game in corpus.games:
-        field = counts.setdefault(game["field"], {"games": 0, "endings": {}})
+        field = counts.setdefault(game["field"], {"games": 0, "endings": {}, "seeds": [game["seed"]] * 2})
         field["games"] += 1
+        field["seeds"] = [min(field["seeds"][0], game["seed"]), max(field["seeds"][1], game["seed"])]
         field["endings"][str(game["victory"])] = field["endings"].get(str(game["victory"]), 0) + 1
     return counts
 
 
+def table(corpus, games):
+    """The one table the fitted games were played at. The engine publishes the fit at no
+    other (`fitted_for` in learned_clock.rs), so a fit over two shapes is a change there too."""
+    shapes = {(game["players"], game["speed"], game["limit"])
+              for game, fitted in zip(corpus.games, games) if fitted}
+    if len(shapes) != 1:
+        raise SystemExit(f"the fitted games were played at more than one table: {sorted(shapes)}")
+    seats, speed, limit = shapes.pop()
+    return {"seats": int(seats), "speed": speed, "turn_limit": int(limit)}
+
+
+def loss(measured):
+    """What a censored weight is chosen to make small: close for the seat that wins, and close
+    and level for the turn the game ends."""
+    table = measured["phases"]["all"]
+    return measured["winner_mean"] + table["mean"] + abs(table["bias"])
+
+
+ROAD_REGIMES = {
+    "science": ["science_flight", "science_build"], "culture": ["culture"],
+    "religious": ["religion", "religion_open"], "diplomatic": ["diplomacy", "diplomacy_open"],
+}
+
+
 def choose_weight(corpus, train_games, grid, log):
-    """The censored weight that scores best on a fifth of the training games set aside."""
-    rng = np.random.default_rng(11)
-    tune = train_games & (rng.random(len(train_games)) < 0.2)
+    """The censored weight of every regime, chosen on a fifth of the training games set aside:
+    first one weight for all of them, then each road's own with the others held."""
+    tune = train_games & C.set_aside(corpus.seed)
     fit = train_games & ~tune
     tune_samples = tune[corpus.sample["game"]]
+    fitted = {}                       # (regime, weight) -> model, so nothing is fitted twice
+
+    def measured(weights):
+        models = {}
+        for regime, weight in weights.items():
+            if (regime, weight) not in fitted:
+                one = fit_models(corpus, fit, weight, seeds=CHOOSING_SEEDS, epochs=60, only=[regime])
+                fitted[(regime, weight)] = one.get(regime)
+            if fitted[(regime, weight)] is not None:
+                models[regime] = fitted[(regime, weight)]
+        return score.measure(corpus, clocks(corpus, models), tune_samples)
+
     best = None
     for weight in grid:
-        models = fit_models(corpus, fit, weight, epochs=60)
-        m = score.measure(corpus, clocks(corpus, models), tune_samples)
-        # Close for the seat that wins, and close and level for the turn the game ends.
-        table = m["phases"]["all"]
-        loss = m["winner_mean"] + table["mean"] + abs(table["bias"])
-        log(f"  censored weight {weight}: winner's clock {m['winner_mean']:.2f}, soonest clock "
-            f"{table['mean']:.2f} (bias {table['bias']:+.1f}), loss {loss:.2f}")
-        if best is None or loss < best[0]:
-            best = (loss, weight)
-    return best[1]
+        m = measured({regime: weight for regime in emit.REGIMES})
+        log(f"  every road {weight}: winner's clock {m['winner_mean']:.2f}, soonest clock "
+            f"{m['phases']['all']['mean']:.2f} (bias {m['phases']['all']['bias']:+.1f}), loss {loss(m):.2f}")
+        if best is None or loss(m) < best[0]:
+            best = (loss(m), weight)
+    weights = {regime: best[1] for regime in emit.REGIMES}
+    lowest = best[0]
+    for road, regimes in ROAD_REGIMES.items():
+        for weight in grid:
+            trial = dict(weights, **{regime: weight for regime in regimes})
+            if trial == weights:
+                continue
+            m = measured(trial)
+            if loss(m) < lowest - 0.02:
+                lowest, weights = loss(m), trial
+                log(f"  {road} {weight}: winner's clock {m['winner_mean']:.2f}, soonest clock "
+                    f"{m['phases']['all']['mean']:.2f} (bias {m['phases']['all']['bias']:+.1f}), loss {lowest:.2f}")
+    return weights
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("games", nargs="+", help="clock_export JSON lines, or one corpus pickle")
-    parser.add_argument("--weight", type=float, help="censored weight; chosen on set-aside games when omitted")
+    parser.add_argument("--weight", type=float,
+                        help="one censored weight for every road; chosen road by road on set-aside "
+                             "games when omitted")
+    parser.add_argument("--check", nargs="*", default=[], metavar="FIELD",
+                        help="fields that are scored and never fitted on")
     parser.add_argument("--write", action="store_true", help="write clock_model.json and clock_model.rs")
     parser.add_argument("--save-corpus", help="pickle the loaded corpus here")
     args = parser.parse_args()
@@ -127,19 +189,27 @@ def main():
         corpus = C.load(args.games)
     if args.save_corpus:
         pickle.dump(corpus, open(args.save_corpus, "wb"), protocol=4)
-    held = C.held_out(corpus.seed)
+    checked = np.isin(corpus.field, args.check)
+    held = C.held_out(corpus.seed) | checked
     held_samples = held[corpus.sample["game"]]
     log(f"{len(corpus.games)} games, {int(held.sum())} held out: {summary(corpus)}")
     weight = args.weight
     if weight is None:
-        log("choosing the censored weight on a fifth of the training games:")
+        log("choosing the censored weights on a fifth of the training games:")
         weight = choose_weight(corpus, ~held, [0.02, 0.03, 0.05, 0.08, 0.12, 0.2], log)
     log(f"censored weight {weight}; fitting on the training games:")
     trained = fit_models(corpus, ~held, weight, log=log)
-    before = score.measure(corpus, corpus.published, held_samples)
-    after = score.measure(corpus, clocks(corpus, trained), held_samples)
-    score.show("held-out games, the clocks the exporting build published", before)
+    # The headline is the games of the fields fitted on; a checked field is scored by itself.
+    own_samples = (held & ~checked)[corpus.sample["game"]]
+    before = score.measure(corpus, corpus.published, own_samples)
+    after = score.measure(corpus, clocks(corpus, trained), own_samples)
+    interval = score.intervals(corpus, corpus.published, clocks(corpus, trained), own_samples)
+    score.show("held-out games, the forecaster's clocks", before)
     score.show("held-out games, fitted on the others", after)
+    for key, name in (("winner_mean", "winner's own clock"), ("soonest_mean", "soonest clock")):
+        b, a, g = (interval[key][arm] for arm in ("before", "after", "gain"))
+        log(f"  {name}, 95% over games: {b[0]:.1f}-{b[1]:.1f} before, {a[0]:.1f}-{a[1]:.1f} after, "
+            f"{g[0]:.1f}-{g[1]:.1f} taken off")
     by_field = {}
     for field in sorted(set(corpus.field)):
         rows = held_samples & (corpus.field[corpus.sample["game"]] == field)
@@ -148,13 +218,16 @@ def main():
         score.show(f"held-out {field} games, published", by_field[field]["before"])
         score.show(f"held-out {field} games, fitted", by_field[field]["after"])
     log("fitting on every game for the table that ships:")
-    shipped = fit_models(corpus, np.ones(len(corpus.games), dtype=bool), weight, log=log)
+    shipped = fit_models(corpus, ~checked, weight, log=log)
     record = {
         "schema": "civvis-clock-model-v1",
         "log_offset": C.LOG_OFFSET, "fitted_turn_limit": C.FITTED_TURN_LIMIT,
         "censored_weight": weight, "regimes": emit.REGIMES,
         "reading_names": corpus.names, "corpus": summary(corpus),
-        "held_out": {"games": int(held.sum()), "before": before, "after": after, "by_field": by_field},
+        "fitted_on": sorted(set(corpus.field[~checked])), "checked_only": sorted(args.check),
+        "table": table(corpus, ~checked),
+        "held_out": {"games": int((held & ~checked).sum()), "before": before, "after": after,
+                     "interval": interval, "by_field": by_field},
         "models": shipped, "checks": checks(corpus, shipped),
     }
     if args.write:

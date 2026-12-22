@@ -4,7 +4,7 @@
 
 use super::learned_clock::{
     self, bar_rise, culture_bar, holy_sites, rival_converted, rivals, visitor_rate, FaithPurse,
-    FaithTally, Regime, ScienceParts,
+    FaithTally, Regime, ScienceParts, Seat,
 };
 use super::{empire_yields, growth_origin, opponents, VictoryTarget, YieldGrowth};
 use crate::ai::AdvancedAi;
@@ -112,9 +112,10 @@ impl AdvancedAi {
             VictoryTarget::Religion,
             VictoryTarget::Diplomacy,
         ];
+        let seat = Seat::read(g, pid);
         let readings: Vec<Value> = roads
             .into_iter()
-            .filter_map(|target| learned_clock::readings(g, pid, target, yields))
+            .filter_map(|target| learned_clock::readings(g, pid, target, yields, &seat))
             .map(|readings| json!([readings.regime.name(), readings.values]))
             .collect();
         let fitted: Vec<Value> = roads
@@ -122,7 +123,8 @@ impl AdvancedAi {
             .map(|target| {
                 json!([
                     target.as_str(),
-                    learned_clock::turns_left(g, pid, target, yields).map(|turns| round(turns, 2)),
+                    learned_clock::turns_left(g, pid, target, yields, &seat)
+                        .map(|turns| round(turns, 2)),
                 ])
             })
             .collect();
@@ -167,6 +169,31 @@ impl AdvancedAi {
 
     /// The names of every regime's readings, in the order a probe lists
     /// their values.
+    /// Nanoseconds one seat's readings take: what its roads share, then the
+    /// Science, Culture, Religion and Diplomacy roads' own. For counting what
+    /// a published clock costs; call it under the caller's query memo.
+    pub fn victory_clock_reading_costs(g: &Game, pid: usize) -> [u128; 5] {
+        let mut costs = [0; 5];
+        let yields = empire_yields(g, pid);
+        let start = std::time::Instant::now();
+        let seat = Seat::read(g, pid);
+        costs[0] = start.elapsed().as_nanos();
+        for (slot, target) in [
+            VictoryTarget::Science,
+            VictoryTarget::Culture,
+            VictoryTarget::Religion,
+            VictoryTarget::Diplomacy,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let start = std::time::Instant::now();
+            std::hint::black_box(learned_clock::readings(g, pid, target, yields, &seat));
+            costs[slot + 1] = start.elapsed().as_nanos();
+        }
+        costs
+    }
+
     pub fn victory_clock_reading_names() -> Value {
         Regime::ALL
             .iter()

@@ -26,6 +26,8 @@ except ImportError:  # the fit itself needs numpy; the record's checks do not
 RECORD = os.path.join(TOOLS, "victory_clock_fit", "clock_model.json")
 TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_model.rs")
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
+# The site's table in other shapes: scored, never fitted on, and not published to.
+OTHER_TABLES = ("site-4p", "site-8p", "site-standard")
 
 
 def record():
@@ -85,23 +87,63 @@ class RecordTest(unittest.TestCase):
             self.assertTrue(all(len(row) == width + 1 for row in model["hidden"]), regime)
             self.assertTrue(all(scale > 0 for scale in model["scale"]), regime)
 
-    def test_the_fitted_clocks_beat_the_published_ones_on_the_games_held_out(self):
+    def test_the_fitted_clocks_beat_the_forecasters_on_the_games_held_out(self):
         """What the write-up says of the fit, read off the record it cites."""
         held = record()["held_out"]
         before, after = held["before"], held["after"]
-        self.assertGreaterEqual(held["games"], 200)
-        # The winner's own clock: closer by half, and there to be read.
-        self.assertLess(after["winner_mean"], 0.5 * before["winner_mean"])
-        self.assertLess(after["winner_unpriced"], 0.1)
-        self.assertGreater(before["winner_unpriced"], 0.3)
+        self.assertGreaterEqual(held["games"], 500)
+        # The winner's own clock: about a third of the miss, and there to be read.
+        self.assertLess(after["winner_mean"], 0.4 * before["winner_mean"])
+        self.assertLess(after["winner_unpriced"], 0.02)
+        self.assertGreater(before["winner_unpriced"], 0.5)
+        for road, scores in after["roads"].items():
+            self.assertLess(scores["mean"], 0.55 * before["roads"][road]["mean"], road)
         # The soonest clock on the table against the turn the game really ended.
-        self.assertLess(after["phases"]["all"]["mean"], 0.75 * before["phases"]["all"]["mean"])
-        self.assertGreater(after["phases"]["all"]["right"], 2 * before["phases"]["all"]["right"])
-        self.assertLess(abs(after["phases"]["all"]["bias"]), 5.0)
-        for field, scores in held["by_field"].items():
-            self.assertLess(scores["after"]["winner_mean"], scores["before"]["winner_mean"], field)
-            self.assertLess(scores["after"]["phases"]["all"]["mean"],
-                            scores["before"]["phases"]["all"]["mean"], field)
+        table_before, table_after = before["phases"]["all"], after["phases"]["all"]
+        self.assertLess(table_after["mean"], 0.65 * table_before["mean"])
+        self.assertGreater(table_after["right"], 2.5 * table_before["right"])
+        self.assertLess(abs(table_after["bias"]), 4.0)
+        self.assertGreater(table_before["bias"], 10.0)
+        for phase, scores in after["phases"].items():      # at every stage of a game
+            if scores["n"] >= 50:
+                self.assertLess(scores["mean"], before["phases"][phase]["mean"], phase)
+
+    def test_the_fit_is_published_only_at_the_table_it_was_made_at(self):
+        """A fit is of one table. At every other shape it was checked on it lost to the
+        forecaster on the winner's own clock or on the table's soonest, so the engine publishes
+        it at the fitted table and nowhere else."""
+        rec = record()
+        self.assertEqual(rec["fitted_on"], ["site"])
+        self.assertEqual(rec["table"], {"seats": 6, "speed": "online", "turn_limit": 250})
+        with open(READINGS) as handle:
+            source = handle.read()
+        self.assertIn(f"const FITTED_SEATS: usize = {rec['table']['seats']};", source)
+        self.assertIn(f"const FITTED_TURN_LIMIT: f64 = {rec['table']['turn_limit']}.0;", source)
+        for field in OTHER_TABLES:
+            scores = rec["held_out"]["by_field"][field]
+            before, after = scores["before"], scores["after"]
+            worse = max(after["winner_mean"] - before["winner_mean"],
+                        after["phases"]["all"]["mean"] - before["phases"]["all"]["mean"])
+            self.assertGreater(worse, 2.0, field)
+
+    def test_another_pool_of_agents_is_read_by_the_site_tables_habits(self):
+        """The screen's seats are random draws of genes, not the roster. Their winner's clock
+        is still closer than the forecaster's, and the table's soonest clock runs early: the
+        fit expects a seat to finish the way a roster agent would."""
+        scores = record()["held_out"]["by_field"]["screen"]
+        before, after = scores["before"], scores["after"]
+        self.assertLess(after["winner_mean"], before["winner_mean"])
+        self.assertGreater(after["phases"]["all"]["mean"], before["phases"]["all"]["mean"])
+        self.assertLess(after["phases"]["all"]["bias"], -10.0)
+
+    def test_the_record_is_strict_json(self):
+        """The engine's tests read the record too, and their parser takes no bare NaN."""
+        def refuse(name):
+            raise AssertionError(f"the record holds a bare {name}")
+        with open(RECORD) as handle:
+            json.load(handle, parse_constant=refuse)
+        self.assertEqual(emit.plain({"mean": float("nan"), "rows": [1.5, float("inf")]}),
+                         {"mean": None, "rows": [1.5, None]})
 
     def test_a_written_number_is_never_a_named_constant(self):
         self.assertNotEqual(emit.rounded(math.log(2)), float(f"{math.log(2):.6g}"))
@@ -155,6 +197,36 @@ class FitTest(unittest.TestCase):
         model = emit.tidy(fitting.fit_regime(x, y, obs, censored_weight=0.1, hidden=4, epochs=20))
         for row, answer in zip(x[:25], fitting.turns(model, x[:25])):
             self.assertAlmostEqual(turns(model, list(row), 3.0), float(answer), delta=1e-9 * (1 + answer))
+
+    def test_the_likeliest_of_several_starts_is_kept(self):
+        import fitting
+        x, y, obs, _ = self.games(5, rows=3000)
+        bent = y + np.where(obs, 0.4 * np.tanh(2.0 * x[:, 2]), 0.0)
+        model = fitting.fit_regime(x, bent, obs, censored_weight=1.0, hidden=4, epochs=20, seeds=(1, 2, 3))
+        self.assertEqual(sorted(model["likelihood"]), ["1", "2", "3"])
+        self.assertEqual(model["likelihood"][str(model["seed"])], max(model["likelihood"].values()))
+        one = fitting.fit_regime(x, bent, obs, censored_weight=1.0, hidden=4, epochs=20, seed=model["seed"])
+        self.assertEqual(one["hidden"], model["hidden"])
+
+    def test_a_fit_over_two_tables_is_refused(self):
+        import fit
+        from types import SimpleNamespace
+        games = [{"players": 6, "speed": "online", "limit": 250}] * 3
+        one = SimpleNamespace(games=games)
+        self.assertEqual(fit.table(one, [True] * 3), {"seats": 6, "speed": "online", "turn_limit": 250})
+        two = SimpleNamespace(games=games + [{"players": 4, "speed": "online", "limit": 250}])
+        self.assertEqual(fit.table(two, [True] * 3 + [False])["seats"], 6)
+        with self.assertRaises(SystemExit):
+            fit.table(two, [True] * 4)
+
+    def test_the_games_a_weight_is_chosen_on_are_not_the_games_held_out(self):
+        import corpus
+        seeds = np.arange(20261222100000, 20261222104000)
+        held, aside = corpus.held_out(seeds), corpus.set_aside(seeds)
+        self.assertAlmostEqual(aside.mean(), 0.2, delta=0.03)
+        # Independent of the hold-out: about a fifth of either side of it.
+        self.assertAlmostEqual(aside[held].mean(), aside[~held].mean(), delta=0.05)
+        self.assertTrue((corpus.set_aside(seeds[::-1])[::-1] == aside).all())
 
     def test_held_out_games_are_chosen_by_seed(self):
         import corpus

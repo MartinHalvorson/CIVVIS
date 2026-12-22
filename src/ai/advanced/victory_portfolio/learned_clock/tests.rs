@@ -26,6 +26,43 @@ fn world(speed: &str, limit: u32) -> Game {
     })
 }
 
+fn table(seats: usize, speed: &str, limit: u32) -> Game {
+    Game::new_with(GameOptions {
+        speed: speed.into(),
+        ..GameOptions::new(seats, 60, 38, 914_356_900, limit, 0)
+    })
+}
+
+/// The recorded games were all played by the engine, six majors at Online
+/// speed. On four seats, on eight and at Standard speed the same fit was
+/// further from the real ending than the forecaster, so it is published
+/// nowhere else.
+#[test]
+fn the_fit_speaks_only_for_a_game_at_the_recorded_table() {
+    let record = record();
+    assert_eq!(record["table"]["seats"].as_u64(), Some(FITTED_SEATS as u64));
+    assert_eq!(
+        record["table"]["turn_limit"].as_f64(),
+        Some(FITTED_TURN_LIMIT)
+    );
+    assert!(fitted_for(&table(FITTED_SEATS, "online", 250)));
+    assert!(!fitted_for(&table(4, "online", 250)));
+    assert!(!fitted_for(&table(8, "online", 250)));
+    assert!(!fitted_for(&table(FITTED_SEATS, "quick", 330)));
+    assert!(!fitted_for(&table(FITTED_SEATS, "standard", 500)));
+    let mut short = table(FITTED_SEATS, "online", 250);
+    short.players[5].alive = false;
+    assert!(fitted_for(&short), "a seat lost is still a seat dealt");
+    let mut mirrored = table(FITTED_SEATS, "online", 250);
+    std::sync::Arc::make_mut(&mut mirrored.observed_public_empire_stats)
+        .entry(1)
+        .or_default();
+    assert!(
+        !fitted_for(&mirrored),
+        "a host's game is not a recorded one"
+    );
+}
+
 #[test]
 fn the_table_is_the_recorded_fit() {
     let record = record();
@@ -200,8 +237,9 @@ fn a_fresh_board_gives_every_reading_its_regime_names() {
         g.remove_unit(settler);
     }
     let yields = empire_yields(&g, 0);
+    let seat = Seat::read(&g, 0);
     for target in VictoryTarget::ALL {
-        let Some(read) = readings(&g, 0, target, yields) else {
+        let Some(read) = readings(&g, 0, target, yields, &seat) else {
             continue;
         };
         assert_eq!(read.regime.target(), target);
@@ -219,13 +257,16 @@ fn a_fresh_board_gives_every_reading_its_regime_names() {
         );
     }
     assert_eq!(
-        readings(&g, 0, VictoryTarget::Religion, yields).map(|read| read.regime),
+        readings(&g, 0, VictoryTarget::Religion, yields, &seat).map(|read| read.regime),
         Some(Regime::ReligionOpen),
         "no religion yet, and one still to be founded"
     );
     assert_eq!(
-        readings(&g, 0, VictoryTarget::Diplomacy, yields).map(|read| read.regime),
+        readings(&g, 0, VictoryTarget::Diplomacy, yields, &seat).map(|read| read.regime),
         Some(Regime::DiplomacyOpen)
     );
-    assert_eq!(readings(&g, 0, VictoryTarget::Domination, yields), None);
+    assert_eq!(
+        readings(&g, 0, VictoryTarget::Domination, yields, &seat),
+        None
+    );
 }

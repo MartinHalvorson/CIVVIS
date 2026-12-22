@@ -11,9 +11,14 @@
 //! from the authoritative board at the start of the turn, which is the board
 //! a watched table publishes its clocks from.
 //!
-//! `--time-clocks yes` also times, on every sampled turn, what publishing a
-//! seat's clocks costs beside the forecaster alone, and reports both for
-//! the game on standard error.
+//! `--time-clocks yes` also times, on every sampled turn, what publishing the
+//! whole table's clocks costs beside the forecaster alone (each under one
+//! query memo, as the server's state document prices them), and reports both
+//! for the game on standard error.
+//!
+//! `--players`, `--speed`, `--map` and `--victories` (the victories left on,
+//! by name and comma) play the site's table in another shape, to check a fit
+//! on games it never saw.
 //!
 //! Fields (`--field`):
 //! - `site`: the world a first visit to civvis.ai opens on, six majors on a
@@ -115,6 +120,8 @@ fn main() {
         "--speed",
         "--difficulty",
         "--players",
+        "--map",
+        "--victories",
         "--time-clocks",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
@@ -134,9 +141,17 @@ fn main() {
     let speed_id = option(&args, "--speed", "online");
     let difficulty = option(&args, "--difficulty", "prince");
     let players: usize = number(&args, "--players", "6");
+    let map = MapScript::from_id(&option(&args, "--map", "continents")).expect("unknown map");
+    let victories = option(&args, "--victories", "");
+    let victories =
+        (!victories.is_empty()).then(|| VictoryConditions::parse(&victories).expect("--victories"));
     let time_clocks = option(&args, "--time-clocks", "no") == "yes";
     assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
     assert!(matches!(field.as_str(), "site" | "screen"), "unknown field");
+    assert!(
+        field == "site" || (map == MapScript::Continents && victories.is_none()),
+        "the screen brings its own map and victories"
+    );
     let speed = GameSpeed::from_id(&speed_id).expect("unknown speed");
     let output = Mutex::new(io::stdout());
     civvis::parallel::map(games, jobs, |index| {
@@ -147,21 +162,23 @@ fn main() {
             let size = MapSize::for_players(players);
             let topology = MapTopology::Planet;
             let (width, height) = size.dimensions(topology);
+            let options = GameOptions::new(
+                players,
+                width,
+                height,
+                seed,
+                speed.turn_limit(),
+                size.default_city_states,
+            );
             let game = Game::new_with(GameOptions {
-                map_script: MapScript::Continents,
+                map_script: map,
                 map_topology: topology,
                 map_poles: MapPoles::Poles,
                 difficulty: difficulty.clone(),
                 speed: speed.id().to_string(),
                 randomize_civs: true,
-                ..GameOptions::new(
-                    players,
-                    width,
-                    height,
-                    seed,
-                    speed.turn_limit(),
-                    size.default_city_states,
-                )
+                victory_conditions: victories.unwrap_or(options.victory_conditions),
+                ..options
             });
             let mut ais: Vec<Box<dyn Ai + Send>> = game
                 .players
@@ -237,9 +254,11 @@ fn main() {
         let mut pulse: Vec<Vec<Value>> = vec![Vec::new(); majors.len()];
         let mut samples = Vec::new();
         let mut observed_turn = None;
-        // Nanoseconds spent publishing a seat's clocks and on the forecaster
-        // alone, and the seats timed.
+        // Nanoseconds spent publishing a table's clocks and on the forecaster
+        // alone, and the frames timed.
         let mut timing = (0u128, 0u128, 0u32);
+        // Of that, the readings: what a seat's roads share, then each road's.
+        let mut reading_costs = [0u128; 5];
         while game.winner.is_none() && game.turn <= game.max_turns {
             if observed_turn != Some(game.turn) {
                 observed_turn = Some(game.turn);
@@ -247,21 +266,43 @@ fn main() {
                     pulse[index].push(json!(AdvancedAi::victory_clock_pulse(&game, pid)));
                 }
                 if time_clocks && game.turn.is_multiple_of(every) {
-                    for &pid in &majors {
-                        // Once to warm whatever either keeps, then the count.
-                        for counted in [false, true] {
-                            let start = std::time::Instant::now();
-                            std::hint::black_box(AdvancedAi::victory_forecasts_growing(
-                                &game, pid, 1.5,
-                            ));
-                            let forecaster = start.elapsed().as_nanos();
-                            let start = std::time::Instant::now();
-                            std::hint::black_box(AdvancedAi::victory_clocks(&game, pid));
-                            if counted {
-                                timing.0 += start.elapsed().as_nanos();
-                                timing.1 += forecaster;
-                                timing.2 += 1;
+                    // A frame prices every seat under one memo, as the
+                    // server's state document does. Once to warm whatever
+                    // either keeps beyond the memo, then the count.
+                    for counted in [false, true] {
+                        let start = std::time::Instant::now();
+                        {
+                            let _memo = game.query_memo();
+                            for &pid in &majors {
+                                std::hint::black_box(AdvancedAi::victory_forecasts_growing(
+                                    &game, pid, 1.5,
+                                ));
                             }
+                        }
+                        let forecaster = start.elapsed().as_nanos();
+                        let start = std::time::Instant::now();
+                        {
+                            let _memo = game.query_memo();
+                            for &pid in &majors {
+                                std::hint::black_box(AdvancedAi::victory_clocks(&game, pid));
+                            }
+                        }
+                        if counted {
+                            timing.0 += start.elapsed().as_nanos();
+                            timing.1 += forecaster;
+                            timing.2 += 1;
+                        }
+                    }
+                    // The readings by part, after the forecaster has asked
+                    // the board what it asks, as when a clock is published.
+                    let _memo = game.query_memo();
+                    for &pid in &majors {
+                        std::hint::black_box(AdvancedAi::victory_forecasts_growing(
+                            &game, pid, 1.5,
+                        ));
+                        let costs = AdvancedAi::victory_clock_reading_costs(&game, pid);
+                        for (total, cost) in reading_costs.iter_mut().zip(costs) {
+                            *total += cost;
                         }
                     }
                 }
@@ -286,6 +327,7 @@ fn main() {
             "players": majors.len(), "majors": majors,
             "width": game.map.width, "height": game.map.height,
             "max_turns": game.max_turns, "speed": game.speed,
+            "map": game.map_script.id(),
             "difficulty": game.difficulty,
             "victories": VictoryConditions::NAMES
                 .iter()
@@ -308,12 +350,18 @@ fn main() {
             started.elapsed().as_secs_f64()
         );
         if timing.2 > 0 {
-            let seats = f64::from(timing.2) * 1000.0;
+            let frames = f64::from(timing.2) * 1000.0;
             eprintln!(
-                "seed {seed} clocks: {:.1} us a seat published, {:.1} us the forecaster alone, {} seats timed",
-                timing.0 as f64 / seats,
-                timing.1 as f64 / seats,
-                timing.2
+                "seed {seed} clocks: {:.1} us a frame published, {:.1} us the forecaster alone, {} frames of {} seats timed; readings shared {:.1}, science {:.1}, culture {:.1}, religion {:.1}, diplomacy {:.1}",
+                timing.0 as f64 / frames,
+                timing.1 as f64 / frames,
+                timing.2,
+                majors.len(),
+                reading_costs[0] as f64 / frames,
+                reading_costs[1] as f64 / frames,
+                reading_costs[2] as f64 / frames,
+                reading_costs[3] as f64 / frames,
+                reading_costs[4] as f64 / frames,
             );
         }
     });

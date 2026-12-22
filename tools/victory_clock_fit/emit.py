@@ -89,9 +89,21 @@ def rust(models):
     return "\n".join(lines) + "\n"
 
 
+def plain(value):
+    """A record as strict JSON holds it: a figure nothing was measured for (a road no game of
+    a field was won by) is null, where Python would write a bare NaN."""
+    if isinstance(value, dict):
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
 def write(record, json_path, rust_path):
     with open(json_path, "w") as handle:
-        json.dump(record, handle, indent=1, sort_keys=True)
+        json.dump(plain(record), handle, indent=1, sort_keys=True, allow_nan=False)
         handle.write("\n")
     with open(rust_path, "w") as handle:
         handle.write(rust(record["models"]))

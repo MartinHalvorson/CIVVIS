@@ -146,20 +146,37 @@ def fit_network(z, y, obs, wt, linear, bias, sigma, hidden=8, epochs=120, rate=0
     return P["lin"], np.array(rows), P["W2"], float(P["b2"]), float(np.exp(P["s"]))
 
 
-def fit_regime(x, y, obs, censored_weight, hidden=8, ridge=1.0, seed=1, epochs=120):
-    """One regime's model as plain lists, the shape `clock_model.json` holds."""
+def fit_regime(x, y, obs, censored_weight, hidden=8, ridge=1.0, seed=1, epochs=120, row_weight=None,
+               seeds=None):
+    """One regime's model as plain lists, the shape `clock_model.json` holds. `row_weight`
+    scales single rows, for games that should count for less than the others.
+
+    A network's start is drawn at random, and some draws never leave the straight line they
+    start from. With `seeds` the network is fitted from each of them and the one the fitted
+    rows are likeliest under is kept."""
     fr = frame(x)
     z = inputs(fr, x)
     wt = np.where(obs, 1.0, censored_weight)
+    if row_weight is not None:
+        wt = wt * row_weight
     if censored_weight <= 0:
         keep = obs.astype(bool)
         z, y, obs, wt = z[keep], y[keep], obs[keep], wt[keep]
     linear, bias, sigma = fit_linear(z, y, obs, wt, ridge=ridge)
     rows, out = np.zeros((0, z.shape[1] + 1)), np.zeros(0)
+    likelihood = {}
     if hidden > 0:
-        linear, rows, out, bias, sigma = fit_network(z, y, obs, wt, linear, bias, sigma,
-                                                     hidden=hidden, seed=seed, epochs=epochs)
+        best = None
+        for start in seeds or (seed,):
+            net = fit_network(z, y, obs, wt, linear, bias, sigma, hidden=hidden, seed=start,
+                              epochs=epochs)
+            mu = z @ net[0] + np.tanh(z @ net[1][:, :-1].T + net[1][:, -1]) @ net[2] + net[3]
+            likelihood[start] = log_likelihood(mu, np.log(net[4]), y, obs, wt) / float(wt.sum())
+            if best is None or likelihood[start] > likelihood[best[0]]:
+                best = (start, net)
+        seed, (linear, rows, out, bias, sigma) = best
     return {
+        "seed": int(seed), "likelihood": {str(k): float(v) for k, v in likelihood.items()},
         "index": [int(i) for i in fr["index"]],
         "low": [float(v) for v in fr["low"]], "high": [float(v) for v in fr["high"]],
         "mean": [float(v) for v in fr["mean"]], "scale": [float(v) for v in fr["scale"]],
