@@ -129,6 +129,28 @@ for _, case in ipairs({
 	check(case[1] .. " opens no session", #held.sessions, 0)
 end
 
+-- `friendship-asks-the-neutral`: with the key on a Neutral rival is asked,
+-- under its own reason; an Unfriendly one still is not.
+CivvisControlConfig.FriendshipAsksNeutral = true
+local neutral, neutralPlayer = fixture({ stateIndex = 0 })
+asked, reason = ask(neutralPlayer, 15, 50)
+check("the key asks a neutral rival", asked, true)
+check("the neutral ask has its own reason", reason, "friendship_asked_neutral")
+check("the neutral ask opens one session", #neutral.sessions, 1)
+check("the neutral ask is DECLARE_FRIEND", neutral.sessions[1].name, "DECLARE_FRIEND")
+asked, reason = ask(neutralPlayer, 15, 51)
+check("a repeat neutral ask is held", reason, "friendship_cooldown")
+-- The rival turned Friendly the turn after: that ask is not on the same clock.
+local warmed, warmedPlayer = fixture()
+asked, reason = ask(warmedPlayer, 15, 51)
+check("a rival Friendly the next turn is asked at once", asked, true)
+check("the friendly ask keeps its reason", reason, "friendship_asked")
+local cold, coldPlayer = fixture({ stateIndex = 2 })
+asked, reason = ask(coldPlayer, 16, 50)
+check("the key does not ask an unfriendly rival", reason, "friendship_not_friendly")
+check("the unfriendly rival opens no session", #cold.sessions, 0)
+CivvisControlConfig.FriendshipAsksNeutral = nil
+
 -- An unmapped rival is named, not guessed.
 local unmapped, unmappedPlayer = fixture()
 asked, reason = ask(unmappedPlayer, -1, 40)

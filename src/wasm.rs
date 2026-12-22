@@ -70,6 +70,10 @@ thread_local! {
     /// the same map for ever. The page sends one seed per load and the first
     /// request to need a world uses it.
     static OPENING_SEED: Cell<u64> = const { Cell::new(1) };
+    /// Remembered byte length of the last `/state` JSON reply so subsequent
+    /// frame serializations reserve close to the final size on the first try
+    /// instead of doubling from 4 KB 7-8 times per turn.
+    static LAST_STATE_JSON_LEN: Cell<usize> = const { Cell::new(16 * 1024) };
 }
 
 /// The world a page opens on before anybody has visited the lobby.
@@ -711,8 +715,8 @@ fn sized(bytes: Vec<u8>) -> *mut u8 {
 
 /// Serialise `value` directly after a 4-byte length prefix so large frame
 /// documents never allocate a second copy in linear memory.
-fn sized_json(value: &Value) -> *mut u8 {
-    let mut out = Vec::with_capacity(4096);
+fn sized_json(value: &Value, hint: usize, record_state_len: bool) -> *mut u8 {
+    let mut out = Vec::with_capacity(hint.max(4096));
     out.extend_from_slice(&[0u8; 4]);
     if let Err(error) = serde_json::to_writer(&mut out, value) {
         out.truncate(4);
@@ -721,6 +725,13 @@ fn sized_json(value: &Value) -> *mut u8 {
     }
     let len = (out.len() - 4) as u32;
     out[..4].copy_from_slice(&len.to_le_bytes());
+    if record_state_len {
+        let next_hint = out
+            .len()
+            .saturating_add(out.len() >> 4)
+            .clamp(4096, 2 * 1024 * 1024);
+        LAST_STATE_JSON_LEN.with(|held| held.set(next_hint));
+    }
     leak(out)
 }
 
@@ -785,9 +796,16 @@ pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
         OPENING_SEED.with(|held| held.set(seed));
     }
 
+    let path = request_path(target);
+    let is_state = path == "/state";
+    let hint = match path {
+        "/state" => LAST_STATE_JSON_LEN.with(Cell::get),
+        "/rules" | "/pedia" | "/gene-program" => 65_536,
+        _ => 4_096,
+    };
     let answer = route(method, target, body);
     drop(parsed);
-    sized_json(&answer)
+    sized_json(&answer, hint, is_state)
 }
 
 // The opening world's own contract — that it is six majors on a Continents

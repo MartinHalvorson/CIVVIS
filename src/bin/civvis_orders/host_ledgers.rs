@@ -568,3 +568,124 @@ impl DeclarationLedger {
             .collect()
     }
 }
+
+/// Same-turn cache of each host city's non-empty `buildable` menu.
+///
+/// Replan frames (`frame >= 1`, notably `reason = "production"`) can export
+/// `buildable: []` for every city while Civ VI's build queue is transitioning.
+/// Because `host_menus_from` treats an empty menu as "no gate", rebuilding a
+/// fresh board from that empty list drops the positive production gate and lets
+/// the decider emit unbuildable items (`PROJECT_REPAIR_OUTER_DEFENSES`,
+/// `UNIT_MODERN_ARMOR`, `UNIT_SPY`, etc.) that Civ VI refuses with
+/// `civvis_build_unplayable`, leaving cities idle on `producing=nothing`.
+/// Across 14 live `civvis-t12-*` games (2026-12-20..22), 36 of 36
+/// `civvis_build_unplayable` events occurred on `frame >= 1` with an empty
+/// `buildable` menu.
+///
+/// Carrying the last non-empty `buildable` menu observed for each city on the
+/// same turn preserves the host's positive gate across transient empty replan
+/// frames and resets immediately when the turn changes.
+#[derive(Default)]
+pub(super) struct HostCityBuildableMenus {
+    turn: Option<u32>,
+    menus: std::collections::BTreeMap<i64, Vec<civvis::mirror::StateMenuItem>>,
+}
+
+impl HostCityBuildableMenus {
+    pub(super) fn carry_or_record(&mut self, state: &mut civvis::mirror::StateSnapshot) {
+        if self.turn != Some(state.turn) {
+            self.turn = Some(state.turn);
+            self.menus.clear();
+        }
+        for city in &mut state.cities {
+            let has_items = city
+                .buildable
+                .as_ref()
+                .is_some_and(|items| !items.is_empty());
+            if has_items {
+                if let Some(items) = city.buildable.as_ref() {
+                    self.menus.insert(city.id, items.clone());
+                }
+            } else if let Some(cached) = self.menus.get(&city.id) {
+                city.buildable = Some(cached.clone());
+            }
+        }
+        let owned: std::collections::BTreeSet<i64> =
+            state.cities.iter().map(|city| city.id).collect();
+        self.menus.retain(|city_id, _| owned.contains(city_id));
+    }
+}
+
+#[cfg(test)]
+mod buildable_menu_cache_tests {
+    use super::*;
+
+    fn state_with_city(
+        turn: u32,
+        city_id: i64,
+        items: Option<&[&str]>,
+    ) -> civvis::mirror::StateSnapshot {
+        let menu = items.map(|list| {
+            list.iter()
+                .map(|tag| serde_json::json!({"t": tag, "c": 99.0, "p": 3.0}))
+                .collect::<Vec<_>>()
+        });
+        let city = serde_json::json!({
+            "id": city_id,
+            "name": "Pella",
+            "x": 14,
+            "y": 13,
+            "pop": 5,
+            "buildable": menu,
+        });
+        serde_json::from_value(serde_json::json!({
+            "turn": turn,
+            "cities": [city],
+        }))
+        .expect("minimal state snapshot")
+    }
+
+    #[test]
+    fn empty_replan_frame_on_same_turn_inherits_non_empty_buildable_menu() {
+        let mut cache = HostCityBuildableMenus::default();
+        let mut frame0 =
+            state_with_city(221, 65536, Some(&["UNIT_BUILDER", "DISTRICT_NEIGHBORHOOD"]));
+        cache.carry_or_record(&mut frame0);
+
+        let mut frame3 = state_with_city(221, 65536, Some(&[]));
+        cache.carry_or_record(&mut frame3);
+        let carried: Vec<&str> = frame3.cities[0]
+            .buildable
+            .as_deref()
+            .unwrap()
+            .iter()
+            .map(|row| row.t.as_str())
+            .collect();
+        assert_eq!(carried, vec!["UNIT_BUILDER", "DISTRICT_NEIGHBORHOOD"]);
+
+        let mut frame4_none = state_with_city(221, 65536, None);
+        cache.carry_or_record(&mut frame4_none);
+        assert_eq!(frame4_none.cities[0].buildable.as_deref().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn fresher_non_empty_frame_updates_cache_and_new_turn_clears_it() {
+        let mut cache = HostCityBuildableMenus::default();
+        let mut frame0 = state_with_city(221, 65536, Some(&["UNIT_BUILDER"]));
+        cache.carry_or_record(&mut frame0);
+
+        let mut frame1 = state_with_city(221, 65536, Some(&["UNIT_BUILDER", "UNIT_TRADER"]));
+        cache.carry_or_record(&mut frame1);
+
+        let mut frame2 = state_with_city(221, 65536, Some(&[]));
+        cache.carry_or_record(&mut frame2);
+        assert_eq!(frame2.cities[0].buildable.as_deref().unwrap().len(), 2);
+
+        let mut next_turn = state_with_city(222, 65536, Some(&[]));
+        cache.carry_or_record(&mut next_turn);
+        assert!(
+            next_turn.cities[0].buildable.as_deref().unwrap().is_empty(),
+            "cache must never bleed across turns"
+        );
+    }
+}

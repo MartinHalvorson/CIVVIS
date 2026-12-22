@@ -152,3 +152,31 @@ fn an_immediate_home_threat_suspends_preparation() {
     assert_eq!(ai.air_surge_research_goal(&g, 0), None);
     assert!(!ai.air_surge_production(&mut g, 0));
 }
+
+#[test]
+fn frontier_threat_in_larger_empire_keeps_safe_interior_city_arming_air_readiness() {
+    let (mut g, mut ai, first, second) = fixture();
+    let interior = g.found_city_for(0, (2, 4), None);
+    g.at_war.insert((0, 1));
+    let pos = g.cities[&second].pos;
+    g.spawn_test_unit("modern_armor", 1, (pos.0 + 1, pos.1));
+    g.spawn_test_unit("modern_armor", 1, (pos.0, pos.1 + 1));
+    let threatened = ai
+        .threatened_city(&g, 0)
+        .expect("frontier city should be threatened");
+    assert_eq!(threatened, second);
+    assert!(ai.domination_air_readiness_active(&g, 0));
+    assert!(ai.air_surge_production(&mut g, 0));
+    assert!(
+        g.cities[&second].queue.is_empty(),
+        "threatened frontier city must stay free for defense"
+    );
+    let queued_safe = [first, interior]
+        .into_iter()
+        .find(|cid| !g.cities[cid].queue.is_empty())
+        .expect("a safe interior city should queue the readiness Aerodrome");
+    assert!(matches!(
+        g.cities[&queued_safe].queue.first(),
+        Some(Item::District { district, .. }) if district == "aerodrome"
+    ));
+}
