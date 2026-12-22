@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Context ColorSet="BodyTextCool" Style="FontNormal16" FontStyle="Shadow">
   <GridButton ID="RivalsButton" Size="160,34" Style="TabButton" FontSize="14"
-              TextOffset="0,2" String="CIVVIS Rivals" Hidden="1"/>
+              TextOffset="0,2" String="CIVVIS AI fix" Hidden="1"/>
   <Grid ID="Report" Size="540,430" Anchor="C,C" Style="EventPopupFrame" Hidden="1" ConsumeMouse="1">
     <Box Size="516,406" Anchor="C,C" Color="12,28,43,255"/>
     <Label Anchor="L,T" Offset="32,29" Style="FontNormal14" FontStyle="Bold"
-           Color="226,195,125,255" String="C I V V I S     /     R I V A L S"/>
+           Color="226,195,125,255" String="C I V V I S     /     A I   F I X"/>
     <Label ID="Connection" Anchor="R,T" Offset="110,29" Style="FontNormal14"
            Color="128,215,203,255" TruncateWidth="230" ConsumeMouse="1" String=""/>
     <GridButton ID="Close" Anchor="R,T" Offset="22,20" Size="72,30" Style="TabButton"
