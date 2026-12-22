@@ -864,6 +864,55 @@ class Drawn(InChrome):
             self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
         self.assertEqual(len(bars["bars"]), len(sure))
 
+    #: Every fold open, and the frame after it, when a box has been measured.
+    SETTLED = """document.querySelectorAll("details").forEach((fold) => { fold.open = true; });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));"""
+    #: A box's hidden pixels, whether its table is laid out down, and each
+    #: row's figures in sight, by the name they stand under.
+    TABLE = """(box) => [box.scrollWidth - box.clientWidth, box.classList.contains("is-stacked"),
+        [...box.querySelectorAll("tbody tr")].map((row) => [...row.cells].filter((cell) => cell.offsetWidth)
+            .map((cell) => [cell.dataset.group || "", cell.dataset.label || "", cell.textContent]))]"""
+
+    def test_a_table_too_wide_for_the_window_is_laid_out_down(self):
+        # Until 2026-12-22 a phone had 148 to 1,197 px of each of seventeen
+        # tables off its edge, and a desktop some of five.
+        heads = ["Week of", "Games", "Won", "Cities at 50", "Rival at 50", "Invaded before 50", "Capped at 100", "Short at 100"]
+        for width in (390, 1440):
+            self.panels(width)
+            hidden, stacked, rows = json.loads(self.dev.evaluate(f"""(async () => {{ {self.SETTLED}
+                return JSON.stringify(({self.TABLE})(document.getElementById("civ-gap-figures"))); }})()"""))
+            self.assertLessEqual(hidden, 1, width)
+            self.assertEqual(stacked, width == 390, width)
+            # The newest week first. No game here has a science mark, and on
+            # a phone what there is no figure for is not a line.
+            newest = rows[0]
+            self.assertEqual(newest[0][2], "Nov 16", width)
+            self.assertEqual(newest[1][2], "4", width)
+            if width == 390:
+                self.assertEqual([name for _, name, _ in newest], ["", *heads[1:]])
+                self.assertNotIn("\u2013", [figure for *_, figure in newest])
+            else:
+                self.assertIn("\u2013", [figure for *_, figure in newest])
+        self.assertEqual(self.dev.console, [])
+
+    def test_a_table_s_grouped_columns_open_a_line_with_their_heading(self):
+        # The figures' table has two heads, one over the other; a figure that
+        # comes after the box was measured is measured again.
+        self.panels(390)
+        hidden, stacked, rows = json.loads(self.dev.evaluate(f"""(async () => {{ {self.SETTLED}
+            const table = document.getElementById("res-summary"), box = table.closest(".res-scroll");
+            for (let at = box; at; at = at.parentElement) at.hidden = false;
+            const row = table.tBodies[0].insertRow();
+            for (const text of ["Science", "634", "73.5%", "619", "15", "186", "191\u2013195", "\u2014", "55.0%", "210", "\u2014"]) row.insertCell().textContent = text;
+            {self.SETTLED}
+            return JSON.stringify(({self.TABLE})(box)); }})()"""))
+        self.assertLessEqual(hidden, 1)
+        self.assertTrue(stacked)
+        self.assertEqual([[group, name] for group, name, _ in rows[0]], [
+            ["", ""], ["CIVVIS vs Lv 8 Deity AI", "Games"], ["", "Share"], ["", "Deity AI won"], ["", "CIVVIS won"], ["", "Median turn"], ["", "Busiest span"],
+            # Its own first figure is one there is nothing to say of.
+            ["CIVVIS self-play", "Share"], ["", "Median turn"]])
+
     def test_a_week_s_share_has_its_range_and_a_thin_week_only_a_dot(self):
         won = self.panels(1440)["CIVVIS won"]
         weeks = [[row for row in self.rows if row[3] // 7 == week] for week in range(3)]
