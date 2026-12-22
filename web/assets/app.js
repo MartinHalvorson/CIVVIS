@@ -17308,7 +17308,8 @@ async function ensurePlanetGeometry() {
       // Only now can a tile be turned into a camera point, so an automatic
       // frame taken before the cells arrived was the whole-world fallback.
       // Take it again on the seat it was meant for.
-      if (pangaeaOverviewAutoFrame || (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
+      if (pangaeaOverviewAutoFrame || planetFacingOwed ||
+          (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
         setObservedPlayersView(false);
       draw(); drawMini();
     }
