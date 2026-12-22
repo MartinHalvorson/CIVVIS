@@ -969,7 +969,7 @@ squares still waiting.
 
 The picture once the camera has settled is the one a fresh painting gives. Late
 in a game, on six cameras: with full effects fewer than one pixel in a thousand
-differs, by at most 24 levels of 255; on a lean page about 1% do, by at most 58
+differs, by at most 27 levels of 255; on a lean page about 1% do, by at most 66
 and 1 to 3 on average, all of it edge softness along borders.
 
 `beta/globe_patches_test.py` holds it: the squares cover the globe and every
