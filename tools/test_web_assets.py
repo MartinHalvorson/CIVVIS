@@ -3001,6 +3001,13 @@ expect(near(held.y, zoomed.top + SKY_LABEL_TOP), "board name did not keep its pl
         project = source[start:source.index("// ------------------------------------------------------- turning it by hand", start)]
         start = source.index("const PLANET_MAJOR_CITY_LABEL_SCALE")
         names = source[start:source.index("// While the GPU turns the ground on every display refresh", start)]
+        # Where each territory's name belongs is worked out in the setup script.
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        ground = setup[setup.index("let PLANET_EMPIRE_GROUND = null;"):]
+        for name in ("planetEmpireLabelSpots", "planetEmpireGroundSpots"):
+            start = ground.index(f"function {name}(")
+            names += "\n" + ground[start:ground.index("\n}\n", start) + 3]
+        names += "\nlet PLANET_EMPIRE_GROUND = null;\n"
         scenarios = r'''
 let T = 1000;
 const performance = {now:() => T};

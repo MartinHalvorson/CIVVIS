@@ -688,7 +688,10 @@ class MinimapCorners(unittest.TestCase):
         const points = [];
         for (const vertex of vertices) { const point = azimuthalMiniScreenPoint(vertex, projection);
           if (!point) return []; points.push(point); }
-        return points;
+        // Since 2026-12-22 a cell wholly off the square is not given at all.
+        const off = (axis, middle, side) => points.every(p => side * (p[axis] - middle) >= projection.half + 1);
+        return off(0, projection.centerX, 1) || off(0, projection.centerX, -1) ||
+          off(1, projection.centerY, 1) || off(1, projection.centerY, -1) ? [] : points;
       }
       if (!vertices.some(vertex => dot3(vertex, projection.basis.out) >= 0) &&
           dot3(entry.cell.center, projection.basis.out) < 0) return [];
@@ -1752,9 +1755,10 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const reuse = [0, 0, 0];\n"
             "const cOut = planetMiniCellColor({pos:[0,0], c:'#5e9440', owner:0}, new Set(['0,0']), true, reuse);\n"
             "const colorInPlace = cOut === reuse && Math.round(cOut[0]) > 100;\n"
-            "let bgFills = 0, mainDraws = 0, DPR = 1, basisX = 1;\n"
+            "let bgFills = 0, bgRects = [], mainDraws = 0, DPR = 1, basisX = 1;\n"
+            "const planetMiniRgbStyle = packed => '#' + packed.toString(16).padStart(6, '0');\n"
             "const makeMiniCtx = (isBg) => ({ fillStyle:'', strokeStyle:'', lineWidth:1, lineJoin:'', globalAlpha:1,\n"
-            "  setTransform(){}, fillRect(){}, save(){}, restore(){}, beginPath(){}, clip(){}, rect(){}, arc(){}, closePath(){},\n"
+            "  setTransform(){}, fillRect(){ if (isBg) bgRects.push(this.fillStyle); }, save(){}, restore(){}, beginPath(){}, clip(){}, rect(){}, arc(){}, closePath(){},\n"
             "  fill(){ if (isBg) bgFills++; }, stroke(){}, drawImage(){ mainDraws++; } });\n"
             "let mx2 = makeMiniCtx(false);\n"
             "const document = { createElement: () => ({ width:0, height:0, getContext: () => makeMiniCtx(true) }) };\n"
@@ -1763,7 +1767,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  basis:{out:[basisX,0,0], right:[0,1,0], up:[0,0,1]}});\n"
             "const tileSight = () => ({turnVisible: new Set(['0,0'])});\n"
             "const entry = {key:'0,0', cell:{center:[1,0,0]}, tile:null, color:null};\n"
-            "const idx = {entries:[entry], coloured:null};\n"
+            "const sea = ['5,5', '6,6'].map(key => ({key, cell:{center:[1,0,0]}, tile:null, color:null}));\n"
+            "const idx = {entries:[sea[0], entry, sea[1]], coloured:null};\n"
             "const planetMiniCellIndex = () => idx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
             "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
@@ -1781,7 +1786,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "state = {view_player: null, cities: []}; TMAP = new Map([['0,0', {pos:[0,0], c:'#12305c', owner:0}]]);\n"
             "drawPlanetMini();\n"
             "const mini4Recolored = {bgFills, mainDraws};\n"
-            "console.log(JSON.stringify({palOk, star1, star2, colorInPlace, mini1, mini2Cached, mini3Rotated, mini4Recolored}));\n"
+            "console.log(JSON.stringify({palOk, star1, star2, colorInPlace, mini1, mini2Cached, mini3Rotated, mini4Recolored, bgRects}));\n"
         )
         self.assertTrue(out["palOk"])
         self.assertTrue(out["colorInPlace"])
@@ -1791,6 +1796,81 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["mini2Cached"], {"bgFills": 1, "mainDraws": 2})
         self.assertEqual(out["mini3Rotated"], {"bgFills": 2, "mainDraws": 3})
         self.assertEqual(out["mini4Recolored"], {"bgFills": 3, "mainDraws": 4})
+        # The commonest colour of the square is laid under the rest, not drawn cell by cell.
+        self.assertEqual(out["bgRects"], ["#07110f", "#d8c184"] * 3)
+
+    def test_a_minimap_cell_off_the_square_is_not_drawn(self):
+        out = node(
+            function("app_setup.js", "planetMiniCellShows") + "\n}\n"
+            "const projection = {kind:'azimuthal', half:50, centerX:60, centerY:50};\n"
+            "const shows = points => planetMiniCellShows({cell:{ids:points.map((_, i) => i)}}, projection,\n"
+            "  {x:points.map(p => p[0]), y:points.map(p => p[1])});\n"
+            "console.log(JSON.stringify({\n"
+            "  inside: shows([[50,50],[53,50],[52,53]]), over: shows([[8,40],[12,40],[10,44]]), covering: shows([[-90,-90],[300,-90],[60,400]]),\n"
+            "  left: shows([[2,40],[7,40],[5,44]]), right: shows([[112,40],[118,40],[115,44]]),\n"
+            "  above: shows([[60,-9],[63,-9],[61,-4]]), below: shows([[60,102],[63,102],[61,109]]), antipode: shows([[50,50],[NaN,NaN],[52,53]]),\n"
+            "}));\n"
+        )
+        self.assertEqual([name for name, seen in out.items() if seen], ["inside", "over", "covering"])
+
+    def test_a_border_is_stroked_as_the_lines_its_edges_make(self):
+        out = node(
+            function("app.js", "planetFrontierRuns") + "\n}\n"
+            "const lane = edges => { const corners = new Map(); for (const e of edges) for (const id of [e.ia, e.ib])\n"
+            "  corners.has(id) ? corners.get(id).push(e) : corners.set(id, [e]); return {corners}; };\n"
+            "const E = (ia, ib, weight = 1) => ({ia, ib, weight});\n"
+            "const walk = (edges, all = edges) => planetFrontierRuns(lane(all), edges).map(run =>\n"
+            "  run.map(([e, back]) => back ? [e.ib, e.ia] : [e.ia, e.ib]));\n"
+            "const heavy = [E(1,2), E(3,4)], light = [E(2,3,.5)];\n"
+            "let seed = 5; const rnd = n => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n;\n"
+            "let broken = 0, lost = 0;\n"
+            "for (let round = 0; round < 200; round++) {\n"
+            "  const edges = []; for (let i = 0; i < 14; i++) { const a = rnd(12), b = rnd(12); if (a !== b) edges.push(E(a, b)); }\n"
+            "  const runs = planetFrontierRuns(lane(edges), edges);\n"
+            "  const met = runs.flat().map(([e]) => e); if (met.length !== edges.length || new Set(met).size !== edges.length) lost++;\n"
+            "  for (const run of runs) for (let i = 1; i < run.length; i++) {\n"
+            "    const [p, pb] = run[i-1], [q, qb] = run[i]; if ((pb ? p.ia : p.ib) !== (qb ? q.ib : q.ia)) broken++; }\n"
+            "}\n"
+            "console.log(JSON.stringify({ring: walk([E(1,2), E(3,2), E(3,1)]), open: walk([E(5,6), E(6,7), E(4,5)]),\n"
+            "  fork: walk([E(1,2), E(2,3), E(2,4)]).length, split: walk(heavy, [...heavy, ...light]).length, broken, lost}));\n"
+        )
+        self.assertEqual(out["ring"], [[[1, 2], [2, 3], [3, 1]]])
+        self.assertEqual(out["open"], [[[4, 5], [5, 6], [6, 7]]])
+        self.assertEqual((out["fork"], out["split"]), (3, 2), "a corner of three, or one of another weight, joined two lines")
+        self.assertEqual((out["broken"], out["lost"]), (0, 0))
+
+    def test_empire_names_kept_from_the_turn_before_are_the_ones_found_afresh(self):
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        out = node(
+            "const PLANET_EMPIRE_LABEL_SPLIT_REACH = -2, key = p => p.join(',');\n"
+            "const SIDE = 14, cells = new Map(); let found = 0;\n"
+            "for (let x = 0; x < SIDE; x++) for (let y = 0; y < SIDE; y++)\n"
+            "  cells.set(`${x},${y}`, {center:[x / SIDE, y / SIDE, .5], nbrs:[[1,0],[-1,0],[0,1],[0,-1]].map(([a,b]) => `${x+a},${y+b}`)});\n"
+            "const PLANET = {cells};\n"
+            "const planetGroundMiddle = members => { found++; const m = [0,0,0]; for (const {cell} of members) cell.center.forEach((v, i) => m[i] += v / members.length);\n"
+            "  return {spot:m, reach:1}; };\n"
+            "let state = {players:[0,1,2,3].map(id => ({civ:`Civ ${id}`, is_minor:id > 2, is_barbarian:id === 1}))};\n"
+            + setup[setup.index("let PLANET_EMPIRE_GROUND = null;"):setup.index("function planetEmpireLabelSpots(")]
+            + function("app_setup.js", "planetEmpireLabelSpots") + "\n}\n" + function("app_setup.js", "planetEmpireGroundSpots") + "\n}\n"
+            "let seed = 9; const rnd = n => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n;\n"
+            "const owner = () => [null, 0, 1, 2, 3][rnd(5)], said = spots => spots.map(s => [s.owner, s.name, s.minor, s.size,\n"
+            "  ...s.spot.map(v => v.toFixed(9))].join()).sort().join('|');\n"
+            "let tiles = [...cells.keys()].map(at => ({pos:at.split(',').map(Number), owner:owner()})), wrong = 0, keptWork = 0, freshWork = 0;\n"
+            "for (let turn = 0; turn < 120; turn++) {\n"
+            "  if (turn) { const next = tiles.slice(), changed = [];\n"
+            "    for (let i = 0; i < rnd(4); i++) { const at = rnd(next.length); next[at] = {...next[at], owner:owner()}; changed.push(at); }\n"
+            "    Object.defineProperties(next, {_prevTiles:{value:tiles}, _changedIndices:{value:changed}}); tiles = next; }\n"
+            "  if (turn % 25 === 24) continue;\n"  # a turn the names were not asked for: the next cannot build on it
+            "  state = {...state, map:{tiles}};\n"
+            "  found = 0; const kept = said(planetEmpireLabelSpots(null, true, .1)); keptWork += found;\n"
+            "  const held = PLANET_EMPIRE_GROUND; PLANET_EMPIRE_GROUND = null;\n"
+            "  found = 0; if (said(planetEmpireLabelSpots(null, true, .1)) !== kept) wrong++; freshWork += found; PLANET_EMPIRE_GROUND = held;\n"
+            "}\n"
+            "const seen = new Set(['0,0', '0,1']); state.map.tiles[0].owner = state.map.tiles[1].owner = 2;\n"
+            "const seat = planetEmpireLabelSpots(seen, false, .1).map(s => [s.owner, s.size]);\n"
+            "console.log(JSON.stringify({wrong, saved: keptWork < freshWork * .7, seat, keptForSeat: PLANET_EMPIRE_GROUND.tiles}));\n"
+        )
+        self.assertEqual(out, {"wrong": 0, "saved": True, "seat": [[2, 2]], "keptForSeat": None})
 
     def test_wave12_sky_bodies_cache_offcanvas_reject_belt_batch_and_skynav_reuse(self):
         out = node(

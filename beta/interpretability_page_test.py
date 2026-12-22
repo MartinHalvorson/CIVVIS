@@ -130,9 +130,12 @@ RANKING = """## A Ranking
 
 
 class TheGenePool(unittest.TestCase):
-    def ranked(self, text: str = RANKING) -> dict | None:
+    def ranked(self, text: str = RANKING, words: str | None = None) -> dict | None:
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / "GENE_HEURISTIC_RANKING.md").write_text(text, encoding="utf-8")
+            if words is not None:
+                (pathlib.Path(tmp) / "beta").mkdir()
+                (pathlib.Path(tmp) / interpretability_page.WORDS).write_text(words, encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()):
                 return interpretability_page.genes(pathlib.Path(tmp))
 
@@ -179,6 +182,45 @@ class TheGenePool(unittest.TestCase):
 
     def test_a_description_that_is_the_name_is_no_description(self):
         self.assertEqual(interpretability_page.described("diplo-seat-wonder-claim", "`diplo-seat-wonder-claim`."), "")
+
+    def test_what_is_for_the_reader_of_the_code_is_left_out(self):
+        # Until 2026-12-22 the third most valuable rule of all, and 436 more,
+        # had no words on the page, and 126 had the name of a file.
+        for line, said in (
+            ("Opt-in gene `x`: a futile siege leaves the board; see `advanced/futile_siege.rs`.", "A futile siege leaves the board."),
+            ("Opt-in gene `x` (hotseat): a stack steps apart; see `advanced/stacked.rs`.", "A stack steps apart."),
+            ("One Industrial Zone where its Factory reaches the most cities; see `BasicAi::industrial_hub`.", "One Industrial Zone where its Factory reaches the most cities."),
+            ("Opt-in gene `x`; the behaviour lives on `BasicAi::x`, see `ai/deck_queue.rs`.", ""),
+            ("Opt-in gene `x`; see `Self::first_threat` and `Self::need_for`.", ""),
+            ("Version 2 of `y`; see `BasicAi::x`.", ""),
+            ("Enable `x` for measurement.", ""),
+            ("A live-only ballot change; it is in `CivvisControlAgent.lua`.", ""),
+            # Words that only look like the code's are kept.
+            ("Each rival we cannot see enough of has a spreader looking for it.", "Each rival we cannot see enough of has a spreader looking for it."),
+            ("Two rules at once; see the first of them", "Two rules at once; see the first of them."),
+        ):
+            self.assertEqual(interpretability_page.described("x", line), said, line)
+
+    def test_a_rule_s_own_sentence_stands_over_the_ranking_s_line(self):
+        words = json.dumps({"words": {"muster-walks-the-road": "An army gathers along the road.", "settler-never-idles": "A Settler keeps walking.", "gone": "No such rule."}})
+        said = {row[0]: row[4] for row in self.ranked(words=words)["rows"]}
+        self.assertEqual(said["muster-walks-the-road"], "An army gathers along the road.")
+        self.assertEqual(said["settler-never-idles"], "A Settler keeps walking.")
+        self.assertEqual(said["campus-before-the-army-3"], "Version 2, on through the University and the Research Lab.")
+        self.assertNotIn("gone", said)
+        # A file that is not one costs the sentences, never the rules.
+        for broken in ("", "[]", '{"words": 3}', "{}"):
+            self.assertEqual(len(self.ranked(words=broken)["rows"]), 4, broken)
+
+    def test_the_sentences_of_this_tree_are_for_a_reader_of_the_page(self):
+        words = interpretability_page.words(ROOT)
+        self.assertGreater(len(words), 100)
+        self.assertEqual(list(words), sorted(words))
+        for tag, text in words.items():
+            self.assertRegex(text, r"^[A-Z][^`]+\.$", tag)
+            self.assertLessEqual(len(text), 130, tag)
+            self.assertNotRegex(text, r"::|\.rs\b|_|\bgenes?\b|Opt-in", tag)
+            self.assertNotIn(tag, text)
 
     def test_a_long_description_is_cut_at_a_word(self):
         said = interpretability_page.described("x", "word " * 80)
@@ -541,6 +583,29 @@ class Drawn(unittest.TestCase):
             self.assertTrue(by_turn.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, by_turn))
             self.assertTrue(through.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, through))
         self.assertTrue(by_turn.endswith(", and most stay on it."), by_turn)
+
+    def test_the_same_as_a_table_fits_the_window(self):
+        # On a phone 503 px of its eleven columns were off the edge.
+        for width in (360, 390, 800, 1079, 1080, 1440):
+            self.opened(width)
+            hidden, narrow, seats = json.loads(self.read("""JSON.stringify((() => {
+                const table = document.getElementById("int-aims-table"), box = table.closest(".res-scroll");
+                table.closest("details").open = true;
+                const seen = (cell) => cell.offsetWidth > 0;
+                return [box.scrollWidth - box.clientWidth, getComputedStyle(table.querySelector("tbody tr")).display === "grid",
+                    [...table.querySelectorAll("tbody tr")].map((row) => [...row.cells].filter(seen).map((cell) => [cell.dataset.label || "", cell.textContent]))];
+            })())"""))
+            self.assertLessEqual(hidden, 0, width)
+            self.assertEqual(narrow, width < 1080, width)
+            aims = ("civvis", "science", "culture", "diplomatic", "religious", "domination", "score")
+            for row, counted in zip(seats, [self.plans["targets"][aim] for aim in aims]):
+                figures = dict(row[1:])
+                self.assertEqual(figures["Seats"], f"{counted['seats']:,}", width)
+                self.assertEqual(figures["Won"], f"{counted['wins']:,}", width)
+                won = {f"{by.capitalize()} wins": str(n) for by, n in counted["won_by"].items() if n}
+                self.assertEqual({label: n for label, n in figures.items() if label.endswith(" wins") and n != "0"}, won, width)
+                # A phone leaves out the victories nobody won by.
+                self.assertEqual(any(n == "0" for n in figures.values()), width >= 1080 and len(won) < 6, width)
 
     def test_a_bar_is_as_long_as_its_win_rate_and_has_its_range(self):
         self.opened(1440)
