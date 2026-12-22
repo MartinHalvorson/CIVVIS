@@ -422,12 +422,19 @@ recruitableProphet()
 
 local function localDefense()
     local row = world("moonshot")
+    -- The observer catches game API failures. Record forbidden reads outside
+    -- that protected call so a caught error still fails the test.
+    local forbidden = 0
+    local function forbiddenRead(message)
+        forbidden = forbidden + 1
+        error(message)
+    end
     row:addCity()
     row:addCity() -- same coordinates deliberately overlap both rings
     row.p.met[3], row.p.atWar[3] = true, true
     row.p.stats.GetMilitaryStrength=constant(20)
     row.players[3].stats.GetMilitaryStrength=constant(100)
-    row.players[3].GetUnits=function() error("foreign list inspected") end
+    row.players[3].GetUnits=function() forbiddenRead("foreign list inspected") end
     row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
     row.info.Units[5]={UnitType="UNIT_SCOUT",Domain="DOMAIN_LAND",Combat=10,PromotionClass="PROMOTION_CLASS_RECON"}
     local directions={{1,0},{1,-1},{0,-1},{-1,0},{-1,1},{0,1}}
@@ -443,14 +450,17 @@ local function localDefense()
     row.env.Units={GetUnitsInPlot=function(plot)
         local key=plot:GetX()..","..plot:GetY()
         lookups=lookups+1
-        assert(visible and at[key], "a hidden tile was inspected")
+        if not (visible and at[key]) then forbiddenRead("a hidden tile was inspected") end
         return occupant[key]
     end}
     local function place(x,y,owner,t)
         local key=x..","..y
         at[key]=true
-        occupant[key]={{GetOwner=constant(owner),GetUnitType=function()
-            assert(detected, "an undetected unit was inspected")
+        occupant[key]={{GetOwner=function()
+            if not detected then forbiddenRead("an undetected owner was inspected") end
+            return owner
+        end,GetUnitType=function()
+            if not detected then forbiddenRead("an undetected unit was inspected") end
             return t
         end}}
         return occupant[key][1]
@@ -486,6 +496,53 @@ local function localDefense()
     place(0,2,6,4)
     row:next()
     assert(row:active(1,"GUARD"), "multiple barbarian attackers can threaten an undefended city")
+    at={}
+    row:load()
+    row:next()
+    assert(row:active(1,"CAMPUS") and not row:active(1,"GUARD"), "quiet peace releases the emergency")
+
+    -- A healthy field army can cover a warrior. A siege or ranged unit in
+    -- striking distance can still threaten the city without entering it.
+    row.p.units={{GetType=constant(4)},{GetType=constant(4)},{GetType=constant(4)}}
+    row.p.stats.GetMilitaryStrength=constant(300)
+    row.p.atWar[3]=true
+    place(3,1,3,4)
+    row:next()
+    assert(row:active(1,"SCREEN") and not row:active(1,"GUARD"), "one warrior facing a stronger army")
+    -- A catapult has Bombard instead of RangedCombat. A quadrireme's
+    -- approach can raise a warning one tile before it can shoot.
+    local attackers={
+        {"UNIT_ARCHER", "RANGED", 15, 25, 0, 2},
+        {"UNIT_CATAPULT", "SIEGE", 25, 0, 35, 2},
+        {"UNIT_QUADRIREME", "NAVAL_RANGED", 20, 25, 0, 1},
+        {"UNIT_PRIVATEER", "NAVAL_RAIDER", 40, 50, 0, 2},
+    }
+    for _,attacker in ipairs(attackers) do
+        local kind,class,combat,ranged,bombard,reach=unpack(attacker)
+        row.info.Units[7]={UnitType=kind, Combat=combat, RangedCombat=ranged, Bombard=bombard, Range=reach,
+            PromotionClass="PROMOTION_CLASS_"..class, Domain=class:find("NAVAL") and "DOMAIN_SEA" or "DOMAIN_LAND"}
+        place(3,1,3,7)
+        detected=false
+        row:next()
+        assert(not row:active(1,"GUARD"), "a concealed attacker cannot raise the alarm")
+        detected=true
+        row:next()
+        assert(row:active(1,"GUARD") and not row:active(1,"CAMPUS"), class.." inside the second ring")
+        at={}
+        row:next()
+        assert(row:active(1,"GUARD"), "briefly retain the alert while at war")
+    end
+    row.p.atWar[3]=false
+    place(3,1,6,7)
+    row.turn=row.turn+3
+    assert(not row:active(1,"GUARD"), "one raider with no damage and no major opponent")
+    row.env.DefenseTypes.DISTRICT_OUTER=2
+    row.p.districts={{GetType=constant(3),GetDamage=function(_,layer) return layer==2 and 10 or 0 end}}
+    row:next()
+    assert(row:active(1,"GUARD"), "a ranged raider near damaged walls")
+    row.p.units,row.p.districts={},{}
+    row.p.stats.GetMilitaryStrength=constant(20)
+    at={}
     row.p.atWar[3]=true
     row.turn=row.turn+8
     row.env.PlayersVisibility=nil
@@ -497,6 +554,7 @@ local function localDefense()
     assert(not row.observe(1).advantage, "a weak ally is no excuse for a siege")
     row.p.CanDeclareWarOn=constant(true)
     assert(row.observe(1).advantage)
+    assert(forbidden==0, "the observer attempted to read hidden information")
 end
 localDefense()
 

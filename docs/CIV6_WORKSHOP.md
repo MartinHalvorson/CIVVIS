@@ -90,8 +90,12 @@ progress toward each target, including in games without teams.
 The planner chooses a long-term objective and at most
 one support priority. A distant war can prompt extra defenses while the main
 plan continues. A city under attack can temporarily replace that plan with
-emergency defense. Only units detected on visible tiles count. If the game
-cannot supply unit visibility, the original army-strength rule applies.
+emergency defense. Even a strong army can be away from home. A ranged or
+siege unit within two tiles of a city can trigger a short emergency when
+walls are damaged or a major enemy is nearby. Only units detected on
+visible tiles count. At peace, a clear report and intact garrisons let
+the empire resume its plan early. If the game cannot supply unit
+visibility, the original army-strength rule applies.
 
 Rivals count Traders and Spies in production. They check the recruitment
 list before chasing a Prophet, and the city's production options before

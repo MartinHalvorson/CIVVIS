@@ -142,6 +142,11 @@ end
 
 -- Look at two rings around each city. During a major war also look one
 -- ring farther for the approach of that army. Do not extend barbarian alarms.
+local rangedClasses = {
+    PROMOTION_CLASS_RANGED = true, PROMOTION_CLASS_SIEGE = true,
+    PROMOTION_CLASS_NAVAL_RANGED = true, PROMOTION_CLASS_NAVAL_RAIDER = true,
+}
+
 -- The visibility checks mirror WorldInput.lua:1041, including stealth.
 -- Never ask for another player's unit list or query units on a fogged tile.
 local function homeFront(s, player)
@@ -150,7 +155,7 @@ local function homeFront(s, player)
     if not (sight and sight.IsVisible and sight.IsUnitVisible and Map.GetAdjacentPlot
         and Units and Units.GetUnitsInPlot) then return end
     local diplo = player:GetDiplomacy()
-    local all, majors, approaching
+    local all, majors, approaching, ranged
     local function inspect(plot, outer)
         if not plot or sight:IsVisible(plot:GetX(), plot:GetY()) ~= true then return end
         for _, unit in ipairs(Units.GetUnitsInPlot(plot) or {}) do
@@ -169,6 +174,7 @@ local function homeFront(s, player)
                         else
                             all = all + 1
                             if other:IsMajor() then majors = majors + 1 end
+                            if rangedClasses[info.PromotionClass] then ranged = true end
                         end
                     end
                 end
@@ -198,6 +204,7 @@ local function homeFront(s, player)
         if near >= 3 or enemy >= 2 then break end
     end
     s.nearby, s.enemyNear, s.approaching = near, enemy, approaching
+    s.rangedThreat = ranged
 end
 
 -- Beyond the opening, use only ground an actual land unit is standing on
