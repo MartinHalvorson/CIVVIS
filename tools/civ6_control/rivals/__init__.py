@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections import defaultdict
 import os
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -18,6 +19,8 @@ DATA = SOURCE.parents[2] / "data"
 MANIFEST = "CivvisRivals.modinfo"
 MOD_ID = "68ba6efa-9e24-4568-8a44-08180ed9d7e2"
 PUBLIC_ITEM = "3859997201"
+#: A build under test, on this computer only. Never uploaded: it has no item.
+TRIAL_ID = "c1a5f0d2-7b3e-4e7a-9c64-2f1d8a90be57"
 #: What players see. The files, the mod ID and the saved properties keep the
 #: `Rivals` spelling so subscriptions and saves from earlier versions still work.
 NAME = "CIVVIS AI fix"
@@ -30,11 +33,13 @@ TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion"
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
 
-Subscribe, enable CIVVIS AI fix in Additional Content, and start a new single-player or local Hot Seat game with computer opponents. Everything runs inside Civ VI.
+Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - Mixed AI Strategies, choose the game difficulty and start. Keep your opponents set to Computer. Above Prince, they receive the usual AI bonuses.
+
+Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
 The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm.
 
-After a computer turn, open Reports → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
+After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
 Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or difficulty bonuses. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 
@@ -117,6 +122,43 @@ def files() -> dict[str, str]:
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
+    return payload
+
+
+#: Every name the item puts where another mod could see it: database rows,
+#: game events, saved properties, `ExposedMembers` keys and file names. The two
+#: setup values stay shared, so one lineup setting reaches both builds.
+_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
+                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities)"), "CivvisTrial"))
+
+
+def trial_names(text: str) -> str:
+    for pattern, name in _TRIAL_NAMES:
+        text = pattern.sub(name, text)
+    return text
+
+
+def trial_files() -> dict[str, str]:
+    """This checkout's build under names of its own, to be measured before it is published.
+
+    A Mac that subscribes to the item always loads Steam's copy, and two mods
+    with one ID are one mod. Renamed, a new build plays beside the published
+    one: in a stock game (the published copy sits out on an empty seat list) or
+    against it. The rules are the same and so is the stamp, so a trial of a
+    build and the published build are one build in the report. It has no setup
+    screen of its own.
+    """
+    payload = {trial_names(name): trial_names(text) for name, text in files().items()
+               if name != "CivvisSetup.sql"}
+    manifest = trial_names(MANIFEST)
+    info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(
+        f"<Name>{NAME}</Name>", f"<Name>{NAME} (trial build)</Name>")
+    info = re.sub(r"  <FrontEndActions>.*?</FrontEndActions>\n", "", info, flags=re.S)
+    payload[manifest] = info.replace("    <File>CivvisSetup.sql</File>\n", "")
+    root = ET.fromstring(payload[manifest])
+    if root.get("id") != TRIAL_ID or {f.text for f in root.iter("File")} != payload.keys() - {manifest}:
+        raise ValueError("AI fix trial manifest and payload disagree")
     return payload
 
 

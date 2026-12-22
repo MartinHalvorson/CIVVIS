@@ -1556,7 +1556,8 @@ local function survey()
 			local on = {};
 			-- Our own Workshop mod counts only when it plays: a build that reads
 			-- the seat list (it publishes its number) sits out on an empty one.
-			local out = cfg.AiFixSeats == "" and try(function()
+			-- A trial build (`AiFixTrial`) leaves it the seats of `AiFixRest`.
+			local out = (cfg.AiFixSeats == "" or (cfg.AiFixTrial and not cfg.AiFixRest)) and try(function()
 				return ExposedMembers.CivvisAiFixBuild ~= nil;
 			end, false) and cfg.AiFixId or nil;
 			for _, id in ipairs(cfg.RivalModIds or {}) do
@@ -18911,6 +18912,17 @@ CivvisLedger.onCombatVisEnd = function(kVisData)
 	});
 end;
 
+-- Both a CIVVIS order and the fallback may spend a Great Person. Mark
+-- the request before issuing it: UnitRemovedFromMap can fire inside
+-- RequestCommand. A refused command cannot explain a later removal.
+CivvisLedger.activateGreatPerson = function(unit, id, turn)
+	local activationKey = tostring(id);
+	CivvisLedger.expected_gp_activation[activationKey] = turn;
+	if commandUnit(unit, CMD["UNITCOMMAND_ACTIVATE_GREAT_PERSON"]) then return true; end
+	CivvisLedger.expected_gp_activation[activationKey] = nil;
+	return false;
+end;
+
 -- One of OUR units left the map — combat, disband, capture, deletion, or a
 -- successful Great Person activation. Named with the kind the last export
 -- knew, and with the treasury, so a bankruptcy disband and a battlefield loss
@@ -22381,8 +22393,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local spaceCity = CivvisSpaceBoost.cityKey(player, spaceTargets,
 				unit:GetX(), unit:GetY());
 			if not spaceCity then return false, "reserved_space_boost"; end
-			local activated = commandUnit(
-				unit, CMD["UNITCOMMAND_ACTIVATE_GREAT_PERSON"]);
+			local activated = CivvisLedger.activateGreatPerson(unit, subject, turn);
 			if not activated then
 				emit("great_person_refused", {
 					turn = turn, unit = subject,
@@ -27044,13 +27055,8 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 	local spaceCity = CivvisSpaceBoost.cityKey(player, spaceTargets,
 		unit:GetX(), unit:GetY());
 	-- 1. If the engine will take Activate here and the project is worth it, press it.
-	-- UnitRemovedFromMap is the host's completion witness for this command;
-	-- retain the turn BEFORE requesting it because a host event may fire
-	-- synchronously inside commandUnit.
-	local activationKey = tostring(id);
-	CivvisLedger.expected_gp_activation[activationKey] = turn;
 	if spaceCity and CivvisComandante.usefulAt(comandanteTargets, unit:GetX(), unit:GetY())
-			and commandUnit(unit, CMD["UNITCOMMAND_ACTIVATE_GREAT_PERSON"]) then
+			and CivvisLedger.activateGreatPerson(unit, id, turn) then
 		if spaceTargets ~= nil then CivvisSpaceBoost.spent[spaceCity] = turn; end
 		gpPending[id] = nil;
 		emit("gp", { turn = turn, unit = id, individual = individual,
@@ -27059,7 +27065,6 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 			y = try(function() return unit:GetY(); end, -1) });
 		return "activated";
 	end
-	CivvisLedger.expected_gp_activation[activationKey] = nil;
 	-- 2. Otherwise walk toward the nearest plot where the work can actually
 	-- land. ⚠ THE ENGINE'S HIGHLIGHT IS A PLACE, NOT A PROMISE:
 	-- `GetActivationHighlightPlots` names a cultural person's districts
@@ -32340,7 +32345,7 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.firstOrder(subject);
 				CivvisQueue.pending[subject].paced_first = true;
-				firstRun[subject] = { expect = nil };
+				firstRun[subject] = { activates = row.verb == "ACTIVATE_GREAT_PERSON" };
 				if foundRetry[subject] ~= nil and tostring(row.verb or "") == "MOVE_TO" then
 					CivvisQueue.push(subject, foundRetry[subject], nil);
 					foundRetry[subject] = nil;
@@ -32369,7 +32374,8 @@ local function applyOrders(player, pid, turn, rows)
 				end
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
-					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil };
+					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil,
+						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end
 					if ok and tostring(row.verb or "") == "MOVE_TO" then
 						CivvisQueue.departing[subject] = true;
@@ -32397,16 +32403,20 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] then runOrder(index, row); end
 	end
 
-	-- Great People go first, before the unmentioned-unit holding pass: they
-	-- cannot be represented on the planner's unit board, and the mirror drops
-	-- `UNIT_GREAT_*`, so CIVVIS cannot mention them. See `orderGreatPerson` for
-	-- what this is and is not.
+	-- A direct activation can leave the person visible until the next
+	-- frame. Under --watch the first order may still be waiting for the
+	-- camera. In either case leave the charge to that one CIVVIS order.
 	local gpActivated, gpMoving, gpRetired, gpIdle = 0, 0, 0, 0;
 	local gpHandled = {};
 	if cfg.GreatPeopleUse ~= false then
 		eachUnit(player, function(unit)
 			local id = try(function() return unit:GetID(); end, -1);
 			if id == -1 then return; end
+			if firstRun[id] and firstRun[id].activates then
+				gpPending[id] = nil;
+				gpHandled[id] = true;
+				return;
+			end
 			local acted = orderGreatPerson(player, unit, id, turn, firstRun[id] == nil, rows);
 			if acted == nil then return; end
 			gpHandled[id] = true;
@@ -32556,8 +32566,7 @@ local function applyOrders(player, pid, turn, rows)
 		-- Follow-up orders waiting in the per-unit queue; their outcome lands
 		-- in this turn's `orders_queue` event, not in `applied` above.
 		queued = CivvisQueue.pendingCount(),
-		-- Also not part of `applied`: Great People driven to their own use —
-		-- an actuation formality, not a CIVVIS decision. See `orderGreatPerson`.
+		-- These counts cover only the Great Person fallback pass.
 		gp_activated = gpActivated,
 		gp_moving = gpMoving,
 		gp_retired = gpRetired,
@@ -37329,8 +37338,12 @@ CivvisSelfPlay.EVENTS = {
 -- unattended game sends an empty list, which keeps the mod out of a game that
 -- is filed against another AI: a Steam subscription switches it on in every
 -- game of every Mac on the account. A game a person plays has no key.
+-- With `AiFixTrial` the seats named play this checkout's build instead, which is
+-- installed under names of its own (`rivals.trial_files`), and the published
+-- copy plays the seats of `AiFixRest`, or none.
 if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
-	ExposedMembers.CivvisAiFixOnly = "," .. cfg.AiFixSeats .. ",";
+	ExposedMembers.CivvisAiFixOnly = "," .. (cfg.AiFixTrial and (cfg.AiFixRest or "") or cfg.AiFixSeats) .. ",";
+	ExposedMembers.CivvisAiFixTrialOnly = cfg.AiFixTrial and "," .. cfg.AiFixSeats .. "," or nil;
 end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
@@ -37355,12 +37368,17 @@ function CivvisSelfPlay.majors()
 	return out;
 end
 -- What a strength test compares, and whether the seat really played with the
--- mod: `fix` is the plan the mod saved for it, absent for a stock seat. The
+-- mod: `fix` is the plan the mod saved for it, absent for a stock seat, and
+-- `fix_rest` the published copy's plan in a game that tests a trial build. The
 -- readings are the World Rankings' and the diplomacy ribbon's own
 -- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
 -- left out, never written as a zero.
 function CivvisSelfPlay.measure(row, player)
 	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
+	if cfg.AiFixTrial then
+		row.fix_rest = row.fix;
+		row.fix = try(function() return player:GetProperty("CivvisTrialRivalsMemory1"); end, nil);
+	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
 	row.culture = try(function() return player:GetCulture():GetCultureYield(); end, nil);
@@ -37416,7 +37434,12 @@ function CivvisSelfPlay.begin()
 		manager = type(manager), error = (not ok) and tostring(err) or nil,
 		scale = CivvisClock.scale, majors = CivvisSelfPlay.majors(),
 		ai_fix_seats = cfg.AiFixSeats ~= "" and cfg.AiFixSeats or nil,
-		ai_fix_build = try(function() return ExposedMembers.CivvisAiFixBuild; end, nil),
+		ai_fix_build = try(function()
+			return ExposedMembers[cfg.AiFixTrial and "CivvisAiFixTrialBuild" or "CivvisAiFixBuild"];
+		end, nil),
+		ai_fix_trial = cfg.AiFixTrial or nil,
+		ai_fix_rest = cfg.AiFixRest,
+		ai_fix_rest_build = cfg.AiFixRest and try(function() return ExposedMembers.CivvisAiFixBuild; end, nil) or nil,
 		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()
 			return GameConfiguration.GetValue("CIVVIS_LINEUP") or "mixed";
 		end, nil) or nil,

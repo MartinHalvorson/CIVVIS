@@ -34,8 +34,16 @@ def _check_cache(cache: Path, payload: dict) -> dict:
         if not db.execute("SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup'").fetchone():
             db.executescript(payload["CivvisSetup.sql"])
         modes = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain='CivvisLineups'"))
-        if set(modes) != {"mixed", "strong", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
+        expected = {"mixed": "CIVVIS - Mixed AI Strategies", "firaxis": "Firaxis (original AI)",
+                    "split": "CIVVIS + Firaxis"}
+        if set(modes) != expected.keys() | {"strong", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
             raise ValueError("CIVVIS lineups missing from the configuration database")
+        if any(modes[key] != value for key, value in expected.items()) or not db.execute("""
+            SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup' AND Name='Choose AI'
+              AND GroupId='BasicGameOptions' AND Domain='CivvisLineups' AND ConfigurationId='CIVVIS_LINEUP'
+              AND Visible AND NOT ReadOnly
+        """).fetchone():
+            raise ValueError("Choose AI is missing from the basic Create Game screen")
         options = dict(db.execute("""
             SELECT ConfigurationId, DefaultValue FROM Parameters
             WHERE ConfigurationGroup = 'Game' AND ConfigurationId LIKE 'CIVVIS_%'
@@ -85,7 +93,7 @@ def _native_seats(logs: Path) -> set[int]:
     return native
 
 
-def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
+def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civvis") -> dict:
     if modding is None:
         modding = _read(logs / "Modding.log")
     # Earlier games can remain in the same file. Catalog entries do not
@@ -108,6 +116,16 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
                     "Runtime Error" in line and ("CivvisRivals.lua" in line or "CivvisReport.lua" in line)):
                 raise ValueError(f"AI fix error in Lua.log: {line}")
     native = _native_seats(logs)
+    if expect_ai == "split":
+        if len(native) < 2:
+            raise ValueError("Use at least two computer opponents to check both AIs")
+        firaxis = set(sorted(native)[1::2])
+    elif expect_ai == "firaxis":
+        firaxis = native
+    elif expect_ai == "civvis":
+        firaxis = set()
+    else:
+        raise ValueError(f"Unknown AI selection: {expect_ai}")
     ai = logs / "AI_Victories.csv"
     if not ai.is_file():
         raise ValueError("AI_Victories.csv is missing. Enable AI logging and play a turn.")
@@ -117,7 +135,7 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
     started = getattr(core_time, "st_birthtime", core_time.st_mtime)
     if ai.stat().st_mtime + 2 < started:
         raise ValueError("AI_Victories.csv predates the new game")
-    following = set()
+    following, stock = set(), set()
     turn = None
     with ai.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, skipinitialspace=True)
@@ -131,23 +149,35 @@ def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
                 raise ValueError("AI_Victories.csv contains a turn reset. Start a fresh test.")
             turn = current
             name = row["Strategy"].strip()
-            if not name.startswith("CIVVIS_") or row["Status"].strip() != "Following":
+            if row["Status"].strip() != "Following":
+                continue
+            if name.startswith(("STRATEGY_", "VICTORY_STRATEGY_")):
+                stock.add(int(row["Player"]))
+            if not name.startswith("CIVVIS_"):
                 continue
             if name[7:] not in PRIORITIES:
                 raise ValueError(f"Unknown AI fix strategy {name} in AI_Victories.csv")
             player = int(row["Player"])
             if player not in native:
                 raise ValueError(f"Seat {player} followed {name} but is not a major computer opponent")
+            if player in firaxis:
+                raise ValueError(f"An unexpected CIVVIS strategy ran on Firaxis seat {player}")
             following.add((player, name))
-    if not following:
+    # An empty or incomplete log is never proof that a computer played as Firaxis.
+    if firaxis - stock:
+        raise ValueError(f"No original strategy logged for Firaxis seats {sorted(firaxis - stock)}")
+    if not following and native - firaxis:
         raise ValueError("No native AI logged Following a CIVVIS strategy")
-    missing = native - {seat for seat, _ in following}
+    missing = native - firaxis - {seat for seat, _ in following}
     if missing:
         raise ValueError(f"No AI fix strategy yet for computer seats {sorted(missing)}. Play another turn.")
-    return {"native_seats": sorted(native), "native_following": sorted(following)}
+    result = {"native_seats": sorted(native), "native_following": sorted(following)}
+    if firaxis:
+        result["firaxis_seats"] = sorted(firaxis)
+    return result
 
 
-def subscription(logs: Path, item: str | None = None) -> dict:
+def subscription(logs: Path, item: str | None = None, *, expect_ai: str = "civvis") -> dict:
     """Find the copy Civ VI loaded from Steam, then verify its bytes and use.
 
     A staged copy, a stale download or a copy in the user Mods folder is
@@ -197,7 +227,7 @@ def subscription(logs: Path, item: str | None = None) -> dict:
     if content.is_symlink():
         raise ValueError("The subscription directory is a symlink")
     build = verify(content)
-    session = _check_logs(logs, modding=modding)
+    session = _check_logs(logs, modding=modding, expect_ai=expect_ai)
     # Steam replaces files at the same path and the mod ID survives updates.
     # Matching today's bytes and yesterday's decisions cannot verify a launch.
     # Allow for coarse timestamp resolution on the game or library volume.
@@ -208,7 +238,10 @@ def subscription(logs: Path, item: str | None = None) -> dict:
     return {"workshop_item": detected, **build, **session}
 
 
-def verify(content: Path, cache: Path | None = None, logs: Path | None = None) -> dict:
+def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
+           expect_ai: str = "civvis") -> dict:
+    if not logs and expect_ai != "civvis":
+        raise ValueError("An AI selection requires a fresh game log")
     payload = files()
     if {p.name for p in content.iterdir()} != set(payload):
         raise ValueError("unexpected or missing files in the subscription")
@@ -222,5 +255,5 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None) -
     if cache:
         result.update(_check_cache(cache, payload))
     if logs:
-        result.update(_check_logs(logs))
+        result.update(_check_logs(logs, expect_ai=expect_ai))
     return result

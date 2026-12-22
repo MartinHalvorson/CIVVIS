@@ -79,7 +79,7 @@ class TheOrderOfThePage(unittest.TestCase):
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
         self.assertEqual(sections, [
             "civ-capital-settlement", "res-side-builds",
-            "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-techs", "civ-cards",
+            "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-cities100", "civ-techs", "civ-cards",
             "civ-pantheons", "civ-founders", "civ-followers",
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
@@ -167,8 +167,10 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertLess(body.index('id="civ-cities50"'), body.index('id="civ-step-faith"'))
         self.assertLess(body.index('id="civ-step-science"'), body.index('id="civ-science100"'))
         self.assertLess(body.index('id="civ-science100"'), body.index('id="civ-step-victory"'))
-        for chart in ("cities50", "science100"):
-            self.assertIn(f'id="civ-{chart}-stand"', body)
+        self.assertLess(body.index('id="civ-cities50"'), body.index('id="civ-cities100"'))
+        self.assertLess(body.index('id="civ-cities100"'), body.index('id="civ-cities50-stand"'))
+        for chart in ("cities50", "cities100", "science100"):
+            self.assertTrue(chart == "cities100" or f'id="civ-{chart}-stand"' in body)
             self.assertIn(f'chart(document.getElementById("civ-{chart}"), c.{chart}, "{chart}");', PAGE)
         self.assertIn("A column says what went with winning, not what made the win", PAGE)
         self.assertIn('<h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 9: win rate by what CIVVIS did</h2>', PAGE)
@@ -204,8 +206,9 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(set(civs_page.WINDOWS), {"7", "30", "all"})
         for value in civs_page.WINDOWS:
             self.assertIn(f'data-value="{value}"', part[part.index('id="civ-f-days"'):])
-        # A cell is shaded against every game still being played in its
-        # turns, and what the shading and the edge are is said.
+        # A cell is shaded against its par, and what that is, the shading
+        # and the edge are said.
+        self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("a game that ends early never reaches a late card", PAGE)
         self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
@@ -244,10 +247,10 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("about one in twenty passes by luck", PAGE)
 
     def test_the_spans_of_counts_cover_every_count_once(self):
-        # The cities at turn 50 and the science at turn 100 are counts, not
+        # The cities at turns 50 and 100 and the science at turn 100 are counts, not
         # turns: their spans run on from the first with no gap, the last
         # with no end.
-        for name in ("cities50", "science100"):
+        for name in ("cities50", "cities100", "science100"):
             listed = json.loads(re.search(name + r": (\[.*?\]\]),", PAGE).group(1))
             self.assertIsNone(listed[-1][1])
             for (lo, hi), (after, _) in zip(listed, listed[1:]):
@@ -267,7 +270,7 @@ class TheOrderOfThePage(unittest.TestCase):
         # Operator 2026-12-14: use ≤ and ≥ on the left of the number rather
         # than mixing ≤ with a trailing +.
         self.assertIn('hi === 250 ? "\\u2265" + lo : lo === 1 ? "\\u2264" + hi', PAGE)
-        self.assertIn('hi === null ? "\\u2265" + lo : String(lo)', PAGE)
+        self.assertIn('hi === null ? "\\u2265" + lo : hi > lo ? "\\u2264" + hi : String(lo)', PAGE)
         self.assertIn('hi === null ? "\\u2265" + lo + "%"', PAGE)
 
     def test_the_page_carries_one_empty_slot_and_publishing_fills_it(self):
@@ -948,13 +951,34 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(rows[1], [1, 5, 1, 0, 5, 1, 2, 1])
         # Agoge: one game, from turns 21-30 on.
         self.assertEqual(rows[0], [0, 1, 1, 2, 1, 1, 1, 1])
+        # The pars, in thousandths: with one cohort, every game still playing.
+        self.assertEqual(table["pars"], [[1000, 1000], [200, 500]])
         # Best win rate first; a card in fewer than `CARD_GAMES` games is not listed.
         self.assertEqual([row[0] for row in table["rows"]], [0, 1])
         self.assertEqual([row[0] for row in civs_page.card_table(games, ["POLICY_AGOGE", "POLICY_GOD_KING"])["rows"]], [1])
         # A turn past the last span stands in it.
         late = civs_page.card_table([{"won": True, "first": 240, "last": 260, "policies": {"POLICY_AGOGE": [[255, 260]]}}] * 5, ["POLICY_AGOGE"])
         self.assertEqual(late["rows"], [[0, 5, 5, civs_page.CARD_SPANS - 1, 5, 5]])
+        self.assertEqual(late["pars"], [[1000]])
         self.assertEqual(span, 10)
+
+    def test_a_card_and_a_tech_are_read_against_their_own_weeks_games(self):
+        # Ten games of a week that lost nearly all, ten of one that won half.
+        # Chivalry was slotted in the first week alone, and Raid in half of
+        # the second's games, all of them won.
+        self.assertEqual(civs_page.cohort("on", "2026-12-20"), ("on", "2026-12-14"))
+        self.assertEqual(civs_page.cohort("off", "2026-12-21"), ("off", "2026-12-21"))
+        early, late = civs_page.cohort("on", "2026-11-09"), civs_page.cohort("on", "2026-11-23")
+        games = [{"won": i == 0, "first": 1, "last": 10, "cohort": early, "techs": {"TECH_MINING": 9},
+                  "policies": {"POLICY_CHIVALRY": [[3, 10]]}} for i in range(10)]
+        games += [{"won": i < 5, "first": 1, "last": 10, "cohort": late, "techs": {"TECH_MINING": 5},
+                   "policies": {"POLICY_RAID": [[3, 10]]} if i < 5 else {}} for i in range(10)]
+        table = civs_page.card_table(games, ["POLICY_CHIVALRY", "POLICY_RAID"])
+        self.assertEqual(table["base"][:2], [20, 6])
+        self.assertEqual(list(zip(table["rows"], table["pars"])), [([1, 5, 5, 0, 5, 5], [500]), ([0, 10, 1, 0, 10, 1], [100])])
+        # Mining came early in the week that won half and late in the other,
+        # and each half won its par: the week's edge is not the tech's.
+        self.assertEqual(civs_page.tech_table(games, ["TECH_MINING"])["rows"][0][8:], [10, 5, 10, 1, 500, 100])
 
     def test_the_techs_are_ranked_by_the_order_they_were_really_researched(self):
         techs = ["TECH_MINING", "TECH_POTTERY", "TECH_WRITING"]
@@ -972,7 +996,8 @@ class TheSnapshots(unittest.TestCase):
         # level with Pottery and before Writing in the third: 3.5 of 5.
         self.assertEqual(rows["TECH_MINING"][:8], [0, 3, 1, 7, 1, 1.5, 2, 700])
         # Won one of the two games that had it by turn 7, none of the one later.
-        self.assertEqual(rows["TECH_MINING"][8:], [2, 1, 1, 0])
+        # Its games are one cohort, so the par of both is its win rate.
+        self.assertEqual(rows["TECH_MINING"][8:], [2, 1, 1, 0, 333, 333])
         # Writing came last in both its games, a place ahead of nothing.
         self.assertEqual(rows["TECH_WRITING"][1:3], [2, 1])
         self.assertEqual(rows["TECH_WRITING"][7], 0)
@@ -1019,6 +1044,11 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(sorted(record["tables"]), sorted(f"{lv}/{sw}/{d}" for lv in (6, 8) for sw in ("any", "on", "off") for d in ("7", "30", "all")))
         deity = record["tables"]["8/any/7"]
         self.assertEqual((deity["techs"]["games"], deity["cards"]["games"], deity["cards"]["wins"]), (2, 2, 1))
+        # One was played with the Diplomatic victory on and one with it off,
+        # so neither is the other's par: each is its own.
+        self.assertTrue(deity["cards"]["pars"])
+        for row, pars in zip(deity["cards"]["rows"], deity["cards"]["pars"]):
+            self.assertEqual(pars, [1000 * won // games if games else 0 for games, won in zip(row[4::2], row[5::2])])
         self.assertEqual(record["tables"]["8/any/all"], {"same": "8/any/7"})
         self.assertEqual(record["tables"]["8/on/7"]["techs"]["games"], 1)
         # The Emperor game's boards carried no slots: its techs count, it has no cards.
@@ -1178,15 +1208,18 @@ def made_record() -> dict:
     tables["8/any/all"] = {
         "from": "2026-11-01", "to": "2026-12-20",
         "cards": {"games": 2000, "wins": 240, "base": [2000, 240] * spans + [0, 0] * (25 - spans),
-                  "rows": [[0, 900, 180, 0, *([400, 80] * spans)], [1, 30, 6, 12, *([20, 4] * 4)]]},
+                  "rows": [[0, 900, 180, 0, *([400, 80] * spans)], [1, 30, 6, 12, *([20, 4] * 4)]],
+                  # Each par in thousandths: the second won what its weeks did.
+                  "pars": [[110] * spans, [200] * 4]},
         # Its place, games, wins, turn, the three marks of its place in the
         # order, how often before the others (in a thousand), then the games
-        # and wins when it was early and when it was later.
+        # and wins when it was early and when it was later, and the pars of
+        # both; one from before a tech had pars has none.
         "techs": {"games": 2000, "wins": 240, "rows": [
             [0, 400, 100, 20, 1, 2, 3, 900, 200, 80, 200, 20],
             [1, 2000, 230, 40, 2, 3, 4, 700, 1000, 150, 1000, 80],
             [2, 20, 6, 60, 3, 4, 5, 500, 10, 4, 10, 2],
-            [3, 400, 80, 80, 4, 5, 6, 300, 200, 20, 200, 60]]},
+            [3, 400, 80, 80, 4, 5, 6, 300, 200, 20, 200, 60, 150, 250]]},
     }
     # A level the page does not open on: the one tech, and no cards.
     tables["7/any/all"] = {"from": "2026-11-01", "to": "2026-12-20", "cards": {"games": 0, "wins": 0, "base": [], "rows": []},
@@ -1194,9 +1227,12 @@ def made_record() -> dict:
     return {
         "build_orders": None, "self_play": None, "civs": None,
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
-                             "cities50", "rival_cities50", "science100"],
+                             "cities50", "rival_cities50", "science100", "cities100"],
                   "first": "2026-11-01", "names": ["Tithe"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
-                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40] for i in range(24)]},
+                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1] for i in range(24)]
+                  # Wide and won half, narrow and won none; and at turn 50
+                  # five cities or two, which won 5 of 20 each.
+                  + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2] for i in range(40)]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
@@ -1315,16 +1351,42 @@ class Drawn(unittest.TestCase):
         # which come off two thousand.
         self.assertEqual([row["name"] for row in told], ["Clear", "Small", "Luck", "Worse"])
 
-        def written(ge: int, we: int, gl: int, wl: int) -> str:
+        def written(ge: int, we: int, gl: int, wl: int, par_early: float = 0, par_late: float = 0) -> str:
             early, late = (we + 1) / (ge + 2), (wl + 1) / (gl + 2)
             margin = 1.96 * (early * (1 - early) / (ge + 2) + late * (1 - late) / (gl + 2)) ** 0.5
-            edge = 100 * (we / ge - wl / gl)
+            edge = 100 * ((we / ge - par_early) - (wl / gl - par_late))
             return ("+" if edge > 0 else "\u2212") + f"{abs(edge):.1f}\u00b1{100 * margin:.1f}"
 
         self.assertEqual([re.sub(r"\s+", "", row["edge"]) for row in told],
                          [written(*games) for games in
-                          ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60))])
+                          ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60, 0.15, 0.25))])
         self.assertEqual([re.search(r"is-(up|down|unsure)", row["look"])[1] for row in told], ["up", "up", "unsure", "down"])
+
+    def test_a_chart_says_its_answer_and_when_it_could_be_luck(self):
+        for width in (1440, 390):
+            self.opened(width)
+            said = json.loads(self.dev.evaluate(
+                "JSON.stringify(Object.fromEntries(['city2', 'cities50', 'cities100'].map((n) => {"
+                " const b = document.querySelector('#civ-' + n + ' .civ-says'); return [n, b && b.textContent]; })))"))
+            # Every second city here went down on turn 15: nothing to set it against.
+            self.assertEqual(said, {"city2": None, "cities50": "With five or more, 25% won; with two or fewer, 25%, which could be luck.",
+                                    "cities100": "With nine or more, 50% won; with three or fewer, 0%."})
+            self.assertEqual(json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-cities50-stand .civ-tile')].map((t) => [...t.children].map((n) => n.textContent)))")),
+                [["CIVVIS\u2019s cities at turn 50", "3", "median over 52 games \u00b7 the best rival it had met held 4"],
+                 ["Level with the best rival or ahead", "38%", "20 of 52 games held as many cities as the best rival at turn 50, or more"],
+                 ["Nine or more cities at turn 100", "50%", "20 of 40 games \u00b7 the median held 6"]])
+
+    def test_a_card_s_edge_and_its_shading_are_over_its_par(self):
+        self.opened(1440)
+        told = json.loads(self.dev.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#civ-cards tbody tr:not(.is-base)')].map((r) => {"
+            " const edge = r.querySelector('.civ-heat-edge'), cell = r.querySelector('td.civ-heat-cell[data-tip-value]');"
+            " return [r.querySelector('.civ-heat-name').textContent, edge.textContent.split('\u00b1')[0].trim(), edge.className.split(' ').pop(), cell.textContent, cell.style.background]; }))"))
+        # Both won 20% where every game won 12%. The first's weeks won 11%;
+        # the second's won 20%, so it is no better than they were.
+        self.assertEqual([row[:4] for row in told], [["Professional Army of the Long Name", "+9.0", "is-up", "20"], ["Raid", "0.0", "is-unsure", "20"]])
+        self.assertNotEqual(told[0][4], told[1][4])
 
     def test_no_window_hides_a_column_the_reader_is_not_told_of(self):
         # A scroll box takes what does not fit without a sign of it, so it is

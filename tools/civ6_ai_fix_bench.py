@@ -11,14 +11,24 @@ a requested map seed).
 
     python3 tools/civ6_ai_fix_bench.py run --games 20     # play them, one after another
     python3 tools/civ6_ai_fix_bench.py run --games 4 --plan   # print the commands only
+    python3 tools/civ6_ai_fix_bench.py run --trial        # this checkout's build, before it is published
+    python3 tools/civ6_ai_fix_bench.py run --trial --rest published   # that build against the published one
     python3 tools/civ6_ai_fix_bench.py report             # read every game on this host
 
-Seat 0 is the human slot the autoplay manager takes. The game counts it as a
-person's (no difficulty bonus, and the mod leaves it alone), so it is in
-neither side. Of the five computer seats a random three play with the mod in
-one game and the other two in the next, which cancels anything a slot number
-does. The next pair of games plays the next lineup of `--lineups`, so the
-mod's default ("mixed") and "strong" are measured side by side and never pooled.
+Seat 0 is the human slot the autoplay manager takes. It gets no difficulty
+bonus, so it is in neither side. Once the autoplay has it the game no longer
+calls it human, and the mod would plan for it too: the seat list keeps it out.
+Of the five computer seats a random three play with the mod in one game and the
+other two in the next, which cancels anything a slot number does. The next pair
+of games plays the next lineup of `--lineups`, so the mod's default ("mixed")
+and "strong" are measured side by side and never pooled.
+
+A Mac that subscribes to the item plays the build Steam downloaded. `--trial`
+plays this checkout's build instead, under names of its own
+(`rivals.trial_files`), so a change is measured before anyone gets it. `--rest
+published` puts the published build in the other seats: whether a change helps
+is read from one series, not from the difference of two. The two builds never
+share a line in the report.
 
 `report` compares the two sides inside each game and treats the GAME as the
 unit: seats of one game share a map, so five seats are not five samples. A game
@@ -35,6 +45,11 @@ How many games it takes, from the same recorded games (80% power): about 25 to
 see 20% more science at turn 100, 40 for 20% more culture, 70 for seats that
 win twice as often. So give one lineup 20 games or more before reading it, and
 do not split a short series between two.
+
+A game takes 5 to 10 minutes (310 s for the pilot of 2026-12-22, a science win
+at turn 167). That pilot ran the Workshop's version 3, which has no seat list:
+the subscribed item switched itself on in every seat, and `report` left the
+game out for it. Measure a build only once Steam's copy on the Mac has the list.
 
 It starts nothing while the operator's halt is on (`gamelock.py --halt-status`).
 """
@@ -81,10 +96,12 @@ def lineup(index: int, lineups: list[str]) -> str:
     return lineups[index // 2 % len(lineups)]
 
 
-def command(seats: tuple[int, ...], mode: str, difficulty: str, extra: list[str]) -> list[str]:
+def command(seats: tuple[int, ...], mode: str, difficulty: str, extra: list[str],
+            trial: bool = False, rest: str = "stock") -> list[str]:
     return [sys.executable, str(HERE / "civ6_play.py"), "--firaxis-self-play",
             "--ai-fix-seats", ",".join(map(str, seats)), "--ai-fix-lineup", mode, "--difficulty", difficulty,
-            "--firaxis-self-play-observe", "none", *extra]
+            "--firaxis-self-play-observe", "none",
+            *(["--ai-fix-trial", "--ai-fix-rest", rest] if trial else []), *extra]
 
 
 def rows(events: Path):
@@ -106,6 +123,7 @@ def read_game(events: Path) -> dict | None:
     `problem` says why a game does not count; `turns` is {turn: {seat: major}}.
     """
     game: dict = {"tag": events.parent.name, "seats": None, "build": None, "lineup": None, "turns": {},
+                  "rest": (), "versus": "stock",
                   "winner": None, "victory": None, "ended": False, "problem": None}
     for row in rows(events):
         kind = row.get("kind")
@@ -115,6 +133,9 @@ def read_game(events: Path) -> dict | None:
                 return None
             game["seats"] = tuple(int(seat) for seat in str(named).split(","))
             game["build"], game["lineup"] = row.get("ai_fix_build"), row.get("ai_fix_lineup") or "unknown"
+            if row.get("ai_fix_rest"):
+                game["rest"] = tuple(int(seat) for seat in str(row["ai_fix_rest"]).split(","))
+                game["versus"] = f"published {row.get('ai_fix_rest_build') or 'unknown'}"
             if row.get("started") is not True:
                 game["problem"] = "the autoplay manager did not take the seat"
         elif kind == "turn" and row.get("self_play") is True:
@@ -136,15 +157,17 @@ def fault(game: dict) -> str | None:
         return "the game has no ending"
     if not game["build"]:
         return "the mod did not say which build it is (a build before the seat list)"
-    dealt, turns = set(game["seats"]), game["turns"]
-    for turn, majors in sorted(turns.items()):
-        for seat, major in majors.items():
-            if major.get("fix") and seat not in dealt:
-                return f"seat {seat} played with the mod and was not dealt it (turn {turn})"
+    turns = game["turns"]
     early = [majors for turn, majors in turns.items() if turn <= PLANNED_BY]
-    late = sorted(seat for seat in dealt if not any((m.get(seat) or {}).get("fix") for m in early))
-    if late:
-        return f"the mod had no plan for seat {late[0]} by turn {PLANNED_BY}"
+    for plan, build, seats in (("fix", "the mod", set(game["seats"])),
+                               ("fix_rest", "the published build", set(game["rest"]))):
+        for turn, majors in sorted(turns.items()):
+            for seat, major in majors.items():
+                if major.get(plan) and seat not in seats:
+                    return f"seat {seat} played with {build} and was not dealt it (turn {turn})"
+        late = sorted(seat for seat in seats if not any((m.get(seat) or {}).get(plan) for m in early))
+        if late:
+            return f"{build} had no plan for seat {late[0]} by turn {PLANNED_BY}"
     return None
 
 
@@ -158,7 +181,7 @@ def seat_value(majors: dict, seat: int, metric: str) -> float | None:
 
 
 def edge(game: dict, turn: int, metric: str) -> float | None:
-    """How far the mod seats stand over the stock seats at `turn`, in logs.
+    """How far the mod seats stand over the other seats at `turn`, in logs.
 
     The difference of the two sides' mean logarithms: swapping the sides flips
     its sign exactly, so equal sides average zero over a pair of games. A seat
@@ -212,8 +235,8 @@ def report(games: list[dict]) -> dict:
     good = [g for g in games if not g["problem"]]
     out: dict = {"counted": len(good), "left_out": {g["tag"]: g["problem"] for g in games if g["problem"]},
                  "builds": {}}
-    for key in sorted({(g["build"], g["lineup"]) for g in good}):
-        group = [g for g in good if (g["build"], g["lineup"]) == key]
+    for key in sorted({(g["build"], g["lineup"], g["versus"]) for g in good}):
+        group = [g for g in good if (g["build"], g["lineup"], g["versus"]) == key]
         marks: dict = {}
         for name, turn_of in [*((f"turn {t}", lambda g, t=t: t) for t in CHECKPOINTS),
                               ("the end", lambda g: max(g["turns"]))]:
@@ -224,12 +247,13 @@ def report(games: list[dict]) -> dict:
                     read = interval(values)
                     readings[metric] = {**read, **{k: percent(read[k]) for k in ("mean", "low", "high")}}
             marks[name] = readings
-        out["builds"][" ".join(key)] = {"games": len(group), "wins": wins(group), "edges": marks}
+        name = " ".join(key[:2]) + ("" if key[2] == "stock" else f" against {key[2]}")
+        out["builds"][name] = {"games": len(group), "versus": key[2], "wins": wins(group), "edges": marks}
     return out
 
 
 def show(result: dict) -> str:
-    lines = [f"CIVVIS AI fix against the stock AI, in the real game: {result['counted']} games counted"]
+    lines = [f"CIVVIS AI fix in the real game: {result['counted']} games counted"]
     for tag, why in result["left_out"].items():
         lines.append(f"  left out {tag}: {why}")
     for build, block in result["builds"].items():
@@ -242,7 +266,7 @@ def show(result: dict) -> str:
         for name, readings in block["edges"].items():
             if not readings:
                 continue
-            lines.append(f"  mod seats over stock seats at {name}  (95% interval over games)")
+            lines.append(f"  its seats over the {block['versus']} seats at {name}  (95% interval over games)")
             for metric, r in readings.items():
                 span = "one game, no interval" if r["low"] is None else f"{r['low']:+7.0%} to {r['high']:+.0%}"
                 mark = "  *" if r["low"] is not None and (r["low"] > 0 or r["high"] < 0) else ""
@@ -253,7 +277,8 @@ def show(result: dict) -> str:
 def play(args: argparse.Namespace, run=subprocess.call, halted=gamelock.operator_halt_description) -> int:
     failures = 0
     for index in range(args.first, args.first + args.games):
-        line = command(deal(index, args.seed), lineup(index, args.lineups.split(",")), args.difficulty, args.extra)
+        line = command(deal(index, args.seed), lineup(index, args.lineups.split(",")), args.difficulty, args.extra,
+                       args.trial, args.rest)
         if args.plan:
             print(" ".join(line))
             continue
@@ -279,12 +304,17 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("--seed", type=int, default=0, help="which random deal of the seats")
     one.add_argument("--difficulty", default="DIFFICULTY_DEITY")
     one.add_argument("--lineups", default="mixed,strong", help="the mod's lineups, one per pair of games")
+    one.add_argument("--trial", action="store_true", help="play this checkout's build, not the published one")
+    one.add_argument("--rest", choices=("stock", "published"), default="stock",
+                     help="with --trial: what the other computer seats play")
     one.add_argument("--plan", action="store_true", help="print the commands and start nothing")
     one.add_argument("extra", nargs="*", help="further civ6_play.py options, after --")
     two = sub.add_parser("report", help="compare the two sides over the games on this host")
     two.add_argument("--runs", type=Path, default=RUNS)
     two.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    if args.command == "run" and args.rest == "published" and not args.trial:
+        ap.error("--rest published needs --trial")
     if args.command == "run":
         return play(args)
     found = [read_game(events) for events in sorted(args.runs.glob("*/events.jsonl"))]

@@ -500,6 +500,72 @@ which none of this was about: playing, the graphics process holds 640-690 MB
 of its own on the lean page against 700-765 before, and the page's process
 390-640 MB against 420-480, on a computer that has 3.7 GB for everything.
 
+### The overlay that takes that ink away never linked (found 2026-12-22)
+
+Since 2026-12-15 a lean page has carried a WebGL overlay that draws the
+units' flags, their health bars, the cities, the trails and the rim in a few
+instanced calls. No lean page ever used it. Two of its three programs declare
+`uDpr` in both stages, the vertex shader's floats were `highp` and the
+fragment shader asked for `mediump`, and a program whose stages disagree
+about a uniform's precision does not link. The page took that as "no
+overlay", said nothing, and painted all of it on the canvas as before. The
+unit test passed because its stand-in for WebGL links whatever it is given;
+`test_both_stages_of_every_program_give_a_shared_uniform_one_precision` now
+reads the shaders themselves.
+
+Measured on this laptop's graphics chip (Adreno, D3D11), on a bare page with
+200 units, 55 cities and 150 trails on a turning globe of 340 px, drawn the
+canvas's way and the overlay's. Each arm ran twice:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| canvas | +20.1 | 32 / 49 | 2.8 / 1.9 |
+| overlay | +0.3 | 59 / 60 | 1.2 / 0.9 |
+| canvas, 15 new flags a second | +22.3 | 37 / 37 | 2.3 / 2.3 |
+| overlay, 15 new flags a second | +0.3 | 60 / 60 | 1.3 / 1.2 |
+
+That is the overlay's share on a bench page, not a whole game's frame rate.
+
+Drawn for the first time, it differed from the canvas in three places, all
+put right: a solid rectangle now covers its edge pixels in part (a health
+bar's frame is half a pixel wide), the steps of a trail ink the round end
+they share once and not twice, and bars are drawn in the same batch as the
+flags, so a unit that stands over another covers its bar. Of 610,921 inked
+pixels, 1,011 are then more than 16 levels from the canvas's, and none more
+than 64.
+
+What is drawn on the page's own canvas is above the overlay. So the wash of
+land changing hands now passes over a unit it used to pass under. A lens never
+meets it: the GPU globe declines one.
+
+### The natural wonders are in the overlay too (2026-12-22)
+
+They were the largest ink left under the units: each wonder a dozen shapes
+inside a clip of its own hexes, and all their outlines three strokes round the
+whole ball for each weight of line. On a lean page each is now painted once
+into a sheet, by the same painters, and stamped below everything else in the
+overlay; the outlines go through the program that draws the trails. On the same
+laptop, seven wonders of one to four hexes on a turning globe:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| canvas | +8.6 | 47 / 60 | 1.8 / 1.6 |
+| overlay | +0.7 | 59 / 60 | 1.0 / 0.7 |
+
+A picture is made at the next size up a ladder of steps a quarter apart, so it
+is only ever drawn smaller, and a turning globe does not remake it. It is not
+clipped to the wonder's hexes: at one to seven hexes, none of the 34 wonders
+reaches past its picture, and a test holds that. Of 14,851 inked pixels, 2,247
+are more than 16 levels from the canvas's and 31 more than 64 (the worst 100),
+at the edges of lines and art; side by side at three times size the two could
+not be told apart. If a picture cannot be held, all the wonders and their
+outlines are painted on the page as before.
+
+Priced the same day and left alone, each within the noise of an empty page:
+40 flags each clipped to a hex of its own (a unit moved aside for a resource
+badge), +0.3 ms a frame, and 40 city names stamped from canvases of their own,
++0.35 ms. A small convex clip is not the expensive kind.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
@@ -886,6 +952,42 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
+
+## A first map was built as a tree to be written out once (2026-12-22)
+
+A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
+its first document. The engine built each tile as a `serde_json::Value`, a tree
+of thirty-one allocated keys, wrote the text from the tree and dropped it. A
+module's memory never shrinks, so what those trees took stayed taken for the
+whole visit.
+
+**The change** (`src/obs.rs`, `src/wasm.rs`): the browser's `/state` asks for a
+whole map as text. Each tile is written straight from its typed document, whose
+fields are declared in the tree's order, and the text is put in the document's
+place for it. A later turn still sends only the tiles that changed, built as
+before. The socket server is unchanged.
+
+Measured in Node, one module with the change switched off and on, a new process
+for every visit so each compiles from nothing, as a first visit does:
+
+| | off | on |
+|---|---|---|
+| first document, median (30 pairs, faster in all 30) | 34.5 ms | 27.0 ms |
+| the same again, once compiled | 13.8 ms | 6.6 ms |
+| the module's memory after it | 41.4 MB | 33.1 MB |
+| the module's memory at turn 60 (4 worlds) | 69.0 MB | 60.2 MB |
+
+The text is the same byte for byte
+(`a_marked_frame_builds_exactly_the_tiles_it_sends`), and four worlds
+played to turn 60 gave the same documents.
+
+Tried the same day and left out:
+
+- Adding up the starting regions' distance walks as they go (44% of making a
+  world, natively): 4 ms of 135 in the browser's build, for ninety lines. Sixty-four
+  walks at once with bits was slower than the walks.
+- WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
+  the same worlds. Not worth a browser requirement.
 
 ## The page waited for the graphics process to answer (2026-12-08)
 
@@ -1358,3 +1460,35 @@ of the standings, the victory tracker, the map and the minimap matched on turns
 1 and 3 to 9 at 1366x768, 1920x1080 and 1100x700.
 
 `beta/standings_rows_test.py` holds the order: no reading follows a write.
+
+## The sky was clipped to the stage every frame (2026-12-22)
+
+A shape on a 2D canvas is cheap when the graphics processor can draw it
+itself. A clip with a hole in it, or one path made of squares all over the
+stage, it cannot: the browser paints a mask as large as the shape's bounds in
+ordinary memory and uploads it, on the graphics process's one thread, on every
+frame. The page's own clock sees none of that (the script's part is half a
+millisecond either way), so no budget the viewer keeps can notice it.
+
+The sky did both. The stars were four paths of some thirty squares each, inside
+a clip of the whole stage less the Earth's disc. The satellites' orbits, late
+in a game and at any zoom, were stroked inside the same clip.
+
+- A star is asked whether it is on the disc and filled as a square of its own.
+- An orbit is an ellipse about the disc's own centre, so where it crosses the
+  edge of the disc is known (`drawSkySatelliteOrbitPath`), and only the arcs
+  outside it are stroked.
+
+| graphics process, ms a frame over an empty one (4 GB Snapdragon laptop, 1536x772 at 1.25) | before | now |
+|---|---|---|
+| stars, the globe drawn back (radius under 96 px) | 16.0 (46-52 frames a second) | 0 (60) |
+| six orbits | 3.5 | 0 |
+
+Measured in a bare page holding both versions of the two functions, each run
+twice, forwards and then backwards. Of the pixels either version inks, at four
+turns of the globe, none differ by more than 46 levels of 255: the softness of
+a star's edge, and an orbit cut square where it meets the disc.
+
+The natural wonders' outlines and art are the same kind of ink, on the default
+view: about 3.8 ms a frame in the same page with the art approximated. They are
+not changed here.

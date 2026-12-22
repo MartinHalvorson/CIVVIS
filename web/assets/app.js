@@ -17922,11 +17922,12 @@ function drawPlanetNaturalWonderPerimeters(cells) {
     }
   }
   if (!byWeight.size) return;
+  const lanes = [["#201707", 6.2, .86], ["#d7a928", 3.6, .98], ["#fff0a6", 1.15, .96]];
+  if (typeof planetGpuOverlayQueueWonderEdges === "function" &&
+      planetGpuOverlayQueueWonderEdges(byWeight, lanes)) return;
   cx.save();
   cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [color, width, alpha] of [
-    ["#201707", 6.2, .86], ["#d7a928", 3.6, .98], ["#fff0a6", 1.15, .96],
-  ]) {
+  for (const [color, width, alpha] of lanes) {
     cx.strokeStyle = color; cx.globalAlpha = alpha;
     for (const [weight, segments] of byWeight) {
       cx.lineWidth = width * weight;
@@ -20432,14 +20433,22 @@ function drawSkyStars(depth, radius) {
       SKY_STAR_BUCKETS[b].stars.push(hash2(i, 11), hash2(i, 23), .5 + 1.2 * hash2(i, 31));
     }
   }
+  // Over the GPU's globe the stars would land on the ground: keep them to the
+  // sky around it, which is all the Canvas globe leaves of them. Each is asked
+  // where it is, and filled as a square of its own. A clip round the disc and
+  // a path a brightness are as wide as the stage, which the browser paints in
+  // memory and uploads, every frame: 16 ms of one on a 4 GB laptop.
+  const [earthX, earthY] = PLANET_GPU?.mapActive ? planetEarthCenter(radius) : [0, 0];
+  const covered = PLANET_GPU?.mapActive ? radius * radius : -1;
   cx.save();
   cx.fillStyle = "#dceaf6";
-  for (let b = 0; b < 4; b++) {
-    const {alpha, stars} = SKY_STAR_BUCKETS[b];
+  for (const {alpha, stars} of SKY_STAR_BUCKETS) {
     cx.globalAlpha = shown * alpha;
-    cx.beginPath();
-    for (let i = 0; i < stars.length; i += 3) cx.rect(stars[i] * MAPW, stars[i + 1] * MAPH, stars[i + 2], stars[i + 2]);
-    cx.fill();
+    for (let i = 0; i < stars.length; i += 3) {
+      const x = stars[i] * MAPW, y = stars[i + 1] * MAPH, side = stars[i + 2];
+      const dx = x + side / 2 - earthX, dy = y + side / 2 - earthY;
+      if (dx * dx + dy * dy > covered) cx.fillRect(x, y, side, side);
+    }
   }
   cx.restore();
 }
@@ -21347,23 +21356,18 @@ function drawSkySatellites(crew, camera, radius, centerX, centerY, alpha, now) {
   });
   // The track belongs in the sky around the limb, not across Earth's face: a
   // ring laid straight over the tiles reads as a scratch on the lens rather
-  // than as an orbit. The Earth disk is an explicit even-odd hole, so the
-  // satellite itself can still pass over the daylight side below.
+  // than as an orbit. `drawSkySatelliteOrbitPath` leaves the Earth's disc out,
+  // so the satellite itself can still pass over the daylight side below.
   const rimOff = !camera.chart && !camera.solid &&
     Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < radius - 1;
   if (!rimOff) {
     cx.save();
-    cx.beginPath();
-    cx.rect(0, 0, MAPW, MAPH);
-    cx.arc(centerX, centerY, radius, 0, 7);
-    cx.clip("evenodd");
     cx.lineWidth = .8;
     for (const {player, basis, deployed} of flight) {
       if (!deployed) continue;
       cx.globalAlpha = shown * .3 * deployed;
       cx.strokeStyle = pcol(player.id);
-      if (typeof drawSkySatelliteOrbitPath === "function") drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
-      else { cx.beginPath(); for (let step = 0; step <= 72; step++) { const point = planetProject(skySatelliteSite(basis, step / 72 * 6.283), view, radius, centerX, centerY); step ? cx.lineTo(point.x, point.y) : cx.moveTo(point.x, point.y); } cx.stroke(); }
+      drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
     }
     cx.restore();
   }
@@ -25307,16 +25311,7 @@ function drawPlanetMap() {
   // and the bodies, orbits, satellites and launches in `drawPlanetSky` — is
   // ever painted over or around it.
   const depth = skyDepth(radius);
-  // Over the GPU's globe the stars would land on the ground: keep them to the
-  // sky around it, which is all the Canvas globe leaves of them.
-  const starsAroundGpuGlobe = gpuMap && depth > 0;
-  if (starsAroundGpuGlobe) {
-    cx.save();
-    cx.beginPath(); cx.rect(0, 0, MAPW, MAPH); cx.arc(centerX, centerY, radius, 0, 7);
-    cx.clip("evenodd");
-  }
   if (depth > 0 && !camera.chart) drawSkyStars(depth, radius);
-  if (starsAroundGpuGlobe) cx.restore();
 
   // Everything that belongs to the Earth is painted through one camera. On a
   // known globe that camera was tilted in 3D before projection, preserving the
@@ -25409,6 +25404,9 @@ function drawPlanetMap() {
   // The planet is another projection of the strategic map, not a lower-detail
   // terrain mode. Its rivers, cliffs, landmarks, improvements, deposits and
   // yields therefore use the same authored vocabulary as the flat board.
+  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
+  const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
+    planetGpuOverlayBegin(PLANET_GPU, spectator);
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     if (gpuInk) drawPlanetNaturalWonders(cells, turnVisible, spectator);
     else drawPlanetStrategicTerrain(cells, turnVisible, spectator);
@@ -25474,9 +25472,6 @@ function drawPlanetMap() {
         (inkOnly || gpuMap) && !camera.solid && typeof planetCellInradiusFromCache === "function"
           ? (cell, center) => planetCellInradiusFromCache(cell, center, camera, scale, centerX, centerY, radius) : null)
     : new Map();
-  const cullScreen = !camera.chart && planetGroundProjection() >= .999999;
-  const gpuOverlay = gpuInk && cullScreen && typeof planetGpuOverlayBegin === "function" &&
-    planetGpuOverlayBegin(PLANET_GPU, spectator);
   for (const city of state.cities) {
     const cityState = ownerIsCityState(city.owner);
     const needsPlate = scale >= (cityState ? PLANET_CITY_STATE_PLATE_SCALE : PLANET_CITY_PLATE_SCALE);

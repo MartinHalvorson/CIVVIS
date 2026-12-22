@@ -14,20 +14,34 @@ has been tested in the game. Local Hot Seat is experimental. Internet,
 LAN and Play by Cloud games are outside this beta.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
-2. Launch Civ VI. Check **Additional Content → Mods** if CIVVIS AI fix isn't enabled.
-3. Start a **new single-player game** with computer opponents. For a local
-   game, choose **Multiplayer → Hot Seat** and leave at least one slot set to
-   **Computer**. For all five specialties, play Gathering Storm with five
-   computer opponents and all victory types enabled.
+2. Launch Civ VI and open **Single Player → Create Game**.
+3. Leave **Choose AI** on **CIVVIS - Mixed AI Strategies**, choose your
+   difficulty and start. Leave opponents set to **Computer**.
 
-Play Now uses mixed rivals. In **Create Game → Advanced Setup**, choose
-**CIVVIS AI fix** to practice against one style or pick **JackOfAllTrades** for
-a table that adapts to its own strengths. **Strongest** sends four of five
-opponents for science and one for culture, the paths the game's own AI wins
-with. Impossible victory paths drop out.
-The normal difficulty setting still applies. AI fix adds no bonuses. It leaves
-human, minor and network players alone. Use one major AI overhaul at a time
-and keep AI fix enabled while playing a save that uses it.
+No other setup is needed. If the picker is missing, check **Additional
+Content → Mods** and make sure CIVVIS AI fix is enabled. For all five
+specialties, try Gathering Storm with five computer opponents and all
+victories enabled. If a leader cannot recruit a Great Prophet, an eligible
+opponent can take the religion opening instead. Play Now also uses the default mix.
+
+| Choose AI | What happens |
+| --- | --- |
+| **CIVVIS - Mixed AI Strategies** (default) | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
+| **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
+| **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
+| **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
+| **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
+
+**Choose Game Difficulty** works the same way with every choice. On King,
+Emperor, Immortal and Deity, computer opponents get the usual Civ VI bonuses
+for that level, including starting units and increased yields. CIVVIS adds
+no further bonuses. It leaves human and city-state slots alone.
+
+For local play, choose **Multiplayer → Hot Seat** and leave at least one
+slot set to **Computer**. Use one major AI overhaul at a time and keep the
+mod enabled while continuing a save that uses it.
+
+### Checking a CIVVIS opponent
 
 After playing a turn, open **Reports** (the scroll icon at the top right)
 and select **CIVVIS AI fix** under **Global**. The top line shows
@@ -41,7 +55,8 @@ No logs or additional downloads are needed.
 | No computer opponents | Set rival slots to **Computer** in a new game. AI fix leaves the human slots to you. |
 | Check setup | The planner encountered an error. Try a new game with only AI fix changing the AI. |
 | Unconfirmed | The report could not reach the gameplay script. Check that AI fix is enabled, then try a fresh game. |
-| No CIVVIS AI fix entry under Reports | Close Civ VI, let Steam finish downloading, then check **Additional Content → Mods** and start a new game. |
+| No CIVVIS opponents | In a combined game, only Firaxis opponents remain. |
+| No CIVVIS AI fix entry under Reports | If you chose Firaxis, this is expected. Otherwise close Civ VI, let Steam finish downloading, then check **Additional Content → Mods** and start a new game. |
 
 The **Victory pace** page compares your turn to CIVVIS tournament games.
 The shaded bars show the middle half of recorded wins of each type, scaled
@@ -84,7 +99,8 @@ victory settings may differ. Outcomes with fewer than 30 wins get no timing
 estimate. A reference window can increase the weight of a public warning,
 such as a Moon landing. It can't trigger a counter by itself.
 
-The planner reads a seat's own assets, threats it can see and public standings
+At setup the mix checks leader and civilization traits for Prophet exclusions.
+During play the planner reads a seat's own assets, threats it can see and public standings
 for civilizations it has met. A teammate's space projects and diplomatic points
 do not trigger countermeasures. A teammate's religion can count toward the
 shared religious victory. In a culture race, each rival needs more visitors
@@ -127,7 +143,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Improve city defense and time space projects to the technologies available."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Keep the usual difficulty bonuses."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -147,7 +163,7 @@ relations. Verify in-game execution separately.
    Check the item ID, visibility and description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
-   new match, play through a computer turn and open the report.
+   new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item. The command finds the manifest
@@ -164,7 +180,15 @@ relations. Verify in-game execution separately.
 4. Confirm the setup options, chart and absence of unknown rivals. Save and
    reload, then check that playbooks still work. Test a fresh launch with
    religion and diplomacy off. Check `Database.log` and `Lua.log` when available.
-5. Test a local Hot Seat handoff. The report must close. Compare fresh games
+5. At the same difficulty, try **Firaxis (original AI)** in a fresh game.
+   No CIVVIS report or active CIVVIS priorities should appear. Run the
+   subscription check with `--expect-ai firaxis`. For **CIVVIS + Firaxis**, use
+   at least two computers and `--expect-ai split`. Both checks require a
+   logged original strategy on every Firaxis seat and reject any CIVVIS
+   activity there. The default check still requires CIVVIS on every computer.
+   Compare Prince and Deity. Reload a combined game and check that the same
+   opponents keep their roles.
+6. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
 
@@ -180,12 +204,17 @@ Builds are never pooled.
 
 ```sh
 python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
+python3 tools/civ6_ai_fix_bench.py run --trial        # this checkout's build, not published yet
+python3 tools/civ6_ai_fix_bench.py run --trial --rest published   # that build against the published one
 python3 tools/civ6_ai_fix_bench.py report
 ```
 
 It needs a signed-in Steam client and an idle Mac, and it starts nothing while
 the operator's halt is on. On a Mac that subscribes to the item the game loads
-Steam's copy, so publish a build (or unsubscribe) before measuring it.
+Steam's copy. `--trial` plays this checkout's build instead, under an ID and
+names of its own, beside Steam's copy and without touching the subscription, so
+a change is measured before anyone gets it. A trial is never uploaded, and the
+next game without `--trial` removes it.
 
 A subscription covers the whole Steam account and the item is on by default,
 so it also joins the unattended games on every Mac of that account. From the

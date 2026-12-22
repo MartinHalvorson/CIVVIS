@@ -9,13 +9,40 @@ local function read(object, method, fallback, ...)
     return fallback
 end
 
-local function localGame()
-    return not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()
+local localGame = not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()
+local lineup = localGame and GameConfiguration.GetValue("CIVVIS_LINEUP")
+local civvisGame = localGame and lineup ~= "firaxis"
+
+-- Assign the two AIs by original computer order. Never alternate by turn,
+-- current rank or surviving opponents. The report uses the same assignment.
+local function originalMajors()
+    if PlayerManager.GetWasEverAliveMajors then return PlayerManager.GetWasEverAliveMajors() end
+    local result = {}
+    for _, player in pairs(Players) do
+        if player:IsMajor() and (player:IsAlive() or read(player, "WasEverAlive", false)) then
+            result[#result+1] = player
+        end
+    end
+    return result
 end
 
--- A strength test (tools/civ6_ai_fix_bench.py) names the computer seats that
--- play with this mod, so both kinds share one map. Nothing in a player's game
--- sets the list, and without it every computer opponent is in.
+local split
+local function civvisSeat(id)
+    if lineup ~= "split" then return true end
+    if not split then
+        local order = {}
+        for _, player in ipairs(originalMajors()) do
+            if not player:IsHuman() then order[#order+1] = player:GetID() end
+        end
+        table.sort(order)
+        split = {}
+        for i = 1, #order, 2 do split[order[i]] = true end
+    end
+    return split[id] == true
+end
+
+-- Only the separate strength test (tools/civ6_ai_fix_bench.py) supplies this
+-- additional filter. It can arrive after the scripts have been initialized.
 local function inTest(id)
     local only = ExposedMembers and ExposedMembers.CivvisAiFixOnly
     return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
@@ -23,7 +50,7 @@ end
 
 local function eligible(player)
     return player and player:IsAlive() and player:IsMajor() and not player:IsHuman()
-        and inTest(player:GetID())
+        and civvisSeat(player:GetID()) and inTest(player:GetID())
 end
 
 local districtFields = {
