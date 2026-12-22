@@ -1903,6 +1903,7 @@ function syncMapViewport() {
   // replace a backing store, so doing this beside `cv` prevents a blurry
   // one-frame stretch on a 4K display.
   syncPlanetGpuCanvas();
+  if (changed && state) keepWholePlanetInView();
   syncMapAreaReadout();
   return changed;
 }
@@ -20181,11 +20182,12 @@ function skyNavShowing() {
   // Mars wants a way back.
   const focus = skyFocusBody();
   if (!focus || focus.body.id !== "earth") return true;
-  // Measured with the bar's own strip handed back. The fitted shot of the world
-  // is the same size with or without that strip, so taking it off this stage
-  // would keep the bar down on the very view it belongs on.
+  // Measured with the bar's own strip handed back, so the strip cannot decide
+  // whether the bar stands on it. The fitted shot of the world is 1 / 1.05 of
+  // its stage at most (`planetWholeScale`), .952, and is the very view the bar
+  // belongs on, so the bar comes up just above that.
   const stage = Math.max(160, Math.min(MAPW, MAPH + (MAP_AREA.auto ? mapAreaInsets.bottom : 0)));
-  return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .9);
+  return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .96);
 }
 // Its box, in canvas coordinates, so a caption out there dodges the bar the
 // same way it dodges the standings and the world map.
