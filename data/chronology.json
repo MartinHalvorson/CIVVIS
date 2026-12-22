@@ -3,13 +3,13 @@
     "The project's milestones, for Charts/Project Chronology (`beta/chronology.html`, written into its `chronology-data` slot by `beta/chronology_page.py` when the site is published).",
     "Operator 2026-11-28: \"add a project chronology to charts/ at the end for now. post the important milestones along a timeline. show the progress we've made. ai capability, simulator performance, new features, other\".",
     "A milestone is `date` (the UTC day it happened), `category` (a key of `categories`), `title`, `detail` (one or two sentences, every figure in them dated) and `sources`, where a reader can check it. `major` marks the few the timeline names on the chart itself, each by its short `label`.",
-    "`progress` is the row of figures over the timeline, each a before and an after: `label` (what was measured), `was` and `now` (the two readings), `span` (the days they were read on) and the `category` whose colour it wears. Each restates milestones below it.",
+    "`progress` is the row of figures over the timeline, each a before and an after: `label` (what was measured), `was` and `now` (the two readings), `span` (the days they were read on) and the `category` whose colour it wears. Each restates milestones below it. A figure that still moves names what it is read from in `live` (`LIVE` in `beta/chronology_page.py`): its `now`, and its `span` after the words `, then `, are read again whenever the site is published, and those written here stand only where that cannot be read.",
     "A source is one of: `pr` (a pull request number), `commit` (a commit on main, for the first days, before pull requests), `ledger` (a game's tag on the ledger branch, under `runs/`), `data` (a file in this repository), `video` (a YouTube address) or `release` (a release tag). `says` is what the link reads as; without one the page words it from the kind.",
     "Dates are UTC days: a game's is the day its result was recorded (`utc` on its line of `results.jsonl`), a pull request's or commit's the day it reached main. A milestone that sums a stretch of days is dated on the stretch's last day.",
     "`beta/chronology_page_test.py` holds every milestone to this shape and checks the ones that restate a file in this repository against that file (`docs/civ6_ladder.json`, `data/performance/*.json`, `data/tournaments.json`). A figure read off the ledger branch says so in `checked` and names the day it was read: the ledger is not in this tree, so no test here can read it again.",
     "To add a milestone, add a line here in date order. The page needs no other change."
   ],
-  "checked": "The ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
+  "checked": "The ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the milestones after 2026-12-10 were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
   "categories": [
     {
       "key": "capability",
@@ -42,17 +42,19 @@
     },
     {
       "category": "capability",
-      "label": "Wins against the Lv 8 Deity AI",
-      "was": "1 in 340",
-      "now": "59 in 340",
-      "span": "The week of 2026-11-09, then 11-22 to 11-28"
+      "label": "Games won against the Lv 8 Deity AI",
+      "was": "0.3%",
+      "now": "27%",
+      "span": "1 of 340 in the week of 2026-11-09, then 84 of 312 in the 30 days to 12-16",
+      "live": "deity"
     },
     {
       "category": "performance",
       "label": "A self-play game, the median",
       "was": "630 s",
       "now": "93 s",
-      "span": "Games of 2026-10-09 to 10-15, then of 11-21 to 11-22"
+      "span": "Games of 2026-10-09 to 10-15, then of 11-21 to 11-22",
+      "live": "self_play"
     },
     {
       "category": "performance",
@@ -286,7 +288,7 @@
       "date": "2026-11-22",
       "category": "capability",
       "title": "Deity wins stop being rare",
-      "detail": "The week of 11-09: 1 win in 340 Deity games on six-player Continents. The week of 11-16: 46 in 385, or 12%.",
+      "detail": "The week of 11-09: 1 win in 340 Deity games on six-player Continents, or 0.3%. The week of 11-16: 46 in 385, or 12%.",
       "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "the ledger's results"}]
     },
     {
@@ -402,6 +404,50 @@
       "title": "31 games a minute: 45,000 a day",
       "detail": "The headless benchmark's first runs: 31.0 games a minute on one machine, 9,300 times the pace of a person playing a five-hour game by hand. The fastest single game, a two-player duel, takes 0.74 s from launch to victory.",
       "sources": [{"kind": "pr", "ref": 6899}, {"kind": "data", "ref": "data/performance/games_per_minute.json"}, {"kind": "data", "ref": "data/performance/headless_benchmark.json"}]
+    },
+    {
+      "date": "2026-12-14",
+      "category": "performance",
+      "title": "More than a game a second",
+      "detail": "An hour of the self-play benchmark finishes 4,259 games on one M5 Max, the first hour to pass one a second.",
+      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
+    },
+    {
+      "date": "2026-12-15",
+      "category": "performance",
+      "title": "A self-play game in under ten seconds",
+      "detail": "The middle game of the benchmark's hour takes 9.5 s, over 4,099 games of six players. In October it took 630 s.",
+      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
+    },
+    {
+      "date": "2026-12-16",
+      "category": "capability",
+      "title": "More than one Deity game in four",
+      "detail": "In the 30 days to 12-16, 84 of 312 Deity games with every victory allowed are won, or 27%. An even seat among six would take 16.7%.",
+      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "the ledger's results"}]
+    },
+    {
+      "date": "2026-12-17",
+      "category": "capability",
+      "title": "Three CIVVIS agents beat three of the RHAI mod",
+      "detail": "Hot Seat at Prince, three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By 12-22 CIVVIS leads the series 13 to 4.",
+      "sources": [{"kind": "ledger", "ref": "rhai5-match-20261217T051110Z"}, {"kind": "ledger", "ref": "hotseat_testing.jsonl", "says": "every match"}]
+    },
+    {
+      "date": "2026-12-18",
+      "category": "performance",
+      "major": true,
+      "label": "A million games",
+      "title": "One million self-play games",
+      "detail": "The self-play tournaments pass a million games, about two in three of them played in the five days to 12-18.",
+      "sources": [{"kind": "data", "ref": "beta/general_page.py", "says": "how General counts them"}]
+    },
+    {
+      "date": "2026-12-20",
+      "category": "performance",
+      "title": "Ten thousand games an hour",
+      "detail": "The benchmark's hour from 10:00 UTC finishes 10,381 games on one M5 Max, 2.9 a second. The middle game takes 5.3 s.",
+      "sources": [{"kind": "ledger", "ref": "benchmarks/self_play_hours.jsonl", "says": "the benchmark's hours"}]
     }
   ]
 }
