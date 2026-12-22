@@ -17493,7 +17493,7 @@ fn the_sky_carries_its_own_way_about() {
     // its own planet, sits at the same catalogue point, and is not even
     // painted at that zoom.
     assert!(EMBEDDED_INDEX.contains("if (!focus || focus.body.id !== \"earth\") return true;"));
-    assert!(EMBEDDED_INDEX.contains("return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .9);"));
+    assert!(EMBEDDED_INDEX.contains("return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .96);"));
     assert!(!EMBEDDED_INDEX.contains("const across = 2 * skyDrawnRadius(SKY_EARTH);"));
     // And it is synced before the branch, so it comes down when the world
     // under it is a flat board as surely as it goes up above a globe.

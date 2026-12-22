@@ -304,18 +304,51 @@ function watchedEmpireSubjects(player) {
   return result;
 }
 
+// ------------------------------------------------ how close a whole world is
+// The whole planet and its atmosphere in the picture, and only just (operator,
+// 2026-12-22: "the whole planet (+ atmosphere) should be in view but just
+// barely. this makes action on the planet a bit more visible").
+//
+// The globe is drawn about the middle of the map area (`planetStageCenter`),
+// so what it has room for is the distance from there to the nearest edge
+// nothing stands on. It used to be fitted into `observedFrameRect`, which
+// keeps nominal strips for a masthead, a rail, a minimap and a dock that a
+// fitted map area already stops short of: the ball filled 84% of the height
+// of the map in a 1440x900 window and 55% in a 1024x768 one.
+//
+// The atmosphere is painted out to this many of the world's own radii: the
+// rim in `drawPlanetMap` and `PLANET_GPU_OVERLAY_RIM_FS`.
+const PLANET_ATMOSPHERE_REACH = 1.05;
+// The last answer given. A camera standing at exactly this zoom is showing
+// the whole world, and nothing else has to remember that it is.
+let planetWholeShot = null;
+function planetWholeScale() {
+  const [x, y] = planetStageCenter();
+  const stage = Math.min(x, y, MAPW - x, MAPH - y);
+  const open = mapFocusBounds();
+  const clear = Math.min(x - open.left, open.right - x, y - open.top, open.bottom - y);
+  // A map area set by hand can put the panels over the middle of itself. No
+  // zoom clears those, so they never cost the world more than half its size.
+  const reach = Math.max(1, clear, stage / 2);
+  return planetWholeShot = planetScaleClamp(
+    reach / PLANET_ATMOSPHERE_REACH / (WW() / (2 * Math.PI)));
+}
+// A shot this close has no margin to lose, so it follows the map area: the
+// panels settle around a world after it has been framed, a window is resized,
+// a panel is shut. Only the zoom is taken again, so a turning world does not
+// lose its place, and only for a camera still on the whole-world shot: one the
+// viewer has zoomed, or one on its way somewhere, is left where it is.
+function keepWholePlanetInView() {
+  if (planetWholeShot === null || !planetMap() || tetraNetIsOpen()) return;
+  if (cam.scale !== planetWholeShot || cameraFlight || cameraZoom) return;
+  cam.scale = planetWholeScale();
+}
+
 // Moving to a simpler display mode is also an explicit return to the atlas:
 // cancel close-up tracking, put north back at the top, and fit one complete
 // copy of the world inside the unobstructed map stage. Deriving the bounds from
 // the tiles keeps this correct for both cylindrical and bounded scripts.
 function fitPlanetView() {
-  const frame = observedFrameRect();
-  const padding = Math.min(32, (frame.right - frame.left) * .06,
-                           (frame.bottom - frame.top) * .08);
-  const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
-  const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
-  const radius = WW() / (2 * Math.PI);
-  const projectedWidth = radius * 2, projectedHeight = radius * 2;
   cameraFlight = null; cameraZoom = null; clearCameraInertia();
   // Framing the world means framing *this* world, so the camera comes back in
   // from wherever in the system it had wandered to.
@@ -323,8 +356,7 @@ function fitPlanetView() {
   // Fitting one whole world in the stage is fitting an object in it, so on a
   // world nobody has proved round this lands on the chart's own stop instead —
   // "the whole world" is not a shot that exists yet.
-  cam.scale = planetScaleClamp(Math.min(usableWidth / projectedWidth,
-                                        usableHeight / projectedHeight));
+  cam.scale = planetWholeScale();
   cam.y = S * 1.5 * (state.map.height - 1) / 2;
   // Half a world fits in the shot, so which half is the whole question. The
   // middle of the sheet is the answer only for a globe that cannot say yet
@@ -702,8 +734,7 @@ function observedPlanetViewGoal(anchors, maximum, centerOnLand, focusIndex) {
   // scout on the far side of the world asks for a fit wider than the world is.
   // The whole globe is the widest shot there is: past it the camera is leaving
   // for the system, which is never what framing somebody's empire meant.
-  const projected = WW() / Math.PI;
-  const wholeWorld = Math.min(usableWidth / projected, usableHeight / projected);
+  const wholeWorld = planetWholeScale();
   const scale = planetScaleClamp(Math.max(wholeWorld, Math.min(maximum, fitX, fitY)));
   return {
     x,
