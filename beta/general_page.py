@@ -75,6 +75,12 @@ Both pages carry the same empty slot,
     to the day of `to`, a day with none included.
   - **videos**: count of videos posted to the CIVVIS YouTube channel
     (`https://www.youtube.com/@civvis`) demonstrating that kind of game.
+  - **time**, on `self_play` and `firaxis` alone, and only where it was
+    measured: how long a game takes by the wall clock, as CIVVIS Performance
+    reads it (`times`): **p**, the p10, p50 and p90 in seconds, **games**,
+    the games they are read off, and **from** and **to**, the days those
+    were played. Self-play's is its newest benchmark hour, and the games
+    against the Firaxis AI theirs over the last week they were played.
 
 `None` when no kind can be read. A game recorded after `to` (a test's `to`,
 or a clock that ran ahead) is not counted.
@@ -98,7 +104,9 @@ import re
 import subprocess
 import sys
 
+import control_times
 import home_rankings
+import performance_page
 import self_play_page
 
 SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</script>)', re.S)
@@ -532,6 +540,21 @@ def record(
     return {"to": to.strftime(STAMP), "span": SPAN, **parts}
 
 
+def times(source: pathlib.Path) -> dict[str, dict]:
+    """How long a game of each kind takes, where the clone holds a measure of
+    it: CIVVIS Performance's own readings, so the two pages cannot differ.
+    Home had them by hand until 2026-12-22, "<1s–1 min" and "4–20 min", when
+    the benchmark read 3.8 to 6.4 s and 10 to 31 min."""
+    out = {}
+    hour = performance_page.newest_hour(source)
+    if hour:
+        out["self_play"] = {"p": hour["p"], "games": hour["games"], "from": hour["taken"], "to": hour["taken"]}
+    week = (control_times.control(source) or {}).get("week")
+    if week:
+        out["firaxis"] = {key: week[key] for key in ("p", "games", "from", "to")}
+    return out
+
+
 def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict | None:
     """The record for a source tree as of `to` (now, when not given). A
     kind whose source cannot be read is `None` in it."""
@@ -554,10 +577,17 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the people ledger could not be read ({error!r}); no Dev Playtesting", file=sys.stderr)
     try:
-        return record(rows, found, to, hotseat_rows=hotseat_rows, people_rows=people_rows)
+        data = record(rows, found, to, hotseat_rows=hotseat_rows, people_rows=people_rows)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the games could not be counted ({error!r}); no record", file=sys.stderr)
         return None
+    try:
+        for key, took in times(source).items() if data else ():
+            if data[key]:
+                data[key]["time"] = took
+    except Exception as error:  # noqa: BLE001 - see the module's last paragraph
+        print(f"general_page: the games' times could not be read ({error!r}); Home keeps the ones it is written with", file=sys.stderr)
+    return data
 
 
 def fill(page: str, data: dict | None) -> str | None:
