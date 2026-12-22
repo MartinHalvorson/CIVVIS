@@ -620,7 +620,11 @@ impl HostCityBuildableMenus {
 mod buildable_menu_cache_tests {
     use super::*;
 
-    fn state_with_city(turn: u32, city_id: i64, items: Option<&[&str]>) -> civvis::mirror::StateSnapshot {
+    fn state_with_city(
+        turn: u32,
+        city_id: i64,
+        items: Option<&[&str]>,
+    ) -> civvis::mirror::StateSnapshot {
         let menu = items.map(|list| {
             list.iter()
                 .map(|tag| serde_json::json!({"t": tag, "c": 99.0, "p": 3.0}))
@@ -644,7 +648,8 @@ mod buildable_menu_cache_tests {
     #[test]
     fn empty_replan_frame_on_same_turn_inherits_non_empty_buildable_menu() {
         let mut cache = HostCityBuildableMenus::default();
-        let mut frame0 = state_with_city(221, 65536, Some(&["UNIT_BUILDER", "DISTRICT_NEIGHBORHOOD"]));
+        let mut frame0 =
+            state_with_city(221, 65536, Some(&["UNIT_BUILDER", "DISTRICT_NEIGHBORHOOD"]));
         cache.carry_or_record(&mut frame0);
 
         let mut frame3 = state_with_city(221, 65536, Some(&[]));
