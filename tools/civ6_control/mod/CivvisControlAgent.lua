@@ -999,6 +999,35 @@ CivvisOpinionModifiers = function(other, pid)
 	return out;
 end;
 
+-- The lines this game moves a leader's attitude at, and what Gold buys of it:
+-- `DiplomaticStateTransitions` and the `TradeValuePerModifierPoint` of
+-- STANDARD_DIPLOMATIC_ONE_SIDED_TRADES, from the loaded database, so a rival
+-- mod's numbers are read and not assumed. RHAI v5 warms an Unfriendly leader
+-- at 10 where the shipped rules say 5, and asks 35 Gold a point for 10; 43 of
+-- 45 gifts that reached +5 under it moved nobody (2026-12-20..22). Rows do not
+-- change in a game, so the tables are read once.
+CivvisK.attitudeRules = function()
+	if CivvisK.attitude ~= nil then return CivvisK.attitude; end
+	local rules = {};
+	for row in GameInfo.DiplomaticStateTransitions() do
+		if row.BaseState == "DIPLO_STATE_UNFRIENDLY" and row.TransitionState == "DIPLO_STATE_NEUTRAL" then
+			rules.unfriendly_warms_at = tonumber(row.RequireTransitionMax);
+		elseif row.BaseState == "DIPLO_STATE_NEUTRAL" and row.TransitionState == "DIPLO_STATE_UNFRIENDLY" then
+			rules.neutral_cools_to = tonumber(row.AllowTransitionMax);
+		elseif row.BaseState == "DIPLO_STATE_NEUTRAL" and row.TransitionState == "DIPLO_STATE_FRIENDLY" then
+			rules.neutral_warms_from = tonumber(row.AllowTransitionMin);
+		end
+	end
+	for row in GameInfo.ModifierArguments() do
+		if row.ModifierId == "STANDARD_DIPLOMATIC_ONE_SIDED_TRADES"
+				and row.Name == "TradeValuePerModifierPoint" then
+			rules.gold_per_point = tonumber(row.Value);
+		end
+	end
+	CivvisK.attitude = rules;
+	return rules;
+end;
+
 -- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
@@ -12286,6 +12315,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			return Game.GetEras():GetPlayerGoldenAgeThreshold(pid);
 		end, -1),
 		world_era = try(function() return Game.GetEras():GetCurrentEra(); end, -1),
+		-- See `CivvisK.attitudeRules`; nil when the tables cannot be read.
+		attitude_rules = try(CivvisK.attitudeRules, nil),
 		-- The world era's countdown, as the shipped EraProgressPanel reads it:
 		-- turns left AFTER this one, 0 on the era's last turn, negative before
 		-- the countdown starts. The mirror turns it into the model's
@@ -20426,6 +20457,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- rebuilt on the next frame; a declined one can retry while the small
 		-- finish window still exists.
 		if submitted or reason == "pending" then peaceAsked[key] = turn; end
+		-- The friendship ask to a Neutral rival follows its gift on a later
+		-- frame, as it follows our mission. See `CivvisFrames.contact`.
+		if submitted and verb == "TRIBUTE" and cfg.FriendshipAsksNeutral == true
+				and try(function()
+					return GameInfo.DiplomaticStates[
+						Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)].StateType;
+				end, nil) == "DIPLO_STATE_NEUTRAL" then
+			CivvisFrames.contact = { subject = subject, polls = 0, gift = true };
+		end
 		emit("aid_gift_request", {
 			turn = turn, target = subject, emergency = verb, amount = amount,
 			paid = paid, submitted = submitted and true or false,
@@ -31522,9 +31562,10 @@ CivvisFrames.why = function()
 	if current < CivvisFrames.replanMax() and CivvisFrames.requested then
 		return "air_assault";
 	end
-	-- One frame past the cap: a rival is often met by the cap's last move.
+	-- One frame past the cap: a rival is often met by the cap's last move. A
+	-- gift goes out on the mission's frame, so its ask may need one more.
 	if CivvisFrames.contact ~= nil and CivvisFrames.replanMax() > 0
-			and current <= CivvisFrames.replanMax() then
+			and current <= CivvisFrames.replanMax() + (CivvisFrames.contact.gift and 1 or 0) then
 		return "contact";
 	end
 	return nil;
@@ -31543,7 +31584,9 @@ CivvisFrames.contactWaits = function(pid)
 	if contact == nil or CivvisFrames.why() ~= "contact" then return false; end
 	if try(function()
 		return DiplomacyManager.FindOpenSessionID(pid, contact.subject);
-	end, nil) == nil then return false; end
+	end, nil) == nil and not (contact.gift and try(function()
+		return DealManager.HasPendingDeal(pid, contact.subject);
+	end, false) == true) then return false; end
 	local now = try(function() return CivvisClock.now(); end, nil);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
