@@ -561,6 +561,7 @@ class Drawn(unittest.TestCase):
           const now = tournaments.querySelector("tr.is-now");
           const button = now.querySelector(".sp-move");
           const seen = { rows: tournaments.querySelectorAll("tbody tr:not(.sp-more)").length,
+            built: tournaments.querySelectorAll(".sp-gene").length,
             probes: tournaments.querySelectorAll("tr.is-probe").length, moves: now.children[5].textContent };
           if (button) {
             button.click();
@@ -576,6 +577,9 @@ class Drawn(unittest.TestCase):
         now = self.record["now"]
         self.assertEqual(opened["rows"], self.record["totals"]["tournaments"] + 1)
         self.assertEqual(opened["probes"], self.record["totals"]["tournaments"] - self.record["totals"]["screens"])
+        # No row's genes are built before it is opened: every closed row's
+        # were a third of the page's elements.
+        self.assertEqual(opened["built"], 0)
         # The genes take the table's width and do not widen it.
         self.assertEqual(opened["table"][0], opened["table"][1])
         # A change opens on exactly the groups it has, in the page's order. The

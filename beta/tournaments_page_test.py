@@ -13,6 +13,7 @@ import contextlib
 import copy
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -363,8 +364,7 @@ class TournamentsPage(unittest.TestCase):
         # Operator 2026-12-06 (T13): "a tournament testing the top noncheating mods". T12 has
         # no definition, so T13 is Tournament 9.
         self.assertEqual(defined["descriptions"]["9"],
-                         "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, "
-                         "Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (Settler discount), wins by player")
+                         "Top Non-Cheating AI Mods (T13), wins by player")
         self.assertNotIn("10", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
@@ -424,8 +424,11 @@ class TournamentsPage(unittest.TestCase):
             "const benchmark = data.benchmark;",
             'benchBox.querySelector("[data-cards]").append(playing(benchmark));',
             'line.append(el("span", "tour-no", t.description || "Benchmark"));',
-            '"Our official benchmark against the Firaxis AI, played whenever no tournament is"',
-            '"Nothing is scheduled. Until something is, the agents play the benchmark."',
+            # Whether it is being played is read off the ledger, like a
+            # tournament's (`resting`).
+            '"Our official benchmark against the Firaxis AI"',
+            '(benchmark.resting ? ", paused" : ", played whenever no tournament is")',
+            ': "Nothing is scheduled.";',
         ):
             self.assertIn(piece, PAGE)
 
@@ -552,8 +555,9 @@ class TournamentsPage(unittest.TestCase):
         # The page draws each under the benchmark, in its section.
         for piece in (
             "const categories = list(data.categories);",
-            'for (const t of categories) benchBox.querySelector("[data-cards]").append(playing(t));',
-            '" of games set up with victories off, counted apart from it."',
+            "for (const t of categories) {",
+            "kind.append(playing(t));",
+            'benchBox.querySelector("[data-cards]").append(box);',
         ):
             self.assertIn(piece, PAGE)
 
@@ -995,8 +999,7 @@ class TournamentsPage(unittest.TestCase):
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
             "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
-            "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy v2.3.1, "
-                 "RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (Settler discount), wins by player",
+            "9": "Top Non-Cheating AI Mods (T13), wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]
@@ -1076,7 +1079,11 @@ class TournamentsPage(unittest.TestCase):
         for piece in (
             "const hyper = (t) => {",
             'div.append(el("dt", "", name), el("dd", "", value));',
-            'box.append(el("p", "tour-latest-title", "Hyperparameters"), dl);',
+            # Under the results and closed until pressed (operator
+            # 2026-11-24: "there is too much text on pages"): a press away,
+            # every name and value as he asked for them.
+            'const box = el("details", "tour-hyper-box");',
+            'box.append(el("summary", "", "Hyperparameters"), dl);',
             "  .tour-hyper { display: grid; grid-template-columns: max-content minmax(0, 1fr);",
             "  .tour-hyper > div { display: contents; }",
             "Hyperparameters are the settings every game of a tournament was played under.",
@@ -1094,6 +1101,7 @@ class TournamentsPage(unittest.TestCase):
             '    const identity = (t, tag) => {\n'
             '      const ident = el(tag, "tour-ident");\n'
             '      ident.append(titled(t, "h3"), el("p", "tour-name", t.name));\n'
+            '      if (String(t.description).startsWith(t.name)) ident.lastChild.hidden = true;   // the title line has it already\n'
             '      return ident;\n'
             '    };',
             # Two parts side by side once the list they are in is wide
@@ -1119,7 +1127,7 @@ class TournamentsPage(unittest.TestCase):
         # line the table's notes had moved to.
         for piece in (
             "    const series = (t, over) => {",
-            "body.append(strip(t, !over), counts(t));",
+            "body.append(head, strip(t, !over), counts(t));",
             'body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",',
             "const results = over ? [] : list(t.results);",
             "    const playing = (t) => series(t, false);",
@@ -1155,7 +1163,7 @@ class TournamentsPage(unittest.TestCase):
         # Everything that draws a row of games draws it through `strip`, in
         # the one card: with the games still to play, or without.
         self.assertEqual(PAGE.count("strip(t, "), 1)
-        self.assertIn("body.append(strip(t, !over), counts(t));", PAGE)
+        self.assertIn("body.append(head, strip(t, !over), counts(t));", PAGE)
 
     def test_the_page_draws_what_waits_and_one_row_of_tournaments_and_trusts_nothing_as_markup(self):
         for piece in (
@@ -1204,6 +1212,14 @@ class TournamentsPage(unittest.TestCase):
         self.assertIn("""    "auto-tourneys": "tournaments",\n""", verify)
         self.assertIn("""    "experiments": "tournaments",\n""", verify)
 
+
+#: Open every kind of game under the benchmark, whose card is drawn then,
+#: and wait for the page to have drawn them.
+OPENED = """Promise.all([...document.querySelectorAll(".tour-kind-more")].map((kind) => new Promise((done) => {
+  if (kind.open) return done();
+  kind.addEventListener("toggle", () => done(), { once: true });
+  kind.open = true;
+})))"""
 
 #: Read off the page as it is drawn: every row of game squares, with where
 #: its squares and its two labels stand, measured from the row's own left
@@ -1374,6 +1390,7 @@ class Drawn(unittest.TestCase):
             while time.time() < deadline:
                 try:
                     if self.dev.evaluate(drawn):
+                        self.dev.evaluate(OPENED)
                         return {row["title"]: row for row in self.dev.evaluate(ROWS)}
                 except Exception:  # noqa: BLE001 - the page may be between two documents
                     pass
@@ -1654,8 +1671,87 @@ class Drawn(unittest.TestCase):
             ["Benchmark", "Bench", "240 games · indefinite · 33.3% won"],
             ["Lv 8 Deity, Diplomatic and Religious off", "Third", "12 games · indefinite · 8.3% won"],
         ])
-        self.assertTrue(drawn["sub"].endswith(". Under it, its category of games set up with victories off, counted apart from it."),
-                        drawn["sub"])
+        # Closed, a kind of game is a line of one chart: its win rate at Lv 8
+        # and that rate's 95% range, under the benchmark's own, all on one
+        # scale. Lv 8 alone, because the kinds are dealt their levels in
+        # different shares.
+        kinds = self.dev.evaluate("""(() => [...document.querySelectorAll('.tour-kind')].map((line) => {
+          const track = line.querySelector('.tour-kind-track').getBoundingClientRect();
+          const part = (side) => { const at = line.querySelector('.tour-kind-' + side).getBoundingClientRect();
+            return [(at.left - track.left) / track.width, (at.right - track.left) / track.width]; };
+          return {name: line.querySelector('.tour-kind-name').textContent, said: line.querySelector('.tour-kind-rate').textContent,
+            opens: line.tagName === 'SUMMARY', bar: part('bar'), range: part('range')}; }))()""")
+        want = [self.record["benchmark"], *self.record["categories"]]
+        deity = [next(lv for lv in t["benchmark"]["levels"] if lv["level"] == 8) for t in want]
+        scale = max(10, 10 * math.ceil(max(lv["range"][1] for lv in deity) / 10))
+        self.assertEqual([kind["name"] for kind in kinds], ["Benchmark", "Lv 8 Deity, Diplomatic and Religious off"])
+        self.assertEqual([kind["opens"] for kind in kinds], [False, True])
+        for kind, lv in zip(kinds, deity):
+            low, high = lv["range"]
+            self.assertTrue(kind["said"].endswith(f"{low}–{high}% · {lv['wins']}–{lv['games'] - lv['wins']}"), kind)
+            self.assertAlmostEqual(kind["bar"][1], max(100 * lv["wins"] / lv["games"] / scale, 0), delta=0.02)
+            self.assertAlmostEqual(kind["range"][0], low / scale, delta=0.02)
+            self.assertAlmostEqual(kind["range"][1], high / scale, delta=0.02)
+        self.assertEqual(self.dev.console, [])
+
+    def test_a_tournament_the_agents_have_left_is_paused_and_not_being_played(self):
+        # An indefinite tournament has no end, so having none does not say it
+        # is being played: from 2026-12-16 to 2026-12-22 the page said the
+        # agents were playing Tournament 8 while every game was another's.
+        self.assertFalse(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:32:59Z"))
+        self.assertTrue(tournaments_page.resting("2026-12-16T12:33", "2026-12-17T12:33:00Z"))
+        self.assertFalse(tournaments_page.resting("", "2026-12-17T12:33:00Z"))   # never a guess from a line with no time
+        spec = {"name": "Open", "conditions": "c", "start": "civvis-t11-", "end": "civvis-t12-", "indefinite": True, "match": MATCH}
+        rows = [run("civvis-t11-20261216T100000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-16T12:33:00Z")]
+        read = lambda more: tournaments_page.record(rows + more, [spec], ["Rome"])
+        alone = read([])
+        self.assertEqual((alone["running"][0]["resting"], alone["elsewhere"]), (False, None))
+        # Another series' game, a launch that never reached a board (no
+        # game), and one game in two runs (counted once, by its last).
+        other = [run("civvis-t12-20261222T170000Z", "rival_victory", "CIVILIZATION_ROME", 0, utc="2026-12-22T17:55:08Z"),
+                 run("civvis-t12-20261222T180000Z", "unfinished", "CIVILIZATION_ROME", 0, utc="2026-12-22T18:55:00Z"),
+                 run("civvis-t12-20261221T170000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-12-21T17:00:00Z"),
+                 run("civvis-t12-20261221T170000Z-cont1", "win", "CIVILIZATION_ROME", 0, utc="2026-12-21T18:00:00Z")]
+        left = read(other)
+        self.assertTrue(left["running"][0]["resting"])
+        self.assertEqual(left["elsewhere"], {"games": 2, "through": "2026-12-22 17:55"})
+        # Drawn: the slide says when it stopped, and the line over the row
+        # what has been played since, never "now".
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        many = copy.deepcopy(self.many)
+        for view in many["running"]:
+            view.update(resting=True, last="2026-12-16 12:33")
+        many.update(through="2026-12-16 12:33", elsewhere=left["elsewhere"])
+        page = self.stage / "paused.html"
+        page.write_text(elo_page.fill(tournaments_page.fill(PAGE, many), elo_record()), encoding="utf-8")
+        self.rows(1500, page.as_uri())
+        drawn = self.dev.evaluate(REEL)
+        self.assertEqual([slide["state"] for slide in drawn["slides"]][-2:], ["Paused since 2026-12-16"] * 2)
+        self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished 2026-12-16 12:33; "
+                         "2 games outside the tournaments since, through 2026-12-22 17:55.")
+
+    def test_settings_open_under_the_results_and_the_row_makes_room(self):
+        many = copy.deepcopy(self.many)
+        many["running"][-1]["hyperparameters"] = [["Games", "Indefinite"], ["AI level", "Lv 8 Deity"]]
+        page = self.stage / "settings.html"
+        page.write_text(elo_page.fill(tournaments_page.fill(PAGE, many), elo_record()), encoding="utf-8")
+        self.rows(1500, page.as_uri())
+        drawn = self.dev.evaluate("""(async () => { const reel = document.querySelector('.tour-reel'), card = reel.lastElementChild;
+          const box = card.querySelector('.tour-hyper-box'), names = box.querySelector('dl');
+          const shut = [box.open, box.offsetHeight, reel.offsetHeight];
+          box.querySelector('summary').click();
+          await new Promise((done) => setTimeout(done, 200));
+          return {shut, open: [box.open, box.offsetHeight, reel.offsetHeight], text: names.innerText,
+            last: card.querySelector('.tour-body').lastElementChild === box}; })()""")
+        self.assertEqual((drawn["shut"][0], drawn["open"][0]), (False, True))
+        # Closed it is its one line; opened, the row grows by what it holds.
+        grew = drawn["open"][1] - drawn["shut"][1]
+        self.assertLess(drawn["shut"][1], 30)
+        self.assertGreater(grew, 40)
+        self.assertLess(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
+        self.assertIn("Lv 8 Deity", drawn["text"])
+        self.assertTrue(drawn["last"])
         self.assertEqual(self.dev.console, [])
 
     def test_a_label_has_its_room_in_the_row_and_the_squares_keep_their_columns(self):
