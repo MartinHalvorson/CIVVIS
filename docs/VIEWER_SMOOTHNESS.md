@@ -298,6 +298,45 @@ Alternatives considered and set aside on 2026-11-29:
 - Letting the standings or minimap trail the map by a frame on slow machines: breaks the complete-frame rule.
 - Letting the 2D ink lag the turning globe: the globe's surface moves 0.8-1.6 device px a frame at the default spin, enough for units to shimmer against the borders.
 
+### The page's code compiles while it downloads (2026-12-22)
+
+A browser compiles a script's functions one at a time, on the page's own
+thread, the first time each is called. A visit's first world calls 1,250 of
+them, nearly all inside the freeze in which that world is drawn. The first line
+of every script the page names is now `//# allFunctionsCalledOnLoad`, put there
+by `beta/publish.sh` after the minifier: Chrome (136 and on) then compiles the
+whole script on another thread while it comes in. Other browsers read a comment.
+
+| thread, at full speed | before | after |
+|---|---|---|
+| the page's own | 38 ms | 7 ms |
+| the background's (parsing and compiling) | 45 ms | 66 ms |
+
+So the work is about the same in all, and none of it is hidden from a slow
+computer: its page thread is spared four times 31 ms and its background thread
+is asked for four times 21 while the download is still arriving.
+
+The published scripts from a local copy of `/test`, processor held to a quarter,
+the browser closed and opened again between visits, six visits of each in turn:
+
+| | before | after |
+|---|---|---|
+| longest freeze of the visit | 781 ms | 710 ms |
+| all long tasks | 1,574 ms | 1,467 ms |
+| first world | 1,448 ms | 1,369 ms |
+
+The first visit and the five after it all gained. Those runs had the line on
+the three largest scripts; five visits of each with it on all of them measured
+the same, and all of them is the simpler rule. The memory the page's code
+takes did not grow by anything these runs could tell. `app_debugger.js`, which
+the page writes a tag for only on the pages that run it, is left as it was.
+
+The engine has the same cost and no such line. A first visit compiles 4,700 of
+its functions as they are called, 186 ms on the engine's thread at full speed,
+most of it before the first world. WebAssembly's hint for it
+(`metadata.code.compilation_priority`) is still behind an experiment flag in
+Chrome 157.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
@@ -1287,3 +1326,67 @@ two interleaved pairs `A1, B1, A2, B2`, turns 55-75, 177-180 units, 49-52 cities
 
 `beta/lean_page_test.py` checks all four lean-mode CSS rules and their selector
 specificity.
+
+## The first table was styled again for every measurement (2026-12-22)
+
+The standings' columns are as wide as their widest text, so the first table has
+to be measured before its widths are known. `syncPlayerHudEloFloor` measured the
+handles, wrote their width, measured the ratings, wrote theirs, measured the Elo
+changes, wrote theirs, and then read the class's column bias. Each reading after
+a write had the browser style the whole table again. The widths can also leave
+room for one column fewer than the table was built with, and that was only found
+out after the column grips, the turn plate and the map's box had been measured
+on a table about to be thrown away.
+
+**The change** (`web/assets/app.js`): everything is measured first and the
+widths are written together, and a first table that has to lose a column is
+built again as soon as its widths are written.
+
+Measured on `/test/?game=132624161&fx=lean` served from disk, with the page's
+thread held to a quarter of an M5 Max, old and new alternating:
+
+| first visit | before | after |
+|---|---|---|
+| forced passes from the standings' sizing (4 pairs) | 26, 140 ms | 22, 106 ms |
+| all style work up to the first turns (4 pairs) | 323 ms | 284 ms |
+| layout work up to the first turns (4 pairs) | 569 ms | 571 ms |
+| longest freeze, mean (7 pairs) | 670 ms | 639 ms |
+
+The freeze is the noisiest of the four: it was shorter in 5 of the 7 pairs. The
+finished page is the same: position, size, text and type size of every element
+of the standings, the victory tracker, the map and the minimap matched on turns
+1 and 3 to 9 at 1366x768, 1920x1080 and 1100x700.
+
+`beta/standings_rows_test.py` holds the order: no reading follows a write.
+
+## The sky was clipped to the stage every frame (2026-12-22)
+
+A shape on a 2D canvas is cheap when the graphics processor can draw it
+itself. A clip with a hole in it, or one path made of squares all over the
+stage, it cannot: the browser paints a mask as large as the shape's bounds in
+ordinary memory and uploads it, on the graphics process's one thread, on every
+frame. The page's own clock sees none of that (the script's part is half a
+millisecond either way), so no budget the viewer keeps can notice it.
+
+The sky did both. The stars were four paths of some thirty squares each, inside
+a clip of the whole stage less the Earth's disc. The satellites' orbits, late
+in a game and at any zoom, were stroked inside the same clip.
+
+- A star is asked whether it is on the disc and filled as a square of its own.
+- An orbit is an ellipse about the disc's own centre, so where it crosses the
+  edge of the disc is known (`drawSkySatelliteOrbitPath`), and only the arcs
+  outside it are stroked.
+
+| graphics process, ms a frame over an empty one (4 GB Snapdragon laptop, 1536x772 at 1.25) | before | now |
+|---|---|---|
+| stars, the globe drawn back (radius under 96 px) | 16.0 (46-52 frames a second) | 0 (60) |
+| six orbits | 3.5 | 0 |
+
+Measured in a bare page holding both versions of the two functions, each run
+twice, forwards and then backwards. Of the pixels either version inks, at four
+turns of the globe, none differ by more than 46 levels of 255: the softness of
+a star's edge, and an orbit cut square where it meets the disc.
+
+The natural wonders' outlines and art are the same kind of ink, on the default
+view: about 3.8 ms a frame in the same page with the art approximated. They are
+not changed here.

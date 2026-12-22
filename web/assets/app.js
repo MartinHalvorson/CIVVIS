@@ -2980,7 +2980,9 @@ let eloDeltaFloorKey = "", eloDeltaFloorValue = "";
 function syncPlayerHudEloFloor() {
   const hud = document.getElementById("playerhud");
   if (!hud) return false;
-  let moved = syncRatedPlayerFloors(hud);
+  // Everything read here is read before the first floor is written, the bias
+  // `syncPlayerHudColumns` wants below included (it is kept once read).
+  playerHudColumnBias(hud);
   const scores = [...hud.querySelectorAll(".diplomacy-elo-delta-value")];
   if (scores.length) {
     const key = `${document.fonts?.status}|${scores.map(cell => cell.textContent).sort().join()}`;
@@ -2988,6 +2990,9 @@ function syncPlayerHudEloFloor() {
       eloDeltaFloorKey = key;
       eloDeltaFloorValue = `${Math.max(HUD_ELO_MIN_FLOOR, widestPlayerHudText(scores, HUD_ELO_MAX_TYPE_SIZE))}px`;
     }
+  }
+  let moved = syncRatedPlayerFloors(hud);
+  if (scores.length) {
     const floor = eloDeltaFloorValue;
     if (hud.style.getPropertyValue("--hud-ident-num-min") !== floor) {
       hud.style.setProperty("--hud-ident-num-min", floor);
@@ -3036,11 +3041,13 @@ function syncRatedPlayerFloors(hud) {
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
-  for (const [property, cells, typeSize] of [
+  // Both are measured before either is written: a floor written in between has
+  // the browser style the whole table again for the second measurement.
+  const floors = [
     ["--hud-player-min", names, HUD_PLAYER_MIN_TYPE_SIZE],
-    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]]) {
-    if (!cells.length) continue;
-    const floor = `${widestPlayerHudText(cells, typeSize)}px`;
+    ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]].filter(([, cells]) => cells.length)
+    .map(([property, cells, typeSize]) => [property, `${widestPlayerHudText(cells, typeSize)}px`]);
+  for (const [property, floor] of floors) {
     if (hud.style.getPropertyValue(property) === floor) continue;
     hud.style.setProperty(property, floor);
     moved = true;
@@ -20425,14 +20432,22 @@ function drawSkyStars(depth, radius) {
       SKY_STAR_BUCKETS[b].stars.push(hash2(i, 11), hash2(i, 23), .5 + 1.2 * hash2(i, 31));
     }
   }
+  // Over the GPU's globe the stars would land on the ground: keep them to the
+  // sky around it, which is all the Canvas globe leaves of them. Each is asked
+  // where it is, and filled as a square of its own. A clip round the disc and
+  // a path a brightness are as wide as the stage, which the browser paints in
+  // memory and uploads, every frame: 16 ms of one on a 4 GB laptop.
+  const [earthX, earthY] = PLANET_GPU?.mapActive ? planetEarthCenter(radius) : [0, 0];
+  const covered = PLANET_GPU?.mapActive ? radius * radius : -1;
   cx.save();
   cx.fillStyle = "#dceaf6";
-  for (let b = 0; b < 4; b++) {
-    const {alpha, stars} = SKY_STAR_BUCKETS[b];
+  for (const {alpha, stars} of SKY_STAR_BUCKETS) {
     cx.globalAlpha = shown * alpha;
-    cx.beginPath();
-    for (let i = 0; i < stars.length; i += 3) cx.rect(stars[i] * MAPW, stars[i + 1] * MAPH, stars[i + 2], stars[i + 2]);
-    cx.fill();
+    for (let i = 0; i < stars.length; i += 3) {
+      const x = stars[i] * MAPW, y = stars[i + 1] * MAPH, side = stars[i + 2];
+      const dx = x + side / 2 - earthX, dy = y + side / 2 - earthY;
+      if (dx * dx + dy * dy > covered) cx.fillRect(x, y, side, side);
+    }
   }
   cx.restore();
 }
@@ -21340,23 +21355,18 @@ function drawSkySatellites(crew, camera, radius, centerX, centerY, alpha, now) {
   });
   // The track belongs in the sky around the limb, not across Earth's face: a
   // ring laid straight over the tiles reads as a scratch on the lens rather
-  // than as an orbit. The Earth disk is an explicit even-odd hole, so the
-  // satellite itself can still pass over the daylight side below.
+  // than as an orbit. `drawSkySatelliteOrbitPath` leaves the Earth's disc out,
+  // so the satellite itself can still pass over the daylight side below.
   const rimOff = !camera.chart && !camera.solid &&
     Math.hypot(Math.max(centerX, MAPW - centerX), Math.max(centerY, MAPH - centerY)) < radius - 1;
   if (!rimOff) {
     cx.save();
-    cx.beginPath();
-    cx.rect(0, 0, MAPW, MAPH);
-    cx.arc(centerX, centerY, radius, 0, 7);
-    cx.clip("evenodd");
     cx.lineWidth = .8;
     for (const {player, basis, deployed} of flight) {
       if (!deployed) continue;
       cx.globalAlpha = shown * .3 * deployed;
       cx.strokeStyle = pcol(player.id);
-      if (typeof drawSkySatelliteOrbitPath === "function") drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
-      else { cx.beginPath(); for (let step = 0; step <= 72; step++) { const point = planetProject(skySatelliteSite(basis, step / 72 * 6.283), view, radius, centerX, centerY); step ? cx.lineTo(point.x, point.y) : cx.moveTo(point.x, point.y); } cx.stroke(); }
+      drawSkySatelliteOrbitPath(cx, basis, view, radius, centerX, centerY);
     }
     cx.restore();
   }
@@ -25300,16 +25310,7 @@ function drawPlanetMap() {
   // and the bodies, orbits, satellites and launches in `drawPlanetSky` — is
   // ever painted over or around it.
   const depth = skyDepth(radius);
-  // Over the GPU's globe the stars would land on the ground: keep them to the
-  // sky around it, which is all the Canvas globe leaves of them.
-  const starsAroundGpuGlobe = gpuMap && depth > 0;
-  if (starsAroundGpuGlobe) {
-    cx.save();
-    cx.beginPath(); cx.rect(0, 0, MAPW, MAPH); cx.arc(centerX, centerY, radius, 0, 7);
-    cx.clip("evenodd");
-  }
   if (depth > 0 && !camera.chart) drawSkyStars(depth, radius);
-  if (starsAroundGpuGlobe) cx.restore();
 
   // Everything that belongs to the Earth is painted through one camera. On a
   // known globe that camera was tilted in 3D before projection, preserving the
@@ -29250,6 +29251,14 @@ function drawPlayerHud() {
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();
+  // The floors are measured from the first table, and with them it can seat a
+  // column fewer than it was built with. Build it again now, before anything
+  // else is measured on a table that is about to go.
+  if (!standingsExisted && eloFloorMoved && syncPlayerHudShedColumns()) {
+    drawPlayerHud();
+    reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
+    return;
+  }
   const playerRibbon = hud.querySelector(".diplomacy-ribbon");
   if (playerRibbon && playerScroll) playerRibbon.scrollTop = playerScroll;
   // The first paint, or a table rebuilt around a new structure, puts new

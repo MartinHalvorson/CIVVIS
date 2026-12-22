@@ -20,10 +20,14 @@ fn a_cold_recipient_is_offered_a_gift_it_takes() {
     let mut ops = [opportunity()];
     ops[0].ours = Some(0.0);
     ops[0].leader = Some(0.0);
-    assert_eq!(choose(101.0, &ops).unwrap().1, 1);
+    assert_eq!(choose(11.0, &ops).unwrap().1, 1);
+    assert!(choose(10.0, &ops).is_none(), "the reserve still holds");
     ops[0].cold = true;
-    assert_eq!(choose(101.0, &ops).unwrap().1, 30);
-    assert!(choose(100.0, &ops).is_none(), "the reserve still holds");
+    assert_eq!(choose(40.0, &ops).unwrap().1, 30);
+    assert!(
+        choose(39.0, &ops).is_none(),
+        "a cold rival's gift also leaves the reserve"
+    );
     ops[0].leader = Some(29.0);
     assert_eq!(choose(251.0, &ops).unwrap().1, 30);
     ops[0].leader = Some(30.0);
@@ -39,8 +43,8 @@ fn a_cold_recipient_is_offered_a_gift_it_takes() {
 #[test]
 fn exact_finish_line_budget_and_project_guard_are_shared() {
     let mut opportunities = [opportunity()];
-    assert_eq!(choose(251.0, &opportunities).unwrap().1, 151);
-    assert!(choose(250.0, &opportunities).is_none());
+    assert_eq!(choose(161.0, &opportunities).unwrap().1, 151);
+    assert!(choose(160.0, &opportunities).is_none());
     opportunities[0].ours = Some(201.0);
     assert!(
         choose(1000.0, &opportunities).is_none(),
@@ -56,7 +60,8 @@ fn incomplete_unsafe_or_out_of_window_facts_cannot_spend() {
     for alter in [
         |op: &mut Opportunity<'_>| op.ours = None,
         |op: &mut Opportunity<'_>| op.leader = Some(f64::NAN),
-        |op: &mut Opportunity<'_>| op.ours = Some(-1.0),
+        |op: &mut Opportunity<'_>| op.ours = Some(f64::NEG_INFINITY),
+        |op: &mut Opportunity<'_>| op.leader = Some(-1.0),
         |op: &mut Opportunity<'_>| op.leader = Some(250.0),
         |op: &mut Opportunity<'_>| op.member = false,
         |op: &mut Opportunity<'_>| op.begun = false,
@@ -69,6 +74,38 @@ fn incomplete_unsafe_or_out_of_window_facts_cannot_spend() {
         assert!(choose(1000.0, &ops).is_none());
     }
     assert!(choose(f64::INFINITY, &[opportunity()]).is_none());
+}
+
+/// Live King game civvis-t12-20261213T120110Z, turns 143 to 146: our score fell
+/// from -16 to -22, nobody else had scored, and 477 Gold stayed in the bank.
+#[test]
+fn a_score_below_zero_is_paid_off_with_room_to_fall() {
+    let mut ops = [opportunity()];
+    ops[0].ours = Some(-16.0);
+    ops[0].leader = Some(0.0);
+    assert_eq!(
+        choose(461.0, &ops).unwrap().1,
+        33,
+        "17 takes the lead and 16 more covers the turns that are left"
+    );
+    ops[0].ours = Some(-390.0);
+    assert!(choose(1000.0, &ops).is_none(), "a deep debt is not paid");
+}
+
+/// Live Deity game civvis-t12-20261214T103058Z, turn 177: with 19 of the 20
+/// points and 660 Gold, a rival went to 600 on the last turn against our 201.
+#[test]
+fn the_last_turns_may_close_a_wider_gap() {
+    let mut ops = [opportunity()];
+    ops[0].ours = Some(201.0);
+    ops[0].leader = Some(600.0);
+    assert!(choose(660.0, &ops).is_none(), "a rival can still answer");
+    for left in [LAST_TURNS, 0] {
+        ops[0].turns_left = left;
+        assert_eq!(choose(660.0, &ops).unwrap().1, 400);
+    }
+    ops[0].leader = Some(601.0);
+    assert!(choose(660.0, &ops).is_none());
 }
 
 #[test]

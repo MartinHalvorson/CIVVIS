@@ -97,6 +97,7 @@ VIEWER = textwrap.dedent(
     <body>
     <a href="/home">Home</a> <a href="/{charts}">Charts</a>
     <script src="/assets/app.js"></script>
+    <script data-lazy-script="/assets/app_later.js"></script>
     </body></html>
     """
 )
@@ -297,6 +298,7 @@ class Lanes(unittest.TestCase):
         (web / "index.html").write_text(
             VIEWER.format(revision=revision, charts=addresses.get("research", "research")), encoding="utf-8")
         (web / "assets" / "app.js").write_text(f"// viewer script of {revision}\n", encoding="utf-8")
+        (web / "assets" / "app_later.js").write_text(f"// later script of {revision}\n", encoding="utf-8")
         (cls.repo / "data" / "figures.txt").write_text(f"{revision}\n", encoding="utf-8")
         for name in pages:
             (beta / f"{name}.html").write_text(
@@ -709,6 +711,14 @@ class Lanes(unittest.TestCase):
         self.assertRegex(head, r'<link rel="preload" href="assets/app\.js\?v=[0-9a-f]{64}" as="script">')
 
     # ------------------------------------------------------------- the shell
+
+    def test_the_scripts_the_viewer_names_are_compiled_as_they_download(self):
+        hint = "//# allFunctionsCalledOnLoad\n"
+        for lane, revision in ((self.stable, "promoted"), (self.test, "main")):
+            # First in the file, or the browser does not read it, and once.
+            self.assertEqual(self.read(lane, "assets/app.js"), f"{hint}// viewer script of {revision}\n")
+            # A script the page writes a tag for later compiles as it is called.
+            self.assertEqual(self.read(lane, "assets/app_later.js"), f"// later script of {revision}\n")
 
     def test_the_serving_shell_is_the_invoking_trees_in_both_lanes(self):
         # A deployment has one request handler and one 404 page, so they
