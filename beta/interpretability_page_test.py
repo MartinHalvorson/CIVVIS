@@ -144,14 +144,15 @@ class TheGenePool(unittest.TestCase):
         self.assertEqual(
             genes["rows"],
             [
-                ["settler-never-idles", 1, 1.74, 90.9, "A Settler always has somewhere to go: exhaustion asks wider questions instead of holding.", 0.585],
+                ["settler-never-idles", 1, 1.74, 90.9, "A Settler always has somewhere to go: exhaustion asks wider questions instead of holding.", 0.585, -1],
                 # A description that says only where the code is, is left out.
-                ["muster-walks-the-road", 0, 0.05, 51.6, "", 0.597],
+                ["muster-walks-the-road", 0, 0.05, 51.6, "", 0.597, -1],
                 # A description that opens on the gene's own name loses it.
-                ["campus-before-the-army-3", 0, -3.53, 0.0, "Version 2, on through the University and the Research Lab.", 0.901],
-                ["culture-keeps-pingala-home", 0, -2.0, 2.0, "", 0.587],
+                ["campus-before-the-army-3", 0, -3.53, 0.0, "Version 2, on through the University and the Research Lab.", 0.901, -1],
+                ["culture-keeps-pingala-home", 0, -2.0, 2.0, "", 0.587, -1],
             ],
         )
+        self.assertEqual(genes["subjects"], [])
         self.assertEqual(genes["on"], 1)
         # The most seats any one gene was priced on: on and off together.
         self.assertEqual(genes["seats"], 20_832)
@@ -221,6 +222,28 @@ class TheGenePool(unittest.TestCase):
             self.assertLessEqual(len(text), 130, tag)
             self.assertNotRegex(text, r"::|\.rs\b|_|\bgenes?\b|Opt-in", tag)
             self.assertNotIn(tag, text)
+
+    def test_a_rule_is_counted_under_its_subject_or_under_none(self):
+        words = json.dumps({"subjects": {"Settling": ["settler-never-idles", "gone"], "War": ["muster-walks-the-road"]}, "words": {}})
+        genes = self.ranked(words=words)
+        self.assertEqual(genes["subjects"], ["Settling", "War"])
+        self.assertEqual({row[0]: row[6] for row in genes["rows"]},
+                         {"settler-never-idles": 0, "muster-walks-the-road": 1, "campus-before-the-army-3": -1, "culture-keeps-pingala-home": -1})
+        # A file with no subjects in it costs their chart, never the rules.
+        for broken in ("", "[]", '{"subjects": 3}', '{"words": {}}'):
+            self.assertEqual([row[6] for row in self.ranked(words=broken)["rows"]], [-1] * 4, broken)
+
+    def test_this_tree_puts_a_rule_under_one_subject(self):
+        subjects = interpretability_page.subjects(ROOT)
+        self.assertGreater(len(subjects), 8)
+        tags = [tag for held in subjects.values() for tag in held]
+        self.assertEqual(len(tags), len(set(tags)))
+        for name, held in subjects.items():
+            self.assertEqual(held, sorted(held), name)
+        # The two sides of the chart's own sentence.
+        for name in ("Builders and land", "Settling", "What cities build", "Research, policies and Gold", "War and army", "Taking cities"):
+            self.assertIn(name, subjects)
+            self.assertIn(f'"{name}"', PAGE)
 
     def test_a_long_description_is_cut_at_a_word(self):
         said = interpretability_page.described("x", "word " * 80)
@@ -474,9 +497,10 @@ class Drawn(unittest.TestCase):
             record = interpretability_page.interpretability(ROOT)
         cls.plans = record["plans"]
         normal = statistics.NormalDist(0, 0.2)
-        idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 200), 2), 50.0, "", 0.2] for i in range(200)]
-        rows = [["helps-most", 1, 3.0, 100.0, "It helps.", 0.2], ["helps-too", 1, 1.2, 100.0, "", 0.2], ["hurts", 0, -0.9, 0.0, "", 0.2], *idle]
-        record["genes"] = {"seats": 180000, "on": sum(row[1] for row in rows), "bar": 3.66, "rows": rows}
+        # The rules that do nothing are the wars; one in ten is not sorted yet.
+        idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 200), 2), 50.0, "", 0.2, -1 if i % 20 in (0, 19) else 1] for i in range(200)]
+        rows = [["helps-most", 1, 3.0, 100.0, "It helps.", 0.2, 0], ["helps-too", 1, 1.2, 100.0, "", 0.2, 0], ["hurts", 0, -0.9, 0.0, "", 0.2, 0], *idle]
+        record["genes"] = {"seats": 180000, "on": sum(row[1] for row in rows), "bar": 3.66, "subjects": ["Settling", "War and army", "Religion"], "rows": rows}
         page = cls.stage / "index.html"
         page.write_text(interpretability_page.fill(PAGE, record), encoding="utf-8")
         cls.address = page.as_uri()
@@ -564,6 +588,41 @@ class Drawn(unittest.TestCase):
             # Rules that do nothing pile up to the hill drawn for them.
             pile = min(top for left, top, right, bottom in drawn["dots"])
             self.assertAlmostEqual(drawn["base"] - pile, drawn["base"] - drawn["hill"][1], delta=0.25 * drawn["base"])
+
+    def test_a_subject_is_the_average_of_its_rules_on_its_range(self):
+        for width in (1440, 390):
+            self.opened(width)
+            # Settling: (3 + 1.2 - 0.9) / 3, known to 0.2 / sqrt(3). War: 180
+            # rules about nought. Religion has no rule here, and no row.
+            self.assertEqual(self.read("document.getElementById('int-subjects-say').textContent"),
+                             "A rule about growing the empire is worth +1.10 ±0.23 win-rate points on average; one about war or taking cities, 0.00 ±0.03.")
+            rows = json.loads(self.read("""JSON.stringify([...document.querySelectorAll(".int-subject")].map((row) => {
+                const wide = row.querySelector(".int-subject-track").getBoundingClientRect();
+                const of = (name) => { const r = row.querySelector(name).getBoundingClientRect(); return [r.left - wide.left, r.right - wide.left]; };
+                const dot = of(".int-subject-dot");
+                return { name: row.querySelector(".int-subject-name").textContent, figure: row.querySelector("b").textContent, unclear: row.classList.contains("is-unclear"),
+                         wide: wide.width, zero: of(".int-subject-zero")[0], range: of(".int-subject-range"), dot: (dot[0] + dot[1]) / 2, out: row.scrollWidth > row.clientWidth + 1 };
+            }))"""))
+            self.assertEqual([(row["name"], row["figure"], row["unclear"], row["out"]) for row in rows],
+                             [("Settling3 rules", "+1.10±0.23", False, False), ("War and army180 rules", "0.00±0.03", True, False)], width)
+            per = (rows[0]["dot"] - rows[0]["zero"]) / 1.1
+            self.assertGreater(per, 50, width)
+            for row, worth, margin in ((rows[0], 1.1, 0.226), (rows[1], 0.0, 0.029)):
+                self.assertAlmostEqual(row["dot"], row["zero"] + worth * per, delta=1.5)
+                self.assertAlmostEqual(row["range"][1] - row["range"][0], 2 * margin * per, delta=1.5)
+                self.assertTrue(-1 <= row["range"][0] and row["range"][1] <= row["wide"] + 1, (width, row))
+
+    def test_picking_a_subject_leaves_its_rules(self):
+        self.opened(1440)
+        look = """JSON.stringify([document.getElementById("int-genes-matches").hidden, [...document.querySelectorAll("#int-genes-filtered tbody code")].map((c) => c.textContent),
+            [...document.querySelectorAll("#int-genes-plot svg circle")].filter((c) => c.getAttribute("fill-opacity") === "0.95").length,
+            [...document.querySelectorAll(".int-subject")].map((b) => b.getAttribute("aria-pressed"))])"""
+        self.read("document.querySelector('.int-subject').click()")
+        self.assertEqual(json.loads(self.read(look)), [False, ["helps-most", "helps-too", "hurts"], 3, ["true", "false"]])
+        # Picked again, it is let go.
+        self.read("document.querySelector('.int-subject').click()")
+        hidden, _, lit, pressed = json.loads(self.read(look))
+        self.assertEqual((hidden, lit, pressed), (True, 203, ["false", "false"]))
 
     def test_the_tables_give_the_margin_and_say_what_is_clear(self):
         self.opened(1440)
