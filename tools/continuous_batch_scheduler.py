@@ -3263,6 +3263,47 @@ def retried_note(batch: dict[str, Any]) -> str:
             + ", ".join(f"`{name}`" for name in retried))
 
 
+def with_colliding_prs(coordinated: str, worktree: Path, number: int) -> str:
+    """`coordinated` and every other open pull request whose diff writes a file
+    a publication regenerates.
+
+    The claim step names the ones that *claim* such a file. #8346 rewrote four
+    of them without claiming any, so the policy check refused #8451 and the
+    publication stood still with every other check green. A publication writes
+    these files whole, so the older pull request regenerates them when it takes
+    main, whichever lands first. A lookup that fails leaves the names as they
+    are: the policy check still has the last word.
+    """
+    try:
+        found = json.loads(run_checked(
+            ["gh", "pr", "list", "--state", "open", "--limit", "500", "--json", "number,files"],
+            cwd=worktree, description="list the open pull requests a publication collides with",
+        ).stdout)
+    except (SchedulerError, json.JSONDecodeError):
+        return coordinated
+    generated = {*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES}
+    named = re.findall(r"#(\d+)", coordinated)
+    added = sorted(
+        pull["number"] for pull in found
+        if pull["number"] != number and str(pull["number"]) not in named
+        and any(file["path"] in generated for file in pull.get("files") or ()))
+    return ", ".join([f"#{pull}" for pull in [*named, *added]]) or coordinated
+
+
+def write_publication_body(publication: dict[str, Any], batch: dict[str, Any], report: str,
+                           worktree: Path, number: int, *, machine: str, agent: str) -> None:
+    check_quiet(worktree, number)
+    body = publication_body(batch, report, machine=machine, agent=agent,
+                            coordinated=str(publication.get("coordinated") or "none"),
+                            computer=str(publication["computer"]),
+                            selection=selection_note(worktree))
+    run_checked(["gh", "pr", "edit", str(number), "--body", body], cwd=worktree,
+                description="write publication PR body")
+    # A pull_request.edited workflow is allowed to start; wait through it
+    # before the code push so we never cancel a check we just caused.
+    check_quiet(worktree, number)
+
+
 def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent: str,
                      coordinated: str, computer: str, selection: str | None = None) -> str:
     source = batch["source"]
@@ -3679,16 +3720,10 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         stage = "committed"
 
     if stage == "committed":
-        check_quiet(worktree, number)
-        body = publication_body(batch, report, machine=machine, agent=agent,
-                                coordinated=str(publication.get("coordinated") or "none"),
-                                computer=str(publication["computer"]),
-                                selection=selection_note(worktree))
-        run_checked(["gh", "pr", "edit", str(number), "--body", body], cwd=worktree,
-                    description="write publication PR body")
-        # A pull_request.edited workflow is allowed to start; wait through it
-        # before the code push so we never cancel a check we just caused.
-        check_quiet(worktree, number)
+        publication["coordinated"] = with_colliding_prs(
+            str(publication.get("coordinated") or "none"), worktree, number)
+        write_publication_body(publication, batch, report, worktree, number,
+                               machine=machine, agent=agent)
         publication["stage"] = "body_written"
         atomic_json(state_pathname, state)
         stage = "body_written"
@@ -3704,6 +3739,14 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 batch, publication, worktree=worktree, number=number):
             atomic_json(state_pathname, state)
             return
+        # An attempt that failed here names what opened since it wrote the body.
+        known = str(publication.get("coordinated") or "none")
+        named = with_colliding_prs(known, worktree, number)
+        if named != known:
+            publication["coordinated"] = named
+            write_publication_body(publication, batch, report, worktree, number,
+                                   machine=machine, agent=agent)
+            atomic_json(state_pathname, state)
         if speculate:
             start_speculative_prebuild(state_root, repo, worktree, build_jobs=build_jobs)
         try:
