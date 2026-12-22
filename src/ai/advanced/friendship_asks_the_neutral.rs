@@ -1,0 +1,97 @@
+//! `friendship-asks-the-neutral` (opt-in, live only): a rival the host reads
+//! as Neutral is asked for a declared friendship too, once, on the turn we
+//! meet it.
+//!
+//! ## Why
+//!
+//! 68 live six-player games against RHAI v5, 2026-12-20 to 12-21, read from
+//! the `state` rows of their ledger runs:
+//! - 23 of the 25 Lv 8 Deity games lost a city, half of them by turn 71, to
+//!   rivals at four to eight times our military. The one win was never
+//!   attacked.
+//! - 22 of the 88 rivals that were ever a declared friend went to war with
+//!   us, against 144 of the 225 that never were.
+//! - 266 of 308 first contacts ended their turn Neutral, and most read
+//!   Unfriendly the turn after. At an opinion of -5 or better 45% turned
+//!   Friendly; at -6 or worse 1% did (the shipped `DiplomaticStateTransitions`
+//!   lets Neutral rise to Friendly only from -5). At Deity 12 of 95 contacts
+//!   stood at -5 or better. An Unfriendly rival under +5 almost never warms.
+//!
+//! So a Deity rival is within reach for one turn, and on that turn nothing
+//! asks it: `friendship_block` and the agent mod both hold an ask to a rival
+//! that is not Friendly. Both rest on the shipped worth of the action
+//! (`DiplomaticStateActions`: 15 from Friendly, -10 from Neutral, -40 from
+//! Unfriendly), which is one term of the leader's answer. No ask to a Neutral
+//! rival was ever sent, so what it answers is unknown; this gene finds out.
+//!
+//! ## What the gene does
+//!
+//! Inert with the flag off, and on a native board, which carries no host
+//! reading (`Player::observed_diplomatic_state`).
+//! - `friendship_block` lets a Neutral rival through. Every other gate stands
+//!   (war, denouncement, the racer, the converter, a pending deal).
+//! - The ask does not wait for the three-turn cadence, and a Neutral rival is
+//!   asked before a Friendly one, which can be asked next turn as well.
+//! - Our Delegation goes first: it is worth +3 opinion for certain, and an
+//!   ask that shared its frame with one was accepted 3 times in 32
+//!   (`tribute-and-friendship-land`). The friendship is asked on a later
+//!   frame, or at once when no mission can be sent.
+//!   The mod opens that frame itself (reason `contact`): 49 of 298 Neutral
+//!   contacts of 2026-12-20 to 22 fell on the turn's last frame, and Immortal
+//!   civvis-t12-20261222T090359Z lost the Inca that way at t117.
+//! - A Neutral rival is asked once in [`NEUTRAL_FRIENDSHIP_RETRY`] standard
+//!   turns. The mod keeps that ask on its own clock, so a refusal does not
+//!   hold back the ask of a rival that turns Friendly the next turn.
+//!
+//! The mod half is `FriendshipAsksNeutral` (`civ6_play.build_config`); its
+//! ledger reason is `friendship_asked_neutral`, beside `friendship_asked`.
+//! `Kind::OptIn`.
+
+use super::*;
+
+/// Standard turns before the same rival, still or again Neutral, is asked
+/// again.
+pub(super) const NEUTRAL_FRIENDSHIP_RETRY: u32 = 30;
+
+/// Gold the host charges for a Delegation (`DiplomaticActions.xml`,
+/// `DIPLOACTION_DIPLOMATIC_DELEGATION`).
+const HOST_DELEGATION_GOLD: f64 = 25.0;
+
+impl AdvancedAi {
+    /// Whether the host reads `other` as Neutral toward us and the gene is on.
+    pub(super) fn neutral_rival_may_be_asked(&self, g: &Game, pid: usize, other: usize) -> bool {
+        self.friendship_asks_the_neutral
+            && g.players[other]
+                .observed_diplomatic_state
+                .get(&pid)
+                .is_some_and(|state| state == "NEUTRAL")
+    }
+
+    /// Why a Neutral rival waits this frame, or `None` when it may be asked.
+    pub(super) fn neutral_friendship_wait(
+        &self,
+        g: &Game,
+        pid: usize,
+        other: usize,
+    ) -> Option<&'static str> {
+        let retry = g.standard_duration(NEUTRAL_FRIENDSHIP_RETRY);
+        if self
+            .neutral_friendships_asked
+            .borrow()
+            .get(&other)
+            .is_some_and(|asked| g.turn.saturating_sub(*asked) < retry)
+        {
+            return Some("friendship-asks-the-neutral: this Neutral rival was asked already");
+        }
+        // The friendship step runs before the mission step of the same pass,
+        // and `mission_partner_open` reads false once a mission stands or was
+        // asked, so this holds the ask for the one frame that sends it.
+        let mission_first = g.players[pid].gold >= HOST_DELEGATION_GOLD
+            && self.mission_cadence_due(g, pid)
+            && self.mission_partner_open(g, pid, other);
+        mission_first.then_some("friendship-asks-the-neutral: our Delegation goes first")
+    }
+}
+
+#[cfg(test)]
+mod tests;

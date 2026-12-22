@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -563,7 +564,26 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"general_page: {page} has no games slot; left as it is", file=sys.stderr)
         return 0
-    data = general(source)
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "general_page.json"
+        if cache_path.is_file():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if data is None:
+            data = general(source)
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        data = general(source)
     page.write_text(fill(text, data), encoding="utf-8")
     if data is None:
         print(f"general_page: no games to write into {page}", file=sys.stderr)

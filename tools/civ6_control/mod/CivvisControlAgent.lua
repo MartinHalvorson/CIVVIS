@@ -1547,7 +1547,18 @@ local function survey()
 			end
 			return #types > 0 and types or nil;
 		end, nil),
-		players = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1),
+		-- A reload runs the survey again. Eliminations leave the survivors'
+		-- original ids intact, so the mirror still needs all starting slots.
+		-- ClimateScreen.lua:812 supplies this roster. Read only its length.
+		-- The rivals export still uses living players we have met.
+		players = (function()
+			local alive = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1);
+			local ok, original = pcall(function() return PlayerManager.GetWasEverAliveMajors(); end);
+			if ok and type(original) == "table" and #original > alive and #original > 0 then
+				return #original;
+			end
+			return alive;
+		end)(),
 		-- Reserve every configured city-state seat in the persistent mirror. The
 		-- `minors` state list contains only actors already met, so sizing from that
 		-- list on turn 1 leaves nowhere to put a city-state discovered later.
@@ -8786,12 +8797,13 @@ end;
 -- PARAM_YIELD_TYPE and PARAM_DATA0=1/0. Preserve other yield preferences and
 -- release only a Food preference this bridge requested. A successful request
 -- is not readback: keep release ownership until IsFavoredYield says false.
-CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {}, rescueTurn = {} };
+CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {}, rescueTurn = {}, stalledPop = {} };
 CivvisCitizenGrowth.forget = function(key)
 	CivvisCitizenGrowth.managed[key] = nil;
 	CivvisCitizenGrowth.cities[key] = nil;
 	CivvisCitizenGrowth.blocked[key] = nil;
 	CivvisCitizenGrowth.rescueTurn[key] = nil;
+	CivvisCitizenGrowth.stalledPop[key] = nil;
 end;
 CivvisCitizenGrowth.facts = function(city)
 	return try(function()
@@ -8877,6 +8889,7 @@ CivvisCitizenGrowth.read = function(city, final)
 	facts.releaseBlocked = phase == "releasing" or phase == "recovering"
 		or CivvisCitizenGrowth.blocked[key] ~= nil;
 	facts.rescueTurn = CivvisCitizenGrowth.rescueTurn[key];
+	facts.stalledPop = CivvisCitizenGrowth.stalledPop[key];
 	return facts;
 end;
 CivvisCitizenGrowth.request = function(city, enable)
@@ -8917,6 +8930,11 @@ CivvisCitizenGrowth.request = function(city, enable)
 		if previous == nil then CivvisCitizenGrowth.cities[before.key] = nil; end
 	elseif enable then
 		CivvisCitizenGrowth.rescueTurn[before.key] = rescueTurn;
+		-- Favoured at zero surplus: the Food it gains is the focus at work, so
+		-- the order side holds the focus until one more citizen arrives.
+		local stalled = type(before.surplus) == "number" and math.abs(before.surplus) <= 1e-6
+			and type(before.pop) == "number";
+		CivvisCitizenGrowth.stalledPop[before.key] = stalled and before.pop or nil;
 	end
 	return ok, why;
 end;
@@ -10213,6 +10231,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			food_focus_managed = foodFocus and foodFocus.managed,
 			food_focus_release_blocked = foodFocus and foodFocus.releaseBlocked,
 			food_focus_rescue_turn = foodFocus and foodFocus.rescueTurn,
+			food_focus_stalled_pop = foodFocus and foodFocus.stalledPop,
 			production_favored = productionFocus and productionFocus.favored,
 			production_disfavored = productionFocus and productionFocus.disfavored,
 			production_focus_managed = productionFocus and productionFocus.managed,
@@ -15517,9 +15536,17 @@ end;
 -- next turn. A white peace leaves an occupied town with the rival as well.
 -- SubType 1 is CEDE_OCCUPIED and the city ID is in the occupier's list
 -- (Expansion2 DiplomacyDealView.lua PopulateAvailableCities :1942-1944).
-CivvisTrade.peacePrice = function(deal, pid, other)
+-- With `goods` (the live ladder's counter) our Favor, resources and great
+-- works price too, and so does our original capital once the rival holds it.
+-- The live games of 2026-12-20 to 22 declined 40 peaces, every one for such an
+-- item: at most 30 Favor, a luxury, 10 of a strategic resource, a great work
+-- or that capital. The 28 six-player wars among them ran on for 751 more turns.
+-- At most 100 Favor and three resources or great works.
+CivvisTrade.PEACE_FAVOR, CivvisTrade.PEACE_GOODS = 100, 3;
+CivvisTrade.peacePrice = function(deal, pid, other, goods)
 	local count, seen = deal:GetItemCount(), 0;
 	local peace, price = {}, { gold = 0, gold_per_turn = 0, towns = 0 };
+	if goods then price.favor, price.goods = 0, 0; end
 	for item in deal:Items() do
 		seen = seen + 1;
 		local from, kind = item:GetFromPlayerID(), item:GetType();
@@ -15536,13 +15563,22 @@ CivvisTrade.peacePrice = function(deal, pid, other)
 		elseif from == pid and DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES then
 			local city = item:GetSubType() == 1 and Players[other]:GetCities():FindID(item:GetValueType());
 			if not city or city:GetOwner() ~= other or city:GetOriginalOwner() ~= pid
-					or city:IsOriginalCapital() ~= false then return nil; end
+					or (not goods and city:IsOriginalCapital() ~= false) then return nil; end
 			price.towns = price.towns + 1;
+		elseif from == pid and goods and DealItemTypes.FAVOR ~= nil and kind == DealItemTypes.FAVOR then
+			local amount = item:GetAmount();
+			if type(amount) ~= "number" or amount < 1 then return nil; end
+			price.favor = price.favor + amount;
+		elseif from == pid and goods and (kind == DealItemTypes.RESOURCES
+				or (DealItemTypes.GREATWORK ~= nil and kind == DealItemTypes.GREATWORK)) then
+			price.goods = price.goods + 1;
 		elseif from == pid then
 			return nil;
 		end
 	end
 	if seen ~= count or not peace[pid] or not peace[other] then return nil; end
+	if goods and (price.favor > CivvisTrade.PEACE_FAVOR
+			or price.goods > CivvisTrade.PEACE_GOODS) then return nil; end
 	return price;
 end;
 
@@ -15580,12 +15616,12 @@ CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 				or live.pending ~= false or live.incoming ~= live.outgoing then return nil; end
 		local incoming = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
 		local outgoing = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
-		local price = trade.peacePrice(incoming, pid, other);
+		local price = trade.peacePrice(incoming, pid, other, true);
 		if not price or not trade.peaceAffordable(pid, price) then return nil; end
 		outgoing:Validate();
-		local ours = outgoing:IsValid() == true and trade.peacePrice(outgoing, pid, other);
+		local ours = outgoing:IsValid() == true and trade.peacePrice(outgoing, pid, other, true);
 		if not ours or ours.gold ~= price.gold or ours.gold_per_turn ~= price.gold_per_turn
-				or ours.towns ~= price.towns
+				or ours.towns ~= price.towns or ours.favor ~= price.favor or ours.goods ~= price.goods
 				or DealManager.AreWorkingDealsEqual(pid, other) ~= true
 				or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
 		return price;
@@ -20135,6 +20171,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			DiplomacyManager.RequestSession(pid, subject, verb);
 		end);
 		if ok then peaceAsked[key] = turn; end
+		-- `friendship-asks-the-neutral` holds the friendship until this mission
+		-- is answered, so it needs one more frame. See `CivvisFrames.contact`.
+		if ok and cfg.FriendshipAsksNeutral == true and missionState == "DIPLO_STATE_NEUTRAL" then
+			CivvisFrames.contact = { subject = subject, polls = 0 };
+		end
 		return ok, ok and "delegation_asked" or "throw";
 	end
 
@@ -20180,6 +20221,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- asked either. The rival answers inside the session; acceptance crosses as
 	-- GetDeclaredFriendshipTurn on a later frame, so nothing here may claim
 	-- more than "asked".
+	-- `FriendshipAsksNeutral` (`friendship-asks-the-neutral`): a Neutral rival
+	-- is asked too. That ask has its own clock and its own reason, so a
+	-- refusal does not hold back the ask of a rival Friendly the next turn.
 	if kind == "friendship" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -20198,10 +20242,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)];
 			return row ~= nil and row.StateType or nil;
 		end);
-		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" then
+		local neutralAsk = state == "DIPLO_STATE_NEUTRAL" and cfg.FriendshipAsksNeutral == true;
+		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk then
 			return false, "friendship_not_friendly";
 		end
-		local key = "DECLARE_FRIEND" .. subject;
+		local key = (neutralAsk and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND") .. subject;
 		local asked = peaceAsked[key];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "friendship_cooldown";
@@ -20210,7 +20255,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
 		end);
 		if ok then peaceAsked[key] = turn; end
-		return ok, ok and "friendship_asked" or "throw";
+		return ok, ok and (neutralAsk and "friendship_asked_neutral" or "friendship_asked") or "throw";
 	end
 
 	-- See `CivvisAllianceStep`: the planner's alliance, on a Diplomatic seat.
@@ -20806,8 +20851,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 							end, nil) or nil;
 							local key = "RESOURCES:" .. tostring(entry.ForType);
 							local selling = false;
-							for _, other in pairs(trade.pending) do
+							for rival, other in pairs(trade.pending) do
 								if other.gave ~= nil and other.gave[key] ~= nil then selling = true; end
+								-- Another rival is being asked for this type now: a second
+								-- copy adds no Amenity.
+								if rival ~= subject and other.want == key and other.turn == turn then selling = true; end
 							end
 							local untried = not trade.unpricedLuxury(subject, row.ResourceType, turn);
 							if owned == 0 and not selling and ((untried and not fresh)
@@ -25799,6 +25847,69 @@ CivvisWcJoinCast = function(q)
 			end
 		elseif us ~= nil and n ~= nil and denial then
 			rec.claim_why = "denial_passing";
+		end
+		-- ★★ AND WHEN THE CLAIM IS OUT OF REACH, THE DENIAL THE SAME VOTES
+		-- PRICE. The join below votes A on the rival that takes the +2, for
+		-- our matching point. Option B on that rival pays the same point and
+		-- turns its +2 into a -2, so when a few votes carry it the join hands
+		-- a contender four points for nothing. Replayed over the 647 ballots
+		-- of 245 live games (2026-12-05..22, Diplomatic Victory on), four
+		-- change, all in the 23 games since 2026-12-20, for 4 to 24 Favor;
+		-- older fields carried A by margins past any bank. Two of the four
+		-- had joined the rival, and each game was lost to that rival's
+		-- Diplomatic Victory:
+		--   * civvis-t12-20261222T105623Z t152: rival 1 on 15 points, A 14
+		--     against B 11, 172 Favor in the bank. Four votes (24 Favor)
+		--     carried B; the join took it to 19 and it won at t172;
+		--   * civvis-t12-20261220T214446Z t131: rival 4 on 9, A 6 against
+		--     B 4, 78 Favor. Three votes (12) carried B; 14, and it won at
+		--     t172.
+		-- The other two were option ties the host broke for B. So while A
+		-- carries (or ties) with a rival first among its voters, and not on a
+		-- tie our own A vote is in, the vote is B on that rival with the
+		-- fewest votes that return (B, rival): from `DvDenyFloor` (8) points
+		-- up to `DvDenyMaxFavor` (40), and from `DiploVictoryVoteFloor` (12),
+		-- where two sessions can end the game, with the whole bank. Armed
+		-- with the claim (`DvClaimCast`). Recorded as `deny` (`choice`) with
+		-- `deny_target`, `deny_votes`, `deny_price` and `deny_why`.
+		-- `Game::join_the_cast` does not model it.
+		if config.DvClaimCast == true and keepOption ~= 2
+				and not (option == 1 and mine == key
+					and (keepTarget == nil or keepTarget == key)) then
+			local rivalPoints = type(q.rivalPoints) == "table" and q.rivalPoints or {};
+			local threat, block, held = nil, 0, 0;
+			for target, v in pairs(byTarget[1]) do
+				local p = tonumber(rivalPoints[tonumber(target)]) or 0;
+				if target ~= key and (v > block or (v == block and (p > held
+						or (p == held and threat ~= nil and target < threat)))) then
+					threat, block, held = target, v, p;
+				end
+			end
+			local at = threat ~= nil and held >= (tonumber(config.DvDenyFloor) or 8)
+				and index(threat) or nil;
+			local need = nil;
+			for m = 1, at ~= nil and cap or 0 do
+				if tonumber(costs[m - 1]) == nil then break; end
+				local wo, wt = outcome(2, threat, m);
+				if wo == 2 and wt == threat then need = m; break; end
+			end
+			if need ~= nil then
+				local paid = (votes > 1 and tonumber(costs[votes - 1])) or 0;
+				local price = (need > 1 and tonumber(costs[need - 1])) or 0;
+				local limit = (tonumber(q.favor) or 0) + paid;
+				if held < (tonumber(config.DiploVictoryVoteFloor) or 12) then
+					limit = math.min(limit, tonumber(config.DvDenyMaxFavor) or 40);
+				end
+				rec.deny_target, rec.deny_votes, rec.deny_price = threat, need, price;
+				if price > limit then
+					rec.deny_why = "deny_unaffordable";
+				else
+					rec.choice, rec.why = "deny", nil;
+					rec.winner_option, rec.winner = 2, threat;
+					rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+					return 2, at, need, rec;
+				end
+			end
 		end
 	end
 	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
@@ -31077,6 +31188,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.movers = 0;
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
+	CivvisFrames.contact = nil;
 	-- True once the turn declined its next frame: `settleTurn` is called
 	-- again on every later tick of the turn (blockers, end-turn retries),
 	-- and the sweep must not run on each of them.
@@ -31307,7 +31419,33 @@ CivvisFrames.why = function()
 	if current < CivvisFrames.replanMax() and CivvisFrames.requested then
 		return "air_assault";
 	end
+	-- One frame past the cap: a rival is often met by the cap's last move.
+	if CivvisFrames.contact ~= nil and CivvisFrames.replanMax() > 0
+			and current <= CivvisFrames.replanMax() then
+		return "contact";
+	end
 	return nil;
+end;
+
+-- `friendship-asks-the-neutral`: a mission went to a Neutral rival this frame,
+-- and the friendship that follows it is asked on a later one. Nothing else
+-- opened that frame when the rival was met on the turn's last: Immortal
+-- civvis-t12-20261222T090359Z sent the Inca a Delegation at t117 and never
+-- asked, and they read Unfriendly at t118. 49 of 298 Neutral contacts of
+-- 2026-12-20..22 had no later frame. So the mission opens one (reason
+-- `contact`), once its own scene has closed: the engine runs one session at a
+-- time. Rivals answered 275 missions in 0.12 s at the median, 1.65 s at p99.
+CivvisFrames.contactWaits = function(pid)
+	local contact = CivvisFrames.contact;
+	if contact == nil or CivvisFrames.why() ~= "contact" then return false; end
+	if try(function()
+		return DiplomacyManager.FindOpenSessionID(pid, contact.subject);
+	end, nil) == nil then return false; end
+	local now = try(function() return CivvisClock.now(); end, nil);
+	contact.since = contact.since or now;
+	contact.polls = contact.polls + 1;
+	-- A scene that never closes, or a stalled clock, must not hold the turn.
+	return contact.polls < 240 and (now == nil or now - contact.since < 2);
 end;
 
 CivvisFrames.wanted = function()
@@ -31322,7 +31460,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	if not CivvisFrames.strikesSettled(turn) then return false; end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
 	if not CivvisFrames.formationsSettled(pid, turn) then
-		if reason == "revealed" or reason == "air_assault" then
+		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
 			CivvisFrames.formationFrameReason = reason;
 		end
 		return false;
@@ -31345,6 +31483,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	CivvisFrames.revealed = 0;
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
+	CivvisFrames.contact = nil;
 	awaiting.done = false;
 	awaiting.polls = 0;
 	awaiting.ticks = 0;
@@ -32930,6 +33069,7 @@ local function settleTurn(player, pid, turn, playFallback)
 				CivvisFrames.begin(player, pid, turn, "strike", true);
 				return false;
 			end
+			if CivvisFrames.contactWaits(pid) then return false; end
 			CivvisFrames.observe(player, pid, turn);
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);
@@ -35218,7 +35358,9 @@ local function tick()
 								option, selection, votes = co, cs, cn;
 								favor, spent = favor + back, spent - back;
 								if rtype == "WC_RES_DIPLOVICTORY" then
-									mode = (castRecord and castRecord.choice == "claim") and "cast_claim" or "cast_join";
+									local how = castRecord and castRecord.choice;
+									mode = how == "claim" and "cast_claim"
+										or how == "deny" and "cast_deny" or "cast_join";
 								end
 							end
 						end

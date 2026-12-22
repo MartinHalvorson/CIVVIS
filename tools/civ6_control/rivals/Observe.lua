@@ -79,9 +79,17 @@ local function forces(s, player)
     s.spies = s.spies + read(diplo, "GetNumSpiesOffMap", 0)
 end
 
-local function cities(s, player, religion)
+local function cities(s, player, teamFaiths)
     local converted = 0
     local trader, spy = GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
+    -- ProductionPanel.lua:2119-2125 checks listing and availability for
+    -- the standard formation. Only inspect our own queues in a space race.
+    local spyOrder
+    if s.rivalSpace and spy and spy.Hash and s.spies < math.min(2, s.spyCapacity or 2)
+        and Game.IsVictoryEnabled(victories.moonshot) and MilitaryFormationTypes then
+        local formation = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION or MilitaryFormationTypes.STANDARD_FORMATION
+        if formation then spyOrder = {UnitType = spy.Hash, MilitaryFormationType = formation} end
+    end
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     for _, city in player:GetCities():Members() do
         s.cities = s.cities + 1
@@ -99,6 +107,14 @@ local function cities(s, player, religion)
             elseif trader and current == trader.Hash then s.tradeGap = s.tradeGap - 1
             elseif spy and current == spy.Hash then s.queuedSpy = true end
         end
+        if spyOrder and not s.queuedSpy then
+            local can = read(queue, "CanProduce", nil, spyOrder, true)
+            if can == true then can = read(queue, "CanProduce", nil, spyOrder, false, true) end
+            -- Drop the priority only if every city explicitly rules it out.
+            -- One willing city or an unavailable API keeps the usual fallback.
+            s.spyBlocked = can == false
+            if not s.spyBlocked then spyOrder = nil end
+        end
         if statue and statue.Hash and not s.statueReady and (s.civilEngineering or current == statue.Hash) then
             -- The actual city queue checks wonder placement and prerequisites.
             s.statueReady = current == statue.Hash or read(queue, "CanProduce", false, statue.Hash, false, true)
@@ -110,9 +126,12 @@ local function cities(s, player, religion)
                 break
             end
         end
-        if religion then
+        if teamFaiths then
             local majority = read(read(city, "GetReligion"), "GetMajorityReligion", -1)
-            if majority >= 0 and majority ~= religion then converted = converted + 1 end
+            if majority >= 0 and not teamFaiths[majority] then
+                local info = GameInfo.Religions[majority]
+                if not (info and info.Pantheon) then converted = converted + 1 end
+            end
         end
     end
     s.conversionRisk = converted > 0 and 3 * converted >= s.cities
@@ -139,6 +158,11 @@ end
 
 -- Look at two rings around each city. During a major war also look one
 -- ring farther for the approach of that army. Do not extend barbarian alarms.
+local rangedClasses = {
+    PROMOTION_CLASS_RANGED = true, PROMOTION_CLASS_SIEGE = true,
+    PROMOTION_CLASS_NAVAL_RANGED = true, PROMOTION_CLASS_NAVAL_RAIDER = true,
+}
+
 -- The visibility checks mirror WorldInput.lua:1041, including stealth.
 -- Never ask for another player's unit list or query units on a fogged tile.
 local function homeFront(s, player)
@@ -147,7 +171,7 @@ local function homeFront(s, player)
     if not (sight and sight.IsVisible and sight.IsUnitVisible and Map.GetAdjacentPlot
         and Units and Units.GetUnitsInPlot) then return end
     local diplo = player:GetDiplomacy()
-    local all, majors, approaching
+    local all, majors, approaching, ranged
     local function inspect(plot, outer)
         if not plot or sight:IsVisible(plot:GetX(), plot:GetY()) ~= true then return end
         for _, unit in ipairs(Units.GetUnitsInPlot(plot) or {}) do
@@ -166,6 +190,7 @@ local function homeFront(s, player)
                         else
                             all = all + 1
                             if other:IsMajor() then majors = majors + 1 end
+                            if rangedClasses[info.PromotionClass] then ranged = true end
                         end
                     end
                 end
@@ -195,6 +220,7 @@ local function homeFront(s, player)
         if near >= 3 or enemy >= 2 then break end
     end
     s.nearby, s.enemyNear, s.approaching = near, enemy, approaching
+    s.rangedThreat = ranged
 end
 
 -- Beyond the opening, use only ground an actual land unit is standing on
@@ -229,46 +255,80 @@ local function scoutReport(s, player)
     end
 end
 
--- Like the diplomacy ribbon and World Rankings, only publicly comparable
--- statistics of civilizations this seat has met. No rival assets or tiles.
-local function standings(s, player)
-    local diplo = player:GetDiplomacy()
-    local military = read(read(player, "GetStats"), "GetMilitaryStrength", 0)
-    local domestic = read(player:GetCulture(), "GetStaycationers", 0)
+-- EspionageChooser.lua treats -1 as unassigned. A missing team API must
+-- likewise leave independent opponents on separate sides.
+local function side(player)
+    local team = read(player, "GetTeam", -1)
+    if type(team) == "number" and team >= 0 then return team end
+    return -1 - player:GetID()
+end
+
+local function rival(s, diplo, military, other)
+    local id = other:GetID()
+    local stats = read(other, "GetStats")
+    local strength = read(stats, "GetMilitaryStrength", 0)
+    local atWar = diplo:IsAtWarWith(id)
+    if atWar then
+        s.atWar = true
+        if strength > military * 1.2 then s.outmatched = true end
+    end
+    if military > strength * 1.25 and strength > 0
+        and (atWar or read(diplo, "CanDeclareWarOn", false, id)) then s.advantage = true end
     local moon = GameInfo.Projects.PROJECT_LAUNCH_MOON_LANDING
     local expedition = GameInfo.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION
-    local tourists, leader, second = 0, domestic, 0
-    local leadingDefense = 0
+    if moon and read(stats, "GetNumProjectsAdvanced", 0, moon.Index) > 0 then s.rivalSpace = true end
+    if expedition and read(stats, "GetNumProjectsAdvanced", 0, expedition.Index) > 0 then
+        s.rivalLaunched, s.rivalSpace = true, true
+    end
+    s.rivalDvp = math.max(s.rivalDvp or 0, read(stats, "GetDiplomaticVictoryPoints", 0))
+end
+
+-- WorldRankings.lua compares a player's visitors with the highest domestic
+-- count outside their team. The largest visitor total can be farther from
+-- victory than a smaller total facing a lower target.
+local function cultureRace(s, teams)
+    local leader, second = 0, 0
+    for _, team in ipairs(teams) do
+        if team.home >= leader then second, leader = leader, team.home
+        elseif team.home > second then second = team.home end
+    end
+    for i = 2, #teams do
+        local team = teams[i]
+        local target = (team.home == leader and second or leader) + 1
+        if target >= 10 and team.visitors >= 0.70 * target then
+            s.rivalTour = math.max(s.rivalTour or 0, team.visitors / target)
+        end
+    end
+end
+
+-- Public standings of met civilizations only. A teammate's domestic
+-- tourists defend our side and its religion counts toward a shared win.
+local function standings(s, player, teamFaiths)
+    local diplo = player:GetDiplomacy()
+    local military = read(read(player, "GetStats"), "GetMilitaryStrength", 0)
+    local own = {home = read(player:GetCulture(), "GetStaycationers", 0)}
+    local teams, byID = {own}, {[side(player)] = own}
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         local id = other:GetID()
         if id ~= player:GetID() and diplo:HasMet(id) then
-            local stats = read(other, "GetStats")
-            local strength = read(stats, "GetMilitaryStrength", 0)
-            local atWar = diplo:IsAtWarWith(id)
-            if atWar then
-                s.atWar = true
-                if strength > military * 1.2 then s.outmatched = true end
+            local key = side(other)
+            local team = byID[key]
+            if not team then
+                team = {home = 0, visitors = 0}
+                teams[#teams+1], byID[key] = team, team
             end
-            if military > strength * 1.25 and strength > 0
-                and (atWar or read(diplo, "CanDeclareWarOn", false, id)) then s.advantage = true end
-            if moon and read(stats, "GetNumProjectsAdvanced", 0, moon.Index) > 0 then
-                s.rivalSpace = true
+            local culture = other:GetCulture()
+            team.home = math.max(team.home, read(culture, "GetStaycationers", 0))
+            if team ~= own then
+                rival(s, diplo, military, other)
+                team.visitors = math.max(team.visitors, read(culture, "GetTouristsTo", 0))
+            elseif teamFaiths then
+                local faith = read(read(other, "GetReligion"), "GetReligionTypeCreated", -1)
+                if faith >= 0 then teamFaiths[faith] = true end
             end
-            if expedition and read(stats, "GetNumProjectsAdvanced", 0, expedition.Index) > 0 then
-                s.rivalLaunched, s.rivalSpace = true, true
-            end
-            s.rivalDvp = math.max(s.rivalDvp or 0, read(stats, "GetDiplomaticVictoryPoints", 0))
-            local defense = read(other:GetCulture(), "GetStaycationers", 0)
-            if defense >= leader then second, leader = leader, defense
-            elseif defense > second then second = defense end
-            local visiting = read(other:GetCulture(), "GetTouristsTo", 0)
-            if visiting > tourists then tourists, leadingDefense = visiting, defense end
         end
     end
-    -- Winning needs more visitors than the strongest *other* domestic
-    -- audience. A small home audience alone does not mean the world is lost.
-    local target = (leadingDefense == leader and second or leader) + 1
-    if target >= 10 and tourists >= 0.70 * target then s.rivalTour = tourists / target end
+    cultureRace(s, teams)
 end
 
 local function spaceRace(s, player, stats)
@@ -308,8 +368,9 @@ local function observe(id, religion)
         civilEngineering = enacted(player, "CIVIC_CIVIL_ENGINEERING"), humanism = enacted(player, "CIVIC_HUMANISM"),
     }
     forces(s, player)
-    cities(s, player, religion)
-    standings(s, player)
+    local teamFaiths = religion and {[religion] = true}
+    standings(s, player, teamFaiths)
+    cities(s, player, teamFaiths)
     if s.rocketry or s.spaceports > 0 then spaceRace(s, player, stats) end
     -- Some builds offer unit detection in the UI context alone. Missing
     -- coverage retains the conservative war rule instead of assuming safety.

@@ -2664,6 +2664,11 @@ def build_config(args: argparse.Namespace) -> dict:
         "CultureAllies": mod_gene_on(args, "culture-seat-allies"),
         # `science-seat-allies`: the same for a Science seat.
         "ScienceAllies": mod_gene_on(args, "science-seat-allies"),
+        # `friendship-asks-the-neutral`
+        # (src/ai/advanced/friendship_asks_the_neutral.rs): the agent opens a
+        # friendship session toward a Neutral rival too, on its own clock. The
+        # planner proposes that ask only while the tag is armed.
+        "FriendshipAsksNeutral": mod_gene_on(args, "friendship-asks-the-neutral"),
         # `science-seat-races-the-congress`: a Science seat's Diplomatic Victory
         # ballot runs the racer (`CivvisCongressRacer`, CivvisControlAgent.lua).
         "ScienceCongressRacer": mod_gene_on(args, "science-seat-races-the-congress"),
@@ -10168,6 +10173,7 @@ MOD_KEY_GENES = (
     "land-army-asks-the-host-price",
     "culture-seat-allies",
     "science-seat-allies",
+    "friendship-asks-the-neutral",
     "science-seat-races-the-congress",
     "culture-and-religion-race-the-congress",
     "military-alliance-shield",

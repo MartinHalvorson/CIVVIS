@@ -61,6 +61,7 @@ DealProposalAction = {
 -- Their Jade (18) is the luxury we lack; our Truffles (31) the spare we swap.
 local resourceRows = {
 	RESOURCE_JADE = { ResourceType = "RESOURCE_JADE", Index = 18, ResourceClassType = "RESOURCECLASS_LUXURY" },
+	RESOURCE_AMBER = { ResourceType = "RESOURCE_AMBER", Index = 19, ResourceClassType = "RESOURCECLASS_LUXURY" },
 	RESOURCE_TRUFFLES = { ResourceType = "RESOURCE_TRUFFLES", Index = 31, ResourceClassType = "RESOURCECLASS_LUXURY" },
 	RESOURCE_IRON = { ResourceType = "RESOURCE_IRON", Index = 43, ResourceClassType = "RESOURCECLASS_STRATEGIC" },
 }
@@ -194,7 +195,7 @@ local function fixture(opts)
 			if opts.onSend ~= nil then opts.onSend(action) end
 		end,
 	}
-	local owned = { [18] = 0, [31] = 3, [43] = 0 }
+	local owned = { [18] = 0, [19] = 0, [31] = 3, [43] = 0 }
 	local player = {
 		GetDiplomacy = function()
 			return {
@@ -273,6 +274,26 @@ do
 	luxurySession({ incoming = quote(nil, 10) })
 	answer(DealProposalAction.REJECTED)
 	check("even an expensive quote is a price", trade.allLuxuriesUnpriced(3, jade, TURN), nil)
+end
+
+-- Two sellers asked in one round are never asked for the same type: a second
+-- copy adds no Amenity.
+do
+	local jade = { ForType = 18, MaxAmount = 2, IsValid = true }
+	local amber = { ForType = 19, MaxAmount = 1, IsValid = true }
+	local function ask(theirTable, asking)
+		reset()
+		local _, player = fixture({ theirTable = theirTable })
+		if asking ~= nil then trade.pending[4] = { turn = asking, want = "RESOURCES:18", direction = "buy" } end
+		local sent, reason = applyOrder(player, 7, { kind = "buy", subject = "3", verb = "LUXURY_ANY", x = 100, y = 0 }, TURN)
+		return trade.pending[3] and trade.pending[3].want, sent, reason
+	end
+	check("alone, the copy it holds most of", ask({ jade, amber }), "RESOURCES:18")
+	check("another rival asked for it this turn", ask({ jade, amber }, TURN), "RESOURCES:19")
+	check("an older ask does not hold it", ask({ jade, amber }, TURN - 1), "RESOURCES:18")
+	local want, _, reason = ask({ jade }, TURN)
+	check("nothing else to ask for: no ask", want, nil)
+	check("and it says so", reason, "buy_no_luxury")
 end
 
 -- ─── off (the default): today's behaviour, walked away from ────────────────

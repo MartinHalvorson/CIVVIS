@@ -217,3 +217,46 @@ fn the_ancient_tier_needs_a_host_reading_and_an_unwalled_centre() {
     assert!(!AdvancedAi::new().duel_castle_tier_tech(crate::name!("masonry")));
     assert!(AdvancedAi::new().duel_castle_tier_tech(crate::name!("siege_tactics")));
 }
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn the_capital_climbs_its_walls_whatever_the_seat_aims_at() {
+    let (g, _, _, city) = walled_duel_at_peace();
+    let mut offered = g.clone();
+    offered.players[0].techs.insert(crate::name!("castles"));
+    Arc::make_mut(&mut offered.host_buildable)
+        .entry(city)
+        .or_default()
+        .insert(
+            "building:medieval_walls".into(),
+            crate::game::HostMenuEntry {
+                cost: Some(110.0),
+                turns: Some(4.0),
+            },
+        );
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        let mut ai = version_3();
+        ai.victory_target = target;
+        assert_eq!(
+            ai.native_duel_capital_wall_research(&g, 0),
+            Some(crate::name!("castles")),
+            "{target:?}"
+        );
+        assert_eq!(
+            ai.claim_native_duel_capital_wall(&mut offered.clone(), 0),
+            Some((city, building(crate::name!("medieval_walls")))),
+            "{target:?}"
+        );
+        // With a Science victory to win, the capital is not the whole game.
+        let mut open = g.clone();
+        open.victory_conditions =
+            crate::game::VictoryConditions::parse("domination,score,science").unwrap();
+        assert_eq!(ai.native_duel_capital_wall_research(&open, 0), None);
+    }
+}

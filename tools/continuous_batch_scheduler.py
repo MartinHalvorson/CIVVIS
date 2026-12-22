@@ -15,9 +15,11 @@ fresh isolated CIVVIS task and its green squash PR.  That is intentionally
 slower than an optimistic loop: a table that was not safely published must not
 be represented by a silently advancing tournament.
 
-The game command has no profile or game-rule flags.  It only sets the standard
-screen's game count, target count, fresh seed, output path, and worker cap
-(floor 85% of logical cores, or ``--cpu-share`` percent of them).  Each batch pins a detached clean ``origin/main``
+The game command has one profile flag, the victories each game closes
+(``--victory-mask``; the documented cycle unless told otherwise).  Otherwise it
+only sets the standard screen's game count, target count, fresh seed, output
+path, and worker cap (floor 85% of logical cores, or ``--cpu-share`` percent of
+them).  Each batch pins a detached clean ``origin/main``
 source worktree and its release binary; the next batch refreshes that source
 only after the previous table publication has merged.
 
@@ -158,6 +160,9 @@ PUBLICATION_RETRY_SECONDS = 1800.0
 # (exit 2): dead until someone restarted it on a host without launchd, and
 # PUBLICATION_RETRY_SECONDS late under --overlap-publication.
 PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
+#: Times in a row a publication is redone because another one merged first,
+#: before the queue's ordinary retry delay applies again.
+PUBLICATION_REGENERATIONS = 5
 # ``--overlap-publication`` also builds the next batch's source before the
 # boundary, since its successor is pinned before the merge anyway: one
 # background ``prebuild`` a batch, started once the live segment's own pace
@@ -177,6 +182,20 @@ PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
 # inside the lead. A boundary that finds it still building lifts it back out of
 # the background, since nothing is left for it to yield to.
 PREBUILD_LEAD_SECONDS = 3600.0
+# That hour is a floor. Darwin-background gets only the CPU nobody else wants,
+# and on a machine other sessions keep busy that can be very little: on
+# mbp-m5-pro-64 (2026-12-22, batch 20261222T091925Z-4c1b) the instrumented
+# build and its training games took 57 minutes instead of 27, and every game
+# worker then waited 14 minutes for the guided build. So each boundary writes
+# down the lead the next one should have. A wait adds three times itself,
+# because the build a boundary lifts runs about three times as fast as it did
+# in the background (the timings above). A build that stood ready gives half
+# the time beyond ``PREBUILD_READY_MARGIN_SECONDS`` back, since a source built
+# earlier misses the merges after it.
+PREBUILD_LEAD_NAME = "prebuild-lead.json"
+PREBUILD_LEAD_MAX_SECONDS = 3 * 3600.0
+PREBUILD_LIFTED_SPEEDUP = 3.0
+PREBUILD_READY_MARGIN_SECONDS = 900.0
 # Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
 # A serial daemon (no --overlap-publication) pins the next batch only after
@@ -248,6 +267,16 @@ GOVERNOR_RECOVERY = 0.5
 # running flat out and about 200 ms alone. A sliced worker restarts on a cold
 # cache and a slowed core twice a second; a whole worker does not.
 GAME_WORKER_NAME = "gene_screen"
+#: The victories each game of a batch closes: a third with every lane open, a
+#: third with no Diplomatic, a third with neither Diplomatic nor Religious,
+#: which are the kinds of game the live Lv 8 testing plays (`GENE_SCREEN.md`,
+#: "An explicit cycle"). It used to be the launching host's to remember, and
+#: three launches forgot it (`20261211T171649Z-2658`, `20261217T014407Z-8d25`
+#: and `20261222T074707Z-8626`, the last caught at 1,233 games: 1,049 of the
+#: first 1,153 had ended in a Diplomatic victory), so it is the default here.
+VICTORY_MASK = "cycle:none,diplomatic,diplomatic+religious"
+#: ``--victory-mask`` for a batch whose every game keeps all six lanes open.
+ALL_LANES_OPEN = "none"
 # One more worker starts only when a whole core is free under the ceiling, and
 # one stops only when the games are this far over it: a band of 1.5 cores, so
 # a host near its ceiling does not start and stop a worker every window.
@@ -1698,6 +1727,13 @@ def git_output(repo: Path, *args: str) -> str:
 PGO_TRAINING_GAMES = 3
 PGO_TRAINING_SEED = 26_081_900
 
+# A panic ends the pinned binary at once instead of unwinding. A panicking
+# game ends its segment either way (the work pool re-raises it), and without
+# landing pads the compiler lays the rest out tighter.
+# Measured 2026-12-22 on mbp-m5-pro-64, both arms profile-guided, 15 pairs of
+# 3 games: identical games, 1.8% fewer cycles, 2.9% fewer instructions.
+PINNED_BUILD_ENV = {"CARGO_PROFILE_RELEASE_PANIC": "abort"}
+
 
 def llvm_profdata() -> Path | None:
     """The toolchain's own `llvm-profdata` (rustup's `llvm-tools`), or None."""
@@ -1786,15 +1822,17 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
         try:
             shutil.rmtree(work, ignore_errors=True)
             run_checked(build, cwd=source_dir, description="build instrumented gene_screen",
-                        env={"RUSTFLAGS": f"-Cprofile-generate={raw}", "CARGO_TARGET_DIR": str(instrumented)})
+                        env={**PINNED_BUILD_ENV, "RUSTFLAGS": f"-Cprofile-generate={raw}",
+                             "CARGO_TARGET_DIR": str(instrumented)})
             run_checked([str(instrumented / "release" / "gene_screen"), "--games", str(PGO_TRAINING_GAMES),
                          "--start-seed", str(PGO_TRAINING_SEED), "--jobs", "1", "--quiet",
+                         "--victory-mask", VICTORY_MASK,
                          "--out", str(work / "training.jsonl")],
                         cwd=source_dir, description="play gene_screen's training games")
             run_checked([str(tool), "merge", "-o", str(merged), str(raw)], cwd=source_dir,
                         description="merge gene_screen's profile")
             run_checked(build, cwd=source_dir, description="build pinned gene_screen",
-                        env={"RUSTFLAGS": f"-Cprofile-use={merged}"})
+                        env={**PINNED_BUILD_ENV, "RUSTFLAGS": f"-Cprofile-use={merged}"})
             prune_pinned_build_intermediates(source_dir)
             return "pgo"
         except (SchedulerError, OSError) as error:
@@ -1803,7 +1841,7 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
         finally:
             # The instrumented build is several gigabytes and is not needed again.
             shutil.rmtree(instrumented, ignore_errors=True)
-    run_checked(build, cwd=source_dir, description="build pinned gene_screen")
+    run_checked(build, cwd=source_dir, description="build pinned gene_screen", env=PINNED_BUILD_ENV)
     prune_pinned_build_intermediates(source_dir)
     return "plain"
 
@@ -2090,9 +2128,11 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
                   "building the source here", flush=True)
             (state_root / PREBUILT_SOURCE_NAME).unlink(missing_ok=True)
             return None
+    waited = 0.0
     if lock_is_held(lock_path):
         print(f"{utc_now()} waiting for the running prebuild of the next source", flush=True)
-        give_up_at = time.monotonic() + wait_seconds
+        began = time.monotonic()
+        give_up_at = began + wait_seconds
         lifted = False
         while lock_is_held(lock_path):
             # The games are over: nothing is left for it to yield to.
@@ -2102,8 +2142,11 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
             if time.monotonic() >= give_up_at:
                 print(f"{utc_now()} the prebuild ran past {wait_seconds / 60:g} minutes; "
                       "building the source here", flush=True)
+                if onto_main_of is None:
+                    learn_prebuild_lead(state_root, waited=wait_seconds, ready_for=0.0)
                 return None
             time.sleep(PREBUILD_WAIT_POLL_SECONDS)
+        waited = time.monotonic() - began
     path = state_root / PREBUILT_SOURCE_NAME
     if not path.exists():
         return None
@@ -2149,6 +2192,9 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
     moved = "" if main is None or main == built_from else f", built from {built_from[:12]}"
     print(f"{utc_now()} adopted prebuilt source {source['commit']} ({source['build']} build, "
           f"prepared {age / 60:.0f} min before this boundary{moved})", flush=True)
+    # A serial boundary's build starts with its publication, not on a lead.
+    if onto_main_of is None:
+        learn_prebuild_lead(state_root, waited=waited, ready_for=0.0 if waited else age)
     return source
 
 
@@ -2224,6 +2270,36 @@ def boundary_eta_seconds(batch: dict[str, Any], *, complete: int | None = None) 
     return (int(batch["goal_completed_games"]) - games) * elapsed / played
 
 
+def learned_prebuild_lead(state_root: Path, floor: float = PREBUILD_LEAD_SECONDS) -> float:
+    """The lead the last boundary asked for, or the floor when it left none."""
+    try:
+        lead = json.loads((state_root / PREBUILD_LEAD_NAME).read_text(encoding="utf-8"))["lead_seconds"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return floor
+    if isinstance(lead, bool) or not isinstance(lead, (int, float)):
+        return floor
+    return min(max(float(lead), floor), PREBUILD_LEAD_MAX_SECONDS)
+
+
+def learn_prebuild_lead(state_root: Path, *, waited: float, ready_for: float) -> float:
+    """Write the next boundary's lead from how this one found its prebuild.
+
+    ``waited`` is how long the games stood still for it, and ``ready_for`` how
+    long it had stood finished; at most one of them is more than zero.
+    """
+    before = learned_prebuild_lead(state_root)
+    spare = max(0.0, ready_for - PREBUILD_READY_MARGIN_SECONDS)
+    lead = before + PREBUILD_LIFTED_SPEEDUP * waited - spare / 2
+    lead = min(max(lead, PREBUILD_LEAD_SECONDS), PREBUILD_LEAD_MAX_SECONDS)
+    if lead != before:
+        atomic_json(state_root / PREBUILD_LEAD_NAME, {
+            "lead_seconds": round(lead, 1), "waited_seconds": round(waited, 1),
+            "ready_for_seconds": round(ready_for, 1), "observed_at": utc_now()})
+        print(f"{utc_now()} the next prebuild starts {lead / 60:.0f} min before its boundary "
+              f"(was {before / 60:.0f})", flush=True)
+    return lead
+
+
 class Prebuilder:
     """Start one background ``prebuild`` a batch, once its boundary is near."""
 
@@ -2249,7 +2325,7 @@ class Prebuilder:
         recent = _PACE.games_per_hour(key) if key is not None else None
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
-        if eta is None or eta > self.lead_seconds:
+        if eta is None or eta > learned_prebuild_lead(state_root, self.lead_seconds):
             return None
         if lock_is_held(state_root / PREBUILD_LOCK_NAME):
             return None
@@ -2482,13 +2558,31 @@ def terminate_recorded_process(reservation: dict[str, Any]) -> str:
     return utc_now()
 
 
+def settle_victory_mask(rows: Path, batch: dict[str, Any], requested: str) -> str:
+    """The victories this batch's games close, settled by its first segment.
+
+    One batch is one header, so a daemon restarted with another ``requested``
+    mask finishes the batch as it began. A batch from before the mask was
+    recorded says it in the header of the rows it already holds.
+    """
+    if "victory_mask" not in batch:
+        batch["victory_mask"] = requested
+        if rows.is_file():
+            with rows.open(encoding="utf-8") as lines:
+                first = lines.readline()
+            if first.strip():
+                batch["victory_mask"] = json.loads(first).get("victory_mask") or ALL_LANES_OPEN
+    return str(batch["victory_mask"])
+
+
 def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 batch: dict[str, Any], reservation: dict[str, Any], *, jobs: int,
                 deadline_at: dt.datetime | None = None,
                 governor: CpuGovernor | None = None,
                 progress: ProgressLog | None = None,
                 publications: PublicationQueue | None = None,
-                prebuilder: Prebuilder | None = None) -> SegmentResult:
+                prebuilder: Prebuilder | None = None,
+                victory_mask: str = VICTORY_MASK) -> SegmentResult:
     """Run one reservation, stopping at a durable absolute deadline when set."""
     source = batch.get("source")
     if not isinstance(source, dict):
@@ -2510,6 +2604,9 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
         "--out", str(rows),
         "--append",
     ]
+    mask = settle_victory_mask(rows, batch, victory_mask)
+    if mask != ALL_LANES_OPEN:
+        command += ["--victory-mask", mask]
     caffeinate = Path("/usr/bin/caffeinate")
     if caffeinate.is_file():
         command = [str(caffeinate), "-dims", *command]
@@ -3136,13 +3233,26 @@ def reporting_write_command(report: str) -> list[str]:
     A completed reporting batch is evidence for the operator's recorded
     completed-seat-weighted selection rule.  The generator owns the strict
     threshold and family resolution, so the scheduler must ask it to reselect
-    rather than carrying a stale genome from the publication task's base.
+    rather than carrying a stale genome from the publication task's base. The
+    evidence floor then holds that selection to the flips the newest reports
+    resolve: alone it moves about 140 defaults a batch, most of them on noise.
     """
     return [
         sys.executable, "tools/genes.py", "write",
-        "--reselect-deployment-defaults",
+        "--reselect-deployment-defaults", "--evidence-floor",
         "--reporting-batch", report,
     ]
+
+
+def selection_note(worktree: Path) -> str | None:
+    """The default-genome change a publication made, as its ledger records it."""
+    try:
+        rules = json.loads((worktree / "docs/gene_ledger.json").read_text(encoding="utf-8"))["rules"]
+        now, before = set(rules["deployment_genome"]), set(rules["prior_deployment_genome"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return (f"**Default genome {len(before)} -> {len(now)}** (+{len(now - before)}/-{len(before - now)}). "
+            + str(rules.get("retained_selection_note") or "")).strip()
 
 
 def retried_note(batch: dict[str, Any]) -> str:
@@ -3154,7 +3264,7 @@ def retried_note(batch: dict[str, Any]) -> str:
 
 
 def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent: str,
-                     coordinated: str, computer: str) -> str:
+                     coordinated: str, computer: str, selection: str | None = None) -> str:
     source = batch["source"]
     return "\n".join((
         "## Ownership claim",
@@ -3180,8 +3290,10 @@ def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent:
         f"- The games were pinned to clean source `{source['commit']}` / binary "
         f"`{source['binary_sha256']}`. This publication changes no game mechanics; it updates "
         "the generated table evidence and reselects the default genome under the recorded "
-        "completed-seat-weighted latest-three-batch policy.",
+        "completed-seat-weighted latest-three-batch policy, held to the evidence floor "
+        "(`tools/evidence_floor.py`).",
         "",
+        *((selection, "") if selection else ()),
         "overwrite-guard: allow this report deliberately regenerates the complete ranking snapshot from "
         "a frozen batch, replacing its current table, ledger, and evidence rows.",
         "",
@@ -3377,6 +3489,57 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
         atomic_json(state_pathname, state)
 
 
+def write_publication_tables(worktree: Path, report: str, batch: dict[str, Any]) -> None:
+    """Rotate the report into the generated tables of this worktree."""
+    publication = batch["publication"]
+    write = reporting_write_command(report)
+    first = subprocess.run(write, cwd=worktree, text=True, capture_output=True, check=False)
+    if first.returncode != 0:
+        reason = (
+            f"The immutable {batch['id']} continuous result was built from clean "
+            f"{batch['source']['commit']}; it remains latest-three evidence for the "
+            "completed-seat-weighted deployment policy, but that historic build cannot "
+            "be re-verified locally."
+        )
+        run_checked(
+            [*write, "--reporting-unverified-build", reason], cwd=worktree,
+            description="record historical reporting-build exception",
+        )
+        publication["build_exception"] = reason
+    run_checked([sys.executable, "tools/gene_fires.py", "--prune-proven"], cwd=worktree,
+                description="delete the fire waivers the report proves")
+
+
+def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any]) -> bool:
+    """Redo a publication on the main that another publication just moved.
+
+    Two machines publish into the same generated files, so whichever lands
+    second meets a merge conflict in every one of them, and shipping again
+    meets it again. Nothing in those files is written by hand: take main's and
+    rotate this report into them. ``ship`` leaves that merge open; a conflict
+    in any other file is a person's to resolve, and nothing here touches it.
+    Returns whether a merge was completed. CI runs the full Rust suite on the
+    result before it can merge.
+    """
+    unmerged = set(run_checked(["git", "diff", "--name-only", "--diff-filter=U"], cwd=worktree,
+                               description="list unmerged paths").stdout.split())
+    generated = [*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES]
+    if not unmerged or unmerged - set(generated):
+        return False
+    run_checked(["git", "checkout", "MERGE_HEAD", "--", *generated], cwd=worktree,
+                description="take main's generated files")
+    write_publication_tables(worktree, report, batch)
+    for description, command in (
+            ("verify generated ranking", [sys.executable, "tools/genes.py", "check"]),
+            ("run generated-ranking regressions", [sys.executable, "tools/test_genes.py"])):
+        run_checked(command, cwd=worktree, description=description)
+    run_checked(["git", "add", "--", *generated], cwd=worktree, description="stage publication")
+    run_checked(["git", "commit", "-m", "Merge main and regenerate the publication on it",
+                 "-m", f"Computer: {batch['publication'].get('computer') or computer_name()}"],
+                cwd=worktree, description="commit regenerated publication")
+    return True
+
+
 def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo: Path,
                   machine: str, agent: str, speculate: bool = False,
                   build_jobs: int | None = None, games_stopped: bool = False) -> None:
@@ -3481,22 +3644,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         # mtimes spares cargo a full rebuild of the crate before the tests.
         unchanged = file_snapshots(worktree, [report, *generated])
         write_reporting_artifact(analysis_path(state_root, batch), target, batch)
-        write = reporting_write_command(report)
-        first = subprocess.run(write, cwd=worktree, text=True, capture_output=True, check=False)
-        if first.returncode != 0:
-            reason = (
-                f"The immutable {batch['id']} continuous result was built from clean "
-                f"{batch['source']['commit']}; it remains latest-three evidence for the "
-                "completed-seat-weighted deployment policy, but that historic build cannot "
-                "be re-verified locally."
-            )
-            run_checked(
-                [*write, "--reporting-unverified-build", reason], cwd=worktree,
-                description="record historical reporting-build exception",
-            )
-            publication["build_exception"] = reason
-        run_checked([sys.executable, "tools/gene_fires.py", "--prune-proven"], cwd=worktree,
-                    description="delete the fire waivers the report proves")
+        write_publication_tables(worktree, report, batch)
         restore_unchanged_mtimes(worktree, unchanged)
         changed = set(
             run_checked(["git", "status", "--porcelain"], cwd=worktree,
@@ -3534,7 +3682,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         check_quiet(worktree, number)
         body = publication_body(batch, report, machine=machine, agent=agent,
                                 coordinated=str(publication.get("coordinated") or "none"),
-                                computer=str(publication["computer"]))
+                                computer=str(publication["computer"]),
+                                selection=selection_note(worktree))
         run_checked(["gh", "pr", "edit", str(number), "--body", body], cwd=worktree,
                     description="write publication PR body")
         # A pull_request.edited workflow is allowed to start; wait through it
@@ -3567,7 +3716,18 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                     batch, publication, worktree=worktree, number=number):
                 atomic_json(state_pathname, state)
                 return
-            raise
+            if not regenerate_on_main(worktree, report, batch):
+                raise
+            publication["regenerations"] = int(publication.get("regenerations") or 0) + 1
+            publication["stage"] = "committed"
+            atomic_json(state_pathname, state)
+            print(f"{utc_now()} another publication landed first; regenerated on its main",
+                  flush=True)
+            if publication["regenerations"] % PUBLICATION_REGENERATIONS == 0:
+                raise
+            publish_batch(state_root, state_pathname, state, repo=repo, machine=machine,
+                          agent=agent, build_jobs=build_jobs, games_stopped=games_stopped)
+            return
         publication["stage"] = "merged"
         publication["merged_at"] = utc_now()
         batch["phase"] = "published"
@@ -4163,7 +4323,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
          governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
          overlap: bool = False, publications: PublicationQueue | None = None,
          prebuilder: Prebuilder | None = None, speculate: bool = False,
-         games_stopped: bool = False) -> str:
+         games_stopped: bool = False, victory_mask: str = VICTORY_MASK) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
@@ -4251,7 +4411,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
         result = run_segment(
             state_root, state_pathname, state, batch, reservation, jobs=jobs,
             deadline_at=deadline, governor=governor, progress=progress,
-            publications=publications, prebuilder=prebuilder)
+            publications=publications, prebuilder=prebuilder, victory_mask=victory_mask)
         atomic_json(state_pathname, state)
         if result.stopped_at_deadline:
             return finish_deadline(result.stopped_at)
@@ -4333,6 +4493,7 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
         "remaining_games": goal - complete,
         "reserved_segments": len(batch["reservations"]),
         "next_seed": state["next_seed"],
+        "victory_mask": batch.get("victory_mask"),
         "publication": batch["publication"].get("stage", "not_started"),
         "publication_pr": batch["publication"].get("pr_number"),
         "source_commit": (batch.get("source") or {}).get("commit"),
@@ -4455,6 +4616,8 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
              "plain": " (plain build: no profile, 3-5% more cycles a game)"}.get(
                  report["source_build"] or "", "")
     print(f"  source: {report['source_commit'] or 'not pinned yet'}{built if report['source_commit'] else ''}")
+    if report["victory_mask"]:
+        print(f"  victories closed: {report['victory_mask']}")
     pr = f" (PR #{report['publication_pr']})" if report["publication_pr"] else ""
     print(f"  publication: {report['publication']}{pr}")
     print(f"  scheduler: {'running (lock held)' if report['scheduler_running'] else 'not running'}")
@@ -4555,6 +4718,10 @@ def main(argv: list[str] | None = None) -> int:
                               "required with a deadline"))
     parser.add_argument("--jobs", type=int,
                         help="game workers; default is floor(85%% of logical cores)")
+    parser.add_argument("--victory-mask", metavar="MASK", default=VICTORY_MASK,
+                        help=("victories each game of a new batch closes, as gene_screen reads "
+                              f"them (default: {VICTORY_MASK}); '{ALL_LANES_OPEN}' leaves every "
+                              "lane open; a batch under way keeps the mask it began with"))
     parser.add_argument("--cpu-share", type=int, metavar="PERCENT",
                         help="game workers as floor(PERCENT%% of logical cores), at most 85")
     parser.add_argument("--machine-cpu-ceiling", type=float, metavar="PERCENT",
@@ -4783,7 +4950,7 @@ def main(argv: list[str] | None = None) -> int:
                     machine=machine, agent=args.publisher_agent, publish=publish,
                     governor=governor, progress=progress,
                     overlap=args.overlap_publication, publications=publications,
-                    prebuilder=prebuilder,
+                    prebuilder=prebuilder, victory_mask=args.victory_mask,
                     speculate=not (args.overlap_publication or args.stop_after_publish
                                    or args.no_speculative_build),
                     games_stopped=not (args.overlap_publication or args.stop_after_publish),

@@ -580,40 +580,6 @@ struct UnitVisionBucketCache {
     seats: Vec<SeatUnitVisionCache>,
 }
 
-const TLS_RAY_SETS: usize = 2048;
-const TLS_RAY_WAYS: usize = 4;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct RayCacheKey {
-    stamp: u64,
-    origin: Pos,
-    radius: i32,
-    viewer_height: i32,
-    tiles_len: usize,
-    width: i32,
-    height: i32,
-    rules_ptr: usize,
-    slot_ptr: usize,
-    flags: u8,
-}
-
-struct TlsRayEntry {
-    key: RayCacheKey,
-    rules_weak: std::sync::Weak<Rules>,
-    slot_weak: std::sync::Weak<Vec<u32>>,
-    sight: SharedSight,
-}
-
-struct TlsRaySet {
-    ways: [Option<TlsRayEntry>; TLS_RAY_WAYS],
-}
-
-impl TlsRaySet {
-    const EMPTY: Self = Self {
-        ways: [const { None }; TLS_RAY_WAYS],
-    };
-}
-
 struct UnitVisionMissScratch {
     bucket_sigs: [Vec<UnitVisionSig>; UNIT_VISION_BUCKET_COUNT],
     sparse_bufs: [Vec<(u16, u64)>; UNIT_VISION_BUCKET_COUNT],
@@ -631,15 +597,6 @@ impl UnitVisionMissScratch {
 }
 
 thread_local! {
-    static TLS_RAYS_FROM: std::cell::RefCell<Box<[TlsRaySet; TLS_RAY_SETS]>> =
-        std::cell::RefCell::new(
-            (0..TLS_RAY_SETS)
-                .map(|_| TlsRaySet::EMPTY)
-                .collect::<Vec<_>>()
-                .into_boxed_slice()
-                .try_into()
-                .unwrap_or_else(|_| unreachable!()),
-        );
     static FRESH_VIS_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
     static NEWLY_EXPLORED_SCRATCH: std::cell::RefCell<Vec<(u32, Pos)>> = const { std::cell::RefCell::new(Vec::new()) };
     static NEWLY_EXPLORED_POS_SCRATCH: std::cell::RefCell<Vec<Pos>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -959,7 +916,7 @@ impl Game {
         }
         let height = self.see_from_level(pos);
         let shared = self.with_tls_height_field(None, |heights| {
-            self.rays_from_shared(heights, pos, radius, height, false, false, true)
+            self.rays_from_shared(heights, pos, radius, height, false, false)
         });
         let span = shared.word_span();
         let visible = &**shared.bits();
@@ -2131,7 +2088,6 @@ impl Game {
             viewer_height,
             see_through_woods,
             flying,
-            false,
         );
         seen.add_to(into);
         self.vision
@@ -2166,16 +2122,18 @@ impl Game {
                 viewer_height,
                 see_through_woods,
                 flying,
-                true,
             )
             .bits(),
         )
     }
 
-    /// Like [`Self::rays_from`], returning a pre-trimmed [`SharedSight`] backed
-    /// by a cross-clone/cross-view TLS ray table keyed on `(heights.stamp,
-    /// rules, tile slot layout, shape, origin, radius, viewer_height, flags)`.
-    #[allow(clippy::too_many_arguments)]
+    /// The [`SharedSight`] cast from `origin`, from the board's own table
+    /// ([`crate::game::RayAt`]) when the sight geometry around it has not
+    /// changed since it was cast.
+    ///
+    /// ⚠ A second table, one a thread and shared by every board on it, stood
+    /// in front of this one from 2026-12-15 to 2026-12-22. It cost the
+    /// tournament cycles: see `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-22.
     fn rays_from_shared(
         &self,
         heights: &mut HeightField,
@@ -2184,66 +2142,18 @@ impl Game {
         viewer_height: i32,
         see_through_woods: bool,
         flying: bool,
-        populate_ray_at: bool,
     ) -> SharedSight {
         let stamp = heights.stamp;
-        if populate_ray_at {
-            self.rebase_ray_cache(stamp);
-        }
-
-        let flags = u8::from(see_through_woods) | (u8::from(flying) << 1);
-        let grid = &self.map.tiles;
-        let slot_arc = grid.slot_arc();
-        let slot_ptr = Arc::as_ptr(slot_arc) as usize;
-        let rules_ptr = Arc::as_ptr(&self.rules) as usize;
-        let tiles_len = grid.len();
-        let width = self.map.width;
-        let height = self.map.height;
-        // Exclude `stamp` from `set_idx` so unchanged rays preserved across
-        // `rebase_ray_cache` land in the same TLS set and can update their
-        // `stamp` in place without rescanning all 54 words in `SharedSight::new`.
-        let mut h = (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32);
-        h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        h ^= (u64::from(radius as u32) << 32)
-            | (u64::from(viewer_height as u32) << 4)
-            | u64::from(flags);
-        h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let set_idx = ((h ^ (h >> 32)) as usize) & (TLS_RAY_SETS - 1);
-        let key = RayCacheKey {
-            stamp,
+        self.rebase_ray_cache(stamp);
+        let at = crate::game::RayAt {
             origin,
             radius,
             viewer_height,
-            tiles_len,
-            width,
-            height,
-            rules_ptr,
-            slot_ptr,
-            flags,
+            see_through_woods,
+            flying,
         };
-
-        let tls_hit = TLS_RAYS_FROM.with(|cell| {
-            let mut sets = cell.borrow_mut();
-            let set = &mut sets[set_idx];
-            for w in 0..TLS_RAY_WAYS {
-                if let Some(e) = set.ways[w].as_ref() {
-                    // Both `self.rules` and `slot_arc` are live non-ZST `Arc`s
-                    // in this frame, while `rules_weak`/`slot_weak` pin the
-                    // cached `ArcInner` allocations until eviction; matching
-                    // `key` therefore guarantees live identity without two
-                    // atomic `strong_count()` loads per hit.
-                    if e.key == key {
-                        let hit = e.sight.clone();
-                        if w != 0 {
-                            set.ways[..=w].rotate_right(1);
-                        }
-                        return Some(hit);
-                    }
-                }
-            }
-            None
-        });
-        if let Some(shared) = tls_hit {
+        let kept = self.vision.borrow_mut().ray_at(stamp, &at);
+        if let Some(seen) = kept {
             if Self::ray_cache_audit_enabled() {
                 self.audit_ray_cache_entry(
                     heights,
@@ -2252,36 +2162,21 @@ impl Game {
                     viewer_height,
                     see_through_woods,
                     flying,
-                    shared.bits(),
+                    seen.bits(),
                 );
             }
-            if populate_ray_at {
-                let at = crate::game::RayAt {
-                    origin,
-                    radius,
-                    viewer_height,
-                    see_through_woods,
-                    flying,
-                };
-                let mut cache = self.vision.borrow_mut();
-                if cache.ray_at(stamp, &at).is_none() {
-                    cache.put_ray_at(stamp, at, Arc::clone(shared.bits()));
-                }
-            }
-            return shared;
+            return seen;
         }
-        self.rays_from_shared_miss(
+        let seen = SharedSight::new(Arc::new(self.visible_tiles_from(
             heights,
             origin,
             radius,
             viewer_height,
             see_through_woods,
             flying,
-            populate_ray_at,
-            set_idx,
-            key,
-            slot_arc,
-        )
+        )));
+        self.vision.borrow_mut().put_ray_at(stamp, at, seen.clone());
+        seen
     }
 
     #[cold]
@@ -2307,124 +2202,10 @@ impl Game {
                     see_through_woods,
                     flying
                 ),
-            "CIVVIS_RAY_CACHE_AUDIT: the TLS ray kept for {origin:?} differs from a fresh \
+            "CIVVIS_RAY_CACHE_AUDIT: the ray kept for {origin:?} differs from a fresh \
              one on turn {}",
             self.turn
         );
-    }
-
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn rays_from_shared_miss(
-        &self,
-        heights: &mut HeightField,
-        origin: Pos,
-        radius: i32,
-        viewer_height: i32,
-        see_through_woods: bool,
-        flying: bool,
-        populate_ray_at: bool,
-        set_idx: usize,
-        key: RayCacheKey,
-        slot_arc: &Arc<Vec<u32>>,
-    ) -> SharedSight {
-        let stamp = key.stamp;
-        let at = crate::game::RayAt {
-            origin,
-            radius,
-            viewer_height,
-            see_through_woods,
-            flying,
-        };
-        if !populate_ray_at {
-            self.rebase_ray_cache(stamp);
-        }
-
-        let insert_tls = |shared: &SharedSight| {
-            TLS_RAYS_FROM.with(|cell| {
-                let mut sets = cell.borrow_mut();
-                let set = &mut sets[set_idx];
-                let victim = set
-                    .ways
-                    .iter()
-                    .position(|s| {
-                        s.as_ref().is_none_or(|e| {
-                            e.rules_weak.strong_count() == 0 || e.slot_weak.strong_count() == 0
-                        })
-                    })
-                    .unwrap_or(TLS_RAY_WAYS - 1);
-                set.ways[..=victim].rotate_right(1);
-                set.ways[0] = Some(TlsRayEntry {
-                    key,
-                    rules_weak: Arc::downgrade(&self.rules),
-                    slot_weak: Arc::downgrade(slot_arc),
-                    sight: shared.clone(),
-                });
-            });
-        };
-
-        let kept = self.vision.borrow_mut().ray_at(stamp, &at);
-        if let Some(seen) = kept {
-            if Self::ray_cache_audit_enabled() {
-                self.audit_ray_cache_entry(
-                    heights,
-                    origin,
-                    radius,
-                    viewer_height,
-                    see_through_woods,
-                    flying,
-                    &seen,
-                );
-            }
-            let rebased = TLS_RAYS_FROM.with(|cell| {
-                let mut sets = cell.borrow_mut();
-                let set = &mut sets[set_idx];
-                for w in 0..TLS_RAY_WAYS {
-                    if let Some(e) = set.ways[w].as_mut() {
-                        if Arc::ptr_eq(e.sight.bits(), &seen)
-                            && e.key.origin == key.origin
-                            && e.key.radius == key.radius
-                            && e.key.viewer_height == key.viewer_height
-                            && e.key.flags == key.flags
-                            && e.key.rules_ptr == key.rules_ptr
-                            && e.key.slot_ptr == key.slot_ptr
-                            && e.key.tiles_len == key.tiles_len
-                            && e.key.width == key.width
-                            && e.key.height == key.height
-                        {
-                            e.key.stamp = stamp;
-                            let hit = e.sight.clone();
-                            if w != 0 {
-                                set.ways[..=w].rotate_right(1);
-                            }
-                            return Some(hit);
-                        }
-                    }
-                }
-                None
-            });
-            if let Some(shared) = rebased {
-                return shared;
-            }
-            let shared = SharedSight::new(seen);
-            insert_tls(&shared);
-            return shared;
-        }
-
-        let seen = Arc::new(self.visible_tiles_from(
-            heights,
-            origin,
-            radius,
-            viewer_height,
-            see_through_woods,
-            flying,
-        ));
-        let shared = SharedSight::new(seen);
-        insert_tls(&shared);
-        self.vision
-            .borrow_mut()
-            .put_ray_at(stamp, at, Arc::clone(shared.bits()));
-        shared
     }
 
     /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
@@ -2599,7 +2380,6 @@ impl Game {
             viewer_height,
             see_through_woods,
             flying,
-            false,
         );
         seen.add_to(into);
         let span = seen.word_span();
@@ -2679,7 +2459,6 @@ impl Game {
             viewer_height,
             see_through_woods,
             flying,
-            false,
         );
         seen.add_to(into);
         let span = seen.word_span();
@@ -3362,7 +3141,7 @@ impl Game {
                     continue;
                 };
                 let height = self.see_from_level(position);
-                self.rays_from_shared(heights, position, 3, height, false, false, false)
+                self.rays_from_shared(heights, position, 3, height, false, false)
                     .add_to(&mut visible);
             }
         }

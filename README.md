@@ -4,7 +4,7 @@ On a quest to fix Civ 6 AI
 
 All for fun. Everything is free, open source, and runs locally. Only ask is that you don't use AI against other players in multiplayer online.
 
-Latest (11/30/26): CIVVIS has won on Deity (Lv 8) on all six victory types - [Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4). 6P Continents Online for Science, Culture, Religion, Diplo and 2P Pangaea Online for Domination and Score.
+CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/chronology/).
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
 <a id="play-against-civvisai-agents-in-civ-6"></a>
@@ -19,7 +19,7 @@ The build is available for testing. A public listing is pending.
 
 It's not a polished process yet but roughly:
 1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).
-2. Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to setup a game against CIVVIS agents (1 command and ~1 minute).
+2. Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute).
 
 [Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.
 
@@ -37,4 +37,4 @@ Additionally, the site has some thought exercises / minigames to play around wit
 
 ## License and trademarks
 
-CIVVIS's own code and docs are under the [MIT License](LICENSE). Work by others that the repository carries or its programs compile in keeps its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier's Civilization and Civilization VI are their trademarks. You need your own copy of the game to play against it.
+CIVVIS's own code and docs are under the [MIT License](LICENSE). Work by others that the repository carries or its programs compile in keeps its own license, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier's Civilization and Civilization VI are their trademarks. You need your own copy of the game to play against it.

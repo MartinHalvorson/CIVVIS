@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>Project Chronology · CIVVIS.ai</title>
 <meta name="description" content="The CIVVIS project's milestones along a timeline, from the first commit in July 2026: how well the AI plays Civilization VI against the game's own AI, how fast the simulator runs, the features added and the rest.">
 <link rel="canonical" href="https://civvis.ai/charts/project-chronology/">
@@ -450,6 +451,23 @@
   .chr-seg button[aria-pressed="true"] { border-color: rgba(108, 179, 240, 0.45); background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
   .chr-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .chr-seg .chr-n { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .chr-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .chr-tools button {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 5px 12px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: rgba(24, 32, 44, 0.65); color: var(--muted); font: 600 12.5px var(--sans); cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  .chr-tools button:hover { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .chr-tools button[aria-pressed="true"] { border-color: rgba(108, 179, 240, 0.45); background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+  .chr-tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chr-search {
+    min-width: 170px; max-width: 240px; min-height: 36px; padding: 5px 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: rgba(24, 32, 44, 0.65); color: #fff; font: 500 12.5px var(--sans);
+  }
+  .chr-search::placeholder { color: var(--faint); }
+  .chr-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   .chr-card { min-width: 0; padding: 18px 20px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .chr-card-title { margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
@@ -634,6 +652,10 @@
            simulator performance, new features, other"), in his order. -->
       <div class="chr-filters">
         <div class="chr-seg" id="chr-cats" role="group" aria-label="Show a category"></div>
+        <div class="chr-tools" id="chr-tools">
+          <button type="button" id="chr-major" aria-pressed="false" title="Show only major milestones">Major only</button>
+          <input type="search" class="chr-search" id="chr-search" placeholder="Filter milestones…" aria-label="Filter milestones by keyword">
+        </div>
         <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
           <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
           <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
@@ -697,8 +719,11 @@
       .filter(milestone => named.has(milestone.category) && /^\d{4}-\d{2}-\d{2}$/.test(milestone.date));
     if (!milestones.length) return;
 
-    const state = { category: "all", order: "oldest" };
-    const shown = () => milestones.filter(milestone => state.category === "all" || milestone.category === state.category);
+    const state = { category: "all", order: "oldest", major: false, query: "" };
+    const shown = () => milestones.filter(milestone =>
+      (state.category === "all" || milestone.category === state.category)
+      && (!state.major || milestone.major)
+      && (!state.query || `${milestone.title} ${milestone.detail || ""} ${milestone.date}`.toLowerCase().includes(state.query)));
     const swatch = key => el("span", `chr-swatch chr-${key}`);
 
     // ---- The progress row.
@@ -742,6 +767,21 @@
       for (const other of order.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
       list();
     });
+    const majorBtn = document.getElementById("chr-major");
+    if (majorBtn) {
+      majorBtn.addEventListener("click", () => {
+        state.major = !state.major;
+        majorBtn.setAttribute("aria-pressed", String(state.major));
+        draw();
+      });
+    }
+    const searchInput = document.getElementById("chr-search");
+    if (searchInput) {
+      searchInput.addEventListener("input", () => {
+        state.query = searchInput.value.trim().toLowerCase();
+        draw();
+      });
+    }
 
     // ---- The timeline.
     const plot = document.getElementById("chr-plot");
@@ -958,5 +998,6 @@
     }
   })();
   </script>
+  <span id="slots-read" hidden></span>
 </body>
 </html>

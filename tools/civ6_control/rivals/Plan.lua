@@ -107,7 +107,7 @@ local function counter(s, lane)
     if s.rivalDvp and s.rivalDvp >= s.goal - 4 and lane ~= "swing" then
         consider("swing", "DENY_VOTE", 80 + 3 * (4 + s.rivalDvp - s.goal))
     end
-    if s.rivalSpace and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
+    if s.rivalSpace and not s.spyBlocked and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
         consider("moonshot", "DENY_SPACE", s.rivalLaunched and 90 or 68)
     end
     if s.rivalTour and lane ~= "tourist" then
@@ -174,9 +174,13 @@ local function plan(s, old)
     -- Without reliable visibility, preserve the original defensive rule.
     if s.attacked or (exposed and (s.nearby == nil or enemy > 0)) or enemy >= 2 then
         guardUntil = s.age + 4
-    elseif (exposed and s.approaching) or near >= 3 or (near >= 2 and (s.troops == 0 or s.wallDamage)) then
-        -- Recheck distant troops and raiders sooner than an actual breach.
+    elseif (exposed and s.approaching) or (s.rangedThreat and (enemy > 0 or s.wallDamage))
+        or near >= 3 or (near >= 2 and (s.troops == 0 or s.wallDamage)) then
+        -- Even a strong army can be elsewhere when a ranged attack starts.
         guardUntil = math.max(guardUntil, s.age + 2)
+    elseif s.age < guardUntil and not s.atWar and s.nearby == 0 then
+        -- A clear report at peace ends a stale alert. Missing sight is not a clear report.
+        guardUntil = 0
     end
     local screen = exposed or enemy > 0 or near >= 2 or (near > 0 and thin)
     local support = response(s, lane, job, guardUntil, screen)

@@ -138,6 +138,10 @@ class TheRealTree(unittest.TestCase):
         names = [name for _, name, _ in codemap.turn_order()]
         self.assertGreater(len(names), 50)
         self.assertLess(names.index("assess"), names.index("advanced_research"))
+        # The units move in the second half of the turn, which is a function of
+        # its own, and that function is not a step.
+        self.assertLess(names.index("advanced_production"), names.index("advanced_units"))
+        self.assertNotIn("take_turn_after_production", names)
 
     def test_a_search_finds_the_turn_loop(self):
         ranked = codemap.search(["take_turn_inner"], codemap.index())

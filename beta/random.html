@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>Unreviewed Gen AI Charts · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS Unreviewed Gen AI Charts: the charts the AI agents building CIVVIS.ai added to its pages on their own, gathered in one place until they are asked for, each with the page it came from.">
 <link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">
@@ -1640,9 +1641,14 @@
   (() => {
     let any = false;
     for (const group of document.querySelectorAll(".rnd-group[data-slot]")) {
-      let record = null;
-      try { record = JSON.parse(document.getElementById(group.dataset.slot).textContent); } catch (_) { record = null; }
-      if (record) { group.hidden = false; any = true; }
+      const el = document.getElementById(group.dataset.slot);
+      const raw = el ? el.textContent.trim() : "";
+      let present = false;
+      if (raw && raw !== "null") {
+        if (raw.length > 32) present = true;
+        else { try { present = Boolean(JSON.parse(raw)); } catch (_) { present = false; } }
+      }
+      if (present) { group.hidden = false; any = true; }
     }
     document.getElementById("rnd-empty").hidden = any;
   })();
@@ -1859,18 +1865,17 @@
           stack.forEach((v, k) => {
             const h = y(0) - y(shown.shares[v][i]);
             const last = k === stack.length - 1;
-            const drawn = last ? h : Math.max(0, h - gap);
-            const yTop = base - h + (last ? 0 : gap);
-            if (drawn > 0.3) {
-              const r = last ? Math.min(4, barW / 2, drawn) : 0;
-              const d = r > 0
-                ? "M" + left + "," + base + "V" + (yTop + r) + "Q" + left + "," + yTop + " " + (left + r) + "," + yTop
-                  + "H" + (left + barW - r) + "Q" + (left + barW) + "," + yTop + " " + (left + barW) + "," + (yTop + r) + "V" + base + "Z"
-                : "M" + left + "," + base + "V" + yTop + "H" + (left + barW) + "V" + base + "Z";
-              const seg = svg("path", { d });
-              seg.style.fill = colour(v);
-              parts.push(seg);
-            }
+            const sep = last ? 0 : h >= 4 ? 1.5 : h >= 2 ? 0.5 : 0;
+            const drawn = Math.max(0.8, h - sep);
+            const yTop = Math.max(m.t, base - Math.max(h, drawn) + sep);
+            const r = last ? Math.min(4, barW / 2, drawn) : 0;
+            const d = r > 0
+              ? "M" + left + "," + base + "V" + (yTop + r) + "Q" + left + "," + yTop + " " + (left + r) + "," + yTop
+                + "H" + (left + barW - r) + "Q" + (left + barW) + "," + yTop + " " + (left + barW) + "," + (yTop + r) + "V" + base + "Z"
+              : "M" + left + "," + base + "V" + yTop + "H" + (left + barW) + "V" + base + "Z";
+            const seg = svg("path", { d });
+            seg.style.fill = colour(v);
+            parts.push(seg);
             base -= h;
           });
         }
@@ -2237,21 +2242,29 @@
       }
       for (const [label, ink, key] of series) {
         // A line through the weeks that hold the figure over ten games or
-        // more, broken across a week that does not: a thin week is a faint
-        // dot off the line.
-        let path = "", open = false;
+        // more, broken across a thin week or multi-week gap (dashed bridge
+        // across missing weeks so outage gaps do not read as steady trend).
+        let path = "", gapPath = "", prev = null;
         for (const w of weeks) {
-          if (!w[key] || w[key][1] < FEW) { open = false; continue; }
-          path += (open ? "L" : "M") + x(w).toFixed(1) + " " + y(w[key][0]).toFixed(1);
-          open = true;
+          if (!w[key] || w[key][1] < FEW) { prev = null; continue; }
+          const pt = x(w).toFixed(1) + " " + y(w[key][0]).toFixed(1);
+          if (prev && w.monday - prev.monday > 7) {
+            gapPath += "M" + x(prev).toFixed(1) + " " + y(prev[key][0]).toFixed(1) + "L" + pt;
+            path += "M" + pt;
+          } else {
+            path += (prev ? "L" : "M") + pt;
+          }
+          prev = w;
         }
+        if (gapPath) root.append(svg("path", { class: "line", d: gapPath, stroke: ink, "stroke-dasharray": "3 3", opacity: "0.45" }));
         if (path) root.append(svg("path", { class: "line", d: path, stroke: ink }));
         for (const w of weeks) {
           if (!w[key]) continue;
           const [value, n] = w[key];
+          const clipped = value > top || value < floor;
           root.append(svg("circle", { class: "dot" + (n < FEW ? " is-few" : ""), cx: x(w), cy: y(value), r: 3.5, fill: ink }));
           const hit = svg("circle", { class: "hit", cx: x(w), cy: y(value), r: 9 });
-          tipped(hit, say(value), "Week of " + w.label + ". " + name + ": " + label + ", over " + plural(n, "game", "games") + " with the reading.");
+          tipped(hit, say(value) + (clipped ? " (clipped)" : ""), "Week of " + w.label + ". " + name + ": " + label + ", over " + plural(n, "game", "games") + " with the reading.");
           root.append(hit);
         }
       }
@@ -2748,6 +2761,7 @@
     // ---- What our science is made of: games aimed at a Science victory,
     // their turn-100 economy mark (`civ6_ladder.economy_marks`).
     const [CITIES100, CAMPUSES100, POPULATION100] = ["cities100", "campuses100", "population100"].map(F);
+    const SCIENCE_OURS100 = F("science_ours100");
     const makeup = () => {
       const grid = document.getElementById("civ-makeup-grid");
       const none = document.getElementById("civ-makeup-none");
@@ -2772,7 +2786,7 @@
           monday,
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
           games: rs.length,
-          science: middle(rs.filter((r) => r[OURS] >= 0).map((r) => r[OURS])),
+          science: SCIENCE_OURS100 >= 0 ? middle(rs.filter((r) => r[SCIENCE_OURS100] >= 0).map((r) => r[SCIENCE_OURS100])) : null,
           cities: middle(held.map((r) => r[CITIES100])),
           campuses: middle(held.filter((r) => r[CAMPUSES100] >= 0).map((r) => r[CAMPUSES100])),
           citizens: middle(held.filter((r) => r[POPULATION100] >= 0).map((r) => r[POPULATION100] / r[CITIES100])),
@@ -3769,7 +3783,8 @@
         // Each arm's games scale the interval's half-width as 1/sqrt(n).
         const arm = (g.won[0].n + g.won[1].n) / 2;
         const half = (won.hi - won.lo) / 2;
-        const more = Math.ceil(arm * ((half / (WORTH - won.value)) ** 2 - 1) / 10) * 10;
+        const more = Math.max(10, Math.ceil(arm * ((half / (WORTH - won.value)) ** 2 - 1) / 10) * 10);
+        if (!Number.isFinite(more) || more > 2000) return "keep going: >2,000 more games an arm (near +" + WORTH + " threshold)";
         return "keep going: " + fmt(more) + " more games an arm";
       };
       for (const g of genes) {
@@ -3791,6 +3806,7 @@
     };
 
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
+    let changedKey = "";
     const render = () => {
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -3809,18 +3825,23 @@
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
       list(document.getElementById("civ-victories"), c.beliefs ? targeted(c.victory) : [],
         c.beliefs ? "No game here has the victory it aimed for on record." : "A self-play seat records no victory it aimed for.");
-      gap();
-      statue();
-      faith();
-      space();
-      makeup();
-      research();
-      army();
-      raids();
-      volume();
-      ends();
-      cities();
-      screens();
+      // Only `#civ-victories` above depends on `pick.days`; the twelve weekly
+      // and screen sections below ignore `days`, so skip rebuilding ~55 SVGs
+      // when only the `Days` toggle changed.
+      if (changedKey !== "days") {
+        gap();
+        statue();
+        faith();
+        space();
+        makeup();
+        research();
+        army();
+        raids();
+        volume();
+        ends();
+        cities();
+        screens();
+      }
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");
@@ -3835,7 +3856,9 @@
         const b = e.target.closest("button");
         if (!b || b.disabled || pick[key] === b.dataset.value) return;
         pick[key] = b.dataset.value;
+        changedKey = key;
         render();
+        changedKey = "";
       });
     }
     render();
@@ -4741,5 +4764,6 @@
     }
   })();
   </script>
+  <span id="slots-read" hidden></span>
 </body>
 </html>

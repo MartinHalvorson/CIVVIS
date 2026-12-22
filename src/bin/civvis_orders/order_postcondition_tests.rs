@@ -1365,6 +1365,93 @@ fn peace_verdict_reaches_live_order_settlement() {
         .any(|row| row.kind == "order_verified" && row.subject == Some(2)));
 }
 
+/// civvis-t12-20261220T170557Z t130: the session to a rival opened only after
+/// the end turn, the mod closed it unasked, and the next ask waited five turns.
+#[test]
+fn a_peace_ask_that_never_went_out_goes_again_next_turn() {
+    let dir = std::env::temp_dir().join(format!("civvis-peace-unasked-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let events = dir.join("events.jsonl");
+    let at_war = |turn: u32| {
+        let mut state = frame(turn);
+        state.rivals.push(StateRival {
+            player: 2,
+            at_war: true,
+            ..StateRival::default()
+        });
+        state
+    };
+    let peace = || Order {
+        kind: "peace",
+        subject: Some(2),
+        verb: Some("MAKE_PEACE".to_string()),
+        pos: None,
+    };
+    let mut retries = HostPeaceRetries::default();
+    let mut refusals = HostOrderRefusals::default();
+    // One more turn than strikes an order out: it was never refused.
+    for turn in 80..=80 + ORDER_REFUSAL_STRIKES {
+        let before = at_war(turn);
+        let (sent, withheld) = withhold_refused_orders(vec![peace()], &before, &mut refusals);
+        assert!(withheld.is_empty(), "turn {turn}: {withheld:?}");
+        let (sent, deferred) = defer_host_peace_retries(sent, &before, &mut retries);
+        assert_eq!((sent.len(), deferred.len()), (1, 0), "turn {turn}");
+        // A second frame of the same turn does not ask twice.
+        let (again, _) = defer_host_peace_retries(vec![peace()], &before, &mut retries);
+        assert!(again.is_empty());
+        std::fs::write(
+            &events,
+            format!(
+                "{{\"kind\": \"deal_session\", \"turn\": {turn}, \"target\": 2, \"action\": \"PROPOSED\", \"phase\": \"unasked\", \"why\": \"opened_after_end_turn\"}}\n"
+            ),
+        )
+        .unwrap();
+        let mut pending = vec![PendingOrders {
+            turn,
+            frame: 0,
+            orders: vec![order("peace", Some(2), Some("MAKE_PEACE"), None)],
+            before,
+        }];
+        let rows = settle_pending_orders(
+            &mut pending,
+            &events,
+            &at_war(turn + 1),
+            &no_tiles(),
+            &mut refusals,
+        );
+        assert!(rows.iter().any(|row| row.kind == "order_failed"
+            && row.subject == Some(2)
+            && row.verb.as_deref() == Some("peace:MAKE_PEACE peace_not_asked")));
+        retries.forget_unasked(&rows);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+
+    // Another rival's unasked session, or an older one, is not this ask's.
+    let ask = order("peace", Some(2), Some("MAKE_PEACE"), None);
+    for other in [
+        r#"{"kind":"deal_session","turn":80,"target":3,"phase":"unasked"}"#,
+        r#"{"kind":"deal_session","turn":79,"target":2,"phase":"unasked"}"#,
+        r#"{"kind":"deal_session","turn":80,"target":2,"phase":"asked"}"#,
+    ] {
+        assert_eq!(
+            check(&ask, &at_war(80), &at_war(81), &[event(other)]),
+            failed("no_peace_response"),
+            "{other}"
+        );
+    }
+    // A refusal still waits out the five turns.
+    let (sent, _) = defer_host_peace_retries(vec![peace()], &at_war(90), &mut retries);
+    assert_eq!(sent.len(), 1);
+    retries.forget_unasked(&verdict_rows(
+        90,
+        &[OrderCheck {
+            order: order("peace", Some(2), Some("MAKE_PEACE"), None),
+            verdict: failed("peace_declined"),
+        }],
+    ));
+    assert!(!retries.permits(2, 91));
+}
+
 #[test]
 fn governors_are_verified_by_the_seat_they_hold() {
     let governor = |city: i64| StateGovernor {

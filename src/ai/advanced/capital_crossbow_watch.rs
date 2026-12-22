@@ -45,7 +45,6 @@ impl AdvancedAi {
             || v.diplomatic
             || v.religious
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || g.are_friends(pid, 1)
             || g.are_allied(pid, 1)
         {

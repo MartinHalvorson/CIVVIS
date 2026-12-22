@@ -4304,10 +4304,11 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False):
+    def check(self, others, *, mine=None, draft=False, graphql=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
-        the exit code, what was printed and every path asked for."""
+        the exit code, what was printed and every path asked for. `graphql`
+        replaces GitHub's answer to the one question about every path."""
         mine = [{"filename": "docs/X.md", "patch": self.LINES_10_TO_12}] if mine is None else mine
         listing = [{"number": self.MINE, "body": ""}] + [
             {"number": number,
@@ -4330,6 +4331,17 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
                 return (mine if number == self.MINE else others[number])[window]
             return []
 
+        def paths(query, variables, token):
+            rows = [(self.MINE, mine)] + list(others.items())
+            start = int(variables["after"] or 0)
+            return {"repository": {"pullRequests": {
+                "pageInfo": {"hasNextPage": start + 100 < len(rows), "endCursor": str(start + 100)},
+                "nodes": [{"number": number, "files": {
+                    "totalCount": len(files),
+                    "nodes": [{"path": row["filename"]} for row in files[:100]]}}
+                    for number, files in rows[start:start + 100]],
+            }}}
+
         tmp = Path(tempfile.mkdtemp(prefix="civvis-policy-"))
         self.addCleanup(shutil.rmtree, tmp, True)
         event = tmp / "event.json"
@@ -4343,6 +4355,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         }}))
         printed = io.StringIO()
         with mock.patch.object(collab, "github_json", side_effect=github), \
+                mock.patch.object(collab, "github_graphql", side_effect=graphql or paths), \
                 mock.patch.object(collab, "pr_commit_subjects", return_value=["work"]), \
                 mock.patch.object(collab, "machine_registry", return_value=None), \
                 contextlib.redirect_stdout(printed):
@@ -4380,15 +4393,43 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         self.assertEqual(given["other_ranges"], {80: {"docs/X.md": [(90, 92)]}})
         self.assertEqual(set(given["other_coordination"]), {80})
 
-    def test_each_other_pull_request_is_asked_about_once(self):
-        """Its one answer holds the names and the patches; it used to be asked
-        for twice when it shared a path."""
+    def files_asked(self, asked):
+        """The other pull requests whose files were asked for, in order."""
+        numbers = [int(found.group(1)) for found in
+                   (re.search(r"/pulls/(\d+)/files", path) for path in asked) if found]
+        return [number for number in numbers if number != self.MINE]
+
+    def test_only_the_ones_that_share_a_path_are_asked_about_and_once(self):
         _, _, asked = self.check({80: self.other(self.LINES_10_TO_12),
                                   81: self.other(self.LINES_90_TO_92, "docs/Y.md")})
-        for number in (80, 81):
-            self.assertEqual(
-                [path for path in asked if f"/pulls/{number}/files" in path],
-                [f"/repos/o/r/pulls/{number}/files?per_page=100&page=1"])
+        self.assertEqual(self.files_asked(asked), [80])
+
+    def test_every_one_is_asked_about_when_the_one_question_fails(self):
+        def refused(query, variables, token):
+            raise collab.CommandError("GitHub GraphQL failed: HTTP Error 502: Bad Gateway")
+
+        code, said, asked = self.check({80: self.other(self.LINES_10_TO_12),
+                                        81: self.other(self.LINES_90_TO_92, "docs/Y.md")},
+                                       graphql=refused)
+        self.assertEqual(sorted(self.files_asked(asked)), [80, 81])
+        self.assertEqual(code, 1, said)
+        self.assertIn("reading every open pull request in turn (GitHub GraphQL failed", said)
+        self.assertIn("edits collide with PR #80", said)
+
+    def test_one_with_more_files_than_the_answer_lists_is_read_in_full(self):
+        many = [{"filename": f"docs/{n}.md", "patch": self.LINES_90_TO_92} for n in range(120)]
+        code, said, asked = self.check({80: many + self.other(self.LINES_10_TO_12)})
+        self.assertEqual(code, 1, said)
+        self.assertIn("edits collide with PR #80", said)
+
+    def test_a_graphql_answer_that_reports_an_error_is_no_answer(self):
+        answer = io.BytesIO(json.dumps({"errors": [{"type": "RATE_LIMITED"}], "data": None}).encode())
+        with mock.patch.object(collab.urllib.request, "urlopen", return_value=answer), \
+                self.assertRaisesRegex(collab.CommandError, "RATE_LIMITED"):
+            collab.github_graphql("query {}", {}, "token")
+
+    def test_the_check_reads_its_own_files_first(self):
+        _, _, asked = self.check({})
         self.assertEqual([path for path in asked if f"/pulls/{self.MINE}/files" in path][0],
                          f"/repos/o/r/pulls/{self.MINE}/files?per_page=100&page=1")
 

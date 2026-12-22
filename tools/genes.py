@@ -107,7 +107,9 @@ off gene on only strictly above +3 wins per 10,000 total seats, and turns an
 on gene off only strictly below −3; "on" is the previous published ledger's
 `deployment_genome` (`--prior-ledger FILE` names an older one), recorded as
 `rules.prior_deployment_genome`, and `rules.hysteresis_held` names the genes
-kept on by the band alone.
+kept on by the band alone. `--evidence-floor` with it moves only the defaults
+the newest reports resolve (`tools/evidence_floor.py`); a batch publication
+always passes it.
 
 Deployment policy (mirrored in `src/ai/advanced/gene_ledger.rs`):
 
@@ -2067,6 +2069,24 @@ def retained_deployment_genome_from_batches(batches: list, tags: list[str],
                          key=lambda tag: (averages.get(tag, float("-inf")),
                                           family.index(tag))))
     return tuple(sorted(selected))
+
+
+def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, ...]
+                     ) -> tuple[tuple[str, ...], str]:
+    """`proposed` held to what the newest reports resolve, and the note the
+    ledger keeps about it. The rule is `tools/evidence_floor.py`."""
+    import evidence_floor
+    if str(ROOT / "beta") not in sys.path:
+        sys.path.insert(0, str(ROOT / "beta"))
+    import self_play_page
+    reports = [json.loads((ROOT / row["path"]).read_text(encoding="utf-8"))
+               for row in ledger["reporting_batches"]]
+    tags = screenable_tags()
+    genome, why = evidence_floor.decide(
+        set(prior), set(proposed), reports, families_of(tags), set(tags),
+        self_play_page.default_genome(reports[0]["profile"]) if reports else None,
+        frozenset(OPERATOR_DEFAULT_OFF))
+    return tuple(sorted(genome)), evidence_floor.note(why)
 
 
 def hysteresis_held(batches: list, tags: list[str],
@@ -4143,6 +4163,11 @@ def _add_source_args(ap: argparse.ArgumentParser) -> None:
               "published selection (the checked-in ledger's, or --prior-ledger's)"),
     )
     ap.add_argument(
+        "--evidence-floor", action="store_true",
+        help=("with --reselect-deployment-defaults: move only the defaults the newest "
+              "reports resolve (tools/evidence_floor.py), what a batch publication runs"),
+    )
+    ap.add_argument(
         "--prior-ledger", metavar="FILE", default=None,
         help=("the previously published docs/gene_ledger.json whose deployment_genome is "
               "the 'currently on' state --reselect-deployment-defaults reads for its "
@@ -4314,6 +4339,8 @@ def main(argv=None) -> int:
         raise SystemExit("--preserve-deployment-defaults needs an existing deployment genome")
     if args.reselect_deployment_defaults and current is None:
         raise SystemExit("--reselect-deployment-defaults needs an existing reporting ledger")
+    if getattr(args, "evidence_floor", False) and not args.reselect_deployment_defaults:
+        raise SystemExit("--evidence-floor requires --reselect-deployment-defaults")
     if args.prior_ledger is not None and not args.reselect_deployment_defaults:
         raise SystemExit("--prior-ledger requires --reselect-deployment-defaults")
     reporting = latest_reporting_batches(
@@ -4382,6 +4409,9 @@ def main(argv=None) -> int:
         retained_deployment_genome = retained_deployment_genome_from_batches(
             load_reporting_batches(ledger), screenable_tags(),
             prior_on=prior_deployment_genome or ())
+        if getattr(args, "evidence_floor", False):
+            retained_deployment_genome, retained_selection_note = evidence_floored(
+                ledger, retained_deployment_genome, prior_deployment_genome or ())
         ledger = rebuild(RETAINED_DEPLOYMENT_POLICY, retained_deployment_genome)
     LEDGER_JSON.write_text(render_json(ledger))
     REGISTRY_PATH.write_text(registry_with_block(render_rust(ledger)), encoding="utf-8")

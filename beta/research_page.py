@@ -170,6 +170,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -472,6 +473,20 @@ def limits(source: pathlib.Path, tags: list[str]) -> dict[str, tuple]:
     return summaries(source, tags, lambda summary: (summary.get("speed"), summary.get("max_turns")))
 
 
+def unmodded_limits(source: pathlib.Path, tags: list[str]) -> dict[str, tuple]:
+    """`limits` for runs whose rivals played Civilization VI's own AI (leaving
+    out runs whose summary names `rival_mods`)."""
+    return {
+        tag: pair
+        for tag, pair in summaries(
+            source,
+            tags,
+            lambda summary: None if summary.get("rival_mods") else (summary.get("speed"), summary.get("max_turns")),
+        ).items()
+        if pair is not None
+    }
+
+
 def victory_on(summary: dict, victory: str) -> bool | None:
     """Whether a run was played with a victory (`diplomatic`, `religious`)
     on, as its summary says. A hotseat table's names what the table was
@@ -593,13 +608,16 @@ def level_groups(rows: list[dict], limit=lambda tags: {}) -> dict[int, list[dict
     winning is a win there, which is not one agent's chance against the AI.
     A level with no game counted is not in the answer."""
     games: dict[str, list[dict]] = {}
+    modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     for row in rows:
         if ranks.level(row.get("difficulty")) not in LEVELS or "+" in str(row.get("civ") or ""):
             continue
         if any(row.get(key) != value for key, value in TABLE.items()):
             continue
+        if isinstance(row.get("max_turns"), int) and row["max_turns"] < TURNS:
+            continue
         key = row.get("game") or row.get("tag")
-        if key and row.get("outcome") in ranks.OUTCOMES:
+        if key and key not in modded_games and row.get("outcome") in ranks.OUTCOMES:
             games.setdefault(key, []).append(row)
     endings = {}
     for key, runs in games.items():
@@ -816,11 +834,19 @@ def build_games(rows: list[dict], level: int = BUILD_LEVEL) -> list[tuple]:
     a loss (a rival's victory, our elimination, a game conceded early); a
     game somebody stopped has no result and is not in the answer."""
     games: dict[str, list[dict]] = {}
+    modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     for row in rows:
         if ranks.level(row.get("difficulty")) != level or "+" in str(row.get("civ") or ""):
             continue
+        # Exclude modded rivals, non-standard player counts / maps (e.g. 2P
+        # Pangaea duels), and short turn-limit games when those fields are present.
+        if any(row.get(k) is not None and row.get(k) != v for k, v in TABLE.items()):
+            continue
+        max_turns = row.get("max_turns")
+        if isinstance(max_turns, int) and not isinstance(max_turns, bool) and max_turns < TURNS:
+            continue
         key = row.get("game") or row.get("tag")
-        if key and row.get("outcome") in ranks.OUTCOMES:
+        if key and key not in modded_games and row.get("outcome") in ranks.OUTCOMES:
             games.setdefault(key, []).append(row)
     out = []
     for key, runs in games.items():
@@ -1055,7 +1081,7 @@ def research(source: pathlib.Path) -> dict | None:
     out["levels"] = {}
     rows = ranks.results(source)
     try:
-        played = level_groups(rows, lambda tags: limits(source, tags)) if rows else {}
+        played = level_groups(rows, lambda tags: unmodded_limits(source, tags)) if rows else {}
         for level, groups in played.items():
             games = kind(f"CIVVIS vs {level_name(level)} AI", groups)
             if games:
@@ -1421,7 +1447,12 @@ def for_page(page: str, data: dict | None) -> dict | None:
     if data is None:
         return data
     if LEVEL_PICKER in page:
-        return data if BUILD_TREE in page else {key: value for key, value in data.items() if key != "build_orders"}
+        drop = set()
+        if BUILD_TREE not in page:
+            drop.add("build_orders")
+        if 'id="res-side-tourney"' not in page:
+            drop.add("tournament_rates")
+        return data if not drop else {key: value for key, value in data.items() if key not in drop}
     out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
@@ -1465,13 +1496,36 @@ def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    data = research(pathlib.Path(argv[1]))
     if len(argv) == 2:
+        data = research(pathlib.Path(argv[1]))
         json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
         print()
         return 0
     page = pathlib.Path(argv[2])
     text = page.read_text(encoding="utf-8")
+    if not SLOT.search(text):
+        print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
+        return 0
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "research_page.json"
+        if cache_path.is_file():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if data is None:
+            data = research(pathlib.Path(argv[1]))
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        data = research(pathlib.Path(argv[1]))
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

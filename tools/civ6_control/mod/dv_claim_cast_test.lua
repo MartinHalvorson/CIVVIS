@@ -154,6 +154,100 @@ o, s, n, rec = choose({ review = braceA, option = 2, selection = 1, votes = 1, f
 	dv = false })
 check("no dv: untouched", o, nil)
 
+-- 10b. The denial. The claim is out of reach, A carries a rival, and the
+-- cast votes price a B on it: the same matching point, and the rival's +2
+-- becomes a -2.
+local function points(...)
+	local out = {}
+	for id, p in ipairs({ ... }) do out[id] = p end
+	return out
+end
+-- civvis-t12-20261222T105623Z t152: rival 1 (15 points) carries A 14 to 11;
+-- our nine-vote claim (144) loses to its ten. 172 Favor in all.
+local fifteen = review({ UNCAST, sel(1, 1, "1", 10), sel(2, 2, "1", 4), sel(3, 1, "3", 4),
+	sel(4, 2, "1", 2), sel(5, 2, "1", 5) })
+local function atFifteen(more)
+	local q = { review = fifteen, option = 1, selection = 1, votes = 9, favor = 28,
+		rivalPoints = points(15, 3, 3, 1, 1) }
+	for k, v in pairs(more or {}) do q[k] = v end
+	return choose(q)
+end
+o, s, n, rec = atFifteen()
+check("deny: B", o, 2)
+check("deny: on rival 1", PLAYERS[s or 1], 1)
+check("deny: four votes, 15 against 14", n, 4)
+check("deny: recorded", rec.choice, "deny")
+check("deny: its price", rec.deny_price, 24)
+check("deny: the claim was out of reach", rec.claim_why, "claim_unaffordable")
+check("deny: what it was", rec.before_option .. "/" .. rec.before_target .. "/" .. rec.before_votes, "1/0/9")
+-- One Favor short of the price: the join, as before.
+o, s, n, rec = atFifteen({ votes = 1, favor = 23 })
+check("deny, short: unaffordable", rec.deny_why, "deny_unaffordable")
+check("deny, short: joins", rec.choice, "join")
+check("deny, exactly paid", ({ atFifteen({ votes = 1, favor = 24 }) })[3], 4)
+-- A rival nobody has to fear yet is joined for the point.
+o, s, n, rec = atFifteen({ rivalPoints = points(7, 3, 3, 1, 1) })
+check("deny, seven points: joins", rec.choice, "join")
+check("deny, seven points: not priced", rec.deny_price, nil)
+check("deny, eight points", ({ atFifteen({ rivalPoints = points(8, 3, 3, 1, 1) }) })[1], 2)
+-- Unknown points are not a contender's.
+check("deny, no points read: joins", ({ atFifteen({ rivalPoints = false }) })[4].choice, "join")
+-- The claim still comes first when the bank pays it.
+o, s, n, rec = atFifteen({ favor = 76 })
+check("deny: the claim first", rec.choice .. "/" .. o .. "/" .. n, "claim/1/11")
+-- Unarmed, or with a rival still to vote: as before.
+check("deny, unarmed: joins", ({ atFifteen({ config = { DvJoinCast = true } }) })[4].choice, "join")
+o, s, n, rec = atFifteen({ review = review({ UNCAST, sel(1, 1, "1", 10), sel(2, 2, "1", 4),
+	sel(3, 1, "3", 4), sel(4, 2, "1", 2), sel(5, -1, "", 0) }) })
+check("deny, a rival uncast: joins", rec.choice, "join")
+
+-- civvis-t12-20261220T214446Z t131: rival 4 (9 points) by 6 to 4, our free B
+-- vote one of five. Three votes carry B, 12 Favor.
+local nine = review({ UNCAST, sel(1, 2, "4", 1), sel(2, 2, "4", 1), sel(3, 2, "4", 1),
+	sel(4, 1, "4", 6), sel(5, 2, "4", 1) })
+o, s, n, rec = choose({ review = nine, option = 2, selection = 5, votes = 1, favor = 78,
+	rivalPoints = points(5, 3, 1, 9, 1) })
+check("nine points: B on rival 4 with three", o .. "/" .. PLAYERS[s] .. "/" .. n, "2/4/3")
+-- civvis-t12-20261221T010720Z t131: our free B vote ties 9 to 9, and the
+-- host breaks a tie either way. One more vote (4 Favor) settles it.
+o, s, n, rec = choose({ review = review({ UNCAST, sel(1, 2, "5", 4), sel(2, 2, "5", 3),
+	sel(3, 2, "5", 1), sel(4, 1, "4", 2), sel(5, 1, "5", 7) }), option = 2, selection = 6,
+	votes = 1, favor = 82, rivalPoints = points(3, 4, 4, 2, 10) })
+check("tie: B on rival 5 with two", o .. "/" .. PLAYERS[s] .. "/" .. n, "2/5/2")
+-- civvis-t11-20261210T091422Z t151: rivals 3 (10 points) and 4 (4) tie on A;
+-- the denial is on the one nearer twenty. 40 Favor is the most it spends
+-- below twelve points. (We are not on this ballot's list: on it, the claim
+-- costs the same 40 and comes first.)
+local two = review({ UNCAST, sel(2, 2, "3", 5), sel(3, 1, "3", 4), sel(4, 1, "4", 4),
+	sel(5, 1, "5", 1) })
+o, s, n, rec = choose({ review = two, option = 2, selection = 2, votes = 3, favor = 149,
+	rivalPoints = points(0, 6, 10, 4, 6), targets = { 2, 3, 4, 5 } })
+check("two tied: B on rival 3 with five", o .. "/" .. ({ 2, 3, 4, 5 })[s] .. "/" .. n, "2/3/5")
+check("two tied: 40 Favor", rec.deny_price, 40)
+-- Rival 1 by 16 to 10: seven votes, 84 Favor. Over the limit at eleven
+-- points, paid at twelve.
+local dear = review({ UNCAST, sel(1, 1, "1", 16), sel(2, 2, "1", 5), sel(3, 2, "1", 5) })
+local function atDear(held)
+	return choose({ review = dear, option = 2, selection = 2, votes = 1, favor = 100,
+		rivalPoints = points(held, 3, 3) })
+end
+o, s, n, rec = atDear(11)
+check("dear: over the limit at eleven", rec.deny_why, "deny_unaffordable")
+check("dear: joins at eleven", rec.choice, "join")
+check("dear: seven votes at twelve", ({ atDear(12) })[3], 7)
+-- B already carries, on us or on a rival: nothing to deny.
+o, s, n, rec = choose({ review = gang, option = 2, selection = 1, votes = 1, favor = 0,
+	rivalPoints = points(3, 3, 3, 3, 12) })
+check("B on us: no denial", rec.deny_target, nil)
+o, s, n, rec = choose({ review = denial, option = 2, selection = 4, votes = 1, favor = 900,
+	rivalPoints = points(3, 3, 12, 3, 3) })
+check("B on a rival: stands", rec.why, "already")
+-- A tie our own claim is in may still pay us: it stands.
+o, s, n, rec = choose({ review = review({ UNCAST, sel(1, 1, "1", 6), sel(2, 2, "1", 5) }),
+	option = 1, selection = 1, votes = 6, favor = 10, rivalPoints = points(12, 3) })
+check("our own tie: stands", o, nil)
+check("our own tie: why", rec.why, "tie")
+
 -- 11. The real ballot: a Science seat racing the Congress, the Diplomatic
 -- Victory resolution alone; rivals carry A on player 2 with ten votes.
 local function upvalue(fn, key)
@@ -261,6 +355,19 @@ check("armed: recorded as a claim", row2.wc_cast_join and row2.wc_cast_join.choi
 check("armed: the mode reads cast_claim", row2.requested.diplomatic_resolution_mode, "cast_claim")
 check("armed: the ballot returns that mode", modeAfter, "cast_claim")
 check("armed: the claim's price is spent", spentAfter, 220)
+-- Short of the claim, the real ballot denies: player 4 holds 8 points and
+-- carries A by 6 to 5; the claim costs 84, the denial 4.
+bank = 50
+requests, contexts = {}, {}
+liveReview = { Resolutions = { { Type = DV, PlayerSelections = { sel(0, -1, "", 0),
+	sel(1, 2, "4", 1), sel(3, 2, "4", 4), sel(2, 2, "4", 0), sel(4, 1, "4", 6) } } } }
+liveReview.Resolutions[1].PlayerSelections[4] = nil
+local _, spentDeny, _, _, _, _, modeDeny = vote(0)
+check("armed, short: B on player 4 with two",
+	requests[1].option .. "/" .. requests[1].selection .. "/" .. requests[1].votes, "2/4/2")
+check("armed, short: the mode reads cast_deny", modeDeny, "cast_deny")
+check("armed, short: the denial's price is spent", spentDeny, 4)
+bank = 300
 local none = run(false)
 check("armed, no review: the ballot votes as before",
 	none.option .. "/" .. none.selection .. "/" .. none.votes,

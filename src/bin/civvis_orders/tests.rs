@@ -7987,6 +7987,49 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
     assert_eq!(orders[1].subject, Some(8), "other rivals keep their deal");
 }
 
+/// Live game civvis-t12-20261220T214446Z, turn 124: nobody had scored on
+/// player 1's Aid Request, the seat held 133 Gold and offered 1, and the
+/// Unfriendly recipient did not take it. Two such refusals cost four
+/// Diplomatic Victory points in a game lost at 16.
+#[test]
+fn an_aid_gift_to_a_cold_rival_is_one_it_takes() {
+    let gift = |mood: Option<&str>| {
+        let state = StateSnapshot {
+            gold: 133,
+            emergencies: Some(vec![StateEmergency {
+                kind: "EMERGENCY_SEND_AID".to_string(),
+                target: 1,
+                turns_left: 3,
+                begun: true,
+                scores: vec![StateEmergencyScore {
+                    player: 2,
+                    score: -64.0,
+                    tier: Some(0),
+                }],
+                ours: StateEmergencyOurs {
+                    member: true,
+                    score: Some(0.0),
+                    tier: Some(-1),
+                },
+            }]),
+            rivals: vec![StateRival {
+                player: 1,
+                diplomatic_state: mood.map(str::to_string),
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut orders = Vec::new();
+        assert_eq!(append_aid_gift_order(&state, &mut orders), None);
+        orders[0].pos
+    };
+    assert_eq!(gift(Some("DIPLO_STATE_UNFRIENDLY")), Some((30, 0)));
+    assert_eq!(gift(Some("DIPLO_STATE_DENOUNCED")), Some((30, 0)));
+    assert_eq!(gift(Some("DIPLO_STATE_NEUTRAL")), Some((1, 0)));
+    assert_eq!(gift(Some("DIPLO_STATE_DECLARED_FRIEND")), Some((1, 0)));
+    assert_eq!(gift(None), Some((1, 0)));
+}
+
 #[test]
 fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
     let emergency = || StateEmergency {
@@ -8483,15 +8526,16 @@ fn luxury_buys_fill_the_amenity_gap() {
 
     let mut orders = Vec::new();
     assert_eq!(append_luxury_buy_order(&state, &mut orders), None);
-    assert_eq!(orders.len(), 1);
-    assert_eq!(orders[0].kind, "buy");
-    // The richest major at peace; seat 5 is richer and at war, seat 6's
-    // treasury is unknown and reads as nothing.
-    assert_eq!(orders[0].subject, Some(4));
-    assert_eq!(orders[0].verb.as_deref(), Some("LUXURY_ANY"));
-    // 135 + 10·3 = 165, under what 12 a turn carries (25·(12−4) = 200)
-    // and the cap.
-    assert_eq!(orders[0].pos, Some((165, 0)));
+    // One copy closes two cities one short, and about half the asks close:
+    // two go out, the richest major at peace first. Seat 5 is richer and at
+    // war, seat 6 sells nothing. 12 a turn carries 25·(12−4) = 200, halved.
+    assert_eq!(orders.len(), 2);
+    for (order, seat) in orders.iter().zip([4, 2]) {
+        assert_eq!(order.kind, "buy");
+        assert_eq!(order.subject, Some(seat));
+        assert_eq!(order.verb.as_deref(), Some("LUXURY_ANY"));
+        assert_eq!(order.pos, Some((100, 0)));
+    }
 
     // A richer rival with no catalogue entry must not consume the only
     // purchase window: the host would answer `buy_no_luxury`.
@@ -8499,7 +8543,10 @@ fn luxury_buys_fill_the_amenity_gap() {
     no_stock.rivals[1].tradeable_luxuries = Some(Vec::new());
     let mut stock_orders = Vec::new();
     assert_eq!(append_luxury_buy_order(&no_stock, &mut stock_orders), None);
+    // The only seller carries a copy's worth: 135 + 10·3 = 165.
+    assert_eq!(stock_orders.len(), 1);
     assert_eq!(stock_orders[0].subject, Some(2));
+    assert_eq!(stock_orders[0].pos, Some((165, 0)));
 
     // A host export that explicitly reports no stock is different from
     // an older export with no field at all; do not send a blind deal in
@@ -8526,23 +8573,26 @@ fn luxury_buys_fill_the_amenity_gap() {
     assert!(old_orders.is_empty());
 
     // The income binds: 8 a turn carries 100 at the 25× book with 4 kept
-    // clear; the cap binds a wide empire on a fat income.
+    // clear, too little to split; the cap, split, binds a wide empire on a
+    // fat income.
     let mut lean = state.clone();
     lean.gold_per_turn = Some(8.0);
     let mut lean_orders = Vec::new();
     assert_eq!(append_luxury_buy_order(&lean, &mut lean_orders), None);
+    assert_eq!(lean_orders.len(), 1);
     assert_eq!(lean_orders[0].pos, Some((100, 0)));
     let mut wide = state.clone();
     wide.gold_per_turn = Some(40.0);
     wide.cities = (0..20).map(|_| short(6.0, 5.0)).collect();
     let mut wide_orders = Vec::new();
     assert_eq!(append_luxury_buy_order(&wide, &mut wide_orders), None);
-    assert_eq!(wide_orders[0].pos, Some((300, 0)));
+    assert_eq!(wide_orders.len(), 2);
+    assert_eq!(wide_orders[0].pos, Some((150, 0)));
 
     // Content, or with only a ledger the host never sent: no ask.
     let mut held = Vec::new();
     let mut content = state.clone();
-    content.cities = vec![short(5.0, 4.0), short(3.0, 4.0)];
+    content.cities = vec![short(4.0, 4.0), short(3.0, 4.0)];
     assert_eq!(
         append_luxury_buy_order(&content, &mut held),
         Some("luxury_buy_hold:content")

@@ -1301,6 +1301,33 @@ struct PurchaseScoreContext<'a> {
     reserve: f64,
 }
 
+/// Empire-wide invariants shared by every `production_value` call during one
+/// city shortlist or gold-spending pass.
+#[derive(Clone, Copy)]
+struct ProductionEmpireContext {
+    city_count: usize,
+    specialization_active: bool,
+    remaining_turns: f64,
+    barbarian_tactics: bool,
+    offensive_conquest: bool,
+    threatened_recovery_holds_settlers: bool,
+    desired_military_empire: usize,
+    land_military: usize,
+}
+
+/// Per-city invariants shared across all items evaluated for one city during
+/// `production_values` or `gold_purchase_best`.
+#[derive(Clone, Copy)]
+struct ProductionCityContext {
+    empire: ProductionEmpireContext,
+    barbarian_pressure: usize,
+    barbarian_threat: bool,
+    barbarian_defense_gap: usize,
+    threatened: bool,
+    desired_military: usize,
+    strategic_land_force_gap: bool,
+}
+
 /// The span of one scoring batch over one unchanging board; see
 /// `AdvancedAi::air_surge_status_frame`. Nested frames are one frame: only
 /// the outermost clears the status when it drops.
@@ -2218,6 +2245,13 @@ pub struct AdvancedAi {
     /// every later decision view for the rest of the game. Written only by
     /// the fog-honest executor; see `player::block_refused_city_sites`.
     pub(crate) refused_city_sites: BTreeSet<Pos>,
+    /// When a production player may change its policy cards. See
+    /// `player::policy_window`.
+    pub(crate) policy_window: crate::ai::player::policy_window::PolicyWindow,
+    /// Whether the last frame of this turn left every queue it chose
+    /// standing. Written only by `ai::player::take_turn`, and used up by the
+    /// frame that reads it. See `advanced/standing_production.rs`.
+    pub(crate) production_stands: bool,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
@@ -5756,6 +5790,10 @@ pub struct AdvancedAi {
     /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friendship-asks-the-neutral`: a rival the host reads as Neutral is
+    /// asked for a friendship too, once, on the turn we meet it. See
+    /// `advanced/friendship_asks_the_neutral.rs`. Off by default.
+    friendship_asks_the_neutral: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -6667,6 +6705,9 @@ pub struct AdvancedAi {
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
+    /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
+    /// asked, by seat. Empty with the gene off.
+    neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,
@@ -6793,9 +6834,9 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
-    /// `luxury-buy-asks`: the live bridge asks a peaceful rival for a luxury
-    /// copy (`append_luxury_buy_order` in `civvis_orders`). Off: no rival
-    /// ever priced one -- 644 EQUALIZE asks of October 4-5, none closed.
+    /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
+    /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
+    /// as the Amenity shortage wants.
     luxury_buy_asks: bool,
     /// `overwhelming-power-declares`: a Domination seat holding
     /// `one_war::OVERWHELMING_POWER_RATIO` times its target's power declares
@@ -9527,6 +9568,7 @@ mod stalled_spreader;
 /// `stalled-surge-takes-the-peace`: see
 /// `advanced/stalled_surge_takes_the_peace.rs`.
 mod stalled_surge_takes_the_peace;
+mod standing_production;
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
@@ -9881,6 +9923,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friendship-asks-the-neutral`: see
+/// `advanced/friendship_asks_the_neutral.rs`.
+mod friendship_asks_the_neutral;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
@@ -11853,7 +11898,18 @@ impl AdvancedAi {
             && self.forced_target_player.is_none()
             && self.active_victory_target(g).is_none()
         {
-            self.adapt();
+            let vc = &g.victory_conditions;
+            if vc.domination
+                && !vc.score
+                && !vc.science
+                && !vc.culture
+                && !vc.religious
+                && !vc.diplomatic
+            {
+                self.retarget(VictoryTarget::Domination);
+            } else {
+                self.adapt();
+            }
         }
     }
 
@@ -15411,7 +15467,7 @@ impl AdvancedAi {
             }
             let counts = self.counts(g, pid);
             let mut candidates = Vec::new();
-            let mut plot_options = Vec::new();
+            let mut raw_plot_options = Vec::new();
             let mut district_plan_cache = DistrictPlanCache::default();
             let mut purchase_options = Vec::new();
             // Every candidate asks its city for the same yields, twice — once
@@ -15454,80 +15510,7 @@ impl AdvancedAi {
                     if bank + f64::EPSILON < reserve + 200.0 + cost {
                         continue;
                     }
-                    let tile = &g.map.tiles[pos];
-                    let resource = tile
-                        .resource
-                        .as_ref()
-                        .and_then(|name| g.rules.resources.get(name))
-                        .filter(|spec| {
-                            spec.tech
-                                .as_ref()
-                                .is_none_or(|tech| g.players[pid].techs.contains(tech))
-                                && spec
-                                    .civic
-                                    .as_ref()
-                                    .is_none_or(|civic| g.players[pid].civics.contains(civic))
-                        });
-                    let mut visible_tile = tile.clone();
-                    if tile.resource.is_some() && resource.is_none() {
-                        visible_tile.resource = None;
-                    }
-                    let yields =
-                        self.yield_value(g.rules.tile_yields(&visible_tile), plan.strategy) * 24.0;
-                    let resource = resource
-                        .map(|spec| match spec.class.as_str() {
-                            "luxury" => 260.0,
-                            "strategic" => 230.0,
-                            "bonus" => 70.0,
-                            _ => 0.0,
-                        })
-                        .unwrap_or(0.0);
-                    let wonder = tile
-                        .feature
-                        .as_ref()
-                        .and_then(|name| g.rules.features.get(name))
-                        .is_some_and(|feature| feature.natural_wonder)
-                        as u8 as f64
-                        * 320.0;
-                    let base_score = yields
-                        + resource
-                        + wonder
-                        + self.conversion_plot_bonus(g, pid, *city, *pos, *cost)
-                        - cost * 0.70;
-                    // Use adjacency as a cheap shortlist signal. Exact site
-                    // legality and full production value are evaluated below
-                    // for only the strongest four plots, avoiding a full game
-                    // clone for every border hex in a large empire.
-                    let adjacency_hint = g
-                        .rules
-                        .districts
-                        .iter()
-                        .filter(|(_, spec)| {
-                            spec.buildable
-                                && spec
-                                    .unique_to
-                                    .as_ref()
-                                    .is_none_or(|civ| civ == &g.players[pid].civ)
-                                && spec
-                                    .tech
-                                    .as_ref()
-                                    .is_none_or(|tech| g.players[pid].techs.contains(tech))
-                                && spec
-                                    .civic
-                                    .as_ref()
-                                    .is_none_or(|civic| g.players[pid].civics.contains(civic))
-                        })
-                        .map(|(district, _)| {
-                            self.yield_value(g.district_site_yields(district, *pos), plan.strategy)
-                        })
-                        .fold(0.0, f64::max)
-                        * 10.0;
-                    plot_options.push((
-                        base_score + adjacency_hint,
-                        base_score,
-                        std::cmp::Reverse(format!("{action:?}")),
-                        action,
-                    ));
+                    raw_plot_options.push((*city, *pos, *cost, action));
                     continue;
                 }
                 let (city, item, currency) = match &action {
@@ -15590,25 +15573,116 @@ impl AdvancedAi {
                 bank,
                 reserve,
             };
-            let purchase_scores = self.gold_purchase_scores(score_context, &purchase_options);
-            for ((action, _, _), score) in purchase_options.into_iter().zip(purchase_scores) {
-                if let Some(score) = score {
+            if Self::purchase_audit_enabled() {
+                let purchase_scores = self.gold_purchase_scores(score_context, &purchase_options);
+                for ((action, _, _), score) in purchase_options.into_iter().zip(purchase_scores) {
+                    if let Some(score) = score {
+                        candidates.push((score, std::cmp::Reverse(format!("{action:?}")), action));
+                    }
+                }
+            } else {
+                let best_existing_score = candidates
+                    .iter()
+                    .map(|(score, _, _)| *score)
+                    .reduce(f64::max);
+                for (score, idx) in
+                    self.gold_purchase_best(score_context, &purchase_options, best_existing_score)
+                {
+                    let action = purchase_options[idx].0.clone();
                     candidates.push((score, std::cmp::Reverse(format!("{action:?}")), action));
                 }
             }
             // A plot is a surplus purchase. Concrete units, buildings and
             // Governor districts already proved an immediate strategic need,
             // so they keep priority whenever one clears the score floor.
-            if candidates.is_empty() {
+            if candidates.is_empty() && !raw_plot_options.is_empty() {
+                let unlocked_districts: Vec<Name> = g
+                    .rules
+                    .districts
+                    .iter()
+                    .filter(|(_, spec)| {
+                        spec.buildable
+                            && spec
+                                .unique_to
+                                .as_ref()
+                                .is_none_or(|civ| civ == &g.players[pid].civ)
+                            && spec
+                                .tech
+                                .as_ref()
+                                .is_none_or(|tech| g.players[pid].techs.contains(tech))
+                            && spec
+                                .civic
+                                .as_ref()
+                                .is_none_or(|civic| g.players[pid].civics.contains(civic))
+                    })
+                    .map(|(district, _)| *district)
+                    .collect();
+                let mut plot_options = Vec::with_capacity(raw_plot_options.len());
+                for (city, pos, cost, action) in raw_plot_options {
+                    let tile = &g.map.tiles[&pos];
+                    let resource = tile
+                        .resource
+                        .as_ref()
+                        .and_then(|name| g.rules.resources.get(name))
+                        .filter(|spec| {
+                            spec.tech
+                                .as_ref()
+                                .is_none_or(|tech| g.players[pid].techs.contains(tech))
+                                && spec
+                                    .civic
+                                    .as_ref()
+                                    .is_none_or(|civic| g.players[pid].civics.contains(civic))
+                        });
+                    let tile_yields = if tile.resource.is_some() && resource.is_none() {
+                        let mut visible_tile = *tile;
+                        visible_tile.resource = None;
+                        g.rules.tile_yields(&visible_tile)
+                    } else {
+                        g.rules.tile_yields(tile)
+                    };
+                    let yields = self.yield_value(tile_yields, plan.strategy) * 24.0;
+                    let resource = resource
+                        .map(|spec| match spec.class.as_str() {
+                            "luxury" => 260.0,
+                            "strategic" => 230.0,
+                            "bonus" => 70.0,
+                            _ => 0.0,
+                        })
+                        .unwrap_or(0.0);
+                    let wonder = tile
+                        .feature
+                        .as_ref()
+                        .and_then(|name| g.rules.features.get(name))
+                        .is_some_and(|feature| feature.natural_wonder)
+                        as u8 as f64
+                        * 320.0;
+                    let base_score = yields
+                        + resource
+                        + wonder
+                        + self.conversion_plot_bonus(g, pid, city, pos, cost)
+                        - cost * 0.70;
+                    // Use adjacency as a cheap shortlist signal. Exact site
+                    // legality and full production value are evaluated below
+                    // for only the strongest four plots, avoiding a full game
+                    // clone for every border hex in a large empire.
+                    let adjacency_hint = unlocked_districts
+                        .iter()
+                        .map(|district| {
+                            self.yield_value(g.district_site_yields(district, pos), plan.strategy)
+                        })
+                        .fold(0.0, f64::max)
+                        * 10.0;
+                    plot_options.push((base_score + adjacency_hint, base_score, action));
+                }
                 plot_options.sort_by_shared(|left, right| {
                     right
                         .0
                         .total_cmp(&left.0)
-                        .then_with(|| left.2.cmp(&right.2))
+                        .then_with(|| format!("{:?}", right.2).cmp(&format!("{:?}", left.2)))
                 });
                 plot_options.truncate(4);
                 let plot_scores = self.gold_plot_scores(score_context, &plot_options);
-                for ((_, _, _, action), score) in plot_options.into_iter().zip(plot_scores) {
+                for ((_, _, action), score) in plot_options.into_iter().zip(plot_scores) {
                     if let Some(score) = score {
                         candidates.push((score, std::cmp::Reverse(format!("{action:?}")), action));
                     }
@@ -15767,8 +15841,6 @@ impl AdvancedAi {
             bank,
             reserve,
         } = context;
-        let production = g.city_yields(city).production.max(1.0);
-        let turns = g.item_remaining_cost_for_city(pid, city, item) / production;
         let production_score = self.production_value(g, pid, city, item, plan, counts);
         if production_score <= -1_000.0 {
             return None;
@@ -15803,17 +15875,18 @@ impl AdvancedAi {
         if after.players[pid].gold + f64::EPSILON < reserve {
             return None;
         }
+        let production = g.city_yields(city).production.max(1.0);
+        let turns = g.item_remaining_cost_for_city(pid, city, item) / production;
         // Undo the production scorer's actual time divisor before applying
         // the purchase gene's opportunity-cost adjustment. Otherwise a faster
         // build raises willingness to BUY the item as well, merely because
         // the old unmodified divisor no longer cancels the production score.
-        let raw_turns = g.item_remaining_cost_for_city(pid, city, item) / production;
         let build_turns = self.production_build_turns(g, pid, city, item);
-        let purchase_basis = if build_turns == raw_turns {
+        let purchase_basis = if build_turns == turns {
             production_score
         } else {
             production_score * self.production_time_divisor(g, city, item, build_turns)
-                / self.production_time_divisor(g, city, item, raw_turns)
+                / self.production_time_divisor(g, city, item, turns)
         };
         let positional = purchase_basis * (7.0 + turns.max(1.0));
         let score = positional + turns.clamp(0.0, 20.0) * 6.0 - cost * 0.30;
@@ -15834,6 +15907,123 @@ impl AdvancedAi {
             .iter()
             .map(|(action, city, item)| self.gold_purchase_score(context, action, *city, item))
             .collect()
+    }
+
+    /// Score every affordable gold option from `Game::purchase_quote` first,
+    /// caching empire/city production invariants across the whole menu, then
+    /// verify only the highest-scoring winner with one `speculative_clone` and
+    /// `apply`. Falls back to full scoring if `apply` ever disagrees with the
+    /// quote, so the winning option and its score stay bit-identical to
+    /// [`Self::gold_purchase_scores`].
+    fn gold_purchase_best(
+        &self,
+        context: PurchaseScoreContext<'_>,
+        options: &[(Action, u32, Item)],
+        best_existing_score: Option<f64>,
+    ) -> Vec<(f64, usize)> {
+        if options.is_empty() {
+            return Vec::new();
+        }
+        let PurchaseScoreContext {
+            g,
+            pid,
+            plan,
+            counts,
+            bank,
+            reserve,
+        } = context;
+        let _air_surge = self.open_air_surge_status_frame();
+        let _memo = g.query_memo();
+        let mut empire_ctx: Option<ProductionEmpireContext> = None;
+        let mut city_ctxs: Vec<(u32, ProductionCityContext, f64)> = Vec::new();
+        let mut quoted: Vec<(f64, f64, usize)> = Vec::new();
+        for (idx, (action, city, item)) in options.iter().enumerate() {
+            let Some(price) = g.purchase_quote(pid, action) else {
+                continue;
+            };
+            let after_gold = bank - price;
+            if after_gold + f64::EPSILON < reserve {
+                continue;
+            }
+            let empire = *empire_ctx
+                .get_or_insert_with(|| self.production_empire_context(g, pid, plan, counts));
+            if self.production_value_early_refused(g, pid, *city, item, plan, empire.city_count) {
+                continue;
+            }
+            let (city_ctx, production) = if let Some(&(_, ctx, prod)) =
+                city_ctxs.iter().find(|&&(cid, _, _)| cid == *city)
+            {
+                (ctx, prod)
+            } else {
+                let ctx = self.production_city_context(g, pid, *city, plan, empire);
+                let prod = g.city_yields(*city).production.max(1.0);
+                city_ctxs.push((*city, ctx, prod));
+                (ctx, prod)
+            };
+            let production_score =
+                self.production_value_with_ctx(g, pid, *city, item, plan, counts, &city_ctx);
+            if production_score <= -1_000.0 {
+                continue;
+            }
+            if matches!(item, Item::Unit { .. }) && production_score < 120.0 {
+                continue;
+            }
+            if !self.treasury_purchase_stays_solvent(g, pid, item) {
+                continue;
+            }
+            let cost = (bank - after_gold).max(0.0);
+            let turns = g.item_remaining_cost_for_city(pid, *city, item) / production;
+            let build_turns = self.production_build_turns(g, pid, *city, item);
+            let purchase_basis = if build_turns == turns {
+                production_score
+            } else {
+                production_score * self.production_time_divisor(g, *city, item, build_turns)
+                    / self.production_time_divisor(g, *city, item, turns)
+            };
+            let positional = purchase_basis * (7.0 + turns.max(1.0));
+            let score = positional + turns.clamp(0.0, 20.0) * 6.0 - cost * 0.30;
+            if score >= 120.0 {
+                quoted.push((score, after_gold, idx));
+            }
+        }
+        if quoted.is_empty() {
+            return Vec::new();
+        }
+        quoted.sort_by_shared(|left, right| {
+            right
+                .0
+                .total_cmp(&left.0)
+                .then_with(|| {
+                    format!("{:?}", options[left.2].0).cmp(&format!("{:?}", options[right.2].0))
+                })
+                .then_with(|| right.2.cmp(&left.2))
+        });
+        for (pos, &(score, expected_gold, idx)) in quoted.iter().enumerate() {
+            if best_existing_score.is_some_and(|best| score < best) {
+                break;
+            }
+            let (action, _, _) = &options[idx];
+            let mut after = g.speculative_clone();
+            if after.apply(pid, action).is_err() {
+                continue;
+            }
+            if after.players[pid].gold == expected_gold {
+                return vec![(score, idx)];
+            }
+            // Defensive fallback if `apply` ever moves Gold differently from
+            // `purchase_quote`: score every remaining candidate in full.
+            let mut full = Vec::new();
+            for &(_, _, rem_idx) in &quoted[pos..] {
+                let (rem_action, rem_city, rem_item) = &options[rem_idx];
+                if let Some(full_score) =
+                    self.gold_purchase_score_in_full(context, rem_action, *rem_city, rem_item)
+                {
+                    full.push((full_score, rem_idx));
+                }
+            }
+            return full;
+        }
+        Vec::new()
     }
 
     fn gold_plot_score(
@@ -15861,6 +16051,7 @@ impl AdvancedAi {
         }
         // Buying the right hex can be valuable even before a Citizen works
         // it: ownership may expose a district or Wonder site.
+        let mut city_ctx: Option<ProductionCityContext> = None;
         let site_value = after
             .producible_items(pid, *city)
             .into_iter()
@@ -15868,7 +16059,24 @@ impl AdvancedAi {
                 Item::District { pos: site, .. } | Item::Wonder { pos: site, .. } => site == pos,
                 _ => false,
             })
-            .map(|item| self.production_value(&after, pid, *city, &item, plan, counts))
+            .map(|item| {
+                let ctx = *city_ctx.get_or_insert_with(|| {
+                    let empire = self.production_empire_context(&after, pid, plan, counts);
+                    self.production_city_context(&after, pid, *city, plan, empire)
+                });
+                if self.production_value_early_refused(
+                    &after,
+                    pid,
+                    *city,
+                    &item,
+                    plan,
+                    ctx.empire.city_count,
+                ) {
+                    -10_000.0
+                } else {
+                    self.production_value_with_ctx(&after, pid, *city, &item, plan, counts, &ctx)
+                }
+            })
             .fold(0.0, f64::max)
             .max(0.0)
             * 0.35;
@@ -15879,22 +16087,26 @@ impl AdvancedAi {
     fn gold_plot_scores(
         &self,
         context: PurchaseScoreContext<'_>,
-        options: &[(f64, f64, std::cmp::Reverse<String>, Action)],
+        options: &[(f64, f64, Action)],
     ) -> Vec<Option<f64>> {
         options
             .iter()
-            .map(|(_, base_score, _, action)| self.gold_plot_score(context, action, *base_score))
+            .map(|(_, base_score, action)| self.gold_plot_score(context, action, *base_score))
             .collect()
     }
 
     fn counts(&self, g: &Game, pid: usize) -> EmpireCounts {
         let mut counts = EmpireCounts::default();
-        for uid in g.player_unit_ids(pid) {
-            counts.add_field_unit(g, &g.units[&uid]);
+        for unit in g.units.values() {
+            if unit.owner == pid {
+                counts.add_field_unit(g, unit);
+            }
         }
-        for cid in g.player_city_ids(pid) {
-            if let Some(item) = g.cities[&cid].queue.first() {
-                counts.add_item(g, item);
+        for city in g.cities.values() {
+            if city.owner == pid {
+                if let Some(item) = city.queue.first() {
+                    counts.add_item(g, item);
+                }
             }
         }
         counts
@@ -17004,7 +17216,7 @@ impl AdvancedAi {
                     && g.map
                         .get(*pos)
                         .and_then(|tile| tile.district)
-                        .and_then(|district| g.rules.districts.get(&district))
+                        .and_then(|district| g.rules.districts.get(district))
                         .is_some_and(|district| district.defense > 0.0)
             }
             _ => Self::active_queue_is_defensive(g, item),
@@ -18904,12 +19116,28 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         counts: EmpireCounts,
     ) -> Vec<f64> {
+        if items.is_empty() {
+            return Vec::new();
+        }
         let _memo = g.query_memo();
         let _air_surge = self.open_air_surge_status_frame();
+        let city_count = g.cities.values().filter(|city| city.owner == pid).count();
+        let mut city_ctx: Option<ProductionCityContext> = None;
         items
             .iter()
             .map(|item| {
-                let value = self.production_value(g, pid, cid, item, plan, &counts);
+                let value =
+                    if self.production_value_early_refused(g, pid, cid, item, plan, city_count) {
+                        -10_000.0
+                    } else {
+                        let ctx = *city_ctx.get_or_insert_with(|| {
+                            let empire = self.production_empire_context_with_count(
+                                g, pid, plan, &counts, city_count,
+                            );
+                            self.production_city_context(g, pid, cid, plan, empire)
+                        });
+                        self.production_value_with_ctx(g, pid, cid, item, plan, &counts, &ctx)
+                    };
                 // `build_what_cards_boost`: a positive value leans toward what
                 // the slotted deck makes cheap. Unchanged with the gene off.
                 self.card_boosted_value(g, pid, cid, item, value)
@@ -19373,13 +19601,12 @@ impl AdvancedAi {
         // `no-city-limit`: several Settlers at once, never more than the
         // seats still short. `None` with the gene off. See
         // `advanced/no_city_limit.rs`.
-        let width = match self.no_city_limit_width(g, pid) {
+        match self.no_city_limit_width(g, pid) {
             Some(wide) if city_count + settlers < desired_cities => {
                 width.max(wide.min(desired_cities - city_count))
             }
             _ => width,
-        };
-        width
+        }
     }
 
     fn settler_in_flight_allowed(
@@ -19846,79 +20073,56 @@ impl AdvancedAi {
         7.0 + turns.max(1.0) * if first_district { 0.6 } else { 1.0 }
     }
 
-    fn production_value(
+    fn production_value_early_refused(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         item: &Item,
         plan: &StrategicPlan,
-        counts: &EmpireCounts,
-    ) -> f64 {
-        let city = &g.cities[&cid];
-        let city_count = g.player_city_ids(pid).len();
+        city_count: usize,
+    ) -> bool {
         if !self.air_resource_item_preserves_wing(g, pid, cid, item) {
-            return -10_000.0;
+            return true;
         }
         // `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
         if !self.guns_keep_the_oil_item(g, pid, cid, item) {
-            return -10_000.0;
+            return true;
         }
         // `fuel-units-wait-for-the-income`: see
         // `advanced/fuel_units_wait_for_the_income.rs`.
         if !self.fuel_income_item(g, pid, cid, item, plan) {
-            return -10_000.0;
+            return true;
         }
         // The undermanned-war exception permits defenders, not another Spy
         // replacement loop while the same treasury is already in deficit.
-        if g.players[pid].gold_per_turn < -0.5
+        g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * city_count as f64
             && self.science_recovery_preempts(g, item)
-        {
-            return -10_000.0;
-        }
+    }
+
+    fn production_empire_context(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        counts: &EmpireCounts,
+    ) -> ProductionEmpireContext {
+        let city_count = g.cities.values().filter(|city| city.owner == pid).count();
+        self.production_empire_context_with_count(g, pid, plan, counts, city_count)
+    }
+
+    fn production_empire_context_with_count(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        counts: &EmpireCounts,
+        city_count: usize,
+    ) -> ProductionEmpireContext {
         let specialization_active = self.phase_specialization_active(g);
-        // Colonization, Ilkum, Veterancy and project modifiers change when
-        // this exact item completes. The final score divides by these turns,
-        // so ignoring the multiplier both underprices discounted development
-        // and can reject a build that actually fits the remaining clock.
-        // The pinned pre-victory-planning controller keeps its old stream.
-        let turns = self.production_build_turns(g, pid, cid, item);
         let remaining_turns = g.max_turns.saturating_sub(g.turn).max(1) as f64;
         let barbarian_tactics = self.base.barbarian_tactics_enabled();
-        let barbarian_pressure = if barbarian_tactics {
-            self.base
-                .barbarian_threat_pressure_for_controller(g, pid, cid)
-        } else {
-            0
-        };
-        let barbarian_threat =
-            barbarian_tactics && self.base.barbarian_local_alarm_for_controller(g, pid, cid);
-        let barbarian_defense_gap = if barbarian_tactics {
-            self.base.barbarian_defense_gap(g, pid, cid)
-        } else {
-            0
-        };
-        let threatened = barbarian_threat
-            || plan.threatened_city == Some(cid)
-            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
-        // `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
-        if self.upkeep_waits_for(g, pid, cid, item, threatened, plan)
-            && !Self::upkeep_item_mostly_paid(g, pid, cid, item)
-        {
-            return -10_000.0;
-        }
-        let barbarian_trade_safe = !barbarian_tactics
-            || if self.base.solvency_first_trade_slot {
-                self.base.safe_trade_origin_for_controller(g, pid, cid)
-            } else {
-                !self.base.barbarian_trade_risk_for_controller(g, pid)
-                    && g.player_city_ids(pid).into_iter().all(|city| {
-                        self.base
-                            .barbarian_threat_pressure_for_controller(g, pid, city)
-                            == 0
-                    })
-            };
         // A Conquest label is also used while the planner is merely strong
         // enough to contemplate a neighbour. Until a concrete city exists in
         // the plan, that label must not buy an offensive army: the live
@@ -19970,24 +20174,61 @@ impl AdvancedAi {
         // one per Settler in flight, so a wider pipeline never marches alone
         // and the ground it claims is held. Wartime targets are already
         // larger and untouched.
-        let desired_military =
+        let desired_military_empire =
             if (self.land_grab || self.rapid_city_expansion_2) && !active_major_war {
                 desired_military.max(city_count + counts.settlers)
             } else {
                 desired_military
             };
+        let land_military = counts
+            .military
+            .saturating_sub(counts.naval + counts.aircraft);
+        ProductionEmpireContext {
+            city_count,
+            specialization_active,
+            remaining_turns,
+            barbarian_tactics,
+            offensive_conquest,
+            threatened_recovery_holds_settlers,
+            desired_military_empire,
+            land_military,
+        }
+    }
+
+    fn production_city_context(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        empire: ProductionEmpireContext,
+    ) -> ProductionCityContext {
+        let city = &g.cities[&cid];
+        let barbarian_pressure = if empire.barbarian_tactics {
+            self.base
+                .barbarian_threat_pressure_for_controller(g, pid, cid)
+        } else {
+            0
+        };
+        let barbarian_threat =
+            empire.barbarian_tactics && self.base.barbarian_local_alarm_for_controller(g, pid, cid);
+        let barbarian_defense_gap = if empire.barbarian_tactics {
+            self.base.barbarian_defense_gap(g, pid, cid)
+        } else {
+            0
+        };
+        let threatened = barbarian_threat
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
         // A camp in the home ring is already a production emergency even
         // before the next raider steps out. Keep one body per city as the
         // normal deterrent and add a second local body for a visible party.
         let barbarian_military_floor = if barbarian_threat {
-            city_count + barbarian_pressure.min(2)
+            empire.city_count + barbarian_pressure.min(2)
         } else {
             0
         };
-        let desired_military = desired_military.max(barbarian_military_floor);
-        let land_military = counts
-            .military
-            .saturating_sub(counts.naval + counts.aircraft);
+        let desired_military = empire.desired_military_empire.max(barbarian_military_floor);
         // Keep empty-city scoring consistent with
         // `redirect_repeatable_projects_for_force_gap`. That pass pauses an
         // existing district race when a war plan is short of land units, but
@@ -19998,7 +20239,73 @@ impl AdvancedAi {
                 plan.strategy,
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
-            && land_military < desired_military;
+            && empire.land_military < desired_military;
+        ProductionCityContext {
+            empire,
+            barbarian_pressure,
+            barbarian_threat,
+            barbarian_defense_gap,
+            threatened,
+            desired_military,
+            strategic_land_force_gap,
+        }
+    }
+
+    fn production_value(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        plan: &StrategicPlan,
+        counts: &EmpireCounts,
+    ) -> f64 {
+        let city_count = g.cities.values().filter(|city| city.owner == pid).count();
+        if self.production_value_early_refused(g, pid, cid, item, plan, city_count) {
+            return -10_000.0;
+        }
+        let empire = self.production_empire_context_with_count(g, pid, plan, counts, city_count);
+        let ctx = self.production_city_context(g, pid, cid, plan, empire);
+        self.production_value_with_ctx(g, pid, cid, item, plan, counts, &ctx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn production_value_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        plan: &StrategicPlan,
+        counts: &EmpireCounts,
+        ctx: &ProductionCityContext,
+    ) -> f64 {
+        let city = &g.cities[&cid];
+        let city_count = ctx.empire.city_count;
+        let specialization_active = ctx.empire.specialization_active;
+        let remaining_turns = ctx.empire.remaining_turns;
+        let barbarian_tactics = ctx.empire.barbarian_tactics;
+        let barbarian_pressure = ctx.barbarian_pressure;
+        let barbarian_threat = ctx.barbarian_threat;
+        let barbarian_defense_gap = ctx.barbarian_defense_gap;
+        let threatened = ctx.threatened;
+        let offensive_conquest = ctx.empire.offensive_conquest;
+        let threatened_recovery_holds_settlers = ctx.empire.threatened_recovery_holds_settlers;
+        let desired_military = ctx.desired_military;
+        let land_military = ctx.empire.land_military;
+        let strategic_land_force_gap = ctx.strategic_land_force_gap;
+        // `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
+        if self.upkeep_waits_for(g, pid, cid, item, threatened, plan)
+            && !Self::upkeep_item_mostly_paid(g, pid, cid, item)
+        {
+            return -10_000.0;
+        }
+        // Colonization, Ilkum, Veterancy and project modifiers change when
+        // this exact item completes. The final score divides by these turns,
+        // so ignoring the multiplier both underprices discounted development
+        // and can reject a build that actually fits the remaining clock.
+        // The pinned pre-victory-planning controller keeps its old stream.
+        let turns = self.production_build_turns(g, pid, cid, item);
         // The air surge prices its own package: the city-aware score
         // preserves an unfinished package item without asking other cities to
         // duplicate it. An inactive surge changes no score. See
@@ -20127,7 +20434,22 @@ impl AdvancedAi {
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
                 let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
-                if counts.traders < usable_capacity && barbarian_trade_safe {
+                let barbarian_trade_safe = counts.traders < usable_capacity
+                    && (!barbarian_tactics
+                        || if self.base.solvency_first_trade_slot {
+                            self.base.safe_trade_origin_for_controller(g, pid, cid)
+                        } else {
+                            !self.base.barbarian_trade_risk_for_controller(g, pid)
+                                && g.cities
+                                    .values()
+                                    .filter(|city| city.owner == pid)
+                                    .all(|city| {
+                                        self.base.barbarian_threat_pressure_for_controller(
+                                            g, pid, city.id,
+                                        ) == 0
+                                    })
+                        });
+                if barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
                         .map(|(value, _)| value)
@@ -21991,7 +22313,7 @@ impl AdvancedAi {
                 && g.units.get(&uid).is_some_and(|unit| {
                     g.rules
                         .units
-                        .get(&unit.kind)
+                        .get(unit.kind)
                         .is_some_and(|spec| spec.promotion_class == "religious_apostle")
                 });
             if apostle {
@@ -23291,9 +23613,13 @@ impl AdvancedAi {
             g.observed_wall_tier_rules = next_wall_tier;
             g.observed_builders_avoid_mountains = next_builders_avoid;
             g.lump_quote_viewer = next_lump_viewer;
-            // The settings above are written on the board without an action.
-            // See `Game::keep_rival_yields`.
-            g.board_written();
+            // None of these three settings is read by city-yield, citizen-plan,
+            // or luxury-split derivations (they govern siege wall-tier combat,
+            // Builder mountain movement, and trade lump-gold quotes; movement
+            // reach checks `observed_builders_avoid_mountains` directly in its
+            // own cache key), so `own_yields` and `rival_yields` carried from
+            // `player_decision_view` remain exact without calling
+            // `g.board_written()`.
         }
         // `nusantara-reads-the-coast`: see `Game::nusantara_site_planner`.
         self.seat_nusantara_site_planner(g, pid);
@@ -23549,6 +23875,8 @@ impl AdvancedAi {
         // no-op with the gene off. See `advanced/coalition.rs`.
         self.coalition_observe(g, pid, &plan);
         self.census.count(plan.strategy);
+        let production_stands = std::mem::take(&mut self.production_stands);
+        let spending_begins = g.log.len();
         self.advanced_research(g, pid, &plan);
         // `capital-archers-before-the-surprise`: the Slingers at the watched
         // capital take their Archer upgrade before any purchase below can
@@ -23786,6 +24114,25 @@ impl AdvancedAi {
         self.exit_the_drain(g, pid);
         self.advanced_spies(g, pid, &plan);
         self.byzantium_tagma_production(g, pid, &plan);
+        // A frame planned again keeps the queues of the frame before it while
+        // nothing they were chosen from has moved.
+        if production_stands
+            && standing_production::production_has_nothing_new(g, pid, spending_begins)
+        {
+            let after = standing_production::AfterProduction {
+                active_victory_target,
+                lane_delegating,
+                surprise_defense_purchase,
+                held_acropolis_site,
+                first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, &plan),
+                screened_first_campus: self.observe_screened_first_campus(g, pid, &plan),
+                builder_review,
+                upkeep_review,
+                campus_review,
+            };
+            self.take_turn_after_production(g, pid, plan, after);
+            return;
+        }
 
         // Assessment can ask for a settle site before research, government,
         // or policy changes land. Those changes affect adjacency and tile
@@ -24301,6 +24648,40 @@ impl AdvancedAi {
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
+        let after = standing_production::AfterProduction {
+            active_victory_target,
+            lane_delegating,
+            surprise_defense_purchase,
+            held_acropolis_site,
+            first_keshig_queues,
+            screened_first_campus,
+            builder_review,
+            upkeep_review,
+            campus_review,
+        };
+        self.take_turn_after_production(g, pid, plan, after);
+    }
+
+    /// The rest of the turn once every queue stands: the baseline buyer, the
+    /// units, and the readings that close the turn.
+    fn take_turn_after_production(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: StrategicPlan,
+        after: standing_production::AfterProduction,
+    ) {
+        let standing_production::AfterProduction {
+            active_victory_target,
+            lane_delegating,
+            surprise_defense_purchase,
+            held_acropolis_site,
+            first_keshig_queues,
+            screened_first_campus,
+            builder_review,
+            upkeep_review,
+            campus_review,
+        } = after;
         // A delegating lane has already spent through the baseline governor.
         if active_victory_target.is_some() && !lane_delegating && !surprise_defense_purchase {
             let counts = self.counts(g, pid);

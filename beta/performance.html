@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>CIVVIS Performance · CIVVIS.ai</title>
 <meta name="description" content="How fast the CIVVIS simulator plays: how many times faster than a game played by hand, the fastest complete game on video, how long a self-play game takes at the 1st, 10th, 50th, 90th and 99th percentile, and game time batch by batch.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
@@ -2031,7 +2032,10 @@
             multi.append(el("small", "", samples + (samples === 1 ? " sample" : " samples")
               + (row.margin && row.margin !== "low" ? ", " + text(row.margin) + " margin for error" : "")));
           }
-          if (row.taken) age.append(el("b", "", old(row.taken)), el("small", "", (ran ? "measured " : "from the readings of ") + day(row.taken)));
+          if (row.taken) {
+            age.append(el("b", "", old(row.taken)), el("small", "", (ran ? "measured " : "from the readings of ") + day(row.taken)));
+            age.title = ran ? "Measured on " + row.taken : "Age is counted from the oldest reading its figures rest on (" + row.taken + ")";
+          }
           else age.append("—");
           tr.append(single, multi, age);
           rows.append(tr);
@@ -2746,8 +2750,9 @@
               root.append(dot);
             }
           }
-          // The pointer finds the nearest day; the readout lists every
-          // reading taken on it.
+          // The pointer finds the nearest reading; for multi-series panels,
+          // include each series' reading on the same calendar day (or nearest
+          // reading if its timestamp differs) so no series disappears on hover.
           const cross = svg("line", { class: "res-cross", y1: m.t, y2: height - m.b, visibility: "hidden" });
           const hit = svg("rect", { x: m.l - 8, y: m.t, width: width - m.l - m.r + 16, height: height - m.t - m.b, fill: "transparent" });
           hit.addEventListener("pointermove", (event) => {
@@ -2755,9 +2760,18 @@
             const near = all.reduce((best, point) => (Math.abs(x(point.at) - px) < Math.abs(x(best.at) - px) ? point : best), all[0]);
             const at = Math.round(x(near.at)) + 0.5;
             cross.setAttribute("x1", at); cross.setAttribute("x2", at); cross.setAttribute("visibility", "visible");
-            showTip(event, day(near.taken), all.filter((point) => point.at === near.at).map((point) => ({
+            const shown = [];
+            for (const line of row.lines) {
+              const pts = line.points.map((point) => ({ ...point, kind: line.kind, at: placed(point) }));
+              const sameDay = pts.filter((p) => p.taken === near.taken);
+              const pick = sameDay.length
+                ? sameDay.reduce((best, p) => (Math.abs(p.at - near.at) < Math.abs(best.at - near.at) ? p : best), sameDay[0])
+                : pts.reduce((best, p) => (Math.abs(p.at - near.at) < Math.abs(best.at - near.at) ? p : best), pts[0]);
+              if (pick) shown.push(pick);
+            }
+            showTip(event, day(near.taken), shown.map((point) => ({
               colour: COLOURS[point.kind] || "var(--series)", value: text(point.time),
-              name: (LINES[point.kind] || text(point.kind)) + (point.worked ? ", worked out" : ""),
+              name: (LINES[point.kind] || text(point.kind)) + (point.worked ? ", worked out" : "") + (point.taken !== near.taken ? " (" + day(point.taken) + ")" : ""),
               n: point.games ? fmt(point.games) + " games" : null,
             })));
           });
@@ -3305,6 +3319,13 @@
         const held = marker(last, 4.5);
         held.setAttribute("visibility", "hidden");
         root.append(cross, held);
+        const loVal = Math.pow(10, lo), hiVal = Math.pow(10, hi);
+        const clippedAny = points.some((d) => measure.p(d)[0] < loVal || measure.p(d)[2] > hiVal);
+        if (clippedAny) {
+          const note = svg("text", { class: "res-tick", x: width - m.r, y: m.t + 8, "text-anchor": "end" });
+          note.textContent = "p10–p90 band clipped at ±1.75× median";
+          root.append(note);
+        }
         const hit = svg("rect", { x: m.l - 6, y: m.t, width: inner + 12, height: bottom - m.t, fill: "transparent" });
         hit.addEventListener("pointermove", (event) => {
           const px = event.clientX - root.getBoundingClientRect().left;
@@ -3313,9 +3334,9 @@
           cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
           held.setAttribute("cx", x(d)); held.setAttribute("cy", y(p[1])); held.setAttribute("visibility", "visible");
           const rows = [
-            { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" },
+            { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[2]), name: "one in ten slower" + (p[2] > hiVal ? " (clipped)" : "") },
             { colour: "var(--series)", value: measure.words(p[1]), name: "the middle game" },
-            { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" },
+            { colour: "var(--series)", opacity: "0.42", tall: true, value: measure.words(p[0]), name: "one in ten faster" + (p[0] < loVal ? " (clipped)" : "") },
           ];
           if (cstate.measure === "turn") rows.push({ value: span(d.p[1]), name: "a game" });
           else if (three(d.a_turn)) rows.push({ value: turnTime(d.a_turn[1]), name: "a turn" });
@@ -3365,5 +3386,6 @@
     }
   })();
   </script>
+  <span id="slots-read" hidden></span>
 </body>
 </html>

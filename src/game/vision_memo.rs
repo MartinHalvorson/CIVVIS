@@ -1152,9 +1152,8 @@ impl Game {
     }
 
     /// Like [`Self::vision_frame`], acquiring a warm TLS [`HeightField`] only
-    /// when both the per-board frame cache and cross-clone TLS frame cache
-    /// miss, and reusing the geometry stamp already computed for the input
-    /// stamp.
+    /// when the board's frame cache misses, and reusing the geometry stamp
+    /// already computed for the input stamp.
     pub(super) fn vision_frame_cached(&self, pid: usize) -> Arc<TileBits> {
         self.vision_frame_cached_with_shared_key(pid, None).1
     }
@@ -1168,170 +1167,14 @@ impl Game {
             if let Some(visible) = self.matching_vision_frame(pid, input_stamp) {
                 return (input_stamp, visible);
             }
-            struct TlsVisionFrameEntry {
-                rules_weak: std::sync::Weak<crate::rules::Rules>,
-                slot_weak: std::sync::Weak<Vec<u32>>,
-                visible: Arc<TileBits>,
-                tiles_len: u32,
-                width: i32,
-                height: i32,
-                pid: u32,
-                last_use: u32,
-            }
-            struct TlsVisionFrameSet {
-                tags: [u64; 8],
-                ways: [Option<TlsVisionFrameEntry>; 8],
-                clock: u32,
-            }
-            impl TlsVisionFrameSet {
-                const EMPTY: Self = Self {
-                    tags: [0; 8],
-                    ways: [const { None }; 8],
-                    clock: 0,
-                };
-
-                #[inline]
-                fn tick(&mut self) -> u32 {
-                    if self.clock == u32::MAX {
-                        for (i, slot) in self.ways.iter_mut().enumerate() {
-                            if let Some(e) = slot.as_mut() {
-                                e.last_use = (i as u32) + 1;
-                            }
-                        }
-                        self.clock = 9;
-                    }
-                    self.clock += 1;
-                    self.clock
-                }
-            }
-            thread_local! {
-                static VISION_FRAME_TLS: std::cell::RefCell<Box<[TlsVisionFrameSet]>> =
-                    std::cell::RefCell::new(
-                        (0..256)
-                            .map(|_| TlsVisionFrameSet::EMPTY)
-                            .collect::<Vec<_>>()
-                            .into_boxed_slice(),
-                    );
-            }
-            let rules_ptr = Arc::as_ptr(&self.rules);
-            let grid = &self.map.tiles;
-            let slot_arc = grid.slot_arc();
-            let slot_ptr = Arc::as_ptr(slot_arc);
-            let tiles_len = grid.len() as u32;
-            let pid_u32 = pid as u32;
-            let width = self.map.width;
-            let height = self.map.height;
-            let set_idx = ((input_stamp as usize) ^ pid.wrapping_mul(0x9E37_79B9)) & 255;
-            let tls_hit = VISION_FRAME_TLS.with(|cell| {
-                let mut sets = cell.borrow_mut();
-                let set = &mut sets[set_idx];
-                for w in 0..8 {
-                    if set.tags[w] != input_stamp {
-                        continue;
-                    }
-                    if let Some(e) = set.ways[w].as_ref() {
-                        // `input_stamp` already folds the exact tile vision-geometry
-                        // content stamp (`vision_geometry_stamp`) plus all viewer
-                        // unit/city/spy/diplomacy inputs; matching `slot_arc` + shape
-                        // keeps the cached `TileBits` valid across non-geometry tile
-                        // writes (farms, mines, roads, borders) and across views.
-                        // Held `rules_weak` and `slot_weak` pin both `ArcInner`
-                        // addresses, so matching live pointers guarantees liveness
-                        // with zero atomic loads.
-                        if e.pid == pid_u32
-                            && e.tiles_len == tiles_len
-                            && e.width == width
-                            && e.height == height
-                            && std::ptr::eq(e.rules_weak.as_ptr(), rules_ptr)
-                            && std::ptr::eq(e.slot_weak.as_ptr(), slot_ptr)
-                        {
-                            let vis = Arc::clone(&e.visible);
-                            let stamp = set.tick();
-                            if let Some(entry) = set.ways[w].as_mut() {
-                                entry.last_use = stamp;
-                            }
-                            if w != 0 {
-                                set.tags.swap(0, w);
-                                set.ways.swap(0, w);
-                            }
-                            return Some(vis);
-                        }
-                    }
-                }
-                None
-            });
-            if let Some(visible) = tls_hit {
-                if Self::vision_frame_tls_audit_enabled() {
-                    let fresh = self.with_suzerain_read_memo(|| {
-                        self.with_tls_height_field(Some(geometry), |heights| {
-                            self.player_vision(heights, pid)
-                        })
-                    });
-                    assert!(
-                        *visible == fresh,
-                        "CIVVIS_VISION_FRAME_TLS_AUDIT: stale TLS vision frame for seat {pid} on turn {}",
-                        self.turn
-                    );
-                }
-                self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
-                return (input_stamp, visible);
-            }
             self.with_suzerain_read_memo(|| {
                 let visible = self.with_tls_height_field(Some(geometry), |heights| {
                     Arc::new(self.player_vision(heights, pid))
-                });
-                VISION_FRAME_TLS.with(|cell| {
-                    let mut sets = cell.borrow_mut();
-                    let set = &mut sets[set_idx];
-                    let mut victim = 0usize;
-                    let mut lru_use = u32::MAX;
-                    for (w, s) in set.ways.iter().enumerate() {
-                        match s {
-                            None => {
-                                victim = w;
-                                break;
-                            }
-                            Some(e)
-                                if e.rules_weak.strong_count() == 0
-                                    || e.slot_weak.strong_count() == 0 =>
-                            {
-                                victim = w;
-                                break;
-                            }
-                            Some(e) if e.last_use < lru_use => {
-                                lru_use = e.last_use;
-                                victim = w;
-                            }
-                            _ => {}
-                        }
-                    }
-                    let stamp = set.tick();
-                    set.tags[victim] = input_stamp;
-                    set.ways[victim] = Some(TlsVisionFrameEntry {
-                        rules_weak: Arc::downgrade(&self.rules),
-                        slot_weak: Arc::downgrade(slot_arc),
-                        visible: Arc::clone(&visible),
-                        tiles_len,
-                        width,
-                        height,
-                        pid: pid_u32,
-                        last_use: stamp,
-                    });
-                    if victim != 0 {
-                        set.tags.swap(0, victim);
-                        set.ways.swap(0, victim);
-                    }
                 });
                 self.store_vision_frame(pid, input_stamp, Arc::clone(&visible));
                 (input_stamp, visible)
             })
         })
-    }
-
-    #[inline]
-    fn vision_frame_tls_audit_enabled() -> bool {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_VISION_FRAME_TLS_AUDIT").is_some())
     }
 
     pub(super) fn store_vision_frame(&self, pid: usize, input_stamp: u64, visible: Arc<TileBits>) {

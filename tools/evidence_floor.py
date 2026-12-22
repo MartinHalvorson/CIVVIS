@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Hold a reselection of the default genome to what the evidence can show.
+
+`genes.py write --reselect-deployment-defaults --evidence-floor` runs it, and
+the batch scheduler publishes with that. Seven publications of 2026-12-21 and
+12-22 were held to these tests outside the repository. Replayed over them, and
+with five genes set aside that were pinned there by hand, this turns on the
+same genes and keeps up to four fewer for the genome the batch played.
+"""
+
+from __future__ import annotations
+
+import math
+
+Z_BAR = 2.0
+WINDOW_GAMES = 15_000
+WINDOW_REPORTS = 3
+CHARGE_PP_PER_PCT = 0.25
+RIP_COST_PCT = 1.0
+RIP_LIMIT = 2
+NORTH_STAR_MASK = "diplomatic+religious"
+NORTH_STAR_OFF_Z = -3.0
+NORTH_STAR_LIMIT = 2
+PLAYED_SHARE = 0.9
+#: How every note of this rule begins, so a reader of the ledger can tell a
+#: selection it decided from one an operator retained by hand.
+NOTE_HEAD = "Evidence-floor reselection"
+
+
+def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """The inverse-variance mean of `(effect, standard error)` readings."""
+    kept = [(effect, 1.0 / (se * se)) for effect, se in readings if se and se > 0]
+    weight = sum(w for _, w in kept)
+    if not weight:
+        return None
+    return sum(effect * w for effect, w in kept) / weight, math.sqrt(1.0 / weight)
+
+
+def window_of(reports: list[dict]) -> list[dict]:
+    """The newest reports (newest first) that together hold `WINDOW_GAMES`,
+    never fewer than `WINDOW_REPORTS` of them when that many exist."""
+    kept, games = [], 0
+    for report in reports:
+        if len(kept) >= WINDOW_REPORTS and games >= WINDOW_GAMES:
+            break
+        kept.append(report)
+        games += int(report["games"])
+    return kept
+
+
+def readings(window: list[dict], effect: str, error: str, mask: str | None = None
+             ) -> dict[str, tuple[float, float]]:
+    """Every gene's pooled reading over the window, over one mask's games."""
+    found: dict[str, list[tuple[float, float]]] = {}
+    for report in window:
+        genes = (report["genes"] if mask is None
+                 else (report.get("genes_by_mask") or {}).get(mask, {}).get("genes") or [])
+        for row in genes:
+            if row.get(effect) is not None and row.get(error):
+                found.setdefault(row["tag"], []).append((row[effect], row[error]))
+    pools = {tag: pooled(rows) for tag, rows in found.items()}
+    return {tag: pool for tag, pool in pools.items() if pool is not None}
+
+
+def decide(prior: set[str], proposed: set[str], reports: list[dict], families: list[list[str]],
+           registered: set[str], played: set[str] | None = None,
+           held_off: frozenset[str] = frozenset()) -> tuple[set[str], dict]:
+    """The genome to publish, and what each test decided.
+
+    `prior` ships today, `proposed` is the latest-three selection, `reports`
+    are the reporting batches newest first and `played` is the genome the
+    newest of them was drawn around.
+    """
+    proposed = proposed - held_off
+    window = window_of(reports)
+    win = readings(window, "win_delta_pp", "win_se_pp")
+    cost = readings(window, "compute_cost_pct", "compute_cost_se_pct")
+    star = readings(window, "win_delta_pp", "win_se_pp", NORTH_STAR_MASK)
+    charged = {tag for tag, (pct, se) in cost.items() if pct / se >= Z_BAR}
+
+    def z(tag: str) -> float | None:
+        if tag not in win:
+            return None
+        effect, se = win[tag]
+        return (effect - (CHARGE_PP_PER_PCT * cost[tag][0] if tag in charged else 0.0)) / se
+
+    def star_z(tag: str) -> float | None:
+        return star[tag][0] / star[tag][1] if tag in star else None
+
+    def clears(tag: str) -> bool:
+        return z(tag) is not None and z(tag) >= Z_BAR
+
+    family = {tag: members for members in families for tag in members}
+    arrivals, held_star = set(), set()
+    for tag in proposed - prior:
+        if clears(tag):
+            (held_star if (star_z(tag) or 0.0) <= -Z_BAR else arrivals).add(tag)
+    leaving, kept, kept_star = set(), set(), set()
+    for tag in prior - proposed:
+        swapped = any(sibling in arrivals for sibling in family.get(tag, ()))
+        if swapped:
+            leaving.add(tag)
+        elif z(tag) is not None and z(tag) <= -Z_BAR:
+            (kept_star if (star_z(tag) or 0.0) >= Z_BAR else leaving).add(tag)
+        else:
+            kept.add(tag)
+    # A family ships one version: an arrival takes the place of whichever
+    # version is on, proposed to leave or not.
+    for tag in arrivals:
+        leaving.update((set(family.get(tag, ())) - {tag}) & prior)
+    ripped = sorted((tag for tag in prior - leaving
+                     if tag in charged and cost[tag][0] >= RIP_COST_PCT
+                     and z(tag) is not None and z(tag) <= -Z_BAR), key=z)[:RIP_LIMIT]
+    leaving.update(ripped)
+    star_off = sorted((tag for tag in prior - leaving
+                       if (star_z(tag) or 0.0) <= NORTH_STAR_OFF_Z and not clears(tag)),
+                      key=star_z)[:NORTH_STAR_LIMIT]
+    leaving.update(star_off)
+    genome = (prior | arrivals) - leaving
+
+    guarded = []
+    if played:
+        base = played & registered
+        need = math.floor(PLAYED_SHARE * len(base)) + 1 - len(base & genome)
+        # What ships today before what does not, and the best reading first; never
+        # a second version of a family that already ships one.
+        for tag in sorted(base - genome - held_off,
+                          key=lambda t: (t not in prior, -(z(t) if z(t) is not None else -9.0), t)):
+            if len(guarded) >= need:
+                break
+            if set(family.get(tag, ())) & genome:
+                continue
+            guarded.append(tag)
+            genome.add(tag)
+    return genome, {
+        "window": window, "z": z, "charged": charged, "proposed_on": len(proposed - prior),
+        "proposed_off": len(prior - proposed), "on": sorted(genome - prior - set(guarded)),
+        "off": sorted(prior - genome), "kept": sorted(kept & genome), "ripped": ripped,
+        "held_star": sorted(held_star), "kept_star": sorted(kept_star), "star_off": star_off,
+        "guarded": sorted(guarded),
+    }
+
+
+def note(why: dict) -> str:
+    """What the ledger records beside the genome (`retained_selection_note`)."""
+    z, window = why["z"], why["window"]
+
+    def named(tags: list[str]) -> str:
+        return ", ".join(tag if z(tag) is None else f"{tag} (z {z(tag):+.2f})" for tag in tags) or "none"
+
+    text = (
+        f"{NOTE_HEAD} (operator 2026-11-13: include beneficial genes, exclude harmful ones, "
+        f"no drastic changes): the recorded +3 latest-three reselection proposed "
+        f"+{why['proposed_on']}/-{why['proposed_off']}; over the newest {len(window)} reports "
+        f"({sum(int(report['games']) for report in window):,} games) this publication turns on only flips with "
+        f"window win z >= {Z_BAR:g} ({len(why['on'])} on), and turns off only flips with z <= -{Z_BAR:g} or a "
+        f"family swap to a sibling at z >= {Z_BAR:g} ({len(why['off'])} off). "
+        f"On: {named(why['on'])}. Off: {named(why['off'])}. "
+        f"Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= {Z_BAR:g} is "
+        f"charged {CHARGE_PP_PER_PCT:g} pp of win per 1% of compute per seat before those tests "
+        f"({len(why['charged'])} genes charged), and an incumbent costing at least {RIP_COST_PCT:g}% per seat whose "
+        f"charged z is <= -{Z_BAR:g} is ripped out, at most {RIP_LIMIT} a publication ({len(why['ripped'])} this "
+        f"time). North-star guard (operator 2026-12-11, the live Lv 8 kind: {NORTH_STAR_MASK} closed): "
+        f"{len(why['held_star'])} ON held for reading harmful there (z <= -{Z_BAR:g}), {len(why['kept_star'])} "
+        f"incumbent kept for reading helpful there (z >= {Z_BAR:g}), {len(why['star_off'])} incumbent turned off "
+        f"for reading harmful there beyond doubt (z <= {NORTH_STAR_OFF_Z:g}) while not helpful over every mask "
+        f"(at most {NORTH_STAR_LIMIT} a publication).")
+    if why["guarded"]:
+        text += (f" Played-genome guard: {len(why['guarded'])} gene(s) the batch played stay on this time "
+                 f"({', '.join(why['guarded'])}) so over {PLAYED_SHARE:.0%} of its genome ships; the next batch "
+                 "played on the current genome decides them.")
+    return text

@@ -753,6 +753,8 @@ impl HostOrderRefusals {
                     self.seen.remove(&identity);
                     self.failed_on.remove(&identity);
                 }
+                // The rival never heard this ask, so it refused nothing.
+                Verdict::Failed(reason) if reason == PEACE_NOT_ASKED => {}
                 Verdict::Failed(reason) => {
                     // One strike per order a turn for a city, governor or
                     // diplomacy order: a replan frame re-sends the same order,
