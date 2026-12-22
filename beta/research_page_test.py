@@ -356,6 +356,14 @@ class TournamentWinRates(unittest.TestCase):
                 "civvis-t7-20261122T070000Z": "on"}
         switch = lambda tags: {**self.switch(tags), **{tag: said[tag] for tag in tags if tag in said}}
         self.assertEqual(sorted(research_page.tournament_games(rows, self.SPECS, switch)), sorted(self.games()))
+        # 2026-12-22: the tables stood at 2026-12-16 for six days and said
+        # only that no game had finished, while the seat played mods. Asked
+        # for them, the games left out for their mods are handed over by when
+        # each began, so the page can say how many are newer than its newest.
+        met_mods: list = []
+        research_page.tournament_games(rows, self.SPECS, switch, met_mods)
+        self.assertEqual(sorted(at.strftime("%Y-%m-%d %H:%M") for at in met_mods),
+                         ["2026-11-22 05:00", "2026-11-22 06:00", "2026-11-22 07:00"])
         # Played against Firaxis' own AI the same three games are Lv 8 losses in the table.
         plain = [{key: value for key, value in row.items() if key != "rival_mods"} for row in rows]
         firaxis = lambda tags: {**self.switch(tags), **{tag: "on" for tag in tags if tag in said}}
@@ -635,7 +643,9 @@ class TournamentWinRates(unittest.TestCase):
             with contextlib.redirect_stderr(said):
                 self.assertEqual(research_page.main(["research_page.py", scratch, str(page)]), 0)
             written = json.loads(research_page.SLOT.search(page.read_text(encoding="utf-8"))[2])
-        self.assertEqual(record["tournament_rates"], research_page.win_rates(self.games()))
+        # With the games against an AI mod begun since the newest counted:
+        # none here.
+        self.assertEqual(record["tournament_rates"], {**research_page.win_rates(self.games()), "mods_since": 0})
         self.assertEqual(written["tournament_rates"], record["tournament_rates"])
         self.assertIn("12 tournament games into", said.getvalue())
         self.assertEqual(bare["levels"], record["levels"])
@@ -1708,14 +1718,16 @@ class Page(unittest.TestCase):
     def test_two_hours_or_more_since_the_newest_game_is_said(self):
         # 2026-12-09: the live host stopped at 06:24 UTC and the charts read
         # its last game for hours with nothing to say so.
-        start = PAGE.index("    const stalled = (to, now) => {")
+        start = PAGE.index("    const stalled = (to, now, mods) => {")
         script = "const fmt = (n) => Number(n).toLocaleString('en-US');" + PAGE[start : PAGE.index("    };", start) + 6]
         at = "Date.parse('2026-12-09T06:24Z')"
         out = subprocess.run(
             ["node", "-e", script + f"console.log(JSON.stringify([stalled('2026-12-09 06:24Z', {at} + 119 * 6e4),"
              f" stalled('2026-12-09 06:24Z', {at} + 3.7 * 36e5), stalled('2026-12-09 06:24Z', {at} + 30 * 36e5),"
              f" stalled('', {at}), stalled('2026-12-09 06:24Z', {at} + 47.9 * 36e5),"
-             f" stalled('2026-12-09 06:24Z', {at} + 149 * 36e5)]));"],
+             f" stalled('2026-12-09 06:24Z', {at} + 149 * 36e5),"
+             f" stalled('2026-12-09 06:24Z', {at} + 149 * 36e5, 226), stalled('2026-12-09 06:24Z', {at} + 3 * 36e5, 1),"
+             f" stalled('2026-12-09 06:24Z', {at} + 60 * 6e4, 9)]));"],
             check=True, capture_output=True, text=True,
         ).stdout
         # From two days on it is said in days (2026-12-22: the page read
@@ -1723,8 +1735,11 @@ class Page(unittest.TestCase):
         self.assertEqual(json.loads(out), ["", " (3 hours ago: none has finished since)",
                                            " (30 hours ago: none has finished since)", "",
                                            " (47 hours ago: none has finished since)",
-                                           " (6 days ago: none has finished since)"])
-        self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());', PAGE)
+                                           " (6 days ago: none has finished since)",
+                                           # What the seat played instead is said (2026-12-22).
+                                           " (6 days ago: the 226 games since were against AI mods)",
+                                           " (3 hours ago: the 1 game since was against an AI mod)", ""])
+        self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), Number(BENCH.mods_since) || 0);', PAGE)
 
     def test_the_turn_axis_opens_where_the_games_begin_to_end(self):
         # 2026-12-22: no game ends in its first hundred turns, and an axis
