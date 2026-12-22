@@ -2206,6 +2206,43 @@ class PrebuiltSource(unittest.TestCase):
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
 
+    def test_a_boundary_that_waited_starts_the_next_prebuild_earlier(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"):
+            root = Path(temporary)
+            learned, learn = scheduler.learned_prebuild_lead, scheduler.learn_prebuild_lead
+            self.assertEqual(learned(root), 3_600.0)
+            # Fourteen minutes of idle workers was forty-two in the background.
+            self.assertEqual(learn(root, waited=840.0, ready_for=0.0), 6_120.0)
+            self.assertEqual(learned(root), 6_120.0)
+            # A boundary an hour and a half out is now inside the lead.
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=None,
+                                           spawn=lambda command, log: spawned.append(command))
+            self.assertIsNotNone(builder.poll(root, self.playing(400, 1_000, 60)))
+            # Ready within the margin, it is right; ready long before, it gives
+            # half the excess back, and never falls below the floor.
+            self.assertEqual(learn(root, waited=0.0, ready_for=600.0), 6_120.0)
+            self.assertEqual(learn(root, waited=0.0, ready_for=2_100.0), 5_520.0)
+            self.assertEqual(learn(root, waited=0.0, ready_for=36_000.0), 3_600.0)
+            self.assertEqual(learn(root, waited=3_600.0, ready_for=0.0),
+                             scheduler.PREBUILD_LEAD_MAX_SECONDS)
+            for unreadable in ("", "[]", '{"lead_seconds": true}', '{"lead_seconds": "9"}'):
+                (root / scheduler.PREBUILD_LEAD_NAME).write_text(unreadable, encoding="utf-8")
+                self.assertEqual(learned(root), 3_600.0)
+
+    def test_the_boundary_records_the_lead_it_needed(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"), self.git():
+            root = Path(temporary)
+            held = iter([True, True, False])
+            clock = iter([0.0, 0.0, 840.0])
+            self.prebuilt(root)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: next(held)), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background", return_value=0), \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: next(clock)), \
+                    mock.patch.object(scheduler.time, "sleep"):
+                self.assertIsNotNone(scheduler.adopt_prebuilt_source(root))
+            self.assertEqual(scheduler.learned_prebuild_lead(root), 6_120.0)
+
     def test_a_wrappers_prebuild_runs_through_the_wrapper(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
