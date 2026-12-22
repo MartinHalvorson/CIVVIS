@@ -56,7 +56,7 @@ assert(growth.read({})==nil, "a failed native accessor stays unknown")
 assert(source:find("local foodFocus = try(function() return CivvisCitizenGrowth.read(city); end, nil)",1,true))
 for field, fact in pairs({food_favored="favored", food_disfavored="disfavored",
         food_focus_managed="managed", food_focus_release_blocked="releaseBlocked",
-        food_focus_rescue_turn="rescueTurn"}) do
+        food_focus_rescue_turn="rescueTurn", food_focus_stalled_pop="stalledPop"}) do
     assert(source:find(field .. " = foodFocus and foodFocus." .. fact .. ",",1,true))
 end
 assert(source:find('return CivvisCitizenGrowth.request(city, verb == "FAVOR_FOOD")',1,true))
@@ -172,4 +172,24 @@ assert(growth.read(city).releaseBlocked, "provisional until the final guard")
 assert(not growth.pending(true))
 local cleared=growth.read(city)
 assert(not cleared.managed and cleared.rescueTurn==nil and not cleared.releaseBlocked)
+-- A city favoured at zero surplus reports the citizens it had, through the
+-- growth the focus brings, until a release completes. Any other request
+-- reports none, and a refused one leaves nothing behind.
+chunk(); growth=env.CivvisCitizenGrowth
+favored=false;surplus=0;population=2;requests={}
+can=false
+assert(not growth.request(city,true) and growth.read(city).stalledPop==nil)
+can=true
+assert(growth.request(city,true) and requests[1]==1)
+favored=true;surplus=3
+assert(growth.read(city).stalledPop==2)
+population=3
+assert(growth.read(city).stalledPop==2, "the citizen count at the request, not now")
+assert(growth.request(city,true) and #requests==1 and growth.read(city).stalledPop==2)
+assert(growth.request(city,false))
+favored=false;surplus=1
+assert(not growth.pending(true) and growth.read(city).stalledPop==nil)
+assert(growth.request(city,true))
+favored=true
+assert(growth.read(city).stalledPop==nil, "a growing city was not stalled")
 print("native citizen Food focus request/readback and starvation guard checks passed")
