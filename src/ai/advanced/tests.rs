@@ -15235,10 +15235,9 @@ fn god_king_takes_urban_plannings_slot_until_the_pantheon_is_paid() {
         game.apply(0, &Action::FoundCity { unit: settler })
             .expect("found city");
         game.players[0].government = Some("chiefdom".to_string());
-        game.players[0].civics.extend([
-            crate::name!("code_of_laws"),
-            crate::name!("craftsmanship"),
-        ]);
+        game.players[0]
+            .civics
+            .extend([crate::name!("code_of_laws"), crate::name!("craftsmanship")]);
         game.players[0].policies = [crate::name!("urban_planning"), crate::name!("discipline")]
             .into_iter()
             .collect();
