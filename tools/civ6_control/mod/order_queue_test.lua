@@ -1505,7 +1505,27 @@ do
 	fresh(); applyOrders(player, PID, 7, {shot(), row(1310732, "MOVE_TO", 3, 26)})
 	check("departure: a move onto the origin is not a departure", held(), false)
 	fresh(); applyOrders(player, PID, 7, {leave(), shot()})
-	check("departure: earlier requests retain the existing scheduling", held(), false)
+	check("departure: earlier async move holds a still-declined shot", held(), true)
+	check("departure: earlier move is requested while shot waits", ops(1310732), "UNITOPERATION_MOVE_TO")
+	check("departure: shot does not fire before earlier move lands", ops(1441803), "")
+	check("departure: no premature refusal on earlier move + shot", lastEvent("range_attack_refused"), nil)
+	host.arrive(1310732); shotCan = true
+	queue.drain(player, PID, 7)
+	check("departure: earlier move arrival releases the waiting shot", ops(1441803), "UNITOPERATION_RANGE_ATTACK")
+	check("departure: earlier move release is observed", lastEvent("queue_ranged_departure_released") ~= nil, true)
+	fresh(); shotCan = true; applyOrders(player, PID, 7, {leave(), shot()})
+	check("departure: legal shot after earlier move is not delayed", held(), false)
+	check("departure: legal shot after earlier move fires immediately", ops(1441803), "UNITOPERATION_RANGE_ATTACK")
+	fresh(); host.refuse[1310732] = { UNITOPERATION_MOVE_TO = true }; applyOrders(player, PID, 7, {leave(), shot()})
+	check("departure: refused earlier move does not hold the shot", held(), false)
+	fresh()
+	host.units[1310733] = {id = 1310733, kind = "UNIT_WARRIOR", x = 3, y = 26, moves = 2}
+	applyOrders(player, PID, 7, {leave(), shot(), row(1310733, "MOVE_TO", 4, 26)})
+	check("departure: mixed earlier and later moves both hold the shot", held(), true)
+	host.arrive(1310732); shotCan = true; queue.drain(player, PID, 7)
+	check("departure: mixed wait still holds until later peer leaves too", ops(1441803), "")
+	host.arrive(1310733); queue.drain(player, PID, 7)
+	check("departure: mixed wait fires once both peers have left", ops(1441803), "UNITOPERATION_RANGE_ATTACK")
 	fresh(); host.units[1310732].kind = "UNIT_SETTLER"
 	applyOrders(player, PID, 7, {shot(), leave()})
 	check("departure: a civilian alone creates no combat dependency", held(), false)
@@ -1687,6 +1707,21 @@ do
 				row(ARCHER, "MOVE_TO", 22, 21), row(ARCHER, "MOVE_TO", 22, 22) }
 		end
 		local SWAP, MOVE = "UNITOPERATION_SWAP_UNITS", "UNITOPERATION_MOVE_TO"
+
+		witness()
+		local SHOOTER = 1441809
+		host.units[SHOOTER] = { id = SHOOTER, kind = "UNIT_ARCHER", x = 22, y = 21, moves = 2, activity = "awake" }
+		local oldSwapCan = UnitManager.CanStartOperation
+		UnitManager.CanStartOperation = function(unit, hash, ...)
+			if unit and unit:GetID() == SHOOTER and hash == "UNITOPERATION_RANGE_ATTACK" then return false end
+			return oldSwapCan(unit, hash, ...)
+		end
+		local swapRows = exchange()
+		swapRows[#swapRows + 1] = row(SHOOTER, "RANGE_ATTACK", 21, 21)
+		applyOrders(player, PID, 49, swapRows)
+		UnitManager.CanStartOperation = oldSwapCan
+		check("T9 exchange: earlier reciprocal swap refills the plot so co-located shot does not wait",
+			lastEvent("queue_ranged_departure_wait"), nil)
 
 		witness()
 		applyOrders(player, PID, 49, exchange())
