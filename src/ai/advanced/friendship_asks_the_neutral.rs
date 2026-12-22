@@ -36,6 +36,9 @@
 //!   ask that shared its frame with one was accepted 3 times in 32
 //!   (`tribute-and-friendship-land`). The friendship is asked on a later
 //!   frame, or at once when no mission can be sent.
+//!   The mod opens that frame itself (reason `contact`): 49 of 298 Neutral
+//!   contacts of 2026-12-20 to 22 fell on the turn's last frame, and Immortal
+//!   civvis-t12-20261222T090359Z lost the Inca that way at t117.
 //! - A Neutral rival is asked once in [`NEUTRAL_FRIENDSHIP_RETRY`] standard
 //!   turns. The mod keeps that ask on its own clock, so a refusal does not
 //!   hold back the ask of a rival that turns Friendly the next turn.

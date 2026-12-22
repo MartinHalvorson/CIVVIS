@@ -82,6 +82,14 @@ end
 local function cities(s, player, teamFaiths)
     local converted = 0
     local trader, spy = GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
+    -- ProductionPanel.lua:2119-2125 checks listing and availability for
+    -- the standard formation. Only inspect our own queues in a space race.
+    local spyOrder
+    if s.rivalSpace and spy and spy.Hash and s.spies < math.min(2, s.spyCapacity or 2)
+        and Game.IsVictoryEnabled(victories.moonshot) and MilitaryFormationTypes then
+        local formation = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION or MilitaryFormationTypes.STANDARD_FORMATION
+        if formation then spyOrder = {UnitType = spy.Hash, MilitaryFormationType = formation} end
+    end
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     for _, city in player:GetCities():Members() do
         s.cities = s.cities + 1
@@ -98,6 +106,14 @@ local function cities(s, player, teamFaiths)
             if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettler = true
             elseif trader and current == trader.Hash then s.tradeGap = s.tradeGap - 1
             elseif spy and current == spy.Hash then s.queuedSpy = true end
+        end
+        if spyOrder and not s.queuedSpy then
+            local can = read(queue, "CanProduce", nil, spyOrder, true)
+            if can == true then can = read(queue, "CanProduce", nil, spyOrder, false, true) end
+            -- Drop the priority only if every city explicitly rules it out.
+            -- One willing city or an unavailable API keeps the usual fallback.
+            s.spyBlocked = can == false
+            if not s.spyBlocked then spyOrder = nil end
         end
         if statue and statue.Hash and not s.statueReady and (s.civilEngineering or current == statue.Hash) then
             -- The actual city queue checks wonder placement and prerequisites.
