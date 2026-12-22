@@ -198,20 +198,32 @@ PRIORITIES = {
         "PseudoYields": {"SPACE_RACE": 100, "WONDER": -60, "UNIT_SETTLER": -65},
         "Projects": ("TERRESTRIAL_LASER", "ORBITAL_LASER"),
     },
+    # Wanting a Settler (EXPAND) is not enough. Civ VI runs one settling party
+    # at a time (`OP_SETTLE` 1) and asks more of a site for every city owned
+    # (from 30, up 3 a city). These are the numbers its own expansionist leaders
+    # and its rapid expansion strategy relax, by about as much. It runs beside
+    # the plan and its response, so a Settler on the road keeps its site when
+    # the city that built it turns to something else.
+    "SETTLE": {
+        "SettlementPreferences": {"MIN_VALUE_NEEDED": -20, "ADDITIONAL_VALUE_PER_CITY": -2,
+                                  "DECAY_TURNS": -3, "CITY_MINIMUM_VALUE": 50, "CITY_VALUE_MULTIPLIER": 1},
+        "AiOperationTypes": {"OP_SETTLE": 1},
+    },
 }
 
 PREFIXES = {
     "Yields": "YIELD_", "PseudoYields": "PSEUDOYIELD_", "UnitPromotionClasses": "PROMOTION_CLASS_",
     "Units": "UNIT_", "Buildings": "BUILDING_", "Districts": "DISTRICT_", "Technologies": "TECH_",
     "Civics": "CIVIC_", "Projects": "PROJECT_", "AiOperationTypes": "",
+    "SettlementPreferences": "SETTLEMENT_",
 }
 
 
 def sql() -> str:
     """Each native condition passes its row number to the same game event.
 
-    The game's Types table filters unavailable expansion content. Operation
-    names have no Types rows, so require an existing native operation instead.
+    The game's Types table filters unavailable expansion content. Operation and
+    settlement names have no Types rows, so require the native default instead.
     """
     rows = {key: [] for key in ("Types", "Strategies", "StrategyConditions",
                                 "AiListTypes", "AiLists", "Strategy_Priorities")}
@@ -247,7 +259,8 @@ INSERT INTO CivvisItems VALUES
 INSERT INTO AiFavoredItems (ListType, Item, Value)
 SELECT ListType, Item, Value FROM CivvisItems
 WHERE Item IN (SELECT Type FROM Types)
-   OR Item IN (SELECT Item FROM AiFavoredItems WHERE ListType = 'BaseOperationsLimits');
+   OR Item IN (SELECT Item FROM AiFavoredItems
+              WHERE ListType IN ('BaseOperationsLimits', 'DefaultCitySettlement'));
 INSERT INTO AiFavoredItems (ListType, Item, Value)
 SELECT ListType, CivUniqueDistrictType, Value FROM CivvisItems
 JOIN DistrictReplaces ON Item = ReplacesDistrictType

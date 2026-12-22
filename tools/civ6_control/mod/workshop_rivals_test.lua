@@ -748,7 +748,7 @@ local function testFrontier()
                 IsFreshWater=constant(true)}
     end
     local queue={GetUnitCost=function(_,i) assert(i==2) return cost end}
-    for i=1,8 do row:addCity().GetBuildQueue=constant(queue) end
+    for i=1,10 do row:addCity().GetBuildQueue=constant(queue) end
     row.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
     assert(row:active(1,"EXPAND"),"settlement can pay beyond the opening and city target")
     cost=2000
@@ -842,9 +842,12 @@ local function checkPhases()
     local row=world("tourist")
     row:addCity() row:addCity() row:addCity()
     assert(row:active(1,"EXPAND"))
+    for _=1,4 do row:addCity() end
+    row:next()
+    assert(row:active(1,"EXPAND"),"seven cities")
     row:addCity()
     row:next()
-    assert(not row:active(1,"EXPAND"),"four-city core")
+    assert(not row:active(1,"EXPAND") and not row:active(1,"SETTLE"),"eight-city core")
     row.p.GetEra=constant(3)
     row.info.Districts[4]={DistrictType="DISTRICT_THEATER"}
     row.p.districts={{GetType=constant(4)},{GetType=constant(4)}}
@@ -861,12 +864,43 @@ local function checkPhases()
     turn.info.GameSpeeds[1].CostMultiplier=50
     turn.off.VICTORY_RELIGIOUS=true
     turn.env.Game.GetReligion=function() error("religion disabled") end
-    turn.turn=45
-    assert(turn:active(1,"EXPAND"))
+    turn.turn=100
+    assert(turn:active(1,"EXPAND") and turn:active(1,"SETTLE"))
     turn:next()
-    assert(not turn:active(1,"EXPAND"),"90 standard turns are 45 online")
+    assert(not turn:active(1,"EXPAND") and not turn:active(1,"SETTLE"),"200 standard turns are 100 online")
 end
 checkPhases()
+
+-- What makes room for a city runs beside the plan and its response, for as long
+-- as a Settler is owed a site. Asking for the next one does not.
+local function checkSettling()
+    local row=world("tourist")
+    row:addCity()
+    assert(row:active(1,"EXPAND") and row:active(1,"SETTLE") and row:active(1,"STAGE"))
+    row:addCity(123)
+    row:next()
+    assert(not row:active(1,"EXPAND") and row:active(1,"SETTLE"),"a Settler in the queue keeps its site")
+    -- The plan's own fields, from here: nobody near, then an enemy at a city.
+    local s={mode="mixed",enabled={moonshot=true,tourist=true},duel=false,seat=1,seed=0,seats=5,age=60,era=1,
+        goal=20,sites=0,theaters=0,tourism=0,culture=10,science=10,campuses=1,spaceports=0,dvp=0,favor=0,
+        troops=9,cities=4,walkers=0,coast=0,navy=0,tradeGap=0,canSettle=true,nearby=0,enemyNear=0,
+        frontier=false,temples=0,spies=0,atWar=true}
+    local old={lane="moonshot",opening="moonshot",since=0}
+    local far=h.plan(s,old)
+    assert(far.support=="EXPAND" and far.settling,"a distant war: "..tostring(far.support))
+    s.nearby=nil
+    assert(not h.plan(s,old).settling,"at war and blind: stay home")
+    s.nearby,s.enemyNear=2,2
+    local raided=h.plan(s,old)
+    assert(raided.support=="GUARD" and not raided.settling,"an enemy at the gates: "..tostring(raided.support))
+    s.atWar,s.nearby,s.enemyNear=false,3,0
+    assert(h.plan(s,old).support=="GUARD" and not h.plan(s,old).settling,"raiders in peacetime")
+    s.nearby,s.cities,s.walkers=0,12,1
+    assert(h.plan(s,old).settling and h.plan(s,old).support~="EXPAND","the last Settler still lands")
+    s.walkers=0
+    assert(not h.plan(s,old).settling,"enough cities")
+end
+checkSettling()
 for key in pairs(ids) do assert(reached[key],"unreachable priority "..key) end
 
 -- Use the actual UI script in a second sandbox, with the same shared bridge

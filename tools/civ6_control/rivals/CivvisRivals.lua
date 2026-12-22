@@ -160,6 +160,7 @@ local function active(id, threshold)
     local choice = current(id)
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
+        or (key == "SETTLE" and choice.settling)
     if yes then answered = Game.GetCurrentGameTurn() end
     return yes
 end

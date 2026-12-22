@@ -450,7 +450,7 @@ class NativeLists(unittest.TestCase):
                     key = priorities.PREFIXES[system] + item
                     if system in ("Districts", "Buildings", "Units", "Projects"):
                         self.assertIn(key, shipped)
-                    if system != "AiOperationTypes":
+                    if system not in ("AiOperationTypes", "SettlementPreferences"):
                         available.add(key)
         # A ruleset without Gathering Storm should not get unsupported projects.
         available.remove("PROJECT_LAUNCH_EXOPLANET_EXPEDITION")
@@ -469,6 +469,8 @@ class NativeLists(unittest.TestCase):
                 INSERT INTO DistrictReplaces VALUES ('DISTRICT_LAVRA','DISTRICT_HOLY_SITE');
                 INSERT INTO BuildingReplaces VALUES ('BUILDING_PRASAT','BUILDING_TEMPLE');
                 INSERT INTO AiFavoredItems VALUES ('BaseOperationsLimits','CITY_ASSAULT',1);
+                INSERT INTO AiFavoredItems VALUES ('BaseOperationsLimits','OP_SETTLE',1);
+                INSERT INTO AiFavoredItems VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
             """)
             db.executemany("INSERT INTO Types(Type) VALUES (?)", [(key,) for key in available])
             db.executescript(priorities.sql())
@@ -480,6 +482,8 @@ class NativeLists(unittest.TestCase):
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)
             self.assertIn("CITY_ASSAULT", items)
+            self.assertEqual((items["OP_SETTLE"], items["SETTLEMENT_MIN_VALUE_NEEDED"]), (1, -20))
+            self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
             self.assertNotIn("PROJECT_LAUNCH_EXOPLANET_EXPEDITION", items)
             self.assertEqual(db.execute("SELECT Value FROM AiFavoredItems WHERE ListType='BaseOperationsLimits'").fetchone(), (1,))
             plans = dict(db.execute("""
