@@ -398,9 +398,9 @@
   .bt-hero { margin: 22px 0 18px; }
   .bt-title { margin: 0; color: #fff; font-size: clamp(24px, 4vw, 32px); font-weight: 800; letter-spacing: 0.01em; line-height: 1.2; }
 
-  /* The three systems: big tabs in one row on any screen, the chosen one
+  /* The two systems: big tabs in one row on any screen, the chosen one
      in the battle red. */
-  .bt-os { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 540px; margin: 0 0 16px; }
+  .bt-os { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 380px; margin: 0 0 16px; }
   .bt-os button {
     display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     min-height: 46px; padding: 8px 10px;
@@ -505,23 +505,9 @@
   .bt-copy:hover { border-color: var(--accent); background: #315d7e; }
   .bt-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* Then play: one press and what follows it, with an arrow between each. */
+  /* Troubleshooting and alternate game flows. */
   .bt-play { margin: 22px 0 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .bt-play-title { margin: 0 0 12px; color: #fff; font-size: 19px; font-weight: 800; }
-  .bt-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; margin: 0; padding: 0; list-style: none; }
-  @media (max-width: 899px) { .bt-flow { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
-  .bt-flow li {
-    position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0;
-    padding: 13px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-raised);
-    color: var(--muted); font-size: 13.5px; line-height: 1.5;
-  }
-  .bt-flow li + li::before {
-    content: "\2192"; position: absolute; left: -21px; top: 50%; transform: translateY(-50%);
-    color: #e8454b; font-size: 18px; font-weight: 800;
-  }
-  @media (max-width: 899px) { .bt-flow li + li::before { display: none; } }
-  .bt-flow svg { width: 26px; height: 26px; color: #ff7c80; }
-  .bt-flow b { color: #fff; font-size: 15px; }
   .bt-after { margin: 12px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
 
   .bt-more { margin: 16px 0 0; padding: 12px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
@@ -795,6 +781,7 @@
         <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod that replaces the same screens won&#8217;t load.</li>
         <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://civvis.ai/github</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested: <a href="https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
+        <li>Want CIVVIS as normal single-player AI opponents with no Hot Seat wrapper? See <a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">CIVVIS Rivals for Steam Workshop</a> (testing build; public listing pending).</li>
         <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
       </ul>
     </details>
@@ -848,7 +835,8 @@
           button.textContent = "Copied";
         } catch {
           getSelection().selectAllChildren(document.getElementById(button.dataset.copy));
-          button.textContent = "Press ⌘C";
+          const isMac = /mac/i.test(`${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgent || ""}`);
+          button.textContent = isMac ? "Press ⌘C" : "Press Ctrl+C";
         }
         setTimeout(() => { button.textContent = "Copy"; }, 2000);
       });
