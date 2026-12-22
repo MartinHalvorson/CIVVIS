@@ -640,6 +640,41 @@
   .rnd-civs .civ-gap-table th:first-child, .rnd-civs .civ-gap-table td:first-child { text-align: left; }
   .rnd-civs .civ-gap-table th { color: var(--muted); font-weight: 600; }
   .rnd-civs .civ-gap-table td { color: var(--text); }
+  /* Live screens: a row a gene, and what it changed in four figures, each a
+     95% range about a line at no change. */
+  .rnd-civs .scr-row { display: grid; grid-template-columns: minmax(200px, 1.5fr) repeat(4, minmax(0, 1fr)); gap: 4px 20px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); }
+  .rnd-civs .scr-row.is-head { padding: 0 0 5px; border-top: 0; align-items: end; }
+  .rnd-civs .scr-name { min-width: 0; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .rnd-civs .scr-name small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .rnd-civs .scr-name .is-better { color: #7fb8f5; }
+  .rnd-civs .scr-name .is-worse { color: #e8906a; }
+  .rnd-civs .scr-cell { display: grid; grid-template-columns: minmax(0, 1fr) 46px; gap: 0 6px; align-items: center; min-width: 0; }
+  .rnd-civs .scr-cell > span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .rnd-civs .scr-cell.is-better > span { color: #7fb8f5; font-weight: 700; }
+  .rnd-civs .scr-cell.is-worse > span { color: #e8906a; font-weight: 700; }
+  .rnd-civs .scr-row.is-head .scr-cell > b { grid-column: 1 / -1; color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
+  .rnd-civs .scr-axis { display: flex; justify-content: space-between; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .rnd-civs .scr-row:not(.is-head) .scr-cell > b { display: none; }
+  .rnd-civs .scr-track { position: relative; height: 18px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--border) 34%, transparent); outline: none; }
+  .rnd-civs .scr-track:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  .rnd-civs .scr-track i { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--border-strong); }
+  .rnd-civs .scr-track i.is-worth { left: var(--at); width: 0; border-left: 1px dashed var(--gold); background: none; opacity: 0.8; }
+  .rnd-civs .scr-track u { position: absolute; top: 8px; left: var(--from); width: var(--wide); height: 2px; border-radius: 1px; background: var(--ink, #93a3b5); }
+  .rnd-civs .scr-track em { position: absolute; top: 5px; left: var(--at); width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink, #93a3b5); }
+  .rnd-civs .scr-cell.is-better { --ink: #7fb8f5; }
+  .rnd-civs .scr-cell.is-worse { --ink: #e8906a; }
+  .rnd-civs .scr-luck, .rnd-civs .scr-few { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .rnd-civs .scr-few b { color: var(--text); font-weight: 600; }
+  .rnd-civs .scr-all { display: none; margin: 10px 0 0; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1.2 var(--sans); cursor: pointer; }
+  /* On a phone the newest six, and the rest at a press. */
+  @media (max-width: 859px) {
+    .rnd-civs .scr-all { display: inline-block; }
+    .rnd-civs .scr-row.is-older { display: none; }
+    .rnd-civs .scr-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 10px 0; }
+    .rnd-civs .scr-row.is-head { display: none; }
+    .rnd-civs .scr-name { grid-column: 1 / -1; }
+    .rnd-civs .scr-row:not(.is-head) .scr-cell > b { display: block; grid-column: 1 / -1; color: var(--faint); font-size: 11px; font-weight: 400; }
+  }
   .rnd-civs .civ-gap-table .civ-verdict { display: block; color: var(--muted); font-size: 11.5px; white-space: normal; }
   .rnd-civs .civ-gap-wide { overflow-x: auto; }
 
@@ -1366,15 +1401,18 @@
         </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
-          <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 100, our cities at turn 50, and our science at turn 100.</p>
-          <div class="civ-gap-grid" id="civ-screens-grid"></div>
+          <p class="rank-sub" id="civ-screens-sub">What each gene changed, on less off, in live games dealt it at random. Bars are 95% ranges: blue is better for CIVVIS, orange worse, grey could be luck. Dashed: the gain sought.</p>
+          <div id="civ-screens-grid"></div>
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
-              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 100: at Deity a game invaded by then is won about a third as often (4% against 10% over 2,108 games to December 9), and over half of those first invasions came in turns 50 to 99, games won no more often than the ones invaded sooner, so the early gap&#8217;s turn-50 reading would miss most of what a gene that keeps the rivals off is for. Such a gene still shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for with the Diplomatic victory on or off: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. A block is genes the ladder dealt some games and not others, at random, with no screen named: they are drawn as one screen, named for the first of them with how many more it holds, over the days they were dealt; the host has dealt several at once, each game a draw of each. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
-              The verdict reads the on less off intervals: won more or less, or invaded less or more, once an interval leaves zero; a screen can stop once the share won cannot be 8 points higher with the gene on, the least a screen is run to find; otherwise it names about how many more games each arm needs to rule out that much, at the difference it has shown so far.
+              Each game of a live screen is dealt one gene on or off from the game&#8217;s own tag, so both arms play through the same days and builds; a game carried on later keeps its arm.
+              A block is genes dealt together with no screen named: one row, named for its first gene and how many more it holds. The host has dealt several at once, each game a draw of each, so one game can count in several rows.
+              On less off is worked out lane by lane, a lane being the victory a game aimed for with the Diplomatic victory on or off, and the lanes&#8217; differences are averaged by their games: lanes win and grow very differently, and the two arms need not have drawn them alike. A gene made for one seat is read on that seat&#8217;s games alone. A row needs ten games in each arm that can be set against each other.
+              Invaded is a game another civilization first invaded before turn 100: at Deity such a game is won about a third as often (4% against 10% over 2,108 games to December 9), so a gene that keeps rivals off shows here long before it can in games won. Science is our own a turn, which tells a Deity win from a loss as well as any earlier figure.
+              Under a gene&#8217;s name is its verdict: won more or less, or invaded less or more, once a range leaves zero; a screen can stop once the gene cannot be worth 8 more games won in a hundred; otherwise about how many more games each arm needs to rule that out, at the difference shown so far.
+              In the table each pair is off / on, over every seat. The level and Diplomatic victory picks apply, Days does not.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -3597,11 +3635,10 @@
 
     // ---- Live screens, gene by gene: every game the live ladder dealt an
     // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
-    // the Diplomatic pick, over every day. Off is the light step of the
-    // Statue's ramp and on the dark one: a gene's control, then the gene.
+    // the Diplomatic pick, over every day.
     const [SCREEN, ARM, OURS] = ["screen", "arm", "science_ours100"].map(F);
-    const SCREENS_DRAWN = 6;
-    let showAllScreens = false;
+    // Set once a phone's reader asks for the genes past the newest six.
+    let everyScreen = false;
     // A gene named for a seat (`religion-seat-…`) acts only on that seat, so
     // its verdict reads that seat's games alone: pooled with the seats it
     // never touches, `religion-seat-takes-the-faith-beliefs` read "can
@@ -3715,14 +3752,19 @@
         const named = place <= GAMES.screens.length && SEAT_GENES.find(([prefix]) => names[place - 1].startsWith(prefix));
         const ownAt = named ? (GAMES.targets || []).indexOf(named[1]) + 1 : 0;
         const own = ownAt > 0 ? rs.filter((r) => r[VICTORY] === ownAt) : null;
-        // For seat-specific genes, scope bar metrics to that seat's games when
-        // enough exist so pooled unrelated seats cannot dilute the visual bars,
-        // while keeping the summary table on the full screen rows `rs`.
         const armOf = (set, on) => set.filter((r) => r[ARM] === on);
-        const scoped = own && own.length >= FEW ? own : rs;
         const days = rs.map((r) => r[DAY]);
-        const cities = (set, on) => averaged(armOf(set, on).map((r) => r[CITIES]).filter((v) => v >= 0));
-        const science = (set, on) => averaged(armOf(set, on).map((r) => r[OURS]).filter((v) => v >= 0));
+        const pair = (figure) => [figure(0), figure(1)];
+        const reading = (set) => ({
+          won: pair((on) => won(armOf(set, on))),
+          wonGap: laned(set, (r) => 100 * r[WON], true),
+          invaded: pair((on) => invaded(armOf(set, on))),
+          invadedGap: laned(set, (r) => (r[INVADED] >= 0 ? 100 * early(r) : null), true),
+          cities: pair((on) => averaged(armOf(set, on).map((r) => r[CITIES]).filter((v) => v >= 0))),
+          citiesGap: laned(set, (r) => (r[CITIES] >= 0 ? r[CITIES] : null)),
+          science: pair((on) => averaged(armOf(set, on).map((r) => r[OURS]).filter((v) => v >= 0))),
+          scienceGap: laned(set, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
+        });
         // The seats its games aimed for, the most first: a screen dealt
         // almost all to one seat speaks for that seat. At Deity
         // `near-rival-deterrence-opens-early`'s 120 games were 118
@@ -3735,28 +3777,13 @@
 
         return {
           name: names[place - 1],
-          scopedSeat: scoped === own && named ? named[1] : null,
           from: day(isoOf(first + Math.min(...days))),
           to: day(isoOf(first + Math.max(...days))),
           last: Math.max(...days),
-          won: [won(armOf(scoped, 0)), won(armOf(scoped, 1))],
-          invaded: [invaded(armOf(scoped, 0)), invaded(armOf(scoped, 1))],
-          allWon: [won(armOf(rs, 0)), won(armOf(rs, 1))],
-          allInvaded: [invaded(armOf(rs, 0)), invaded(armOf(rs, 1))],
-          invadedGap: laned(rs, (r) => (r[INVADED] >= 0 ? 100 * early(r) : null), true),
-          cities: [cities(scoped, 0), cities(scoped, 1)],
-          science: [science(scoped, 0), science(scoped, 1)],
-          allScience: [science(rs, 0), science(rs, 1)],
-          wonGap: laned(rs, (r) => 100 * r[WON], true),
-          scienceGap: laned(rs, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
+          ...reading(rs),
           seats: "Seats: " + seats.slice(0, 2).join(", ") + (seats.length > 2 ? ", …" : ""),
           // The same reading over the named seat's games alone.
-          seat: own && {
-            label: named[1],
-            won: [won(own.filter((r) => r[ARM] === 0)), won(own.filter((r) => r[ARM] === 1))],
-            wonGap: laned(own, (r) => 100 * r[WON], true),
-            invadedGap: laned(own, (r) => (r[INVADED] >= 0 ? 100 * early(r) : null), true),
-          },
+          seat: own && { label: named[1], ...reading(own) },
         };
       }).sort((a, b) => b.last - a.last);
       if (!genes.length) {
@@ -3769,94 +3796,6 @@
       }
       grid.hidden = false;
       none.hidden = true;
-      const drawn = showAllScreens ? genes : genes.slice(0, SCREENS_DRAWN);
-      let toggleBtn = document.getElementById("civ-screens-toggle");
-      if (!toggleBtn) {
-        toggleBtn = el("button", "", "");
-        toggleBtn.id = "civ-screens-toggle";
-        toggleBtn.type = "button";
-        toggleBtn.style.cssText = "margin:8px 0 4px;padding:4px 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1.2 var(--sans);cursor:pointer;";
-        toggleBtn.addEventListener("click", () => { showAllScreens = !showAllScreens; screens(); });
-        grid.after(toggleBtn);
-      }
-      toggleBtn.hidden = genes.length <= SCREENS_DRAWN;
-      toggleBtn.textContent = showAllScreens ? "Show newest " + SCREENS_DRAWN : "Show all " + fmt(genes.length) + " screens";
-      const ARMS = [["Gene off, the control", OFFER_INK], ["Gene on", BUILT_INK]];
-      // One small chart: a band per gene, its name above two bars, off then
-      // on, each a 95% interval through a dot at the figure.
-      const bars = (name, key, top, ticks, say, unit) => {
-        const fig = el("figure", "civ-gap-panel");
-        fig.append(el("p", "civ-gap-name", name));
-        const legend = el("p", "civ-gap-key");
-        for (const [label, ink] of ARMS) {
-          const s = el("span", "", label);
-          s.style.setProperty("--key", ink);
-          legend.append(s);
-        }
-        fig.append(legend);
-        const W = 320, L = 8, R = 8, T = 4, B = 20, BAND = 34;
-        const H = T + BAND * drawn.length + B;
-        const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
-        const x = (v) => L + (W - L - R) * Math.min(v, top) / top;
-        for (const t of ticks) {
-          root.append(svg("line", { class: "grid", x1: x(t), x2: x(t), y1: T, y2: H - B }));
-          const label = svg("text", { class: "tick", x: x(t), y: H - 5, "text-anchor": t === 0 ? "start" : t === top ? "end" : "middle" });
-          label.textContent = t + (t ? unit : "");
-          root.append(label);
-        }
-        for (const [i, g] of drawn.entries()) {
-          const y0 = T + BAND * i;
-          const label = svg("text", { class: "tick", x: L, y: y0 + 10 });
-          label.textContent = g.name;
-          root.append(label);
-          for (const [a, [armName, ink]] of ARMS.entries()) {
-            const fig = g[key][a];
-            if (!fig) continue;
-            const y = y0 + 18 + 8 * a;
-            root.append(svg("line", { class: "line", x1: x(fig.lo), x2: x(fig.hi), y1: y, y2: y, stroke: ink }));
-            root.append(svg("circle", { class: "dot" + (fig.n < FEW ? " is-few" : ""), cx: x(fig.value), cy: y, r: 3.5, fill: ink }));
-            const hit = svg("rect", { class: "hit", x: x(fig.lo) - 4, y: y - 5, width: Math.max(8, x(fig.hi) - x(fig.lo) + 8), height: 10 });
-            tipped(hit, say(fig), g.name + (g.scopedSeat ? " (" + g.scopedSeat + " seat only)" : "") + ", " + armName.toLowerCase() + ": " + plural(fig.n, "game", "games")
-              + ", " + g.from + " to " + g.to + ". The bar is the 95% interval.");
-            root.append(hit);
-          }
-        }
-        fig.append(root);
-        return fig;
-      };
-      // The scale fits the arms of ten games or more: a thinner arm's bar,
-      // faint, stops at the edge.
-      const tops = (key, unit, least) => {
-        const figs = drawn.flatMap((g) => g[key].filter(Boolean));
-        const held = figs.filter((f) => f.n >= FEW);
-        return ceiling(Math.max(0, ...(held.length ? held : figs).map((f) => f.hi)), unit, least);
-      };
-      const wonTop = tops("won", 10, 30), invadedTop = tops("invaded", 10, 40), citiesTop = tops("cities", 1, 4), scienceTop = tops("science", 20, 60);
-      const share = (v) => Math.round(v) + "%";
-      grid.replaceChildren(
-        bars("CIVVIS won", "won", wonTop, [0, wonTop / 2, wonTop],
-          (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
-        bars("Invaded before turn 100", "invaded", invadedTop, [0, invadedTop / 2, invadedTop],
-          (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
-        bars("Our cities at turn 50", "cities", citiesTop, [0, citiesTop / 2, citiesTop],
-          (f) => f.value.toFixed(1) + " cities (" + f.lo.toFixed(1) + "–" + f.hi.toFixed(1) + ")", ""),
-        bars("Our science a turn at turn 100", "science", scienceTop, [0, scienceTop / 2, scienceTop],
-          (f) => Math.round(f.value) + " science (" + Math.round(f.lo) + "–" + Math.round(f.hi) + ")", ""),
-      );
-      // The figures, every screen, newest first.
-      const table = el("table", "civ-gap-table");
-      const head = el("tr");
-      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 100", "On less off", "Science at 100", "On less off"]) {
-        const th = el("th", "", h);
-        th.scope = "col";
-        head.append(th);
-      }
-      const thead = el("thead");
-      thead.append(head);
-      const tbody = el("tbody");
-      const both = (pair, show) => pair.map((f) => (f ? show(f) : "–")).join(" / ");
-      const gap = (g, f) => (f ? (f.value > 0 ? "+" : "") + f.value.toFixed(1) + " (" + f.lo.toFixed(0) + " to " + f.hi.toFixed(0) + ")"
-        : g.won[0] && g.won[1] ? "too few games" : "–");
       // What a screen has told so far, and whether it can stop: a share won
       // WORTH points higher with the gene on is the least a screen is run to
       // find (about two-thirds of a Deity lane's own win rate).
@@ -3879,6 +3818,110 @@
         if (!Number.isFinite(more) || more > 2000) return "keep going: >2,000 more games an arm (near +" + WORTH + " threshold)";
         return "keep going: " + fmt(more) + " more games an arm";
       };
+      // What the chart is for: did the gene help. A row a gene, the newest
+      // first, and in each of four figures the difference it made, on less
+      // off, with its 95% range about a line at no change. Until 2026-12-22
+      // each arm was drawn by itself and the reader took one from the other,
+      // four of the six rows shown being screens of a few games.
+      const FIGURES = [
+        { name: "Games won", key: "won", unit: " points", good: 1, step: 10, digits: 1, worth: WORTH, say: (f) => Math.round(f.value) + "% of " + fmt(f.n) },
+        { name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1, step: 10, digits: 1, say: (f) => Math.round(f.value) + "% of " + fmt(f.n) },
+        { name: "Cities at turn 50", key: "cities", unit: "", good: 1, step: 0.5, digits: 1, say: (f) => f.value.toFixed(1) + " over " + plural(f.n, "game", "games") },
+        { name: "Science at turn 100", key: "science", unit: " a turn", good: 1, step: 10, digits: 1, say: (f) => Math.round(f.value) + " over " + plural(f.n, "game", "games") },
+      ];
+      const signed = (v, digits) => { const s = Math.abs(v).toFixed(digits); return Number(s) === 0 ? s : (v > 0 ? "+" : "−") + s; };
+      const read = (g) => g.seat || g;
+      const told = genes.filter((g) => read(g).wonGap), thin = genes.filter((g) => !read(g).wonGap);
+      for (const fig of FIGURES) {
+        const gaps = told.map((g) => read(g)[fig.key + "Gap"]).filter(Boolean);
+        fig.edge = ceiling(Math.max(0, ...gaps.map((f) => Math.max(-f.lo, f.hi))), fig.step, fig.step);
+      }
+      const row = (head) => el("div", "scr-row" + (head ? " is-head" : ""));
+      const list = [];
+      if (told.length) {
+        const head = row(true);
+        head.append(el("span", "scr-name", ""));
+        for (const fig of FIGURES) {
+          const cell = el("div", "scr-cell"), axis = el("div", "scr-axis");
+          axis.append(el("span", "", "−" + fig.edge), el("span", "", "0"), el("span", "", "+" + fig.edge));
+          cell.append(el("b", "", fig.name), axis);
+          head.append(cell);
+        }
+        list.push(head);
+      }
+      let ranges = 0, clear = 0;
+      const older = [], NEWEST = 6;
+      for (const [place, g] of told.entries()) {
+        const r = read(g), line = row(false), name = el("div", "scr-name", g.name), said = verdict(r);
+        name.append(el("small", /^won more|^invaded less/.test(said) ? "is-better" : /^won less|^invaded more/.test(said) ? "is-worse" : "", said),
+          el("small", "", fmt(r.won[0].n) + " off, " + fmt(r.won[1].n) + " on" + (g.seat ? ", " + g.seat.label + " seats only" : "") + " · " + (g.from === g.to ? g.from : g.from + "–" + g.to)));
+        line.append(name);
+        for (const fig of FIGURES) {
+          const f = r[fig.key + "Gap"], [off, on] = r[fig.key];
+          const cell = el("div", "scr-cell"), track = el("div", "scr-track");
+          const at = (v) => 50 + 50 * Math.max(-1, Math.min(1, v / fig.edge));
+          track.append(el("i"));
+          if (fig.worth && fig.worth < fig.edge) {
+            const mark = el("i", "is-worth");
+            mark.style.setProperty("--at", at(fig.worth) + "%");
+            track.append(mark);
+          }
+          if (f) {
+            ranges += 1;
+            const side = f.lo > 0 ? fig.good : f.hi < 0 ? -fig.good : 0;
+            if (side) { clear += 1; cell.classList.add(side > 0 ? "is-better" : "is-worse"); }
+            const range = el("u"), dot = el("em");
+            range.style.setProperty("--from", at(f.lo) + "%");
+            range.style.setProperty("--wide", at(f.hi) - at(f.lo) + "%");
+            dot.style.setProperty("--at", at(f.value) + "%");
+            track.append(range, dot);
+            tipped(track, signed(f.value, fig.digits) + fig.unit + " (" + signed(f.lo, fig.digits) + " to " + signed(f.hi, fig.digits) + ")",
+              g.name + ", " + fig.name.toLowerCase() + ", on less off, lane by lane. Every lane together: " + fig.say(off) + " off, " + fig.say(on) + " on.");
+          }
+          cell.append(el("b", "", fig.name + ", ±" + fig.edge), track, el("span", "", f ? signed(f.value, fig.digits) : "–"));
+          line.append(cell);
+        }
+        list.push(line);
+        if (place >= NEWEST && !everyScreen) { line.classList.add("is-older"); older.push(line); }
+      }
+      if (older.length) {
+        const all = el("button", "scr-all", "Show all " + fmt(told.length) + " genes");
+        all.type = "button";
+        all.addEventListener("click", () => {
+          everyScreen = true;
+          for (const line of older) line.classList.remove("is-older");
+          all.remove();
+        });
+        list.push(all);
+      }
+      if (ranges) {
+        list.push(el("p", "scr-luck", "Of the " + fmt(ranges) + " ranges drawn, " + fmt(clear) + (clear === 1 ? " leaves" : " leave") + " zero. With no gene doing anything, about "
+          + fmt(Math.max(1, Math.round(ranges / 20))) + " would."));
+      }
+      if (thin.length) {
+        const few = el("p", "scr-few");
+        few.append(el("b", "", "Too few games to tell: "), thin.map((g) => {
+          const n = read(g).won.map((f) => (f ? f.n : 0));
+          return g.name + (n[0] + n[1] ? " (" + n[0] + " off, " + n[1] + " on)" : " (no " + g.seat.label + " seat dealt it)");
+        }).join(", ") + ".");
+        list.push(few);
+      }
+      grid.replaceChildren(...list);
+      // The figures, every screen, newest first.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 100", "On less off", "Cities at 50", "On less off", "Science at 100", "On less off"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const share = (v) => Math.round(v) + "%";
+      const both = (pair, show) => pair.map((f) => (f ? show(f) : "–")).join(" / ");
+      const gap = (g, f) => (f ? (f.value > 0 ? "+" : "") + f.value.toFixed(1) + " (" + f.lo.toFixed(0) + " to " + f.hi.toFixed(0) + ")"
+        : g.won[0] && g.won[1] ? "too few games" : "–");
       for (const g of genes) {
         const tr = el("tr");
         // The verdict sits under the gene's name, so the table keeps its width.
@@ -3886,9 +3929,10 @@
         const said = g.seat ? "on " + g.seat.label + " seats, " + verdict(g.seat) : verdict(g);
         name.append(el("span", "civ-verdict", said), el("span", "civ-verdict", g.seats));
         tr.append(name);
-        for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.allWon, (f) => fmt(f.n)),
-          both(g.allWon, (f) => share(f.value)), gap(g, g.wonGap), both(g.allInvaded, (f) => share(f.value)), gap(g, g.invadedGap),
-          both(g.allScience, (f) => String(Math.round(f.value))), gap(g, g.scienceGap)]) {
+        for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
+          both(g.won, (f) => share(f.value)), gap(g, g.wonGap), both(g.invaded, (f) => share(f.value)), gap(g, g.invadedGap),
+          both(g.cities, (f) => f.value.toFixed(1)), gap(g, g.citiesGap),
+          both(g.science, (f) => String(Math.round(f.value))), gap(g, g.scienceGap)]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);

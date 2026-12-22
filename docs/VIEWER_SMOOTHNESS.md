@@ -221,6 +221,36 @@ from memory moved the layout to the next reader and saved nothing (a median of
 of a turn comes before its first write.
 ||||||| 7b55e54004
 
+### A turn draws only what shows (2026-12-22)
+
+With the two changes above in place, three parts of a turn's paint still did
+work nobody could see.
+
+- **Borders.** Every edge of a border was a line of its own with two round
+  ends, three times over (keyline and two lanes), and the ends were most of
+  what the canvas had to fill: 4.5 of the 6.9 ms its patches took to be drawn.
+  Edges that meet are now one line (`planetFrontierRuns`). A round join covers
+  what two round ends at one point do: of 492,096 inked pixels 0.6% differ by
+  more than 16 levels of 255 and 36 by more than 64, all of them edge softness.
+- **The minimap.** It drew 3,220 cells one by one. About 490 lie off the
+  square, which holds four fifths of the world, and about 1,220 are one colour,
+  open sea. The first are left out and the second are laid under the rest at
+  one stroke.
+- **Empire names.** Every territory was found again each turn to place them.
+  Some border moves on nearly every turn (154 of 159), but one empire's or two,
+  so a spectator's page keeps the rest (`planetEmpireLabelSpots`). 182 turns
+  gave the same names in the same places.
+
+| processor held to a quarter, alternate turns of one page | the whole turn, before | now |
+|---|---|---|
+| lean, 1366x768 | 53.3 ms | 49.0 ms |
+| lean, 1920x1080 at 1.25 | 74.4 ms | 68.1 ms |
+| full effects, 1366x768 | 47.5 ms | 43.6 ms |
+
+Set aside the same day: keeping the minimap's picture from turn to turn. A turn
+changes a median of 7 of its cells, but the turning globe moves the chart by
+1.3 px a turn and by 4.7 at most, so a kept picture would jump.
+
 Alternatives considered and set aside on 2026-11-29:
 
 - Pacing Max speed on slow machines: fewer hitches a second, same hitch.

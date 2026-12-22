@@ -1729,6 +1729,7 @@ const REDUCED_MOTION_QUERY = {matches:false};
 let COSR = 1, SINR = 0, state, globe = false, geometry = false, planetFallback = 0;
 let cam = {x:0, y:0, scale:1}, cameraFlight = null, cameraZoom = null;
 let watchedEmpireSubjectsCache = {};
+let planetFacingOwed = false;
 const key = pos => pos.join(",");
 const xy = ([c, r]) => [c - Math.floor(r / 2), r];
 const WW = () => state.map.width * S * SQ3;
@@ -1824,6 +1825,216 @@ check(planetFallback === 1 && cam.scale > 0, "a ready Pangaea globe frames land,
         done = subprocess.run([NODE, "-e", stubs + block + scenarios], capture_output=True,
                               text=True, timeout=20)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AWatchedGlobeOpensOnItsCivilizations(unittest.TestCase):
+    """Operator, 2026-12-22: "lets try to always roughly start the spinning
+    planet view on www.civvis.ai viewing a landmass with civs [...] sometimes
+    it starts viewing ocean and misses most of the game", and then "starting
+    viewing the right side of the major landmass might work well as the planet
+    spins".
+
+    A globe in the stage is half a world, and the whole-world shot used to face
+    the middle of the sheet whatever lay under it. These run the real framing
+    and the real camera arithmetic on a small globe of two continents with the
+    middle of the sheet in open ocean."""
+
+    def test_the_whole_world_shot_faces_the_land_most_civilizations_live_on(self):
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        start = camera.index("function fitPlanetView()")
+        framing = camera[start:camera.index("function setFullWorldView()", start)]
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def between(first: str, after: str) -> str:
+            begin = app.index(first)
+            return app[begin:app.index(after, begin)]
+
+        arithmetic = (
+            between("function planetCameraBase()", "// A ground plane can be foreshortened")
+            + between("function planetTiltBasis(", "function planetCamera()")
+            + between("const dot3 = ", "// The globe's radius on screen")
+            + between("function planetSpin(", "// The axis and angle that move the surface")
+            + between("function statePlayerAnchor(", "function observedPlayerAnchors()")
+        )
+        stubs = r"""
+const S = 25, SQ3 = Math.sqrt(3), COLUMNS = 72, ROWS = 19;
+let state = null, PLANET = null, geometry = true, chart = false;
+let WORLD_SPIN = false, turns = true;
+let cam = {x:0, y:0, scale:1, rot:0, tilt:0}, cameraFlight = null, cameraZoom = null;
+const key = pos => pos.join(",");
+const WW = () => S * SQ3 * state.map.width;
+const isWater = tile => ["ocean", "coast", "lake"].includes(tile.terrain);
+const planetMap = () => true;
+const planetReady = () => geometry;
+const planetMainUsesChart = () => chart;
+const clampCameraTilt = tilt => tilt;
+const spinAvailable = () => turns;
+const observedFrameRect = () => ({left:0, right:900, top:0, bottom:700});
+const planetScaleClamp = scale => scale;
+const clearCameraInertia = () => {};
+const skyReturnHome = () => {};
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+const RAD = Math.PI / 180;
+// A globe ruled every five degrees of longitude and ten of latitude. Column 36
+// is longitude zero: the middle of the sheet, where every world used to open.
+const column = longitude => Math.round((longitude + 180) / 5) % COLUMNS;
+const row = latitude => Math.round((90 - latitude) / 10);
+const at = (longitude, latitude = 0) => [column(longitude), row(latitude)];
+function globe() {
+  const cells = new Map();
+  for (let c = 0; c < COLUMNS; c++) for (let r = 0; r < ROWS; r++) {
+    const longitude = (5 * c - 180) * RAD, latitude = (90 - 10 * r) * RAD;
+    const nbrs = [[(c + 1) % COLUMNS, r], [(c + COLUMNS - 1) % COLUMNS, r]];
+    if (r > 0) nbrs.push([c, r - 1]);
+    if (r < ROWS - 1) nbrs.push([c, r + 1]);
+    cells.set(key([c, r]), {pos:[c, r], nbrs:nbrs.map(key),
+      center:[Math.cos(latitude) * Math.cos(longitude), Math.cos(latitude) * Math.sin(longitude),
+              Math.sin(latitude)]});
+  }
+  return {cells};
+}
+// `lands` are [west, east, south, north] in degrees; a civilization is the
+// places its cities stand, or with none, where its settler is.
+function world(lands, civs, extras = {}) {
+  const tiles = [];
+  for (let c = 0; c < COLUMNS; c++) for (let r = 0; r < ROWS; r++) {
+    const longitude = 5 * c - 180, latitude = 90 - 10 * r;
+    const dry = lands.some(([west, east, south, north]) =>
+      longitude >= west && longitude <= east && latitude >= south && latitude <= north);
+    tiles.push({pos:[c, r], terrain:dry ? "plains" : "ocean"});
+  }
+  const cities = [], units = [];
+  civs.forEach((civ, id) => {
+    for (const place of civ.cities || []) cities.push({owner:id, pos:at(...place), is_capital:!cities.some(c => c.owner === id)});
+    if (civ.settler) units.push({owner:id, pos:at(...civ.settler)});
+  });
+  return {spectate:true, view_player:null, map:{width:COLUMNS, height:ROWS, tiles}, cities, units,
+          players:civs.map((civ, id) => ({id, alive:civ.alive !== false, is_minor:!!civ.minor})), ...extras};
+}
+const facing = () => cam.x / WW() * 360 - 180;
+const near = (degrees, wanted, slack = 2.01) =>
+  Math.abs(((degrees - wanted + 540) % 360) - 180) <= slack;
+function open(next) { state = next; cam.x = -1; fitPlanetView(); return facing(); }
+PLANET = globe();
+
+// Two continents and an ocean under the middle of the sheet. Three peoples
+// live on the eastern one and one on the western.
+const EAST = [70, 130, -30, 30], WEST = [-100, -40, -30, 30];
+const start = () => world([EAST, WEST], [
+  {settler:[80, 0]}, {settler:[100, 10]}, {settler:[120, -10]}, {settler:[-70, 0]},
+]);
+check(near(open(start()), 100), "a world held still does not face the land most of its civilizations live on: " + facing());
+check(cam.y === S * 1.5 * (ROWS - 1) / 2, "the camera left the equator");
+
+// A world about to turn opens east of that, by as far east as they reach: the
+// easternmost of them is in the middle of the picture.
+WORLD_SPIN = true;
+check(near(open(start()), 120), "a turning world does not open on the east side of that land: " + facing());
+const wide = world([[20, 170, -40, 40], WEST], [
+  {settler:[50, 0]}, {settler:[100, 0]}, {settler:[150, 0]}, {settler:[-70, 0]},
+]);
+check(near(open(wide), 145), "a wider land is not met further east, or is met past forty-five degrees: " + facing());
+// Never so far that the bearing itself has left the middle of the picture.
+const ring = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-175, 0]},
+]);
+check(near(open(ring), 145, 4.01), "the lead is not held to forty-five degrees: " + facing());
+// Ground already behind the world is not what the opening is waiting for.
+const behind = world([[-180, 175, -20, 20]], [
+  {settler:[95, 0]}, {settler:[100, 0]}, {settler:[105, 0]}, {settler:[-140, 0]},
+]);
+check(near(open(behind), 115), "ground behind the world pulled the opening east: " + facing());
+// One city is still arriving rather than already leaving.
+check(near(open(world([EAST], [{cities:[[100, 0]]}])), 115), "a single city is centred and so already leaving: " + facing());
+// Ground beside a pole hardly moves, and asks for no more lead than that.
+check(near(open(world([[70, 130, -30, 80]], [{settler:[100, 0]}, {settler:[160, 80]}])), 115, 4.01),
+      "ground at the pole dragged the opening east: " + facing());
+// The control turned off, a reader who asked for less motion, a watched seat:
+// nothing is going to carry the ground anywhere, so it is simply faced.
+turns = false;
+check(near(open(start()), 100), "a world that cannot turn opens off its own bearing: " + facing());
+turns = true; WORLD_SPIN = false;
+
+// The same number of peoples on each: the larger land has it.
+const even = world([[70, 130, -30, 30], [-100, -80, -10, 10]], [{settler:[-90, 0]}, {settler:[100, 0]}]);
+check(near(open(even), 100), "an even count is not settled by the size of the land: " + facing());
+// More peoples outweigh more cities: two capitals against one empire of three.
+const crowded = world([EAST, WEST], [
+  {cities:[[-90, 0], [-70, 0], [-50, 0]]}, {cities:[[95, 0]]}, {cities:[[105, 0]]},
+]);
+check(near(open(crowded), 100), "the land with more cities beat the land with more civilizations: " + facing());
+// Land is what is looked for: two peoples afloat do not outweigh one ashore.
+const afloat = world([EAST], [{settler:[-60, 0]}, {settler:[-60, 0]}, {settler:[100, 0]}]);
+check(near(open(afloat), 100), "peoples at sea were counted as a landmass: " + facing());
+// A founded civilization is its cities, wherever its units have wandered, and
+// the fallen and the city-states are nobody's reason to look anywhere.
+const settled = world([EAST, WEST], [
+  {cities:[[-100, 0], [-60, 0], [-50, 0], [-40, 0]], settler:[100, 0]},
+  {cities:[[-45, 0]]}, {settler:[80, 0]},
+  {settler:[100, 0], alive:false}, {cities:[[110, 0], [120, 10]], minor:true},
+]);
+settled.units.push({owner:0, pos:at(120, 0)});
+check(near(open(settled), -52, 4.01), "an empire is not all of its cities, or the land they stand on lost to a wandering unit, the fallen or a city-state: " + facing());
+// Watching through one seat's eyes, the world is framed on that seat's land.
+check(near(open({...start(), view_player:3}), -70), "one seat's world does not face that seat: " + facing());
+// What a seat has not seen is not land, and joins no two lands into one.
+const charted = world([EAST, [135, 170, -30, 30]], [{settler:[80, 0]}, {settler:[80, 0]}, {settler:[80, 0]},
+                                                    {cities:[[90, 0], [110, 0], [160, 0]]}], {view_player:3});
+for (const tile of charted.map.tiles)
+  if (tile.pos[0] >= column(135) && tile.pos[0] <= column(145)) tile.terrain = "unknown";
+check(near(open(charted), 100), "ground nobody has seen joined two lands: " + facing());
+// A people still at sea have no land to be counted on and are faced as they are.
+check(near(open(world([WEST], [{settler:[40, 0]}])), 40), "a people at sea are not faced: " + facing());
+
+// The camera's own pitch looks further up the same meridian, and a rolled
+// camera is still asked which bearing shows the most of them.
+cam.tilt = .5;
+check(near(open(start()), 100), "the pitch moved the bearing: " + facing());
+cam.rot = Math.PI / 3;
+const rolled = open(start());
+const shown = longitude => {
+  const out = planetTiltBasis(planetViewBasis({...planetCameraBase(), longitude:longitude * RAD})).out;
+  return [80, 100, 120].reduce((sum, where, index) =>
+    sum + dot3(out, PLANET.cells.get(key(at(where, [0, 10, -10][index]))).center), 0);
+};
+check(shown(rolled) > 2.4, "a rolled camera does not face them squarely: " + shown(rolled));
+for (const aside of [-30, -20, -10, 10, 20, 30])
+  check(shown(rolled) > shown(rolled + aside), `a pitched and rolled camera sees more of them ${aside} degrees round`);
+// A camera looking straight down the pole has nothing carried across it.
+cam.rot = 0; cam.tilt = Math.PI / 2; WORLD_SPIN = true;
+check(near(open(start()), 0, .01), "a camera over the pole chose a bearing: " + cam.x);
+cam.tilt = 0; WORLD_SPIN = false;
+// A chart is flat on the stage whatever the pitch, and is centred the same way.
+chart = true; cam.tilt = .5;
+check(near(open(start()), 100), "the chart is not centred on them: " + facing());
+chart = false; cam.tilt = 0;
+
+// Nobody to face leaves the old opening, and so does a globe whose cells have
+// not arrived, which owes the frame until they have.
+check(near(open(world([EAST], [{alive:false, settler:[100, 0]}])), 0, .01), "an empty world left the middle of the sheet");
+check(!planetFacingOwed, "a globe with its cells owes a frame");
+geometry = false;
+check(near(open(start()), 0, .01) && planetFacingOwed, "a globe without its cells does not wait for them");
+geometry = true;
+check(near(open(start()), 100) && !planetFacingOwed, "the frame owed was not paid when the cells arrived");
+"""
+        done = subprocess.run([NODE, "-e", stubs + arithmetic + framing + scenarios],
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_the_frame_owed_is_taken_when_the_globe_arrives(self):
+        """`fitPlanetView` owes the frame while the cells are missing; the two
+        ends of that are in different scripts, so each is held here."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = app.index("async function ensurePlanetGeometry()")
+        arrival = app[start:app.index("\n}\n", start)]
+        self.assertRegex(arrival, r"if \([^{;]*\bplanetFacingOwed\b[^{;]*\)\s*setObservedPlayersView\(false\);")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        start = camera.index("function setObservedPlayersView(smooth = false)")
+        self.assertIn("planetFacingOwed = false;", camera[start:camera.index("\n}\n", start)])
 
 
 VICTORY_FIT_SCENARIOS = r"""
@@ -3023,6 +3234,13 @@ expect(hurried.labelPause === SKY_LABEL_PAUSE, "a hurried launch took its name a
         project = source[start:source.index("// ------------------------------------------------------- turning it by hand", start)]
         start = source.index("const PLANET_MAJOR_CITY_LABEL_SCALE")
         names = source[start:source.index("// While the GPU turns the ground on every display refresh", start)]
+        # Where each territory's name belongs is worked out in the setup script.
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        ground = setup[setup.index("let PLANET_EMPIRE_GROUND = null;"):]
+        for name in ("planetEmpireLabelSpots", "planetEmpireGroundSpots"):
+            start = ground.index(f"function {name}(")
+            names += "\n" + ground[start:ground.index("\n}\n", start) + 3]
+        names += "\nlet PLANET_EMPIRE_GROUND = null;\n"
         scenarios = r'''
 let T = 1000;
 const performance = {now:() => T};
