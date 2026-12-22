@@ -73,7 +73,7 @@ def function(script: str, name: str) -> str:
 
 
 def node(script: str):
-    out = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
 
 

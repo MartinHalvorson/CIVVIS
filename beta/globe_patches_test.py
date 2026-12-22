@@ -7,6 +7,7 @@ that reaches past the changed cells. Run the actual invalidation and upload
 loop in Node with a recording WebGL context.
 """
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import unittest
@@ -565,6 +566,29 @@ assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bak
 assert.deepEqual([...live], [map.lines]);
 """)
 
+    def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
+        # The rule of the language that kept the lean globe's overlay from ever
+        # linking: the stand-in for WebGL below links whatever it is given.
+        source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js"))
+        shaders = dict(re.findall(r"const (\w+_[VF]S) = `(.*?)`", source, re.S))
+        kind = lambda type_: "int" if re.match(r"u?int|[iu]vec", type_) else "float"
+
+        def precisions(text, defaults):
+            defaults = {**defaults, **{type_: how for how, type_ in re.findall(r"precision (\w+) (float|int);", text)}}
+            return {name: how or defaults[kind(type_)] for how, type_, name in
+                    re.findall(r"uniform (?:(highp|mediump|lowp) )?(\w+) (\w+)", text) if "sampler" not in type_}
+
+        pairs = [name[:-3] for name in shaders if name.endswith("_VS") and name[:-3] + "_FS" in shaders]
+        self.assertGreaterEqual(len(pairs), 5)
+        shared = 0
+        for name in pairs:
+            vertex = precisions(shaders[name + "_VS"], {"float": "highp", "int": "highp"})
+            fragment = precisions(shaders[name + "_FS"], {"float": None, "int": "mediump"})
+            for uniform in vertex.keys() & fragment.keys():
+                shared += 1
+                self.assertEqual(vertex[uniform], fragment[uniform], f"{name}: {uniform}")
+        self.assertGreaterEqual(shared, 2)
+
     def test_webgl_globe_overlay_batching_and_incremental_sheet_sync(self):
         setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
         overlay_src = between(
@@ -581,7 +605,7 @@ const anim = { blasts: [] };
 state = { arena_flags: [] };
 const MAPW = 1000, MAPH = 700, DPR = 1.25;
 let khrDone = false, linkChecks = 0, depthMaskCalls = 0;
-const draws = [], uploads = [], pixelStores = [];
+const draws = [], uploads = [], pixelStores = [], sent = [];
 const scratchCanvases = [];
 const document = {
   createElement(tag) {
@@ -608,7 +632,7 @@ const gl = {
     return true;
   },
   getUniformLocation(p, name) { return name; },
-  createBuffer() { return {}; }, bindBuffer() {}, bufferData() {},
+  createBuffer() { return {}; }, bindBuffer() {}, bufferData(t, data) { sent.push(Array.from(data)); },
   createVertexArray() { return {}; }, bindVertexArray() {},
   enableVertexAttribArray() {}, vertexAttribPointer() {}, vertexAttribDivisor() {},
   createTexture() { return { id: uploads.length + 1 }; }, bindTexture() {}, texParameteri() {},
@@ -633,7 +657,7 @@ assert.equal(linkChecks, 0);
 assert.equal(planetGpuOverlayBegin(gpu, true), false);
 assert.equal(linkChecks, 0);
 
-// 2. Frame 3: programs ready, 1x1 seed textures created, batch all 5 overlay layers into 5 draw calls.
+// 2. Frame 3: programs ready, 1x1 seed textures created, batch all 5 overlay layers into 4 draw calls.
 khrDone = true;
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
 assert.equal(linkChecks, 3);
@@ -643,7 +667,7 @@ const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, se
 const unitSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 32, h: 32 }] };
 assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 100, 100, 24, 24, 1), true);
 assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 200, 120, 16, 16, 0.78), true);
-planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5);
+planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5, [false, true]);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20), true);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 180, 150, 20, 20), true);
 // Pause for a clipped/natural-wonder unit: must decline while paused, resume after.
@@ -657,13 +681,19 @@ planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
 planetGpuOverlayQueueHealth(180, 160, 16, 3, 1, 0.20, "#f04f3f", 0.5);
 assert.equal(planetGpuOverlayQueueRim(500, 350, 280), true);
 
+sent.length = 0;
 planetGpuOverlayFlush();
 assert.equal(depthMaskCalls, 0);
+// A step that goes on from the one before it says so, and does not ink their shared end twice.
+const near = (got, want) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 1e-6), `${got}`);
+near(sent[1].filter((_, i) => i % 9 === 8), [2.2, -2.2, 1.1, -1.1]);
+// Flags and bars go in the order they were painted: textured (0) flags, then solid (-1) bars.
+assert.deepEqual(sent[2].filter((_, i) => i % 12 === 6).map(u => u < 0 ? "bar" : "flag"),
+  ["flag", "flag", "flag", "bar", "bar", "bar", "bar", "bar", "bar", "bar", "bar"]);
 assert.deepEqual(draws.splice(0), [
   ["inst", 4, 2], // 2 city badges
   ["inst", 4, 4], // 2 tail segs x (trim + fill)
-  ["inst", 4, 3], // 3 unit flags
-  ["inst", 4, 8], // 8 health bar rects
+  ["inst", 4, 11], // 3 unit flags and 8 health bar rects, in one ordered batch
   ["arr", 4],     // 1 atmosphere rim quad
 ]);
 assert.deepEqual(uploads.splice(0), [["full", 512, 512], ["full", 512, 512]]);
@@ -688,6 +718,20 @@ planetGpuOverlayFlush();
 assert.deepEqual(uploads.splice(0), [["sub", 32, 0, 32, 32]]);
 assert.equal(scratchCanvases[0].width, 1);
 assert.equal(scratchCanvases[0].height, 1);
+
+// A unit that stands over another covers its bar too, and bars alone need no sheet of flags.
+sent.length = 0;
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
+planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 158, 150, 20, 20);
+planetGpuOverlayFlush();
+assert.deepEqual(sent[0].filter((_, i) => i % 12 === 6).map(u => u < 0 ? "bar" : "flag"), ["flag", "bar", "bar", "flag"]);
+draws.length = 0;
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
+planetGpuOverlayFlush();
+assert.deepEqual(draws.splice(0), [["inst", 4, 2]]);
 
 // 5. Interactive/non-spectator/non-lean gates cleanly decline overlay.
 assert.equal(planetGpuOverlayBegin(gpu, false), false);
