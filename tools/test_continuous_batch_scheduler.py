@@ -1102,7 +1102,8 @@ class ProfileGuidedBuild(unittest.TestCase):
                 "build instrumented gene_screen", "play gene_screen's training games",
                 "merge gene_screen's profile", "build pinned gene_screen"])
             self.assertEqual(calls[0][0], [*self.BUILD, "--jobs", "3"])
-            self.assertEqual(calls[0][1], {"RUSTFLAGS": f"-Cprofile-generate={work / 'raw'}",
+            self.assertEqual(calls[0][1], {"CARGO_PROFILE_RELEASE_PANIC": "abort",
+                                           "RUSTFLAGS": f"-Cprofile-generate={work / 'raw'}",
                                            "CARGO_TARGET_DIR": str(work / "instrumented")})
             self.assertEqual(calls[1][0][0], str(work / "instrumented" / "release" / "gene_screen"))
             self.assertIn("--quiet", calls[1][0])
@@ -1110,7 +1111,8 @@ class ProfileGuidedBuild(unittest.TestCase):
                                            str(work / "raw")])
             # The binary the batch pins is the ordinary path, built from the profile.
             self.assertEqual(calls[3][0], [*self.BUILD, "--jobs", "3"])
-            self.assertEqual(calls[3][1], {"RUSTFLAGS": f"-Cprofile-use={work / 'merged.profdata'}"})
+            self.assertEqual(calls[3][1], {"CARGO_PROFILE_RELEASE_PANIC": "abort",
+                                           "RUSTFLAGS": f"-Cprofile-use={work / 'merged.profdata'}"})
 
     def test_a_failed_step_falls_back_to_the_plain_build(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -1126,7 +1128,7 @@ class ProfileGuidedBuild(unittest.TestCase):
                     mock.patch("builtins.print"):
                 built = scheduler.build_gene_screen(Path(raw), None, profdata=Path("/tools/llvm-profdata"))
             self.assertEqual(built, "plain")
-            self.assertEqual(calls[-1], (self.BUILD, None, "build pinned gene_screen"))
+            self.assertEqual(calls[-1], (self.BUILD, scheduler.PINNED_BUILD_ENV, "build pinned gene_screen"))
 
     def test_without_the_tool_it_is_the_plain_build(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -1143,7 +1145,8 @@ class ProfileGuidedBuild(unittest.TestCase):
                     mock.patch.object(scheduler, "llvm_profdata", return_value=None), \
                     redirect_stdout(said):
                 built = scheduler.build_gene_screen(Path(raw), 2)
-            self.assertEqual((built, calls), ("plain", [([*self.BUILD, "--jobs", "2"], None)]))
+            self.assertEqual((built, calls), (
+                "plain", [([*self.BUILD, "--jobs", "2"], scheduler.PINNED_BUILD_ENV)]))
             # A plain build is a slower batch; the log says so and how to fix it.
             self.assertIn("without a profile", said.getvalue())
             self.assertIn("rustup component add llvm-tools", said.getvalue())

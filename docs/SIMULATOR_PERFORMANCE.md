@@ -38,6 +38,30 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-22: how the tournament binary is built, on mbp-m5-pro-64
+
+Four ways to build the same `gene_screen`, each played against its control on
+the same seeds with both arms running at once, so that other load falls on
+both. Every pair played identical games. The first three rows differ from
+their control in one option only.
+
+| Build option | Control | Pairs x games | Instructions | Cycles (standard error) |
+|---|---|---:|---:|---:|
+| Profile-guided | plain release | 16 x 3 | -11.0% | -6.4% (0.17) |
+| `panic=abort` | plain `ci` | 18 x 3 | -1.2% | -1.4% (0.13) |
+| `panic=abort` | profile-guided | 15 x 3 | -2.9% | **-1.8% (0.09)** |
+| `-Ctarget-cpu=native` | plain `ci` | 18 x 3 | | +0.2% |
+
+`tools/continuous_batch_scheduler.py` now builds the pinned binary with a
+profile and `panic=abort` together. Only that build aborts. `Cargo.toml` is
+unchanged, because the server and `defence_replay` catch panics and must go on
+doing so. A batch loses nothing: a panicking game already ended its segment,
+and finished games are written straight to the file, with no buffer to flush.
+
+Two things that did not help: mimalloc 2 in place of 3 (+0.1% cycles, 0.21;
+15 x 3), and nine one-thread processes in place of nine threads of one process
+(four alternating rounds of 36 games; neither was faster in every round).
+
 ## 2026-12-16: seven speed changes that save 0.2% between them, and the count that shows it
 
 Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or
