@@ -2386,6 +2386,32 @@ fn saved_envoys_work_the_takeover_moves_toward_the_tier_the_save_awaits() {
 }
 
 #[test]
+fn the_bank_does_not_hold_an_envoy_that_has_its_work() {
+    // `bank-envoys` is on in every seat. Hattusa's takeover is six envoys away
+    // and Geneva's ten; Zanzibar is securely ours past its last tier.
+    let board = |rival: i64| {
+        let (mut g, states) = envoy_dividend_board(10);
+        g.players[0].envoys = vec![(states[0], 3), (states[1], 3), (states[2], 6)];
+        g.players[1].envoys = vec![(states[0], rival), (states[1], rival + 4)];
+        g.players[0].envoys_free = 2;
+        (g, states)
+    };
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.enable_saved_envoys_work_the_takeover();
+    ai.enable_bank_envoys();
+    let (mut g, states) = board(8);
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.players[0].envoys_free, 0, "both envoys are placed");
+    assert_eq!(g.envoys_at(0, states[0]), 5, "on the nearest takeover");
+
+    // With no city-state worth working toward, the bank still holds them.
+    let (mut g, _) = board(100);
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.players[0].envoys_free, 2);
+}
+
+#[test]
 fn saved_envoys_work_the_takeover_encoding_ranks_nearest_first() {
     let near = AdvancedAi::saved_envoy_work_encoding(Some(2), -300);
     let far = AdvancedAi::saved_envoy_work_encoding(Some(9), 400);
