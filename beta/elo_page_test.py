@@ -435,6 +435,22 @@ class Verified(unittest.TestCase):
         self.assertTrue(math.isfinite(alone["holy"]["elo"]))
         self.assertGreater(alone["holy"]["elo"], 1000.0)
 
+    def test_symmetric_prior_rates_identical_zero_win_anchor_and_mod_equally(self):
+        # When both Lv 4 Prince and a Lv 4 mod go 0-20 against our agent, the
+        # symmetric prior must treat them identically instead of inflating
+        # Prince above the mod (and above a Lv 5 King that actually won games).
+        games = (
+            self.games("holy", 4, 20, 20)
+            + [{**g, "mod": "real-strategy"} for g in self.games("holy", 4, 20, 20)]
+            + self.games("holy", 5, 16, 20)
+        )
+        fitted = elo_page.fit_verified(games)
+        levels = {l["level"]: l for l in fitted["levels"]}
+        mod = fitted["mods"][0]
+        self.assertEqual(levels[4]["elo"], 1000.0)
+        self.assertAlmostEqual(mod["elo"], 1000.0, delta=0.5)
+        self.assertGreater(levels[5]["elo"], levels[4]["elo"] + 200)
+
     def test_each_category_from_its_own_games_of_the_last_thirty_days(self):
         games = sorted(
             self.games("holy", 4, 10, 60, table="off") + self.games("holy", 8, 5, 60, table="off")

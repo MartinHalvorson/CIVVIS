@@ -756,7 +756,7 @@ class Drawn(unittest.TestCase):
                                   "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
         self.assertEqual(said[10], "Lv 9\nScale of cheating 5: 5 steps of the bonuses Civilization VI hands its own AI, one more "
                                   "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
-        self.assertEqual(said[11], "Mods of Civilization VI’s AI: none is rated yet")
+        self.assertEqual(said[11], "Mods of Civilization VI’s AI: rated on Home and Tournaments")
         self.assertEqual(drawn["cells"][11][2][:39], "AI mods rated on Home and Tournaments:\n")
         self.assertIn("RHAI v3.2.8", drawn["cells"][11][2])
         self.assertIn("RHAI v5.222 Beta", drawn["cells"][11][2])
