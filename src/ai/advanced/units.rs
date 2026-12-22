@@ -1748,7 +1748,7 @@ impl AdvancedAi {
                 pool.map_owned(inputs, move |(mut board, action)| {
                     let (attack, applied) =
                         Self::tactical_attack_result_in(&mut board, pid, uid, &action, &plan);
-                    (
+                    Some((
                         attack.value,
                         attack.eliminates_enemy_unit,
                         attack.attacker_survives,
@@ -1760,7 +1760,8 @@ impl AdvancedAi {
                             uid,
                             &action,
                         ),
-                    )
+                        true,
+                    ))
                 })
             }
             _ => candidates
@@ -1769,7 +1770,17 @@ impl AdvancedAi {
                     let mut board = g.speculative_clone();
                     let (attack, applied) =
                         Self::tactical_attack_result_in(&mut board, pid, uid, action, plan);
-                    (
+                    // Check finisher reach survival on the already-applied
+                    // `board` BEFORE paying for the two-ply forcing-reply
+                    // search and without cloning/applying a second time.
+                    if self.victory_planning
+                        && attack.eliminates_enemy_unit
+                        && (!matches!(applied, AppliedAttack::Applied)
+                            || !self.finisher_survives_reach(&board, pid, uid))
+                    {
+                        return None;
+                    }
+                    Some((
                         attack.value,
                         attack.eliminates_enemy_unit,
                         attack.attacker_survives,
@@ -1781,7 +1792,8 @@ impl AdvancedAi {
                             uid,
                             action,
                         ),
-                    )
+                        false,
+                    ))
                 })
                 .collect(),
         };
@@ -1794,18 +1806,21 @@ impl AdvancedAi {
             .and_then(|cid| g.cities.get(&cid))
             .filter(|city| city.owner != pid && g.is_at_war(pid, city.owner))
             .map(|city| city.pos);
-        for (
-            order,
-            (
-                (pos, action),
-                (attack_value, eliminates_enemy_unit, attacker_survives, reply_penalty),
-            ),
-        ) in candidates.into_iter().zip(evaluations).enumerate()
-        {
+        for (order, ((pos, action), eval)) in candidates.into_iter().zip(evaluations).enumerate() {
+            let Some((
+                attack_value,
+                eliminates_enemy_unit,
+                attacker_survives,
+                reply_penalty,
+                needs_finisher_check,
+            )) = eval
+            else {
+                continue;
+            };
             // The immediate-kill pass and the ordinary tactical ladder must
             // agree: declining a poisoned finish above is useless if this
             // second path immediately takes it through its kill override.
-            if self.victory_planning && eliminates_enemy_unit {
+            if needs_finisher_check && self.victory_planning && eliminates_enemy_unit {
                 let mut after = g.speculative_clone();
                 if after.apply(pid, &action).is_err()
                     || !self.finisher_survives_reach(&after, pid, uid)
