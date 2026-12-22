@@ -472,6 +472,7 @@
   .gen-tile-value { margin: 2px 0 0; color: var(--text); font-size: 20px; font-weight: 700; line-height: 1.2; }
   .gen-tile.is-week .gen-tile-value { color: #fff; font-size: 30px; line-height: 1.1; }
   .gen-tile-more { margin: 2px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
+  .gen-tile-more[data-pct]::after { content: attr(data-pct); margin-left: 5px; color: var(--muted); font-weight: 600; }
   .gen-tile-more:empty { display: none; }
   /* More games than the week before, or fewer: the arrow says which and is
      the only thing coloured; the words beside it say it too. */
@@ -493,6 +494,8 @@
   .gen-area { fill: var(--c); fill-opacity: 0.1; }
   .gen-bar { fill: var(--c); }
   .gen-bar.is-on { fill: color-mix(in srgb, var(--c) 70%, #fff); }
+  .gen-bar.is-partial { fill-opacity: 0.42; stroke: var(--c); stroke-width: 1.25; stroke-dasharray: 2.5 2; }
+  .gen-avg { fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round; pointer-events: none; }
   .gen-dot { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
   .gen-cross { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
   .gen-tip {
@@ -637,7 +640,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      How many games are played, over time: CIVVIS self-play games, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, and Dev Playtesting.
+      How many games are played over time across CIVVIS self-play, Firaxis self-play, Single Player Benchmarking, Hotseat Testing, Dev Playtesting, and Centaur Games.
     </p>
 
     <!-- The record. `beta/publish.sh` fills the `general-data` slot below
@@ -871,13 +874,18 @@
       const part = data[key], card = document.getElementById(id);
       if (!card || !part || typeof part !== "object") continue;
       const hasDaily = Array.isArray(part.daily) && part.daily.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(part.from));
-      const daily = hasDaily ? part.daily.map(count) : [], rolling = [];
-      let sum = 0;
-      daily.forEach((games, at) => { sum += games - (at >= span ? daily[at - span] : 0); rolling.push(sum); });
+      const daily = hasDaily ? part.daily.map(count) : [], rolling = [], cumulative = [];
+      let sum = 0, running = 0;
+      daily.forEach((games, at) => {
+        sum += games - (at >= span ? daily[at - span] : 0);
+        running += games;
+        rolling.push(sum);
+        cumulative.push(running);
+      });
       const week = Number.isFinite(part.week) ? count(part.week) : sum;
       if (rolling.length) rolling[rolling.length - 1] = week;
       cards.push({
-        card, daily, rolling, week, prior: count(part.prior), total: count(part.total), undated: count(part.undated),
+        card, daily, rolling, cumulative, week, prior: count(part.prior), total: count(part.total), undated: count(part.undated),
         first: hasDaily ? Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10)) : null,
         plot: card.querySelector(".gen-plot"), svg: card.querySelector(".gen-plot svg"), tip: card.querySelector(".gen-tip"),
         none: card.querySelector(".gen-none"),
@@ -896,8 +904,14 @@
         return tile(name).querySelector(".gen-tile-more");
       };
       const more = put("is-week", `Last ${span} days`, c.week), moved = c.week - c.prior;
-      if (moved) more.append(el("span", moved > 0 ? "gen-up" : "gen-down", moved > 0 ? "▲" : "▼"), `${fmt(Math.abs(moved))} ${moved > 0 ? "more" : "fewer"} than the ${span} days before`);
-      else more.textContent = `the same as the ${span} days before`;
+      if (moved) {
+        more.append(el("span", moved > 0 ? "gen-up" : "gen-down", moved > 0 ? "▲" : "▼"), `${fmt(Math.abs(moved))} ${moved > 0 ? "more" : "fewer"} than the ${span} days before`);
+        if (c.prior > 0) {
+          const pct = `${moved > 0 ? "+" : ""}${Math.round((100 * moved) / c.prior)}%`;
+          more.dataset.pct = `(${pct})`;
+          more.title = `${pct} vs the prior ${span} days (${fmt(c.week)} vs ${fmt(c.prior)})`;
+        }
+      } else more.textContent = `the same as the ${span} days before`;
       put("is-prior", `The ${span} days before`, c.prior);
       put("is-total", "All time", c.total).textContent = c.first !== null ? `since ${long(c.first)}` : "no dated games yet";
       const undated = c.card.querySelector(".gen-undated");
@@ -975,17 +989,25 @@
           svg("circle", { class: "gen-dot", cx: x(shown - 1), cy: y(values[shown - 1]), r: 4 }));
       } else {
         // A day a bar: no wider than 24px, square on the baseline and
-        // rounded at its top, the panel showing between two.
+        // rounded at its top, the panel showing between two. The rightmost
+        // UTC day is still in progress and styled distinctly; a dashed 7-day
+        // daily-average line overlays the trend.
         const wide = Math.max(1, Math.min(24, slot - (slot >= 5 ? 2 : slot >= 2.5 ? 1 : 0)));
         const bars = svg("g");
+        const avgPts = [];
         values.forEach((value, at) => {
+          const idx = start + at;
+          const denom = Math.min(span, idx + 1);
+          avgPts.push(`${x(at).toFixed(1)},${y(Math.min(top, c.rolling[idx] / denom)).toFixed(1)}`);
           if (!value) return;
           const tall = Math.max(1, y(0) - y(value)), round = Math.min(4, wide / 2, tall), x0 = x(at) - wide / 2, y0 = y(0) - tall;
-          const bar = svg("path", { class: "gen-bar", "data-at": at, d: `M${x0},${y(0)}V${y0 + round}Q${x0},${y0} ${x0 + round},${y0}H${x0 + wide - round}Q${x0 + wide},${y0} ${x0 + wide},${y0 + round}V${y(0)}Z` });
+          const partial = idx === days - 1 ? " is-partial" : "";
+          const bar = svg("path", { class: "gen-bar" + partial, "data-at": at, d: `M${x0},${y(0)}V${y0 + round}Q${x0},${y0} ${x0 + round},${y0}H${x0 + wide - round}Q${x0 + wide},${y0} ${x0 + wide},${y0 + round}V${y(0)}Z` });
           c.bars[at] = bar;
           bars.append(bar);
         });
         c.svg.append(bars);
+        if (avgPts.length > 1) c.svg.append(svg("path", { class: "gen-avg", d: `M${avgPts.join("L")}` }));
       }
       // What is pointed at: a rule down the plot at its day, and on the
       // line a dot. The whole plot takes the pointer, so a day is found by
@@ -999,6 +1021,7 @@
       body.replaceChildren();
       for (let at = days - 1; at >= start; at--) {
         const row = el("tr");
+        row.title = `Cumulative total: ${fmt(c.cumulative[at] + c.undated)}`;
         row.append(el("td", "", long(c.first + at * DAY) + (at === days - 1 ? " (so far)" : "")), el("td", "", fmt(c.daily[at])), el("td", "", fmt(c.rolling[at])));
         body.append(row);
       }
@@ -1064,7 +1087,10 @@
       } else {
         c.plot.hidden = true;
         c.toggle.hidden = true;
-        if (c.none) c.none.hidden = false;
+        if (c.none) {
+          if (c.undated > 0) c.none.textContent = `${fmt(c.undated)} undated games in total; no daily series yet.`;
+          c.none.hidden = false;
+        }
       }
       c.card.hidden = false;
     }
@@ -1085,7 +1111,9 @@
     const read = new Date(data.to);
     if (!Number.isNaN(read.getTime())) {
       const clock = `${String(read.getUTCHours()).padStart(2, "0")}:${String(read.getUTCMinutes()).padStart(2, "0")}`;
-      document.getElementById("gen-read").textContent = `Days are UTC. Counted to ${short(read.getTime())}, ${clock} UTC, when this copy of the site was published; the last day is the day so far.`;
+      const readEl = document.getElementById("gen-read");
+      readEl.textContent = `Days are UTC. Counted to ${short(read.getTime())}, ${clock} UTC, when this copy of the site was published; the last day is the day so far.`;
+      readEl.title = `The final UTC day (dashed outline on daily bars) is in progress; the final ${span}-day rolling point uses the exact sliding ${span * 24}-hour window to match Home.`;
     }
 
     document.getElementById("gen-empty").hidden = true;
