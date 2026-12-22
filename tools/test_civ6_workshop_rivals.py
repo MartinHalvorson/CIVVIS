@@ -64,10 +64,22 @@ class RivalsBuild(unittest.TestCase):
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
         self.assertEqual(set(changes), {"SetProperty"})
 
+    def test_players_see_one_name_everywhere(self):
+        # Operator 2026-12-22: "lets call the mod "CIVVIS AI fix"". Only the
+        # Workshop page may mention the old name, to say it is the same item.
+        self.assertEqual(rivals.NAME, "CIVVIS AI fix")
+        shipped = {name: text for name, text in rivals.files().items()}
+        for name in ("CivvisRivals.modinfo", "CivvisSetup.sql", "CivvisReport.xml", "CivvisRivals.lua"):
+            self.assertIn(rivals.NAME, shipped[name], name)
+        for name, text in shipped.items():
+            self.assertNotRegex(text, r"CIVVIS Rivals|(?<![A-Za-z])Rivals (?:add|adapt|answer|cannot|leaves|is )|R I V A L S", name)
+        self.assertIn(rivals.NAME, rivals.DESCRIPTION)
+        self.assertIn("Previously called CIVVIS Rivals", rivals.PUBLIC_DESCRIPTION)
+
     def test_private_item_is_self_contained_and_rebuildable(self):
         self.cli("vdf", self.stage, "--item", 123, "--note", 'Version "A"')
         vdf = (self.stage / "workshop_item.vdf").read_text(encoding="utf-8")
-        self.assertIn('"title"\t\t"CIVVIS Rivals"', vdf)
+        self.assertIn('"title"\t\t"CIVVIS AI fix"', vdf)
         self.assertIn('"visibility"\t"2"', vdf)
         self.assertIn('"publishedfileid"\t"123"', vdf)
         self.assertIn('Version \\"A\\"', vdf)
@@ -188,8 +200,8 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
-        (self.stage / "Lua.log").write_text("CIVVIS Rivals could not plan 2 1 test", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Rivals error"):
+        (self.stage / "Lua.log").write_text("CIVVIS AI fix could not plan 2 1 test", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "AI fix error"):
             verify.verify(self.content, logs=self.stage)
         self.modding.write_text(self.mod.replace("Applying Component -", "*"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Applying Component"):
@@ -272,10 +284,10 @@ class RivalsBuild(unittest.TestCase):
             verify.subscription(self.stage, "9")
         for evidence, error in (
             (active.replace(script, "../../../Mods/CivvisRivals.lua"), "Steam Workshop item"),
-            (active.replace("CivvisRivals.lua", "Unrelated.lua"), "did not load Rivals"),
-            (active.replace(component, "Applying Component - Other (AddGameplayScripts)"), "did not load Rivals"),
-            (active + "\n" + cached, "did not load Rivals"),
-            (cached + "\n" + registration, "did not load Rivals"),
+            (active.replace("CivvisRivals.lua", "Unrelated.lua"), "did not load AI fix"),
+            (active.replace(component, "Applying Component - Other (AddGameplayScripts)"), "did not load AI fix"),
+            (active + "\n" + cached, "did not load AI fix"),
+            (cached + "\n" + registration, "did not load AI fix"),
             (active + "\n" + f"Loading Mod - {self.path.replace('12345', '45678')}", "Multiple copies"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
@@ -289,7 +301,7 @@ class RivalsBuild(unittest.TestCase):
             (self.mod.replace("Detected 1", "Detected 0"), "No Steam subscriptions"),
             (self.mod.replace(self.path, manual), "Steam Workshop item"),
             (self.mod.replace("289070", "123"), "Steam Workshop item"),
-            (self.mod.replace(self.path, "Other.modinfo"), "did not load Rivals"),
+            (self.mod.replace(self.path, "Other.modinfo"), "did not load AI fix"),
             (self.mod + f"\nLoading Mod - {manual}", "Multiple copies"),
             (self.mod + "\nApplying Component - CivvisControlAgentUI (AddUserInterfaces)", "desktop controller"),
             (self.mod.replace("CivvisSetup.sql", "Unrelated.sql"), "setup options"),

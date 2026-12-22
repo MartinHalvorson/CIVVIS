@@ -4,13 +4,14 @@ INSERT INTO Parameters
    ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer, SupportsInternetMultiplayer,
    SupportsPlayByCloud)
 VALUES
-  ('CivvisLineup', 'CIVVIS Rivals', 'Give each computer opponent a specialty or practice against one playbook. Rivals switch if their victory becomes impossible.',
+  ('CivvisLineup', 'CIVVIS AI fix', 'Give each computer opponent a specialty or practice against one playbook. Opponents switch if their victory becomes impossible.',
    'CivvisLineups', 'mixed', 'Game', 'CIVVIS_LINEUP', 'GameOptions', 215, 0, 0, 0),
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);
 
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'Mixed rivals', 'Deal different specialties from the enabled victories, starting with top CIVVIS performers.', 10),
+  ('CivvisLineups', 'strong',   'Strongest', 'Every opponent takes the path the game''s AI wins with most: science, and culture for one in five.', 15),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every rival weighs its position and chooses its own path.', 20),
   ('CivvisLineups', 'holy',     'HolyRoller', 'Race for a Great Prophet, then spread a religion.', 30),
   ('CivvisLineups', 'tourist',  'TouristTrap', 'Build a cultural core and turn Great Works into tourism.', 40),
