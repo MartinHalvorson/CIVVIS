@@ -111,6 +111,59 @@ pub const LIVE_ASSAULT_STRIKE: [[f64; 2]; 2] = [[0.2213, 0.4206], [0.2436, 0.620
 /// heal 20 hit points a turn. A chair that struck a city last turn, with a
 /// unit still in reach of it, assaults at least this often.
 pub const LIVE_SIEGE_HOLDS: f64 = 0.5350;
+
+/// The rates a governed chair attacks our cities at, by whose AI it stands in
+/// for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostRates {
+    /// An assault, by the chair's units in reach of our cities (1..5, 6+).
+    pub assault: [f64; 6],
+    /// A unit's strike in an assault, `[melee, shooter][must move, still]`.
+    pub strike: [[f64; 2]; 2],
+    /// An assault on the city struck last turn, at least.
+    pub siege_holds: f64,
+    /// Read "in reach" as the rates were: open ground. See [`RHAI_RATES`].
+    pub open_reach: bool,
+    /// The factor on the assault odds.
+    pub assault_factor: f64,
+    /// The factor on the fitted chance to step toward us.
+    pub close_factor: f64,
+}
+
+/// The Firaxis AI: the rates above, on the units in exact reach.
+pub const FIRAXIS_RATES: HostRates = HostRates {
+    assault: LIVE_ASSAULT,
+    strike: LIVE_ASSAULT_STRIKE,
+    siege_holds: LIVE_SIEGE_HOLDS,
+    open_reach: false,
+    assault_factor: 1.0,
+    close_factor: 1.0,
+};
+
+/// ⭐ RHAI v5 (2026-12-22): the same rates on the 35 live 6-player Deity games
+/// of 12-20..22 against RHAI v5.222: an assault 58/431, 70/270, 76/202,
+/// 78/146, 51/94 and 59/108 by units in reach; in one, melee 120/477 and
+/// 240/494, ranged and siege 17/91 and 220/347; the siege held 427/627.
+///
+/// These rates count a unit in reach over open ground, and the board refuses
+/// many of those (rough ground, a zone of control). Drawn on exact reach at
+/// face value they gave 0.13 strikes on our cities a war turn against the live
+/// 0.43 by land units (0.55 with ships, which no chair sails here), so the
+/// draw counts open reach and divides by the share that was exact.
+///
+/// The two factors are dials. `close_factor` puts as many of a chair's soldiers
+/// within three tiles of our cities as live (2.06 a rival on a war turn);
+/// `assault_factor` lands as many strikes on them. `docs/CHEAT_SCALE.md` has
+/// the check of the whole field against the live games.
+pub const RHAI_RATES: HostRates = HostRates {
+    assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
+    strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
+    siege_holds: 0.6810,
+    open_reach: true,
+    assault_factor: 2.5,
+    close_factor: 1.6,
+};
+
 /// ⭐ THE SIEGE TRAIN: of the live host's land fighters at war within reach
 /// of the measured seat, siege units (catapult to rocket artillery) were
 /// 1,987 of 17,771 major rows (11.2%), and they struck 24% of the blows on
@@ -180,6 +233,8 @@ pub struct HostTactics {
     pub victims: Vec<usize>,
     /// Govern the chair's tactics. False reads the census only.
     pub gate: bool,
+    /// How it attacks our cities.
+    pub rates: HostRates,
 }
 
 /// One count: `hits` of `rows`.
@@ -779,13 +834,26 @@ fn assault(
         return strikers;
     };
     counts.assault_chances += 1;
-    let mut odds = LIVE_ASSAULT[in_reach.len().min(LIVE_ASSAULT.len()) - 1];
+    let rates = &host.rates;
+    // The units the rates count, and how many of them the board lets strike.
+    let counted = if rates.open_reach {
+        open_reach(g, ours, &foes).max(in_reach.len())
+    } else {
+        in_reach.len()
+    };
+    let mut odds = rates.assault[counted.min(rates.assault.len()) - 1];
     let holds = share.siege.is_some_and(|(turn, city)| {
         turn + 1 == g.turn && in_reach.iter().any(|&(_, _, _, c)| c == city)
     });
     if holds {
         counts.siege_chances += 1;
-        odds = odds.max(LIVE_SIEGE_HOLDS);
+        odds = odds.max(rates.siege_holds);
+    }
+    if rates.open_reach {
+        // Turns with a unit in open reach and none in exact reach draw
+        // nothing: half the missing share is made up here.
+        let exact = in_reach.len() as f64 / counted as f64;
+        odds = (odds * rates.assault_factor / (0.5 + 0.5 * exact)).min(1.0);
     }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
@@ -793,9 +861,11 @@ fn assault(
     counts.assaults += 1;
     counts.sieges_held += u32::from(holds);
     for &(uid, shoots, still, _) in &in_reach {
-        if draw(host.seed, g.turn, uid, 5)
-            < LIVE_ASSAULT_STRIKE[usize::from(shoots)][usize::from(still)]
-        {
+        let mut chance = rates.strike[usize::from(shoots)][usize::from(still)];
+        if rates.open_reach {
+            chance /= STRIKE_SHARE_PRIOR[usize::from(still)];
+        }
+        if draw(host.seed, g.turn, uid, 5) < chance {
             strikers.insert(uid);
         }
     }
@@ -803,6 +873,24 @@ fn assault(
         strikers.insert(first);
     }
     strikers
+}
+
+/// How many of `ours` have a city of `foes` in open-ground reach.
+fn open_reach(g: &Game, ours: &[u32], foes: &[usize]) -> usize {
+    let cities: Vec<Pos> = g
+        .cities
+        .values()
+        .filter(|city| foes.contains(&city.owner))
+        .map(|city| city.pos)
+        .collect();
+    ours.iter()
+        .filter_map(|uid| g.units.get(uid))
+        .filter(|unit| {
+            cities
+                .iter()
+                .any(|&city| open_ground(g, unit, g.wdist(unit.pos, city)).0)
+        })
+        .count()
 }
 
 /// A city of `foes` this unit can strike this turn: `(stand, city, still)`,
@@ -1183,7 +1271,8 @@ fn govern(
             row[0] += 1;
             row[1] += u32::from(can_close);
         }
-        let close = (fitted_close / ReachShare::share(*row, CLOSE_SHARE_PRIOR[col])).min(1.0);
+        let share = ReachShare::share(*row, CLOSE_SHARE_PRIOR[col]);
+        let close = (host.rates.close_factor * fitted_close / share).min(1.0);
         let away = LIVE_AWAY[usize::from(unit.hp > 25)] / (1.0 - fitted_close).max(0.05);
         if can_close && draw(host.seed, turn, uid, 3) < close {
             if step(g, pid, uid, &victim_plots, true) {

@@ -117,6 +117,8 @@ use civvis::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
 use civvis::game::{Action, DiplomaticDeal, Game, Item};
 use civvis::reasoning::Journal;
 
+use super::rival_army;
+
 /// The fitted logit's terms. See the module documentation.
 const BIAS: f64 = -4.96;
 const NEAR_CITY_TILES: i32 = 7;
@@ -187,7 +189,17 @@ pub struct Pace {
     /// only through [`OPENING_RAW_TURN`], without the [`OPENING`] lift. See
     /// the module.
     pub own_wars: bool,
+    /// `--rival-mod rhai-5-live`: the chair keeps the live army
+    /// (`rival_army`) and joins a war just opened on a measured seat at
+    /// [`JOINS`].
+    pub live_army: bool,
 }
+
+/// ⭐ THE PILE-ON (2026-12-22): the chance a `live_army` chair joins a war that
+/// opened on a measured seat since its last turn, unless its own hazard is
+/// higher. Live, 1.48 rivals were at war with our seat on a war turn (35 Deity
+/// games against RHAI v5, 12-20..22); chairs that roll alone gave 1.15.
+const JOINS: f64 = 0.35;
 
 impl Pace {
     /// Whether the knob rolls a declaration on raw `turn`: every turn, but an
@@ -207,6 +219,9 @@ pub struct PacedSeat {
     pub ai: AdvancedAi,
     pub pace: Option<Pace>,
     pub declared: Vec<Declaration>,
+    /// [`Pace::live_army`]: the majors at war with each measured seat at this
+    /// chair's last turn, to see a war open.
+    foes_before: BTreeMap<usize, BTreeSet<usize>>,
     /// Friendships, alliances and pacts the knob turned down or withdrew.
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
@@ -233,6 +248,7 @@ impl PacedSeat {
             ai,
             pace,
             declared: Vec::new(),
+            foes_before: BTreeMap::new(),
             refused: 0,
             vetoed_walls: 0,
             footing: None,
@@ -346,6 +362,22 @@ impl PacedSeat {
         }
     }
 
+    /// Whether another major has gone to war with `target` since this chair's
+    /// last turn. Reads and renews `foes_before`.
+    fn a_war_opened(&mut self, g: &Game, pid: usize, target: usize) -> bool {
+        let foes: BTreeSet<usize> = (0..g.players.len())
+            .filter(|&other| other != pid && other != target)
+            .filter(|&other| {
+                let player = &g.players[other];
+                player.alive && !player.is_minor && !player.is_barbarian
+            })
+            .filter(|&other| g.is_at_war(other, target))
+            .collect();
+        let before = self.foes_before.insert(target, foes.clone());
+        foes.iter()
+            .any(|foe| !before.as_ref().is_some_and(|known| known.contains(foe)))
+    }
+
     /// The friendship census: this chair's turn met and at peace with each
     /// measured seat, and whether they are friends.
     fn note_bonds(&mut self, g: &Game, pid: usize, pace: &Pace) {
@@ -384,6 +416,9 @@ impl Ai for PacedSeat {
             if let Some(walls_pct) = pace.walls_pct {
                 self.vetoed_walls += veto_walls(g, pid, pace.seed, walls_pct);
             }
+            if pace.live_army {
+                rival_army::raise(g, pid, pace.seed);
+            }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
             if let Some((lane, until)) = self.footing {
@@ -404,10 +439,12 @@ impl Ai for PacedSeat {
                 if g.winner.is_some() {
                     break;
                 }
+                let joins = pace.live_army && self.a_war_opened(g, pid, target);
                 let Some(chance) = turn_chance(g, pid, target, pace.pct, pace.lifts_the_opening())
                 else {
                     continue;
                 };
+                let chance = if joins { chance.max(JOINS) } else { chance };
                 if roll(pace.seed, g.turn, pid, target) < chance
                     && g.apply(pid, &Action::DeclareWar { player: target }).is_ok()
                     && g.is_at_war(pid, target)
@@ -821,6 +858,7 @@ mod tests {
             targets: vec![0],
             opening: deity,
             own_wars: false,
+            live_army: false,
         };
         (
             g,
@@ -846,6 +884,21 @@ mod tests {
         )
         .expect("fixture: a friendship offer");
         g.current = mover;
+    }
+
+    #[test]
+    fn a_chair_sees_a_war_open_on_the_seat_once() {
+        let mut g = Game::new_full(3, 40, 30, 44_800_000, 250, 0, false);
+        g.players[0].met.insert(2);
+        g.players[2].met.insert(0);
+        let mut seat = PacedSeat::new(AdvancedAi::new(), None);
+        assert!(!seat.a_war_opened(&g, 1, 0));
+        g.current = 2;
+        g.apply(2, &Action::DeclareWar { player: 0 })
+            .expect("fixture: another chair's war");
+        assert!(!seat.a_war_opened(&g, 2, 0), "its own war is not another's");
+        assert!(seat.a_war_opened(&g, 1, 0));
+        assert!(!seat.a_war_opened(&g, 1, 0), "seen last turn");
     }
 
     #[test]

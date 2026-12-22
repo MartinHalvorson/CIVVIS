@@ -43,7 +43,6 @@ SLOT = re.compile(r'<script type="application/json" id="([\w-]+)">\s*(.*?)\s*</s
 #: a chart that are not yet laid out for a phone. Take one out when it is.
 SIDEWAYS = {
     "tournaments.html": ("tour-reel",),
-    "elo.html": ("elo-scroll",),
     "interpretability.html": ("res-scroll",),
 }
 
