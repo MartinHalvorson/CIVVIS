@@ -83,6 +83,29 @@ class RivalsBuild(unittest.TestCase):
             self.cli("build", self.content, "--companion")
         self.assertEqual(before, verify.verify(self.content))
 
+    def test_public_update_requires_the_existing_item_and_standalone_package(self):
+        ident = "3859997201"
+        destination = self.stage / "workshop_item.vdf"
+        for args in (["--public-beta"], ["--item", ident], ["--item", "0" + ident],
+                     ["--item", ident, "--public-beta", "--companion"],
+                     ["--item", "123", "--public-beta"], ["--item", str(2**64 + int(ident))]):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.cli("vdf", self.stage, *args)
+            self.assertFalse(self.stage.exists())
+        self.cli("vdf", self.stage, "--item", ident, "--public-beta")
+        public = destination.read_text(encoding="utf-8")
+        self.assertIn(f'"publishedfileid"\t"{ident}"', public)
+        self.assertIn('"visibility"\t"0"', public)
+        self.assertIn("Public beta", public)
+        self.assertIn("Subscribe", public)
+        self.assertNotIn('"previewfile"', public)
+        self.assertEqual(public, workshop.vdf(self.content, ident, public_beta=True))
+        with self.assertRaises(ValueError):
+            workshop.vdf(self.content, ident)
+        self.cli("vdf", self.stage, "--item", ident, "--public-beta",
+                 "--preview", rivals.SOURCE / "preview.jpg")
+        self.assertIn('"previewfile"', destination.read_text(encoding="utf-8"))
+
     def test_never_sweep_unrelated_files_into_the_item_or_remove_them(self):
         self.content.mkdir(parents=True)
         other = self.content / "config.json"

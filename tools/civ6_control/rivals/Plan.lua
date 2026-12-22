@@ -51,9 +51,10 @@ local function choose(s, old)
             if score[lane] > top then best, top = lane, score[lane] end
         end
     end
-    -- Four points for Liberty can end the game. Never leave a launch to chase
-    -- an unavailable wonder. A seat with no coast cannot build it either.
-    if score.swing and s.cities >= 3 and s.coast > 0 and s.statueOpen and s.dvp >= s.goal - 4 then
+    -- Four points for Liberty can end the game, but only a legal build
+    -- should interrupt a committed race. Keep an expedition moving.
+    if score.moonshot and s.launched then return "moonshot", opening end
+    if score.swing and s.statueReady and s.statueOpen and s.dvp >= s.goal - 4 then
         return "swing", opening
     end
     if old.lane and score[old.lane] then
@@ -64,19 +65,23 @@ end
 
 local function objective(s, lane)
     if lane == "holy" then
-        if not s.founded then return "FOUND" end
+        if not s.founded and not s.prophet then return "FOUND" end
+        if not s.founded then return "TEMPLE" end
         if s.temples == 0 or (s.cities >= 3 and s.sites < 2) then return "TEMPLE" end
         return "SPREAD"
     elseif lane == "tourist" then
         if s.theaters >= 2 and (s.era >= 3 or s.humanism) then return "TOUR" end
         return "STAGE"
     elseif lane == "moonshot" then
-        if s.rocketry or s.spaceports > 0 then return "LAUNCH" end
+        if s.spaceports > 0 then
+            if s.needsTech then return "RESEARCH" end
+            return s.launched and "LASER" or "LAUNCH"
+        end
+        if s.rocketry then return "PORT" end
         if s.cities >= 3 and s.campuses >= 2 then return "INDUSTRY" end
         return "CAMPUS"
     elseif lane == "swing" then
-        if s.cities >= 3 and s.coast > 0 and s.statueOpen
-            and (s.dvp >= s.goal - 4 or s.civilEngineering) then return "STATUE" end
+        if s.statueOpen and s.statueReady then return "STATUE" end
         return s.era >= 2 and "CONGRESS" or "ENVOYS"
     elseif lane == "siege" then
         if s.flight then return "AIR" end
@@ -102,7 +107,7 @@ local function counter(s, lane)
     if s.rivalDvp and s.rivalDvp >= s.goal - 4 and lane ~= "swing" then
         consider("swing", "DENY_VOTE", 80 + 3 * (4 + s.rivalDvp - s.goal))
     end
-    if s.rivalSpace and (s.spies or 0) < 2 then
+    if s.rivalSpace and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
         consider("moonshot", "DENY_SPACE", s.rivalLaunched and 90 or 68)
     end
     if s.rivalTour and lane ~= "tourist" then
@@ -130,10 +135,13 @@ end
 
 -- One short-term priority. Do not compound every possible alarm on a single
 -- build queue. Under attack even a space bid steps aside, but retains its lane.
-local function response(s, lane, job, guardUntil)
+local function response(s, lane, job, guardUntil, screen)
     if s.age < guardUntil then return "GUARD" end
     if s.bankrupt then return "CREDIT" end
-    if job == "STATUE" or job == "LAUNCH" then return nil end
+    if job == "STATUE" or job == "PORT" or job == "RESEARCH" or job == "LAUNCH" or job == "LASER" then
+        return nil
+    end
+    if screen then return "SCREEN" end
     local answer = counter(s, lane)
     if answer then return answer end
     if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
@@ -158,10 +166,20 @@ local function plan(s, old)
     local lane, opening = choose(s, old)
     local job = objective(s, lane)
     local guardUntil = old.guardUntil or 0
-    if s.attacked or (s.atWar and (s.outmatched or s.troops < math.max(3, s.cities))) then
+    local thin = s.troops < math.max(3, s.cities)
+    local exposed = s.atWar and (s.outmatched or thin)
+    local near, enemy = s.nearby or 0, s.enemyNear or 0
+    -- A distant war can last an era. Keep the main plan active behind
+    -- a light defensive priority unless an actual threat reaches a city.
+    -- Without reliable visibility, preserve the original defensive rule.
+    if s.attacked or (exposed and (s.nearby == nil or enemy > 0)) or enemy >= 2 then
         guardUntil = s.age + 4
+    elseif (exposed and s.approaching) or near >= 3 or (near >= 2 and (s.troops == 0 or s.wallDamage)) then
+        -- Recheck distant troops and raiders sooner than an actual breach.
+        guardUntil = math.max(guardUntil, s.age + 2)
     end
-    local support = response(s, lane, job, guardUntil)
+    local screen = exposed or enemy > 0 or near >= 2 or (near > 0 and thin)
+    local support = response(s, lane, job, guardUntil, screen)
     return {
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
         since = lane == old.lane and old.since or s.age,

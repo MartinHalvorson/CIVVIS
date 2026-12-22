@@ -6,16 +6,17 @@ everything those opponents need. The desktop Hot Seat controller is separate.
 
 ## Playing
 
-The Workshop item is **private** for testing. The publishing account has
-verified a Steam download in Civilization VI for macOS. Players with access
-can install it entirely through Steam. No GitHub download, launcher or
-desktop controller is required.
+The [CIVVIS Rivals public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+installs entirely through Steam. Gathering Storm single-player on macOS
+has been tested in the game. Local Hot Seat is experimental. Internet,
+LAN and Play by Cloud games are outside this beta.
 
-1. On the **CIVVIS Rivals** Workshop page, choose **Subscribe** while Civ VI is closed.
+1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI. Check **Additional Content → Mods** if Rivals isn't enabled.
-3. Start a **new single-player game** or a **local Hot Seat game** with computer
-   opponents. A six-player game with all victory types enabled in Gathering
-   Storm gives five AI seats room for all five specialties.
+3. Start a **new single-player game** with computer opponents. For a local
+   game, choose **Multiplayer → Hot Seat** and leave at least one slot set to
+   **Computer**. For all five specialties, play Gathering Storm with five
+   computer opponents and all victory types enabled.
 
 Play Now uses mixed rivals. In **Create Game → Advanced Setup**, choose
 **CIVVIS Rivals** to practice against one style or pick **JackOfAllTrades** for
@@ -53,7 +54,7 @@ off by default. A change of local player closes the panel.
 | --- | --- | --- |
 | HolyRoller | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
 | TouristTrap | Four-city core, theaters and writers | Museums, Flight, Computers and tourism |
-| MoonshotMaven | First Campus, libraries | Industry, Rocketry, Spaceports and launch projects |
+| MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
 
@@ -62,7 +63,9 @@ Rivals adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [ForwardSettle payback test](../src/ai/advanced/no_city_limit.rs), the
 [cultural core](../src/ai/advanced/culture_core_ends_expansion.rs),
 [religious campaign](../src/ai/advanced/religion_seat_fields_apostles.rs),
-[diplomatic wonders](../src/ai/advanced/diplo_wonder_claim.rs) and
+[diplomatic wonders](../src/ai/advanced/diplo_wonder_claim.rs),
+[the first Spaceport](../src/ai/advanced/launch_pad_holds_its_queue.rs),
+[Spy training](../src/ai/advanced/science_denial_trains_spies.rs) and
 [victory defense](../src/ai/advanced/victory_heuristics.rs). These are native
 Civ VI preferences. They influence research, construction and force composition.
 Civ VI controls exact queues, movement, targeting and votes. The simulator's
@@ -77,10 +80,17 @@ victory settings may differ. Outcomes with fewer than 30 wins get no timing
 estimate. A reference window can increase the weight of a public warning,
 such as a Moon landing. It can't trigger a counter by itself.
 
-The planner reads a seat's own assets and public standings for civilizations
-it has met. It chooses a long-term objective and at most one support priority.
-City defense can temporarily replace the main objective. Once all religion
-slots are taken, rivals without a religion leave the Prophet race. After
+The planner reads a seat's own assets, threats it can see and public standings
+for civilizations it has met. It chooses a long-term objective and at most
+one support priority. A distant war can prompt extra defenses while the main
+plan continues. A city under attack can temporarily replace that plan with
+emergency defense. Only units detected on visible tiles count. If the game
+cannot supply unit visibility, the original army-strength rule applies.
+
+Rivals count Traders and Spies in production. They check the recruitment
+list before chasing a Prophet, and the city's production options before
+committing to the Statue of Liberty. A science rival can favor research
+while its next project is locked, then work on launches or lasers. After
 the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
@@ -92,31 +102,34 @@ Civ VI asks which lists to apply through the same `Call Lua Function` condition 
 ## Building and checking the item
 
 These commands are for maintainers. Players need only the subscription.
-For updates, set `RIVALS_ITEM_ID` to the existing Rivals item's number
-from its Workshop URL. Omitting `--item` prepares a **new** item.
+The live item uses an explicit ID and `--public-beta`. This combination
+preserves the subscription and public visibility. The command only stages
+files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/Rivals-stage --item "${RIVALS_ITEM_ID:?Set the existing Rivals Workshop ID}" --note "Rivals test"
+python3 tools/civ6_control/workshop.py vdf ~/Rivals-stage --item 3859997201 --public-beta --note "Improve city defense and time space projects to the technologies available."
 python3 tools/civ6_control/workshop.py verify ~/Rivals-stage/content
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 ```
 
-`vdf` puts the mod under `content/` and keeps the cover and SteamCMD item
-file beside it. `build OUT` produces the content folder alone. Both default
+`vdf` puts the mod under `content/` and keeps the SteamCMD item file beside
+it. Public updates omit the optional cover unless `--preview PATH` is given.
+The public option rejects new IDs and the desktop companion. Private staging
+without an item ID would prepare a **new** listing. Use the existing public
+item for releases. `build OUT` produces the content folder alone. Both default
 to Rivals. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
 databases to exercise the SQL on in-memory copies. The check substitutes
 unique test IDs for Civ VI's hash function. This proves the database
-relations, not in-game execution.
+relations. Verify in-game execution separately.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/Rivals-stage/workshop_item.vdf" +quit`.
-   The first item is private. Save the returned ID and pass `--item ID` to
-   `vdf` for future updates. Check visibility after each upload.
-2. Subscribe to the private item with no local copy or desktop controller.
+   Check the item ID, visibility and description while signed out.
+2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
-   `python3 tools/civ6_control/workshop.py check-subscription --item ID`
+   `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item. The command finds the manifest
    or, on a cached launch, the active gameplay script in `Modding.log`.
    It compares the downloaded files, checks the applied components and
@@ -130,9 +143,9 @@ relations, not in-game execution.
    religion and diplomacy off. Check `Database.log` and `Lua.log` when available.
 5. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without Rivals before claiming
-   changes in win rate. Publish only after the private item passes.
+   changes in win rate.
 
-### Private subscription test
+### In-game evidence for versions 2 and 3
 
 On macOS with Gathering Storm 1.0.12.54, Steam delivered the six files.
 With Mixed rivals on a Small Continents map at Standard speed, the five

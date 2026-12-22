@@ -16,6 +16,8 @@ SOURCE = Path(__file__).resolve().parent
 DATA = SOURCE.parents[2] / "data"
 MANIFEST = "CivvisRivals.modinfo"
 MOD_ID = "68ba6efa-9e24-4568-8a44-08180ed9d7e2"
+PUBLIC_ITEM = "3859997201"
+PUBLIC_DESCRIPTION = (SOURCE / "Workshop.txt").read_text(encoding="utf-8").strip()
 SPECIALISTS = ("holy", "tourist", "moonshot", "siege", "swing")
 OUTCOMES = {"religious": "holy", "culture": "tourist", "science": "moonshot",
             "domination": "siege", "diplomatic": "swing"}

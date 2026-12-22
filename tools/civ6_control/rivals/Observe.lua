@@ -46,10 +46,15 @@ local function enacted(player, key)
     return info and read(player:GetCulture(), "HasCivic", false, info.Index)
 end
 
+local function unitInfo(unit)
+    local index = read(unit, "GetUnitType") or read(unit, "GetType")
+    return index and GameInfo.Units[index]
+end
+
 local function forces(s, player)
     local traders = 0
     for _, unit in player:GetUnits():Members() do
-        local info = GameInfo.Units[unit:GetType()]
+        local info = unitInfo(unit)
         if info then
             local kind = info.UnitType
             if kind == "UNIT_SETTLER" then s.walkers = s.walkers + 1
@@ -69,10 +74,15 @@ local function forces(s, player)
     local trade = read(player, "GetTrade")
     s.tradeGap = read(trade, "GetOutgoingRouteCapacity", 0)
         - math.max(traders, read(trade, "CountOutgoingRoutes", 0))
+    local diplo = player:GetDiplomacy()
+    s.spyCapacity = read(diplo, "GetSpyCapacity")
+    s.spies = s.spies + read(diplo, "GetNumSpiesOffMap", 0)
 end
 
 local function cities(s, player, religion)
     local converted = 0
+    local trader, spy = GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
+    local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     for _, city in player:GetCities():Members() do
         s.cities = s.cities + 1
         if city:GetPopulation() >= 2 then s.canSettle = true end
@@ -83,12 +93,19 @@ local function cities(s, player, religion)
             local cost = read(queue, "GetUnitCost", 0, GameInfo.Units.UNIT_SETTLER.Index)
             if cost > 0 then s.settlerCost = math.min(s.settlerCost or cost, cost) end
         end
-        if read(queue, "GetCurrentProductionTypeHash") == GameInfo.Units.UNIT_SETTLER.Hash then
-            s.queuedSettler = true
+        local current = read(queue, "GetCurrentProductionTypeHash")
+        if current then
+            if current == GameInfo.Units.UNIT_SETTLER.Hash then s.queuedSettler = true
+            elseif trader and current == trader.Hash then s.tradeGap = s.tradeGap - 1
+            elseif spy and current == spy.Hash then s.queuedSpy = true end
+        end
+        if statue and statue.Hash and not s.statueReady and (s.civilEngineering or current == statue.Hash) then
+            -- The actual city queue checks wonder placement and prerequisites.
+            s.statueReady = current == statue.Hash or read(queue, "CanProduce", false, statue.Hash, false, true)
         end
         local buildings = read(city, "GetBuildings")
         for _, index in ipairs(templeTypes) do
-            if read(buildings, "HasBuilding", false, index) then
+            if read(buildings, "HasBuilding", false, index) and not read(buildings, "IsPillaged", false, index) then
                 s.temples = s.temples + 1
                 break
             end
@@ -105,14 +122,79 @@ local function cities(s, player, religion)
             local info = GameInfo.Districts[district:GetType()]
             if info and read(district, "IsComplete", true) then
                 local field = districtFields[info.DistrictType]
-                if field then s[field] = s[field] + 1 end
-                if info.CityCenter and DefenseTypes and
-                    read(district, "GetDamage", 0, DefenseTypes.DISTRICT_GARRISON) > 0 then
-                    s.attacked = true
+                if field and not read(district, "IsPillaged", false) then s[field] = s[field] + 1 end
+                if info.CityCenter and DefenseTypes then
+                    if read(district, "GetDamage", 0, DefenseTypes.DISTRICT_GARRISON) > 0 then
+                        s.attacked = true
+                    end
+                    if DefenseTypes.DISTRICT_OUTER and
+                        read(district, "GetDamage", 0, DefenseTypes.DISTRICT_OUTER) > 0 then
+                        s.wallDamage = true
+                    end
                 end
             end
         end
     end
+end
+
+-- Look at two rings around each city. During a major war also look one
+-- ring farther for the approach of that army. Do not extend barbarian alarms.
+-- The visibility checks mirror WorldInput.lua:1041, including stealth.
+-- Never ask for another player's unit list or query units on a fogged tile.
+local function homeFront(s, player)
+    local id = player:GetID()
+    local sight = PlayersVisibility and PlayersVisibility[id]
+    if not (sight and sight.IsVisible and sight.IsUnitVisible and Map.GetAdjacentPlot
+        and Units and Units.GetUnitsInPlot) then return end
+    local diplo = player:GetDiplomacy()
+    local all, majors, approaching
+    local function inspect(plot, outer)
+        if not plot or sight:IsVisible(plot:GetX(), plot:GetY()) ~= true then return end
+        for _, unit in ipairs(Units.GetUnitsInPlot(plot) or {}) do
+            if sight:IsUnitVisible(unit) == true and not read(unit, "IsDead", false)
+                and not read(unit, "IsDelayedDeath", false) and not read(unit, "IsEmbarked", false) then
+                local owner = unit:GetOwner()
+                local other = Players[owner]
+                if other and owner ~= id and (read(other, "IsBarbarian", false)
+                    or read(other, "IsFreeCities", false) or diplo:IsAtWarWith(owner)) then
+                    local info = unitInfo(unit)
+                    if info and (info.Domain == "DOMAIN_LAND" or info.Domain == "DOMAIN_SEA")
+                        and info.PromotionClass ~= "PROMOTION_CLASS_RECON"
+                        and ((info.Combat or 0) > 0 or (info.RangedCombat or 0) > 0) then
+                        if outer then
+                            if other:IsMajor() then approaching = true end
+                        else
+                            all = all + 1
+                            if other:IsMajor() then majors = majors + 1 end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local near, enemy = 0, 0
+    for _, city in player:GetCities():Members() do
+        all, majors = 0, 0
+        local x, y = city:GetX(), city:GetY()
+        for dir = 0, 5 do
+            local step = Map.GetAdjacentPlot(x, y, dir)
+            if step then
+                inspect(step)
+                local corner = Map.GetAdjacentPlot(step:GetX(), step:GetY(), dir)
+                inspect(corner)
+                inspect(Map.GetAdjacentPlot(step:GetX(), step:GetY(), (dir+1)%6))
+                if s.atWar and corner and not approaching and majors == 0 then
+                    for turn = -1, 1 do
+                        inspect(Map.GetAdjacentPlot(corner:GetX(), corner:GetY(), (dir+turn)%6), true)
+                    end
+                end
+            end
+        end
+        -- A unit inside two overlapping city radii is still a single unit.
+        near, enemy = math.max(near, all), math.max(enemy, majors)
+        if near >= 3 or enemy >= 2 then break end
+    end
+    s.nearby, s.enemyNear, s.approaching = near, enemy, approaching
 end
 
 -- Beyond the opening, use only ground an actual land unit is standing on
@@ -125,7 +207,7 @@ local function scoutReport(s, player)
     local sight = PlayersVisibility[player:GetID()]
     if not sight then return end
     for _, unit in player:GetUnits():Members() do
-        local info = GameInfo.Units[unit:GetType()]
+        local info = unitInfo(unit)
         if info and info.Domain == "DOMAIN_LAND" and (info.Combat or 0) > 0 then
             local x, y = unit:GetX(), unit:GetY()
             if read(sight, "IsVisible", false, x, y) then
@@ -162,11 +244,13 @@ local function standings(s, player)
         if id ~= player:GetID() and diplo:HasMet(id) then
             local stats = read(other, "GetStats")
             local strength = read(stats, "GetMilitaryStrength", 0)
-            if diplo:IsAtWarWith(id) then
+            local atWar = diplo:IsAtWarWith(id)
+            if atWar then
                 s.atWar = true
                 if strength > military * 1.2 then s.outmatched = true end
             end
-            if military > strength * 1.25 and strength > 0 then s.advantage = true end
+            if military > strength * 1.25 and strength > 0
+                and (atWar or read(diplo, "CanDeclareWarOn", false, id)) then s.advantage = true end
             if moon and read(stats, "GetNumProjectsAdvanced", 0, moon.Index) > 0 then
                 s.rivalSpace = true
             end
@@ -185,6 +269,24 @@ local function standings(s, player)
     -- audience. A small home audience alone does not mean the world is lost.
     local target = (leadingDefense == leader and second or leader) + 1
     if target >= 10 and tourists >= 0.70 * target then s.rivalTour = tourists / target end
+end
+
+local function spaceRace(s, player, stats)
+    local function completed(key)
+        local row = GameInfo.Projects[key]
+        return row and read(stats, "GetNumProjectsAdvanced", 0, row.Index) > 0
+    end
+    s.launched = completed("PROJECT_LAUNCH_EXOPLANET_EXPEDITION")
+    if s.launched then
+        s.needsTech = not trained(player, "TECH_OFFWORLD_MISSION")
+    elseif completed("PROJECT_LAUNCH_MARS_BASE") then
+        s.needsTech = not trained(player, "TECH_SMART_MATERIALS")
+    elseif completed("PROJECT_LAUNCH_MOON_LANDING") then
+        -- The earlier rulesets have three Mars modules with separate techs.
+        s.needsTech = GameInfo.Projects.PROJECT_LAUNCH_MARS_BASE and not trained(player, "TECH_NANOTECHNOLOGY")
+    elseif completed("PROJECT_LAUNCH_EARTH_SATELLITE") then
+        s.needsTech = not trained(player, "TECH_SATELLITES")
+    end
 end
 
 local function observe(id, religion)
@@ -208,6 +310,10 @@ local function observe(id, religion)
     forces(s, player)
     cities(s, player, religion)
     standings(s, player)
+    if s.rocketry or s.spaceports > 0 then spaceRace(s, player, stats) end
+    -- Some builds offer unit detection in the UI context alone. Missing
+    -- coverage retains the conservative war rule instead of assuming safety.
+    if not s.attacked then pcall(homeFront, s, player) end
     scoutReport(s, player)
     return s
 end
