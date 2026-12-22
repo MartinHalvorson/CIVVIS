@@ -629,7 +629,23 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"and so does any browser from a build with no copies ({banked})",
                   uncopied["body"] == "asset:" + banked and uncopied["contentEncoding"] is None,
                   f"got {uncopied['body']!r} {uncopied['contentEncoding']!r}")
-        for other in ("/assets/openings/deeper/123.json.gz", "/assets/engine-deltas/abc.bin.gz",
+        for delta in ("/assets/engine-deltas/abc.bin.gz", "/test/assets/engine-deltas/0123456789abcdef.bin.gz"):
+            raw = delta.removesuffix(".gz")
+            dcopy = hit(path=delta + V, accepts="gzip, br", compressed=True)
+            check(problems, f"{delta} is served from its brotli copy",
+                  dcopy["body"] == f"asset:{raw}.br" and dcopy["contentEncoding"] == "br"
+                  and dcopy["contentType"] == "application/octet-stream"
+                  and dcopy["vary"] == "Accept-Encoding",
+                  f"got {dcopy['body']!r} {dcopy['contentEncoding']!r} {dcopy['contentType']!r} {dcopy['vary']!r}")
+            dgzip = hit(path=delta + V, accepts="gzip", compressed=True)
+            check(problems, f"a browser without brotli gets {delta} itself",
+                  dgzip["body"] == "asset:" + delta and dgzip["contentEncoding"] is None,
+                  f"got {dgzip['body']!r} {dgzip['contentEncoding']!r}")
+            dnone = hit(path=delta + V, accepts="br")
+            check(problems, f"and so does any browser from a build with no delta brotli copy ({delta})",
+                  dnone["body"] == "asset:" + delta and dnone["contentEncoding"] is None,
+                  f"got {dnone['body']!r} {dnone['contentEncoding']!r}")
+        for other in ("/assets/openings/deeper/123.json.gz", "/assets/engine-deltas/deeper/abc.bin.gz",
                       "/home/assets/openings/123.json.gz", "/assets/openings/123.json.gz.sig"):
             unbanked = hit(path=other + V, accepts="br", compressed=True)
             check(problems, f"{other} is no file of the bank and looks for no copy",

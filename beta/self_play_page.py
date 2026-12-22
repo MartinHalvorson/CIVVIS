@@ -92,7 +92,9 @@ stderr, and never costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
+import os
 import pathlib
 import re
 import sys
@@ -129,17 +131,96 @@ BATCH_RULE = "2026-08-25"
 HYSTERESIS = "2026-09-09"
 
 
+#: Giant per-gene tables in `docs/gene_screens/*.json` (~98% of the 940 MB
+#: on disk) that neither `self_play_page.py` nor `general_page.py` reads.
+_SKIP_REPORT_TOKENS = (
+    (b'\n  "genes": [', b"\n  ]"),
+    (b'\n  "genes_by_mask": {', b"\n  }"),
+    (b'\n  "families": [', b"\n  ]"),
+)
+
+
+def _read_report_metadata(path: pathlib.Path) -> dict:
+    """Parse one gene-screen report JSON while skipping giant per-gene arrays
+    (`genes`, `genes_by_mask`, `families`, ~98% of file bytes) via C-speed
+    `bytes.find` on 2-space pretty-printed reports. Falls back to full
+    `json.loads` on small or non-standard layouts."""
+    raw = path.read_bytes()
+    if len(raw) < 65_536 or not raw.startswith(b"{\n  "):
+        return json.loads(raw)
+    spans: list[tuple[int, int]] = []
+    for start_tok, end_tok in _SKIP_REPORT_TOKENS:
+        pos = raw.find(start_tok)
+        if pos < 0:
+            continue
+        after = pos + len(start_tok)
+        if after < len(raw) and raw[after : after + 1] == end_tok[-1:]:
+            continue
+        end = raw.find(end_tok, after)
+        if end < 0:
+            return json.loads(raw)
+        spans.append((after, end + len(end_tok)))
+    if not spans:
+        return json.loads(raw)
+    spans.sort()
+    parts: list[bytes] = []
+    cur = 0
+    for s, e in spans:
+        if s < cur:
+            return json.loads(raw)
+        parts.append(raw[cur:s])
+        parts.append(raw[e - 1 : e])
+        cur = e
+    parts.append(raw[cur:])
+    try:
+        return json.loads(b"".join(parts))
+    except ValueError:
+        return json.loads(raw)
+
+
+def _reports_cache_path(source: pathlib.Path, paths: list[pathlib.Path]) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    h = hashlib.sha256()
+    h.update(str(source.resolve()).encode("utf-8"))
+    for p in paths:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        h.update(f"\0{p.name}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+    return pathlib.Path(cache_dir) / f"self_play_reports_{h.hexdigest()[:16]}.json"
+
+
 def reports(source: pathlib.Path) -> list[tuple[str, dict]]:
     """Every gene-screen report in the tree, as `(file name, report)`."""
-    found = []
-    for path in sorted((source / REPORTS).glob("*.json")):
+    paths = sorted((source / REPORTS).glob("*.json"))
+    cache_path = _reports_cache_path(source, paths)
+    if cache_path and cache_path.is_file():
         try:
-            report = json.loads(path.read_text(encoding="utf-8"))
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(cached, list):
+                return [(item[0], item[1]) for item in cached]
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
+    found = []
+    for path in paths:
+        try:
+            report = _read_report_metadata(path)
         except (OSError, ValueError) as error:
             print(f"self_play_page: {path.name} could not be read ({error!r}); left out", file=sys.stderr)
             continue
         if isinstance(report, dict) and report.get("kind") == "gene_screen_analysis" and isinstance(report.get("profile"), dict):
             found.append((path.name, report))
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(found, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
     return found
 
 

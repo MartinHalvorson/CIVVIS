@@ -446,8 +446,18 @@ export async function publish(lanePath, site, options = {}) {
     const file = `${from.slice(0, 16)}.bin.gz`;
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, file), packed);
+    // Write a brotli copy of the raw CVD1 delta beside `.bin.gz` when smaller;
+    // `_worker.js` serves it to browsers that accept brotli and `worker.js`
+    // accepts raw CVD1 bytes directly without gunzipping.
+    const brotli = zlib.brotliCompressSync(delta, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 },
+    });
+    if (brotli.length < packed.length) {
+      fs.writeFileSync(path.join(folder, `${from.slice(0, 16)}.bin.br`), brotli);
+    }
     deltas[from] = { file, v: sha256(packed).slice(0, 16), bytes: packed.length };
-    say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes`);
+    say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes` +
+      (brotli.length < packed.length ? ` (${brotli.length.toLocaleString("en-US")} brotli)` : ""));
   }
 
   // An engine the next build could not rebuild is no longer part of the past.

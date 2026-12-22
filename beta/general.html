@@ -458,7 +458,7 @@
   .gen-card-title { display: flex; align-items: baseline; gap: 9px; margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
   .gen-card-title .gen-swatch { align-self: center; }
   .gen-table-toggle { min-height: 30px; padding: 3px 10px; }
-  .gen-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, max-content)); gap: 6px 40px; margin: 12px 0 0; padding: 0; list-style: none; }
+  .gen-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 6px 40px; margin: 12px 0 0; padding: 0; list-style: none; }
   /* On a phone the week's figure has a row to itself, over the other two. */
   @media (max-width: 559px) {
     .gen-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
@@ -640,7 +640,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      How many games are played over time across CIVVIS self-play, Firaxis self-play, Single Player Benchmarking, Hotseat Testing, Dev Playtesting, and Centaur Games.
+      How many games of each kind are played, day by day. Every chart runs over the same dates.
     </p>
 
     <!-- The record. `beta/publish.sh` fills the `general-data` slot below
@@ -653,7 +653,8 @@
     <div class="gen-record" id="gen-record" hidden>
       <!-- One row of switches, over the four charts they scope. A chart
            opens on the 7-day rolling total through time; "Each day" is that
-           day's games alone. -->
+           day's games alone. A kind with a handful of games is drawn by the
+           day either way: a 7-day total draws one game as a week of them. -->
       <div class="gen-filters">
         <div class="gen-seg" id="gen-view" role="group" aria-label="What a chart counts at each day">
           <button type="button" data-view="week" aria-pressed="true">7-day total</button>
@@ -672,7 +673,7 @@
           <h2 class="gen-card-title" id="gen-title-self-play"><span class="gen-swatch" aria-hidden="true"></span>CIVVIS self-play games</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-self-play">Table</button>
         </header>
-        <p class="gen-sub">Our fastest, highest-throughput games, played entirely inside CIVVIS to quickly test CIVVIS AI strategies against one another and iterate fast.</p>
+        <p class="gen-sub">CIVVIS AI agents against one another inside the CIVVIS simulator: our fastest way to test a strategy.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -699,7 +700,7 @@
           <h2 class="gen-card-title" id="gen-title-firaxis-self-play"><span class="gen-swatch" aria-hidden="true"></span>Firaxis self-play</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis-self-play">Table</button>
         </header>
-        <p class="gen-sub">The baseline before CIVVIS: how fast and how well self-play could go inside Civilization VI itself, with Firaxis&#8217;s own AI in every seat, such as six at one table.</p>
+        <p class="gen-sub">The baseline before CIVVIS: Civilization VI itself, with Firaxis&#8217;s own AI in every seat.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -725,7 +726,7 @@
           <h2 class="gen-card-title" id="gen-title-firaxis"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis">Table</button>
         </header>
-        <p class="gen-sub">Our source of truth in standard Civilization VI. We test CIVVIS AI and other AI mods against the original Firaxis AI and use Elo to quantify results across all games.</p>
+        <p class="gen-sub">Our source of truth: CIVVIS AI and other AI mods against the original Firaxis AI in standard Civilization VI. ELO ratings come from these games.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -751,7 +752,7 @@
           <h2 class="gen-card-title" id="gen-title-hotseat-testing"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-hotseat-testing">Table</button>
         </header>
-        <p class="gen-sub">Fully automated Civilization VI Hot Seat games testing combinations of Firaxis AI, CIVVIS AI, and rival AI mods together at the same table.</p>
+        <p class="gen-sub">Unattended Civilization VI Hot Seat games, with Firaxis AI, CIVVIS AI and rival AI mods at one table.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -777,7 +778,7 @@
           <h2 class="gen-card-title" id="gen-title-dev-playtesting"><span class="gen-swatch" aria-hidden="true"></span>Dev Playtesting</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-dev-playtesting">Table</button>
         </header>
-        <p class="gen-sub">Human playtesting games played by dev in Civilization VI (20+ turns played), including centaur games handed off to CIVVIS AI to finish.</p>
+        <p class="gen-sub">Civilization VI games dev played for 20 turns or more, centaur games included.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -803,7 +804,7 @@
           <h2 class="gen-card-title" id="gen-title-centaur-games"><span class="gen-swatch" aria-hidden="true"></span>Centaur Games</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-centaur-games">Table</button>
         </header>
-        <p class="gen-sub">Games opened by dev in Civilization VI (20+ turns) and handed off to CIVVIS AI to close out to victory or defeat.</p>
+        <p class="gen-sub">The Dev Playtesting games that dev opened and a CIVVIS AI agent finished.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -863,6 +864,10 @@
     // the last day has not ended, and its figure is the week's, counted to
     // the moment the record was read: Home's figure, to the game.
     const cards = [];
+    // Fewer games than this in all are a bar a day on a short chart. Summed
+    // over seven days they were a plateau a week wide for every game: the
+    // one centaur game of 2026-12-06 stood as a block to the 12th.
+    const FEW = 30;
     for (const [key, id] of [
       ["self_play", "self-play"],
       ["firaxis_self_play", "firaxis-self-play"],
@@ -885,7 +890,7 @@
       const week = Number.isFinite(part.week) ? count(part.week) : sum;
       if (rolling.length) rolling[rolling.length - 1] = week;
       cards.push({
-        card, daily, rolling, cumulative, week, prior: count(part.prior), total: count(part.total), undated: count(part.undated),
+        card, daily, rolling, cumulative, few: count(part.total) < FEW, week, prior: count(part.prior), total: count(part.total), undated: count(part.undated),
         first: hasDaily ? Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10)) : null,
         plot: card.querySelector(".gen-plot"), svg: card.querySelector(".gen-plot svg"), tip: card.querySelector(".gen-tip"),
         none: card.querySelector(".gen-none"),
@@ -893,6 +898,14 @@
       });
     }
     if (!cards.length) return;
+
+    // One axis of days under every chart, from the first game of any kind to
+    // today, so the charts can be read down a date. `lead` is the days on it
+    // before a kind's own first.
+    const dated = cards.filter(c => c.daily.length);
+    const origin = Math.min(...dated.map(c => c.first));
+    for (const c of dated) c.lead = Math.round((c.first - origin) / DAY);
+    const reach = Math.max(0, ...dated.map(c => c.lead + c.daily.length));
 
     // The three figures over a chart: the week, the week before it with
     // which way the week went, and every game with the day of the first.
@@ -911,9 +924,19 @@
           more.dataset.pct = `(${pct})`;
           more.title = `${pct} vs the prior ${span} days (${fmt(c.week)} vs ${fmt(c.prior)})`;
         }
-      } else more.textContent = `the same as the ${span} days before`;
+      } else more.textContent = c.week ? `the same as the ${span} days before` : `none in the ${span} days before either`;
       put("is-prior", `The ${span} days before`, c.prior);
-      put("is-total", "All time", c.total).textContent = c.first !== null ? `since ${long(c.first)}` : "no dated games yet";
+      const newest = c.daily.reduce((last, games, at) => (games ? at : last), -1);
+      put("is-total", "All time", c.total).textContent = c.first === null ? "no dated games yet"
+        : `since ${long(c.first)}${!c.week && newest > 0 ? `, last ${short(c.first + newest * DAY)}` : ""}`;
+      // What the week is to be read against, where there are weeks to compare.
+      if (!c.few && c.rolling.length > span) {
+        const most = Math.max(...c.rolling), at = c.rolling.lastIndexOf(most), peak = el("li", "gen-tile is-peak");
+        peak.append(el("p", "gen-tile-label", `Busiest ${span} days`), el("p", "gen-tile-value", fmt(most)),
+          el("p", "gen-tile-more", at === c.rolling.length - 1 ? "these" : `to ${long(c.first + at * DAY)}`));
+        c.card.querySelector(".gen-tiles").append(peak);
+      }
+      if (c.few && c.daily.length) c.card.querySelector(".gen-note").prepend("A bar is one day\u2019s games. ");
       const undated = c.card.querySelector(".gen-undated");
       if (undated && c.undated) undated.textContent = `${fmt(c.undated)} games of tournaments that say no day are in the total and on no day.`;
       for (const th of c.card.querySelectorAll(".gen-table th:last-child")) th.textContent = `Games in the ${span} days to it`;
@@ -930,20 +953,31 @@
     const trim = value => String(Math.round(value * 10) / 10);
     const compact = value => (value >= 1e6 ? `${trim(value / 1e6)}M` : value >= 1e3 ? `${trim(value / 1e3)}K` : String(value));
 
-    const draw = c => {
-      const width = Math.max(260, Math.floor(c.plot.clientWidth)), height = width < 480 ? 210 : 250;
-      const days = c.daily.length, shown = state.range === "all" ? days : Math.min(days, Number(state.range)), start = days - shown;
-      const values = (state.view === "week" ? c.rolling : c.daily).slice(start);
-      const { step, top } = scale(Math.max(1, ...values));
+    const summed = c => state.view === "week" && !c.few;
+    // The days on show, and a chart's own of them: `start` is on the axis
+    // every chart shares, `own` the first of a kind's days it reaches.
+    const extent = c => {
+      const shown = state.range === "all" ? reach : Math.min(reach, Number(state.range)), start = reach - shown;
+      return { shown, start, own: Math.max(0, start - c.lead) };
+    };
+    const axis = c => {
+      const { step, top } = scale(Math.max(1, ...(summed(c) ? c.rolling : c.daily).slice(extent(c).own)));
       // An axis that reaches ten thousand is written short (10K), every
       // tick of it; one that does not is written in full.
-      const label = top >= 10000 ? compact : fmt;
-      const ticks = [];
+      const label = top >= 10000 ? compact : fmt, ticks = [];
       for (let value = 0; value <= top; value += step) ticks.push(value);
-      const left = 10 + 6.3 * Math.max(...ticks.map(value => label(value).length)), right = 12, above = 10, below = 24;
+      return { top, ticks, label, wide: 10 + 6.3 * Math.max(...ticks.map(value => label(value).length)) };
+    };
+    const draw = (c, left) => {
+      const width = Math.max(260, Math.floor(c.plot.clientWidth)), height = c.few ? 118 : width < 480 ? 210 : 250;
+      const days = c.daily.length, { shown, start, own } = extent(c), from = c.lead + own - start, week = summed(c);
+      // A value a day of the kind's own, the first at `from` on the plot.
+      const values = (week ? c.rolling : c.daily).slice(own);
+      const { top, ticks, label } = axis(c);
+      const right = 12, above = 10, below = 24;
       const plotW = width - left - right, plotH = height - above - below, slot = plotW / shown;
       const x = at => left + (at + 0.5) * slot, y = value => above + plotH * (1 - value / top);
-      c.geometry = { width, left, slot, shown, start, x, y };
+      c.geometry = { width, left, slot, shown, from, own, x, y };
       c.at = null;
       c.tip.hidden = true;
       c.svg.replaceChildren();
@@ -968,12 +1002,12 @@
         grid.append(text);
       };
       if (shown <= 45) {
-        for (let at = shown - 1; at >= 0; at -= 7) named(at, short(c.first + (start + at) * DAY));
+        for (let at = shown - 1; at >= 0; at -= 7) named(at, short(origin + (start + at) * DAY));
       } else {
         const every = Math.max(1, Math.ceil(46 / (plotW / (shown / 30.44))));
         let months = 0;
         for (let at = 0; at < shown; at++) {
-          const day = new Date(c.first + (start + at) * DAY);
+          const day = new Date(origin + (start + at) * DAY);
           if (day.getUTCDate() === 1 && months++ % every === 0) named(at, MONTHS[day.getUTCMonth()] + (day.getUTCMonth() ? "" : ` ${day.getUTCFullYear()}`));
         }
       }
@@ -981,22 +1015,22 @@
 
       c.bars = [];
       c.activeBar = null;
-      if (state.view === "week") {
-        const points = values.map((value, at) => `${x(at).toFixed(1)},${y(value).toFixed(1)}`).join("L");
+      if (week) {
+        const points = values.map((value, at) => `${x(from + at).toFixed(1)},${y(value).toFixed(1)}`).join("L");
         c.svg.append(
-          svg("path", { class: "gen-area", d: `M${points}L${x(shown - 1).toFixed(1)},${y(0)}L${x(0).toFixed(1)},${y(0)}Z` }),
+          svg("path", { class: "gen-area", d: `M${points}L${x(shown - 1).toFixed(1)},${y(0)}L${x(from).toFixed(1)},${y(0)}Z` }),
           svg("path", { class: "gen-line", d: `M${points}` }),
-          svg("circle", { class: "gen-dot", cx: x(shown - 1), cy: y(values[shown - 1]), r: 4 }));
+          svg("circle", { class: "gen-dot", cx: x(shown - 1), cy: y(values[values.length - 1]), r: 4 }));
       } else {
         // A day a bar: no wider than 24px, square on the baseline and
         // rounded at its top, the panel showing between two. The rightmost
         // UTC day is still in progress and styled distinctly; a dashed 7-day
         // daily-average line overlays the trend.
-        const wide = Math.max(1, Math.min(24, slot - (slot >= 5 ? 2 : slot >= 2.5 ? 1 : 0)));
+        const wide = Math.max(1, Math.min(24, slot - (slot >= 5 ? 2 : slot >= 2.5 ? 1 : c.few ? 0.3 * slot : 0)));
         const bars = svg("g");
         const avgPts = [];
-        values.forEach((value, at) => {
-          const idx = start + at;
+        values.forEach((value, nth) => {
+          const idx = own + nth, at = from + nth;
           const denom = Math.min(span, idx + 1);
           avgPts.push(`${x(at).toFixed(1)},${y(Math.min(top, c.rolling[idx] / denom)).toFixed(1)}`);
           if (!value) return;
@@ -1007,7 +1041,7 @@
           bars.append(bar);
         });
         c.svg.append(bars);
-        if (avgPts.length > 1) c.svg.append(svg("path", { class: "gen-avg", d: `M${avgPts.join("L")}` }));
+        if (avgPts.length > 1 && !c.few) c.svg.append(svg("path", { class: "gen-avg", d: `M${avgPts.join("L")}` }));
       }
       // What is pointed at: a rule down the plot at its day, and on the
       // line a dot. The whole plot takes the pointer, so a day is found by
@@ -1019,7 +1053,7 @@
       // The chart's table: the days it shows, newest first.
       const body = c.table.querySelector("tbody");
       body.replaceChildren();
-      for (let at = days - 1; at >= start; at--) {
+      for (let at = days - 1; at >= own; at--) {
         const row = el("tr");
         row.title = `Cumulative total: ${fmt(c.cumulative[at] + c.undated)}`;
         row.append(el("td", "", long(c.first + at * DAY) + (at === days - 1 ? " (so far)" : "")), el("td", "", fmt(c.daily[at])), el("td", "", fmt(c.rolling[at])));
@@ -1031,10 +1065,10 @@
     // and the other one under it.
     const show = (c, at) => {
       const g = c.geometry;
-      at = Math.max(0, Math.min(g.shown - 1, at));
+      at = Math.max(g.from, Math.min(g.shown - 1, at));
       if (at === c.at && !c.tip.hidden) return;
       c.at = at;
-      const day = g.start + at, last = day === c.daily.length - 1, px = g.x(at), week = state.view === "week";
+      const day = g.own + at - g.from, last = day === c.daily.length - 1, px = g.x(at), week = summed(c);
       for (const end of ["x1", "x2"]) c.cross.setAttribute(end, px);
       c.cross.setAttribute("visibility", "visible");
       c.mark.setAttribute("visibility", week ? "visible" : "hidden");
@@ -1075,7 +1109,7 @@
         c.plot.addEventListener("blur", () => hide(c));
         c.plot.addEventListener("keydown", event => {
           const g = c.geometry, at = c.at === null ? g.shown - 1 : c.at;
-          const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: g.shown - 1 }[event.key];
+          const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: g.from, End: g.shown - 1 }[event.key];
           if (to !== undefined) { event.preventDefault(); show(c, to); }
           else if (event.key === "Escape") hide(c);
         });
@@ -1095,7 +1129,12 @@
       c.card.hidden = false;
     }
 
-    const render = () => { for (const c of cards) if (c.daily.length) draw(c); };
+    // Every chart leaves its figures the width the widest need, so that a
+    // day stands at one place down the page.
+    const render = () => {
+      const left = Math.max(...dated.map(c => axis(c).wide));
+      for (const c of dated) draw(c, left);
+    };
     for (const [id, name] of [["gen-view", "view"], ["gen-range", "range"]]) {
       const group = document.getElementById(id);
       group.addEventListener("click", event => {
