@@ -643,7 +643,7 @@
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
-          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Civ 6 Single Player, Civ 6 Hotseat, Dev Playtesting, Battle CIVVIS AI, and CIVVIS.ai browser games.">General</a>
           <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
           <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
@@ -659,7 +659,7 @@
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
-        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
+        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
@@ -1477,7 +1477,7 @@
       const rows = genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])).sort((a, b) => b[2] - a[2]);
       const gcol = (r) => (r[1] ? "var(--g-on)" : "var(--g-off)");
       const on = rows.filter((r) => r[1]).length;
-      const gState = { status: "all", query: "" };
+      const gState = { status: "all", query: "", sort: "pos", showAll: false };
       // A rule is clear of chance when it stands further from nought than any
       // of this many rules would be likely to, were none to do anything.
       const BAR = Number(genes.bar) || 4;
@@ -1539,28 +1539,78 @@
       gSearch.type = "search";
       gSearch.placeholder = "Search " + fmt(rows.length) + " rules…";
       gSearch.setAttribute("aria-label", "Search rules by name or description");
+      const gSort = el("select", "int-search");
+      gSort.setAttribute("aria-label", "Sort matching rules");
+      for (const [val, label] of [["pos", "Most positive"], ["neg", "Most negative"], ["abs", "Largest |effect|"], ["cert", "Most certain"], ["az", "A–Z"]]) {
+        const opt = el("option", "", label);
+        opt.value = val;
+        gSort.append(opt);
+      }
+      const gMoreBtn = el("button", "res-seg-btn", "");
+      gMoreBtn.type = "button";
+      gMoreBtn.hidden = true;
+      gMoreBtn.style.cssText = "min-height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1 var(--sans);cursor:pointer;";
       const gMeta = el("span", "int-tools-meta", "");
-      gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); drawGenes(); });
-      gTools.append(statusSeg, gSearch, gMeta);
+      let genePlotCache = null;
+      const updateGeneFilter = () => {
+        const active = rows.filter(matchesRow);
+        const filtering = gState.status !== "all" || !!gState.query;
+        const sorted = active.slice();
+        if (gState.sort === "neg") sorted.sort((a, b) => a[2] - b[2]);
+        else if (gState.sort === "abs") sorted.sort((a, b) => Math.abs(b[2]) - Math.abs(a[2]));
+        else if (gState.sort === "cert") sorted.sort((a, b) => Math.max(b[3], 100 - b[3]) - Math.max(a[3], 100 - a[3]));
+        else if (gState.sort === "az") sorted.sort((a, b) => a[0].localeCompare(b[0]));
+        const limit = gState.showAll ? sorted.length : 40;
+        const shown = sorted.slice(0, limit);
+        gMeta.textContent = filtering
+          ? (sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
+          : "";
+        gMoreBtn.hidden = !filtering || sorted.length <= 40;
+        if (!gMoreBtn.hidden) gMoreBtn.textContent = gState.showAll ? "Show top 40" : "Show all " + fmt(sorted.length);
+        const matchBox = $("int-genes-matches");
+        matchBox.hidden = !filtering || !sorted.length;
+        if (filtering && sorted.length) table("int-genes-filtered", shown, gState.sort === "neg");
+        if (genePlotCache) {
+          for (const p of genePlotCache.placed) {
+            p.hit = matchesRow(p.r);
+            p.dot.setAttribute("fill-opacity", filtering && !p.hit ? "0.14" : "0.95");
+            if (filtering && p.hit && gState.query) {
+              p.dot.style.stroke = "#fff";
+              p.dot.setAttribute("stroke-width", "1");
+            } else {
+              p.dot.style.stroke = "";
+              p.dot.removeAttribute("stroke-width");
+            }
+          }
+          genePlotCache.searchList = filtering && sorted.length ? genePlotCache.placed.filter((p) => p.hit) : genePlotCache.placed;
+        }
+      };
+      for (const b of statusSeg.querySelectorAll("button")) {
+        b.onclick = () => {
+          gState.status = b.dataset.status;
+          gState.showAll = false;
+          for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === gState.status));
+          updateGeneFilter();
+        };
+      }
+      gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); gState.showAll = false; updateGeneFilter(); });
+      gSort.addEventListener("change", () => { gState.sort = gSort.value; updateGeneFilter(); });
+      gMoreBtn.addEventListener("click", () => { gState.showAll = !gState.showAll; updateGeneFilter(); });
+      gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gMeta);
       drawGenes = () => {
         const plot = $("int-genes-plot");
         plot.replaceChildren();
+        genePlotCache = null;
         if (!rows.length) return;
-        const active = rows.filter(matchesRow);
-        const filtering = gState.status !== "all" || !!gState.query;
-        gMeta.textContent = filtering ? fmt(active.length) + " of " + fmt(rows.length) + " rules" : "";
-        const matchBox = $("int-genes-matches");
-        matchBox.hidden = !filtering || !active.length;
-        if (filtering && active.length) table("int-genes-filtered", active.slice(0, 40), false);
         const width = Math.max(260, plot.clientWidth), height = 360, m = { l: 14, r: 16, t: 14, b: 40 };
         const inner = width - m.l - m.r, base = height - m.b, tall = base - m.t;
         const lo = Math.floor(rows[rows.length - 1][2]), hi = Math.ceil(rows[0][2]);
         const span = Math.max(1, hi - lo), per = inner / span;
         const x = (d) => m.l + (d - lo) * per;
-        const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
+        const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0" });
         root.setAttribute("aria-label", fmt(rows.length) + " rules by the win rate with the rule on, less the win rate with it off, from "
           + points(rows[rows.length - 1][2]) + " to " + points(rows[0][2]) + " percentage points. " + $("int-genes-say").textContent
-          + " The best and the worst are in the tables below.");
+          + " Use left and right arrow keys to inspect rules.");
         // Dots are piled in columns one dot wide, so a pile's height is how
         // many rules are worth that much. The hill is the same count for
         // rules that do nothing: each one's own standard error, about nought,
@@ -1609,13 +1659,14 @@
         title.textContent = inner < 460 ? "Win rate, on less off (points)" : "Win rate with the rule on, less the win rate with it off (percentage points)";
         root.append(title);
         for (const p of placed) {
-          const picked = filtering && p.hit;
-          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - 0.35).toFixed(2), "fill-opacity": filtering && !p.hit ? 0.14 : 0.95 });
+          const dot = svg("circle", { cx: p.cx.toFixed(1), cy: p.cy.toFixed(1), r: (p.size / 2 - 0.35).toFixed(2), "fill-opacity": "0.95" });
           dot.style.fill = gcol(p.r);
-          if (picked && gState.query) { dot.style.stroke = "#fff"; dot.setAttribute("stroke-width", 1); }
+          p.dot = dot;
           root.append(dot);
         }
-        root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: base }));
+        if (lo <= 0 && hi >= 0) {
+          root.append(svg("line", { class: "int-zero", x1: Math.round(x(0)) + 0.5, x2: Math.round(x(0)) + 0.5, y1: m.t - 6, y2: base }));
+        }
         // The rules worth the most are named, each on a flag over its dot.
         // From the right: a name stands over every name that starts under
         // it, so that no staff runs through one. What finds no room is a
@@ -1644,15 +1695,11 @@
         }
         const ring = svg("circle", { r: 6.5, fill: "none", stroke: "#fff", "stroke-width": 2, visibility: "hidden" });
         root.append(ring);
-        const searchList = filtering && active.length ? placed.filter((p) => p.hit) : placed;
-        root.addEventListener("pointermove", (event) => {
-          const box = root.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
-          let best = null, near = 18 * 18;
-          for (const p of searchList) {
-            const d = (p.cx - px) * (p.cx - px) + (p.cy - py) * (p.cy - py);
-            if (d < near) { near = d; best = p; }
-          }
-          if (!best) { ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+        const byX = placed.slice().sort((a, b) => a.cx - b.cx || a.cy - b.cy);
+        genePlotCache = { placed, searchList: placed, byX };
+        updateGeneFilter();
+        let lastHover = null, keyIdx = -1;
+        const showGenePoint = (best, event) => {
           ring.setAttribute("cx", best.cx); ring.setAttribute("cy", best.cy); ring.setAttribute("visibility", "visible");
           const hurts = best.r[2] < 0;
           showTip(event, best.r[0], [
@@ -1660,8 +1707,34 @@
             ...(best.r[5] > 0 ? [{ value: margin(best.r[5]), name: clear(best.r) ? "95% range: clear of chance" : "95% range: not clear of chance" }] : []),
             { value: certain(hurts ? 100 - best.r[3] : best.r[3]), name: hurts ? "sure it hurts" : "sure it helps" },
           ], (best.r[4] ? best.r[4] + " " : "") + (best.r[1] ? "On in the best genome." : "Off in the best genome."));
+        };
+        root.addEventListener("pointermove", (event) => {
+          const box = root.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
+          let best = null, near = 18 * 18;
+          for (const p of genePlotCache.searchList) {
+            const d = (p.cx - px) * (p.cx - px) + (p.cy - py) * (p.cy - py);
+            if (d < near) { near = d; best = p; }
+          }
+          if (!best) { lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+          if (best === lastHover) return;
+          lastHover = best;
+          showGenePoint(best, event);
         });
-        root.addEventListener("pointerleave", () => { ring.setAttribute("visibility", "hidden"); hideTip(); });
+        root.addEventListener("pointerleave", () => { lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); });
+        root.addEventListener("keydown", (event) => {
+          const list = genePlotCache.searchList.slice().sort((a, b) => a.cx - b.cx || a.cy - b.cy);
+          if (!list.length) return;
+          if (event.key === "Escape") { keyIdx = -1; lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+          if (event.key === "ArrowRight") keyIdx = keyIdx < 0 ? 0 : Math.min(list.length - 1, keyIdx + 1);
+          else if (event.key === "ArrowLeft") keyIdx = keyIdx < 0 ? list.length - 1 : Math.max(0, keyIdx - 1);
+          else if (event.key === "Home") keyIdx = 0;
+          else if (event.key === "End") keyIdx = list.length - 1;
+          else return;
+          event.preventDefault();
+          const best = list[keyIdx], box = root.getBoundingClientRect();
+          showGenePoint(best, { clientX: box.left + best.cx, clientY: box.top + best.cy });
+        });
+        root.addEventListener("blur", () => { keyIdx = -1; lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); });
         plot.append(root);
       };
       const best = rows.slice(0, 8), worst = rows.slice(-8).reverse();
