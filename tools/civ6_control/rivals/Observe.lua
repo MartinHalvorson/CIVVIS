@@ -13,8 +13,17 @@ local function localGame()
     return not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()
 end
 
+-- A strength test (tools/civ6_ai_fix_bench.py) names the computer seats that
+-- play with this mod, so both kinds share one map. Nothing in a player's game
+-- sets the list, and without it every computer opponent is in.
+local function inTest(id)
+    local only = ExposedMembers and ExposedMembers.CivvisAiFixOnly
+    return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
+end
+
 local function eligible(player)
     return player and player:IsAlive() and player:IsMajor() and not player:IsHuman()
+        and inTest(player:GetID())
 end
 
 local districtFields = {

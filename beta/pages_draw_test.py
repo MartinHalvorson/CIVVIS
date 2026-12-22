@@ -39,11 +39,9 @@ SLOT = re.compile(r'<script type="application/json" id="([\w-]+)">\s*(.*?)\s*</s
 
 
 #: The boxes a phone may still scroll sideways, by their first class. The row
-#: of tournaments is made to be, with arrows; the rest are tables folded under
-#: a chart that are not yet laid out for a phone. Take one out when it is.
+#: of tournaments is made to be, with arrows.
 SIDEWAYS = {
     "tournaments.html": ("tour-reel",),
-    "interpretability.html": ("res-scroll",),
 }
 
 #: With every fold open, each box that hides some of what is in it.
@@ -71,6 +69,18 @@ def fillers() -> dict[str, list[str]]:
         if page in files and (BETA / files[page]).is_file():
             found.setdefault(files[page], []).extend(loop)
     return found
+
+
+#: With every fold open, how far the page itself runs past the screen, and what
+#: of it does.
+PAST_THE_EDGE = """(() => {
+  for (const fold of document.querySelectorAll("details")) fold.open = true;
+  const edge = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth <= edge) return [];
+  return [...document.querySelectorAll("body *")].filter((box) => box.clientWidth && box.getBoundingClientRect().right > edge + 1)
+    .slice(0, 8).map((box) => [box.id || box.getAttribute("class") || box.tagName, Math.round(box.getBoundingClientRect().right - edge)])
+    .concat([["the page", document.documentElement.scrollWidth - edge]]);
+})()"""
 
 
 def filled(stage: pathlib.Path, file: str, scripts: list[str]) -> pathlib.Path:
@@ -112,8 +122,8 @@ def browser(test: unittest.TestCase) -> Devtools:
     return dev
 
 
-def opened(dev: Devtools, address: str, width: int) -> None:
-    dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+def opened(dev: Devtools, address: str, width: int, phone: bool = False) -> None:
+    dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": phone})
     dev.console.clear()
     dev.call("Page.navigate", {"url": address})
     deadline = time.time() + 30
@@ -141,9 +151,11 @@ class EveryPageDraws(unittest.TestCase):
         dev = browser(self)
         for file, page in pages.items():
             slots = dict(SLOT.findall(page.read_text(encoding="utf-8")))
-            for width in (1280, 390):
+            # The narrowest phone in use is read as one: its scrollbar takes no
+            # room, so that is 320 px on every machine that runs this.
+            for width in (1280, 390, 320):
                 with self.subTest(page=file, width=width):
-                    opened(dev, f"{page.as_uri()}?{width}", width)
+                    opened(dev, f"{page.as_uri()}?{width}", width, phone=width == 320)
                     empty = dev.evaluate("[...document.querySelectorAll('[id$=\"-empty\"]')].filter((n) => n.offsetHeight)"
                                          ".map((n) => n.textContent.trim()).join()")
                     self.assertEqual(uncaught_problems(dev.console), [])
@@ -154,6 +166,8 @@ class EveryPageDraws(unittest.TestCase):
                         hidden = dev.evaluate(HIDDEN)
                         self.assertEqual([box for box in hidden if box[0] not in SIDEWAYS.get(file, ())], [],
                                          "a phone has these off the edge of their box: its class, the px, its first words")
+                    if width == 320:
+                        self.assertEqual(dev.evaluate(PAST_THE_EDGE), [], "the whole page scrolls sideways: what is past the edge, and the px")
 
 
 if __name__ == "__main__":

@@ -1554,8 +1554,13 @@ local function survey()
 		-- the opponent the run asked for, in either direction.
 		rival_mods = (function()
 			local on = {};
+			-- Our own Workshop mod counts only when it plays: a build that reads
+			-- the seat list (it publishes its number) sits out on an empty one.
+			local out = cfg.AiFixSeats == "" and try(function()
+				return ExposedMembers.CivvisAiFixBuild ~= nil;
+			end, false) and cfg.AiFixId or nil;
 			for _, id in ipairs(cfg.RivalModIds or {}) do
-				if try(function() return Modding.IsModActive(id); end, false) == true then
+				if id ~= out and try(function() return Modding.IsModActive(id); end, false) == true then
 					on[#on + 1] = id;
 				end
 			end
@@ -37254,6 +37259,19 @@ CivvisSelfPlay.EVENTS = {
 	LocalPlayerTurnBegin = true, GameCoreEventPublishComplete = true,
 	LoadGameViewStateDone = true, TeamVictory = true, PlayerDefeat = true,
 };
+-- ★ WHICH SEATS PLAY WITH CIVVIS AI FIX (`AiFixSeats`, "1,3,5";
+-- tools/civ6_ai_fix_bench.py). Our Workshop mod plays in the computer seats
+-- named and the rest stay the stock AI, so one map holds both sides of the
+-- comparison. The mod's gameplay script reads this list each time the game
+-- asks it for a strategy (`inTest`, rivals/Observe.lua), first on turn 1, and
+-- this context is loaded before that. `ExposedMembers` is the shipped way for
+-- two contexts to share data (`Base/Assets/UI/MapTacks.lua:7-9`). Every other
+-- unattended game sends an empty list, which keeps the mod out of a game that
+-- is filed against another AI: a Steam subscription switches it on in every
+-- game of every Mac on the account. A game a person plays has no key.
+if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
+	ExposedMembers.CivvisAiFixOnly = "," .. cfg.AiFixSeats .. ",";
+end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
 		turn = try(function() return Game.GetCurrentGameTurn(); end, -1) });
@@ -37270,8 +37288,29 @@ function CivvisSelfPlay.majors()
 			leader = try(function() return PlayerConfigurations[id]:GetLeaderTypeName(); end, "?"),
 			score = try(function() return Players[id]:GetScore(); end, -1),
 		};
+		if (cfg.AiFixSeats or "") ~= "" then
+			CivvisSelfPlay.measure(out[#out], Players[id]);
+		end
 	end
 	return out;
+end
+-- What a strength test compares, and whether the seat really played with the
+-- mod: `fix` is the plan the mod saved for it, absent for a stock seat. The
+-- readings are the World Rankings' and the diplomacy ribbon's own
+-- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
+-- left out, never written as a zero.
+function CivvisSelfPlay.measure(row, player)
+	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
+	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
+	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
+	row.culture = try(function() return player:GetCulture():GetCultureYield(); end, nil);
+	row.gold = try(function() return player:GetTreasury():GetGoldYield(); end, nil);
+	row.faith = try(function() return player:GetReligion():GetFaithYield(); end, nil);
+	row.techs = try(function() return player:GetStats():GetNumTechsResearched(); end, nil);
+	row.civics = try(function() return player:GetStats():GetNumCivicsCompleted(); end, nil);
+	row.military = try(function() return player:GetStats():GetMilitaryStrength(); end, nil);
+	row.tourism = try(function() return player:GetStats():GetTourism(); end, nil);
+	row.points = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil);
 end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.
@@ -37316,6 +37355,11 @@ function CivvisSelfPlay.begin()
 		started = ok, turn = turn, turns = turns, seat = pid, observe = observe,
 		manager = type(manager), error = (not ok) and tostring(err) or nil,
 		scale = CivvisClock.scale, majors = CivvisSelfPlay.majors(),
+		ai_fix_seats = cfg.AiFixSeats ~= "" and cfg.AiFixSeats or nil,
+		ai_fix_build = try(function() return ExposedMembers.CivvisAiFixBuild; end, nil),
+		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()
+			return GameConfiguration.GetValue("CIVVIS_LINEUP") or "mixed";
+		end, nil) or nil,
 	});
 	-- The turn row either way: the board is live, which is what the harness's
 	-- setup waits to be told. A hand-over that failed is in the row above,

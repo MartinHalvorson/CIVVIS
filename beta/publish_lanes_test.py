@@ -644,6 +644,51 @@ class Lanes(unittest.TestCase):
         self.assertTrue(json.loads(self.read(lane, "build.json"))["bundle_bytes"] > 0)
         self.assertEqual(self.git("status", "--porcelain"), "")
 
+    # ------------------------------------------------- the engine's brotli copy
+
+    def with_brotli(self, name: str, engine: str = 'cp "$file" "$out"'):
+        """Main's lane, built with a `brotli` that copies what it is given and
+        writes down its calls. `engine` is what it does with the engine."""
+        tools = self.scratch / f"{name}-tools"
+        tools.mkdir()
+        (tools / "brotli").write_text(textwrap.dedent(f"""\
+            #!/bin/bash
+            echo "$*" >> "{tools}/calls"
+            for file; do :; done
+            while [ "$#" -gt 0 ]; do
+              case "$1" in -o) out="$2"; shift ;; -c) exec cat "$file" ;; esac
+              shift
+            done
+            case "$file" in */civvis.wasm) {engine} ;; *) cp "$file" "$out" ;; esac
+            """), encoding="utf-8")
+        (tools / "brotli").chmod(0o755)
+        out = self.scratch / name
+        done = subprocess.run(
+            ["bash", str(self.repo / "beta" / "publish.sh"), "--commit", self.main, "--out", str(out)],
+            cwd=self.repo, env={**self.env, "PATH": f"{tools}{os.pathsep}{self.env['PATH']}"},
+            capture_output=True, text=True, timeout=120)
+        return out, done, (tools / "calls").read_text(encoding="utf-8").splitlines()
+
+    def test_the_engines_copy_is_whole_and_made_once(self):
+        # It is started long before the lane is done, so this is what says
+        # that nothing changed the engine after, and that the script waited.
+        lane, done, calls = self.with_brotli("lane-brotli", 'sleep 3; cp "$file" "$out"')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for name in ("civvis.wasm", "shim.js", "worker.js", "assets/app.js"):
+            with self.subTest(name=name):
+                self.assertEqual((lane / f"{name}.br").read_bytes(), (lane / name).read_bytes())
+                made = [call for call in calls if call.endswith(f"/{name}")]
+                self.assertEqual(len(made), 1, made)
+                self.assertTrue(made[0].startswith("-q 11 --lgwin=24 "), made[0])
+
+    def test_an_engine_that_cannot_be_compressed_stops_the_publish(self):
+        # `_worker.js` answers every request for the engine from its copies,
+        # and the engine itself is left out of the upload.
+        _, done, _ = self.with_brotli("lane-no-brotli", 'echo "no room left" >&2; exit 1')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("no room left", done.stderr)
+        self.assertIn("the engine's brotli copy could not be written", done.stderr)
+
     # ------------------------------------------------- what is asked for early
 
     def test_every_page_but_the_viewer_fetches_the_engine_ahead(self):
@@ -684,6 +729,17 @@ class Lanes(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
+    def test_the_engine_is_compressed_while_the_pages_are_made(self):
+        # The slowest file to compress, on one core: started last, it was
+        # most of a minute at the end of each lane with nothing beside it.
+        publish = (BETA / "publish.sh").read_text(encoding="utf-8")
+        started = publish.index('brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm"')
+        self.assertLess(publish.rindex('-o "$out/civvis.wasm"'), started, "the engine is written after its copy is begun")
+        for later in ('echo "==> assembling the pages"', 'echo "==> baking the opening worlds"',
+                      'wait "$engine_br_pid"', 'mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"'):
+            with self.subTest(later=later):
+                self.assertLess(started, publish.index(later))
+
     def test_nothing_a_lane_serves_is_read_from_the_invoking_tree(self):
         # What `publish.sh` may take from `$repo_root`, the tree it is run
         # from: itself, the tools that assemble a lane, and the serving

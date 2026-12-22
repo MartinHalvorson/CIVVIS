@@ -235,6 +235,13 @@ work nobody could see.
   square, which holds four fifths of the world, and about 1,220 are one colour,
   open sea. The first are left out and the second are laid under the rest at
   one stroke.
+  Later the same day the rest stopped being drawn cell by cell: half their
+  sides lie between two cells of one colour, so each colour is drawn as the
+  outlines of its patches (`planetMiniPatchPath`), and one pass over the
+  corners says which cells are on the square. With the browser's drawing
+  counted, the minimap takes 8.9 ms of a turn where it took 10.4 (lean) and
+  8.8 where it took 9.9 (full effects), processor held to a quarter. 0.004% of
+  its pixels differ by more than 16 levels of 255, none by more than 37.
 - **Empire names.** Every territory was found again each turn to place them.
   Some border moves on nearly every turn (154 of 159), but one empire's or two,
   so a spectator's page keeps the rest (`planetEmpireLabelSpots`). 182 turns

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Steam Workshop packages for Civilization VI. The default is CIVVIS Rivals.
+"""Steam Workshop packages for Civilization VI. The default is CIVVIS AI fix.
 
-Rivals runs entirely inside Civ VI. Its compiler reads the simulator's Elo
+CIVVIS AI fix runs entirely inside Civ VI. Its compiler reads the simulator's Elo
 tables at build time. A subscriber needs only the files in content/.
 
 The separate --companion build is for the desktop Hot Seat controller:
@@ -367,9 +367,9 @@ def _check_target(item: str, standalone: bool, public_beta: bool) -> None:
     if not re.fullmatch(r"0|[1-9][0-9]{0,19}", item) or int(item) >= 2**64:
         raise ValueError("--item must be a numeric Workshop id without leading zeroes")
     if public_beta and (item != rivals.PUBLIC_ITEM or not standalone):
-        raise ValueError(f"--public-beta requires the standalone Rivals build and --item {rivals.PUBLIC_ITEM}")
+        raise ValueError(f"--public-beta requires the standalone AI fix build and --item {rivals.PUBLIC_ITEM}")
     if item == rivals.PUBLIC_ITEM and not public_beta:
-        raise ValueError("use --public-beta for the live Rivals item to preserve public visibility")
+        raise ValueError("use --public-beta for the live AI fix item to preserve public visibility")
 
 
 def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "",
@@ -385,7 +385,7 @@ def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str =
     _check_target(item, standalone, public_beta)
     if standalone:
         from civ6_control import rivals
-        title = "CIVVIS Rivals"
+        title = rivals.NAME
         description = rivals.PUBLIC_DESCRIPTION if public_beta else rivals.DESCRIPTION
 
     def q(text: str) -> str:
@@ -415,17 +415,17 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("out", type=Path)
     v.add_argument("--item", default="0", help="the Workshop item id to update (0: a new item)")
     v.add_argument("--public-beta", action="store_true",
-                   help="update the live Rivals item in place, omitting the cover unless --preview is given")
+                   help="update the live AI fix item in place, omitting the cover unless --preview is given")
     v.add_argument("--preview", type=Path, default=None)
     v.add_argument("--note", default="")
     for package in (b, v):
         package.add_argument("--companion", action="store_true",
-                             help="package the separate desktop Hot Seat bridge instead of Rivals")
-    check = sub.add_parser("verify", help="check the Rivals payload and optionally replay SQL or check game logs")
+                             help="package the separate desktop Hot Seat bridge instead of AI fix")
+    check = sub.add_parser("verify", help="check the AI fix payload and optionally replay SQL or check game logs")
     check.add_argument("content", type=Path)
     check.add_argument("--cache", type=Path, help="Civ VI Cache folder with both debug databases")
     check.add_argument("--logs", type=Path, help="Civ VI Logs folder from a game with this item")
-    live = sub.add_parser("check-subscription", help="verify the Rivals item Civ VI loaded from Steam")
+    live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
     live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
     live.add_argument("--item", help="require this Workshop item ID")
     sub.add_parser("where", help="the settings file and any copy the game will load")
@@ -442,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             result = subscription(args.logs or env.logs_dir(), args.item)
         except (OSError, ValueError) as error:
-            print(f"Rivals subscription unconfirmed. {error}", file=sys.stderr)
+            print(f"AI fix subscription unconfirmed. {error}", file=sys.stderr)
             return 1
         print(json.dumps(result, indent=2))
     elif args.cmd == "publish":
