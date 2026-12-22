@@ -17236,7 +17236,7 @@ fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
         .split_once("\n}\n")
         .expect("the end of the flyby route")
         .0;
-    // At its own launch's rate: four times as fast in a world watched at Max.
+    // At its own launch's rate: twice as fast in a world watched at Max.
     assert!(flyby.contains("launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS);"));
     assert!(flyby.contains("launch.endsAt = launch.t0 + launch.duration;"));
     assert!(flyby.contains("return {start:{x:left, y}, end:{x:right, y},"));
