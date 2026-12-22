@@ -108,7 +108,7 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn("<details", top[:stop])
         self.assertNotIn(" hidden", guide)
         self.assertIn(f'href="{url}" target="_blank" rel="noopener"', guide)
-        for label in ("Steam Workshop", "Public beta", "Subscribe", "Single Player",
+        for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
                       "Create Game", "Computer", "above Prince", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
         self.assertIn("CIVVIS - Mixed AI Strategies", said(guide))
