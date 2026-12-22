@@ -376,6 +376,18 @@ per act (`… acts on the decision the unit pass left standing`, `… releases
 the decision it was not acting on`), `commit:<kind>:owner_{stepped,
 completed,held,released}` counters, and a `released` ending in the census.
 
+**An owner that has walked this turn is not forgotten (2026-12-21).** The
+gene's own test is "movement in hand and no order issued". On the live bridge
+the board is rebuilt on each later frame of a turn, and the rebuilt unit does
+not say it acted, so a Settler or Builder that had walked and kept 1 movement
+point reached this pass. The next tile cost 2 or 3, the gene read "no legal
+route step" and parked the destination for six turns. Replaying 40 live games
+against RHAI v5 through the decider that played them, turns 1–75: 260 Settler
+and 458 Builder releases for that reason, all but 4 of them on a later frame,
+and 238 of the Settlers' 568 changes of destination followed one. Such an
+owner now holds. A native unit that has moved is marked acted and never
+reaches the pass, so no native screen could see this.
+
 **Same twelve maps, gene off → on** (same seeds; a gene that changes a
 decision changes the game, so these are magnitudes, not a paired test):
 

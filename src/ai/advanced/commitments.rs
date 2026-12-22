@@ -1418,10 +1418,22 @@ impl AdvancedAi {
                 Kind::Capture => OwnerAct::Held("a capture has no unit owner"),
             };
         }
+        // On the live bridge's later frames of a turn the rebuilt board no
+        // longer says the owner acted, so one that has already walked reaches
+        // this pass with the movement it has left. Whatever refuses its next
+        // step now (a tile that costs more than the point it kept, a retread)
+        // answers for the end of this turn's move, not for the road: it keeps
+        // the decision and walks on next turn.
+        let walked = g.units[&uid].moves_left < g.unit_max_moves(uid);
         let route_step = g
             .route_step(uid, site, 0)
             .filter(|next| g.can_move(uid, *next));
         let Some(next) = route_step else {
+            if walked {
+                return OwnerAct::Held(
+                    "it has walked this turn and cannot pay or take the next tile",
+                );
+            }
             self.release_commitment(g, pid, kind, uid, site);
             return OwnerAct::Released("no legal route step toward it this turn");
         };
@@ -1438,6 +1450,8 @@ impl AdvancedAi {
         }
         if self.base.path_move(g, pid, uid, next) {
             OwnerAct::Stepped(next)
+        } else if walked {
+            OwnerAct::Held("it has walked this turn and the next step was refused")
         } else {
             self.release_commitment(g, pid, kind, uid, site);
             OwnerAct::Released("the route step toward it was refused")
