@@ -75,12 +75,13 @@ Both pages carry the same empty slot,
     to the day of `to`, a day with none included.
   - **videos**: count of videos posted to the CIVVIS YouTube channel
     (`https://www.youtube.com/@civvis`) demonstrating that kind of game.
-  - **time**, on `self_play` and `firaxis` alone, and only where it was
-    measured: how long a game takes by the wall clock, as CIVVIS Performance
-    reads it (`times`): **p**, the p10, p50 and p90 in seconds, **games**,
-    the games they are read off, and **from** and **to**, the days those
-    were played. Self-play's is its newest benchmark hour, and the games
-    against the Firaxis AI theirs over the last week they were played.
+  - **time**, on `self_play`, `firaxis` and `hotseat_testing` alone, and
+    only where it was measured: how long a game takes by the wall clock:
+    **p**, the p10, p50 and p90 in seconds, **games**, the games they are
+    read off, and **from** and **to**, the days those were played. The first
+    two are CIVVIS Performance's own (`times`): self-play's newest benchmark
+    hour, and the last week games were played against the Firaxis AI. A Hot
+    Seat test's is `hotseat_time`.
 
 `None` when no kind can be read. A game recorded after `to` (a test's `to`,
 or a clock that ran ahead) is not counted.
@@ -114,6 +115,13 @@ SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</
 #: The days in "the week": seven days of 24 hours back from the moment the
 #: record is read.
 SPAN = 7
+
+#: When a table's run began, as its tag ends: `...-20261220T082128Z`.
+TAG_STAMP = re.compile(r"(\d{8}T\d{6})Z?$")
+#: How far that may be from the game's own start in a game played in one go.
+ONE_RUN = datetime.timedelta(minutes=5)
+#: The fewest Hot Seat tests a time is read off.
+TIMED_TABLES = 5
 
 #: Ledger branch refs for automated hotseat testing and people's games.
 HOTSEAT_TESTING_REF = "refs/remotes/origin/ledger:hotseat_testing.jsonl"
@@ -292,6 +300,34 @@ def _valid_hotseat_rows(hotseat_rows: list[dict] | None, *, self_play_only: bool
             seen_starts.add(started)
         out.append((tag, started, moment(row.get("ended")) or moment(row.get("at"))))
     return out
+
+
+def hotseat_time(hotseat_rows: list[dict] | None) -> dict | None:
+    """How long a Hot Seat test takes from its start to its ending, or `None`
+    with fewer than `TIMED_TABLES` to read it off. Home had "15–45 min" by
+    hand until 2026-12-22, when the twelve played in one go had taken 2 to
+    4.8 hours.
+
+    A game picked up again after a stop keeps the start it had and takes the
+    tag of the run that finished it (`tools/hotseat_testing_ledger.py`), so
+    the hours it stood still are in its span: the longest is 35 hours. Such a
+    game is left out, and so is one whose tag does not say when it began."""
+    timed = []
+    for tag, started, ended in _valid_hotseat_rows(hotseat_rows, self_play_only=False):
+        stamp, began = TAG_STAMP.search(tag), moment(started)
+        if not stamp or not began or not ended:
+            continue
+        try:
+            run = datetime.datetime.strptime(stamp[1], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        if abs(run - began) <= ONE_RUN and ended > began:
+            timed.append(((ended - began).total_seconds(), ended))
+    if len(timed) < TIMED_TABLES:
+        return None
+    took, days = sorted(secs for secs, _ in timed), sorted(ended.date().isoformat() for _, ended in timed)
+    return {"p": [performance_page.percentile(took, p) for p in (10, 50, 90)], "games": len(timed),
+            "from": days[0], "to": days[-1]}
 
 
 def firaxis_self_play_games(
@@ -582,8 +618,9 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
         print(f"general_page: the games could not be counted ({error!r}); no record", file=sys.stderr)
         return None
     try:
-        for key, took in times(source).items() if data else ():
-            if data[key]:
+        measured = {**times(source), "hotseat_testing": hotseat_time(hotseat_rows)} if data else {}
+        for key, took in measured.items():
+            if data[key] and took:
                 data[key]["time"] = took
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the games' times could not be read ({error!r}); Home keeps the ones it is written with", file=sys.stderr)

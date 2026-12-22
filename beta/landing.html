@@ -1303,8 +1303,8 @@
           <span class="games-tile-value" data-games-total></span>
         </span>
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
-        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per automated multi-seat Hot Seat game">
-          <span class="games-tile-time-val">15–45 min</span>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">2–5 hrs</span>
           <span class="games-tile-meta-lbl">per game</span>
         </span>
         <span class="games-tile-videos" data-games-videos>
@@ -1571,11 +1571,11 @@
     // width of another's fifty-six.
     const TREND = 56;
     const date = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
-    // The middle eight in ten games, in seconds under two minutes and in
-    // minutes from there: "4–6 s", "10–31 min".
-    const clock = (secs) => (secs < 120 ? (secs < 10 ? String(+secs.toFixed(1)) : String(Math.round(secs))) + " s" : (secs / 60 < 100 ? String(+(secs / 60).toFixed(1)) : fmt(Math.round(secs / 60))) + " min");
+    // The middle eight in ten games, in seconds under two minutes, in minutes
+    // under two hours and in hours from there: "4–6 s", "10–31 min", "2–5 hrs".
+    const clock = (secs) => (secs >= 7200 ? String(+(secs / 3600).toFixed(1)) + " hours" : secs < 120 ? (secs < 10 ? String(+secs.toFixed(1)) : String(Math.round(secs))) + " s" : (secs / 60 < 100 ? String(+(secs / 60).toFixed(1)) : fmt(Math.round(secs / 60))) + " min");
     const range = (low, high) => {
-      const [unit, per] = high < 120 ? ["s", 1] : ["min", 60], ends = [low, high].map((secs) => String(Math.max(1, Math.round(secs / per))));
+      const [unit, per] = high < 120 ? ["s", 1] : high < 7200 ? ["min", 60] : ["hrs", 3600], ends = [low, high].map((secs) => String(Math.max(1, Math.round(secs / per))));
       return (ends[0] === ends[1] ? ends[0] : ends.join("–")) + " " + unit;
     };
     let shown = 0;
