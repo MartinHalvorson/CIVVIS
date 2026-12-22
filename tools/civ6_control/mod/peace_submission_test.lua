@@ -160,6 +160,10 @@ local function fixture(opts)
 					state.warSubject = subject
 					return opts.atWar ~= false
 				end,
+				-- Set `can` for the engine's own word and `since` for the
+				-- turn the war began; unset, the engine does not answer.
+				CanMakePeaceWith = opts.can ~= nil and function() return opts.can end or nil,
+				GetAtWarChangeTurn = opts.since ~= nil and function() return opts.since end or nil,
 			}
 		end,
 		GetTreasury = function()
@@ -268,6 +272,53 @@ submitted = askAgain(34, 2)
 check("the floor can be put back", submitted, false)
 CivvisControlConfig.PeaceQuietRetryTurns = nil
 CivvisControlConfig.CivvisDecides = nil
+
+-- ★★ The engine makes no peace in a war's first turns: Deity
+-- civvis-t12-20261222T154244Z's rival agreed eight turns in and nothing was
+-- signed.  While `CanMakePeaceWith` says no, nothing is sent, no retry wait
+-- starts, and the row the seat's process reads as "never asked" is written.
+local rows = {}
+local realPrint = print
+print = function(line, ...)
+	rows[#rows + 1] = tostring(line)
+	return realPrint(line, ...)
+end
+local function wrote(...)
+	for _, row in ipairs(rows) do
+		local all = true
+		for _, part in ipairs({ ... }) do all = all and row:find(part, 1, true) ~= nil end
+		if all then return true end
+	end
+	return false
+end
+local young, youngPlayer = fixture({ can = false, since = 143 })
+submitted, reason = peaceOrder(3, 41, youngPlayer, 152)
+check("a war too young to end: nothing is asked", submitted, false)
+check("and it is named", reason, "peace_locked")
+check("no deal is built", young.clearArgs, nil)
+check("no deal is sent", young.sendArgs, nil)
+check("the seat's process reads that no ask went out",
+	wrote('"deal_session"', '"unasked"', '"war_too_young"', '41'), true)
+local open, openPlayer = fixture({ can = true, since = 143 })
+submitted, reason = peaceOrder(3, 41, openPlayer, 153)
+check("the next turn, once the engine says yes, the ask goes", submitted, true)
+check("as a first ask", reason, "peace_submitted")
+check("and is sent", open.sendArgs[1], "proposed")
+-- An engine that never says yes holds the asks back for twelve turns, no more.
+local _, never = fixture({ can = false, since = 200 })
+check("held on the first turn", (peaceOrder(3, 42, never, 208)), false)
+check("held eleven turns later", (peaceOrder(3, 42, never, 219)), false)
+local late, latePlayer = fixture({ can = false, since = 200 })
+check("asked on the twelfth", (peaceOrder(3, 42, latePlayer, 220)), true)
+check("and sent", late.sendArgs[1], "proposed")
+-- A later war with the same rival starts its own hold.
+local _, again = fixture({ can = false, since = 240 })
+check("a later war is held afresh", (peaceOrder(3, 42, again, 248)), false)
+-- Without the engine's word the war's age decides, ten turns.
+local _, silent = fixture({ since = 300 })
+check("no engine word, nine turns in: held", (peaceOrder(3, 43, silent, 309)), false)
+check("no engine word, ten turns in: asked", (peaceOrder(3, 43, silent, 310)), true)
+print = realPrint
 
 -- An existing pending deal is already in the engine.  Do not overwrite it or
 -- call the proposal surface again; the caller will retain its normal cooldown.

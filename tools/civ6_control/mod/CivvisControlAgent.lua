@@ -17218,6 +17218,36 @@ CivvisTrade.aiPeaceLocked = function(player, subject, turn)
 	end
 	return since or turn, need;
 end;
+-- Whether a peace order has to wait for the engine (`aiPeaceLocked`).
+-- ★★ THE LIVE LADDER ASKS THE ENGINE TOO. It used to ask at the planner's war
+-- age of eight turns whatever the engine said. Live 2026-12-20 to 22, 144
+-- games: 286 asks went out at that age, the rival agreed to 42 and ONE war
+-- ended; at eleven turns and later every agreement ended its war (166 of 166).
+-- The 41 lost ones ran on for 686 more war turns, 11 of them to the end of the
+-- game, because the next ask waits five turns while a city is under attack.
+-- Deity civvis-t12-20261222T154244Z, on 16 of 20 diplomatic points: Mali
+-- agreed at t152 for 5 Gold and the towns it had taken, eight turns into its
+-- war, nothing was signed, and the seat was eliminated at t162.
+-- A hotseat waits as long as the engine says no. The live ladder waits at most
+-- `PeaceLockHoldTurns` (12) turns from the first ask held back, so an engine
+-- that never says yes costs no more than that.
+CivvisTrade.peaceMustWait = function(player, subject, turn)
+	local held = CivvisTrade.peaceHeldSince or {};
+	CivvisTrade.peaceHeldSince = held;
+	if CivvisTrade.aiPeaceLocked(player, subject, turn) == nil then
+		held[subject] = nil;
+		return false;
+	end
+	if cfg.Hotseat == true then return true; end
+	local most = tonumber(cfg.PeaceLockHoldTurns) or 12;
+	local first = held[subject];
+	-- A hold older than two waits is an earlier war's.
+	if first == nil or first > turn or turn - first > 2 * most then
+		first = turn;
+		held[subject] = first;
+	end
+	return turn - first < most;
+end;
 -- Their pending package, read again: a peace the budget pays, and nothing
 -- paid to a side losing ground to us (the arm's own checks).
 CivvisTrade.aiPeacePriceHolds = function(pid, subject)
@@ -20048,10 +20078,13 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if cfg.Hotseat == true and CivvisHotseatPeaceHeld(pid, subject, turn) then
 			return false, "peace_held_winning";
 		end
-		-- Nothing is asked, accepted or offered back inside the war's first
-		-- `DIPLOMACY_WAR_MIN_TURNS`: the engine makes no peace there
-		-- (`CivvisTrade.aiPeaceLocked`).
-		if cfg.Hotseat == true and CivvisTrade.aiPeaceLocked(player, subject, turn) ~= nil then
+		-- Nothing is asked, accepted or offered back in the turns of a war in
+		-- which the engine makes no peace (`CivvisTrade.peaceMustWait`).
+		if CivvisTrade.peaceMustWait(player, subject, turn) then
+			-- No ask went out, so none starts a retry wait: the seat's process
+			-- reads this row as `peace_not_asked` and asks again next turn.
+			emit("deal_session", { turn = turn, target = subject, kind = "peace",
+				action = "PROPOSED", phase = "unasked", why = "war_too_young" });
 			return false, "peace_locked";
 		end
 		-- A human seat's pending peace is taken before we ask our own.
