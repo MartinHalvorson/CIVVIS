@@ -8026,6 +8026,8 @@ function specFetch() {
   lastSpecFrameAt = Date.now();
   const st = specPending;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
+  const began = performance.now();
+  if (began < turnGivesWayUntil && handOnCamera(began)) return;   // this frame is the camera's
   specPending = null;
   try {
     if (samePausedSnapshot(state, st)) { specFetch(); return; }
@@ -8035,6 +8037,7 @@ function specFetch() {
     lastSeed2 = st.seed;
     adoptTiles(st);
     render(st);
+    turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * (performance.now() - began));
     if (fresh) { sel = null; selCity = null; } // new game
     specFetch(); // acknowledge this complete frame, then ask for the next turn
   } catch (e) {
@@ -36932,6 +36935,7 @@ function advanceUserCameraMotion(now = performance.now()) {
       (skyPan ? Math.hypot(skyPan.vx, skyPan.vy) * planetEarthRadius() : 0) +
       (skyTurn ? Math.hypot(skyTurn.vlongitude, skyTurn.vlatitude) * 80 : 0);
     if (speed > .002) {
+      cameraHandAt = now;
       const basis = spin && planetBasisNow();
       if (basis) applyPlanetBasis(planetSpin(basis, spin.axis, spin.rate * dt));
       if (skyPan) {
@@ -37218,7 +37222,7 @@ window.addEventListener("pointermove", ev => {
       dragState.vpx = dragState.vpx * .55 + vpx * .45;
       dragState.vpy = dragState.vpy * .55 + vpy * .45;
       dragState.lastPX = ev.clientX; dragState.lastPY = ev.clientY; dragState.lastT = now;
-      draw(); drawMini();
+      draw(); paintMiniWithCamera(now, true);
     } else if (dragMoved) {
       const dvx = dx / cam.scale, dvy = dy / cam.scale / mapProjectionY();
       [cam.x, cam.y] = holdCameraInBounds(
@@ -39887,11 +39891,22 @@ function animationRefreshInterval(now = performance.now()) {
 const MAX_ANIMATION_PAINT_SHARE = .5;
 const MAX_GPU_OVERLAY_PAINT_SHARE = .6;
 const MAX_SPINNING_PAINT_SHARE = .75;
+// A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
+// every picture it does not get. While it is there the camera may use the
+// thread up to this share, and a turn that is ready waits in `specFrame` until
+// the last one has been paid for twice over, so turns take a third of the time
+// at most: otherwise a slow computer paints turn after turn, and the globe
+// only moves under the hand when a turn does (docs/VIEWER_SMOOTHNESS.md).
+const MAX_HAND_PAINT_SHARE = .9;
+const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
+function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {
   // Do not miss alternate refreshes because rAF arrives a fraction earlier
   // than its measured median. Only a turning world gets that small margin.
   const refresh = animationRefreshInterval(now) * (spinning ? .9 : 1);
   const share = gpuOverlay ? MAX_GPU_OVERLAY_PAINT_SHARE
+    : handOnCamera(now) ? MAX_HAND_PAINT_SHARE
     : spinning ? MAX_SPINNING_PAINT_SHARE : MAX_ANIMATION_PAINT_SHARE;
   return Math.max(refresh, drawCost / share);
 }
@@ -39899,13 +39914,16 @@ function animTick(now) {
   requestAnimationFrame(animTick);
   recordPerformanceFrame(now);
   if (!state) return;
+  if (cameraZoom || touchGesture || dragState?.controlled) cameraHandAt = now;
   const userCameraMoving = advanceUserCameraMotion(now);
   const followCameraMoving = advanceCameraFollow(now);
   const cameraMoving = userCameraMoving || followCameraMoving;
   // The camera has stopped, so the chart gets the frame it was still owed.
   if (!cameraMoving && miniBehindCamera) {
-    miniBehindCamera = false;
-    drawMini(); lastMiniDraw = now;
+    if (!dragState?.controlled || now - dragState.lastT > HAND_ON_CAMERA_MS) {
+      miniBehindCamera = false;
+      drawMini(); lastMiniDraw = now;
+    }
   }
   const spinning = spinRunning();
   const active = cameraMoving || anim.moves.size > 0 || anim.slotMoves.size > 0 || anim.floats.length > 0 ||
