@@ -25,10 +25,13 @@
 use super::Order;
 use civvis::mirror::{StateRival, StateSnapshot};
 
-/// The most Gold one gift may cost: four points at RHAI's price.
-const GIFT_GOLD_MAX: i64 = 160;
-/// The most points one gift is trusted to buy (`TRIBUTE_ONE_GIFT_POINTS`).
-const GIFT_POINTS_MAX: f64 = 10.0;
+/// The host counts about this much Gold of one-sided trade and no more,
+/// whatever its own `MaxValue` says (14 to 18 under RHAI). In 64 live games
+/// the trade row never passed 3 on 37,532 boards against RHAI (30 Gold a
+/// point), 133 rises of three and none larger, and stopped at 10 under the
+/// shipped 10 Gold a point. The first gift priced here asked four points for
+/// 140 Gold and got three (`civvis-t12-20261222T201927Z`, turn 140).
+const GIFT_GOLD_COUNTED: f64 = 100.0;
 /// Paid over the host's price. Of 68 live gifts with a visible row, 95% bought
 /// the points promised at 35 Gold a point and 98% at 40.
 const GIFT_MARGIN: f64 = 8.0 / 7.0;
@@ -66,7 +69,7 @@ pub(super) fn choose(
     if state.gold_per_turn.is_some_and(|income| income < 0.0) {
         return Err("friend_gift_hold:deficit");
     }
-    let purse = state.gold.min(GIFT_GOLD_MAX);
+    let points_max = (GIFT_GOLD_COUNTED / price).floor();
     let gift = |rival: &StateRival| -> Option<Gift> {
         if rival.at_war || rival.military <= state.military || tried(rival.player) {
             return None;
@@ -92,7 +95,7 @@ pub(super) fn choose(
         aims.into_iter().flatten().find_map(|aim| {
             let points = aim - total;
             let gold = whole_gift(points, price);
-            (points > 0.0 && points <= GIFT_POINTS_MAX && gold <= purse).then_some(Gift {
+            (points > 0.0 && points <= points_max && gold <= state.gold).then_some(Gift {
                 player: rival.player,
                 gold,
                 neutral,
@@ -187,7 +190,7 @@ mod tests {
                 unfriendly_warms_at: Some(10.0),
                 neutral_cools_to: Some(0.0),
                 neutral_warms_from: Some(-5.0),
-                gold_per_point: Some(35.0),
+                gold_per_point: Some(30.0),
             }),
             ..StateSnapshot::default()
         }
@@ -199,15 +202,17 @@ mod tests {
 
     #[test]
     fn a_gift_goes_only_where_it_crosses_the_hosts_line() {
-        // Three points short of +10, at 35 Gold a point and a seventh over.
+        // Three points short of +10, at 30 Gold a point and a seventh over.
         assert_eq!(
             sent(&rhai(300, vec![rival(1, "UNFRIENDLY", 7.0)])),
-            Ok((1, 120))
+            Ok((1, 110))
         );
+        // Four points short: no gift buys more than three here.
+        assert!(sent(&rhai(300, vec![rival(1, "UNFRIENDLY", 6.0)])).is_err());
         // The older pickers paid this one 50 Gold toward +7.
         let far = rhai(300, vec![rival(1, "UNFRIENDLY", 2.0)]);
         assert_eq!(sent(&far), Err("friend_gift_hold:none_in_reach"));
-        assert!(sent(&rhai(110, vec![rival(1, "UNFRIENDLY", 7.0)])).is_err());
+        assert!(sent(&rhai(100, vec![rival(1, "UNFRIENDLY", 7.0)])).is_err());
         assert!(sent(&rhai(300, vec![rival(1, "DENOUNCED", 7.0)])).is_err());
         // Shipped rules: the same rival is over its line already.
         let mut shipped = rhai(300, vec![rival(1, "UNFRIENDLY", 2.0)]);
@@ -218,6 +223,11 @@ mod tests {
             gold_per_point: Some(10.0),
         });
         assert_eq!(sent(&shipped), Ok((1, 40)));
+        // Ten points at the shipped price, and not eleven.
+        shipped.rivals = vec![rival(1, "UNFRIENDLY", -5.0)];
+        assert_eq!(sent(&shipped), Ok((1, 120)));
+        shipped.rivals = vec![rival(1, "UNFRIENDLY", -6.0)];
+        assert!(sent(&shipped).is_err());
         shipped.attitude_rules = None;
         assert_eq!(sent(&shipped), Err("friend_gift_hold:no_rules"));
     }
@@ -225,18 +235,20 @@ mod tests {
     #[test]
     fn a_neutral_rival_goes_first_and_past_the_cooling_line_when_it_can() {
         let cold = rival(1, "UNFRIENDLY", 9.0);
-        let met = rival(2, "NEUTRAL", -3.0);
+        let met = rival(2, "NEUTRAL", -2.0);
         assert_eq!(
             sent(&rhai(300, vec![cold.clone(), met.clone()])),
-            Ok((2, 160))
+            Ok((2, 110))
         );
         // Not enough for +1 and already over -5: the Unfriendly one instead.
         assert_eq!(sent(&rhai(100, vec![cold, met])), Ok((1, 40)));
-        // From -7 the cooling line costs too much; -5 may still warm.
+        // From -7 the cooling line is out of one gift's reach; -5 may warm.
         assert_eq!(
             sent(&rhai(300, vec![rival(2, "NEUTRAL", -7.0)])),
-            Ok((2, 80))
+            Ok((2, 70))
         );
+        // From -3 one gift reaches 0, where a Neutral rival may still cool.
+        assert!(sent(&rhai(300, vec![rival(2, "NEUTRAL", -3.0)])).is_err());
         assert!(sent(&rhai(300, vec![rival(2, "NEUTRAL", 1.0)])).is_err());
     }
 
