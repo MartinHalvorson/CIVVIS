@@ -349,14 +349,15 @@ function fitPlanetView() {
 // carried away, while a landmass met from its eastern side is carried across
 // the whole stage.
 //
-// How far east was measured on sixteen six-player Continents games played on
+// How far east was chosen on sixteen six-player Continents games recorded on
 // the published build (2026-12-22, eight and a half seconds a game, a quarter
-// turn of the world). The share of the civilizations' ground facing the
-// viewer, each civilization counted once, over a whole game and over its
-// first three seconds: 0.26 and 0.21 from the middle of the sheet, 0.30 and
-// 0.37 faced squarely, 0.34 and 0.38 opened as far east as their ground
-// reaches, which is the rule here, where the best any opening could do was
-// 0.36 and 0.40.
+// turn of the world) and replayed under each opening. The share of the
+// civilizations' ground facing the viewer, each civilization counted once,
+// over a whole game and over its first three seconds: 0.26 and 0.21 from the
+// middle of the sheet, 0.30 and 0.37 faced squarely, 0.34 and 0.38 opened as
+// far east as their ground reaches, which is the rule here, where the best
+// any opening could do was 0.36 and 0.40. Half of them live on the far side
+// of such a world whichever way it is turned.
 //
 // Only the longitude is chosen. The camera stays on the equator, where the
 // turn shows both hemispheres alike for the rest of the game.
