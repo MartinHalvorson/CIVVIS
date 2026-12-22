@@ -37,9 +37,9 @@ the one that sets the game up itself by reading the screen, needs a Swift
 compiler and Screen Recording and Accessibility permissions that a downloaded
 copy does not have.
 
-## Choosing between Rivals and the desktop controller
+## Choosing between CIVVIS AI fix and the desktop controller
 
-[CIVVIS Rivals](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
+[CIVVIS AI fix](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
 Its strategy scripts run inside Civ VI and guide regular computer opponents.
 It needs no desktop download. See the Workshop guide for release status.
 

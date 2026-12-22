@@ -139,7 +139,7 @@ local function current(id)
         local ok, choice = pcall(assess, player, turn)
         if not ok then
             failed = turn
-            print("CIVVIS Rivals could not plan", id, turn, tostring(choice))
+            print("CIVVIS AI fix could not plan", id, turn, tostring(choice))
         else
             entry.choice = choice
         end
