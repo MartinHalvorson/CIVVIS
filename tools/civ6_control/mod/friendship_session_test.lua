@@ -149,7 +149,43 @@ local cold, coldPlayer = fixture({ stateIndex = 2 })
 asked, reason = ask(coldPlayer, 16, 50)
 check("the key does not ask an unfriendly rival", reason, "friendship_not_friendly")
 check("the unfriendly rival opens no session", #cold.sessions, 0)
+
+-- The friendship waits for our mission's answer, so a mission to a Neutral
+-- rival asks for one more frame this turn; no other mission does.
+local frames = rawget(_G, "CivvisFrames")
+local function mission(missionPlayer, subject, turn)
+	missionPlayer.GetTreasury = function()
+		return { GetGoldBalance = function() return 100 end }
+	end
+	return applyOrder(missionPlayer, 7, {
+		kind = "delegation", subject = tostring(subject), verb = "DIPLOMATIC_DELEGATION",
+	}, turn)
+end
+local function missionFixture(opts)
+	local made, madePlayer = fixture(opts)
+	local diplomacy = madePlayer.GetDiplomacy()
+	diplomacy.HasDelegationAt = function() return false end
+	diplomacy.HasEmbassyAt = function() return false end
+	diplomacy.GetDiplomaticActionCost = function() return 25 end
+	madePlayer.GetDiplomacy = function() return diplomacy end
+	return made, madePlayer
+end
+frames.contact = nil
+local met, metPlayer = missionFixture({ stateIndex = 0 })
+asked, reason = mission(metPlayer, 21, 60)
+check("a mission to a neutral rival is sent", reason, "delegation_asked")
+check("the mission opens one session", #met.sessions, 1)
+check("the mission asks for a frame", frames.contact ~= nil and frames.contact.subject, 21)
+frames.contact = nil
+local _, warmPlayer = missionFixture({ stateIndex = 1 })
+asked, reason = mission(warmPlayer, 22, 60)
+check("a mission to a friendly rival is sent", reason, "delegation_asked")
+check("...and asks for no frame", frames.contact, nil)
 CivvisControlConfig.FriendshipAsksNeutral = nil
+local _, offPlayer = missionFixture({ stateIndex = 0 })
+asked, reason = mission(offPlayer, 23, 60)
+check("without the key the mission is sent", reason, "delegation_asked")
+check("...and asks for no frame either", frames.contact, nil)
 
 -- An unmapped rival is named, not guessed.
 local unmapped, unmappedPlayer = fixture()
