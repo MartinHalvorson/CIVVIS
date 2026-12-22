@@ -5790,6 +5790,11 @@ pub struct AdvancedAi {
     /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
     // ---- append: e-f ------------------------------------------------
+    /// The Neutral seat the live bridge means to send Gold to this frame; its
+    /// friendship ask waits for the gift. See `expect_friend_gift`.
+    friend_gift_expected: std::cell::Cell<Option<usize>>,
+    /// The turn the bridge last sent each host player a gift.
+    friend_gifts_sent: std::cell::RefCell<BTreeMap<usize, u32>>,
     /// `friendship-asks-the-neutral`: a rival the host reads as Neutral is
     /// asked for a friendship too, once, on the turn we meet it. See
     /// `advanced/friendship_asks_the_neutral.rs`. Off by default.

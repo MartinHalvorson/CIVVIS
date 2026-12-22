@@ -8,7 +8,9 @@ remaining decisions, then the winningest civs.
 from __future__ import annotations
 
 import contextlib
+import functools
 import gzip
+import http.server
 import io
 import json
 import pathlib
@@ -17,10 +19,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import urllib.request
 from unittest import mock
 
 import civs_page
+from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -185,10 +191,12 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<h3 class="rank-title" id="civ-techs-title">Techs, in the order CIVVIS really researched them</h3>', part)
         # The techs sort by the order they were really researched, how often
         # one came before the others, how far ahead of the tree, and the win
-        # rate when early; the cards best win rate first, by the column picked.
+        # rate when early; the cards by the part of their edge that is
+        # outside its margin, or best win rate first by the column picked.
         for sort in ("order", "before", "ahead", "early"):
             self.assertIn(f'<button type="button" data-value="{sort}"', part)
-        self.assertIn('const sorts = { cards: "any", techs: "order" };', PAGE)
+        self.assertIn('const sorts = { cards: "edge", techs: "order" };', PAGE)
+        self.assertIn('key === "edge" ? r.sure', PAGE)
         self.assertIn("rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a)", PAGE)
         self.assertIn("techsChart();\n        cardsChart();", PAGE)
         self.assertIn('let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];', PAGE)
@@ -201,6 +209,39 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("a game that ends early never reaches a late card", PAGE)
         self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+
+    def test_a_column_and_its_interval_are_drawn_to_one_scale(self):
+        # Until 2026-12-22 the interval was a share of a height 20px less
+        # than the column's, so it stood a sixth too low beside it. Both, and
+        # the rate over them, are `share` of the same box.
+        script = PAGE[PAGE.index("const chart = (box, tally, city) => {"):PAGE.index("// A list of win rates, best first")]
+        self.assertIn('const share = (rate) => (100 * Math.min(1, rate / top)).toFixed(2) + "%";', script)
+        for drawn in ("bar.style.height = b.games ? share(rates[i])", "whisker.style.bottom = share(ci[0]);",
+                      'whisker.style.top = "calc(100% - " + share(ci[1]) + ")";', 'cap.style.bottom = ci ? share(ci[1]) : "0";'):
+            self.assertIn(drawn, script)
+        # The hairline is in the plot, whose padding is over the columns.
+        self.assertEqual(re.findall(r"100% - (\d+)px", script), ["20"])
+        self.assertIn("padding-top: 20px;", PAGE[PAGE.index(".civ-plot {"):].split("}")[0])
+        for part in (".civ-bar {", ".civ-ci {", ".civ-cap {"):
+            self.assertIn("position: absolute;", PAGE[PAGE.index(part):].split("}")[0])
+
+    def test_an_edge_inside_its_margin_is_not_said_to_be_one(self):
+        # The page's own sum, run here on its figures: a card that never won
+        # in a dozen games is no worse than chance, one that never won in a
+        # hundred is, and a card of few games does not lead one of many.
+        def edge_of(edge: float, rate: float, games: int) -> tuple[float, float]:
+            n = games + 4
+            p = (rate * games + 2) / n
+            margin = 1.96 * (p * (1 - p) / n) ** 0.5
+            return margin, (1 if edge > 0 else -1) * max(0.0, abs(edge) - margin)
+
+        self.assertIn("const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);", PAGE)
+        self.assertIn("sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin)", PAGE)
+        self.assertEqual(edge_of(-0.085, 0.0, 12)[1], 0)
+        self.assertLess(edge_of(-0.094, 0.0, 109)[1], 0)
+        self.assertGreater(edge_of(0.10, 0.22, 222)[1], edge_of(0.12, 0.25, 28)[1])
+        self.assertIn('r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"', PAGE)
+        self.assertIn("about one in twenty passes by luck", PAGE)
 
     def test_the_spans_of_counts_cover_every_count_once(self):
         # The cities at turn 50 and the science at turn 100 are counts, not
@@ -586,11 +627,21 @@ class TheRecord(unittest.TestCase):
             repo = ledger(scratch, rows, runs)
             out = civs_page.game_rows(repo, rows, held)
         self.assertEqual(out["capital_settlement"], {
-            1: {"games": 3, "wins": 2}, 2: {"games": 1, "wins": 0},
-            3: {"games": 1, "wins": 1}, 4: {"games": 1, "wins": 0},
-            5: {"games": 1, "wins": 1},
+            # Deity won 3 of its 5 games here and Emperor 1 of its 2.
+            1: {"games": 3, "wins": 2, "par": round((0.6 + 0.6 + 0.5) / 3, 4)}, 2: {"games": 1, "wins": 0, "par": 0.5},
+            3: {"games": 1, "wins": 1, "par": 0.6}, 4: {"games": 1, "wins": 0, "par": 0.6},
+            5: {"games": 1, "wins": 1, "par": 0.6},
         })
 
+    def test_a_turn_s_par_is_what_its_levels_alone_would_win(self):
+        # Turn 1 looks three times as good as turn 2, and is not: it was
+        # played at Prince, and at each level the two turns won alike.
+        settled = {(1, 4): [90, 45], (1, 8): [10, 1], (2, 4): [10, 5], (2, 8): [90, 9]}
+        out = civs_page.level_pars(settled)
+        self.assertEqual((out[1], out[2]), ({"games": 100, "wins": 46, "par": 0.46}, {"games": 100, "wins": 14, "par": 0.14}))
+        self.assertEqual(out[3], {"games": 0, "wins": 0, "par": None})
+        self.assertEqual(list(out), list(civs_page.CAPITAL_TURNS))
+        self.assertIn('"Par " + (100 * par).toFixed(1) + "%"', PAGE)
 
     def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
         count = civs_page.settlers_for_army
@@ -1086,6 +1137,295 @@ class TheSnapshots(unittest.TestCase):
         for key, turn, through in invaded["games"]:
             # A turn, or 0 for never, within the turns the logs cover.
             self.assertTrue(type(turn) is int and type(through) is int and 0 <= turn <= through, key)
+
+    def test_game_rows_excludes_short_turn_limits_and_policy_tech_excludes_unmarked_modded_games(self):
+        rows = [
+            {"tag": "civvis-20261215T010000Z", "outcome": "win", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "max_turns": 250, "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T020000Z", "outcome": "win", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "max_turns": 120, "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T030000Z", "outcome": "defeat", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "max_turns": 250, "civ": "CIVILIZATION_GREECE"},
+        ]
+        kept = civs_page.finished_games(rows)
+        self.assertEqual([g[0] for g in kept], ["civvis-20261215T010000Z", "civvis-20261215T030000Z"])
+        # Even when a modded game has no policy_tech_marks in its summary, it
+        # must still be excluded from policy_tech's `finished` total.
+        def fake_summaries(_source, tags, said):
+            summaries = {
+                "civvis-20261215T010000Z": {"policy_tech_marks": {"first": 1, "last": 100, "techs": {"TECH_MINING": 8}, "policies": {"POLICY_GOD_KING": [[9, 40]]}}},
+                "civvis-20261215T030000Z": {"rival_mods": ["rhai"]},
+            }
+            return {t: said(summaries[t]) for t in tags if t in summaries}
+
+        with mock.patch.object(civs_page.research_page, "summaries", side_effect=fake_summaries), \
+             mock.patch.object(civs_page, "read_policy_tech", return_value={}):
+            with tempfile.TemporaryDirectory() as tmp:
+                pt = civs_page.policy_tech(pathlib.Path(tmp), rows, {})
+        self.assertEqual(pt["finished"], {"8": 1})
+        t = pt["tables"]["8/any/all"]
+        while "same" in t:
+            t = pt["tables"][t["same"]]
+        self.assertEqual(t["techs"]["games"], 1)
+
+
+def made_record() -> dict:
+    """A record small enough to do its sums by hand: four techs whose edges
+    are clear, clear and small, only luck, and clear the other way, and two
+    cards, one of them with a long name and a turn in every span."""
+    spans = 22
+    tables = {f"8/{diplo}/{days}": {"same": "8/any/all"} for diplo in ("any", "on", "off") for days in ("7", "30", "all")}
+    tables["8/any/all"] = {
+        "from": "2026-11-01", "to": "2026-12-20",
+        "cards": {"games": 2000, "wins": 240, "base": [2000, 240] * spans + [0, 0] * (25 - spans),
+                  "rows": [[0, 900, 180, 0, *([400, 80] * spans)], [1, 30, 6, 12, *([20, 4] * 4)]]},
+        # Its place, games, wins, turn, the three marks of its place in the
+        # order, how often before the others (in a thousand), then the games
+        # and wins when it was early and when it was later.
+        "techs": {"games": 2000, "wins": 240, "rows": [
+            [0, 400, 100, 20, 1, 2, 3, 900, 200, 80, 200, 20],
+            [1, 2000, 230, 40, 2, 3, 4, 700, 1000, 150, 1000, 80],
+            [2, 20, 6, 60, 3, 4, 5, 500, 10, 4, 10, 2],
+            [3, 400, 80, 80, 4, 5, 6, 300, 200, 20, 200, 60]]},
+    }
+    # A level the page does not open on: the one tech, and no cards.
+    tables["7/any/all"] = {"from": "2026-11-01", "to": "2026-12-20", "cards": {"games": 0, "wins": 0, "base": [], "rows": []},
+                           "techs": {"games": 77, "wins": 7, "rows": [[2, 77, 7, 33, 1, 1, 1, 0, 40, 4, 37, 3]]}}
+    return {
+        "build_orders": None, "self_play": None, "civs": None,
+        "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
+                             "cities50", "rival_cities50", "science100"],
+                  "first": "2026-11-01", "names": ["Tithe"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
+                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40] for i in range(24)]},
+        "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
+                        "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
+                        "finished": {"8": 2000}, "tables": tables},
+    }
+
+
+class Drawn(unittest.TestCase):
+    """The techs and the policy cards in a browser, on `made_record`."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-civs-"))
+        cls.chrome = None
+        # Served, as the page asks for the tables it does not open on.
+        slot, rest = civs_page.split(made_record(), PAGE)
+        (cls.stage / "index.html").write_text(civs_page.fill(PAGE, slot), encoding="utf-8")
+        (cls.stage / civs_page.REST).write_text(json.dumps(rest), encoding="utf-8")
+        cls.asked, cls.lost = [], False
+
+        class Site(http.server.SimpleHTTPRequestHandler):
+            def do_GET(self):
+                name = self.path.split("?")[0].lstrip("/")
+                cls.asked.append(name)
+                if cls.lost and name == civs_page.REST:
+                    self.send_error(404)
+                else:
+                    super().do_GET()
+
+            def log_message(self, *_):
+                pass
+
+        cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(cls.stage)))
+        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
+        cls.address = f"http://127.0.0.1:{cls.site.server_address[1]}/"
+        cls.profile = fresh_profile("civvis-civs-profile-")
+        chrome = find_chrome()
+        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+            return
+        port = free_port()
+        cls.chrome = subprocess.Popen(
+            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
+             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tether(cls.chrome)
+        target, deadline = None, time.time() + 60
+        while time.time() < deadline and target is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
+                    target = next((page for page in json.load(answer)
+                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
+            except OSError:
+                time.sleep(0.2)
+        if target is None:
+            cls.chrome.terminate()
+            cls.chrome = None
+            raise AssertionError("Chrome never offered a debuggable page within 60s")
+        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.dev.call("Page.enable")
+        cls.dev.call("Runtime.enable")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.chrome:
+            cls.chrome.terminate()
+            try:
+                cls.chrome.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                cls.chrome.kill()
+        cls.site.shutdown()
+        cls.site.server_close()
+        shutil.rmtree(cls.stage, ignore_errors=True)
+        shutil.rmtree(cls.profile, ignore_errors=True)
+
+    def until(self, expression: str) -> None:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if self.dev.evaluate(expression):
+                return
+            time.sleep(0.05)
+        self.fail(f"never so: {expression}")
+
+    def opened(self, width: int) -> None:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride",
+                      {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        address = f"{self.address}?{time.time()}"
+        self.dev.call("Page.navigate", {"url": address})
+        deadline = time.time() + 20
+        ready = f"document.readyState === 'complete' && location.href === {json.dumps(address)} && !!document.querySelector('#civ-techs td')"
+        while time.time() < deadline:
+            try:
+                if self.dev.evaluate(ready):
+                    return
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.05)
+        self.fail(f"the page never drew its techs ({self.dev.console[-5:]})")
+
+    def press(self, chart: str, value: str) -> None:
+        self.dev.evaluate(f"document.querySelector('#{chart} [data-value=\"{value}\"]').click()")
+
+    def techs(self) -> list[dict]:
+        """Each tech's name, its edge as written and the edge's class."""
+        return json.loads(self.dev.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#civ-techs tr')].filter((r) => r.querySelector('.civ-tech-name') && r.querySelector('td')).map((r) => {"
+            " const heads = [...document.querySelectorAll('#civ-techs th')].map((n) => n.textContent.trim());"
+            " const cell = r.children[heads.indexOf('Edge when early')];"
+            " return {name: r.querySelector('.civ-tech-name').textContent, edge: cell ? cell.textContent : null, look: cell ? cell.className : null}; }))"))
+
+    def test_a_tech_s_edge_has_its_margin_and_luck_is_not_coloured(self):
+        self.opened(1440)
+        self.press("civ-techs", "early")
+        told = self.techs()
+        # Luck's 20 points come off twenty games: they are behind Small's 7,
+        # which come off two thousand.
+        self.assertEqual([row["name"] for row in told], ["Clear", "Small", "Luck", "Worse"])
+
+        def written(ge: int, we: int, gl: int, wl: int) -> str:
+            early, late = (we + 1) / (ge + 2), (wl + 1) / (gl + 2)
+            margin = 1.96 * (early * (1 - early) / (ge + 2) + late * (1 - late) / (gl + 2)) ** 0.5
+            edge = 100 * (we / ge - wl / gl)
+            return ("+" if edge > 0 else "\u2212") + f"{abs(edge):.1f}\u00b1{100 * margin:.1f}"
+
+        self.assertEqual([re.sub(r"\s+", "", row["edge"]) for row in told],
+                         [written(*games) for games in
+                          ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60))])
+        self.assertEqual([re.search(r"is-(up|down|unsure)", row["look"])[1] for row in told], ["up", "up", "unsure", "down"])
+
+    def test_no_window_hides_a_column_the_reader_is_not_told_of(self):
+        # A scroll box takes what does not fit without a sign of it, so it is
+        # asked for its own widths.
+        for width in (360, 390, 639, 640, 768, 939, 940, 1100, 1120, 1440):
+            with self.subTest(width=width):
+                self.opened(width)
+                for sort in ("order", "before", "ahead", "early"):
+                    self.press("civ-techs", sort)
+                    self.assertEqual(json.loads(self.dev.evaluate(
+                        "JSON.stringify([...document.querySelectorAll('#civ-techs .civ-scroll, #civ-cards .civ-scroll')]"
+                        ".map((n) => n.scrollWidth - n.clientWidth))")), [0, 0], sort)
+
+    def test_a_phone_keeps_the_column_the_techs_are_sorted_by(self):
+        heads = ("JSON.stringify([...document.querySelectorAll('#civ-techs th')].filter((n) => n.offsetWidth)"
+                 ".map((n) => n.textContent.trim()).filter(Boolean).slice(2))")
+        self.opened(390)
+        for sort, head in (("before", ["Before the others"]), ("ahead", ["Ahead of the tree"]), ("early", ["Edge when early"])):
+            self.press("civ-techs", sort)
+            self.assertEqual(json.loads(self.dev.evaluate(heads)), head)
+        self.opened(1440)
+        self.assertEqual(len(json.loads(self.dev.evaluate(heads))), 6)
+
+    def test_a_phone_shows_a_card_s_edge_and_every_turn_and_a_tap_reads_one(self):
+        self.opened(390)
+        seen = json.loads(self.dev.evaluate(
+            "JSON.stringify((() => { const box = document.querySelector('#civ-cards .civ-scroll').getBoundingClientRect();"
+            " const row = [...document.querySelectorAll('#civ-cards tr')].find((r) => r.textContent.includes('Long Name'));"
+            " const inside = (n) => { const b = n.getBoundingClientRect(); return b.width > 0 && b.left >= box.left - 1 && b.right <= box.right + 1; };"
+            " const turns = [...row.querySelectorAll('td.civ-heat-cell[data-tip-value]')], edge = row.querySelector('.civ-heat-edge');"
+            " const tip = document.querySelector('.civ-tip'), before = !tip || tip.hidden; turns[9].click();"
+            " const after = document.querySelector('.civ-tip');"
+            " return {turns: turns.length, inside: turns.every(inside), edge: inside(edge), lines: new Set(turns.map((n) => n.getBoundingClientRect().top)).size,"
+            "  before, after: !after.hidden, says: after.textContent}; })())"))
+        self.assertEqual((seen["turns"], seen["inside"], seen["edge"], seen["lines"]), (22, True, True, 1))
+        self.assertEqual((seen["before"], seen["after"]), (True, True))
+        self.assertIn("20%", seen["says"])
+
+    def test_the_tables_not_opened_on_are_asked_for_when_a_filter_is_reached_for(self):
+        names = "[...document.querySelectorAll('#civ-techs td.civ-tech-name')].map((n) => n.textContent).join()"
+        self.asked.clear()
+        self.opened(1440)
+        self.assertEqual(self.dev.evaluate(names), "Clear,Small,Luck,Worse")
+        self.assertNotIn(civs_page.REST, self.asked)
+        # A pointer on the filters is a head start, and asks once.
+        for _ in range(2):
+            self.dev.evaluate("document.querySelector('#civ-filtered .civ-filters').dispatchEvent(new PointerEvent('pointerenter'))")
+        self.press("civ-f-games", "7")
+        self.until(f"{names} === 'Luck'")
+        self.assertIn("77 games", self.dev.evaluate("document.querySelector('#civ-techs [data-sub]').textContent"))
+        self.assertIn("No game here has its policy cards", self.dev.evaluate("document.getElementById('civ-cards').textContent"))
+        self.press("civ-f-games", "8")
+        self.assertEqual(self.dev.evaluate(names), "Clear,Small,Luck,Worse")
+        self.assertEqual(self.dev.evaluate("document.querySelectorAll('#civ-filtered [aria-busy]').length"), 0)
+        self.assertEqual(self.asked.count(civs_page.REST), 1)
+
+    def test_a_file_that_does_not_arrive_is_said_and_asked_for_again(self):
+        names = "[...document.querySelectorAll('#civ-techs td.civ-tech-name')].map((n) => n.textContent).join()"
+        self.opened(1440)
+        type(self).lost = True
+        try:
+            self.press("civ-f-games", "7")
+            self.until("document.querySelector('#civ-techs [data-sub]').textContent === 'The figures for these games did not arrive.'")
+        finally:
+            type(self).lost = False
+        # The figures of the level before are not left under this one's name.
+        self.assertEqual(self.dev.evaluate(names), "")
+        self.dev.evaluate("document.querySelector('#civ-techs [data-chart] button').click()")
+        self.until(f"{names} === 'Luck'")
+
+
+class TheTablesNotOpenedOn(unittest.TestCase):
+    def test_the_slot_keeps_the_table_the_page_opens_on_and_the_file_has_all(self):
+        made = made_record()
+        slot, rest = civs_page.split(made, PAGE)
+        self.assertEqual(list(slot["policy_tech"]["tables"]), ["8/any/all"])
+        self.assertEqual(slot["policy_tech"]["rest"], civs_page.REST)
+        self.assertEqual(rest, made_record()["policy_tech"])
+        self.assertEqual({key: value for key, value in slot.items() if key != "policy_tech"},
+                         {key: value for key, value in made.items() if key != "policy_tech"})
+        self.assertEqual(made, made_record())
+
+    def test_a_page_that_asks_for_no_file_keeps_everything(self):
+        made = made_record()
+        self.assertEqual(civs_page.split(made, PAGE.replace(civs_page.ASKS_FOR_THE_REST, "PT.none")), (made, None))
+        self.assertEqual(civs_page.split(None, PAGE), (None, None))
+        self.assertEqual(civs_page.split({**made, "policy_tech": None}, PAGE), ({**made, "policy_tech": None}, None))
+        # Without the table it opens on, the page would open on a wait.
+        del made["policy_tech"]["tables"]["8/any/all"]
+        self.assertEqual(civs_page.split(made, PAGE), (made, None))
+
+    def test_filling_the_page_writes_the_file_beside_it(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(PAGE, encoding="utf-8")
+            with mock.patch.object(civs_page, "record", return_value=made_record()), contextlib.redirect_stderr(io.StringIO()), \
+                 mock.patch.dict("os.environ", clear=False) as env:
+                env.pop("CIVVIS_FILL_CACHE", None)
+                self.assertEqual(civs_page.main(["civs_page.py", scratch, str(page)]), 0)
+            self.assertEqual(json.loads((page.parent / civs_page.REST).read_text(encoding="utf-8")), made_record()["policy_tech"])
+            self.assertIn('"rest":"tables.json"', page.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

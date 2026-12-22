@@ -37,9 +37,9 @@ the one that sets the game up itself by reading the screen, needs a Swift
 compiler and Screen Recording and Accessibility permissions that a downloaded
 copy does not have.
 
-## Choosing between Rivals and the desktop controller
+## Choosing between CIVVIS AI fix and the desktop controller
 
-[CIVVIS Rivals](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
+[CIVVIS AI fix](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
 Its strategy scripts run inside Civ VI and guide regular computer opponents.
 It needs no desktop download. See the Workshop guide for release status.
 
@@ -169,8 +169,10 @@ Each new item still needs a subscribed play test of its own.
 3. **A quick game** (#6367; in the download since the rebuild of
    2026-12-04). The window's first choice, "Quick game: it starts by itself",
    is the default, and with it there is nothing more to press: Civilization
-   VI opens its Hot Seat setup page, sets it to our single-player game,
-   confirms it, seats CIVVIS in the five rows under yours and starts. The
+   VI opens its Hot Seat setup page, applies the selected preset (originally
+   the 6P Small Continents Online ladder table below, or **Crowded 7/4P
+   Pangaea** in the current menu), confirms it, seats CIVVIS in the opponent
+   rows under yours, and starts. Under the original 6P Continents preset the
    game you get is said under the choice before you press Play: 6 players on
    a Small Continents map at Online speed, every row at Deity, no game modes,
    with a random leader for you (Gathering Storm rules), and CIVVIS seats

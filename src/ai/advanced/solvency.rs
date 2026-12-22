@@ -154,6 +154,55 @@ impl AdvancedAi {
         discount * paying
     }
 
+    /// The Gold a turn `card` takes off our unit bill, priced as the host
+    /// charges it: each unit's own bill (`GetUnitMaintenance` where the host
+    /// exported one) less every discount, never under zero. A slotted card
+    /// reads what giving it up would cost. Zero for a card that costs
+    /// amenities, as in [`Self::card_gold_estimate`].
+    pub(super) fn upkeep_card_saving(g: &Game, pid: usize, card: &str) -> f64 {
+        let Some(spec) = g.rules.policies.get(card) else {
+            return 0.0;
+        };
+        let off = spec
+            .effects
+            .get("unit_maintenance_discount")
+            .copied()
+            .unwrap_or(0.0);
+        if off <= 0.0
+            || g.is_arena()
+            || spec
+                .effects
+                .iter()
+                .any(|(effect, value)| effect.contains("amenit") && *value < 0.0)
+        {
+            return 0.0;
+        }
+        let now = g.policy_effect(pid, "unit_maintenance_discount");
+        let slotted = g.players[pid]
+            .policies
+            .iter()
+            .any(|held| held.as_str() == card);
+        let without = if slotted { now - off } else { now };
+        g.player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.units[&uid])
+            .filter(|unit| unit.levied_from.is_none())
+            .map(|unit| {
+                let formation = match unit.formation {
+                    1 => 1.5,
+                    2.. => 2.0,
+                    _ => 1.0,
+                };
+                let bill = g
+                    .host_unit_facts
+                    .get(&unit.id)
+                    .and_then(|facts| facts.maintenance)
+                    .unwrap_or(g.rules.units[unit.kind].maintenance * formation);
+                (bill - without).max(0.0) - (bill - without - off).max(0.0)
+            })
+            .sum()
+    }
+
     /// The Gold a turn a card is estimated to pay: trade Gold by our routes,
     /// Gold per envoy, capital Gold. Zero for a card whose Gold this cannot
     /// estimate or that costs amenities.
@@ -250,8 +299,17 @@ impl AdvancedAi {
 
     /// The gold cards worth slotting while drained, best first, with their
     /// estimated Gold a turn: trade Gold by our routes, capital Gold, Gold per
-    /// envoy. Cards whose Gold this cannot estimate, or that cost amenities,
-    /// are left to the ordinary portfolio.
+    /// envoy, and the unit upkeep the card saves. Cards whose Gold this cannot
+    /// estimate, or that cost amenities, are left to the ordinary portfolio.
+    ///
+    /// The upkeep counts since 2026-12-22. Live Immortal
+    /// `civvis-t12-20261222T173518Z` t77 reviewed its deck at -3.4 Gold a turn
+    /// with 11 Gold: Caravansaries (about 2) went first, Conscription stayed
+    /// behind Urban Planning, and t79 disbanded three of six Archers. War came
+    /// at t86 and three of six cities fell by t100. In 68 six-player games on
+    /// Emperor and above since 2026-12-20, 7 of the 11 free windows in a drain
+    /// with an upkeep card on offer passed it over; it saved a median 9 Gold a
+    /// turn there against a deficit of 5.
     pub(super) fn drain_gold_cards(&self, g: &Game, pid: usize) -> Vec<(&'static str, f64)> {
         if !self.drained(g, pid) {
             return Vec::new();
@@ -267,7 +325,8 @@ impl AdvancedAi {
             .map(|(name, _)| {
                 (
                     name.as_str(),
-                    Self::card_gold_estimate(g, pid, name.as_str()),
+                    Self::card_gold_estimate(g, pid, name.as_str())
+                        + Self::upkeep_card_saving(g, pid, name.as_str()),
                 )
             })
             .filter(|(_, gold)| *gold >= DRAIN_CARD_MIN_GOLD)

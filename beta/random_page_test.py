@@ -15,11 +15,21 @@ own script.
 
 from __future__ import annotations
 
+import contextlib
 import html.parser
 import importlib
+import json
+import math
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
+import time
 import unittest
+import urllib.request
+
+from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 PAGE = (BETA / "random.html").read_text(encoding="utf-8")
@@ -666,12 +676,12 @@ class TheLiveScreens(unittest.TestCase):
         self.assertIn("const lane = r[VICTORY] * 3 + r[DIPLO];", script)
         self.assertIn("lanes.get(lane)[r[ARM]]", script)
         # A share's spread never collapses to nothing on a lane nobody won.
-        self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
+        self.assertIn("laned(set, (r) => 100 * r[WON], true)", script)
         self.assertIn("(xs.length + 2)", script)
         # Invaded before turn 100, not the early gap's turn 50: over half the
         # Deity first invasions before turn 100 come in turns 50 to 99.
         self.assertIn("r[INVADED] > 0 && r[INVADED] < 100", script)
-        self.assertIn('bars("Invaded before turn 100", "invaded"', script)
+        self.assertIn('{ name: "Invaded before turn 100", key: "invaded", unit: " points", good: -1,', script)
         # The verdict reads the lane-by-lane intervals and the stop rule.
         self.assertIn("const WORTH = 8;", script)
         self.assertIn('if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";', script)
@@ -697,6 +707,341 @@ class TheEloLevels(unittest.TestCase):
         self.assertEqual(re.findall(r'<th scope="col"[^>]*>(\w+)</th>', levels),
                          ["Level", "Benchmark", "Simulator", "Benchmark", "Simulator"])
         self.assertIn('<h2 class="rank-title" id="elo-levels-title">Firaxis Civ 6 AI: Elo by level</h2>', PAGE)
+
+
+def wilson(wins: int, games: int) -> tuple[float, float]:
+    """The 95% range of a share, in percent, as the page works it out."""
+    p, z = wins / games, 1.96
+    d = 1 + z * z / games
+    centre = p + z * z / (2 * games)
+    half = z * math.sqrt(p * (1 - p) / games + z * z / (4 * games * games))
+    return 100 * (centre - half) / d, 100 * (centre + half) / d
+
+
+#: Every panel as it is drawn: its name, the height of its axis figures on
+#: the screen, its scale, and each bar and point in the scale's own percent.
+PANELS = """(() => [...document.querySelectorAll('#civ-gap-grid .civ-gap-panel')].map((panel) => {
+  const texts = (cls) => [...panel.querySelectorAll('text.' + cls)];
+  const said = (n) => n.textContent, ticks = texts('tick');
+  const lines = [...panel.querySelectorAll('line.grid')].map((n) => +n.getAttribute('y1'));
+  const zero = Math.max(...lines), top = Math.min(...lines);
+  const at = (y) => (zero - y) / (zero - top);
+  const span = (n) => [at(+n.getAttribute('y2')), at(+n.getAttribute('y1'))].sort((a, b) => a - b);
+  return {
+    name: panel.querySelector('.civ-gap-name').textContent,
+    tall: ticks.length ? parseFloat(getComputedStyle(ticks[0]).fontSize) * panel.querySelector('svg').getBoundingClientRect().width / 320 : null,
+    title: parseFloat(getComputedStyle(panel.querySelector('.civ-gap-name')).fontSize),
+    ticks: ticks.map(said), values: texts('bar-value').map(said),
+    bars: [...panel.querySelectorAll('.bar-range')].map(span),
+    ranges: [...panel.querySelectorAll('line.range')].map(span),
+    dots: panel.querySelectorAll('circle.dot').length,
+    thin: panel.querySelector('.civ-gap-thin') ? panel.querySelector('.civ-gap-thin').textContent : null };
+}))()"""
+
+
+class InChrome(unittest.TestCase):
+    """The page with one record of games in it, open in a browser."""
+
+    @classmethod
+    def record(cls) -> dict:
+        raise NotImplementedError
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-unreviewed-"))
+        cls.chrome = None
+        record = cls.record()
+        import civs_page
+        filled = civs_page.fill(PAGE, record)
+        page = cls.stage / "index.html"
+        page.write_text(filled, encoding="utf-8")
+        cls.address = page.as_uri()
+        cls.profile = fresh_profile("civvis-unreviewed-profile-")
+        chrome = find_chrome()
+        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+            return
+        port = free_port()
+        cls.chrome = subprocess.Popen(
+            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
+             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tether(cls.chrome)
+        target, deadline = None, time.time() + 60
+        while time.time() < deadline and target is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
+                    target = next((page for page in json.load(answer)
+                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
+            except OSError:
+                time.sleep(0.2)
+        if target is None:
+            cls.chrome.terminate()
+            cls.chrome = None
+            raise AssertionError("Chrome never offered a debuggable page within 60s")
+        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.dev.call("Page.enable")
+        cls.dev.call("Runtime.enable")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.chrome:
+            cls.chrome.terminate()
+            try:
+                cls.chrome.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                cls.chrome.kill()
+        shutil.rmtree(cls.stage, ignore_errors=True)
+        shutil.rmtree(cls.profile, ignore_errors=True)
+
+
+class Drawn(InChrome):
+    """The small charts of the games' weeks, drawn in a browser."""
+
+    #: Three weeks from Monday 2026-11-02: thirty games, twenty, then four.
+    #: The last alone holds what a turn-100 mark of growth reads.
+    FIELDS = ["level", "diplo", "won", "day", "ended", "invaded", "cities50", "rival_cities50", "capped100", "short100"]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+        for week, games in enumerate((30, 20, 4)):
+            for i in range(games):
+                level_or_ahead = i % 5 == 0
+                rows.append([8, 1, int(i % 4 == 0), 7 * week + i % 7, 0, 30 if i % 3 == 0 else 0,
+                             5 if level_or_ahead else 3, 5 if i % 10 else 4,
+                             40 if week == 2 else -1, 20 if week == 2 else -1])
+        cls.rows = rows
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": []}, "self_play": None}
+
+    def panels(self, width: int) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride",
+                      {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": self.address})
+        ready = ("document.readyState === 'complete' && location.href === %s && "
+                 "!!document.querySelector('#civ-gap-grid .civ-gap-panel')" % json.dumps(self.address))
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                if self.dev.evaluate(ready):
+                    return {panel["name"]: panel for panel in self.dev.evaluate(PANELS)}
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.1)
+        self.fail(f"the page never drew its panels ({self.dev.console[-5:]})")
+
+    def test_axis_figures_stand_smaller_than_the_title_at_every_width(self):
+        # A panel is drawn 320 wide and stretched to its column: in two
+        # columns its axis figures stood 15px tall under a 12.5px title.
+        for width in (1440, 1024, 768, 390):
+            for panel in self.panels(width).values():
+                if panel["tall"] is not None:
+                    self.assertLessEqual(panel["tall"], panel["title"] + 0.1, (width, panel["name"]))
+                    self.assertGreaterEqual(panel["tall"], 8.5, (width, panel["name"]))
+        self.assertEqual(self.dev.console, [])
+
+    def test_a_bar_says_its_games_and_its_range_on_a_scale_that_fits(self):
+        bars = self.panels(1440)["Won, by our cities against the biggest rival’s at turn 50"]
+        won = lambda rows: (sum(row[2] for row in rows), len(rows))
+        lead = [(row, row[6] - row[7]) for row in self.rows]
+        bands = [won([row for row, by in lead if keep(by)]) for keep in (
+            lambda by: by < -1, lambda by: by == -1, lambda by: by == 0, lambda by: by > 0)]
+        held = [(wins, games) for wins, games in bands if games]
+        self.assertEqual(bars["values"], [f"{math.floor(100 * wins / games + 0.5)}%" for wins, games in held])
+        self.assertIn("Games", bars["ticks"])
+        for _, games in held:
+            self.assertIn(str(games), bars["ticks"])
+        # The scale is the least that holds each range over ten games.
+        sure = [wilson(wins, games) for wins, games in held if games >= 10]
+        self.assertTrue(sure)
+        most = max([high for _, high in sure] + [100 * wins / games for wins, games in held if games < 10])
+        top = next(top for top in (10, 20, 30, 40, 50, 60, 80, 100) if top >= most - 0.5)
+        self.assertIn(f"{top}%", bars["ticks"])
+        for (low, high), drawn in zip(sure, bars["bars"]):
+            self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
+            self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
+        self.assertEqual(len(bars["bars"]), len(sure))
+
+    #: Every fold open, and the frame after it, when a box has been measured.
+    SETTLED = """document.querySelectorAll("details").forEach((fold) => { fold.open = true; });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50))));"""
+    #: A box's hidden pixels, whether its table is laid out down, and each
+    #: row's figures in sight, by the name they stand under.
+    TABLE = """(box) => [box.scrollWidth - box.clientWidth, box.classList.contains("is-stacked"),
+        [...box.querySelectorAll("tbody tr")].map((row) => [...row.cells].filter((cell) => cell.offsetWidth)
+            .map((cell) => [cell.dataset.group || "", cell.dataset.label || "", cell.textContent]))]"""
+
+    def test_a_table_too_wide_for_the_window_is_laid_out_down(self):
+        # Until 2026-12-22 a phone had 148 to 1,197 px of each of seventeen
+        # tables off its edge, and a desktop some of five.
+        heads = ["Week of", "Games", "Won", "Cities at 50", "Rival at 50", "Invaded before 50", "Capped at 100", "Short at 100"]
+        for width in (390, 1440):
+            self.panels(width)
+            hidden, stacked, rows = json.loads(self.dev.evaluate(f"""(async () => {{ {self.SETTLED}
+                return JSON.stringify(({self.TABLE})(document.getElementById("civ-gap-figures"))); }})()"""))
+            self.assertLessEqual(hidden, 1, width)
+            self.assertEqual(stacked, width == 390, width)
+            # The newest week first. No game here has a science mark, and on
+            # a phone what there is no figure for is not a line.
+            newest = rows[0]
+            self.assertEqual(newest[0][2], "Nov 16", width)
+            self.assertEqual(newest[1][2], "4", width)
+            if width == 390:
+                self.assertEqual([name for _, name, _ in newest], ["", *heads[1:]])
+                self.assertNotIn("\u2013", [figure for *_, figure in newest])
+            else:
+                self.assertIn("\u2013", [figure for *_, figure in newest])
+        self.assertEqual(self.dev.console, [])
+
+    def test_a_table_s_grouped_columns_open_a_line_with_their_heading(self):
+        # The figures' table has two heads, one over the other; a figure that
+        # comes after the box was measured is measured again.
+        self.panels(390)
+        hidden, stacked, rows = json.loads(self.dev.evaluate(f"""(async () => {{ {self.SETTLED}
+            const table = document.getElementById("res-summary"), box = table.closest(".res-scroll");
+            for (let at = box; at; at = at.parentElement) at.hidden = false;
+            const row = table.tBodies[0].insertRow();
+            for (const text of ["Science", "634", "73.5%", "619", "15", "186", "191\u2013195", "\u2014", "55.0%", "210", "\u2014"]) row.insertCell().textContent = text;
+            {self.SETTLED}
+            return JSON.stringify(({self.TABLE})(box)); }})()"""))
+        self.assertLessEqual(hidden, 1)
+        self.assertTrue(stacked)
+        self.assertEqual([[group, name] for group, name, _ in rows[0]], [
+            ["", ""], ["CIVVIS vs Lv 8 Deity AI", "Games"], ["", "Share"], ["", "Deity AI won"], ["", "CIVVIS won"], ["", "Median turn"], ["", "Busiest span"],
+            # Its own first figure is one there is nothing to say of.
+            ["CIVVIS self-play", "Share"], ["", "Median turn"]])
+
+    def test_a_week_s_share_has_its_range_and_a_thin_week_only_a_dot(self):
+        won = self.panels(1440)["CIVVIS won"]
+        weeks = [[row for row in self.rows if row[3] // 7 == week] for week in range(3)]
+        sure = [wilson(sum(row[2] for row in week), len(week)) for week in weeks if len(week) >= 10]
+        self.assertEqual((won["dots"], len(won["ranges"])), (3, 2))
+        top = max(int(tick[:-1]) for tick in won["ticks"] if tick.endswith("%"))
+        for (low, high), drawn in zip(sure, won["ranges"]):
+            self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
+            self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
+        # A mean has no such range: only a share of the games is one.
+        self.assertEqual(self.panels(1440)["Cities at turn 50"]["ranges"], [])
+
+    def test_too_few_weeks_for_a_line_are_said_in_words(self):
+        # Four games in one week drew two dots in an empty chart.
+        thin = self.panels(1440)["Our cities at turn 100 that cannot grow freely"]
+        self.assertEqual(thin["dots"], 0)
+        self.assertEqual(thin["thin"], "Housing-capped, the mean share: 40% in 4 games, Nov 16"
+                         "Short of Amenities, the mean share: 20% in 4 games, Nov 16Too few weeks of 10 games to draw a line.")
+
+
+
+class ScreensDrawn(InChrome):
+    """Live screens, gene by gene: what each gene changed, in a browser."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "invaded", "cities50", "screen", "arm", "science_ours100"]
+    SCREENS = ["helps", "science-seat-only", "a-few-games", "invites-war", *(f"nothing-{i}" for i in range(4))]
+
+    @classmethod
+    def record(cls) -> dict:
+        rows = []
+
+        def deal(screen: str, lane: int, arm: int, games: int, won: int, invaded: int = 0, science: int = 50) -> None:
+            place = cls.SCREENS.index(screen)
+            for i in range(games):
+                rows.append([8, lane, 1, int(i < won), 20 - place, 0, 60 if i < invaded else 0, 3 + i % 3, place + 1, arm, science + i % 5])
+
+        # The off arm drew the lane that wins and the on arm the one that does
+        # not: together 47% off against 44% on, and in each lane the gene adds 20.
+        deal("helps", 1, 0, 200, 120, science=60), deal("helps", 1, 1, 20, 16, science=70)
+        deal("helps", 2, 0, 100, 20, science=30), deal("helps", 2, 1, 180, 72, science=40)
+        # Made for the Science seat, dealt to another as well, where it reads the other way.
+        deal("science-seat-only", 1, 0, 60, 10), deal("science-seat-only", 1, 1, 60, 14)
+        deal("science-seat-only", 2, 0, 60, 40), deal("science-seat-only", 2, 1, 60, 5)
+        deal("a-few-games", 1, 0, 4, 1), deal("a-few-games", 1, 1, 6, 1)
+        deal("invites-war", 1, 0, 80, 10, invaded=20), deal("invites-war", 1, 1, 80, 10, invaded=50)
+        for i in range(4):
+            deal(f"nothing-{i}", 1, 0, 40, 6, invaded=10), deal(f"nothing-{i}", 1, 1, 40, 6, invaded=10)
+        cls.rows = rows
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": cls.SCREENS, "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
+
+    def drawn(self, width: int) -> dict:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        self.dev.call("Page.navigate", {"url": self.address + f"?{width}"})
+        look = """(() => { const box = document.getElementById("civ-screens-grid");
+          const rows = [...box.querySelectorAll(".scr-row:not(.is-head)")];
+          return document.readyState !== "complete" || !location.href.endsWith("?%d") || !rows.length ? null : {
+            shown: rows.filter((row) => row.offsetHeight).length,
+            rows: rows.map((row) => ({ name: row.querySelector(".scr-name").firstChild.textContent,
+              said: [...row.querySelectorAll(".scr-name small")].map((line) => line.textContent),
+              cells: [...row.querySelectorAll(".scr-cell")].map((cell) => ({ value: cell.querySelector("span").textContent,
+                side: cell.classList.contains("is-better") ? 1 : cell.classList.contains("is-worse") ? -1 : 0,
+                tip: cell.querySelector(".scr-track").dataset.tipValue, text: cell.querySelector(".scr-track").dataset.tipText })) })),
+            luck: box.querySelector(".scr-luck").textContent, few: box.querySelector(".scr-few").textContent,
+            wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth] }; })()""" % width
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with contextlib.suppress(Exception):  # the page may be between two documents
+                seen = self.dev.evaluate(look)
+                if seen:
+                    return seen
+            time.sleep(0.05)
+        self.fail(f"the page never drew its screens ({self.dev.console[-5:]})")
+
+    def won_gap(self, screen: str, lanes: tuple[int, ...]) -> tuple[float, float, float]:
+        """On less off in games won, lane by lane, with its 95% range."""
+        total = weight = spread = 0.0
+        for lane in lanes:
+            arms = [[100 * row[3] for row in self.rows if row[8] == self.SCREENS.index(screen) + 1 and row[1] == lane and row[9] == arm]
+                    for arm in (0, 1)]
+            w = 1 / sum(1 / len(arm) for arm in arms)
+            total += w * (sum(arms[1]) / len(arms[1]) - sum(arms[0]) / len(arms[0]))
+            weight += w
+            for arm in arms:
+                p = (sum(arm) / 100 + 1) / (len(arm) + 2)
+                spread += w * w * 1e4 * p * (1 - p) / len(arm)
+        half = 1.96 * math.sqrt(spread) / weight
+        return total / weight, total / weight - half, total / weight + half
+
+    def test_a_gene_is_the_difference_it_made_and_not_its_two_arms(self):
+        seen = self.drawn(1440)
+        self.assertEqual([row["name"] for row in seen["rows"]], [name for name in self.SCREENS if name != "a-few-games"])
+        helps = seen["rows"][0]
+        value, low, high = self.won_gap("helps", (1, 2))
+        self.assertAlmostEqual(value, 20)
+        say = lambda v: ("+" if v > 0 else "\u2212") + f"{abs(v):.1f}"
+        self.assertEqual((helps["cells"][0]["value"], helps["cells"][0]["side"]), ("+20.0", 1))
+        self.assertEqual(helps["cells"][0]["tip"], f"+20.0 points ({say(low)} to {say(high)})")
+        # Its two arms are there to be read, and read together they say the opposite.
+        self.assertIn("47% of 300 off, 44% of 200 on", helps["cells"][0]["text"])
+        self.assertEqual(helps["said"][0], "won more")
+
+    def test_a_seat_s_gene_is_read_on_that_seat_and_says_so(self):
+        seat = self.drawn(1440)["rows"][1]
+        value, _, _ = self.won_gap("science-seat-only", (1,))
+        self.assertEqual(seat["cells"][0]["value"], f"+{value:.1f}")
+        self.assertIn("60 off, 60 on, Science seats only", seat["said"][1])
+
+    def test_worse_is_said_where_a_rise_is_worse_and_luck_is_counted(self):
+        seen = self.drawn(1440)
+        war = next(row for row in seen["rows"] if row["name"] == "invites-war")
+        self.assertEqual((war["cells"][1]["value"], war["cells"][1]["side"], war["said"][0]), ("+37.5", -1, "invaded more"))
+        ranges = [cell for row in seen["rows"] for cell in row["cells"] if cell["tip"]]
+        clear = sum(cell["side"] != 0 for cell in ranges)
+        self.assertEqual(seen["luck"], f"Of the {len(ranges)} ranges drawn, {clear} leave zero. "
+                                       f"With no gene doing anything, about {round(len(ranges) / 20)} would.")
+        self.assertEqual(seen["few"], "Too few games to tell: a-few-games (4 off, 6 on).")
+
+    def test_a_phone_shows_the_newest_six_and_the_rest_at_a_press(self):
+        for width in (390, 859, 860):
+            with self.subTest(width=width):
+                seen = self.drawn(width)
+                self.assertEqual(seen["wide"][0], seen["wide"][1])
+                self.assertEqual(seen["shown"], 7 if width == 860 else 6)
+        self.drawn(390)
+        self.dev.evaluate("document.querySelector('#civ-screens-grid .scr-all').click()")
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-screens-grid .scr-row')].filter((row) => row.offsetHeight).length"), 7)
 
 
 if __name__ == "__main__":

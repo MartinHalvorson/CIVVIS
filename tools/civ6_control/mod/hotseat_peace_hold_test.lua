@@ -266,6 +266,14 @@ unit(2, 1, 11, 10); unit(2, 2, 9, 12)
 check("a fellow seat is never held", hold(2, 3), nil)
 check("a fellow seat's peace reaches the arms", (peace(3)) ~= "peace_held_winning", true)
 
+-- On the identical board in a free-for-all, protect the siege even against seat 3.
+reset()
+city(3, "Uppsala", 10, 10, { damage = 70, wall = 100, maxWall = 100 })
+unit(2, 1, 11, 10); unit(2, 2, 9, 12)
+CivvisControlConfig.HotseatFreeForAll = true
+check("the besieger holds against a CIVVIS rival", (peace(3)), "peace_held_winning")
+CivvisControlConfig.HotseatFreeForAll = nil
+
 -- 9. Off the hotseat table, or switched off: nothing is read.
 reset()
 city(4, "Canberra", 10, 10, { damage = 70, wall = 100, maxWall = 100 })

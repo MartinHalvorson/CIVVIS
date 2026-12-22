@@ -3318,6 +3318,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "historic_moments",
         "golden_age_threshold", "world_era", "era_countdown", "dark_age", "golden_age",
         "heroic_golden_age", "dedications", "dedication_choices", "resolutions",
+        "attitude_rules",
         "congress_turns_left",
         // The host's climate and its trade-route projections (2026-08-26).
         "climate", "route_options",

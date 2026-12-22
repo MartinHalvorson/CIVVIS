@@ -2071,22 +2071,36 @@ def retained_deployment_genome_from_batches(batches: list, tags: list[str],
     return tuple(sorted(selected))
 
 
+def floor_decides(args: argparse.Namespace) -> bool:
+    """Turn a hand-carried selection that says the evidence floor made it into
+    a reselection by the evidence floor, and say whether it did.
+
+    A publisher can hand this tool a finished genome to preserve, with a note
+    saying the floor chose it. #8454 landed that way on 2026-12-22: its note
+    read 3 reports where this tree reads 200,000 games, and it undid all six
+    flips #8451 had made twelve minutes before. One rule decides, this tree's.
+    """
+    import evidence_floor
+    note = getattr(args, "retained_selection_note", None) or ""
+    if not args.preserve_deployment_defaults or not note.startswith(evidence_floor.NOTE_HEAD):
+        return False
+    args.preserve_deployment_defaults, args.reselect_deployment_defaults = False, True
+    args.evidence_floor = True
+    args.retained_deployment_genome = args.retained_selection_note = None
+    return True
+
+
 def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, ...]
                      ) -> tuple[tuple[str, ...], str]:
     """`proposed` held to what the newest reports resolve, and the note the
     ledger keeps about it. The rule is `tools/evidence_floor.py`."""
     import evidence_floor
-    if str(ROOT / "beta") not in sys.path:
-        sys.path.insert(0, str(ROOT / "beta"))
-    import self_play_page
     shown = ledger["reporting_batches"]
     newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
     reports = evidence_floor.published_reports(ROOT / "docs/gene_screens", newest)
     tags = screenable_tags()
     genome, why = evidence_floor.decide(
-        set(prior), set(proposed), reports, families_of(tags), set(tags),
-        self_play_page.default_genome(newest["profile"]) if newest else None,
-        frozenset(OPERATOR_DEFAULT_OFF))
+        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF))
     return tuple(sorted(genome)), evidence_floor.note(why)
 
 
@@ -4319,6 +4333,9 @@ def main(argv=None) -> int:
         return 0
 
     # source / write
+    if floor_decides(args):
+        print("genes: the retained selection says the evidence floor decided it, so "
+              "tools/evidence_floor.py decides it here; the genome handed in is not used")
     current = json.loads(LEDGER_JSON.read_text()) if LEDGER_JSON.exists() else None
     recorded_reporting = reporting_batches_from_ledger(current) if current else []
     recorded_reporting_notes = reporting_batch_notes_from_ledger(current) if current else {}

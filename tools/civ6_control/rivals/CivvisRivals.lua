@@ -13,7 +13,7 @@ local function getSettings()
     if settings then return settings end
     local enabled = enabledVictories()
     local mode = GameConfiguration.GetValue("CIVVIS_LINEUP")
-    if not victories[mode] and mode ~= "jack" then mode = "mixed" end
+    if not victories[mode] and mode ~= "jack" and mode ~= "strong" then mode = "mixed" end
     local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
@@ -139,7 +139,7 @@ local function current(id)
         local ok, choice = pcall(assess, player, turn)
         if not ok then
             failed = turn
-            print("CIVVIS Rivals could not plan", id, turn, tostring(choice))
+            print("CIVVIS AI fix could not plan", id, turn, tostring(choice))
         else
             entry.choice = choice
         end
@@ -165,6 +165,7 @@ if localGame() then
         ExposedMembers.CivvisRivalsStatus = function()
             return settings and settings.mode, answered, failed
         end
+        ExposedMembers.CivvisAiFixBuild = build
     end
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)

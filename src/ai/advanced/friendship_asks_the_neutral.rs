@@ -53,6 +53,10 @@ use super::*;
 /// again.
 pub(super) const NEUTRAL_FRIENDSHIP_RETRY: u32 = 30;
 
+/// Turns before the same rival is sent another Gold gift; the mod's
+/// `TributeRetryTurns` default.
+const FRIEND_GIFT_RETRY: u32 = 30;
+
 /// Gold the host charges for a Delegation (`DiplomaticActions.xml`,
 /// `DIPLOACTION_DIPLOMATIC_DELEGATION`).
 const HOST_DELEGATION_GOLD: f64 = 25.0;
@@ -83,13 +87,43 @@ impl AdvancedAi {
         {
             return Some("friendship-asks-the-neutral: this Neutral rival was asked already");
         }
+        if self.friend_gift_expected.get() == Some(other) {
+            return Some("friendship-asks-the-neutral: our Gold gift goes first");
+        }
         // The friendship step runs before the mission step of the same pass,
         // and `mission_partner_open` reads false once a mission stands or was
         // asked, so this holds the ask for the one frame that sends it.
-        let mission_first = g.players[pid].gold >= HOST_DELEGATION_GOLD
+        self.mission_goes_first(g, pid, other)
+            .then_some("friendship-asks-the-neutral: our Delegation goes first")
+    }
+
+    /// Whether our Delegation to `other` can go this frame: three points of
+    /// opinion for 25 Gold, so nothing else is paid for them before it.
+    pub fn mission_goes_first(&self, g: &Game, pid: usize, other: usize) -> bool {
+        g.players[pid].gold >= HOST_DELEGATION_GOLD
             && self.mission_cadence_due(g, pid)
-            && self.mission_partner_open(g, pid, other);
-        mission_first.then_some("friendship-asks-the-neutral: our Delegation goes first")
+            && self.mission_partner_open(g, pid, other)
+    }
+}
+
+/// The live bridge's Gold gifts (`civvis_orders::friend_price`).
+impl AdvancedAi {
+    /// The Neutral seat this frame's gift is meant for, or none.
+    pub fn expect_friend_gift(&self, seat: Option<usize>) {
+        self.friend_gift_expected.set(seat);
+    }
+
+    /// Whether host player `player` was sent a gift inside the retry window.
+    pub fn friend_gift_sent_lately(&self, player: usize, turn: u32) -> bool {
+        self.friend_gifts_sent
+            .borrow()
+            .get(&player)
+            .is_some_and(|sent| turn.saturating_sub(*sent) < FRIEND_GIFT_RETRY)
+    }
+
+    /// Remember the gift, sent or refused: it is ordered once.
+    pub fn note_friend_gift(&self, player: usize, turn: u32) {
+        self.friend_gifts_sent.borrow_mut().insert(player, turn);
     }
 }
 

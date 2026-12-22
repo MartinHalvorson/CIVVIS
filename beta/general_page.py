@@ -75,6 +75,13 @@ Both pages carry the same empty slot,
     to the day of `to`, a day with none included.
   - **videos**: count of videos posted to the CIVVIS YouTube channel
     (`https://www.youtube.com/@civvis`) demonstrating that kind of game.
+  - **time**, on `self_play`, `firaxis` and `hotseat_testing` alone, and
+    only where it was measured: how long a game takes by the wall clock:
+    **p**, the p10, p50 and p90 in seconds, **games**, the games they are
+    read off, and **from** and **to**, the days those were played. The first
+    two are CIVVIS Performance's own (`times`): self-play's newest benchmark
+    hour, and the last week games were played against the Firaxis AI. A Hot
+    Seat test's is `hotseat_time`.
 
 `None` when no kind can be read. A game recorded after `to` (a test's `to`,
 or a clock that ran ahead) is not counted.
@@ -90,6 +97,7 @@ costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -97,7 +105,9 @@ import re
 import subprocess
 import sys
 
+import control_times
 import home_rankings
+import performance_page
 import self_play_page
 
 SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</script>)', re.S)
@@ -105,6 +115,13 @@ SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</
 #: The days in "the week": seven days of 24 hours back from the moment the
 #: record is read.
 SPAN = 7
+
+#: When a table's run began, as its tag ends: `...-20261220T082128Z`.
+TAG_STAMP = re.compile(r"(\d{8}T\d{6})Z?$")
+#: How far that may be from the game's own start in a game played in one go.
+ONE_RUN = datetime.timedelta(minutes=5)
+#: The fewest Hot Seat tests a time is read off.
+TIMED_TABLES = 5
 
 #: Ledger branch refs for automated hotseat testing and people's games.
 HOTSEAT_TESTING_REF = "refs/remotes/origin/ledger:hotseat_testing.jsonl"
@@ -140,9 +157,32 @@ def moment(stamp: object) -> datetime.datetime | None:
         return None
 
 
+def _ledger_jsonl_cache_path(source: pathlib.Path, ref: str) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    branch = ref.split(":", 1)[0]
+    rev = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", branch],
+        capture_output=True, text=True, check=False,
+    )
+    if rev.returncode != 0 or not rev.stdout.strip():
+        return None
+    h = hashlib.sha256(f"{source.resolve()}\0{ref}\0{rev.stdout.strip()}".encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"ledger_jsonl_{h}.json"
+
+
 def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
     """Read a JSONL file from a git ref on `source`, or `None` when absent or
     unreadable."""
+    cache_path = _ledger_jsonl_cache_path(source, ref)
+    if cache_path and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if cached is None or isinstance(cached, list):
+                return cached
+        except (OSError, ValueError):
+            pass
     try:
         shown = subprocess.run(
             ["git", "-C", str(source), "show", ref], capture_output=True, check=False
@@ -150,6 +190,14 @@ def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
     except OSError:
         return None
     if shown.returncode != 0:
+        if cache_path:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text("null", encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
         return None
     rows: list[dict] = []
     for line in shown.stdout.decode("utf-8", "replace").splitlines():
@@ -161,6 +209,14 @@ def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
             continue
         if isinstance(parsed, dict):
             rows.append(parsed)
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
     return rows
 
 
@@ -244,6 +300,34 @@ def _valid_hotseat_rows(hotseat_rows: list[dict] | None, *, self_play_only: bool
             seen_starts.add(started)
         out.append((tag, started, moment(row.get("ended")) or moment(row.get("at"))))
     return out
+
+
+def hotseat_time(hotseat_rows: list[dict] | None) -> dict | None:
+    """How long a Hot Seat test takes from its start to its ending, or `None`
+    with fewer than `TIMED_TABLES` to read it off. Home had "15–45 min" by
+    hand until 2026-12-22, when the twelve played in one go had taken 2 to
+    4.8 hours.
+
+    A game picked up again after a stop keeps the start it had and takes the
+    tag of the run that finished it (`tools/hotseat_testing_ledger.py`), so
+    the hours it stood still are in its span: the longest is 35 hours. Such a
+    game is left out, and so is one whose tag does not say when it began."""
+    timed = []
+    for tag, started, ended in _valid_hotseat_rows(hotseat_rows, self_play_only=False):
+        stamp, began = TAG_STAMP.search(tag), moment(started)
+        if not stamp or not began or not ended:
+            continue
+        try:
+            run = datetime.datetime.strptime(stamp[1], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        if abs(run - began) <= ONE_RUN and ended > began:
+            timed.append(((ended - began).total_seconds(), ended))
+    if len(timed) < TIMED_TABLES:
+        return None
+    took, days = sorted(secs for secs, _ in timed), sorted(ended.date().isoformat() for _, ended in timed)
+    return {"p": [performance_page.percentile(took, p) for p in (10, 50, 90)], "games": len(timed),
+            "from": days[0], "to": days[-1]}
 
 
 def firaxis_self_play_games(
@@ -492,6 +576,21 @@ def record(
     return {"to": to.strftime(STAMP), "span": SPAN, **parts}
 
 
+def times(source: pathlib.Path) -> dict[str, dict]:
+    """How long a game of each kind takes, where the clone holds a measure of
+    it: CIVVIS Performance's own readings, so the two pages cannot differ.
+    Home had them by hand until 2026-12-22, "<1s–1 min" and "4–20 min", when
+    the benchmark read 3.8 to 6.4 s and 10 to 31 min."""
+    out = {}
+    hour = performance_page.newest_hour(source)
+    if hour:
+        out["self_play"] = {"p": hour["p"], "games": hour["games"], "from": hour["taken"], "to": hour["taken"]}
+    week = (control_times.control(source) or {}).get("week")
+    if week:
+        out["firaxis"] = {key: week[key] for key in ("p", "games", "from", "to")}
+    return out
+
+
 def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict | None:
     """The record for a source tree as of `to` (now, when not given). A
     kind whose source cannot be read is `None` in it."""
@@ -514,10 +613,18 @@ def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict |
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the people ledger could not be read ({error!r}); no Dev Playtesting", file=sys.stderr)
     try:
-        return record(rows, found, to, hotseat_rows=hotseat_rows, people_rows=people_rows)
+        data = record(rows, found, to, hotseat_rows=hotseat_rows, people_rows=people_rows)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the games could not be counted ({error!r}); no record", file=sys.stderr)
         return None
+    try:
+        measured = {**times(source), "hotseat_testing": hotseat_time(hotseat_rows)} if data else {}
+        for key, took in measured.items():
+            if data[key] and took:
+                data[key]["time"] = took
+    except Exception as error:  # noqa: BLE001 - see the module's last paragraph
+        print(f"general_page: the games' times could not be read ({error!r}); Home keeps the ones it is written with", file=sys.stderr)
+    return data
 
 
 def fill(page: str, data: dict | None) -> str | None:

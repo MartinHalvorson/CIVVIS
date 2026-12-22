@@ -68,6 +68,7 @@ from __future__ import annotations
 import datetime
 import functools
 import json
+import math
 import pathlib
 import re
 import statistics
@@ -116,9 +117,16 @@ TARGETS = ["civvis", "science", "culture", "religious", "diplomatic", "dominatio
 MEASURES = ["cities", "science", "culture", "military"]
 MARKS = list(range(25, TURNS + 1, 25))
 
-#: A gene's description that says only that it is a gene and where its code
-#: is: the page shows the gene's name alone for these.
-BOILERPLATE = re.compile(r"^(?:(?:Opt-in(?: gene)?|Turn on|Enable|Opt-in bottleneck reservation)\b[^.;:]*`[^`]*`[.;:]?(?:\s*see `[^`]+`\.?)?|See `[^`]+`\.?)$", re.I)
+#: What a rule does, in plain words, by hand: `{"words": {tag: sentence}}`.
+#: The ranking's own line is written for whoever reads the code, and for most
+#: genes says only where that is.
+WORDS = pathlib.Path("beta/rule_words.json")
+
+#: What of the ranking's line is for the code's reader: that it is a gene, and
+#: where the code is.
+OPENING = re.compile(r"^(?:Opt-in(?: gene| bottleneck reservation)?|Turn on|Enable)\b[^.;:`]*(?:`[^`]*`)?(?: \([^)]*\))?(?: for measurement)?\s*(?:[.;:,]\s*|$)", re.I)
+POINTER = re.compile(r"[\s;:,.(]*\b(?:see(?: also)?|the behaviou?r lives (?:on|in))\b:?\s+\[?`?[\w/]+(?:::|\.rs|\.md|_)[^;]*$", re.I)
+CODE = re.compile(r"::|\.(?:rs|lua|md)\b|\b(?:Basic|Advanced)Ai\b")
 DESCRIPTION_LIMIT = 150
 
 
@@ -162,33 +170,69 @@ def turn(source: pathlib.Path) -> dict | None:
     }
 
 
+def words(source: pathlib.Path) -> dict[str, str]:
+    """The sentences of `WORDS`, by gene. A tree without them, or with a file
+    that is not one, has none: the page shows the ranking's lines."""
+    try:
+        said = json.loads((source / WORDS).read_text(encoding="utf-8"))["words"]
+        return {tag: text for tag, text in said.items() if isinstance(text, str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"interpretability_page: no plain words for the rules ({error})", file=sys.stderr)
+        return {}
+
+
 def described(tag: str, text: str) -> str:
-    """A gene's description as the page shows it: plain, short, and empty
-    when it says nothing the name does not."""
+    """A gene's line in the ranking as the page shows it: plain, short, and
+    empty when it says nothing the name does not."""
     text = text.replace("\\|", "|").strip()
-    if BOILERPLATE.match(text):
-        return ""
-    text = re.sub(rf"^`{re.escape(tag)}`\s*(?:\(OptIn\))?:\s*", "", text).replace("`", "")
-    if re.fullmatch(r"see [\w/.:]+\.?", text, re.I):
+    text = re.sub(rf"^`{re.escape(tag)}`\s*(?:\(OptIn\))?:\s*", "", text)
+    text = POINTER.sub("", OPENING.sub("", text)).replace("`", "").strip()
+    # A line whose only words are the gene's own name, or which version of
+    # another gene it is, or that still sends the reader to the code.
+    if re.fullmatch(rf"(?:see [\w/.:]+|{re.escape(tag)}|version \w+ of [\w-]+)?\.?", text, re.I) or CODE.search(text):
         return ""
     text = text[:1].upper() + text[1:]
     if len(text) > DESCRIPTION_LIMIT:
         text = text[:DESCRIPTION_LIMIT].rsplit(" ", 1)[0].rstrip(",;:") + "…"
-    return text
+    return text if text[-1] in ".!?…" else text + "."
+
+
+#: How often, were every rule to do nothing, even one of them would be called
+#: clear of chance.
+FALSE_ALARM = 0.05
+
+#: One arm of a gene in the ranking: its win rate and the seats behind it.
+ARM = re.compile(r"([\d.]+)% \(n=([\d,]+)\)")
+
+
+def standard_error(on: str, off: str, diff: float) -> float | None:
+    """The standard error of a gene's on-minus-off win rate, in percentage
+    points, from the ranking's two *Total* cells. A gene of several versions
+    has an arm for each: the one the row's difference is of is read, the
+    nearest where the versions were pooled. `None` where a cell has no count."""
+    arms = []
+    for one, other in zip(ARM.findall(on), ARM.findall(off)):
+        (a, n), (b, k) = [(float(rate) / 100, int(seats.replace(",", ""))) for rate, seats in (one, other)]
+        if n and k:
+            arms.append((abs(100 * (a - b) - diff), 100 * math.sqrt(a * (1 - a) / n + b * (1 - b) / k)))
+    return round(min(arms)[1], 3) if arms and min(arms)[1] > 0 else None
 
 
 def genes(source: pathlib.Path) -> dict | None:
-    """Every ranked gene, best first, each `[tag, on, diff, sure, about]`:
+    """Every ranked gene, best first, each `[tag, on, diff, sure, about, se]`:
     whether the deployed genome has it on, the on-minus-off win rate in
     percentage points over every seat that priced it, the estimated
-    probability it helps in percent, and its description. With them the most
-    seats any one gene was priced on."""
+    probability it helps in percent, what it does (`WORDS`, else the ranking's
+    own line), and the difference's standard error. With them the most seats any one gene was priced on, and
+    `bar`: how many standard errors from nought a gene has to stand to be
+    clear of chance when this many are looked at (Bonferroni's, at
+    `FALSE_ALARM`)."""
     try:
         text = (source / RANKING).read_text(encoding="utf-8")
     except OSError as error:
         print(f"interpretability_page: no gene ranking ({error})", file=sys.stderr)
         return None
-    rows, seats = [], 0
+    rows, seats, plain = [], 0, words(source)
     for line in text.splitlines():
         if not re.match(r"\| \d+ \|", line):
             continue
@@ -200,14 +244,15 @@ def genes(source: pathlib.Path) -> dict | None:
             diff, sure = float(cells[11].rstrip("%")), float(cells[5].rstrip("%"))
         except ValueError:
             continue
-        rows.append([tag, 1 if "on" in cells[4] else 0, diff, sure, described(tag, cells[2])])
+        rows.append([tag, 1 if "on" in cells[4] else 0, diff, sure, plain.get(tag) or described(tag, cells[2]), standard_error(cells[9], cells[10], diff)])
         counts = [int(n.replace(",", "")) for cell in (cells[9], cells[10]) for n in re.findall(r"\(n=([\d,]+)\)", cell)[:1]]
         if len(counts) == 2:
             seats = max(seats, sum(counts))
     if not rows:
         print(f"interpretability_page: {RANKING} holds no ranked gene", file=sys.stderr)
         return None
-    return {"seats": seats, "on": sum(row[1] for row in rows), "rows": rows}
+    bar = statistics.NormalDist().inv_cdf(1 - FALSE_ALARM / len(rows) / 2)
+    return {"seats": seats, "on": sum(row[1] for row in rows), "bar": round(bar, 2), "rows": rows}
 
 
 def seat_spans(row: dict) -> list[tuple[int, int, str, str]] | None:

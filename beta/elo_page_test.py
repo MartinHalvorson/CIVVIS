@@ -251,25 +251,30 @@ class Benchmark(unittest.TestCase):
         points = [point("2026-11-01T00:00:00Z", moonshot=(1000, 0, ""), jack=(1000, 0, ""))]
         games = []
         start = at("2026-11-10T00:00:00Z")
-        for day in range(10):
+        # Thirty days, as Home's reading and Win Analytics' tables count: at
+        # seven a category held too few games to place five levels.
+        window = elo_page.WINDOW_DAYS
+        self.assertEqual(window, 30)
+        days = window + 3
+        for day in range(days):
             for k in range(6):
                 games.append({"at": start + datetime.timedelta(days=day, hours=k), "level": 8, "won": k == 0, "twin": "moonshot"})
         # Two Prince games only: never enough for a point on the line.
-        games += [{"at": start + datetime.timedelta(days=9, hours=7 + k), "level": 4, "won": True, "twin": "jack"} for k in range(2)]
+        games += [{"at": start + datetime.timedelta(days=days - 1, hours=7 + k), "level": 4, "won": True, "twin": "jack"} for k in range(2)]
         games.sort(key=lambda g: g["at"])
         record = elo_page.firaxis(games, points)
         self.assertEqual(record["days"], elo_page.WINDOW_DAYS)
-        self.assertEqual(record["to"], "2026-11-19T08:00:00Z")
+        self.assertEqual(record["to"], "2026-12-12T08:00:00Z")
         deity, prince = record["levels"]
         self.assertEqual((deity["level"], deity["name"], prince["level"]), (8, "Deity", 4))
         # A seat that wins one table in six against five rivals: level with them.
         self.assertAlmostEqual(deity["now"]["elo"], 1000.0, delta=0.05)
-        self.assertEqual(deity["now"]["games"], 7 * 6)
+        self.assertEqual(deity["now"]["games"], window * 6)
         # A point at the end of every day the benchmark played, the last at
         # the newest game, each over the days before it.
         self.assertEqual([p[0] for p in deity["series"]][:2], ["2026-11-11T00:00:00Z", "2026-11-12T00:00:00Z"])
-        self.assertEqual(deity["series"][-1][0], "2026-11-19T08:00:00Z")
-        self.assertEqual([p[4] for p in deity["series"]], [6, 12, 18, 24, 30, 36, 42, 42, 42, 42])
+        self.assertEqual(deity["series"][-1][0], "2026-12-12T08:00:00Z")
+        self.assertEqual([p[4] for p in deity["series"]], [min(day + 1, window) * 6 for day in range(days)])
         self.assertEqual(prince["series"], [])
         self.assertEqual((prince["now"]["games"], prince["now"]["bound"]), (2, "upper"))
         # And our agents, each from its own lane's games of that window
@@ -278,9 +283,9 @@ class Benchmark(unittest.TestCase):
         # never beaten at Prince, is rated at least a little over it. With a
         # roster each has its handle; without one, its id.
         jack, moonshot = sorted(record["agents"], key=lambda agent: agent["id"])
-        self.assertEqual((moonshot["id"], moonshot["name"], moonshot["levels"]), ("moonshot", "moonshot", [[8, 42, 7]]))
+        self.assertEqual((moonshot["id"], moonshot["name"], moonshot["levels"]), ("moonshot", "moonshot", [[8, window * 6, window]]))
         self.assertAlmostEqual(moonshot["now"]["elo"], deity["now"]["elo"], delta=0.05)
-        self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (42, 7, ""))
+        self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (window * 6, window, ""))
         self.assertEqual((jack["levels"], jack["now"]["bound"]), ([[4, 2, 2]], "lower"))
         self.assertGreater(jack["now"]["elo"], prince["now"]["elo"])
         named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotMaven", "tilt": "Science"}})["agents"]
@@ -429,6 +434,22 @@ class Verified(unittest.TestCase):
         self.assertEqual(alone["holy"]["bound"], "lower")
         self.assertTrue(math.isfinite(alone["holy"]["elo"]))
         self.assertGreater(alone["holy"]["elo"], 1000.0)
+
+    def test_symmetric_prior_rates_identical_zero_win_anchor_and_mod_equally(self):
+        # When both Lv 4 Prince and a Lv 4 mod go 0-20 against our agent, the
+        # symmetric prior must treat them identically instead of inflating
+        # Prince above the mod (and above a Lv 5 King that actually won games).
+        games = (
+            self.games("holy", 4, 20, 20)
+            + [{**g, "mod": "real-strategy"} for g in self.games("holy", 4, 20, 20)]
+            + self.games("holy", 5, 16, 20)
+        )
+        fitted = elo_page.fit_verified(games)
+        levels = {l["level"]: l for l in fitted["levels"]}
+        mod = fitted["mods"][0]
+        self.assertEqual(levels[4]["elo"], 1000.0)
+        self.assertAlmostEqual(mod["elo"], 1000.0, delta=0.5)
+        self.assertGreater(levels[5]["elo"], levels[4]["elo"] + 200)
 
     def test_each_category_from_its_own_games_of_the_last_thirty_days(self):
         games = sorted(
@@ -1019,11 +1040,11 @@ class Testable(unittest.TestCase):
         self.assertEqual(PAGE.count(said), 1)
         self.assertIn("data.unlisted", PAGE)
         self.assertNotIn(said, tournaments)
-        self.assertIn("Only the strategies that can also be \"\n        + \"tested in Civilization VI are listed. ", tournaments)
+        self.assertIn("Only the strategies Civilization VI can test are listed.", tournaments)
         self.assertIn("Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>", PAGE)
-        self.assertEqual(PAGE.count("The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."), 2)
+        self.assertIn("CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
-        self.assertIn("Only the strategies that can also be \"\n        + \"tested in Civilization VI are listed. ", landing)
+        self.assertIn("Only the strategies Civilization VI can test are listed.", landing)
 
 
 class Agents(unittest.TestCase):
@@ -1488,6 +1509,51 @@ class Page(unittest.TestCase):
         self.assertNotIn("Date.now()", PAGE)
         self.assertEqual(re.findall(r'(?:href|src)="(/[^"]*)"', PAGE), [])
 
+
+
+class TheLevelsAreToldApart(unittest.TestCase):
+    """2026-12-22: the five Firaxis levels were one grey in one dash, told
+    apart by the labels at their ends alone; the table ran off the card with
+    nothing to say so; and nothing said why a player's figure here is not
+    the one on Home."""
+
+    @staticmethod
+    def luminance(ink: str) -> float:
+        parts = [int(ink[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def test_a_higher_level_is_a_lighter_line_in_longer_dashes(self):
+        inks = json.loads(re.search(r"const LEVEL_INKS = (\{[^}]*\});", PAGE).group(1).replace("8:", '"8":')
+                          .replace("7:", '"7":').replace("6:", '"6":').replace("5:", '"5":').replace("4:", '"4":'))
+        dashes = json.loads(re.search(r"const LEVEL_DASHES = (\{[^}]*\});", PAGE).group(1).replace("8:", '"8":')
+                            .replace("7:", '"7":').replace("6:", '"6":').replace("5:", '"5":').replace("4:", '"4":'))
+        self.assertEqual(sorted(inks), [str(level) for level in elo_page.LEVELS])
+        self.assertEqual(sorted(dashes), sorted(inks))
+        light = [self.luminance(inks[str(level)]) for level in sorted(elo_page.LEVELS, reverse=True)]
+        self.assertEqual(light, sorted(light, reverse=True))
+        self.assertEqual(len(set(light)), len(light))
+        # The darkest still stands 3:1 on the card it is drawn on.
+        card = re.search(r"--panel: (#[0-9a-f]{6});", PAGE).group(1)
+        self.assertGreaterEqual((min(light) + 0.05) / (self.luminance(card) + 0.05), 3.0)
+        drawn = [int(dashes[str(level)].split()[0]) for level in sorted(elo_page.LEVELS, reverse=True)]
+        self.assertEqual(drawn, sorted(set(drawn), reverse=True))
+        self.assertIn("colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH,", PAGE)
+        # A level's key is dashed whatever its dash, an agent's dotted.
+        self.assertEqual(PAGE.count('"rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : "")'), 2)
+
+    def test_the_table_fades_where_more_columns_stand_to_its_right(self):
+        self.assertIn("  .elo-table .elo-scroll.is-more {\n", PAGE)
+        self.assertIn('      pane.classList.toggle("is-more", pane.scrollLeft + pane.clientWidth < pane.scrollWidth - 1);\n', PAGE)
+        # The card is hidden while it is filled: measured when it is shown.
+        self.assertIn("    new ResizeObserver(edges).observe(pane);\n", PAGE)
+
+    def test_the_page_says_why_home_reads_otherwise(self):
+        said = ("A player&#8217;s Civilization VI figure differs from <a href=\"../../home/\">Home&#8217;s leaderboard</a>: "
+                "here it is placed against the strategies&#8217; self-play ratings, there against Lv 4 Prince at 1000.")
+        self.assertIn(said, PAGE)
+        # Said in the open, over the fold that is closed until pressed.
+        self.assertLess(PAGE.index(said), PAGE.index("<summary>How it is counted</summary>"))
 
 if __name__ == "__main__":
     unittest.main()

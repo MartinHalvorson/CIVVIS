@@ -67,7 +67,7 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed rivals", jack="JackOfAllTrades"}
+local lineups = {mixed="Mixed rivals", strong="Strongest", jack="JackOfAllTrades"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 local function connection()
     local badge = Controls.Connection
@@ -82,18 +82,18 @@ local function connection()
     end
     if not computer then
         badge:SetText("No computer opponents")
-        badge:SetToolTipString("In a new game, set each rival slot to Computer. Rivals leaves every Human slot alone.")
+        badge:SetToolTipString("In a new game, set each rival slot to Computer. AI fix leaves every Human slot alone.")
         return
     end
     if not ok then
         badge:SetText(prefix .. "Unconfirmed")
-        badge:SetToolTipString("Rivals cannot check the game script. Check Additional Content and start a new game with a computer opponent.")
+        badge:SetToolTipString("AI fix cannot check the game script. Check Additional Content and start a new game with a computer opponent.")
     elseif failed and (not answered or failed >= answered) then
         badge:SetText(prefix .. "Check setup")
-        badge:SetToolTipString("The planner had an error. Try a new game with Rivals as the only AI overhaul.")
+        badge:SetToolTipString("The planner had an error. Try a new game with AI fix as the only AI overhaul.")
     elseif answered then
         badge:SetText(prefix .. "Connected")
-        local tip = "Civ VI requested a strategy and Rivals answered on turn " .. answered .. ". Civ VI chooses the moves."
+        local tip = "Civ VI requested a strategy and AI fix answered on turn " .. answered .. ". Civ VI chooses the moves."
         if victories[mode] and not enabledVictories()[mode] then
             tip = tip .. " " .. labels[mode] .. " victory is disabled, so rivals will adapt."
         end

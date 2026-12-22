@@ -169,6 +169,7 @@ revision's: a page from before the level picker reads the Deity games under
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -413,6 +414,120 @@ def run_trees(source: pathlib.Path) -> dict[str, str]:
     return trees
 
 
+#: Giant per-run keys in `runs/*/summary.json` that no site chart script reads.
+#: Dropped when building the lane-scoped `CIVVIS_FILL_CACHE/summary_extracts`
+#: cache so 349 MB of ledger summaries shrink to ~20 MB and are read from git
+#: once per lane instead of 15-20 times.
+_SUMMARY_DROP_KEYS = frozenset((
+    "genome_treatments",
+    "orders",
+    "air_supply",
+    "mod_arms",
+    "combat",
+    "decider_binaries",
+    "deals",
+    "seat_autonomy",
+    "operator_retire",
+    "decider_revisions",
+    "timing",
+    "genome",
+    "conquest_marks",
+    "culture_marks",
+))
+_SUMMARY_EXTRACTS: dict[tuple[str, str, str], dict[str, dict | None]] = {}
+
+
+def _runs_tree_rev(source: pathlib.Path) -> str | None:
+    try:
+        shown = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", RUNS_REF],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return None
+    return shown.stdout.strip() if shown.returncode == 0 and shown.stdout.strip() else None
+
+
+def _load_summary_extracts(
+    source: pathlib.Path, cache_dir: str, tags: list[str]
+) -> dict[str, dict | None] | None:
+    """Incrementally load and persist compact per-run summary extracts for
+    requested `tags` under `cache_dir`, keyed by the `runs` tree OID so stale
+    data can never be reused and unrequested ledger blobs are never fetched."""
+    runs_oid = _runs_tree_rev(source)
+    if not runs_oid:
+        return None
+    source_key = str(source.resolve())
+    memo_key = (source_key, cache_dir, runs_oid)
+    cache_hash = hashlib.sha256(f"{source_key}\0{runs_oid}".encode("utf-8")).hexdigest()[:16]
+    cache_path = pathlib.Path(cache_dir) / f"summary_extracts_{cache_hash}.json"
+    extracts = _SUMMARY_EXTRACTS.get(memo_key)
+    if extracts is None:
+        extracts = {}
+        if cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, dict):
+                    extracts = cached
+            except (OSError, ValueError):
+                pass
+        _SUMMARY_EXTRACTS[memo_key] = extracts
+    missing = sorted({tag for tag in tags if "/" not in tag and tag not in extracts})
+    if not missing:
+        return extracts
+    trees = run_trees(source)
+    if not trees:
+        return extracts or None
+    to_read = [tag for tag in missing if tag in trees]
+    dirty = False
+    for tag in missing:
+        if tag not in trees:
+            extracts[tag] = None
+            dirty = True
+    if to_read:
+        asked = "".join(SUMMARY_IN_RUN.format(tree=trees[tag]) for tag in to_read).encode()
+        try:
+            shown = subprocess.run(
+                ["git", "-C", str(source), "cat-file", "--batch"], input=asked, capture_output=True, check=False
+            )
+        except OSError:
+            return extracts
+        out, at = shown.stdout, 0
+        for tag in to_read:
+            end = out.find(b"\n", at)
+            if end < 0:
+                break
+            head = out[at:end].split()
+            at = end + 1
+            if len(head) != 3 or not head[2].isdigit():
+                extracts[tag] = None
+                dirty = True
+                continue
+            size = int(head[2])
+            body, at = out[at : at + size], at + size + 1
+            try:
+                summary = json.loads(body)
+            except ValueError:
+                extracts[tag] = None
+                dirty = True
+                continue
+            extracts[tag] = (
+                {k: v for k, v in summary.items() if k not in _SUMMARY_DROP_KEYS}
+                if isinstance(summary, dict)
+                else None
+            )
+            dirty = True
+    if dirty:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(extracts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+    return extracts
+
+
 def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     """What each run's summary on the ledger branch says (`said`, asked of the
     summary), read in one pass. A run whose summary is missing or unreadable
@@ -430,7 +545,51 @@ def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     clone's took 74 s (publish run 49425169245). The publish job's fetch
     keeps the ledger's history of directories for that reason
     (`.github/scripts/publish-fetch.sh`), and this asks in a way that does
-    not need it."""
+    not need it. When `CIVVIS_FILL_CACHE` is set (during `beta/publish.sh`),
+    requested runs are extracted incrementally into a lane-scoped compact
+    cache shared across every page script."""
+    if not tags:
+        return {}
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if cache_dir:
+        extracts = _load_summary_extracts(source, cache_dir, tags)
+        if extracts is not None:
+            found: dict[str, object] = {}
+            slash_tags: list[str] = []
+            for tag in tags:
+                if "/" in tag:
+                    slash_tags.append(tag)
+                else:
+                    entry = extracts.get(tag)
+                    if isinstance(entry, dict):
+                        found[tag] = said(entry)
+            if not slash_tags:
+                return found
+            asked = "".join(SUMMARY_REF.format(tag=tag) + "\n" for tag in slash_tags).encode()
+            try:
+                shown = subprocess.run(
+                    ["git", "-C", str(source), "cat-file", "--batch"], input=asked, capture_output=True, check=False
+                )
+            except OSError:
+                return found
+            out, at = shown.stdout, 0
+            for tag in slash_tags:
+                end = out.find(b"\n", at)
+                if end < 0:
+                    break
+                head = out[at:end].split()
+                at = end + 1
+                if len(head) != 3 or not head[2].isdigit():
+                    continue
+                size = int(head[2])
+                body, at = out[at : at + size], at + size + 1
+                try:
+                    summary = json.loads(body)
+                except ValueError:
+                    continue
+                if isinstance(summary, dict):
+                    found[tag] = said(summary)
+            return found
     trees = run_trees(source)
     # A name with a slash in it is no directory of `runs`; it is asked by its
     # path, as every name was. Any other name `runs` does not list has no
@@ -616,7 +775,7 @@ def level_groups(rows: list[dict], limit=lambda tags: {}) -> dict[int, list[dict
             continue
         if isinstance(row.get("max_turns"), int) and row["max_turns"] < TURNS:
             continue
-        key = row.get("game") or row.get("tag")
+        key = ranks.game_key(row)
         if key and key not in modded_games and row.get("outcome") in ranks.OUTCOMES:
             games.setdefault(key, []).append(row)
     endings = {}
@@ -732,7 +891,8 @@ def started(key: str, ending: dict) -> datetime.datetime | None:
         return None
 
 
-def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}) -> list[tuple]:
+def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {},
+                     met_mods: list | None = None) -> list[tuple]:
     """Every finished game of every tournament, at a level the tables list:
     when it began, the level the game's AI played at, whether CIVVIS won it,
     and the table it stands in (`on`, `off`, `religion_off` or `duel`). The games and
@@ -753,19 +913,29 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     and Real Strategy at Lv 4-8 to fill the ELO Rankings' mod rows
     (`elo_page.MODS`), and a Deity game against a mod pooled as Lv 8 would
     move the Lv 8 rate for an opponent the row does not name. The Civs page
-    leaves them out the same way (`civs_page.game_rows`)."""
+    leaves them out the same way (`civs_page.game_rows`).
+
+    `met_mods`, given a list, is handed when each game left out for its mods
+    began: the page says how many of them are newer than its newest game
+    (`tournament_rates`), so a table that has stood still for days says what
+    the seat has been playing instead."""
     modded = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     games: dict[str, tuple] = {}
     for series in ranks.tournament_series(rows, specs, detail=True, enforce_victories=False) or []:
         for key, ending in series["played"]:
             at = started(key, ending)
             if (ranks.level(ending.get("difficulty")) in RATE_LEVELS and at
-                    and key not in modded and "+" not in str(ending.get("civ") or "")):
-                games[key] = (at, ending)
+                    and "+" not in str(ending.get("civ") or "")):
+                if key not in modded:
+                    games[key] = (at, ending)
+                elif met_mods is not None:
+                    met_mods.append(at)
     known = switch(sorted({tag for key, (_, ending) in games.items() for tag in (ending.get("tag") or key, key)}))
     out = []
     for key, (at, ending) in games.items():
         if MODDED in (known.get(ending.get("tag") or key), known.get(key)):
+            if met_mods is not None:
+                met_mods.append(at)
             continue
         table = known.get(ending.get("tag") or key, known.get(key))
         if table is not None:
@@ -825,7 +995,12 @@ def build_name(item: str) -> str:
     return words.replace("_", " ").title() if words else item
 
 
-def build_games(rows: list[dict], level: int = BUILD_LEVEL) -> list[tuple]:
+def build_games(
+    rows: list[dict],
+    level: int = BUILD_LEVEL,
+    *,
+    modded_tags: frozenset[str] = frozenset(),
+) -> list[tuple]:
     """Every finished game against the AI at `level` with one CIVVIS agent in
     it: its key, its runs' tags with the game's first run leading (the run
     whose log holds the opening), whether CIVVIS won it, and the day it
@@ -845,11 +1020,16 @@ def build_games(rows: list[dict], level: int = BUILD_LEVEL) -> list[tuple]:
         max_turns = row.get("max_turns")
         if isinstance(max_turns, int) and not isinstance(max_turns, bool) and max_turns < TURNS:
             continue
-        key = row.get("game") or row.get("tag")
+        key = ranks.game_key(row)
         if key and key not in modded_games and row.get("outcome") in ranks.OUTCOMES:
             games.setdefault(key, []).append(row)
     out = []
     for key, runs in games.items():
+        if any(
+            row.get("tag") in modded_tags or row.get("game") in modded_tags or key in modded_tags
+            for row in runs
+        ):
+            continue
         ending = min(runs, key=lambda row: ranks.OUTCOMES.index(row["outcome"]))
         if ending["outcome"] == "unfinished":
             continue
@@ -1057,14 +1237,39 @@ def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | No
         if not rows:
             return None
         specs = json.loads((source / TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
-        return win_rates(tournament_games(rows, rated_specs(specs, rows), lambda tags: tables_of(source, tags)))
+        met_mods: list = []
+        rates = win_rates(tournament_games(rows, rated_specs(specs, rows), lambda tags: tables_of(source, tags), met_mods))
+        if rates:
+            # The games against an AI mod that began after the newest game
+            # counted (to the minute `to` is written to). On 2026-12-22 the
+            # tables had stood at 2026-12-16 for six days and said only that
+            # no game had finished since, while the seat played 226 of these.
+            rates["mods_since"] = sum(1 for at in met_mods if at.strftime("%Y-%m-%d %H:%MZ") > rates["to"])
+        return rates
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no win rates over the tournaments' games ({error})", file=sys.stderr)
         return None
 
 
+def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    runs_oid = _runs_tree_rev(source) or ""
+    h = hashlib.sha256(f"{source.resolve()}\0{runs_oid}".encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"research_record_{h}.json"
+
+
 def research(source: pathlib.Path) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
+    cache_path = _research_cache_path(source)
+    if cache_path and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if cached is None or isinstance(cached, dict):
+                return cached
+        except (OSError, ValueError):
+            pass
     out: dict = {"turns": TURNS, "victories": VICTORIES}
     try:
         snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
@@ -1106,7 +1311,13 @@ def research(source: pathlib.Path) -> dict | None:
             except OSError as error:
                 print(f"research_page: no snapshot of the openings ({error})", file=sys.stderr)
                 held = {}
-            games = build_games(rows)
+            raw_games = build_games(rows)
+            all_tags = sorted({tag for _, tags, _, _ in raw_games for tag in tags})
+            modded_tags = frozenset(
+                tag for tag, modded in summaries(source, all_tags, lambda s: bool(s.get("rival_mods"))).items()
+                if modded
+            )
+            games = build_games(rows, modded_tags=modded_tags)
             asked = sorted({tag for key, tags, _, _ in games if key not in held for tag in tags})
             known = {**openings(source, asked), **held}
             unread = [game for game in games if not any(known.get(tag) for tag in game[1])]
@@ -1121,9 +1332,19 @@ def research(source: pathlib.Path) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
-        return None
-    out["level"] = OPENING_LEVEL if str(OPENING_LEVEL) in out["levels"] else max(map(int, out["levels"]), default=OPENING_LEVEL)
-    return out
+        result = None
+    else:
+        out["level"] = OPENING_LEVEL if str(OPENING_LEVEL) in out["levels"] else max(map(int, out["levels"]), default=OPENING_LEVEL)
+        result = out
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+    return result
 
 
 # --- The self-play snapshot -------------------------------------------------

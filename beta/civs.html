@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<link rel="expect" href="#slots-read" blocking="render">
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>Civ Analytics · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS civ analytics: the decisions of a game of Civilization VI in the order it asks them, from the first builds to the victory raced, with CIVVIS's win rate by what it did at each, and as each civilization.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-analytics/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -584,23 +586,31 @@
      win rate graph by lv default lv 8 and 3rd city down turn win rate"): a
      column per span of turns, in turn order and "never" last, its height
      CIVVIS's win rate over the games whose city went down in it, the rate
-     on its cap and the games under its span. One measure, so one colour:
+     on its cap, the 95% interval of that rate as a line through it, and
+     the games under its span. The column, the interval and the hairline are
+     all shares of one height, the plot's under its padding: until 2026-12-22
+     the intervals were shares of 20px less and stood a sixth too low against
+     the columns. The rate stands over its interval, so nothing is drawn
+     through it. An interval that runs off the top of the plot fades out with
+     no end mark. One measure, so one colour:
      the site's blue stepped down to the dark chart band (#3b97d6, OKLCH L
      0.64, checked at 3:1 and more on the panel), its own light blue on
      hover. A column over fewer than `FEW` games is faint. The hairline
-     across is the win rate over every game counted, named at its right
-     end, over the late spans, whose columns stand lowest.
+     across is the win rate over every game counted, which the line under the
+     title gives.
      Every column is a target the height of the chart, with the figures in
      a tooltip, and the table under the chart holds them all. */
-  .civ-plot { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 150px; margin-top: 4px; padding-top: 20px; border-bottom: 1px solid var(--border-strong); }
-  .civ-col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; height: 100%; outline: none; cursor: default; }
-  .civ-cap { margin-bottom: 3px; color: #fff; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .civ-bar { width: min(24px, 72%); min-height: 1px; border-radius: 4px 4px 0 0; background: #3b97d6; transition: background-color 120ms ease; }
+  .civ-plot { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 170px; margin-top: 4px; padding-top: 20px; border-bottom: 1px solid var(--border-strong); }
+  .civ-col { position: relative; min-width: 0; height: 100%; outline: none; cursor: default; }
+  .civ-cap { position: absolute; z-index: 1; left: 50%; margin-bottom: 2px; padding: 0 2px; transform: translateX(-50%); background: var(--panel); color: #fff; line-height: 1.25; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .civ-bar { position: absolute; bottom: 0; left: 50%; width: min(24px, 72%); min-height: 1px; transform: translateX(-50%); border-radius: 4px 4px 0 0; background: #3b97d6; transition: background-color 120ms ease; }
   .civ-col.is-clipped .civ-bar { border-top: 2px dashed rgba(255, 255, 255, 0.85); }
   .civ-ci { position: absolute; left: 50%; width: 1.5px; margin-left: -0.75px; background: rgba(255, 255, 255, 0.55); pointer-events: none; }
   .civ-ci::before, .civ-ci::after { content: ""; position: absolute; left: -2.5px; width: 6.5px; height: 1px; background: rgba(255, 255, 255, 0.55); }
   .civ-ci::before { top: 0; }
   .civ-ci::after { bottom: 0; }
+  .civ-ci.is-open { background: linear-gradient(to top, rgba(255, 255, 255, 0.55) 60%, transparent); }
+  .civ-ci.is-open::before { display: none; }
   .civ-col.is-few .civ-ci { opacity: 0.35; }
   .res-build.is-few { opacity: 0.58; }
   .civ-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 6px; }
@@ -616,7 +626,6 @@
   .civ-col.is-few .civ-bar { opacity: 0.4; }
   .civ-col.is-few .civ-cap { color: var(--faint); font-weight: 600; }
   .civ-ref { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--muted); pointer-events: none; }
-  .civ-ref span { position: absolute; right: 0; bottom: 2px; padding: 0 0 0 4px; background: var(--panel); color: var(--muted); font-size: 10.5px; white-space: nowrap; }
   .civ-axis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: 4px; }
   .civ-bin { display: grid; justify-items: center; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.3; text-align: center; font-variant-numeric: tabular-nums; }
   .civ-bin small { color: var(--faint); font-size: 10px; }
@@ -629,6 +638,7 @@
     .civ-bin small, .civ-axis-games { display: none; }
     .civ-cap { font-size: 10px; }
   }
+  [data-chart][aria-busy="true"] { opacity: 0.45; }
   .civ-none { margin: 8px 0 0; color: var(--faint); font-size: 12.5px; }
   .civ-table { margin-top: 8px; color: var(--muted); font-size: 12px; }
   .civ-table summary { width: max-content; cursor: pointer; color: var(--muted); }
@@ -645,10 +655,11 @@
   .civ-settlement .civ-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   @media (max-width: 799px) { .civ-settlement .civ-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 479px) { .civ-tiles, .civ-settlement .civ-tiles { grid-template-columns: minmax(0, 1fr); } }
-  .civ-tile { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
+  .civ-tile { display: grid; align-content: start; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
   .civ-tile-label { color: var(--muted); font-size: 13px; font-weight: 600; }
   .civ-tile-value { color: #fff; font-size: 30px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .civ-tile-sub { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .civ-tile.is-few .civ-tile-value { color: var(--muted); }
 
   /* A win rate per belief (operator: "a win rate for each pantheon belief
      and a win rate for each religion first belief"): a row per belief, best
@@ -686,9 +697,11 @@
   .civ-heat .civ-heat-cell { width: 28px; min-width: 28px; padding: 0; color: #fff; cursor: default; }
   .civ-heat .civ-heat-any { min-width: 74px; color: #fff; font-weight: 700; text-align: right; }
   .civ-heat .civ-heat-any small { margin-left: 3px; color: var(--faint); font-size: 10.5px; font-weight: 400; }
-  .civ-heat .civ-heat-edge { min-width: 44px; font-weight: 700; text-align: right; }
+  .civ-heat .civ-heat-edge { min-width: 74px; font-weight: 700; text-align: right; }
+  .civ-heat .civ-heat-edge small { display: inline-block; min-width: 30px; margin-left: 3px; color: var(--faint); font-size: 10.5px; font-weight: 400; text-align: left; }
   .civ-heat .is-up { color: #8ec2ff; }
   .civ-heat .is-down { color: #f2a07c; }
+  .civ-heat .is-unsure { color: var(--muted); font-weight: 600; }
   .civ-heat .is-few, .civ-heat .is-few .civ-heat-any { color: var(--faint); font-weight: 600; }
   .civ-heat tr.is-base td { color: var(--muted); font-weight: 600; }
   .civ-heat tr.is-base .civ-heat-name { color: var(--muted); font-style: italic; }
@@ -717,7 +730,36 @@
   .civ-band-fill { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; background: #3b97d6; }
   .civ-band-mid { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: #fff; }
   .civ-techs-table .is-few .civ-band-fill { opacity: 0.4; }
-  @media (max-width: 719px) { .civ-techs-table .civ-tech-band { min-width: 110px; } }
+  .civ-techs-table td small { display: inline-block; min-width: 30px; margin-left: 3px; color: var(--faint); font-size: 10.5px; text-align: left; }
+  .civ-techs-table .is-unsure { color: var(--muted); }
+  /* A window without the room. Until 2026-12-22 the turns a card helps in,
+     and the columns of a tech past its bar, the one it was sorted by among
+     them, were off the right edge, on a phone every one of them. A card is
+     two lines now, its edge with its margin and under it its turns; a tech
+     keeps the column the list is sorted by. A phone's turns are a strip of
+     shades, their figures left to a tap. */
+  @media (max-width: 1119px) {
+    .civ-heat, .civ-heat thead, .civ-heat tbody { display: block; width: 100%; }
+    .civ-heat tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 1px; padding: 3px 0 5px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+    .civ-heat thead tr { border-top: 0; }
+    .civ-heat .civ-heat-name { position: static; flex: 1 1 calc(100% - 160px); min-width: 0; max-width: none; height: auto; }
+    .civ-heat .civ-heat-any { flex: 0 0 74px; min-width: 0; height: auto; padding: 0; }
+    .civ-heat .civ-heat-edge { flex: 0 0 82px; min-width: 0; height: auto; padding: 0; }
+    .civ-heat .civ-heat-cell { flex: 0 0 calc((100% - var(--civ-spans) * 1px + 1px) / var(--civ-spans)); width: auto; min-width: 0; }
+    .civ-heat td.civ-heat-cell { height: 20px; line-height: 20px; }
+  }
+  @media (max-width: 639px) {
+    .civ-heat td.civ-heat-cell { height: 12px; font-size: 0; }
+    .civ-heat tr.is-base td.civ-heat-cell { display: none; }
+    .civ-heat th.civ-heat-cell:not(:nth-child(5n + 4)) button { display: none; }
+    .civ-heat .civ-heat-name { white-space: normal; }
+    .civ-heat th.civ-heat-cell button { position: relative; left: 50%; width: max-content; min-height: 24px; padding: 0; transform: translateX(-50%); }
+  }
+  @media (max-width: 939px) {
+    .civ-techs-table th:not(.civ-tech-n, .civ-tech-name, .civ-tech-band, .is-by), .civ-techs-table td:not(.civ-tech-n, .civ-tech-name, .civ-tech-band, .is-by) { display: none; }
+    .civ-techs-table .civ-tech-name, .civ-techs-table th { white-space: normal; }
+    .civ-techs-table .civ-tech-band { min-width: 76px; }
+  }
 
   .civ-tip { position: fixed; z-index: 10; max-width: 260px; padding: 8px 11px; border: 1px solid var(--border-strong); border-radius: 8px; background: #0e141d; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06); color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
   .civ-tip[hidden] { display: none; }
@@ -844,6 +886,7 @@
     <p class="intro">
       The big decisions of a game of <cite>Civilization VI</cite>, first turn to last, and CIVVIS&#8217;s win rate by what it did at each.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The decisions of a game, in the order it asks them (operator
          2026-11-24: "reflect on the top most important decisions a civ
@@ -889,13 +932,13 @@
           <div class="res-side-name">
             <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;5</p>
             <h2 class="res-side-title" id="civ-capital-title">Win rate by capital settlement turn</h2>
-            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all recorded difficulties combined</p>
+            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all difficulties. Par is what each turn&#8217;s mix of difficulties would win.</p>
           </div>
         </header>
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level: the levels are not spread evenly over the turns, and an easier level is won more often. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -1021,7 +1064,7 @@
               <button type="button" data-value="order" aria-pressed="true">Order researched</button>
               <button type="button" data-value="before" aria-pressed="false">Before the others</button>
               <button type="button" data-value="ahead" aria-pressed="false">Ahead of the tree</button>
-              <button type="button" data-value="early" aria-pressed="false">Win rate when early</button>
+              <button type="button" data-value="early" aria-pressed="false">Edge when early</button>
             </div>
           </div>
           <div data-chart></div>
@@ -1110,9 +1153,10 @@
           A religion&#8217;s founder and follower beliefs are the two chosen when it was founded; the beliefs added when it is enhanced are not counted.
           A game is first invaded on the first turn another civilization&#8217;s unit fights CIVVIS on its own ground: it attacks one of our cities or districts, or one of our units while it or its attacker stands on our land. A barbarian&#8217;s or a city-state&#8217;s attack does not count, and neither does a fight past our borders. Never means no civ invaded us before the game ended, however early that was.
           Cities at turn 50 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
+          The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
           A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the middle game. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later. A late tech is researched only in games that last, and those are its games.
-          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over the win rate of every game still being played in those turns and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less those games&#8217;, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
+          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over the win rate of every game still being played in those turns and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less those games&#8217;, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
           In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
           A figure over fewer than ten games is faint.
           <span id="civ-left"></span>
@@ -1210,15 +1254,18 @@
     const shown = [];
 
     // The record has one bucket per capital settlement turn at Online
-    // speed, pooled across difficulties and independent of later filters.
+    // speed, pooled across difficulties and independent of later filters,
+    // with the win rate its games' difficulties alone would give it (`par`).
     const capital = data.games?.capital_settlement;
     if (capital) {
       const tiles = document.getElementById("civ-capital-tiles");
-      for (const [turn, { games, wins }] of Object.entries(capital)) {
-        const tile = el("div", "civ-tile");
+      for (const [turn, { games, wins, par }] of Object.entries(capital)) {
+        const tile = el("div", "civ-tile" + (games < 10 ? " is-few" : ""));
         tile.append(el("span", "civ-tile-label", "Turn " + turn),
           el("span", "civ-tile-value", games ? (100 * wins / games).toFixed(1) + "%" : "\u2014"),
           el("span", "civ-tile-sub", games ? plural(wins, "win", "wins") + " in " + plural(games, "game", "games") : "No recorded games"));
+        if (games && typeof par === "number") tile.append(el("span", "civ-tile-sub", "Par " + (100 * par).toFixed(1) + "%"));
+        if (games) tile.title = "Turn " + turn + ": CIVVIS won " + fmt(wins) + " of " + plural(games, "game", "games") + ciText(wins, games) + ".";
         tiles.append(tile);
       }
       document.getElementById("civ-capital-settlement").hidden = false;
@@ -1510,7 +1557,7 @@
         });
         const total = spans.reduce((s, b) => s + b.games, 0), won = spans.reduce((s, b) => s + b.wins, 0);
         const words = WORDS[city];
-        sub.textContent = words.sub + ", over " + plural(total, one, many) + ".";
+        sub.textContent = words.sub + "." + (total ? " Line: all " + plural(total, one, many) + ", " + pct(won / total) + "." : "");
         if (!total) {
           host.replaceChildren(el("p", "civ-none", words.none(pick.games === "self")));
           return;
@@ -1519,10 +1566,14 @@
         const steady = spans.filter((b) => b.games >= FEW).map((b) => b.wins / b.games);
         const all = won / total;
         // The top of the scale: the highest rate over enough games (or over
-        // any, when none has enough), and the rate over every game, with a
-        // little room, so a faint column of one won game does not flatten
-        // the rest. A column over the top stands at the top.
-        const top = Math.max(all, ...(steady.length ? steady : rates)) * 1.12 || 1;
+        // any, when none has enough), and the rate over every game, with
+        // room for the highest interval of those columns, up to twice the
+        // rate: past that one wide interval would flatten the rest. A column
+        // over the top stands at the top.
+        const peak = Math.max(all, ...(steady.length ? steady : rates));
+        const reach = Math.max(0, ...spans.filter((b) => b.games >= FEW).map((b) => wilson(b.wins, b.games)[1]));
+        const top = Math.max(peak * 1.12, Math.min(reach, peak * 2)) || 1;
+        const share = (rate) => (100 * Math.min(1, rate / top)).toFixed(2) + "%";
         const plot = el("div", "civ-plot");
         const axis = el("div", "civ-axis");
         const table = el("table");
@@ -1533,17 +1584,17 @@
           const clipped = b.games > 0 && rates[i] > top;
           const col = el("div", "civ-col" + (b.games < FEW ? " is-few" : "") + (clipped ? " is-clipped" : ""));
           const name = (words.name || spanName)(b.span);
-          col.append(el("span", "civ-cap", b.games ? pct(rates[i]) : "\u2014"));
-          const bar = el("span", "civ-bar");
-          bar.style.height = b.games ? Math.min(100, (100 * rates[i]) / top).toFixed(1) + "%" : "0";
-          col.append(bar);
           const ci = wilson(b.wins, b.games);
+          const cap = el("span", "civ-cap", b.games ? pct(rates[i]) : "\u2014");
+          cap.style.bottom = ci ? share(ci[1]) : "0";
+          const bar = el("span", "civ-bar");
+          bar.style.height = b.games ? share(rates[i]) : "0";
+          col.append(cap, bar);
           if (ci) {
-            const lo = Math.min(1, ci[0] / top), hi = Math.min(1, ci[1] / top);
-            const whisker = el("span", "civ-ci");
+            const whisker = el("span", "civ-ci" + (ci[1] > top ? " is-open" : ""));
             whisker.setAttribute("aria-hidden", "true");
-            whisker.style.bottom = "calc(" + lo.toFixed(4) + " * (100% - 20px))";
-            whisker.style.height = "calc(" + Math.max(0.01, hi - lo).toFixed(4) + " * (100% - 20px))";
+            whisker.style.bottom = share(ci[0]);
+            whisker.style.top = "calc(100% - " + share(ci[1]) + ")";
             col.append(whisker);
           }
           tipped(col, b.games ? pct(rates[i]) : "No " + many, words.when(b.span) + ": CIVVIS won " + fmt(b.wins) + " of " + plural(b.games, one, many) + ciText(b.wins, b.games) + ".");
@@ -1564,7 +1615,6 @@
         // the plot's padding box, 20px taller than the columns it rises in.
         const ref = el("div", "civ-ref");
         ref.style.bottom = "calc(" + Math.min(1, all / top).toFixed(4) + " * (100% - 20px))";
-        ref.append(el("span", "", "All " + pct(all)));
         plot.append(ref);
         const details = el("details", "civ-table");
         details.append(el("summary", "", "Table"), table);
@@ -1638,7 +1688,40 @@
       // and window of days the filters offer (`PT.tables`, keyed
       // `<level>/<switch>/<days>`; a key whose games are an earlier key's
       // names that key, `same`). A self-play seat records neither.
-      const PT = data.policy_tech && data.policy_tech.tables ? data.policy_tech : null;
+      // The page carries the table it opens on. The others, more than half of
+      // what it weighed (86 of 149 KB, 2026-12-22), are a file beside it,
+      // `PT.rest`, asked for when a hand reaches for a filter. That file is
+      // the whole record again and is read in this one's place, so a page
+      // left open over a publish never reads one's places by the other's names.
+      let PT = data.policy_tech && data.policy_tech.tables ? data.policy_tech : null;
+      let asked = false, lost = false, waiting = false;
+      const askRest = () => {
+        if (!PT || !PT.rest || asked) return;
+        asked = true;
+        lost = false;
+        fetch(PT.rest).then((answer) => (answer.ok ? answer.json() : Promise.reject(new Error(String(answer.status)))))
+          .then((whole) => { PT = whole; }, () => { asked = false; lost = true; })
+          .then(() => { if (waiting) { waiting = false; techsChart(); cardsChart(); } });
+      };
+      // Whether a chart has to wait for that file, the chart before it left
+      // standing, dimmed, meanwhile.
+      const waits = (host, sub) => {
+        host.removeAttribute("aria-busy");
+        if (!PT || !PT.rest || pick.games === "self" || PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days]) return false;
+        if (lost) {
+          const again = el("button", "rank-more", "Try again");
+          again.type = "button";
+          again.addEventListener("click", () => { lost = false; techsChart(); cardsChart(); });
+          sub.textContent = "The figures for these games did not arrive.";
+          host.replaceChildren(again);
+          return true;
+        }
+        waiting = true;
+        sub.textContent = "Fetching the figures for these games…";
+        host.setAttribute("aria-busy", "true");
+        askRest();
+        return true;
+      };
       const ptTable = () => {
         if (!PT || pick.games === "self") return null;
         let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];
@@ -1655,6 +1738,11 @@
           else tip.hidden = true;
         });
         table.addEventListener("pointerleave", () => { tip.hidden = true; });
+        // A tap moves no pointer, and a phone's strip has its figures here alone.
+        table.addEventListener("click", (e) => {
+          const node = e.target.closest("[data-tip-value]");
+          if (node) showTip(node, e.clientX, e.clientY);
+        });
         return table;
       };
       const tipOn = (node, value, text) => {
@@ -1672,7 +1760,7 @@
         const a = Math.min(1, Math.abs(diff) / 0.15) * (few ? 0.22 : 0.62);
         return (diff >= 0 ? "rgba(57, 135, 229, " : "rgba(217, 89, 38, ") + a.toFixed(3) + ")";
       };
-      const sorts = { cards: "any", techs: "order" };
+      const sorts = { cards: "edge", techs: "order" };
       const everything = { cards: false, techs: false };
       const filterState = { cardSlot: "all", cardQuery: "", techQuery: "" };
       const more = (key, shown, total, few, redraw) => {
@@ -1689,10 +1777,21 @@
       // in `PT.cards`, the games that ever slotted it and their wins, the
       // first span it was in play in, then from there its games and wins
       // span by span.
+      // An edge with its 95% margin, and the part of it that is `sure`: its
+      // interval's end nearer nought, and nought when the interval has nought
+      // in it. A game is one win or loss however many spans the card was in
+      // play in, so the margin is of its games, two wins and two losses added
+      // (Agresti and Coull), which keeps a card that never won from reading
+      // as certain.
+      const edgeOf = (edge, rate, g) => {
+        const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);
+        return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
+      };
       const cardsChart = () => {
         const box = document.getElementById("civ-cards");
         const host = box.querySelector("[data-chart]");
         const sub = box.querySelector("[data-sub]");
+        if (waits(host, sub)) return;
         const t = ptTable();
         if (!t || !t.cards || !t.cards.games) {
           sub.textContent = "";
@@ -1711,59 +1810,77 @@
           // played, span by span, over the spans it was in play in, a span
           // weighing as many games as the card had in it. Also track the
           // counterfactual edge vs games *without* the card in those spans.
-          let lifted = 0, weight = 0, cfLifted = 0, cfWeight = 0;
+          let lifted = 0, weight = 0, cfLifted = 0, cfWeight = 0, won = 0;
           spans.forEach(([sg, sw], s) => {
             if (!sg || !base[s][0]) return;
             lifted += sg * (sw / sg - baseRate[s]);
             weight += sg;
+            won += sw;
             const og = base[s][0] - sg, ow = base[s][1] - sw;
             if (og > 0) {
               cfLifted += sg * (sw / sg - ow / og);
               cfWeight += sg;
             }
           });
-          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, edge: weight ? lifted / weight : 0, cfEdge: cfWeight ? cfLifted / cfWeight : null };
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g), cfEdge: cfWeight ? cfLifted / cfWeight : null };
         });
         // Best first by the column picked; a row of few games in it after
         // the rest, and a row of none last.
         const key = sorts.cards;
         const gamesIn = (r) => (key === "any" || key === "edge" ? r.g : r.spans[key][0]);
-        const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.edge : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
+        const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.sure : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
         const tier = (r) => (gamesIn(r) >= FEW ? 0 : gamesIn(r) > 0 ? 1 : 2);
-        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || b.g - a.g || a.name.localeCompare(b.name));
+        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge - a.edge) || b.g - a.g || a.name.localeCompare(b.name));
         const q = filterState.cardQuery.trim().toLowerCase();
         const filtered = rows.filter((r) => (filterState.cardSlot === "all" || r.slot === filterState.cardSlot) && (!q || r.name.toLowerCase().includes(q)));
         const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW);
-        const by = key === "any" ? "any turn" : key === "edge" ? "edge" : spanWords(key);
-        sub.textContent = "Win rate of the games that had the card in a slot, over " + plural(C.games, "game", "games")
-          + " (CIVVIS won " + pct(all) + "); best first by " + by + ". Press a column’s head to sort by it.";
+        const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
+        sub.textContent = "Edge: points won above every game still playing on the same turns, over " + plural(C.games, "game", "games")
+          + ". Grey could be luck. Best first by " + by + "; press a column’s head to sort.";
+        // The spans some game was still being played in: the rest are empty.
+        const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
 
-        const tools = el("div", "civ-tools");
-        const slotSeg = el("div", "civ-seg");
-        slotSeg.setAttribute("role", "group");
-        slotSeg.setAttribute("aria-label", "Filter cards by slot type");
-        for (const [id, label] of [["all", "All"], ...Object.entries(SLOTS)]) {
-          const b = el("button", "", label);
-          b.type = "button";
-          b.setAttribute("aria-pressed", String(filterState.cardSlot === id));
-          b.addEventListener("click", () => { filterState.cardSlot = id; cardsChart(); });
-          slotSeg.append(b);
+        // Mount the slot filter + search input once so typing never rebuilds the input or drops IME/focus.
+        let tools = host.querySelector(":scope > .civ-tools");
+        let body = host.querySelector(":scope > [data-cards-body]");
+        if (!tools || !body) {
+          tools = el("div", "civ-tools");
+          const slotSeg = el("div", "civ-seg");
+          slotSeg.setAttribute("role", "group");
+          slotSeg.setAttribute("aria-label", "Filter cards by slot type");
+          for (const [id, label] of [["all", "All"], ...Object.entries(SLOTS)]) {
+            const b = el("button", "", label);
+            b.type = "button";
+            b.dataset.slot = id;
+            b.setAttribute("aria-pressed", String(filterState.cardSlot === id));
+            b.addEventListener("click", () => { filterState.cardSlot = id; cardsChart(); });
+            slotSeg.append(b);
+          }
+          const search = el("input", "civ-search");
+          search.type = "search";
+          search.placeholder = "Filter policy cards…";
+          search.setAttribute("aria-label", "Filter policy cards by name");
+          search.value = filterState.cardQuery;
+          search.addEventListener("input", () => {
+            filterState.cardQuery = search.value;
+            cardsChart();
+          });
+          tools.append(slotSeg, search);
+          body = el("div");
+          body.dataset.cardsBody = "";
+          host.replaceChildren(tools, body);
+        } else {
+          for (const b of tools.querySelectorAll("button[data-slot]")) {
+            b.setAttribute("aria-pressed", String(b.dataset.slot === filterState.cardSlot));
+          }
         }
-        const search = el("input", "civ-search");
-        search.type = "search";
-        search.placeholder = "Filter policy cards…";
-        search.setAttribute("aria-label", "Filter policy cards by name");
-        search.value = filterState.cardQuery;
-        search.addEventListener("input", () => {
-          const pos = search.selectionStart;
-          filterState.cardQuery = search.value;
-          cardsChart();
-          const next = host.querySelector("input.civ-search");
-          if (next) { next.focus(); if (pos != null) next.setSelectionRange(pos, pos); }
-        });
-        tools.append(slotSeg, search);
+        if (!listed.length) {
+          body.replaceChildren(el("p", "civ-none", q ? "No policy cards match “" + filterState.cardQuery.trim() + "”." : "No policy cards match the current filter."));
+          return;
+        }
 
         const table = tipsIn(el("table", "civ-heat"));
+        table.style.setProperty("--civ-spans", String(played));
         const head = el("tr");
         const corner = el("th", "civ-heat-name", "Card");
         corner.scope = "col";
@@ -1782,9 +1899,9 @@
         };
         head.append(
           sorter("any", "Any turn", "Sort by the win rate of the games that ever slotted the card", "civ-heat-any"),
-          sorter("edge", "Edge", "Sort by the edge: the card's win rate less every game's still being played in the same turns, in points", "civ-heat-edge"),
+          sorter("edge", "Edge", "Sort by the edge outside its margin: the card's win rate less every game's still being played in the same turns, in points", "civ-heat-edge"),
         );
-        for (let s = 0; s < PT.spans; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
+        for (let s = 0; s < played; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
         const thead = el("thead");
         thead.append(head);
         const tbody = el("tbody");
@@ -1793,7 +1910,7 @@
         baseRow.append(el("td", "civ-heat-name", "Every game still playing"),
           tipOn(el("td", "civ-heat-any", pct(all)), pct(all), "CIVVIS won " + fmt(C.wins) + " of these " + plural(C.games, "game", "games") + "."),
           el("td", "civ-heat-edge", ""));
-        base.forEach(([g, w], s) => {
+        base.slice(0, played).forEach(([g, w], s) => {
           const td = el("td", "civ-heat-cell", g ? String(Math.round(100 * w / g)) : "");
           if (g) tipOn(td, pct(w / g) + " of " + plural(g, "game", "games"), "Every game still being played in " + spanWords(s) + ": CIVVIS won " + fmt(w) + " of " + fmt(g) + ".");
           baseRow.append(td);
@@ -1809,11 +1926,14 @@
           const any = el("td", "civ-heat-any", pct(r.w / r.g));
           any.append(el("small", "", "(" + fmt(r.g) + ")"));
           tipOn(any, pct(r.w / r.g), r.name + " in a slot at any turn: CIVVIS won " + fmt(r.w) + " of " + plural(r.g, "game", "games") + ciText(r.w, r.g) + ".");
-          const edge = el("td", "civ-heat-edge " + (r.edge >= 0 ? "is-up" : "is-down"), points(r.edge));
-          tipOn(edge, points(r.edge) + " points", r.name + ": its games won " + points(r.edge) + " points vs all alive games in the same spans"
-            + (r.cfEdge != null ? " (" + points(r.cfEdge) + " points vs games without this card)" : "") + ".");
+          const margin = (100 * r.margin).toFixed(1);
+          const edge = el("td", "civ-heat-edge" + (r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"), points(r.edge));
+          edge.append(el("small", "", "±" + margin));
+          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against every game still being played on the same turns"
+            + (r.cfEdge != null ? "; " + points(r.cfEdge) + " against the games without it" : "") + "."
+            + (r.sure ? "" : " Inside its margin, so it could be luck."));
           tr.append(name, any, edge);
-          r.spans.forEach(([g, w], s) => {
+          r.spans.slice(0, played).forEach(([g, w], s) => {
             const few = g < FEW;
             const td = el("td", "civ-heat-cell" + (few ? " is-few" : ""), g ? String(Math.round(100 * w / g)) : "");
             if (g) {
@@ -1846,10 +1966,10 @@
           keyRow.append(span);
         }
         keyRow.append(el("span", "", "A cell’s figure is the win rate; faint under " + FEW + " games."));
-        const parts = [tools, scroll, keyRow];
+        const parts = [scroll, keyRow];
         const button = !q && filterState.cardSlot === "all" ? more("cards", listed.length, filtered.length, "only the cards slotted in " + FEW + " games or more", cardsChart) : null;
         if (button) parts.push(button);
-        host.replaceChildren(...parts);
+        body.replaceChildren(...parts);
       };
 
       // The techs: a row a tech, its place in `PT.techs`, its games and
@@ -1859,11 +1979,23 @@
       // turn, their wins, the games that had it later and theirs. Its place
       // in the tree taken cheapest first is `PT.tree_places`.
       const TOP_TECHS = 25;
+      // What a tech had early goes with: the win rate of the games that had
+      // it by its middle turn less that of the games that had it later, its
+      // 95% margin (Agresti and Caffo, a win and a loss added to each side)
+      // and the part of it that is `sure`, as a card's edge has. Until
+      // 2026-12-22 two points were coloured whatever the games behind them,
+      // at Prince over 30 days 55 techs of 76 and not one outside its margin.
+      const earlyEdge = (ge, we, gl, wl) => {
+        const pe = (we + 1) / (ge + 2), pl = (wl + 1) / (gl + 2), edge = we / ge - wl / gl;
+        const margin = 1.96 * Math.sqrt((pe * (1 - pe)) / (ge + 2) + (pl * (1 - pl)) / (gl + 2));
+        return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
+      };
       const techsChart = () => {
         const box = document.getElementById("civ-techs");
         const host = box.querySelector("[data-chart]");
         const sub = box.querySelector("[data-sub]");
         for (const b of box.querySelectorAll("[data-sorts] button")) b.setAttribute("aria-pressed", String(b.dataset.value === sorts.techs));
+        if (waits(host, sub)) return;
         const t = ptTable();
         if (!t || !t.techs || !t.techs.games) {
           sub.textContent = "";
@@ -1877,6 +2009,7 @@
           return {
             name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree,
             ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl,
+            paid: ge && gl ? earlyEdge(ge, we, gl, wl) : null,
           };
         });
         const most = Math.max(PT.tree || 0, ...rows.map((r) => r.o75), 1);
@@ -1885,35 +2018,48 @@
           order: (r) => -r.o50,
           before: (r) => r.before,
           ahead: (r) => (r.ahead == null ? -Infinity : r.ahead),
-          early: (r) => (r.early == null || r.late == null ? -Infinity : r.early - r.late),
+          early: (r) => (r.paid ? r.paid.sure : -Infinity),
         }[key];
-        rows.sort((a, b) => (a.g < FEW) - (b.g < FEW) || valueOf(b) - valueOf(a) || a.o50 - b.o50 || a.turn - b.turn || a.name.localeCompare(b.name));
+        const edgeIn = (r) => (key === "early" && r.paid ? r.paid.edge : 0);
+        rows.sort((a, b) => (a.g < FEW) - (b.g < FEW) || valueOf(b) - valueOf(a) || edgeIn(b) - edgeIn(a) || a.o50 - b.o50 || a.turn - b.turn || a.name.localeCompare(b.name));
         const tq = filterState.techQuery.trim().toLowerCase();
         const filtered = tq ? rows.filter((r) => r.name.toLowerCase().includes(tq)) : rows;
         const listed = everything.techs || tq ? filtered : filtered.slice(0, TOP_TECHS);
         sub.textContent = plural(T.games, "game", "games") + " · "
-          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the techs whose early games won most over their later ones first" }[key]
+          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first. A game going well reaches every tech sooner, so an edge is a sign and no proof" }[key]
           + ". The bar is the middle half of the games’ places in the order, the mark the middle game.";
-        const techTools = el("div", "civ-tools");
-        const techSearch = el("input", "civ-search");
-        techSearch.type = "search";
-        techSearch.placeholder = "Filter techs…";
-        techSearch.setAttribute("aria-label", "Filter technologies by name");
-        techSearch.value = filterState.techQuery;
-        techSearch.addEventListener("input", () => {
-          const pos = techSearch.selectionStart;
-          filterState.techQuery = techSearch.value;
-          techsChart();
-          const next = host.querySelector("input.civ-search");
-          if (next) { next.focus(); if (pos != null) next.setSelectionRange(pos, pos); }
-        });
-        techTools.append(techSearch);
+        let techTools = host.querySelector(":scope > .civ-tools");
+        let techBody = host.querySelector(":scope > [data-techs-body]");
+        if (!techTools || !techBody) {
+          techTools = el("div", "civ-tools");
+          const techSearch = el("input", "civ-search");
+          techSearch.type = "search";
+          techSearch.placeholder = "Filter techs…";
+          techSearch.setAttribute("aria-label", "Filter technologies by name");
+          techSearch.value = filterState.techQuery;
+          techSearch.addEventListener("input", () => {
+            filterState.techQuery = techSearch.value;
+            techsChart();
+          });
+          techTools.append(techSearch);
+          techBody = el("div");
+          techBody.dataset.techsBody = "";
+          host.replaceChildren(techTools, techBody);
+        }
+        if (!listed.length) {
+          techBody.replaceChildren(el("p", "civ-none", "No techs match “" + filterState.techQuery.trim() + "”."));
+          return;
+        }
         const table = tipsIn(el("table", "civ-techs-table"));
         const head = el("tr");
-        for (const [cls, label] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], ["", "Turn"],
-          ["", "Before the others"], ["", "Ahead of the tree"], ["", "Win rate early · later"], ["", "Games"]]) {
+        // The column the list is sorted by, the one a phone keeps.
+        const by = (column) => (column === key ? "is-by" : "");
+        for (const [cls, label, title] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], [by("order"), "Turn"],
+          [by("before"), "Before the others"], [by("ahead"), "Ahead of the tree"], ["", "Win rate early · later", "Of the games that had the tech by its middle turn, and of the games that had it later"],
+          [by("early"), "Edge when early", "The first win rate less the second, in points, with its 95% margin: grey could be luck"], ["", "Games"]]) {
           const th = el("th", cls, label);
           th.scope = "col";
+          if (title) th.title = title;
           head.append(th);
         }
         const thead = el("thead");
@@ -1934,12 +2080,14 @@
           const bandCell = el("td", "civ-tech-band");
           bandCell.append(band);
           const place = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
-          const aheadCell = el("td", r.ahead == null ? "" : r.ahead >= 0.5 ? "is-up" : r.ahead <= -0.5 ? "is-down" : "",
+          const aheadCell = el("td", (r.ahead == null ? "" : r.ahead >= 0.5 ? "is-up" : r.ahead <= -0.5 ? "is-down" : "") + (by("ahead") && " is-by"),
             r.ahead == null ? "—" : (r.ahead > 0 ? "+" : r.ahead < 0 ? "−" : "") + place(Math.abs(Math.round(2 * r.ahead) / 2)));
-          const winCell = el("td", r.early != null && r.late != null ? (r.early - r.late >= 0.02 ? "is-up" : r.early - r.late <= -0.02 ? "is-down" : "") : "",
+          const paidCell = el("td", (!r.paid ? "" : r.paid.sure > 0 ? "is-up" : r.paid.sure < 0 ? "is-down" : "is-unsure") + (by("early") && " is-by"), r.paid ? points(r.paid.edge) : "—");
+          if (r.paid) paidCell.append(el("small", "", "±" + (100 * r.paid.margin).toFixed(1)));
+          const winCell = el("td", "",
             (r.early == null ? "—" : pct(r.early)) + " · " + (r.late == null ? "—" : pct(r.late)));
-          tr.append(el("td", "civ-tech-n", String(i + 1)), el("td", "civ-tech-name", r.name), bandCell, el("td", "", String(r.turn)),
-            el("td", "", pct(r.before)), aheadCell, winCell, el("td", "", fmt(r.g)));
+          tr.append(el("td", "civ-tech-n", String(i + 1)), el("td", "civ-tech-name", r.name), bandCell, el("td", by("order"), String(r.turn)),
+            el("td", by("before"), pct(r.before)), aheadCell, winCell, paidCell, el("td", "", fmt(r.g)));
           tipOn(tr, r.name, "Researched in " + fmt(r.g) + " of " + plural(T.games, "game", "games") + ", by turn " + r.turn + " in the middle game; "
             + place(r.o25) + "–" + place(r.o75) + " in the order in the middle half of them. It came before " + pct(r.before)
             + " of the other techs those games also researched."
@@ -1951,10 +2099,10 @@
         table.append(thead, tbody);
         const scroll = el("div", "civ-scroll");
         scroll.append(table);
-        const parts = [techTools, scroll];
+        const parts = [scroll];
         const button = !tq ? more("techs", listed.length, filtered.length, "the first " + TOP_TECHS, techsChart) : null;
         if (button) parts.push(button);
-        host.replaceChildren(...parts);
+        techBody.replaceChildren(...parts);
       };
       document.querySelector("#civ-techs [data-sorts]").addEventListener("click", (e) => {
         const b = e.target.closest("button");
@@ -1994,6 +2142,7 @@
           const tile = el("div", "civ-tile");
           tile.append(el("span", "civ-tile-label", label), el("span", "civ-tile-value", g ? pct(w / g) : "\u2014"),
             el("span", "civ-tile-sub", "CIVVIS won " + fmt(w) + " of " + plural(g, one, many)));
+          if (g) tile.title = label + ": CIVVIS won " + fmt(w) + " of " + plural(g, one, many) + " (" + pct(w / g) + ")" + ciText(w, g);
           return tile;
         }));
         const noBeliefs = "A self-play seat records whether it founded a religion, not its pantheon or beliefs.";
@@ -2015,9 +2164,11 @@
           const b = e.target.closest("button");
           if (!b || b.disabled || pick[key] === b.dataset.value) return;
           pick[key] = b.dataset.value;
+          lost = false;
           render();
         });
       }
+      for (const near of ["pointerenter", "pointerdown", "focusin"]) document.querySelector("#civ-filtered .civ-filters").addEventListener(near, askRest);
       render();
     }
 
@@ -2028,9 +2179,14 @@
     // table over every level names the highest level a civ has won at
     // beside it instead.
     const civRow = (i, name, wins, losses, title) => {
+      const n = wins + losses, ci = wilson(wins, n);
       const item = el("li", "rank-row");
       item.dataset.civName = String(name).toLowerCase();
-      item.title = title + ciText(wins, wins + losses);
+      item.dataset.civRate = String(n ? wins / n : 0);
+      item.dataset.civLower = String(ci ? ci[0] : 0);
+      item.dataset.civGames = String(n);
+      item.dataset.civOrig = String(i);
+      item.title = title + ciText(wins, n);
       item.append(el("span", "rank-n", String(i + 1)));
       const label = el("span", "rank-name", name);
       const figure = el("span", "rank-value", (100 * wins / (wins + losses)).toFixed(1) + "%");
@@ -2044,21 +2200,55 @@
       input.type = "search";
       input.placeholder = "Filter civs…";
       input.setAttribute("aria-label", "Filter civilizations");
-      let expanded = false;
-      if (moreBtn) moreBtn.addEventListener("click", () => { expanded = true; });
-      input.addEventListener("input", () => {
-        const q = input.value.trim().toLowerCase();
-        if (!q) {
-          listBox.replaceChildren(...(expanded || !top ? allRows : allRows.slice(0, top)));
-          if (moreBtn) moreBtn.hidden = expanded || !top || allRows.length <= top;
-          return;
+      const sortSeg = el("div", "civ-seg");
+      sortSeg.setAttribute("role", "group");
+      sortSeg.setAttribute("aria-label", "Sort civilizations by");
+      let sortMode = "rate", expanded = false;
+      const emptyNote = el("p", "civ-none", "");
+      emptyNote.hidden = true;
+      const ordered = () => {
+        const copy = allRows.slice();
+        if (sortMode === "lower") {
+          copy.sort((a, b) => Number(b.dataset.civLower) - Number(a.dataset.civLower) || Number(b.dataset.civGames) - Number(a.dataset.civGames) || Number(a.dataset.civOrig) - Number(b.dataset.civOrig));
+        } else if (sortMode === "games") {
+          copy.sort((a, b) => Number(b.dataset.civGames) - Number(a.dataset.civGames) || Number(b.dataset.civRate) - Number(a.dataset.civRate) || Number(a.dataset.civOrig) - Number(b.dataset.civOrig));
         }
-        listBox.replaceChildren(...allRows.filter((item) => item.dataset.civName.includes(q)));
-        if (moreBtn) moreBtn.hidden = true;
-      });
+        return copy;
+      };
+      const apply = () => {
+        const q = input.value.trim().toLowerCase();
+        const sorted = ordered();
+        const matching = q ? sorted.filter((item) => item.dataset.civName.includes(q)) : sorted;
+        const shownRows = q || expanded || !top ? matching : matching.slice(0, top);
+        shownRows.forEach((item, idx) => { item.querySelector(".rank-n").textContent = String(idx + 1); });
+        listBox.replaceChildren(...shownRows);
+        emptyNote.hidden = matching.length > 0;
+        if (!matching.length) emptyNote.textContent = "No civilizations match “" + input.value.trim() + "”.";
+        if (moreBtn) moreBtn.hidden = !!q || expanded || !top || matching.length <= top;
+      };
+      for (const [id, label, tipText] of [
+        ["rate", "Win rate", "Sort by raw win rate"],
+        ["lower", "95% CI low", "Sort by lower bound of the 95% Wilson confidence interval"],
+        ["games", "Games", "Sort by games played"],
+      ]) {
+        const b = el("button", "", label);
+        b.type = "button";
+        b.title = tipText;
+        b.setAttribute("aria-pressed", String(id === sortMode));
+        b.addEventListener("click", () => {
+          if (sortMode === id) return;
+          sortMode = id;
+          for (const other of sortSeg.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === b));
+          apply();
+        });
+        sortSeg.append(b);
+      }
+      if (moreBtn) moreBtn.addEventListener("click", () => { expanded = true; apply(); });
+      input.addEventListener("input", apply);
       const tools = el("div", "civ-tools");
-      tools.append(input);
+      tools.append(input, sortSeg);
       card.insertBefore(tools, listBox);
+      listBox.after(emptyNote);
     };
     const civs = data.civs;
     if (civs && Array.isArray(civs.rows) && civs.rows.length) {
@@ -2116,6 +2306,5 @@
     document.getElementById("civ-record").hidden = false;
   })();
   </script>
-  <span id="slots-read" hidden></span>
 </body>
 </html>

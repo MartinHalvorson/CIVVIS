@@ -4,23 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<!-- The parts of this page are shown by the scripts at its foot, each from
-     its own slot, and not in the order they stand in: ELO Rankings, the
-     first part, is shown by the last script. A slow computer paints between
-     two of those scripts, so a part appeared and the next one shoved it a
-     screen down (2026-12-06, a 4 GB Snapdragon laptop: a layout shift of
-     0.20 to 0.25 on Home, Tournaments and ELO Rankings, in 10 of 33 loads
-     with the page's files cached and in all four cold loads of Home). So
-     the first paint waits for the mark after the last script,
-     `#slots-read`, the last element of the page. Chromium holds it; a
-     browser that does not know `rel="expect"` paints as it did.
-     `beta/page_jump_test.py` holds the two ends of it. -->
-<link rel="expect" href="#slots-read" blocking="render">
+<!-- The header and the introduction are painted as soon as they arrive, and
+     the rest all at once when the last script at the foot of the page has
+     run: until then it is laid out and not seen, so a part that shows late
+     moves nothing a reader is looking at. `beta/page_jump_test.py` has what
+     this replaced, and the figures. -->
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>ELO Rankings · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS ELO rankings: every Civ AI Agent that can be tested in Civilization VI and the game's own AI at Lv 4 to Lv 8 on one Elo scale, now and over time. The Firaxis levels are rated from the benchmark games against the real AI.">
 <link rel="canonical" href="https://civvis.ai/charts/elo-rankings/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -460,7 +456,8 @@
      with the lines between rows from 2026-11-29 ("shade the lines a bit
      more visible for the elo rankings"). Where the table is
      wider than its card it scrolls sideways under the players' names,
-     which stay at the card's edge. */
+     which stay at the card's edge; a phone shows the column it is ranked by
+     and a list to pick another from. */
   .elo-table { min-width: 0; container: elo-table / inline-size; }
   .elo-table[hidden] { display: none; }
   .elo-table .elo-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
@@ -470,6 +467,13 @@
   .elo-table .elo-kind.is-level::before { background: color-mix(in srgb, #f0be40 65%, transparent); }
   .elo-table .elo-kind.is-person::before { background: color-mix(in srgb, #44c79a 65%, transparent); }
   .elo-table .elo-scroll { min-width: 0; overflow-x: auto; }
+  /* More columns stand to the right than the card shows (seventeen at 1440px,
+     where it cut the eighth's head off mid-word): the last of what shows
+     fades out until the table is scrolled to its end. */
+  .elo-table .elo-scroll.is-more {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  }
   .elo-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
   .elo-table th, .elo-table td { box-sizing: border-box; padding: 0 6px; text-align: right; white-space: nowrap; }
   .elo-table thead th { height: 24px; line-height: 23px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
@@ -583,8 +587,37 @@
   @container elo-table (max-width: 899px) {
     .elo-table td.is-ident small { display: none; }
   }
+  .elo-table .elo-pick, .elo-table .elo-narrow { display: none; }
+  /* A phone. Seventeen columns are five phones wide, and until 2026-12-22 it
+     showed the names, "(none)" and the edge of one figure, with the column
+     the table is ranked by out of sight. It shows that column alone now, or
+     the two the page opens on, with its margins in full, and a list over the
+     table picks another. A player's stars stand under its name. */
   @container elo-table (max-width: 599px) {
-    .elo-table td.is-ident { max-width: 9.5em; }
+    .elo-table .elo-pick { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .elo-table .elo-pick select {
+      flex: 1; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+      background: var(--panel-raised); color: var(--text); font: inherit; font-size: 13px;
+    }
+    .elo-table .elo-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .elo-table .elo-any, .elo-table thead tr, .elo-table .is-cheat, .elo-table tbody td[data-elo-side]:not(.is-sorted) { display: none; }
+    .elo-table thead tr.elo-narrow { display: table-row; }
+    .elo-table thead tr.elo-narrow th { height: auto; padding: 0 4px 4px; font-size: 10.5px; line-height: 1.2; white-space: normal; vertical-align: bottom; }
+    .elo-table thead tr.elo-narrow th.is-ident { padding-left: 6px; }
+    .elo-table th, .elo-table td { padding: 0 4px; }
+    .elo-table tbody td { height: 40px; }
+    .elo-table td.is-ident { max-width: none; font-size: 14px; line-height: 1.2; }
+    .elo-table td.is-ident small[data-stars] { display: block; margin: 1px 0 0; font-size: 0; }
+    .elo-table td.is-ident small[data-stars]::after { content: attr(data-stars); color: var(--text); font-size: 9.5px; letter-spacing: .5px; }
+    .elo-table tbody td[data-elo-side] { width: 27%; border-left: 0; }
+    .elo-table .elo-box { padding: 3px 7px; line-height: 1.15; }
+    .elo-table td.is-none .elo-box, .elo-table td.is-stand .elo-box:not(:has(small)) { line-height: 2.3; }
+    .elo-table td.is-value small { display: block; margin: 0; line-height: 1.15; }
+  }
+  @container elo-table (max-width: 299px) {
+    .elo-table td.is-ident { font-size: 12.5px; }
+    .elo-table th, .elo-table td { padding: 0 2px; }
+    .elo-table .elo-box { padding: 3px 5px; font-size: 13px; }
   }
   /* elo-table: end */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
@@ -652,7 +685,23 @@
   .elo-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .elo-details { margin-top: 10px; }
   .elo-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .elo-say { margin: 4px 0 8px; color: var(--text); font-size: 13.5px; line-height: 1.5; }
+  .elo-say b { color: #fff; }
   .elo-scroll { overflow-x: auto; }
+  #elo-points th, #elo-points td { padding-right: 8px; }
+  /* Twelve columns want a thousand pixels. With less, a moment takes a line
+     and its ratings stand under it, each below the name it is of
+     (`data-label`); a line with no point at that moment is left out. */
+  @media (max-width: 1159px) {
+    #elo-points thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #elo-points, #elo-points tbody { display: block; }
+    #elo-points tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px 8px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
+    .elo-details #elo-points tbody td { position: static; padding: 0; border-top: 0; text-align: left; }
+    .elo-details #elo-points tbody td:first-child { grid-column: 1 / -1; }
+    #elo-points td.is-none { display: none; }
+    #elo-points td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; line-height: 1.35; }
+    #elo-points td small { display: inline; margin-left: 3px; }
+  }
   .elo-details .rank-table th:first-child,
   .elo-details .rank-table td:first-child { position: sticky; left: 0; background: var(--panel); }
 </style>
@@ -691,7 +740,7 @@
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
-        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
+        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
@@ -775,6 +824,7 @@
     <p class="intro">
       Every Civ AI Agent that can be tested in <cite>Civilization VI</cite>, and the game&#8217;s own AI, on one Elo scale.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The figures: `beta/publish.sh` fills the slot below
          (`beta/elo_page.py`) with the published fits, the history of every
@@ -792,11 +842,13 @@
              the one table from the slot; until the slot is filled it stays
              hidden. -->
         <div class="elo-table" hidden>
-          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale, in Civilization VI under computer control and in CIVVIS self-play. Any column sorts. Scale of Cheating: a star for each step of AI bonuses, none at Prince to &#9733;&#9733;&#9733;&#9733; at Deity.</p>
+          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale. <span data-elo-by></span> <span class="elo-any">Any column sorts.</span> &#9733; is one step of AI bonuses: none at Prince, &#9733;&#9733;&#9733;&#9733; at Deity.</p>
           <p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span><span class="elo-kind is-level">Classic Firaxis AI</span><span class="elo-kind is-person">Dev</span></p>
+          <label class="elo-pick">Ranked by <select data-elo-pick></select></label>
           <div class="elo-scroll">
             <table aria-label="ELO of every player, in Civilization VI under computer control and in CIVVIS self-play"><thead></thead><tbody></tbody></table>
           </div>
+          <p class="elo-note">A player&#8217;s Civilization VI figure differs from <a href="../../home/">Home&#8217;s leaderboard</a>: here it is placed against the strategies&#8217; self-play ratings, there against Lv 4 Prince at 1000.</p>
           <details class="elo-fine">
             <summary>How it is counted</summary>
             <p class="elo-note"><span data-elo-note></span> <a href="https://civvis.ai/github/blob/main/docs/ELO.md" target="_blank" rel="noreferrer">How the Elo works</a></p>
@@ -807,8 +859,13 @@
 
       <section class="res-section" id="elo-over-time" data-elo-card hidden aria-labelledby="elo-over-time-title">
         <h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>
-        <p class="rank-sub" id="elo-over-time-sub" title="Prince = 1000 anchor; hover to preview or click any name to pin its line.">The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8.</p>
+        <p class="rank-sub" id="elo-over-time-sub" title="Hover to preview or click any name to pin its line.">CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>
+        <p class="elo-say" id="elo-over-time-say" hidden></p>
         <div class="elo-controls">
+          <div class="res-seg" id="elo-board" role="group" aria-label="Board setup" hidden>
+            <button type="button" data-board="6p" aria-pressed="true">6P Continents</button>
+            <button type="button" data-board="4p" aria-pressed="false">4P Pangaea</button>
+          </div>
           <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
             <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
             <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
@@ -844,6 +901,7 @@
     let data = null;
     try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
     if (!data) return;
+    window.__CIVVIS_ELO_DATA = data;
     const el = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -876,21 +934,37 @@
       oldguard: ["#9085e9", "2 3"], wheels: ["#e66767", "2 3"],
     };
     const SPARE = [["#3987e5", "2 3"], ["#d95926", "2 3"], ["#199e70", "2 3"], ["#c98500", "2 3"]];
+    // The Firaxis levels are one ordered family, so one grey in five steps:
+    // the higher the level, the lighter its line and the longer its dashes.
+    // Until 2026-12-22 all five were the same grey in the same dash, told
+    // apart by the labels at their ends alone, and where two crossed nobody
+    // could say which went on up. Each step is 10 or more of OKLab lightness
+    // from the next and the darkest stands 3.1:1 on the card (#18202c).
     const LEVEL_INK = "#b8c2ce", LEVEL_DASH = "7 4";
+    const LEVEL_INKS = { 8: "#f4f7fb", 7: "#ccd4de", 6: "#a6b1be", 5: "#828e9c", 4: "#626e7d" };
+    const LEVEL_DASHES = { 8: "11 3", 7: "8 4", 6: "6 4", 5: "4 4", 4: "2 4" };
     // Two readings of every figure (operator 2026-11-24: "add a second elo
     // for games with diplo off. we should maintain this because diplo on or
     // off makes a big difference"): the games with every victory on, the
     // record's top level, and the games with the Diplomatic victory switched
     // off, `data.off`, the same fields (null before that fit was published).
     const VIEWS = { on: data, off: data.off || null };
+    const VIEWS_6P = {
+      on: (data.setups && data.setups.continents6) || null,
+      off: (data.setups && data.setups.continents6_no_diplo) || null,
+    };
+    const BOARDS = { "6p": VIEWS_6P, "4p": VIEWS };
+    const BOARD_NAME = { "6p": "6P Continents", "4p": "4P Pangaea" };
     const SIDES = ["on", "off"];
     const SIDE_NAME = { on: "Diplo on", off: "Diplo off" };
-    for (const side of SIDES) {
-      const view = VIEWS[side];
-      if (!view) continue;
-      view.agents = Array.isArray(view.agents) ? view.agents : [];
-      view.agents.forEach((a, i) => { a.colour = COLOURS[a.id] || SPARE[i % SPARE.length]; });
-      view.levels = view.firaxis && Array.isArray(view.firaxis.levels) ? view.firaxis.levels : [];
+    for (const group of [VIEWS, VIEWS_6P]) {
+      for (const side of SIDES) {
+        const view = group[side];
+        if (!view) continue;
+        view.agents = Array.isArray(view.agents) ? view.agents : [];
+        view.agents.forEach((a, i) => { a.colour = COLOURS[a.id] || SPARE[i % SPARE.length]; });
+        view.levels = view.firaxis && Array.isArray(view.firaxis.levels) ? view.firaxis.levels : [];
+      }
     }
     const levelName = (l) => l.level + " " + l.name + " AI Firaxis";
     // The record is shown first: the graph is drawn at the width its card
@@ -906,23 +980,28 @@
     const tip = document.getElementById("elo-tip");
     let redraw = null;
     let showBands = false;
+    let currentBoard = "4p";
+    let currentSide = "on";
     const parse = (iso) => Date.parse(iso);
     const linesOf = (view) => {
+      if (!view) return [];
       const lines = [];
       for (const a of view.agents) {
-      const points = (a.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3] })).filter((p) => !isNaN(p.t));
+        const points = (a.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3] })).filter((p) => !isNaN(p.t));
         if (points.length) lines.push({ key: a.id, name: a.name, colour: a.colour[0], dash: a.colour[1], step: true, points, agent: true });
       }
       for (const l of view.levels) {
         const points = (l.series || []).map((p) => ({ t: parse(p[0]), elo: p[1], margin: p[2], bound: p[3], games: p[4] })).filter((p) => !isNaN(p.t));
-        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l), short: "Lv " + l.level + " " + l.name, colour: LEVEL_INK, dash: LEVEL_DASH, step: false, points, agent: false });
+        if (points.length) lines.push({ key: "lv" + l.level, name: levelName(l), short: "Lv " + l.level + " " + l.name, colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH, step: false, points, agent: false });
       }
       return lines;
     };
-    const overTime = (side) => {
-      const view = VIEWS[side];
+    const overTime = (side, board = currentBoard) => {
+      currentBoard = board;
+      currentSide = side;
+      const view = (BOARDS[board] && BOARDS[board][side]) || null;
       const lines = linesOf(view);
-      const firaxis = view.firaxis;
+      const firaxis = view && view.firaxis;
       legend.textContent = "";
       plot.textContent = "";
       tip.hidden = true;
@@ -932,9 +1011,34 @@
       // nothing to draw says so here, in the open, where the chart would be:
       // the note under it is closed until it is pressed.
       document.getElementById("elo-over-time-sub").textContent = lines.length
-        ? "The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."
-        : "No fit or benchmark game to draw with the Diplomatic victory " + side + " yet.";
+        ? "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI" + (firaxis && firaxis.to ? ", the last on " + day(firaxis.to) : "") + "."
+        : "No fit or benchmark game to draw for " + BOARD_NAME[board] + " with the Diplomatic victory " + side + " yet.";
+      // What the lines are read for: whether the best of ours has passed the
+      // hardest of theirs. Its line is its self-play rating. The same agent
+      // is rated in Civilization VI too, from its own games against the
+      // levels (`firaxis.agents`), and that is the figure that answers: its
+      // margin holds the levels' already, and a gap inside it settles nothing.
+      const newest = (line) => line.points[line.points.length - 1];
+      const ours = lines.filter((l) => l.agent).sort((a, b) => newest(b).elo - newest(a).elo)[0];
+      const theirs = lines.filter((l) => !l.agent).sort((a, b) => Number(b.key.slice(2)) - Number(a.key.slice(2)))[0];
+      const say = document.getElementById("elo-over-time-say");
+      say.textContent = "";
+      say.hidden = !ours || !theirs || !!newest(theirs).bound;
+      if (!say.hidden) {
+        const over = (rating) => Math.round(rating) - Math.round(newest(theirs).elo);
+        const stands = (gap) => (gap ? count(Math.abs(gap)) + (gap > 0 ? " above" : " below") : "level with");
+        const met = ((firaxis && firaxis.agents) || []).find((a) => a.id === ours.key), real = met && met.now && !met.now.bound ? met.now : null;
+        const claim = ours.name + " is " + stands(over(newest(ours).elo)) + " " + theirs.short + " by self-play";
+        if (real) {
+          const gap = over(real.elo), margin = Math.round(Number(real.margin) || 0);
+          say.append(el("b", "", claim + " and " + stands(gap) + " it" + " in Civilization VI itself."),
+            Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " Its margin there is \u00b1" + count(margin) + ", so either could be the stronger.");
+        } else {
+          say.append(el("b", "", claim + "."), " It has too few games in Civilization VI to be placed there.");
+        }
+      }
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
+      for (const button of document.querySelectorAll("#elo-board button")) button.setAttribute("aria-pressed", String(button.dataset.board === board));
       for (const button of document.querySelectorAll("#elo-diplo button")) button.setAttribute("aria-pressed", String(button.dataset.diplo === side));
       if (!lines.length) {
         redraw = null;
@@ -944,8 +1048,7 @@
       const all = lines.flatMap((l) => l.points);
       const t0 = Math.min(...all.map((p) => p.t));
       const t1 = Math.max(...all.map((p) => p.t));
-      const lo = Math.floor((Math.min(...all.map((p) => p.elo)) - 40) / 100) * 100;
-      const hi = Math.ceil((Math.max(...all.map((p) => p.elo)) + 40) / 100) * 100;
+      const times = [...new Set(all.map((p) => p.t))].sort((a, b) => a - b);
       // An agent's rating holds from its fit to the next one, and the
       // newest holds to the right edge.
       const at = (line, t) => {
@@ -964,7 +1067,7 @@
         li.setAttribute("role", "button");
         li.setAttribute("aria-pressed", "false");
         li.title = "Hover to preview, click to pin " + (line.short || line.name);
-        const key = el("span", "rank-swatch" + (line.dash === LEVEL_DASH ? " is-dashed" : line.dash ? " is-dotted" : ""));
+        const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
         key.style.borderTopColor = line.colour;
         li.append(key, document.createTextNode(line.short || line.name));
         legend.append(li);
@@ -988,15 +1091,19 @@
       }
       const draw = () => {
         plot.textContent = "";
+        const loVal = Math.min(...all.map((p) => p.elo - (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
+        const hiVal = Math.max(...all.map((p) => p.elo + (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
+        const lo = Math.floor((loVal - 40) / 100) * 100;
+        const hi = Math.ceil((hiVal + 40) / 100) * 100;
         const width = Math.max(280, plot.clientWidth);
         const narrow = width < 560;
         const height = narrow ? 300 : 380;
         const m = { top: 10, right: narrow ? 92 : 150, bottom: 28, left: 44 };
         const w = width - m.left - m.right, h = height - m.top - m.bottom;
-        const x = (t) => m.left + (t1 === t0 ? w : (t - t0) / (t1 - t0) * w);
+        const x = (t) => m.left + (t1 === t0 ? w / 2 : (t - t0) / (t1 - t0) * w);
         const y = (v) => m.top + (hi - v) / (hi - lo) * h;
-        const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img",
-          "aria-label": "Elo over time of " + lines.map((l) => l.name).join(", ") });
+        const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0",
+          "aria-label": "Elo over time of " + lines.map((l) => l.name).join(", ") + ". Use left and right arrow keys to inspect dates." });
         const grid = svg("g", { class: "elo-grid" });
         const step = (hi - lo) > 1000 ? 200 : 100;
         for (let v = lo; v <= hi; v += step) {
@@ -1009,15 +1116,21 @@
         // A tick a day when the span is short, else a tick every few days.
         const dayMs = 86400000;
         const span = (t1 - t0) / dayMs;
-        const every = span <= 8 ? 1 : span <= 20 ? 2 : span <= 45 ? 7 : 14;
-        const first = Math.ceil(t0 / dayMs) * dayMs;
-        let last = -Infinity;
-        for (let t = first; t <= t1; t += every * dayMs) {
-          if (x(t) - last < 46) continue;
-          last = x(t);
-          const tick = svg("text", { class: "elo-tick", x: x(t), y: m.top + h + 18, "text-anchor": "middle" });
-          tick.textContent = day(new Date(t).toISOString());
+        if (t1 === t0) {
+          const tick = svg("text", { class: "elo-tick", x: x(t0), y: m.top + h + 18, "text-anchor": "middle" });
+          tick.textContent = day(new Date(t0).toISOString());
           root.append(tick);
+        } else {
+          const every = span <= 8 ? 1 : span <= 20 ? 2 : span <= 45 ? 7 : 14;
+          const first = Math.ceil(t0 / dayMs) * dayMs;
+          let last = -Infinity;
+          for (let t = first; t <= t1; t += every * dayMs) {
+            if (x(t) - last < 46) continue;
+            last = x(t);
+            const tick = svg("text", { class: "elo-tick", x: x(t), y: m.top + h + 18, "text-anchor": "middle" });
+            tick.textContent = day(new Date(t).toISOString());
+            root.append(tick);
+          }
         }
         const title = svg("text", { class: "elo-axis-title", x: m.left, y: m.top - 2 > 8 ? m.top - 2 : 9 });
         title.textContent = "Elo";
@@ -1090,17 +1203,15 @@
         root.append(cross);
         const hit = svg("rect", { x: m.left, y: m.top, width: w, height: h, fill: "transparent" });
         root.append(hit);
-        const move = (event) => {
-          const box = root.getBoundingClientRect();
-          const px = Math.min(Math.max(event.clientX - box.left, m.left), m.left + w);
-          const t = t0 + (px - m.left) / w * (t1 - t0);
+        let keyIdx = -1;
+        const inspectAt = (t, px) => {
           cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
           tip.textContent = "";
           tip.append(el("p", "", new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC"));
           const shown = lines.map((line) => ({ line, p: at(line, t) })).filter((s) => s.p).sort((a, b) => b.p.elo - a.p.elo);
           for (const { line, p } of shown) {
             const row = el("div");
-            const key = el("span", "rank-swatch" + (line.dash === LEVEL_DASH ? " is-dashed" : line.dash ? " is-dotted" : ""));
+            const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
             key.style.borderTopColor = line.colour;
             row.append(el("b", "", elo(p)), key, el("span", "", line.short || line.name));
             if (!p.between) row.append(el("span", "n", pm(p.margin) + (p.games ? " \u00b7 " + p.games + " g" : "")));
@@ -1112,8 +1223,27 @@
           tip.style.left = Math.min(left, window.scrollX + document.documentElement.clientWidth - tip.offsetWidth - 8) + "px";
           tip.style.top = window.scrollY + page.top + m.top + "px";
         };
+        const hideTip = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); keyIdx = -1; };
+        const move = (event) => {
+          const box = root.getBoundingClientRect();
+          const px = Math.min(Math.max(event.clientX - box.left, m.left), m.left + w);
+          const t = t1 === t0 ? t0 : t0 + (px - m.left) / w * (t1 - t0);
+          inspectAt(t, px);
+        };
         hit.addEventListener("pointermove", move);
-        hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+        hit.addEventListener("pointerleave", hideTip);
+        root.addEventListener("keydown", (e) => {
+          if (!times.length) return;
+          if (e.key === "Escape") { hideTip(); return; }
+          if (e.key === "ArrowRight") keyIdx = keyIdx < 0 ? 0 : Math.min(times.length - 1, keyIdx + 1);
+          else if (e.key === "ArrowLeft") keyIdx = keyIdx < 0 ? times.length - 1 : Math.max(0, keyIdx - 1);
+          else if (e.key === "Home") keyIdx = 0;
+          else if (e.key === "End") keyIdx = times.length - 1;
+          else return;
+          e.preventDefault();
+          inspectAt(times[keyIdx], x(times[keyIdx]));
+        });
+        root.addEventListener("blur", hideTip);
         plot.append(root);
         dim();
       };
@@ -1122,7 +1252,6 @@
 
       // Every point as a table: a row per moment a line has a point, a
       // column per line, so no figure needs a hover.
-      const times = [...new Set(lines.flatMap((l) => l.points.map((p) => p.t)))].sort((a, b) => a - b);
       const head = el("tr");
       head.append(el("th", "", "When (UTC)"));
       for (const line of lines) head.append(el("th", "", line.short || line.name));
@@ -1133,25 +1262,34 @@
         tr.append(el("td", "", new Date(t).toISOString().slice(0, 16).replace("T", " ")));
         for (const line of lines) {
           const p = line.points.find((q) => q.t === t);
-          const td = el("td", "", p ? elo(p) : "");
+          const td = el("td", p ? "" : "is-none", p ? elo(p) : "");
+          td.dataset.label = line.short || line.name;
           if (p && p.margin) td.append(el("small", "", pm(p.margin)));
           tr.append(td);
         }
         tbody.append(tr);
       }
       document.getElementById("elo-over-time-note").textContent =
-        "An agent\u2019s line steps at each published fit of the simulator\u2019s rating tables (" + count(view.fits)
+        "An agent\u2019s line steps at each published fit of the simulator\u2019s " + BOARD_NAME[board] + " rating tables (" + count(view.fits)
         + " so far with the Diplomatic victory " + side + ") and holds until the next. A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
-        + (firaxis ? firaxis.days : 7) + " days before it, drawn when they number at least three; the levels are rated from "
-        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. Hover a name in the key to pick its line out.";
+        + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
+        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
     };
-    const drawn = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);
-    if (drawn.length) {
+    const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
+    const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);
+    if (drawn6p.length || drawn4p.length) {
       card.hidden = false;
+      const boardChoice = document.getElementById("elo-board");
+      if (boardChoice) {
+        boardChoice.hidden = !(drawn6p.length && drawn4p.length);
+        for (const button of boardChoice.querySelectorAll("button")) {
+          button.addEventListener("click", () => overTime(currentSide, button.dataset.board));
+        }
+      }
       const choice = document.getElementById("elo-diplo");
-      choice.hidden = !VIEWS.off;
+      choice.hidden = !(VIEWS.off || VIEWS_6P.off);
       for (const button of choice.querySelectorAll("button")) {
-        button.addEventListener("click", () => overTime(button.dataset.diplo));
+        button.addEventListener("click", () => overTime(button.dataset.diplo, currentBoard));
       }
       const ciToggle = document.getElementById("elo-ci-toggle");
       if (ciToggle) {
@@ -1163,7 +1301,8 @@
           });
         }
       }
-      overTime(drawn[0]);
+      if (drawn6p.length) overTime(drawn6p.includes("off") ? "off" : drawn6p[0], "6p");
+      else overTime(drawn4p[0], "4p");
       let lastWidth = document.documentElement.clientWidth, queued = 0;
       window.addEventListener("resize", () => {
         if (document.documentElement.clientWidth === lastWidth || queued) return;
@@ -1230,8 +1369,10 @@
   // faint (none) to the scale of cheating col for strategies that don't
   // cheat"). Every figure arrives through textContent.
   (() => {
-    let data = null;
-    try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
+    let data = window.__CIVVIS_ELO_DATA || null;
+    if (!data) {
+      try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
+    }
     const table = document.querySelector(".elo-table");
     if (!table || !data || typeof data !== "object") return;
     const el = (tag, cls, text) => {
@@ -1343,6 +1484,10 @@
     }
     const rated = (r) => Object.keys(r.at.control).length + Object.keys(r.at.self).length > 0;
     if (![...entries.values()].some(rated)) return;
+    // The colours of the kinds with a row, and no other.
+    for (const kind of ["agent", "level", "person"]) {
+      table.querySelector(".elo-kind.is-" + kind).hidden = ![...entries.values()].some((r) => r.kind === kind);
+    }
     // The mods of Civilization VI's AI (operator 2026-11-27, last in the
     // format: "Mods"): none is rated yet, and the row holds their place.
     const MODS = { kind: "mods", name: "Mods", tilt: "Rated on Home & Tournaments", cheating: null, at: { control: {}, self: {} } };
@@ -1447,7 +1592,27 @@
         names.append(cell);
       });
     }
-    head.append(top, groups, names);
+    // On a phone, one row: over the figures shown, the part they are of.
+    const narrow = el("tr", "elo-narrow");
+    narrow.append(el("th", "is-n"), el("th", "is-ident", "Player"), ...SIDES.map((side) => el("th", "is-" + side, side === "self" ? "Self-play" : sideName[side])));
+    head.append(top, groups, names, narrow);
+    // And the columns as a list, by the part they are of.
+    const pick = table.querySelector("[data-elo-pick]");
+    const option = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
+    const columnName = (column) => column[2].replace(" Online", "") + " · " + column[1];
+    pick.append(option(OPEN, columnName(SELF[0]) + ", both"));
+    for (const side of SIDES) {
+      const part = el("optgroup");
+      part.label = sideName[side];
+      part.append(...columnsOf[side].map((column) => option(side + ":" + column[0], columnName(column))));
+      pick.append(part);
+    }
+    // What the ranking is by, in words: the one it opens on is by two columns.
+    const ranking = (sort) => {
+      const [side, key] = sort.split(":");
+      return sort === OPEN ? "Ranked by " + columnName(SELF[0]) + ": CIVVIS AI by self-play, the Firaxis AI and people by Civilization VI."
+        : "Ranked by " + columnName(columnsOf[side].find((column) => column[0] === key)) + (side === "self" ? " in CIVVIS self-play." : " in Civilization VI.");
+    };
     const cells = (row, r, side, sort) => {
       columnsOf[side].forEach((column, at) => {
         const x = r.at[side][column[0]];
@@ -1472,7 +1637,7 @@
       body.textContent = "";
       for (const r of [...order(sort), ...BEYOND, MODS]) {
         const row = el("tr", "is-" + r.kind);
-        row.title = r.kind === "mods" ? "Mods of Civilization VI’s AI: none is rated yet"
+        row.title = r.kind === "mods" ? "Mods of Civilization VI’s AI: rated on Home and Tournaments"
           : [r.name, helped(r), ...SIDES.flatMap((side) => columnsOf[side].map((column) => said(r, side, column)))].filter(Boolean).join("\n");
         const rankCell = el("td", "is-n");
         if (r.kind !== "mods" && rated(r)) {
@@ -1495,7 +1660,11 @@
         }
         row.append(rankCell);
         const name = el("td", "is-ident", r.name);
-        if (r.tilt) name.append(el("small", "", r.tilt));
+        if (r.tilt) {
+          const plays = el("small", "", r.tilt);
+          if (r.cheating > 0) plays.dataset.stars = stars(r.cheating);
+          name.append(plays);
+        }
         // Its place on the scale in stars, a star a step (operator
         // 2026-12-10: "lets use stars to denote cheat level"): none is no
         // star and "(none)", a little faint, and a dash is a player whose
@@ -1519,13 +1688,25 @@
         const [side, key] = button.dataset.sort.split(":");
         button.setAttribute("aria-pressed", String(sorted(side, key, sort)));
       }
+      for (const side of SIDES) narrow.querySelector(".is-" + side).hidden = sort !== OPEN && !sort.startsWith(side + ":");
+      pick.value = sort;
+      table.querySelector("[data-elo-by]").textContent = ranking(sort);
     };
+    pick.addEventListener("change", () => show(pick.value));
     for (const button of table.querySelectorAll(".rank-sort")) button.addEventListener("click", () => show(button.dataset.sort));
     show(OPEN);
     // Scrolled sideways, the players' names stay, and their edge is marked
     // while columns are under it.
     const pane = table.querySelector(".elo-scroll");
-    pane.addEventListener("scroll", () => pane.classList.toggle("is-scrolled", pane.scrollLeft > 0), { passive: true });
+    // And while columns stand past its right edge, that edge fades.
+    const edges = () => {
+      pane.classList.toggle("is-scrolled", pane.scrollLeft > 0);
+      pane.classList.toggle("is-more", pane.scrollLeft + pane.clientWidth < pane.scrollWidth - 1);
+    };
+    pane.addEventListener("scroll", edges, { passive: true });
+    // The card is hidden until it is filled, and has no width to measure
+    // then: the observer answers when it is shown and whenever it is resized.
+    new ResizeObserver(edges).observe(pane);
     // How each column was measured.
     const fitted = SELF.map(([key, head, game]) => {
       const s = selfView(key) && selfView(key).strategies;
@@ -1573,6 +1754,5 @@
   </script>
   <!-- Every script over this has run: the first paint was waiting for it
        (the `rel="expect"` link in the head). Nothing goes under it. -->
-  <span id="slots-read" hidden></span>
 </body>
 </html>

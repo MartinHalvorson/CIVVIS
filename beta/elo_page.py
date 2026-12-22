@@ -349,7 +349,13 @@ def rivals_of(ending: dict) -> int:
 
 #: The window a level's rating is fitted over, in days back from the newest
 #: benchmark game, and the fewest games a point on its line is drawn from.
-WINDOW_DAYS = 7
+#: Thirty days, the window `VERIFIED_DAYS` and Win Analytics' tables read:
+#: at seven (until 2026-12-22) a category held 26 to 49 games for five
+#: levels, so the ledger of 2026-12-22 gave Deity +-302, Emperor and King
+#: bounds of +-421 and +-370, and Immortal, with no game that week, no figure
+#: and a place under Prince. Over thirty days the same category holds 493
+#: games: Deity +-170, Immortal 1590 +-209, Emperor +-195, King +-207.
+WINDOW_DAYS = 30
 MIN_GAMES = 3
 
 #: The reading from the verification games alone (`verified`): the level
@@ -972,22 +978,26 @@ def table_of(game: dict) -> tuple[list[tuple[tuple, int]], tuple]:
 def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple,
                held: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
     """Every player whose tables lead to `anchor`'s, rated together with
-    `anchor` held at `BASELINE`: each player's `(elo, 95% margin)`, and the
+    `anchor` placed at `BASELINE`: each player's `(elo, 95% margin)`, and the
     tables the fit read. `None` when no table seats `anchor`. A table is its
     players, each with its seats, and the one that won; a player wins with
     probability its seats times `10^(elo / 400)` over the table's sum, the
     model `strategy_elo` fits, which for one seat against `k` of another is
-    `1 / (1 + k * 10^((them - us) / 400))`. Every player but the anchor has
-    the imaginary pair, one game won and one lost against a player at the
-    baseline. The margin is the fit's own, from the curvature of the
-    likelihood. Whatever a table carries after its winner (`fit_verified`'s
-    mark of a standing's later choices) is kept on the tables it returns.
+    `1 / (1 + k * 10^((them - us) / 400))`.
 
-    `held` players stand at the figure given, as `anchor` does: the fit then
-    places the others on their scale and moves none of them, and rates
-    every player whose tables lead to `anchor`'s or a held one's (the held
-    ones are not in the answer). A margin is then the placed player's alone,
-    the held figures taken as exact."""
+    When `held` is empty, EVERY player — including `anchor` — gets the same
+    symmetric 1-win / 1-loss imaginary pair against a neutral ghost reference
+    at `BASELINE` so zero-win or zero-loss anchors (such as Lv 4 Prince) are
+    treated identically to every other player; ratings are then shifted so
+    `anchor` sits at `BASELINE`, and each player's 95% margin is computed from
+    the exact contrast variance `(e_p - e_anchor)^T H^{-1} (e_p - e_anchor)`.
+
+    When `held` is given, `held` players and `anchor` stand at their fixed
+    figures so newly placed players sit on their scale and move none of them
+    (the held ones are not in the answer, and margins are the placed player's
+    alone, taking held figures as exact). Whatever a table carries after its
+    winner (`fit_verified`'s mark of a standing's later choices) is kept on
+    the tables it returns."""
     merged = []
     for groups, winner, *more in tables:
         seated: dict[tuple, int] = {}
@@ -1010,10 +1020,15 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
             reached.add(other)
             todo.append(other)
     kept = [table for table in merged if table[0][0][0] in reached]
-    free = sorted(reached - fixed, key=lambda p: tuple(str(part) for part in p))
+    # Symmetric prior when no players are held: fit all reached players
+    # (including `anchor`) symmetrically against a neutral ghost at BASELINE,
+    # then translate so `anchor` sits at BASELINE with exact contrast SEs.
+    symmetric = not held and anchor in links
+    free = sorted(reached if symmetric else (reached - fixed), key=lambda p: tuple(str(part) for part in p))
     at = {p: i for i, p in enumerate(free)}
     elo = {p: held.get(p, BASELINE) for p in reached}
-    elo[anchor] = BASELINE
+    if not symmetric:
+        elo[anchor] = BASELINE
     curve: list[list[float]] = []
     for _ in range(100):
         slope = [0.0] * len(free)
@@ -1038,9 +1053,23 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
             elo[p_] += max(-400.0, min(400.0, step[at[p_]]))
         if max((abs(s) for s in step), default=0) < 1e-6:
             break
-    spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
-    ratings = {p_: (elo[p_], MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))) for p_ in free}
-    ratings[anchor] = (BASELINE, 0.0)
+    if symmetric:
+        a_idx = at[anchor]
+        shift = BASELINE - elo[anchor]
+        inv_anchor = solved(curve, [1.0 if i == a_idx else 0.0 for i in range(len(free))])
+        ratings = {}
+        for p_ in free:
+            if p_ == anchor:
+                ratings[anchor] = (BASELINE, 0.0)
+                continue
+            p_idx = at[p_]
+            inv_p = solved(curve, [1.0 if i == p_idx else 0.0 for i in range(len(free))])
+            var_diff = inv_p[p_idx] + inv_anchor[a_idx] - 2.0 * inv_p[a_idx]
+            ratings[p_] = (elo[p_] + shift, MARGIN_Z * math.sqrt(max(var_diff, 0.0)))
+    else:
+        spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
+        ratings = {p_: (elo[p_], MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))) for p_ in free}
+        ratings[anchor] = (BASELINE, 0.0)
     return ratings, kept
 
 
@@ -1171,10 +1200,19 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
         if p_ == anchor:
             return {"elo": BASELINE, "margin": 0, "bound": "", "games": n, "wins": wins, "baseline": True}
         # A seat never beaten is at least its figure; an AI our seats
-        # always beat is at most its own, and the other way round.
-        never_lost, never_won = (wins == 0, wins == n) if p_[0] in ("level", "mod") else (wins == n, wins == 0)
+        # always beat is at most its own, and the other way round. Guard
+        # against n == 0 (e.g. a player appearing only in `stage` tables).
         if p_ in reckoned:
-            never_lost, never_won = reckoned[p_][1] == reckoned[p_][0], reckoned[p_][1] == 0
+            never_lost, never_won = (
+                reckoned[p_][0] > 0 and reckoned[p_][1] == reckoned[p_][0],
+                reckoned[p_][0] > 0 and reckoned[p_][1] == 0,
+            )
+        else:
+            never_lost, never_won = (
+                (n > 0 and wins == 0, n > 0 and wins == n)
+                if p_[0] in ("level", "mod")
+                else (n > 0 and wins == n, n > 0 and wins == 0)
+            )
         return {"elo": round(ratings[p_][0], 1), "margin": round(ratings[p_][1]),
                 "bound": "lower" if never_lost else "upper" if never_won else "", "games": n, "wins": wins}
 
@@ -1787,13 +1825,31 @@ def _slim_levels_view(view: dict | None) -> dict | None:
     return {"firaxis": slim_fx, "simulator": view.get("simulator")}
 
 
+def _slim_elo_view(view: dict | None, *, keep_series: bool) -> dict | None:
+    if not isinstance(view, dict):
+        return view
+    out = {k: v for k, v in view.items() if keep_series or k != "agents"}
+    fx = out.get("firaxis")
+    if isinstance(fx, dict):
+        slim_fx = {k: v for k, v in fx.items() if k != "twins"}
+        if not keep_series and isinstance(slim_fx.get("levels"), list):
+            slim_fx["levels"] = [
+                {k: v for k, v in lv.items() if k != "series"} if isinstance(lv, dict) else lv
+                for lv in slim_fx["levels"]
+            ]
+        out["firaxis"] = slim_fx
+    return out
+
+
 def for_page(data: dict | None, page: str) -> dict | None:
     """Trim the Elo record to the fields `page` actually reads.
 
     Home and Tournaments only render the `.fair-elo` scoreboard (`scoreboard`);
     Unreviewed Gen AI Charts (`#elo-levels`) only renders the benchmark vs
     simulator difficulty table; ELO Rankings (`.elo-table`) reads everything
-    except `scoreboard` and `verified`. Unknown templates receive `data` whole.
+    except `scoreboard`, `verified`, `firaxis.twins`, and unused `agents` /
+    `series` arrays on non-graphed setups. Unknown templates receive `data`
+    whole.
     """
     if not isinstance(data, dict):
         return data
@@ -1805,7 +1861,24 @@ def for_page(data: dict | None, page: str) -> dict | None:
             "off": _slim_levels_view(data.get("off")),
         }
     if 'class="elo-table"' in page:
-        return {k: v for k, v in data.items() if k not in ("scoreboard", "verified")}
+        out = _slim_elo_view(
+            {k: v for k, v in data.items() if k not in ("scoreboard", "verified")},
+            keep_series=True,
+        )
+        if isinstance(out.get("off"), dict):
+            out["off"] = _slim_elo_view(out["off"], keep_series=True)
+        if isinstance(out.get("setups"), dict):
+            graphed = {"continents6", "continents6_no_diplo"}
+            out["setups"] = {
+                name: _slim_elo_view(view, keep_series=(name in graphed))
+                for name, view in out["setups"].items()
+            }
+        if isinstance(out.get("control"), dict):
+            out["control"] = {
+                name: _slim_elo_view(view, keep_series=False)
+                for name, view in out["control"].items()
+            }
+        return out
     return data
 
 

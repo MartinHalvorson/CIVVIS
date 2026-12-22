@@ -25,13 +25,30 @@ local function draft(s, elo)
     return choices[1 + ((s.seat + s.seed) % width)]
 end
 
+-- "Strongest" deals what the game's own AI wins with, which is not what a
+-- CIVVIS strategy wins with: the ratings above come from the simulator. In 146
+-- real six-player Deity games that a stock AI won with every victory enabled
+-- it took science 105 times, score 18, culture 17, diplomacy 3, religion 3 and
+-- conquest never. Religion and conquest are out of the running while a proven path is
+-- open. Duels end differently and keep the ratings.
+local record = {moonshot = 14, tourist = 4, swing = -8}
+local function proven(s)
+    if s.mode == "strong" and not s.duel and (s.enabled.moonshot or s.enabled.tourist) then return record end
+end
+
 -- JackOfAllTrades compares the opening prior to investments that can still
 -- pay. A faith bank is no longer evidence for religion once founding closes.
 local function choose(s, old)
     local elo = ratings[reference(s.duel, s.enabled)]
+    local known = proven(s)
     local opening = old.opening
     if not opening then
-        opening = s.mode == "mixed" and draft(s, elo) or s.mode
+        if known then
+            local culture = s.enabled.tourist and ((s.seat + s.seed) % 5 == 0 or not s.enabled.moonshot)
+            opening = culture and "tourist" or "moonshot"
+        else
+            opening = (s.mode == "mixed" or s.mode == "strong") and draft(s, elo) or s.mode
+        end
     end
     local pressure = {
         holy = (s.founded and 42 or 0) + (s.prophet and 30 or 0) + math.min(s.sites * 7, 21),
@@ -45,8 +62,8 @@ local function choose(s, old)
     local best, top = "score", -math.huge
     local score = {}
     for _, lane in ipairs(lanes) do
-        if available(s, lane) then
-            local prior = math.max(-8, math.min(14, (elo[lane] - 1300) / 45))
+        if available(s, lane) and (not known or known[lane]) then
+            local prior = known and known[lane] or math.max(-8, math.min(14, (elo[lane] - 1300) / 45))
             score[lane] = pressure[lane] + prior + (lane == opening and 36 or 0)
             if score[lane] > top then best, top = lane, score[lane] end
         end

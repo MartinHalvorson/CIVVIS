@@ -11,6 +11,7 @@ import io
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from unittest import mock
 
 import control_times
 import home_rankings
+import pages_draw_test
 import performance_page
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -139,6 +141,14 @@ class TheGames(unittest.TestCase):
         games, untimed = control_times.game_times([standard, duel, short, modded])
         self.assertEqual((len(games), untimed), (1, 0))
         self.assertEqual(games[0]["seconds"], 720.0)
+        resumed = [
+            run("civvis-20261124T120000Z", "2026-11-24T12:05:00Z", outcome="unfinished", seconds=300.0),
+            run("civvis-20261124T120000Z-cont1", "2026-11-24T12:11:00Z", outcome="win", seconds=360.0),
+            run("civvis-20261124T130000Z", "2026-11-24T13:10:00Z", outcome="win", seconds=600.0),
+            run("civvis-20261124T140000Z", "2026-11-24T14:10:00Z", outcome="win", seconds=600.0, civ="CIVILIZATION_ROME+CIVILIZATION_GREECE"),
+        ]
+        g2, u2 = control_times.game_times(resumed, modded_tags=frozenset({"civvis-20261124T130000Z"}))
+        self.assertEqual((len(g2), u2, g2[0]["seconds"]), (1, 0, 660.0))
 
     def test_the_line_the_harness_writes_is_the_line_the_page_reads(self):
         # The names on the run's line are the ladder's (`tools/civ6_ladder.py`
@@ -223,6 +233,11 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(record["days"][-1]["p"], [660, 720, 960])
         week, first = record["week"], record["first"]
         self.assertEqual((week["from"], week["to"], week["games"], week["p"][1]), ("2026-11-18", "2026-11-24", 7, 780))
+        # Each day has the same reading as it stood then: the seven days to
+        # it, every game once, the days too thin to draw among them. The
+        # newest day's is the reading now.
+        self.assertEqual([day["lately"][:2] for day in record["days"]], [[3, 2460], [5, 3000], [3, 1260], [6, 900], [7, 780]])
+        self.assertEqual(record["days"][-1]["lately"], [week["games"], week["p"][1], week["a_turn"][1]])
         # The first seven days hold the day that was too thin to draw.
         self.assertEqual((first["from"], first["to"], first["games"], first["p"][1], first["levels"]), ("2026-08-01", "2026-08-03", 5, 2460, [1, 1]))
         self.assertEqual(record["all"], {"games": 18, "from": "2026-08-01", "to": "2026-11-24", "untimed": 0, "clocked": 0})
@@ -321,6 +336,30 @@ class ThePage(unittest.TestCase):
         self.assertIn("if (drawControl) charts.push(drawControl);", tail)
         self.assertIn("for (const chart of charts) chart();", tail)
         self.assertIn("drawControl = drawControlPlot;", SCRIPT)
+
+    def test_the_seven_days_are_a_line_to_the_first_tile_and_not_over_an_empty_stretch(self):
+        days = [("2026-08-01", [40, 41, 42]), ("2026-08-02", [39, 40, 44]), ("2026-08-03", [30, 31, 32]),
+                ("2026-11-22", [13, 14, 15, 15, 15, 16]), ("2026-11-23", [12, 13, 14]), ("2026-11-24", [31, 32, 33])]
+        record = control_times.record([row for day, minutes in days for row in played(day, minutes)], 18000.0)
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-control-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        page.write_text(performance_page.fill(PAGE, {"control": record}), encoding="utf-8")
+        dev = pages_draw_test.browser(self)
+        pages_draw_test.opened(dev, page.as_uri(), 1280)
+        look = """(() => { const box = document.getElementById("perf-control");
+          return { lines: [...box.querySelectorAll("path.perf-lately")].map((path) => path.getAttribute("d").split("L").length),
+            ends: [...box.querySelectorAll("text.perf-now")].map((text) => text.textContent), named: !document.getElementById("perf-control-lately").hidden,
+            tiles: [...box.querySelectorAll(".perf-tile-value")].map((value) => value.textContent) }; })()"""
+        seen = dev.evaluate(look)
+        self.assertEqual(seen["lines"], [3, 3])  # two stretches of three days, and nothing drawn between them
+        self.assertTrue(seen["named"])
+        # The day's own figure and the seven days', which is the first tile's
+        # and not a middle of the three days' middles (14.0).
+        self.assertEqual(seen["ends"], ["32.0 min", "15.0 min"])
+        self.assertEqual(seen["tiles"][0], "15.0 min")
+        dev.evaluate("""document.querySelector('#perf-control-measure [data-measure="turn"]').click()""")
+        turn = dev.evaluate(look)
+        self.assertEqual((turn["lines"], turn["ends"][1]), ([3, 3], turn["tiles"][1]))
 
     def test_no_figure_is_written_into_the_page_and_none_of_it_is_markup(self):
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", SECTION, flags=re.S)))

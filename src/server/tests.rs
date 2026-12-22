@@ -871,7 +871,7 @@ fn browser_gives_every_shipped_improvement_a_named_tile_marker() {
 #[test]
 fn seat_waits_add_up_to_the_chosen_turn_pace() {
     for (majors, minors) in [(2, 0), (4, 4), (8, 12), (6, 3)] {
-        for pace in [100, 500, 1_000, 4_000, 10_000] {
+        for pace in [100, 200, 500, 1_000, 2_000, 5_000, 10_000] {
             let round = majors as u64 * seat_delay_ms(pace, majors, minors, false)
                 + minors as u64 * seat_delay_ms(pace, majors, minors, true);
             // Each seat rounds to whole milliseconds; nothing beyond that.
@@ -898,7 +898,14 @@ fn player_turn_frames_begin_at_blitz() {
         "Lightning stays round-by-round"
     );
     assert!(!publishes_player_turn_frames(499));
-    for pace in [500, 1_000, 2_000, 4_000, 60_000] {
+    // 10 and 5 turns/s, the two caps the page offers above 2 turns/s.
+    for pace in [100, 200] {
+        assert!(
+            !publishes_player_turn_frames(pace),
+            "{pace}ms is faster than Blitz"
+        );
+    }
+    for pace in [500, 1_000, 2_000, 5_000, 10_000, 60_000] {
         assert!(
             publishes_player_turn_frames(pace),
             "{pace}ms is Blitz or slower"
@@ -914,7 +921,7 @@ fn lightning_fleet_leaves_a_tenth_of_the_cores_free() {
     assert_eq!(nine_tenths_of(10), 9);
     assert_eq!(nine_tenths_of(16), 14);
     assert_eq!(nine_tenths_of(128), 115);
-    for pace in [500, 1_000, 2_000, 4_000, 60_000] {
+    for pace in [100, 200, 500, 1_000, 2_000, 5_000, 10_000, 60_000] {
         assert_eq!(
             simultaneous_jobs_for(pace),
             1,
@@ -2521,7 +2528,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
-        "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Thought exercises/</a>\n",
+        "title=\"Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.\">Thought exercises/</a>\n",
         "          <div class=\"home-menu\">\n",
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
@@ -7035,7 +7042,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // choice between whole games is not data the server rosters. The full
     // game wears the project's own name; only its wire value stays `civ`,
     // because staged settings and saved lobbies already carry it.
-    assert!(EMBEDDED_INDEX.contains("<option value=\"civ\" selected>Civvis</option>"));
+    assert!(EMBEDDED_INDEX.contains("<option value=\"civ\" selected>CIVVIS</option>"));
     assert!(EMBEDDED_INDEX.contains("<option value=\"tactics\">Tactics</option>"));
     // Who plays leads the primary path. The advanced ruleset and the
     // start-era ladder still come from the server, so a new ruleset — or a
@@ -7298,14 +7305,14 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(
         EMBEDDED_INDEX.contains("<option value=\"ai_sim\" selected>AI-only simulation</option>")
     );
-    assert!(EMBEDDED_INDEX.contains("<option value=\"single\">Sim debugger - WIP</option>"));
+    assert!(EMBEDDED_INDEX.contains("<option value=\"single\">AI Debugger - WIP</option>"));
     assert!(!EMBEDDED_INDEX.contains("Single player · later"));
     assert!(!EMBEDDED_INDEX.contains("Multiplayer · later"));
     let ai_sim_mode = EMBEDDED_INDEX
         .find("AI-only simulation")
         .expect("ai sim mode");
     let single_mode = EMBEDDED_INDEX
-        .find("<option value=\"single\">Sim debugger - WIP</option>")
+        .find("<option value=\"single\">AI Debugger - WIP</option>")
         .expect("single player mode");
     assert!(ai_sim_mode < single_mode);
     // A world already on screen sets the mode select, so the panel beside a
@@ -9365,7 +9372,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains("<span>Watch as</span>"));
     assert_eq!(
         EMBEDDED_INDEX
-            .matches("Spectator - Full Map Visablity")
+            .matches("Spectator - Full Map Visibility")
             .count(),
         2,
         "the initial and refreshed viewpoint menus should use the same spectator label"
@@ -9859,21 +9866,25 @@ fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
     );
 }
 
-/// The control is Max Speed (operator 2026-11-15): a cap in turns per second,
-/// Max first and unpaced, then 5, 2, 1, 0.5, 0.25 and 0.1 turns a second.
-/// Each value is the whole-turn budget in milliseconds the server already
-/// takes, so a pace remembered under the old names keeps its meaning.
+/// The control is Max Speed (operator 2026-11-15): a cap, Max first and
+/// unpaced, then 10, 5, 2 and 1 turns a second. Below one turn a second a
+/// rate is a fraction nobody reads at a glance, so those caps are named the
+/// other way up, in seconds a turn: 2, 5 and 10 (operator 2026-12-22: "lets
+/// add a 10turns/s speed. and lets convert turns/s < 1 to s/turn. so 2, 5,
+/// 10"). Each value is the whole-turn budget in milliseconds the server
+/// already takes, so a pace remembered under the old names keeps its meaning.
 #[test]
 fn max_speed_offers_turns_per_second_caps() {
     assert!(EMBEDDED_INDEX.contains("<div class=\"speed-row\"><span>Max Speed</span>"));
     let ladder = concat!(
         "<option value=\"0\" selected>Max</option>\n",
+        "              <option value=\"100\">10 turns/s</option>\n",
         "              <option value=\"200\">5 turns/s</option>\n",
         "              <option value=\"500\">2 turns/s</option>\n",
         "              <option value=\"1000\">1 turn/s</option>\n",
-        "              <option value=\"2000\">0.5 turns/s</option>\n",
-        "              <option value=\"4000\">0.25 turns/s</option>\n",
-        "              <option value=\"10000\">0.1 turns/s</option>\n",
+        "              <option value=\"2000\">2 s/turn</option>\n",
+        "              <option value=\"5000\">5 s/turn</option>\n",
+        "              <option value=\"10000\">10 s/turn</option>\n",
         "            </select>",
     );
     assert!(
@@ -17225,7 +17236,9 @@ fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
         .split_once("\n}\n")
         .expect("the end of the flyby route")
         .0;
-    assert!(flyby.contains("launch.duration = SKY_FLYBY_MS;"));
+    // At its own launch's rate: four times as fast in a world watched at Max.
+    assert!(flyby.contains("launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS);"));
+    assert!(flyby.contains("launch.endsAt = launch.t0 + launch.duration;"));
     assert!(flyby.contains("return {start:{x:left, y}, end:{x:right, y},"));
     assert!(js.contains("const SKY_FLYBY_MS = 2200;"));
     assert!(js.contains("const SKY_FLYBY_TOP = SKY_LABEL_TOP + 18,"));
@@ -17336,8 +17349,9 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
     // In sight from now until the flag has stood a while, on a world that
     // turns whenever the spin is switched on, and clear of the frame and of
     // every panel.
-    assert!(settle.contains("const lenses = [0, arrivesIn, arrivesIn + SKY_TOUCHDOWN_MS,"));
-    assert!(settle.contains("arrivesIn + SKY_TOUCHDOWN_MS + SKY_SITE_STAYS_MS]"));
+    // The landing takes as long as this launch is played at.
+    assert!(settle.contains("const down = arrivesIn + skyLaunchMs(launch, SKY_TOUCHDOWN_MS);"));
+    assert!(settle.contains("const lenses = [0, arrivesIn, down, down + SKY_SITE_STAYS_MS]"));
     assert!(settle.contains(
         "const period = WORLD_SPIN && SPEC && spinAvailable() ? worldSpinPeriodMs : Infinity;"
     ));
@@ -17479,7 +17493,7 @@ fn the_sky_carries_its_own_way_about() {
     // its own planet, sits at the same catalogue point, and is not even
     // painted at that zoom.
     assert!(EMBEDDED_INDEX.contains("if (!focus || focus.body.id !== \"earth\") return true;"));
-    assert!(EMBEDDED_INDEX.contains("return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .9);"));
+    assert!(EMBEDDED_INDEX.contains("return 2 * focus.drawn < stage * (SKY_NAV_UP ? 1.05 : .96);"));
     assert!(!EMBEDDED_INDEX.contains("const across = 2 * skyDrawnRadius(SKY_EARTH);"));
     // And it is synced before the branch, so it comes down when the world
     // under it is a flat board as surely as it goes up above a globe.

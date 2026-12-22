@@ -6,12 +6,19 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import pathlib
 import re
+import shutil
+import statistics
+import subprocess
 import tempfile
+import time
 import unittest
+import urllib.request
 
 import interpretability_page
+from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -118,14 +125,17 @@ RANKING = """## A Ranking
 | 1 | `settler-never-idles` | A Settler always has somewhere to go: exhaustion asks wider questions instead of holding. | 1 \\| 1 | **on** | 90.9% | +42 | +61 | -16 | 17.10% (n=15,656) | 15.36% (n=5,176) | 1.74% | -1.67% ±0.89% | -1.82% ±1.08% |
 | 2 | `muster-walks-the-road` | Opt-in gene `muster-walks-the-road`; see `Self::muster_walks_the_road`. | 1 \\| 1 | off | 51.6% | +1 | -7 | +10 | 16.71% (n=5,200) | 16.66% (n=15,632) | 0.05% | -0.70% ±1.16% | -0.71% ±1.41% |
 | 3 | `campus-before-the-army-3` | `campus-before-the-army-3`: version 2, on through the University and the Research Lab. | 2 \\| 3 | off | 0.0% | -38 | -27 | -18 | v2 17.64% (n=1,763) · v1 15.03% (n=1,730) | v2 16.58% (n=19,069) · v1 16.81% (n=19,102) | -3.53% | -1.78% ±1.33% | -1.85% ±1.67% |
-| 4 | `culture-keeps-pingala-home` | `culture-keeps-pingala-home`: see `advanced/culture_pingala_first.rs`. | 1 \\| 1 | off | 2.0% | -1 | -2 | -3 | 15.00% (n=5,000) | 17.00% (n=15,832) | -4.00% | +0.00% ±1.00% | +0.00% ±1.00% |
+| 4 | `culture-keeps-pingala-home` | `culture-keeps-pingala-home`: see `advanced/culture_pingala_first.rs`. | 1 \\| 1 | off | 2.0% | -1 | -2 | -3 | 15.00% (n=5,000) | 17.00% (n=15,832) | -2.00% | +0.00% ±1.00% | +0.00% ±1.00% |
 """
 
 
 class TheGenePool(unittest.TestCase):
-    def ranked(self, text: str = RANKING) -> dict | None:
+    def ranked(self, text: str = RANKING, words: str | None = None) -> dict | None:
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / "GENE_HEURISTIC_RANKING.md").write_text(text, encoding="utf-8")
+            if words is not None:
+                (pathlib.Path(tmp) / "beta").mkdir()
+                (pathlib.Path(tmp) / interpretability_page.WORDS).write_text(words, encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()):
                 return interpretability_page.genes(pathlib.Path(tmp))
 
@@ -134,17 +144,83 @@ class TheGenePool(unittest.TestCase):
         self.assertEqual(
             genes["rows"],
             [
-                ["settler-never-idles", 1, 1.74, 90.9, "A Settler always has somewhere to go: exhaustion asks wider questions instead of holding."],
+                ["settler-never-idles", 1, 1.74, 90.9, "A Settler always has somewhere to go: exhaustion asks wider questions instead of holding.", 0.585],
                 # A description that says only where the code is, is left out.
-                ["muster-walks-the-road", 0, 0.05, 51.6, ""],
+                ["muster-walks-the-road", 0, 0.05, 51.6, "", 0.597],
                 # A description that opens on the gene's own name loses it.
-                ["campus-before-the-army-3", 0, -3.53, 0.0, "Version 2, on through the University and the Research Lab."],
-                ["culture-keeps-pingala-home", 0, -4.0, 2.0, ""],
+                ["campus-before-the-army-3", 0, -3.53, 0.0, "Version 2, on through the University and the Research Lab.", 0.901],
+                ["culture-keeps-pingala-home", 0, -2.0, 2.0, "", 0.587],
             ],
         )
         self.assertEqual(genes["on"], 1)
         # The most seats any one gene was priced on: on and off together.
         self.assertEqual(genes["seats"], 20_832)
+
+    def test_the_error_is_of_the_seats_and_of_the_version_the_row_is_of(self):
+        # Two shares of seats: sqrt(p(1-p)/n) for each arm, added in squares.
+        plain = interpretability_page.standard_error("17.10% (n=15,656)", "15.36% (n=5,176)", 1.74)
+        self.assertAlmostEqual(plain, 100 * math.sqrt(0.171 * 0.829 / 15656 + 0.1536 * 0.8464 / 5176), places=3)
+        # The row's -3.53 is version 1's sum with another; the nearest arm is read.
+        both = ("v2 17.64% (n=1,763) · v1 15.03% (n=1,730)", "v2 16.58% (n=19,069) · v1 16.81% (n=19,102)")
+        self.assertEqual(interpretability_page.standard_error(*both, -1.78), interpretability_page.standard_error("15.03% (n=1,730)", "16.81% (n=19,102)", -1.78))
+        self.assertEqual(interpretability_page.standard_error(*both, 1.06), interpretability_page.standard_error("17.64% (n=1,763)", "16.58% (n=19,069)", 1.06))
+        self.assertIsNone(interpretability_page.standard_error("–", "–", 0.0))
+
+    def test_the_bar_is_set_by_how_many_rules_are_looked_at(self):
+        # One rule alone: 1.96 standard errors. Four: one in eighty each, both ways.
+        self.assertEqual(self.ranked()["bar"], round(statistics.NormalDist().inv_cdf(1 - 0.05 / 4 / 2), 2))
+        genes = interpretability_page.genes(ROOT)
+        self.assertGreater(genes["bar"], 3.0)
+        # Every rule of this tree's table has an error, and it is the one the
+        # table's own probability was read with, where that is not rounded
+        # off and the batches agreed: the middle rule's are within a tenth.
+        self.assertTrue(all(row[5] and row[5] > 0 for row in genes["rows"]))
+        normal = statistics.NormalDist()
+        ratios = [normal.inv_cdf(row[3] / 100) * row[5] / row[2] for row in genes["rows"] if 0.5 < row[3] < 99.5 and abs(row[2]) > 0.05]
+        self.assertGreater(len(ratios), 100)
+        self.assertAlmostEqual(statistics.median(ratios), 1.0, delta=0.1)
+
+    def test_a_description_that_is_the_name_is_no_description(self):
+        self.assertEqual(interpretability_page.described("diplo-seat-wonder-claim", "`diplo-seat-wonder-claim`."), "")
+
+    def test_what_is_for_the_reader_of_the_code_is_left_out(self):
+        # Until 2026-12-22 the third most valuable rule of all, and 436 more,
+        # had no words on the page, and 126 had the name of a file.
+        for line, said in (
+            ("Opt-in gene `x`: a futile siege leaves the board; see `advanced/futile_siege.rs`.", "A futile siege leaves the board."),
+            ("Opt-in gene `x` (hotseat): a stack steps apart; see `advanced/stacked.rs`.", "A stack steps apart."),
+            ("One Industrial Zone where its Factory reaches the most cities; see `BasicAi::industrial_hub`.", "One Industrial Zone where its Factory reaches the most cities."),
+            ("Opt-in gene `x`; the behaviour lives on `BasicAi::x`, see `ai/deck_queue.rs`.", ""),
+            ("Opt-in gene `x`; see `Self::first_threat` and `Self::need_for`.", ""),
+            ("Version 2 of `y`; see `BasicAi::x`.", ""),
+            ("Enable `x` for measurement.", ""),
+            ("A live-only ballot change; it is in `CivvisControlAgent.lua`.", ""),
+            # Words that only look like the code's are kept.
+            ("Each rival we cannot see enough of has a spreader looking for it.", "Each rival we cannot see enough of has a spreader looking for it."),
+            ("Two rules at once; see the first of them", "Two rules at once; see the first of them."),
+        ):
+            self.assertEqual(interpretability_page.described("x", line), said, line)
+
+    def test_a_rule_s_own_sentence_stands_over_the_ranking_s_line(self):
+        words = json.dumps({"words": {"muster-walks-the-road": "An army gathers along the road.", "settler-never-idles": "A Settler keeps walking.", "gone": "No such rule."}})
+        said = {row[0]: row[4] for row in self.ranked(words=words)["rows"]}
+        self.assertEqual(said["muster-walks-the-road"], "An army gathers along the road.")
+        self.assertEqual(said["settler-never-idles"], "A Settler keeps walking.")
+        self.assertEqual(said["campus-before-the-army-3"], "Version 2, on through the University and the Research Lab.")
+        self.assertNotIn("gone", said)
+        # A file that is not one costs the sentences, never the rules.
+        for broken in ("", "[]", '{"words": 3}', "{}"):
+            self.assertEqual(len(self.ranked(words=broken)["rows"]), 4, broken)
+
+    def test_the_sentences_of_this_tree_are_for_a_reader_of_the_page(self):
+        words = interpretability_page.words(ROOT)
+        self.assertGreater(len(words), 100)
+        self.assertEqual(list(words), sorted(words))
+        for tag, text in words.items():
+            self.assertRegex(text, r"^[A-Z][^`]+\.$", tag)
+            self.assertLessEqual(len(text), 130, tag)
+            self.assertNotRegex(text, r"::|\.rs\b|_|\bgenes?\b|Opt-in", tag)
+            self.assertNotIn(tag, text)
 
     def test_a_long_description_is_cut_at_a_word(self):
         said = interpretability_page.described("x", "word " * 80)
@@ -297,12 +373,16 @@ class ThePlans(unittest.TestCase):
         turned = next(part for part, share in enumerate(expanding) if share < 0.5) / interpretability_page.THROUGH
         self.assertGreater(expanding[0], 0.5)
         self.assertTrue(0.5 <= turned < 0.6, turned)
-        self.assertIn("Most seats open on Expansion and turn to the victory a little past halfway.", PAGE)
+        # The page works its sentence out of the seats picked: written by
+        # hand it stood over the Religious seats too, who open on Religion.
+        self.assertNotIn("Most seats open on Expansion", PAGE)
+        self.assertIn("$(axis.say).textContent = opening(counted, axis);", SCRIPT)
+        faith = plans["targets"]["religious"]
+        self.assertGreater(faith["posture"]["religion"][0], faith["posture"]["expansion"][0])
         # The page's sentence about the chart, said of the snapshot it draws.
         share = lambda column: everyone["posture"]["expansion"][column] / everyone["playing"][column]
         self.assertGreater(share(0), 0.5)
         self.assertLess(share(29), share(19))
-        self.assertIn("Most seats open on Expansion; the push for the victory starts near turn 100.", PAGE)
         # The page said until 2026-11-24 that a Culture seat gives up science
         # for culture. The sentence went with most of the page's words
         # (operator: "there is too much text on pages, particualrly home/ and
@@ -379,6 +459,168 @@ class ThePage(unittest.TestCase):
         self.assertTrue(named)
         for bottleneck in named:
             self.assertRegex(SCRIPT, rf'\b{bottleneck}: "')
+
+
+class Drawn(unittest.TestCase):
+    """The page in a browser, on this tree's plans and a made pool of rules:
+    two hundred that read what chance would give, two that help, one that
+    hurts."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-interpretability-"))
+        cls.chrome = None
+        with contextlib.redirect_stderr(io.StringIO()):
+            record = interpretability_page.interpretability(ROOT)
+        cls.plans = record["plans"]
+        normal = statistics.NormalDist(0, 0.2)
+        idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 200), 2), 50.0, "", 0.2] for i in range(200)]
+        rows = [["helps-most", 1, 3.0, 100.0, "It helps.", 0.2], ["helps-too", 1, 1.2, 100.0, "", 0.2], ["hurts", 0, -0.9, 0.0, "", 0.2], *idle]
+        record["genes"] = {"seats": 180000, "on": sum(row[1] for row in rows), "bar": 3.66, "rows": rows}
+        page = cls.stage / "index.html"
+        page.write_text(interpretability_page.fill(PAGE, record), encoding="utf-8")
+        cls.address = page.as_uri()
+        cls.profile = fresh_profile("civvis-interpretability-profile-")
+        chrome = find_chrome()
+        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+            return
+        port = free_port()
+        cls.chrome = subprocess.Popen(
+            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
+             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tether(cls.chrome)
+        target, deadline = None, time.time() + 60
+        while time.time() < deadline and target is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
+                    target = next((page for page in json.load(answer)
+                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
+            except OSError:
+                time.sleep(0.2)
+        if target is None:
+            cls.chrome.terminate()
+            cls.chrome = None
+            raise AssertionError("Chrome never offered a debuggable page within 60s")
+        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.dev.call("Page.enable")
+        cls.dev.call("Runtime.enable")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.chrome:
+            cls.chrome.terminate()
+            try:
+                cls.chrome.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                cls.chrome.kill()
+        shutil.rmtree(cls.stage, ignore_errors=True)
+        shutil.rmtree(cls.profile, ignore_errors=True)
+
+    def opened(self, width: int) -> None:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride",
+                      {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        # An address of its own, so that the page before it is never read.
+        address = f"{self.address}?{time.time()}"
+        self.dev.call("Page.navigate", {"url": address})
+        ready = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('#int-genes-plot svg')" % json.dumps(address)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                if self.dev.evaluate(ready):
+                    return
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.1)
+        self.fail(f"the page never drew its rules ({self.dev.console[-5:]})")
+
+    def read(self, expression: str):
+        return self.dev.evaluate(expression)
+
+    def test_the_rules_clear_of_chance_are_counted_named_and_stand_in_the_plot(self):
+        for width in (1440, 390):
+            self.opened(width)
+            self.assertEqual(self.read("document.getElementById('int-genes-say').textContent"),
+                             "2 rules clearly add wins and 1 clearly costs them. The other 200 are too near zero to tell, one by one, "
+                             "from rules that do nothing. Each is known to about ±0.39 points.")
+            drawn = json.loads(self.read("""JSON.stringify((() => {
+                const root = document.querySelector("#int-genes-plot svg"), box = root.getBoundingClientRect();
+                const of = (node) => { const r = node.getBoundingClientRect(); return [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]; };
+                return { wide: box.width, base: box.height - 40, dots: [...root.querySelectorAll('circle:not([fill="none"])')].map(of),
+                         names: [...root.querySelectorAll(".int-mark-name")].map((n) => [n.textContent, ...of(n)]), hill: of(root.querySelector(".int-hill")) };
+            })())"""))
+            self.assertEqual(len(drawn["dots"]), 203, width)
+            for left, top, right, bottom in [*drawn["dots"], drawn["hill"]]:
+                self.assertTrue(-1 <= left and right <= drawn["wide"] + 1 and top >= 0 and bottom <= drawn["base"] + 2, (width, left, top, right, bottom))
+            names = {name: box for name, *box in drawn["names"]}
+            self.assertEqual(set(names), {"helps-most", "helps-too", "hurts"}, width)
+            boxes = list(names.values())
+            for i, one in enumerate(boxes):
+                self.assertTrue(0 <= one[0] and one[2] <= drawn["wide"], (width, one))
+                for other in boxes[i + 1:]:
+                    self.assertFalse(one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3], (width, one, other))
+            # Rules that do nothing pile up to the hill drawn for them.
+            pile = min(top for left, top, right, bottom in drawn["dots"])
+            self.assertAlmostEqual(drawn["base"] - pile, drawn["base"] - drawn["hill"][1], delta=0.25 * drawn["base"])
+
+    def test_the_tables_give_the_margin_and_say_what_is_clear(self):
+        self.opened(1440)
+        said = json.loads(self.read("""JSON.stringify(["best", "worst"].map((id) => [document.getElementById("int-genes-" + id + "-say").textContent,
+            ...[...document.querySelector("#int-genes-" + id + " tbody tr").cells].map((cell) => cell.textContent)]))"""))
+        self.assertEqual(said, [["2 of 8 are clear of chance.", "helps-mostIt helps.", "+3.00±0.39", ">99.9%", "on"],
+                                ["1 of 8 is clear of chance.", "hurts", "−0.90±0.39", ">99.9%", "off"]])
+
+    def test_the_plans_sentence_is_of_the_seats_picked(self):
+        self.opened(1440)
+        said = "document.getElementById('int-posture-say').textContent + '|' + document.getElementById('int-through-say').textContent"
+        for target, word in (("all", "Expansion"), ("religious", "Religion"), ("score", "Expansion")):
+            self.read(f"""document.querySelector('#int-target button[data-target="{target}"]').click()""")
+            by_turn, through = self.read(said).split("|")
+            counted = self.plans["targets"][target]
+            share = counted["posture"][word.lower()][0] / counted["playing"][0]
+            self.assertTrue(by_turn.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, by_turn))
+            self.assertTrue(through.startswith(f"{100 * share:.0f}% of these seats open on {word}"), (target, through))
+        self.assertTrue(by_turn.endswith(", and most stay on it."), by_turn)
+
+    def test_the_same_as_a_table_fits_the_window(self):
+        # On a phone 503 px of its eleven columns were off the edge.
+        for width in (360, 390, 800, 1079, 1080, 1440):
+            self.opened(width)
+            hidden, narrow, seats = json.loads(self.read("""JSON.stringify((() => {
+                const table = document.getElementById("int-aims-table"), box = table.closest(".res-scroll");
+                table.closest("details").open = true;
+                const seen = (cell) => cell.offsetWidth > 0;
+                return [box.scrollWidth - box.clientWidth, getComputedStyle(table.querySelector("tbody tr")).display === "grid",
+                    [...table.querySelectorAll("tbody tr")].map((row) => [...row.cells].filter(seen).map((cell) => [cell.dataset.label || "", cell.textContent]))];
+            })())"""))
+            self.assertLessEqual(hidden, 0, width)
+            self.assertEqual(narrow, width < 1080, width)
+            aims = ("civvis", "science", "culture", "diplomatic", "religious", "domination", "score")
+            for row, counted in zip(seats, [self.plans["targets"][aim] for aim in aims]):
+                figures = dict(row[1:])
+                self.assertEqual(figures["Seats"], f"{counted['seats']:,}", width)
+                self.assertEqual(figures["Won"], f"{counted['wins']:,}", width)
+                won = {f"{by.capitalize()} wins": str(n) for by, n in counted["won_by"].items() if n}
+                self.assertEqual({label: n for label, n in figures.items() if label.endswith(" wins") and n != "0"}, won, width)
+                # A phone leaves out the victories nobody won by.
+                self.assertEqual(any(n == "0" for n in figures.values()), width >= 1080 and len(won) < 6, width)
+
+    def test_a_bar_is_as_long_as_its_win_rate_and_has_its_range(self):
+        self.opened(1440)
+        rows = json.loads(self.read("""JSON.stringify([...document.querySelectorAll(".int-aim")].map((row) => {
+            const track = row.querySelector(".int-aim-track").getBoundingClientRect(), parts = [...row.querySelectorAll("i")].map((i) => i.getBoundingClientRect());
+            const range = row.querySelector(".int-aim-range").getBoundingClientRect(), even = row.querySelector(".int-aim-even").getBoundingClientRect();
+            return [parts[parts.length - 1].right - track.left, range.left - track.left, range.right - track.left, even.left - track.left];
+        }))"""))
+        aims = [counted for target, counted in self.plans["targets"].items() if target != "all"]
+        self.assertEqual(len(rows), len(aims))
+        for (bar, least, most, even), counted in zip(rows, [self.plans["targets"][t] for t in ("civvis", "science", "culture", "diplomatic", "religious", "domination", "score")]):
+            per = even * 6  # the track's length of a whole
+            # A victory of a seat or two is drawn a little wider than it is.
+            self.assertAlmostEqual(bar / per, counted["wins"] / counted["seats"], delta=0.006)
+            self.assertTrue(least < bar < most)
 
 
 class TheSiteList(unittest.TestCase):

@@ -208,3 +208,47 @@ Firaxis-calibrated field (yields two rungs down) raised by the two steps the
 Scale gives RHAI v5, warring at fifteen times the live-fitted hazard with the
 host's tactics, as live RHAI does (it took our capital in 10 of 20 games and
 accepted 9% of our peace offers, against Firaxis's 28%).
+
+### `--rival-mod rhai-5-live`: rivals that fight as hard as the live ones
+
+**Use this field for anything about survival** (2026-12-22). The one above opens
+as many wars as live RHAI and matches it to about turn 60, but its armies do not
+hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
+change that saves cities reads as nothing there, because few are ever in danger.
+
+`rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
+`--rival-host-tactics` and `--rival-war-pace` (1200 here, not 1500, since chairs
+also join each other's wars):
+
+| Part | Set from |
+| --- | --- |
+| Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
+| Assaults on our cities (`RHAI_RATES`) | 35 live games; odds x2.5, so that as many strikes land as live |
+| Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
+| Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
+| +3 Combat Strength | RHAI's extra level of Diplomatic Visibility |
+| Genome: a frozen list (`rhai_live_chairs.txt`) | the published defaults of 2026-12-22 |
+
+The list is frozen because live RHAI stays as it is when our defaults move. The
+chairs of the other faithful fields play the defaults of the day, so those
+fields get harder or easier with each publication: the 91 defaults that moved on
+2026-12-22 took our seat's survival to turn 100 from 75% to 63%, with nothing
+changed in our own play (240 paired games). Compare two arms only on one build.
+
+Deity, 6p Continents, the live seat's genome, against live 6-player Deity games
+of 12-20..22 against RHAI v5.222:
+
+| By turn 100 | Live (33-35 games) | `rhai-5` (120) | `rhai-5-live`, tuned maps (120) | `rhai-5-live`, fresh maps (120) |
+| --- | ---: | ---: | ---: | ---: |
+| Wars on our seat | 1.91 | 1.86 | 1.88 | 2.02 |
+| Cities lost | 2.03 | 0.54 | 1.92 | 1.77 |
+| Seat alive at turn 80 | 79% | 99% | 75% | 80% |
+| Seat alive at turn 100 | 64% | 97% | 61% | 62% |
+| Rival army at turn 50 | 637 | 356 | 668 | 666 |
+
+Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
+64% is good to about 8 points either way.
+
+Still off: the chairs hold about half as many cities as live rivals from turn 50
+and make over half again as much Science, sail no ships at our cities (22% of
+the live strikes on them), and win too late.

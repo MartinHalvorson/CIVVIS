@@ -328,13 +328,15 @@ imaginary games every entrant gets, so a level we have always beaten reads
 quadrature.
 
 It is fitted when the site is built, off the run ledger, so the levels move
-with every finished game and never wait for a rating run: over the last 7
-days for the rating shown, and once a day for the line over time.
+with every finished game and never wait for a rating run: over the last 30
+days for the rating shown (`elo_page.WINDOW_DAYS`; 7 until 2026-12-22, when a
+category's week held 26 to 49 games for five levels and left Immortal with
+no figure), and once a day for the line over time.
 
 **The agents in Civilization VI.** The same games rate our agents there too
 (operator 2026-11-28: "we should also have data on the player strategies
 playing firaxis civ 6. please fill that out too"). An agent's games are the
-ones its lane played in those 7 days (`elo_page.TWINS` again: the Religious
+ones its lane played in those 30 days (`elo_page.TWINS` again: the Religious
 lane's games are HolyRoller's). Each is a table of the agent and five AIs at
 the level's rating as just fitted, and the agent's rating is the one at which
 its expected wins equal its wins, with the pair of imaginary games every
@@ -580,8 +582,11 @@ to one another), so a change to Home's table is a change to Tournaments'.
 Tournaments gives the table a narrower column than Home's page does (690px
 on a 1280px laptop), so in a card narrower than the table's one line a
 column's name takes more lines and the cells a little less padding: the four
-kinds of game stand side by side with nothing to scroll in any card of 600px
-or more, on either page, and on a phone they scroll under the players' names.
+kinds of game stand side by side with nothing to scroll in any card of 680px
+or more, on either page. A narrower card, a phone's, puts each margin under
+its figure and each player's stars after its note, and still shows all four.
+Until 2026-12-22 a phone showed the names alone, and the ratings were
+scrolled to. Under the table are the marks that are on it and what they say.
 
 On every Elo table, a margin of error over 200 is white, as its figure is,
 and one of 200 or under stays grey: the white ones mark the figures that are

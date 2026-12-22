@@ -160,11 +160,182 @@ Memory (standing rule since 2026-11-23: size for an 8 GB laptop): the worker
 holds a second copy of the cube faces (6 × faceSize² × 4 bytes; 6 MB at 512,
 24 MB at 1024) plus the tiles. Budget it, and release it when a world ends.
 
+### The ground's patches, painted on one sheet (2026-12-22)
+
+On a lean page with the processor held to a quarter, the ground's part of a
+turn (`planetGpuMapBakeLines`) was 30-34 ms of a 71-78 ms paint, and only 6 of
+those were the painting. A turn has about six patches. Each was painted on the
+same canvas, resized to it first, so each made a canvas and threw one away
+(5.5 ms), and each upload took a picture of that canvas, which is when a
+canvas kept in memory is drawn at all (14 ms).
+
+- A turn's patches are now painted side by side on one sheet that keeps its
+  size (512 px square, 1 MB, more only for a turn that needs it), and uploaded
+  from their places on it. One picture serves them all.
+- A patch reached a whole cell past the cells that changed. Their ink does
+  not: whole faces painted at each of 512 repaints, in two worlds at three
+  sizes, and compared with the repaint before, had 98.6-99.2% of the changed
+  pixels within a tenth of a cell of a changed cell. The rest are not ink: they
+  lie at every distance up to eleven cells, where nothing changed, and are the
+  smoothing below. The reach is now a quarter of a cell.
+
+| processor held to a quarter, alternate turns of one page | the ground, before | now | the whole turn, before | now |
+|---|---|---|---|---|
+| lean, 1366x768 | 30.4 ms | 10.0 ms | 71.5 ms | 49.0 ms |
+| lean, 1920x1080 at 1.25 | 48.1 ms | 15.9 ms | 100.7 ms | 69.1 ms |
+| full effects, 1366x768 | 8.5 ms | 3.4 ms | 53.7 ms | 48.8 ms |
+
+The texture was read back every fourth turn and compared with whole faces
+painted afresh. It differs from them as it did before, in the softness of
+some border edges (a browser smooths a short path and a long one by two
+methods): 0.13% of the ink by more than 16 levels of 255, against 0.05%, the
+worst pixel by 170 against 168, and no line missing in either.
+
+### A finished world is painted once (2026-12-22)
+
+A paused world stopped being painted again for every poll on 2026-12-05. A
+finished one did not: the count to the next game runs, so no two answers were
+the same, and under the result card the page painted the globe, the chart and
+every panel again as fast as it could ask. Of 87 such paints read field by
+field, 86 brought the count and nothing else.
+
+- `heldFinishedWorld` lets such an answer move the count and nothing more. One
+  that brings anything else (a pause, One more turn, another seat to watch as,
+  a tile, a thought) is painted as before.
+- The page then waits 200 ms before it asks again, or to the end of the count
+  if that is sooner, so the next game opens when it always did.
+
+| the 5 s result, lean, processor held to a quarter | before | now |
+|---|---|---|
+| whole paints | 94 | 2 |
+| time in them | 2,983 ms | 239 ms |
+| polls | 96 | 25 |
+| frames a second | 38.5 | 56.9 |
+| result shown to next game's first paint | 5.22 s | 5.29 s |
+
+Set aside the same day: the four places a turn makes the browser lay the page
+out (`turnPlateMaxWidth`, `drawSide`'s scroll position, the tracker's names,
+`syncPlayerHudShedColumns`), 9 ms of a 72 ms turn. Answering the first three
+from memory moved the layout to the next reader and saved nothing (a median of
+72.6 ms a turn before, 74.1 after, alternate turns). It pays only if every read
+of a turn comes before its first write.
+
+### A turn draws only what shows (2026-12-22)
+
+With the two changes above in place, three parts of a turn's paint still did
+work nobody could see.
+
+- **Borders.** Every edge of a border was a line of its own with two round
+  ends, three times over (keyline and two lanes), and the ends were most of
+  what the canvas had to fill: 4.5 of the 6.9 ms its patches took to be drawn.
+  Edges that meet are now one line (`planetFrontierRuns`). A round join covers
+  what two round ends at one point do: of 492,096 inked pixels 0.6% differ by
+  more than 16 levels of 255 and 36 by more than 64, all of them edge softness.
+- **The minimap.** It drew 3,220 cells one by one. About 490 lie off the
+  square, which holds four fifths of the world, and about 1,220 are one colour,
+  open sea. The first are left out and the second are laid under the rest at
+  one stroke.
+  Later the same day the rest stopped being drawn cell by cell: half their
+  sides lie between two cells of one colour, so each colour is drawn as the
+  outlines of its patches (`planetMiniPatchPath`), and one pass over the
+  corners says which cells are on the square. With the browser's drawing
+  counted, the minimap takes 8.9 ms of a turn where it took 10.4 (lean) and
+  8.8 where it took 9.9 (full effects), processor held to a quarter. 0.004% of
+  its pixels differ by more than 16 levels of 255, none by more than 37.
+- **Empire names.** Every territory was found again each turn to place them.
+  Some border moves on nearly every turn (154 of 159), but one empire's or two,
+  so a spectator's page keeps the rest (`planetEmpireLabelSpots`). 182 turns
+  gave the same names in the same places.
+
+| processor held to a quarter, alternate turns of one page | the whole turn, before | now |
+|---|---|---|
+| lean, 1366x768 | 53.3 ms | 49.0 ms |
+| lean, 1920x1080 at 1.25 | 74.4 ms | 68.1 ms |
+| full effects, 1366x768 | 47.5 ms | 43.6 ms |
+
+Set aside the same day: keeping the minimap's picture from turn to turn. A turn
+changes a median of 7 of its cells, but the turning globe moves the chart by
+1.3 px a turn and by 4.7 at most, so a kept picture would jump.
+
+### The panels write only what changed (2026-12-22)
+
+The standings and the victory tracker are some 75 KB of markup a turn, 3,000
+tags and runs of text, of which a turn changes about 200 and their shape on one
+turn in fifty. All of it was read as HTML to find those.
+
+- `hudWriteChanges` compares the markup with the markup before it, as text, and
+  writes the differences to the nodes they name. A part with a `data-key` keeps
+  its node and follows its key. A change it cannot carry (another shape, a
+  menu, a node somebody else replaced) goes to the parsed patch, whole, as
+  before: one row in ten, mostly a mark that comes or goes. The panels' own
+  patch takes 3.7 ms a turn where it took 8.5.
+- The Pause button's label was written again every turn with the words it had,
+  and each write had the whole side panel scanned for type to fit. It is
+  written when it changes.
+- Rows changing places in the victory paths woke the type fitter for the
+  tracker, which sizes nothing in them (`hudOutsideTheFitter`).
+
+| processor held to a quarter, alternate turns of one page, type fitting and layout included | before | now |
+|---|---|---|
+| lean, 1366x768 | 57.1 ms | 46.2 ms |
+| lean, another world | 55.3 ms | 47.9 ms |
+| lean, 1920x1080 at 1.25 | 80.6 ms | 68.8 ms |
+| full effects, 1366x768 | 52.7 ms | 41.9 ms |
+
+Every panel written this way was compared with its markup parsed afresh, on
+every turn of two worlds and through sorting, folding, locking a row, opening
+its cities and changing the speed. They were the same but for what the page's
+own scripts add (a grip's reading, a held row's pin), which is now left alone
+where every turn took it off and put it back.
+
+Set aside the same day: putting every layout read of a turn before its first
+write. With all of them answered from memory a turn took 45.0 ms where it took
+47.6, so that is the most a rewrite of both panels could save.
+
 Alternatives considered and set aside on 2026-11-29:
 
 - Pacing Max speed on slow machines: fewer hitches a second, same hitch.
 - Letting the standings or minimap trail the map by a frame on slow machines: breaks the complete-frame rule.
 - Letting the 2D ink lag the turning globe: the globe's surface moves 0.8-1.6 device px a frame at the default spin, enough for units to shimmer against the borders.
+
+### The page's code compiles while it downloads (2026-12-22)
+
+A browser compiles a script's functions one at a time, on the page's own
+thread, the first time each is called. A visit's first world calls 1,250 of
+them, nearly all inside the freeze in which that world is drawn. The first line
+of every script the page names is now `//# allFunctionsCalledOnLoad`, put there
+by `beta/publish.sh` after the minifier: Chrome (136 and on) then compiles the
+whole script on another thread while it comes in. Other browsers read a comment.
+
+| thread, at full speed | before | after |
+|---|---|---|
+| the page's own | 38 ms | 7 ms |
+| the background's (parsing and compiling) | 45 ms | 66 ms |
+
+So the work is about the same in all, and none of it is hidden from a slow
+computer: its page thread is spared four times 31 ms and its background thread
+is asked for four times 21 while the download is still arriving.
+
+The published scripts from a local copy of `/test`, processor held to a quarter,
+the browser closed and opened again between visits, six visits of each in turn:
+
+| | before | after |
+|---|---|---|
+| longest freeze of the visit | 781 ms | 710 ms |
+| all long tasks | 1,574 ms | 1,467 ms |
+| first world | 1,448 ms | 1,369 ms |
+
+The first visit and the five after it all gained. Those runs had the line on
+the three largest scripts; five visits of each with it on all of them measured
+the same, and all of them is the simpler rule. The memory the page's code
+takes did not grow by anything these runs could tell. `app_debugger.js`, which
+the page writes a tag for only on the pages that run it, is left as it was.
+
+The engine has the same cost and no such line. A first visit compiles 4,700 of
+its functions as they are called, 186 ms on the engine's thread at full speed,
+most of it before the first world. WebAssembly's hint for it
+(`metadata.code.compilation_priority`) is still behind an experiment flag in
+Chrome 157.
 
 ## A slow computer (2026-12-05)
 
@@ -506,6 +677,24 @@ two opened in turn:
 The first paints are of the six-load round the link was in; the largest
 paint moved by 8 ms or less on Home and ELO Rankings and by 36 ms on
 Tournaments.
+
+**What it cost, and what stands now (2026-12-22).** Those paints are of files
+the laptop already had. On a line that has to bring the page, waiting for its
+last script is waiting for its last byte. Since 2026-12-22 the paint waits for
+the introduction alone, and what is under it is laid out with `visibility:
+hidden` until the last script has run, so nothing seen can move. The pages as
+published on `/test`, compressed, the processor held to a quarter, a
+telephone's width:
+
+| 50 KB a second | first paint, before | first paint, now | all of it, before | all of it, now |
+|---|---|---|---|---|
+| Civ Analytics | 3,396 ms | 416 ms | 3,275 ms | 3,347 ms |
+| Unreviewed Gen AI Charts | 2,844 ms | 420 ms | 2,815 ms | 2,831 ms |
+| Tournaments | 2,044 ms | 432 ms | 1,957 ms | 1,970 ms |
+| Home | 832 ms | 400 ms | 791 ms | 780 ms |
+
+One load each. The ten pages shifted by 0.0002 at most over 30 such pairs, at
+50 and 200 KB a second and at a desktop's width.
 
 **Tried first, and worse.** Keeping the parts undisplayed under a class on
 the root until a last script took it off stopped the jump on Tournaments
@@ -1137,3 +1326,35 @@ two interleaved pairs `A1, B1, A2, B2`, turns 55-75, 177-180 units, 49-52 cities
 
 `beta/lean_page_test.py` checks all four lean-mode CSS rules and their selector
 specificity.
+
+## The first table was styled again for every measurement (2026-12-22)
+
+The standings' columns are as wide as their widest text, so the first table has
+to be measured before its widths are known. `syncPlayerHudEloFloor` measured the
+handles, wrote their width, measured the ratings, wrote theirs, measured the Elo
+changes, wrote theirs, and then read the class's column bias. Each reading after
+a write had the browser style the whole table again. The widths can also leave
+room for one column fewer than the table was built with, and that was only found
+out after the column grips, the turn plate and the map's box had been measured
+on a table about to be thrown away.
+
+**The change** (`web/assets/app.js`): everything is measured first and the
+widths are written together, and a first table that has to lose a column is
+built again as soon as its widths are written.
+
+Measured on `/test/?game=132624161&fx=lean` served from disk, with the page's
+thread held to a quarter of an M5 Max, old and new alternating:
+
+| first visit | before | after |
+|---|---|---|
+| forced passes from the standings' sizing (4 pairs) | 26, 140 ms | 22, 106 ms |
+| all style work up to the first turns (4 pairs) | 323 ms | 284 ms |
+| layout work up to the first turns (4 pairs) | 569 ms | 571 ms |
+| longest freeze, mean (7 pairs) | 670 ms | 639 ms |
+
+The freeze is the noisiest of the four: it was shorter in 5 of the 7 pairs. The
+finished page is the same: position, size, text and type size of every element
+of the standings, the victory tracker, the map and the minimap matched on turns
+1 and 3 to 9 at 1366x768, 1920x1080 and 1100x700.
+
+`beta/standings_rows_test.py` holds the order: no reading follows a write.

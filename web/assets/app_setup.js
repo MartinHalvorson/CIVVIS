@@ -409,7 +409,7 @@ function selectedSimulationSummary(settings = null) {
   const tactics = settings ? isBattlefieldMapScript(settings.map_script)
     : readSetting("gamemode") === "tactics";
   const mode = civ6 ? "Firaxis Civ 6"
-    : spectate === true ? "AI simulation" : "Sim debugger";
+    : spectate === true ? "AI simulation" : "AI Debugger";
   const arena = !civ6 && tactics ? "Tactics" : "";
   // The world-size option already includes its dimensions and seat count; the
   // compact first clause is enough to identify the choice without turning the
@@ -1861,7 +1861,9 @@ const TURN_GAUGE_GLIDE_MS = 450;
     const noteOwner = owner => {
       if (owner !== null && owner !== undefined) owners.add(String(owner));
     };
-    for (const tile of st.map.tiles) noteOwner(tile.owner);
+    // Neighbouring tiles mostly share an owner, and that one is noted already.
+    let noted = null;
+    for (const {owner} of st.map.tiles) if (owner !== noted) noteOwner(noted = owner);
     for (const city of st.cities || []) noteOwner(city.owner);
     for (const unit of st.units || []) if (visible.has(key(unit.pos))) noteOwner(unit.owner);
     return (st.players || []).filter(player =>
@@ -2123,11 +2125,12 @@ function planetMiniCornerScreen(projection) {
   const corners = PLANET.corners, count = corners.length / 3;
   if (PLANET_MINI_CORNERS?.planet !== PLANET)
     PLANET_MINI_CORNERS = {planet:PLANET, x:new Float64Array(count),
-                           y:new Float64Array(count), toward:new Float64Array(count)};
-  const {x, y, toward} = PLANET_MINI_CORNERS;
+                           y:new Float64Array(count), toward:new Float64Array(count),
+                           within:new Uint8Array(count)};
+  const {x, y, toward, within} = PLANET_MINI_CORNERS;
   const {out, right:across, up:upward} = projection.basis;
   const {centerX, centerY, half} = projection;
-  const globe = projection.kind === "globe";
+  const globe = projection.kind === "globe", reach = half + 1;
   for (let id = 0, at = 0; id < count; id++, at += 3) {
     const c0 = corners[at], c1 = corners[at + 1], c2 = corners[at + 2];
     const ahead = c0 * out[0] + c1 * out[1] + c2 * out[2];
@@ -2144,11 +2147,15 @@ function planetMiniCornerScreen(projection) {
       y[id] = centerY - up * half;
     } else {
       const ring = Math.hypot(right, up);
-      if (ring < 1e-9 && ahead < 0) { x[id] = y[id] = NaN; continue; }
-      const reach = Math.atan2(ring, Math.max(-1, Math.min(1, ahead)));
-      const stretch = ring > 1e-9 ? reach / ring : 1;
-      x[id] = centerX + right * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
-      y[id] = centerY - up * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
+      if (ring < 1e-9 && ahead < 0) { x[id] = y[id] = NaN; within[id] = 16; continue; }
+      const angle = Math.atan2(ring, Math.max(-1, Math.min(1, ahead)));
+      const stretch = ring > 1e-9 ? angle / ring : 1;
+      const dx = right * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
+      const dy = -(up * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half);
+      x[id] = centerX + dx;
+      y[id] = centerY + dy;
+      // Which of the square's four sides this corner is inside of.
+      within[id] = (dx > -reach) | (dx < reach) << 1 | (dy > -reach) << 2 | (dy < reach) << 3;
     }
   }
   return PLANET_MINI_CORNERS;
@@ -2158,9 +2165,11 @@ function planetMiniCornerScreen(projection) {
 function planetMiniCellShows(entry, projection, screen) {
   const ids = entry.cell.ids;
   if (projection.kind !== "globe") {
-    for (let index = 0; index < ids.length; index++)
-      if (Number.isNaN(screen.x[ids[index]])) return false;
-    return true;
+    // The square holds four fifths of the world: a cell off it, all of it past
+    // one side, is not drawn.
+    let sides = 0;
+    for (let index = 0; index < ids.length; index++) sides |= screen.within[ids[index]];
+    return sides === 15;
   }
   let front = false, points = 0;
   for (let index = 0; index < ids.length; index++) {
@@ -2180,6 +2189,127 @@ function planetMiniCellPath(entry, screen) {
     else { mx2.moveTo(px, screen.y[id]); started = true; }
   }
   mx2.closePath();
+}
+// The cells' corners and what lies across each side, as numbers, read off the
+// globe once: side `i` runs from corner `i` to the next one of its cell.
+function planetMiniSeams(index) {
+  if (index.seams) return index.seams;
+  const {entries} = index, at = new Map(), first = new Int32Array(entries.length + 1);
+  entries.forEach((entry, cell) => { at.set(entry.key, cell); first[cell + 1] = first[cell] + entry.cell.ids.length; });
+  const corner = new Int32Array(first[entries.length]), across = new Int32Array(first[entries.length]);
+  entries.forEach(({cell:{ids, nbrs}}, cell) => {
+    for (let side = 0; side < ids.length; side++) {
+      corner[first[cell] + side] = ids[side];
+      across[first[cell] + side] = at.get(nbrs[side]) ?? -1;
+    }
+  });
+  const corners = PLANET.corners.length / 3;
+  return index.seams = {first, corner, across, next:new Int32Array(corners), mark:new Int32Array(corners), stamp:0,
+                        shown:new Int32Array(entries.length)};
+}
+// The outline of all the shown cells of one colour, as one path: a side with
+// the same colour across it is inside a patch and shows nowhere. False, with
+// nothing drawn, where two patches of the colour touch at a bare corner.
+function planetMiniPatchPath(seams, cells, color, screen) {
+  const {first, corner, across, next, mark, shown} = seams, stamp = ++seams.stamp, starts = [];
+  for (const cell of cells) {
+    const from = first[cell], to = first[cell + 1];
+    for (let side = from; side < to; side++) {
+      if (across[side] >= 0 && shown[across[side]] === color) continue;
+      const a = corner[side];
+      if (mark[a] === stamp) return false;
+      mark[a] = stamp; next[a] = corner[side + 1 < to ? side + 1 : from];
+      starts.push(a);
+    }
+  }
+  mx2.beginPath();
+  for (let a of starts) {
+    if (mark[a] !== stamp) continue;
+    let started = false;
+    for (; mark[a] === stamp; a = next[a]) {
+      mark[a] = 0;
+      const x = screen.x[a];
+      if (Number.isNaN(x)) continue;
+      if (started) mx2.lineTo(x, screen.y[a]); else { mx2.moveTo(x, screen.y[a]); started = true; }
+    }
+    if (started) mx2.closePath();
+  }
+  return true;
+}
+
+// Where every empire's name belongs. A turn moves the borders of one empire or
+// two, so a spectator's page keeps what it worked out for the rest: finding
+// every territory again was a thirtieth of a slow computer's turn (2026-12-22,
+// docs/VIEWER_SMOOTHNESS.md).
+let PLANET_EMPIRE_GROUND = null;
+function planetEmpireLabelSpots(visible, spectator, spacing) {
+  const tiles = state.map.tiles;
+  let ground = PLANET_EMPIRE_GROUND;
+  const place = (tile, take) => {
+    if (tile.owner === null || tile.owner === undefined) return;
+    ground.moved.add(tile.owner);
+    const at = key(tile.pos);
+    let cells = ground.cells.get(tile.owner);
+    if (!take) { cells?.delete(at); return; }
+    const cell = PLANET.cells.get(at);
+    if (!cell || (!spectator && !visible.has(at))) return;
+    if (!cells) ground.cells.set(tile.owner, cells = new Map());
+    cells.set(at, cell);
+  };
+  if (spectator && ground?.planet === PLANET && ground.tiles && ground.tiles === tiles._prevTiles && tiles._changedIndices) {
+    for (const index of tiles._changedIndices) {
+      const was = ground.tiles[index], now = tiles[index];
+      if (was.owner !== now.owner) { place(was, false); place(now, true); }
+    }
+  } else {
+    ground = PLANET_EMPIRE_GROUND = {planet:PLANET, cells:new Map(), spots:new Map(), moved:new Set()};
+    for (const tile of tiles) place(tile, true);
+  }
+  // What a seat sees moves with its units, so its answer is not kept.
+  ground.tiles = spectator ? tiles : null;
+  for (const owner of ground.moved) ground.spots.set(owner, planetEmpireGroundSpots(ground.cells.get(owner), spacing));
+  ground.moved.clear();
+  const spots = [];
+  for (const [owner, own] of ground.spots) {
+    const player = state.players[owner];
+    if (!player || player.is_barbarian || player.met === false || !player.civ) continue;
+    const name = player.civ.toUpperCase(), minor = Boolean(player.is_minor);
+    for (const {spot, size} of own) spots.push({owner, name, minor, spot, size});
+  }
+  return spots.sort((a, b) => b.size - a.size);
+}
+// One empire's: a spot for each stretch of ground it holds, or four for a
+// stretch that wraps too much of the globe to have a middle.
+function planetEmpireGroundSpots(cells, spacing) {
+  const spots = [], left = new Map(cells);
+  for (const [startKey, start] of left) {
+    left.delete(startKey);
+    const members = [], pending = [start];
+    while (pending.length) {
+      const cell = pending.pop();
+      members.push({cell});
+      for (const neighbourKey of cell.nbrs || []) {
+        const neighbour = left.get(neighbourKey);
+        if (neighbour) { left.delete(neighbourKey); pending.push(neighbour); }
+      }
+    }
+    if (members.length < 2) continue;
+    const whole = planetGroundMiddle(members, spacing);
+    if (whole.reach >= PLANET_EMPIRE_LABEL_SPLIT_REACH) {
+      spots.push({spot:whole.spot, size:members.length});
+      continue;
+    }
+    const quadrants = [[], [], [], []];
+    for (const member of members) {
+      const [x, y] = member.cell.center;
+      quadrants[Math.min(3, Math.floor((Math.atan2(y, x) + Math.PI) / (Math.PI / 2)))].push(member);
+    }
+    for (const part of quadrants) {
+      if (part.length < Math.max(2, members.length * .12)) continue;
+      spots.push({spot:planetGroundMiddle(part, spacing).spot, size:part.length});
+    }
+  }
+  return spots;
 }
 
 // ---- WebGL 2 batched globe overlays on lean pages

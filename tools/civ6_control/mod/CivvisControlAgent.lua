@@ -999,6 +999,35 @@ CivvisOpinionModifiers = function(other, pid)
 	return out;
 end;
 
+-- The lines this game moves a leader's attitude at, and what Gold buys of it:
+-- `DiplomaticStateTransitions` and the `TradeValuePerModifierPoint` of
+-- STANDARD_DIPLOMATIC_ONE_SIDED_TRADES, from the loaded database, so a rival
+-- mod's numbers are read and not assumed. RHAI v5 warms an Unfriendly leader
+-- at 10 where the shipped rules say 5, and asks 35 Gold a point for 10; 43 of
+-- 45 gifts that reached +5 under it moved nobody (2026-12-20..22). Rows do not
+-- change in a game, so the tables are read once.
+CivvisK.attitudeRules = function()
+	if CivvisK.attitude ~= nil then return CivvisK.attitude; end
+	local rules = {};
+	for row in GameInfo.DiplomaticStateTransitions() do
+		if row.BaseState == "DIPLO_STATE_UNFRIENDLY" and row.TransitionState == "DIPLO_STATE_NEUTRAL" then
+			rules.unfriendly_warms_at = tonumber(row.RequireTransitionMax);
+		elseif row.BaseState == "DIPLO_STATE_NEUTRAL" and row.TransitionState == "DIPLO_STATE_UNFRIENDLY" then
+			rules.neutral_cools_to = tonumber(row.AllowTransitionMax);
+		elseif row.BaseState == "DIPLO_STATE_NEUTRAL" and row.TransitionState == "DIPLO_STATE_FRIENDLY" then
+			rules.neutral_warms_from = tonumber(row.AllowTransitionMin);
+		end
+	end
+	for row in GameInfo.ModifierArguments() do
+		if row.ModifierId == "STANDARD_DIPLOMATIC_ONE_SIDED_TRADES"
+				and row.Name == "TradeValuePerModifierPoint" then
+			rules.gold_per_point = tonumber(row.Value);
+		end
+	end
+	CivvisK.attitude = rules;
+	return rules;
+end;
+
 -- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
@@ -1446,6 +1475,18 @@ local function survey()
 	if type(body_sha) ~= "string" or #body_sha ~= 64 or not body_sha:match("^[0-9a-f]+$") then body_sha = nil; end
 	emit("seat", {
 		agent_body_sha256 = body_sha,
+		-- Read the active settings back from each loaded seat, independently
+		-- of the launcher's configuration. Report only the native team IDs.
+		free_for_all = cfg.HotseatFreeForAll == true and cfg.HotseatSeatsNeverWar == false
+			and cfg.HotseatFellowSeats == false and cfg.HotseatSpiesSpareSeats == false
+			and cfg.HotseatSparesSeatFaith == false and cfg.HotseatBuysSeatFaith == false or nil,
+		free_for_all_teams = cfg.HotseatFreeForAll == true and (function()
+			local ids = {};
+			for id = 0, (tonumber(cfg.HotseatPlayers) or 0) - 1 do
+				ids[#ids + 1] = try(function() return Players[id]:GetTeam(); end, -1);
+			end
+			return ids;
+		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
 		civ = (pid ~= nil and pid >= 0) and try(function()
@@ -1513,8 +1554,13 @@ local function survey()
 		-- the opponent the run asked for, in either direction.
 		rival_mods = (function()
 			local on = {};
+			-- Our own Workshop mod counts only when it plays: a build that reads
+			-- the seat list (it publishes its number) sits out on an empty one.
+			local out = cfg.AiFixSeats == "" and try(function()
+				return ExposedMembers.CivvisAiFixBuild ~= nil;
+			end, false) and cfg.AiFixId or nil;
 			for _, id in ipairs(cfg.RivalModIds or {}) do
-				if try(function() return Modding.IsModActive(id); end, false) == true then
+				if id ~= out and try(function() return Modding.IsModActive(id); end, false) == true then
 					on[#on + 1] = id;
 				end
 			end
@@ -11135,10 +11181,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 				tradeable_luxuries = theirLuxuries,
 				luxury_asks_unpriced = CivvisTrade.allLuxuriesUnpriced(otherId, theirLuxuries, turn),
 				-- Imports can appear in our stock without being transferable.
-				-- Read our column for the swap and the following turn's
-				-- surplus sale. A buyer need not have a luxury to barter.
+				-- Read our column for the swap, the following turn's surplus
+				-- sale and the strategics' own market turn (2 modulo 6). A
+				-- buyer need not have a luxury to barter.
 				our_tradeable_resources = try(function()
-					if turn % 6 == 5 and (frame or 0) == 0 and cfg.Hotseat ~= true then
+					-- Hot Seat proposes to other seats on the opening frame of
+					-- any turn. Read what we can give that particular player.
+					if cfg.Hotseat == true and (frame or 0) == 0 and CivvisTrade.seatKind(otherId) ~= "ai" then
+						return CivvisK.offerAmounts(player, pid, otherId, true);
+					end
+					if (turn % 6 == 5 or turn % 6 == 2) and (frame or 0) == 0 and cfg.Hotseat ~= true then
 						return CivvisK.offerAmounts(player, pid, otherId, true);
 					end
 					if turn % 6 ~= 4 or theirLuxuries == nil or #theirLuxuries == 0 then return nil; end
@@ -12273,6 +12325,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			return Game.GetEras():GetPlayerGoldenAgeThreshold(pid);
 		end, -1),
 		world_era = try(function() return Game.GetEras():GetCurrentEra(); end, -1),
+		-- See `CivvisK.attitudeRules`; nil when the tables cannot be read.
+		attitude_rules = try(CivvisK.attitudeRules, nil),
 		-- The world era's countdown, as the shipped EraProgressPanel reads it:
 		-- turns left AFTER this one, 0 on the era's last turn, negative before
 		-- the countdown starts. The mirror turns it into the model's
@@ -14810,6 +14864,17 @@ CivvisTrade.spareLuxury = function(pid, row)
 	return type(copies) == "number" and copies >= 2 and copies < math.huge;
 end;
 
+-- What the market may put up: one spare luxury, or a strategic lot that
+-- leaves the ten units the planner's barter rule keeps back.
+CivvisTrade.spareLot = function(pid, row, amount)
+	if row == nil or row.ResourceClassType ~= "RESOURCECLASS_STRATEGIC" then
+		return amount == 1 and CivvisTrade.spareLuxury(pid, row);
+	end
+	if CivvisK.resourcePromised(row.Index) then return false; end
+	local held = Players[pid]:GetResources():GetResourceAmount(row.Index);
+	return type(held) == "number" and held >= amount + 10 and held < math.huge;
+end;
+
 CivvisTrade.marketTerms = function(deal, pid, other, market, quantity)
 	local kind, luxury = market.kind, market.luxury;
 	local owner = kind == "buy" and other or pid;
@@ -14822,9 +14887,10 @@ CivvisTrade.marketTerms = function(deal, pid, other, market, quantity)
 				or type(duration) ~= "number" or not (duration >= 0 and duration < math.huge) then
 			return nil;
 		end
-		if luxury and from == pid and itemType == DealItemTypes.RESOURCES and duration == 30
-				and item:GetValueType() == luxury.Index and amount == 1 then
-			offered = offered + 1;
+		if luxury and from == pid and itemType == DealItemTypes.RESOURCES
+				and duration == market.duration and item:GetValueType() == luxury.Index
+				and amount == market.amount then
+			offered = offered + amount;
 		elseif not luxury and from == owner and itemType == DealItemTypes.FAVOR and duration == 0 then
 			offered = offered + amount;
 		elseif from == payer and itemType == DealItemTypes.GOLD then
@@ -14882,7 +14948,7 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 						or current.gpt ~= terms.gpt or not DealManager.AreWorkingDealsEqual(pid, other) then
 					return false;
 				end
-				if market.luxury and not trade.spareLuxury(pid, market.luxury) then return false; end
+				if market.luxury and not trade.spareLot(pid, market.luxury, pending.amount) then return false; end
 				DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, pid, other);
 				return true;
 			end, false);
@@ -14898,13 +14964,15 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 		end
 	end
 	local resource = market.luxury and market.luxury.ResourceType;
-	emit(resource and "luxury_market_quote" or "favor_market_quote", {
+	local strategic = resource and market.luxury.ResourceClassType == "RESOURCECLASS_STRATEGIC";
+	emit(strategic and "strategic_market_quote" or resource and "luxury_market_quote" or "favor_market_quote", {
 		turn = market.turn, target = other, direction = market.kind, resource = resource,
 		amount = pending.amount, gold = terms and terms.gold, gold_per_turn = terms and terms.gpt,
 		total = terms and terms.total, limit = limit, qualified = good, commit = pending.commit, sent = sent });
 	if sent then
 		emit("deal_closed", { turn = market.turn, from = other, direction = market.kind,
-			gave = resource and (resource .. "=1x30") or ("FAVOR=" .. tostring(pending.amount)), sent = true,
+			gave = resource and string.format("%s=%dx%d", resource, pending.amount, market.duration)
+				or ("FAVOR=" .. tostring(pending.amount)), sent = true,
 			gold = not buying and terms.gold or 0, gold_per_turn = not buying and terms.gpt or 0,
 			worth = not buying and terms.total or 0, pay = buying and terms.total or 0,
 			want = buying and "FAVOR" or nil, market = true });
@@ -14940,14 +15008,14 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	if market.luxury then
 		-- Expansion2/UI/Replacements/DiplomacyDealView.lua:1304-1341
 		-- OnClickAvailableResource. Recheck availability on the final ask.
-		if not trade.spareLuxury(pid, market.luxury) then return false; end
+		if not trade.spareLot(pid, market.luxury, amount) then return false; end
 		local available = CivvisK.offerAmounts(Players[pid], pid, other, true);
-		if not available or (available[market.luxury.ResourceType] or 0) < 1 then return false; end
+		if not available or (available[market.luxury.ResourceType] or 0) < amount then return false; end
 		item = deal:AddItemOfType(DealItemTypes.RESOURCES, pid);
 		if item == nil then return false; end
 		item:SetValueType(market.luxury.Index);
-		item:SetAmount(1);
-		item:SetDuration(30);
+		item:SetDuration(market.duration);
+		item:SetAmount(amount);
 	else
 		item = deal:AddItemOfType(DealItemTypes.FAVOR, buying and other or pid);
 		if item == nil then return false; end
@@ -15050,8 +15118,12 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 		end
 	end
 	if not luxury and #targets < 2 then return nil; end
+	-- A stockpiled strategic changes hands at once, as in the `sell` arm.
+	local stock = luxury and luxury.ResourceClassType == "RESOURCECLASS_STRATEGIC"
+		and try(function() return GameInfo.Resource_Consumption[luxury.ResourceType].Accumulate; end, nil);
 	trade.favorMarket = { pid = pid, turn = turn, kind = kind, amount = amount, limit = limit,
-		targets = targets, index = 1, until_at = now + 6, luxury = luxury };
+		targets = targets, index = 1, until_at = now + 6, luxury = luxury,
+		duration = (stock == true or stock == 1) and 0 or 30 };
 	return true;
 end;
 
@@ -16832,13 +16904,15 @@ end;
 --   offered back (`peace_ai_offer` phase `unpaid_losing`), and our own ask
 --   carries no tribute, sweetener (`CivvisPeaceSweetener`) or ceded town
 --   (`CivvisPeaceCedeOccupied`): we do not pay a side losing ground to stop.
--- Never against a fellow CIVVIS seat (`HotseatSeats`: that war only costs the
--- shared result) and never off a hotseat table. Off with
+-- At a cooperative table the other CIVVIS seats share the result. In a
+-- free-for-all they are rivals like every other major. Off with
 -- `HotseatHoldsAWinningWar = false`.
 CivvisHotseatPeaceHold = function(pid, subject)
 	if cfg.Hotseat ~= true or cfg.HotseatHoldsAWinningWar == false then return nil; end
-	for _, seat in ipairs(cfg.HotseatSeats or {}) do
-		if tonumber(seat) == subject then return nil; end
+	if cfg.HotseatFreeForAll ~= true then
+		for _, seat in ipairs(cfg.HotseatSeats or {}) do
+			if tonumber(seat) == subject then return nil; end
+		end
 	end
 	local function seen(x, y)
 		return try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) == true;
@@ -20393,6 +20467,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- rebuilt on the next frame; a declined one can retry while the small
 		-- finish window still exists.
 		if submitted or reason == "pending" then peaceAsked[key] = turn; end
+		-- The friendship ask to a Neutral rival follows its gift on a later
+		-- frame, as it follows our mission. See `CivvisFrames.contact`.
+		if submitted and verb == "TRIBUTE" and cfg.FriendshipAsksNeutral == true
+				and try(function()
+					return GameInfo.DiplomaticStates[
+						Players[subject]:GetDiplomaticAI():GetDiplomaticStateIndex(pid)].StateType;
+				end, nil) == "DIPLO_STATE_NEUTRAL" then
+			CivvisFrames.contact = { subject = subject, polls = 0, gift = true };
+		end
 		emit("aid_gift_request", {
 			turn = turn, target = subject, emergency = verb, amount = amount,
 			paid = paid, submitted = submitted and true or false,
@@ -20422,14 +20505,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- and the enacted trade shows in the next export as gold up and the
 	-- stock or favor down.
 	if kind == "luxury_market" then
-		local name, others = string.match(verb, "^(RESOURCE_[%w_]+);([%d,]*)$");
+		local name, lot, others = string.match(verb, "^(RESOURCE_[%w_]+)=?(%d*);([%d,]*)$");
 		local row = name and try(function() return GameInfo.Resources[name]; end, nil);
+		lot = lot == "" and 1 or tonumber(lot);
 		if cfg.Hotseat == true or subject < 0 or subject == pid
 				or not (x and x > 0 and x < math.huge) or not row
-				or not try(function() return CivvisTrade.spareLuxury(pid, row); end, false) then
+				or (row.ResourceClassType == "RESOURCECLASS_STRATEGIC" and lot < 10)
+				or not try(function() return CivvisTrade.spareLot(pid, row, lot); end, false) then
 			return false, "luxury_market_invalid";
 		end
-		local started = CivvisTrade.favorMarketStart(pid, turn, "sell", subject, others, 1, x, row);
+		local started = CivvisTrade.favorMarketStart(pid, turn, "sell", subject, others, lot, x, row);
 		return started == true, started and "luxury_market_started" or "luxury_market_unavailable";
 	end
 	if kind == "favor_market" then
@@ -31487,9 +31572,10 @@ CivvisFrames.why = function()
 	if current < CivvisFrames.replanMax() and CivvisFrames.requested then
 		return "air_assault";
 	end
-	-- One frame past the cap: a rival is often met by the cap's last move.
+	-- One frame past the cap: a rival is often met by the cap's last move. A
+	-- gift goes out on the mission's frame, so its ask may need one more.
 	if CivvisFrames.contact ~= nil and CivvisFrames.replanMax() > 0
-			and current <= CivvisFrames.replanMax() then
+			and current <= CivvisFrames.replanMax() + (CivvisFrames.contact.gift and 1 or 0) then
 		return "contact";
 	end
 	return nil;
@@ -31508,7 +31594,9 @@ CivvisFrames.contactWaits = function(pid)
 	if contact == nil or CivvisFrames.why() ~= "contact" then return false; end
 	if try(function()
 		return DiplomacyManager.FindOpenSessionID(pid, contact.subject);
-	end, nil) == nil then return false; end
+	end, nil) == nil and not (contact.gift and try(function()
+		return DealManager.HasPendingDeal(pid, contact.subject);
+	end, false) == true) then return false; end
 	local now = try(function() return CivvisClock.now(); end, nil);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
@@ -32750,6 +32838,7 @@ local function beginTurn(player, pid, turn)
 	-- trigger so its captured board cannot contain the previous turn's map.
 	exportTiles(player, pid, turn);
 	exportState(player, pid, turn);
+	CivvisK.guard(function() CivvisCongressAvailable(pid, turn); end);
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--
 	-- Seven Settler games of 2026-08-16 ended early on a rival's DIPLOMATIC
@@ -36729,6 +36818,65 @@ CivvisEmergencyTypeName = function(raw)
 	return tostring(raw);
 end
 
+-- ★★★ THE SPECIAL SESSIONS THIS SEAT COULD CALL, WHICH NOTHING HAS EVER SAID.
+--
+-- A crisis goes to the World Congress when a player it touched asks: "for an
+-- Aid Request, the player who is damaged by the natural disaster may request a
+-- Special Session" (DLC/Expansion2/Text/en_US). It costs 30 Favor
+-- (`FAVOR_COST_FOR_EMERGENCY`). The seat has never asked. In 153 six-player
+-- games of 2026-12-12 to 2026-12-22 the engine stopped the turn 152 times with
+-- `ENDTURN_BLOCKING_WORLD_CONGRESS_LOOK`, "We have an Emergency of our own to
+-- discuss: shall we add it to the agenda?", and the soft-blocker arm passed
+-- each time. No log says which Emergency it was, and the answer matters: the
+-- civilization that asks for aid is paid the Gold its helpers score, and on
+-- Immortal and Deity rivals sent a median of 1,723 (requests from turn 120)
+-- and 4,746 (from turn 150).
+--
+-- This reads the list the shipped "Available Proposals" tab shows
+-- (`GetEmergencies(pid).Proposals`, WorldCongressPopup.lua `HasEmergencyProposals`)
+-- and logs it when it changes, down to the turn it empties. It proposes
+-- nothing. The signature hangs off `envoyTally` for the reason `wc_outcome`'s
+-- does.
+CivvisCongressAvailable = function(pid, turn)
+	local wc = Game.GetWorldCongress();
+	if wc == nil then return; end
+	local open = wc:GetEmergencies(pid);
+	local categories = type(open) == "table" and open.Proposals or nil;
+	local rows, signature = {}, {};
+	for _, category in pairs(type(categories) == "table" and categories or {}) do
+		local list = type(category) == "table" and category.ProposalsOfType or nil;
+		for _, prop in pairs(type(list) == "table" and list or {}) do
+			if type(prop) == "table" then
+				local blocker = nil;
+				if prop.ProposalBlockerType ~= nil then
+					blocker = try(function()
+						return GameInfo.ProposalBlockers[prop.ProposalBlockerType].ProposalBlockerType;
+					end, nil) or tostring(prop.ProposalBlockerType);
+				end
+				local target = tonumber(prop.Target) or -1;
+				local row = {
+					type = tostring(prop.TypeName or prop.Type or ""), target = target,
+					ours = target == pid, cost = tonumber(category.FavorCost),
+					disabled = prop.Disabled and true or false, blocker = blocker,
+				};
+				rows[#rows + 1] = row;
+				signature[#signature + 1] = table.concat({ row.type, tostring(target),
+					tostring(row.cost), tostring(row.disabled), tostring(blocker) }, ":");
+			end
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.type ~= b.type then return a.type < b.type; end
+		return a.target < b.target;
+	end);
+	table.sort(signature);
+	local key = table.concat(signature, "|");
+	if key == (envoyTally.wc_available_signature or "") then return; end
+	envoyTally.wc_available_signature = key;
+	emit("wc_available", { turn = turn, proposals = rows,
+		favor = tonumber(try(function() return Players[pid]:GetFavor(); end, nil)) });
+end;
+
 -- ★★★★★ A SCORED COMPETITION IS JOINED BY VOTING FOR IT, AND THE SEAT NEVER DID.
 --
 -- Gathering Storm admits a civilization to an Aid Request or a Scored
@@ -37171,6 +37319,19 @@ CivvisSelfPlay.EVENTS = {
 	LocalPlayerTurnBegin = true, GameCoreEventPublishComplete = true,
 	LoadGameViewStateDone = true, TeamVictory = true, PlayerDefeat = true,
 };
+-- ★ WHICH SEATS PLAY WITH CIVVIS AI FIX (`AiFixSeats`, "1,3,5";
+-- tools/civ6_ai_fix_bench.py). Our Workshop mod plays in the computer seats
+-- named and the rest stay the stock AI, so one map holds both sides of the
+-- comparison. The mod's gameplay script reads this list each time the game
+-- asks it for a strategy (`inTest`, rivals/Observe.lua), first on turn 1, and
+-- this context is loaded before that. `ExposedMembers` is the shipped way for
+-- two contexts to share data (`Base/Assets/UI/MapTacks.lua:7-9`). Every other
+-- unattended game sends an empty list, which keeps the mod out of a game that
+-- is filed against another AI: a Steam subscription switches it on in every
+-- game of every Mac on the account. A game a person plays has no key.
+if type(cfg.AiFixSeats) == "string" and ExposedMembers ~= nil then
+	ExposedMembers.CivvisAiFixOnly = "," .. cfg.AiFixSeats .. ",";
+end
 function CivvisSelfPlay.flush(after)
 	emit("self_play_flush", { after = after,
 		turn = try(function() return Game.GetCurrentGameTurn(); end, -1) });
@@ -37187,8 +37348,29 @@ function CivvisSelfPlay.majors()
 			leader = try(function() return PlayerConfigurations[id]:GetLeaderTypeName(); end, "?"),
 			score = try(function() return Players[id]:GetScore(); end, -1),
 		};
+		if (cfg.AiFixSeats or "") ~= "" then
+			CivvisSelfPlay.measure(out[#out], Players[id]);
+		end
 	end
 	return out;
+end
+-- What a strength test compares, and whether the seat really played with the
+-- mod: `fix` is the plan the mod saved for it, absent for a stock seat. The
+-- readings are the World Rankings' and the diplomacy ribbon's own
+-- (WorldRankings.lua, DiplomacyRibbon.lua:159). A reading the host refuses is
+-- left out, never written as a zero.
+function CivvisSelfPlay.measure(row, player)
+	row.fix = try(function() return player:GetProperty("CivvisRivalsMemory1"); end, nil);
+	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
+	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);
+	row.culture = try(function() return player:GetCulture():GetCultureYield(); end, nil);
+	row.gold = try(function() return player:GetTreasury():GetGoldYield(); end, nil);
+	row.faith = try(function() return player:GetReligion():GetFaithYield(); end, nil);
+	row.techs = try(function() return player:GetStats():GetNumTechsResearched(); end, nil);
+	row.civics = try(function() return player:GetStats():GetNumCivicsCompleted(); end, nil);
+	row.military = try(function() return player:GetStats():GetMilitaryStrength(); end, nil);
+	row.tourism = try(function() return player:GetStats():GetTourism(); end, nil);
+	row.points = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil);
 end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.
@@ -37233,6 +37415,11 @@ function CivvisSelfPlay.begin()
 		started = ok, turn = turn, turns = turns, seat = pid, observe = observe,
 		manager = type(manager), error = (not ok) and tostring(err) or nil,
 		scale = CivvisClock.scale, majors = CivvisSelfPlay.majors(),
+		ai_fix_seats = cfg.AiFixSeats ~= "" and cfg.AiFixSeats or nil,
+		ai_fix_build = try(function() return ExposedMembers.CivvisAiFixBuild; end, nil),
+		ai_fix_lineup = cfg.AiFixSeats ~= "" and try(function()
+			return GameConfiguration.GetValue("CIVVIS_LINEUP") or "mixed";
+		end, nil) or nil,
 	});
 	-- The turn row either way: the board is live, which is what the harness's
 	-- setup waits to be told. A hand-over that failed is in the row above,

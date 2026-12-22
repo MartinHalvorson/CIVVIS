@@ -91,6 +91,8 @@ mod diagnostics;
 mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
 mod formation_refusals;
+#[path = "civvis_orders/friend_price.rs"]
+mod friend_price;
 #[path = "civvis_orders/friendship_refusals.rs"]
 mod friendship_refusals;
 #[path = "civvis_orders/generals_lead_the_army.rs"]
@@ -4351,10 +4353,9 @@ fn append_work_sale_order(
 // already-visible gap immediately, provided the target accepts it.
 //
 // This is deliberately a finish-line fallback, not a treasury-to-score
-// conversion.  It acts only in the final three host turns, keeps 100 Gold for
-// ordinary emergency purchases, and will never spend more score than the
-// official project gives.  The current tracker—not a guessed opponent total—
-// sets the exact amount required to move strictly ahead.
+// conversion.  It acts only in the final three host turns, within the reserve
+// and the limits `civvis::ai::player::aid` sets.  The current tracker, not a
+// guessed opponent total, sets the amount required to move strictly ahead.
 #[cfg(test)]
 use civvis::ai::player::aid::FINISH_WINDOW as AID_GIFT_FINISH_WINDOW;
 
@@ -5479,6 +5480,30 @@ fn decide(
     // the frame opened stays known while our own units walk out of sight of
     // it. See `Game::rival_unit_sight`.
     planned_game.mark_observed_by(0);
+    // The Gold gift that warms a cold rival, at the host's price: set aside
+    // before the plan can spend it. See `friend_price`.
+    let mut friend_gift = (ai.tribute_buys_the_friendship_enabled()
+        || ai.tribute_warms_the_neighbour_enabled())
+    .then(|| {
+        friend_price::choose(state, |player| {
+            ai.friend_gift_sent_lately(player, state.turn)
+        })
+    })
+    // A board without the host's rules keeps the older pickers.
+    .filter(|gift| *gift != Err("friend_gift_hold:no_rules"));
+    let mut gift_seat = None;
+    if let Some(Ok(gift)) = friend_gift {
+        let seat = (1..planned_game.players.len()).find(|seat| {
+            host_player_target(mirror_state, state, *seat) == Some(gift.player as i64)
+        });
+        if seat.is_some_and(|seat| ai.mission_goes_first(&planned_game, 0, seat)) {
+            friend_gift = Some(Err("friend_gift_hold:mission_first"));
+        } else {
+            planned_game.players[0].gold -= gift.gold as f64;
+            gift_seat = seat.filter(|_| gift.neutral);
+        }
+    }
+    ai.expect_friend_gift(gift_seat);
     ai.native_plan_for_space_people(&mut planned_game, state);
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
@@ -6101,7 +6126,23 @@ fn decide(
     let tribute_gold_per_point = ai
         .tribute_gold_per_point(state.world_era)
         .unwrap_or(TRIBUTE_GOLD_PER_POINT);
-    if ai.tribute_buys_the_friendship_enabled() {
+    if let Some(gift) = friend_gift {
+        match gift.and_then(|gift| {
+            friend_price::append(gift, &mut orders)?;
+            ai.note_friend_gift(gift.player, state.turn);
+            Ok(gift)
+        }) {
+            Ok(gift) => note_bits.push(format!(
+                "friend_gift={}:{}{}",
+                gift.player,
+                gift.gold,
+                if gift.neutral { ":neutral" } else { "" }
+            )),
+            Err("friend_gift_hold:none_in_reach") => {}
+            Err(why) => note_bits.push(why.to_string()),
+        }
+    }
+    if friend_gift.is_none() && ai.tribute_buys_the_friendship_enabled() {
         match append_tribute_order_priced(
             state,
             &mut orders,
@@ -6118,7 +6159,7 @@ fn decide(
     // `tribute-warms-the-neighbour`: Gold to the nearest stronger neighbour
     // until it can be asked for a friendship. See
     // `append_neighbour_tribute_order`.
-    if ai.tribute_warms_the_neighbour_enabled() {
+    if friend_gift.is_none() && ai.tribute_warms_the_neighbour_enabled() {
         match append_neighbour_tribute_order_priced(state, &mut orders, tribute_gold_per_point) {
             None => note_bits.push("neighbour_tribute=1".to_string()),
             Some("neighbour_tribute_hold:no_neighbour") => {}
@@ -7119,13 +7160,29 @@ fn decide(
     }
     // Last among the session writers. A spare can fund a purchase but
     // must never displace the deal, peace or rescue already being asked.
-    if let Some((first, verb)) = luxury_market::sale(state, &orders) {
+    // What the plan just made still needs its strategics: read the spares
+    // after it, less what the guns and the army's upgrades are waiting on.
+    let market_spares = {
+        let wants = ai.siege_gun_resource_wants(&planned_game, 0);
+        let mut held = ai.siege_gun_resources_held(&planned_game, 0, &wants);
+        if ai.army_upgrade_materials_enabled() {
+            held.extend(
+                ai.army_upgrade_material_wants(&planned_game, 0)
+                    .into_iter()
+                    .map(|want| want.resource),
+            );
+        }
+        ai.siege_barter_spares(&planned_game, 0, &held)
+    };
+    if let Some((first, verb, floor)) =
+        luxury_market::offer(state, &orders, &market_spares, planned_game.map.width)
+    {
         note_bits.push(format!("luxury_market={verb}"));
         orders.push(Order {
             kind: "luxury_market",
             subject: Some(first),
             verb: Some(verb),
-            pos: Some((LUXURY_BUY_CEILING_MIN, 0)),
+            pos: Some((floor, 0)),
         });
     }
     if let Some((target, needed)) = envoy_reclaim {

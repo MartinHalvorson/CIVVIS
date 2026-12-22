@@ -286,6 +286,8 @@ do
 	assert(read() == nil, "combat replans do not read another catalogue")
 	env.frame, env.turn = 0, 70
 	assert(read() == nil, "preserve the swap window")
+	env.turn = 68
+	assert(read().RESOURCE_SILK == 1, "the strategics' own market turn")
 end
 local function sale(others, stock, resource)
 	reset()
@@ -312,7 +314,7 @@ bid(2, 4, 30)
 assert(#sends == 3, "even after a delay, a lower re-quote is refused")
 
 assert(not sale("2", 1), "keep the last copy")
-assert(not sale("2", 3, "RESOURCE_IRON"), "no strategic exports")
+assert(not sale("2", 3, "RESOURCE_IRON"), "a strategic names its lot")
 assert(sale("2,3"))
 ask(1, 1)
 assert(outgoing[1].value == 17 and outgoing[1].owner == 0 and outgoing[1].duration == 30)
@@ -359,4 +361,63 @@ bid(1, 4, 30)
 ask(1, 1)
 bid(1, 3, 30)
 assert(#sends == 2, "reject a deteriorated bid even if still above the floor")
+
+-- A strategic lot leaves the stockpile at once, all ten or none, and only
+-- above the ten units kept back.
+local iron = GameInfo.Resources.RESOURCE_IRON
+iron.ResourceType, GameInfo.Resources[18] = "RESOURCE_IRON", iron
+GameInfo.Resource_Consumption = { RESOURCE_IRON = { Accumulate = true } }
+local stock, room = 30, { [1] = 40, [2] = 40 }
+Players[0].GetResources = function()
+	return { GetResourceAmount = function(_, id) assert(id == 18); return stock end }
+end
+DealManager.GetPossibleDealItems = function(_, other)
+	return { { ForType = 18, IsValid = true, MaxAmount = room[other] } }
+end
+local function lot(verb, held)
+	reset()
+	turn, stock, room = 71, held or 30, { [1] = 40, [2] = 40 }
+	return CivvisApplyOrder(Players[0], 0,
+		{ kind = "luxury_market", subject = 1, verb = verb, x = 100 }, turn)
+end
+local function offered(other, gold, duration, asset)
+	reply(other, quote(false, other, 10, gold, duration, false, asset or item("resources", 0, 10, 0, 18)))
+end
+assert(not lot("RESOURCE_IRON=10;2", 19), "ten stay home")
+assert(not lot("RESOURCE_IRON=9;2"), "never a part lot")
+assert(not lot("RESOURCE_SILK=2;2"), "one luxury at a time")
+assert(lot("RESOURCE_IRON=10;2"))
+ask(1, 10)
+assert(outgoing[1].value == 18 and outgoing[1].owner == 0 and outgoing[1].duration == 0)
+offered(1, 120, 0)
+ask(2, 10)
+offered(2, 8, 30)
+ask(2, 10)
+offered(2, 8, 30)
+assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2, "200 over 30 turns beats 120")
+local said = table.concat(lines, "\n")
+assert(said:find("RESOURCE_IRON=10x0", 1, true) and said:find("strategic_market_quote", 1, true))
+assert(lot("RESOURCE_IRON=10;"))
+ask(1, 10)
+offered(1, 99, 0)
+trade.favorMarketTick()
+assert(#sends == 1 and not trade.favorMarket, "not under the floor")
+for _, asset in ipairs({ item("resources", 0, 11, 0, 18), item("resources", 0, 10, 30, 18),
+		item("resources", 0, 10, 0, 17), item("resources", 1, 10, 0, 18) }) do
+	assert(lot("RESOURCE_IRON=10;"))
+	ask(1, 10)
+	offered(1, 900, 0, asset)
+	trade.favorMarketTick()
+	assert(#sends == 1 and not trade.favorMarket, "reject substituted strategic terms")
+end
+assert(lot("RESOURCE_IRON=10;2"))
+room[1] = 9
+trade.favorMarketTick()
+assert(#asks == 0, "no room for the lot, no session")
+ask(2, 10)
+offered(2, 150, 0)
+ask(2, 10)
+stock = 19
+offered(2, 150, 0)
+assert(#sends == 2, "the stock is read a last time before accepting")
 realPrint("quick_deals_favor_test: ok")

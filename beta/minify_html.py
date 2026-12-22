@@ -140,6 +140,7 @@ def run_esbuild_blocks(
             *[str(p) for p in files],
             "--minify-whitespace",
             "--minify-syntax",
+            "--minify-identifiers",
             "--charset=utf8",
             "--legal-comments=none",
             "--log-level=warning",

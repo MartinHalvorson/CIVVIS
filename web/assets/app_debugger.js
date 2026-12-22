@@ -8969,7 +8969,7 @@ function strangeMount() {
   hud.innerHTML = `
     <div class="strange-title strange-card">
       <nav class="strange-top" aria-label="Pages">
-        <a href="home" target="_top">Home</a><a href="charts/civ-analytics/" target="_top">Charts/</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
+        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Charts/</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
       <b title="One world, many timelines. Forward in time is up: the line across the window is the open turn, what was played runs down from it and each world's future is played out ahead">Doctor Strange's CIVVIS</b>
       <div class="strange-news" role="group" aria-label="New game">
@@ -9696,7 +9696,8 @@ function strangeClimbTurn(x, y) {
 function strangePaint(time) {
   const split = debugSplit, canvas = strange.canvas;
   // A frame that carries no time (a stand-in for the browser's) is timed here.
-  if (!Number.isFinite(time)) time = performance.now();
+  const forced = !Number.isFinite(time);
+  if (forced) time = performance.now();
   if (!split || !canvas || !canvas.isConnected) { strange.canvas = null; clearInterval(strange.meterTimer); return; }
   requestAnimationFrame(strangePaint);
   if (document.hidden) return;
@@ -9708,6 +9709,7 @@ function strangePaint(time) {
   if (idle !== strange.idleWas) { strange.idleWas = idle; strangeDraw(); if (idle) strangeAheadNext(); }
   let g = strangeGeometry();
   const ratio = Math.min(2, window.devicePixelRatio || 1);
+  let resized = false;
   if (canvas.width !== Math.round(g.W * ratio) || canvas.height !== Math.round(g.H * ratio)) {
     canvas.width = Math.round(g.W * ratio);
     canvas.height = Math.round(g.H * ratio);
@@ -9715,18 +9717,36 @@ function strangePaint(time) {
     strange.stale = true;
     strangeLayout();
     g = strangeGeometry();
+    resized = true;
   }
-  const pen = canvas.getContext("2d");
-  pen.setTransform(ratio, 0, 0, ratio, 0, 0);
-  pen.clearRect(0, 0, g.W, g.H);
   const tree = strange.tree || (strange.tree = strangeTree()), worlds = tree.worlds;
   const follow = open.includes(strange.follow) ? strange.follow : open[0];
   if (open.some(letter => !worlds[letter])) { strange.tree = null; return; }
   const turnOf = letter => split.panes[letter].turn ?? tree.from;
+  const want = turnOf(follow);
+  const news = strange.omen, struckFor = news ? performance.now() - news.since : Infinity;
+  const key = strangeClimbKey();
+  const hover = strange.hover;
+  const staticKey = `${g.W}|${g.H}|${ratio}|${open.join(",")}|${follow}|${strange.over ?? ""}|` +
+    `${hover ? `${hover.x},${hover.y}` : ""}|${idle ? 1 : 0}|${strange.log ? 1 : 0}|` +
+    `${key}|${strange.sort.key}|${strange.sort.down ? 1 : 0}|${tree.first}|${strangeLimit() ?? ""}|` +
+    open.map(l => `${turnOf(l)}:${worlds[l].last}:${split.history[l]?.size || 0}:${split.panes[l].ahead?.size || 0}:${(split.panes[l].alerts || []).length}:${strangeSwans(l).length}`).join(";");
+  // When no easing or fresh black-swan burst is in flight and nothing on the
+  // chart changed, throttle the ambient ring animation to ~15 FPS (or skip
+  // completely under reduced motion) instead of redrawing the entire canvas
+  // at 60-240 Hz.
+  if (!forced && !resized && !strange._animating && strange._lastStaticKey === staticKey &&
+      struckFor >= 2600 && strange.cam === want) {
+    const reduced = typeof REDUCED_MOTION_QUERY !== "undefined" && REDUCED_MOTION_QUERY.matches;
+    if (reduced || time - (strange._lastPaint || 0) < 66) { strange.then = time; return; }
+  }
+  const pen = canvas.getContext("2d");
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+  pen.clearRect(0, 0, g.W, g.H);
   const since = Math.min(.1, strange.then ? (time - strange.then) / 1000 : 0);
   strange.then = time;
   // The open turn on the climb follows the followed world's turn, easing.
-  const ease = 1 - Math.exp(-since * 7), want = turnOf(follow);
+  const ease = 1 - Math.exp(-since * 7);
   if (strange.cam === null || Math.abs(want - strange.cam) > 60) strange.cam = want;
   strange.cam += (want - strange.cam) * ease;
   if (Math.abs(want - strange.cam) < .003) strange.cam = want;
@@ -9739,7 +9759,6 @@ function strangePaint(time) {
   pen.fillStyle = glow;
   pen.fillRect(0, 0, g.W, g.H);
   // A black swan that has just struck lights the whole sky for a moment.
-  const news = strange.omen, struckFor = news ? performance.now() - news.since : Infinity;
   if (struckFor < 900) {
     pen.globalAlpha = .34 * (1 - struckFor / 900);
     pen.fillStyle = STRANGE_SWAN_INK;
@@ -9749,7 +9768,7 @@ function strangePaint(time) {
 
   // What each world's line is drawn from: the number on each turn it has
   // played, from what it has shown and what it holds ahead.
-  const key = strangeClimbKey(), label = (STRANGE_VERSUS_ROWS.find(([held]) => held === key) || [key, key])[1];
+  const label = (STRANGE_VERSUS_ROWS.find(([held]) => held === key) || [key, key])[1];
   const ranked = strangeRanks(open), place = Object.fromEntries(ranked.map((letter, at) => [letter, at])), tiers = strangeTiers(ranked);
   const valueAt = (letter, turn) => {
     const pane = split.panes[letter], ahead = pane.ahead || new Map();
@@ -9784,10 +9803,15 @@ function strangePaint(time) {
   const aim = {high: Math.min(end, furthest), ...scale.reach(bottom, top)};
   const range = strange.climbRange && strange.climbRange.key === key && strange.climbRange.log === scale.log
     ? strange.climbRange : (strange.climbRange = {key, log: scale.log, ...aim});
+  let rangeMoving = false;
   for (const name of ["high", "top", "bottom"]) {
     range[name] += (aim[name] - range[name]) * ease;
     if (Math.abs(aim[name] - range[name]) < 1e-3) range[name] = aim[name];
+    else rangeMoving = true;
   }
+  strange._lastStaticKey = staticKey;
+  strange._lastPaint = time;
+  strange._animating = rangeMoving || strange.cam !== want || struckFor < 2600;
   const plot = strangeClimbPlot(g), low = first, high = Math.max(low + 1, range.high);
   strange.climb = {plot, low, high, line: g.cy, log: scale.log};
   const px = turn => plot.left + (turn - low) / (high - low) * (plot.right - plot.left);
@@ -10020,7 +10044,7 @@ function strangePaint(time) {
         x + side * 6, y, side, strange.tint[letter], alpha);
     }
     // Under the pointer: the turn it is on, and what a press does.
-    const hover = strange.hover, turn = hover && strangeIdle() ? strangeClimbTurn(hover.x, hover.y) : null;
+    const turn = hover && strangeIdle() ? strangeClimbTurn(hover.x, hover.y) : null;
     if (turn !== null) {
       const at = Math.max(first, Math.min(end, turn)), played = Math.max(...open.map(letter => worlds[letter].last));
       if (at !== turnOf(follow)) {
@@ -12183,23 +12207,30 @@ function frontsOnCard(line, seat) {
   return null;
 }
 
-// The cards, the shape and the wire, as they stand.
-function frontsDraw() {
-  const panel = frontsPanel;
-  if (!panel) return;
-  panel.hidden = !state;
-  if (!state) return;
+// Position the panel around the HUD and minimap without rebuilding its cards.
+function frontsPositionPanel(panel) {
+  if (!panel || panel.hidden) return;
   const hud = document.getElementById("playerhud")?.getBoundingClientRect();
   const mini = document.getElementById("mini")?.getBoundingClientRect();
   const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
   panel.style.setProperty("--fr-top", `${top}px`);
   panel.style.setProperty("--fr-right", `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`);
   panel.style.setProperty("--fr-bottom", `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`);
+}
+
+// The cards, the shape and the wire, as they stand.
+function frontsDraw() {
+  const panel = frontsPanel;
+  if (!panel) return;
+  panel.hidden = !state;
+  if (!state) return;
+  frontsPositionPanel(panel);
   panel.classList.toggle("is-folded", fronts.folded);
   panel.querySelector(".fr-fold").textContent = fronts.folded ? "Show" : "Hide";
   panel.querySelector(".fr-fold").setAttribute("aria-expanded", String(!fronts.folded));
-  const seat = fronts.seat, majors = frontsMajors();
   panel.querySelector(".fr-turn").textContent = `Turn ${state.turn}`;
+  if (fronts.folded) return;
+  const seat = fronts.seat, majors = frontsMajors();
   const esc = escapeAttr;
   const chip = id => `--fr-civ:${esc(pcol(id))}`;
   panel.querySelector(".fr-civs").innerHTML = `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
@@ -12308,7 +12339,11 @@ if (FRONTS) {
     try { frontsRead(); frontsDraw(); } catch (error) { console.error("fronts", error); }
     return drawn;
   };
-  window.addEventListener("resize", () => frontsDraw());
+  let frontsResizeRaf = 0;
+  window.addEventListener("resize", () => {
+    if (frontsResizeRaf) return;
+    frontsResizeRaf = requestAnimationFrame(() => { frontsResizeRaf = 0; frontsPositionPanel(frontsPanel); });
+  });
   if (state) { frontsRead(); frontsDraw(); }
 }
 
