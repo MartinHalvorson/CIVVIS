@@ -564,3 +564,111 @@ function tetraNetSyncSwapControl(button) {
   button.setAttribute("aria-pressed", String(open));
   return true;
 }
+
+// Everything a tile's mark is painted from, as one string: the tile's own
+// fields, and what the painters read beside it.
+const PLANET_GPU_MARK_TILES = new WeakMap();
+// Sea ice is baked into the ground with the lines; it has no sprite.
+function planetGpuMapMarkFeature(tile) {
+  return tile.feature && tile.feature !== "ice";
+}
+function planetGpuMapMarkKeys(frame, prevKeys = null) {
+  const campSet = new Set(), cityTiles = new Set(), disasters = new Map();
+  for (const pos of state.camps) campSet.add(key(pos));
+  for (const city of state.cities) cityTiles.add(key(city.pos));
+  const districtBuildings = districtBuildingsByTile();
+  for (const event of state.active_disasters || []) {
+    if (!PLANET_GPU_MARK_DISASTERS.has(event.kind)) continue;
+    for (const pos of event.tiles || []) { const k = key(pos); if (!disasters.has(k)) disasters.set(k, event.kind); }
+  }
+  const turn = state.turn || 0;
+  const tiles = state.map.tiles;
+  const buildEntry = tile => {
+    let own = PLANET_GPU_MARK_TILES.get(tile);
+    if (!own) {
+      own = {tileKey:key(tile.pos), wonder:isNaturalWonder(tile.feature),
+             marked:Boolean(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) ||
+               tile.hills ||
+               tile.improvement || tile.resource || tile.district || tile.wonder ||
+               tile.storm || tile.drought || tile.flooded || tile.submerged ||
+               tile.fallout_until > 0)};
+      PLANET_GPU_MARK_TILES.set(tile, own);
+    }
+    if (own.wonder) return null;
+    const tileKey = own.tileKey;
+    const camp = campSet.size > 0 && campSet.has(tileKey);
+    const disaster = disasters.size ? disasters.get(tileKey) || "" : "";
+    if (!own.marked && !camp && !disaster) return null;
+    const resource = resourceMarkerVisible(tile);
+    const fallout = tile.fallout_until > turn;
+    if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
+          tile.improvement ||
+          camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
+          tile.flooded || tile.submerged || fallout || disaster)) return null;
+    const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
+    const buildings = tile.district ? JSON.stringify(districtBuildings.get(tileKey) || null) : "";
+    const markKey = `${planetGpuMapMarkFields(tile)}|${camp ? 1 : 0}${resource ? 1 : 0}` +
+      `${hillSeatsLow(tile, tileKey, cityTiles) ? 1 : 0}${fallout ? 1 : 0}|${disaster}|${alpha}|${buildings}`;
+    return {tile, tileKey, markKey, alpha};
+  };
+  const canIncremental = Boolean(
+    prevKeys && prevKeys.byIndex && prevKeys.indexByKey &&
+    prevKeys.tiles === tiles._prevTiles && prevKeys.tiles.length === tiles.length &&
+    Array.isArray(tiles._changedIndices) &&
+    (frame.spectator || prevKeys.visible === frame.visible));
+  if (canIncremental) {
+    const byIndex = prevKeys.byIndex;
+    const indexByKey = prevKeys.indexByKey;
+    const falloutIndices = prevKeys.falloutIndices;
+    const dirty = new Set(tiles._changedIndices);
+    const markKeyDirty = k => { const idx = indexByKey.get(k); if (idx !== undefined) dirty.add(idx); };
+    const prevCamps = prevKeys.context.campSet;
+    for (const k of campSet) if (!prevCamps.has(k)) markKeyDirty(k);
+    for (const k of prevCamps) if (!campSet.has(k)) markKeyDirty(k);
+    const prevCities = prevKeys.context.cityTiles;
+    for (const k of cityTiles) if (!prevCities.has(k)) markKeyDirty(k);
+    for (const k of prevCities) if (!cityTiles.has(k)) markKeyDirty(k);
+    const prevDisasters = prevKeys.disasters;
+    for (const [k, v] of disasters) if (prevDisasters.get(k) !== v) markKeyDirty(k);
+    for (const k of prevDisasters.keys()) if (!disasters.has(k)) markKeyDirty(k);
+    const prevBuildings = prevKeys.context.districtBuildings;
+    const sameList = (a, b) => {
+      if (a === b) return true;
+      if (!a || !b || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    };
+    for (const [k, v] of districtBuildings) if (!sameList(prevBuildings.get(k), v)) markKeyDirty(k);
+    for (const k of prevBuildings.keys()) if (!districtBuildings.has(k)) markKeyDirty(k);
+    if (turn !== prevKeys.turn) for (const idx of falloutIndices) dirty.add(idx);
+    for (const idx of dirty) {
+      const tile = tiles[idx];
+      if (!tile) continue;
+      if (tile.fallout_until > 0) falloutIndices.add(idx);
+      else falloutIndices.delete(idx);
+      const prevItem = byIndex[idx];
+      const nextItem = buildEntry(tile);
+      if (nextItem && prevItem && prevItem.center !== undefined) nextItem.center = prevItem.center;
+      byIndex[idx] = nextItem;
+    }
+    const wanted = [];
+    for (let i = 0; i < byIndex.length; i++) if (byIndex[i]) wanted.push(byIndex[i]);
+    return {wanted, context:{campSet, cityTiles, districtBuildings},
+            tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
+  }
+  const byIndex = new Array(tiles.length);
+  const indexByKey = new Map();
+  const falloutIndices = new Set();
+  const wanted = [];
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    const item = buildEntry(tile);
+    const tileKey = item ? item.tileKey : (PLANET_GPU_MARK_TILES.get(tile)?.tileKey || key(tile.pos));
+    indexByKey.set(tileKey, i);
+    if (tile.fallout_until > 0) falloutIndices.add(i);
+    byIndex[i] = item;
+    if (item) wanted.push(item);
+  }
+  return {wanted, context:{campSet, cityTiles, districtBuildings},
+          tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
+}
