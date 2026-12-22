@@ -1509,6 +1509,93 @@ def other_pr_file_rows(
         return dict(zip(numbers, rows))
 
 
+#: The paths every open pull request changes, a hundred pull requests at a
+#: time. One of these costs one point of the token's GraphQL allowance.
+OPEN_PR_PATHS_QUERY = """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number files(first: 100) { totalCount nodes { path } } }
+    }
+  }
+}
+"""
+
+
+def github_graphql(query: str, variables: Dict[str, Any], token: str) -> Any:
+    """The `data` of one GraphQL answer. An answer that reports an error, or
+    that never came, raises `CommandError`."""
+    request = urllib.request.Request(
+        "https://api.github.com/graphql",
+        data=json.dumps({"query": query, "variables": variables}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "civvis-collaboration-policy",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            answer = json.load(response)
+    except (OSError, ValueError) as exc:
+        raise CommandError(f"GitHub GraphQL failed: {exc}") from exc
+    if not isinstance(answer, dict) or answer.get("errors") or not answer.get("data"):
+        raise CommandError(f"GitHub GraphQL failed: {str(answer)[:300]}")
+    return answer["data"]
+
+
+def open_pr_paths(repository: str, token: str) -> Dict[int, Set[str]]:
+    """Every open pull request's changed paths, where GitHub gave all of them.
+
+    A pull request that changes more files than one answer lists is left out,
+    so its caller reads it the long way.
+    """
+    owner, name = repository.split("/", 1)
+    paths: Dict[int, Set[str]] = {}
+    after = None
+    for _ in range(GITHUB_PAGES):
+        data = github_graphql(
+            OPEN_PR_PATHS_QUERY, {"owner": owner, "name": name, "after": after}, token
+        )
+        try:
+            page = data["repository"]["pullRequests"]
+            for node in page["nodes"]:
+                files = node.get("files")
+                if files and files["totalCount"] == len(files["nodes"]):
+                    paths[int(node["number"])] = {str(row["path"]) for row in files["nodes"]}
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+        except (KeyError, TypeError) as exc:
+            raise CommandError(f"GitHub GraphQL gave an unreadable answer: {exc!r}") from exc
+    return paths
+
+
+def prs_that_may_share_a_path(
+    repository: str, numbers: Sequence[int], files: Iterable[str], token: str
+) -> List[int]:
+    """Those of `numbers` whose files have to be read to compare them.
+
+    ★ THE CHECK SPENT THE FLEET'S HOURLY ALLOWANCE. It read the files of every
+    open pull request, one request each: 78 of them on 2026-12-22, on every
+    push and every edit of a pull request. The job then failed with "API rate
+    limit exceeded for installation" on changes that had nothing wrong with
+    them (#8368 twice, #8389). One GraphQL answer names every open pull
+    request's paths, and the median pull request shares one with a single other.
+
+    A pull request the answer does not cover is read as before, and all of
+    them are when there is no answer.
+    """
+    mine = set(files)
+    try:
+        paths = open_pr_paths(repository, token)
+    except CommandError as exc:
+        print(f"collaboration policy: reading every open pull request in turn ({exc})")
+        return list(numbers)
+    return [number for number in numbers if number not in paths or paths[number] & mine]
+
+
 def patch_added_lines(patch: str) -> List[str]:
     """The added-side content of a unified diff, without the '+' marker.
 
@@ -1628,7 +1715,11 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
         if int(other["number"]) != number
     ]
     other_rows = other_pr_file_rows(
-        repository, [int(other["number"]) for other in others], token
+        repository,
+        prs_that_may_share_a_path(
+            repository, [int(other["number"]) for other in others], files, token
+        ),
+        token,
     )
     # Only PRs that share at least one path can collide, so those alone are
     # compared line by line.
@@ -1636,7 +1727,7 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     other_coordination: Dict[int, Set[int]] = {}
     for other in others:
         other_number = int(other["number"])
-        rows = other_rows[other_number]
+        rows = other_rows.get(other_number, [])
         if {str(row["filename"]) for row in rows} & set(files):
             other_ranges[other_number] = file_ranges_of(rows)
             other_claims = parse_claims(str(other.get("body") or ""))
