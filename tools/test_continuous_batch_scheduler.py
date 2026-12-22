@@ -2747,6 +2747,8 @@ class PublicationRecovery(unittest.TestCase):
             def run(command, **_kwargs):
                 if command[:3] == ["gh", "pr", "view"]:
                     return SimpleNamespace(stdout=json.dumps(next(views)))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout="[]")
                 self.assertEqual(command, scheduler.publication_ship_command())
                 raise scheduler.SchedulerError("ship publication PR failed: PR is already merged")
 
@@ -2786,6 +2788,8 @@ class PublicationShipTimeout(unittest.TestCase):
                 if command[:3] == ["gh", "pr", "view"]:
                     return SimpleNamespace(stdout=json.dumps(
                         {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout="[]")
                 shipped.append(command)
                 return SimpleNamespace(stdout="")
 
@@ -2798,6 +2802,59 @@ class PublicationShipTimeout(unittest.TestCase):
 
             self.assertEqual(shipped, [scheduler.publication_ship_command()])
             self.assertEqual(batch["phase"], "published")
+
+
+class PublicationCollisions(unittest.TestCase):
+    """The policy check wants every pull request on the same lines named."""
+
+    OPEN = [
+        {"number": 8346, "files": [{"path": "src/ai.rs"}, {"path": "docs/gene_ledger.json"}]},
+        {"number": 8447, "files": [{"path": "tools/gene_fire_waivers.json"}]},
+        {"number": 8450, "files": [{"path": "src/ai.rs"}]},
+        {"number": 8451, "files": [{"path": "docs/gene_ledger.json"}]},
+    ]
+
+    def named(self, coordinated: str, answer) -> str:
+        with mock.patch.object(scheduler, "run_checked", side_effect=[answer]):
+            return scheduler.with_colliding_prs(coordinated, Path("."), 8451)
+
+    def test_every_other_pull_request_on_a_generated_file_is_named(self):
+        found = SimpleNamespace(stdout=json.dumps(self.OPEN))
+        self.assertEqual(self.named("#7426, #8447", found), "#7426, #8447, #8346")
+        self.assertEqual(self.named("none", found), "#8346, #8447")
+        self.assertEqual(self.named("none", SimpleNamespace(stdout="[]")), "none")
+
+    def test_a_failed_lookup_keeps_the_names_it_had(self):
+        self.assertEqual(self.named("#7426", scheduler.SchedulerError("offline")), "#7426")
+        self.assertEqual(self.named("#7426", SimpleNamespace(stdout="not json")), "#7426")
+
+    def test_a_retry_names_what_the_check_refused_before_it_ships_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            batch["publication"].update(computer="c", coordinated="#7426")
+            did = []
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout=json.dumps(self.OPEN[:1]))
+                did.append(command)
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "check_quiet"), \
+                    mock.patch.object(scheduler, "publication_body",
+                                      side_effect=lambda *_a, **k: k["coordinated"]), \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                scheduler.publish_batch(
+                    root, root / "scheduler-state.json", state, repo=root,
+                    machine="test-machine", agent="continuous-batch")
+            self.assertEqual(did, [["gh", "pr", "edit", "123", "--body", "#7426, #8346"],
+                                   scheduler.publication_ship_command()])
 
 
 class PublicationOvertaken(unittest.TestCase):
@@ -2882,6 +2939,8 @@ class PublicationOvertaken(unittest.TestCase):
                 if command[:3] == ["gh", "pr", "view"]:
                     return SimpleNamespace(stdout=json.dumps(
                         {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                if command[:3] == ["gh", "pr", "list"]:
+                    return SimpleNamespace(stdout="[]")
                 did.append(command)
                 if command == scheduler.publication_ship_command() and did.count(command) == 1:
                     raise scheduler.SchedulerError("latest main did not merge cleanly")
@@ -3904,6 +3963,8 @@ class SerialSpeculativeBuild(unittest.TestCase):
                     if command[:3] == ["gh", "pr", "view"]:
                         return SimpleNamespace(stdout=json.dumps(
                             {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                    if command[:3] == ["gh", "pr", "list"]:
+                        return SimpleNamespace(stdout="[]")
                     order.append("ship")
                     return SimpleNamespace(stdout="")
 
