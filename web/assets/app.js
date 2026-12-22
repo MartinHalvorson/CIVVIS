@@ -3930,7 +3930,7 @@ const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
     if (liveClockTickKeepsShape(record)) continue;
-    if (hudNumericTickKeepsShape(record)) continue;
+    if (hudNumericTickKeepsShape(record) || hudOutsideTheFitter(record)) continue;
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -7344,9 +7344,10 @@ function updateSpecPauseButtons() {
   const icon = specPaused ? "▶" : "⏸";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
-  main.textContent = `${icon} ${action}`;
+  // Asked on every turn, so a label that already reads so is left alone.
+  if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
   main.setAttribute("aria-pressed", String(specPaused));
-  collapsed.textContent = icon;
+  if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
@@ -18429,6 +18430,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
   const before = new Map((prev.players || []).map(player => [player.id, player]));
   const majors = (next.players || []).filter(player =>
     player.alive && !player.is_minor && !player.is_barbarian);
+  // How fast this frame's launches are played (`skyLaunchRate`, app_launches.js).
+  const rate = skyLaunchRate(next);
   for (const player of next.players || []) {
     if (player.is_minor || player.is_barbarian) continue;
     const old = before.get(player.id);
@@ -18457,8 +18460,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
       // the endpoint races off-screen and makes a three-second launch look as
       // though the following turn cut it short.
       anim.skyLaunches.push({
-        playerId:player.id, player:{id:player.id}, mission, t0:now,
-        duration:flight.duration, endsAt:now + flight.duration,
+        playerId:player.id, player:{id:player.id}, mission, t0:now, rate,
+        duration:flight.duration / rate, endsAt:now + flight.duration / rate,
         originPos:Array.isArray(origin) ? [...origin] : null,
         crew:launchCrew,
         expeditionProgress:Math.max(0, Math.min(1,
@@ -18473,8 +18476,8 @@ function queueSkyLaunches(prev, next, now = performance.now()) {
         !anim.skyLaunches.some(launch =>
           launch.playerId === player.id && launch.mission === "arrival"))
       anim.skyLaunches.push({
-        playerId:player.id, player:{id:player.id}, mission:"arrival", t0:now,
-        duration:0, endsAt:now, labelPause:SKY_TOUCHDOWN_MS, touchdown:{},
+        playerId:player.id, player:{id:player.id}, mission:"arrival", t0:now, rate,
+        duration:0, endsAt:now, labelPause:SKY_TOUCHDOWN_MS / rate, touchdown:{},
       });
   }
 }
@@ -21012,8 +21015,8 @@ function skySettleLandingSite(launch, player, place, crew, now) {
   // is in sight if the turn never comes. Now counts as well: a flight aims at a
   // seat it can see from its first frame.
   const period = WORLD_SPIN && SPEC && spinAvailable() ? worldSpinPeriodMs : Infinity;
-  const lenses = [0, arrivesIn, arrivesIn + SKY_TOUCHDOWN_MS,
-                  arrivesIn + SKY_TOUCHDOWN_MS + SKY_SITE_STAYS_MS]
+  const down = arrivesIn + skyLaunchMs(launch, SKY_TOUCHDOWN_MS);
+  const lenses = [0, arrivesIn, down, down + SKY_SITE_STAYS_MS]
     .map(wait => ({...camera, longitude:camera.longitude - 2 * Math.PI * wait / period}));
   // The least a site faces the viewer over the landing, and nothing at all if it
   // spends any of it out of the picture.
@@ -21137,7 +21140,8 @@ function skyLandingUnderway(playerId, bodyId, now) {
   const launch = activeSkyLaunches(now).find(candidate => candidate.touchdown &&
     candidate.playerId === playerId && candidate.mission === mission);
   const begun = launch ? now - launch.t0 - launch.duration : -1;
-  return begun < 0 ? null : {launch, progress:Math.min(1, begun / SKY_TOUCHDOWN_MS)};
+  return begun < 0 ? null
+    : {launch, progress:Math.min(1, begun / skyLaunchMs(launch, SKY_TOUCHDOWN_MS))};
 }
 // A ship needs a world big enough to stand it on and a neighbour far enough off
 // not to touch.
@@ -21705,7 +21709,7 @@ function skyLaunchPassesHere(place, centerX, centerY, stage) {
     < Math.hypot(place.x - centerX, place.y - centerY) - place.r;
 }
 function skyLaunchFlyby(launch, stage, margin) {
-  launch.duration = SKY_FLYBY_MS; launch.endsAt = launch.t0 + SKY_FLYBY_MS;
+  launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS); launch.endsAt = launch.t0 + launch.duration;
   const busy = new Set(anim.skyLaunches.flatMap(other =>
     other !== launch && other.flybyLane !== undefined && other.t0 + other.duration > launch.t0
       ? [other.flybyLane] : []));
@@ -22229,7 +22233,7 @@ function drawLaunchFlight(launch, player, flight, film, size, now, pixel, stage,
     launch.labelPause = SKY_LABEL_PAUSE;
   // Its name stays up over the landing, and `drawSkyLander` flies the rest.
   if (film.lands) {
-    launch.labelPause = SKY_TOUCHDOWN_MS;
+    launch.labelPause = skyLaunchMs(launch, SKY_TOUCHDOWN_MS);
     launch.touchdown = {size, hover:film.hover};
   }
   if (launch.labelPause && clock >= 1) {
@@ -28845,11 +28849,14 @@ function patchHudMarkup(root, markup) {
   const parts = typeof pendingHudParts !== "undefined" && pendingHudParts?.root === root ? pendingHudParts : null;
   if (parts) pendingHudParts = null;
   if (parts && typeof patchPlayerHudFast === "function" && patchPlayerHudFast(root, parts)) return;
+  const byText = !parts && typeof hudWriteChanges === "function";
+  if (byText && hudWriteChanges(root, markup, null, true)) return;
   const next = typeof hudPatchParse === "function" ? null : document.createElement("template");
   const content = next ? (next.innerHTML = markup, next.content) : hudPatchParse(markup);
   patchHudChildren(root, content);
   if (!next) clearHudPatchTemplate();
-  if (parts && typeof playerHudPartsCache !== "undefined") playerHudPartsCache.set(root, parts);
+  if (parts && typeof playerHudPartsCache !== "undefined") { playerHudPartsCache.set(root, parts); hudForgetRows(root); }
+  if (byText) hudRemember(root, markup, true);
 }
 
 // The major civilizations in the order the masthead lists them, under whatever
