@@ -11180,6 +11180,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- sale and the strategics' own market turn (2 modulo 6). A
 				-- buyer need not have a luxury to barter.
 				our_tradeable_resources = try(function()
+					-- Hot Seat proposes to other seats on the opening frame of
+					-- any turn. Read what we can give that particular player.
+					if cfg.Hotseat == true and (frame or 0) == 0 and CivvisTrade.seatKind(otherId) ~= "ai" then
+						return CivvisK.offerAmounts(player, pid, otherId, true);
+					end
 					if (turn % 6 == 5 or turn % 6 == 2) and (frame or 0) == 0 and cfg.Hotseat ~= true then
 						return CivvisK.offerAmounts(player, pid, otherId, true);
 					end
