@@ -7987,6 +7987,49 @@ fn final_aid_request_gold_gift_takes_an_affordable_first_place_without_raiding_t
     assert_eq!(orders[1].subject, Some(8), "other rivals keep their deal");
 }
 
+/// Live game civvis-t12-20261220T214446Z, turn 124: nobody had scored on
+/// player 1's Aid Request, the seat held 133 Gold and offered 1, and the
+/// Unfriendly recipient did not take it. Two such refusals cost four
+/// Diplomatic Victory points in a game lost at 16.
+#[test]
+fn an_aid_gift_to_a_cold_rival_is_one_it_takes() {
+    let gift = |mood: Option<&str>| {
+        let state = StateSnapshot {
+            gold: 133,
+            emergencies: Some(vec![StateEmergency {
+                kind: "EMERGENCY_SEND_AID".to_string(),
+                target: 1,
+                turns_left: 3,
+                begun: true,
+                scores: vec![StateEmergencyScore {
+                    player: 2,
+                    score: -64.0,
+                    tier: Some(0),
+                }],
+                ours: StateEmergencyOurs {
+                    member: true,
+                    score: Some(0.0),
+                    tier: Some(-1),
+                },
+            }]),
+            rivals: vec![StateRival {
+                player: 1,
+                diplomatic_state: mood.map(str::to_string),
+                ..StateRival::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut orders = Vec::new();
+        assert_eq!(append_aid_gift_order(&state, &mut orders), None);
+        orders[0].pos
+    };
+    assert_eq!(gift(Some("DIPLO_STATE_UNFRIENDLY")), Some((30, 0)));
+    assert_eq!(gift(Some("DIPLO_STATE_DENOUNCED")), Some((30, 0)));
+    assert_eq!(gift(Some("DIPLO_STATE_NEUTRAL")), Some((1, 0)));
+    assert_eq!(gift(Some("DIPLO_STATE_DECLARED_FRIEND")), Some((1, 0)));
+    assert_eq!(gift(None), Some((1, 0)));
+}
+
 #[test]
 fn aid_gifts_require_a_live_authoritative_finish_line_and_safe_recipient() {
     let emergency = || StateEmergency {
