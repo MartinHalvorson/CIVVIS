@@ -143,6 +143,7 @@ fn the_census_reads_a_blow_from_the_action_log() {
         seed: 7,
         victims: vec![0],
         gate: false,
+        rates: FIRAXIS_RATES,
     };
     let watch = Watch::begin(&g, 1, &host);
     assert_eq!(watch.rows.len(), 1);
@@ -187,6 +188,7 @@ fn the_census_reads_a_unit_that_held_and_one_that_closed() {
         seed: 7,
         victims: vec![0],
         gate: false,
+        rates: FIRAXIS_RATES,
     };
     let watch = Watch::begin(&g, 1, &host);
     assert_eq!(watch.rows.len(), 2, "both in sight");
@@ -214,6 +216,7 @@ fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
             seed,
             victims: vec![0],
             gate: true,
+            rates: FIRAXIS_RATES,
         };
         let mut counts = GateCounts::default();
         let mut share = ReachShare::default();
@@ -251,6 +254,7 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
             seed,
             victims: vec![0],
             gate: true,
+            rates: FIRAXIS_RATES,
         };
         let mut counts = GateCounts::default();
         let mut share = ReachShare::default();
@@ -283,6 +287,43 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
 }
 
 #[test]
+fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    g.spawn_unit("warrior", 0, city);
+    g.spawn_unit("warrior", 1, at(10, 6));
+    let struck = |rates: HostRates| {
+        (0..400u64)
+            .filter(|&seed| {
+                let mut world = g.clone();
+                let host = HostTactics {
+                    seed,
+                    victims: vec![0],
+                    gate: true,
+                    rates,
+                };
+                let mut counts = GateCounts::default();
+                govern(
+                    &mut world,
+                    1,
+                    &host,
+                    &mut counts,
+                    &mut ReachShare::default(),
+                );
+                counts.city_strikes_landed == 1
+            })
+            .count() as f64
+    };
+    // One unit in reach, and the board lets it strike: the rate for one, by
+    // the factor alone.
+    let expected = RHAI_RATES.assault[0] * RHAI_RATES.assault_factor * 400.0;
+    let (rhai, firaxis) = (struck(RHAI_RATES), struck(FIRAXIS_RATES));
+    assert!((rhai - expected).abs() < 30.0, "{rhai} against {expected}");
+    assert!(rhai > 3.0 * firaxis, "{rhai} against {firaxis}");
+}
+
+#[test]
 fn four_units_beside_a_city_of_ours_strike_it_together() {
     let mut g = field();
     let city = at(9, 6);
@@ -298,6 +339,7 @@ fn four_units_beside_a_city_of_ours_strike_it_together() {
             seed,
             victims: vec![0],
             gate: true,
+            rates: FIRAXIS_RATES,
         };
         let mut counts = GateCounts::default();
         let mut share = ReachShare::default();
@@ -336,6 +378,7 @@ fn a_chair_that_struck_a_city_last_turn_holds_the_siege() {
             seed,
             victims: vec![0],
             gate: true,
+            rates: FIRAXIS_RATES,
         };
         for (struck_last_turn, tally) in [(true, &mut held), (false, &mut alone)] {
             let mut world = g.clone();
@@ -386,6 +429,7 @@ fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
             seed,
             victims: vec![0],
             gate: true,
+            rates: FIRAXIS_RATES,
         };
         let mut counts = GateCounts::default();
         let mut share = ReachShare::default();
@@ -553,6 +597,7 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
         seed: 1,
         victims: vec![0],
         gate: true,
+        rates: FIRAXIS_RATES,
     };
     let mut counts = GateCounts::default();
     // Out of its turn the order is refused: the harness trains it in turn.
@@ -576,6 +621,7 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
         seed: 1,
         victims: vec![],
         gate: true,
+        rates: FIRAXIS_RATES,
     };
     g.cities.get_mut(&city).expect("city").queue.clear();
     train_siege(&mut g, 1, &host_elsewhere, &mut peace);
