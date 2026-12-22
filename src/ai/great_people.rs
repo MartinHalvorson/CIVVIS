@@ -361,7 +361,21 @@ impl BasicAi {
                     .blocked_wonders
                     .get(&cid)
                     .is_some_and(|wonders| !wonders.is_empty());
-                if !wonder_queued && !host_refused_a_wonder_here {
+                let at_major_war = g.players.iter().any(|other| {
+                    other.id != pid
+                        && other.alive
+                        && !other.is_minor
+                        && !other.is_barbarian
+                        && g.is_at_war(pid, other.id)
+                });
+                let city = &g.cities[&cid];
+                let recently_attacked =
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4;
+                if !wonder_queued
+                    && !host_refused_a_wonder_here
+                    && !at_major_war
+                    && !recently_attacked
+                {
                     if let Some(wonder) = Self::cheapest_available_wonder(g, pid, cid) {
                         return Some(wonder);
                     }

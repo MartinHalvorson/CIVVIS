@@ -225,6 +225,9 @@ impl AdvancedAi {
             .observed_diplomatic_state
             .get(&pid)
             .filter(|state| *state != "FRIENDLY")
+            // `friendship-asks-the-neutral`: a Neutral rival is asked too.
+            // False with the gene off.
+            .filter(|_| !self.neutral_rival_may_be_asked(g, pid, other))
         {
             // `friendship-keeps-the-peace`: our clock reads a friendship
             // lapsed the turn before the host ends it, so on that turn the
@@ -237,6 +240,13 @@ impl AdvancedAi {
             } else {
                 "their attitude toward us is colder than FRIENDLY, and the host befriends only from FRIENDLY"
             });
+        }
+        // `friendship-asks-the-neutral`: our Delegation first, and one ask a
+        // Neutral spell. Never reached with the gene off.
+        if self.neutral_rival_may_be_asked(g, pid, other) {
+            if let Some(wait) = self.neutral_friendship_wait(g, pid, other) {
+                return Some(wait);
+            }
         }
         // `friendship-ends-at-the-race`: a rival racing to win is left to the
         // counter once the friendship lapses. `friendship-outlasts-the-gated-race`:
@@ -314,7 +324,15 @@ impl AdvancedAi {
         if !asks
             || (!keeps_friends
                 && g.turn % FRIENDSHIP_CADENCE != pid as u32 % FRIENDSHIP_CADENCE
-                && lapsed.is_empty())
+                && lapsed.is_empty()
+                // `friendship-asks-the-neutral`: the reading lasts one turn,
+                // so a Neutral rival no gate holds back is asked at once.
+                && !g.players.iter().any(|other| {
+                    self.neutral_rival_may_be_asked(g, pid, other.id)
+                        && self
+                            .friendship_block(g, pid, other.id, keeps_the_peace, &lapsed)
+                            .is_none()
+                }))
         {
             return;
         }
@@ -331,6 +349,12 @@ impl AdvancedAi {
                 lapsed
                     .contains(&a.id)
                     .cmp(&lapsed.contains(&b.id))
+                    // `friendship-asks-the-neutral`: then a Neutral rival, who
+                    // may be Unfriendly next turn. Equal (so unchanged) off.
+                    .then_with(|| {
+                        self.neutral_rival_may_be_asked(g, pid, a.id)
+                            .cmp(&self.neutral_rival_may_be_asked(g, pid, b.id))
+                    })
                     // `score-seat-keeps-friends`: the nearest neighbour next.
                     // Equal (so unchanged) off.
                     .then_with(|| {
@@ -388,23 +412,35 @@ impl AdvancedAi {
             }
             return;
         };
-        if g.apply(
-            pid,
-            &Action::ProposeDeal {
-                player: partner,
-                give_gold: 0.0,
-                request_gold: 0.0,
-                open_borders: false,
-                friendship: true,
-                peace: false,
-                alliance: None,
-            },
-        )
-        .is_ok()
-            && self.journal().wants(crate::reasoning::Level::Decision)
-        {
+        // `friendship-asks-the-neutral`: false with the gene off.
+        let neutral = self.neutral_rival_may_be_asked(g, pid, partner);
+        let offered = g
+            .apply(
+                pid,
+                &Action::ProposeDeal {
+                    player: partner,
+                    give_gold: 0.0,
+                    request_gold: 0.0,
+                    open_borders: false,
+                    friendship: true,
+                    peace: false,
+                    alliance: None,
+                },
+            )
+            .is_ok();
+        if offered && neutral {
+            self.neutral_friendships_asked
+                .borrow_mut()
+                .insert(partner, g.turn);
+        }
+        if offered && self.journal().wants(crate::reasoning::Level::Decision) {
             let civ = g.players[partner].civ.clone();
-            if keeps_friends {
+            if neutral {
+                think!(self.journal(), Diplomacy, Decision,
+                    "Offering friendship to {civ}";
+                    "friendship-asks-the-neutral: they read Neutral, and most rivals turn \
+                     Unfriendly the turn after we meet; a friend may not declare war on us");
+            } else if keeps_friends {
                 let tiles = Self::score_friend_distance(g, pid, partner);
                 let power = g.military_power(partner);
                 think!(self.journal(), Diplomacy, Decision,

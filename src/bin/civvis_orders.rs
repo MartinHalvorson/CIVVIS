@@ -10700,6 +10700,10 @@ fn main() {
     // board. It must therefore survive `--fresh-board` just like the peace and
     // treasury handoffs above.
     let mut host_city_attack_cooldowns = HostCityAttackCooldowns::default();
+    // Replan frames can export an empty `buildable: []` menu while Civ VI's
+    // queue transitions; keep the same turn's last non-empty host menu so the
+    // positive production gate does not drop mid-turn.
+    let mut host_city_buildable_menus = HostCityBuildableMenus::default();
     // The export reads a rival city's fire only while it is in sight; the
     // board rebuilt each turn keeps the last reading. See `CityFireMemory`.
     let mut host_city_fire = civvis::mirror::CityFireMemory::default();
@@ -10731,7 +10735,8 @@ fn main() {
                 "{{\"turn\":{},\"orders\":[],\"note\":\"no revealed terrain or no state yet\"}}",
                 want.unwrap_or(0)
             ),
-            Some((snapshot, state)) => {
+            Some((snapshot, mut state)) => {
+                host_city_buildable_menus.carry_or_record(&mut state);
                 let (mirror_players, mirror_turns) = mirror_setup(&state, players, max_turns);
                 host_city_attack_cooldowns.observe(&state);
                 // Read replacements before settlement consumes the prior turn's

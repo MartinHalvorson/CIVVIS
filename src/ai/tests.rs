@@ -3137,6 +3137,49 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
             "one host rejection must return this city to ordinary production instead of trying every other wonder"
         );
     assert!(refused.cities[&city].queue.is_empty());
+
+    let mut at_war = Game::new_full(2, 24, 16, 91_772, 120, 0, false);
+    let settler = at_war
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| at_war.units[unit].kind == "settler")
+        .unwrap();
+    at_war
+        .apply(0, &Action::FoundCity { unit: settler })
+        .unwrap();
+    let war_city = at_war.player_city_ids(0)[0];
+    let techs: Vec<Name> = at_war.rules.techs.keys().cloned().collect();
+    let civics: Vec<Name> = at_war.rules.civics.keys().cloned().collect();
+    at_war.players[0].techs.extend(techs);
+    at_war.players[0].civics.extend(civics);
+    for position in at_war.cities[&war_city].owned_tiles.clone() {
+        if position == at_war.cities[&war_city].pos {
+            continue;
+        }
+        let tile = at_war.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("desert");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    at_war.players[0].live_great_person_activation_needs.push(
+        crate::game::LiveGreatPersonActivationNeed {
+            kind: "engineer".to_string(),
+            individual: Some("imhotep".to_string()),
+            required_district: None,
+            ..crate::game::LiveGreatPersonActivationNeed::default()
+        },
+    );
+    at_war.at_war.insert((0, 1));
+    at_war.at_war.insert((1, 0));
+    assert!(
+        !ai.prioritize_live_great_person_activation(&mut at_war, 0),
+        "wonder-rushing Great Engineers must not start a brand-new wonder during a major war"
+    );
+    assert!(at_war.cities[&war_city].queue.is_empty());
 }
 
 #[test]
