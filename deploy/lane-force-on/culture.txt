@@ -25,6 +25,7 @@ culture-faith-site-per-theater-3
 culture-bank-holds-the-counterweight
 band-bank-bars-people-under-fire
 band-plays-its-stage
+band-plays-the-stage-at-hand
 band-plays-what-it-can-reach
 band-stall-bars-no-host
 war-kills-the-bands-2
