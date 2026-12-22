@@ -116,6 +116,20 @@ class AdditionsTest(unittest.TestCase):
         self.assertEqual(lane_force.additions([extension], [base], screen_gene=base)[0], [])
         self.assertEqual(lane_force.additions([extension], [base], screen_gene=extension)[0], [])
 
+    def test_nearby_concerts_reach_only_the_culture_seat(self):
+        tag = "band-plays-the-stage-at-hand"
+        deploy = REPO / "deploy"
+        host = lane_force.parse((deploy / "live-force-on.txt").read_text(encoding="utf-8"))
+        hotseat = lane_force.parse((deploy / "hotseat-force-on.txt").read_text(encoding="utf-8"))
+        for base in (host, host + hotseat):
+            self.assertNotIn(tag, base)
+            lanes = {lane for lane in lane_force.lane_files()
+                     if tag in lane_force.additions(lane_force.read(lane), base)[0]}
+            self.assertEqual(lanes, {"culture"})
+            culture = lane_force.read("culture")
+            for skip in ({"without": [tag]}, {"screen_gene": tag}):
+                self.assertNotIn(tag, lane_force.additions(culture, base, **skip)[0])
+
     def test_one_version_of_a_family(self):
         # The run's own version wins; so does the first version the file lists.
         added, notes = lane_force.additions(
