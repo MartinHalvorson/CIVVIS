@@ -2815,6 +2815,12 @@ pub struct CityStateRoster {
 }
 
 /// Every ruleset file the engine ships, by the name a mod overlay uses.
+///
+/// The non-wasm table keeps direct `../data/*.json` paths so
+/// `tools/rules_fingerprint.py` reads the authoritative list verbatim; the
+/// `wasm32` build embeds whitespace-minified copies from `build.rs` whose
+/// parsed values and `source_fingerprint()` are identical.
+#[cfg(not(target_arch = "wasm32"))]
 pub const DATA_FILES: [(&str, &str); 31] = [
     ("terrains", include_str!("../data/terrains.json")),
     ("features", include_str!("../data/features.json")),
@@ -2850,6 +2856,134 @@ pub const DATA_FILES: [(&str, &str); 31] = [
         include_str!("../data/historic_moments.json"),
     ),
     ("city_states", include_str!("../data/city_states.json")),
+];
+
+#[cfg(target_arch = "wasm32")]
+pub const DATA_FILES: [(&str, &str); 31] = [
+    (
+        "terrains",
+        include_str!(concat!(env!("OUT_DIR"), "/data/terrains.json")),
+    ),
+    (
+        "features",
+        include_str!(concat!(env!("OUT_DIR"), "/data/features.json")),
+    ),
+    (
+        "resources",
+        include_str!(concat!(env!("OUT_DIR"), "/data/resources.json")),
+    ),
+    (
+        "improvements",
+        include_str!(concat!(env!("OUT_DIR"), "/data/improvements.json")),
+    ),
+    (
+        "units",
+        include_str!(concat!(env!("OUT_DIR"), "/data/units.json")),
+    ),
+    (
+        "districts",
+        include_str!(concat!(env!("OUT_DIR"), "/data/districts.json")),
+    ),
+    (
+        "buildings",
+        include_str!(concat!(env!("OUT_DIR"), "/data/buildings.json")),
+    ),
+    (
+        "wonders",
+        include_str!(concat!(env!("OUT_DIR"), "/data/wonders.json")),
+    ),
+    (
+        "great_people",
+        include_str!(concat!(env!("OUT_DIR"), "/data/great_people.json")),
+    ),
+    (
+        "governors",
+        include_str!(concat!(env!("OUT_DIR"), "/data/governors.json")),
+    ),
+    (
+        "projects",
+        include_str!(concat!(env!("OUT_DIR"), "/data/projects.json")),
+    ),
+    (
+        "techs",
+        include_str!(concat!(env!("OUT_DIR"), "/data/techs.json")),
+    ),
+    (
+        "civics",
+        include_str!(concat!(env!("OUT_DIR"), "/data/civics.json")),
+    ),
+    (
+        "governments",
+        include_str!(concat!(env!("OUT_DIR"), "/data/governments.json")),
+    ),
+    (
+        "policies",
+        include_str!(concat!(env!("OUT_DIR"), "/data/policies.json")),
+    ),
+    (
+        "promotions",
+        include_str!(concat!(env!("OUT_DIR"), "/data/promotions.json")),
+    ),
+    (
+        "modifiers",
+        include_str!(concat!(env!("OUT_DIR"), "/data/modifiers.json")),
+    ),
+    (
+        "beliefs",
+        include_str!(concat!(env!("OUT_DIR"), "/data/beliefs.json")),
+    ),
+    (
+        "civs",
+        include_str!(concat!(env!("OUT_DIR"), "/data/civs.json")),
+    ),
+    (
+        "agendas",
+        include_str!(concat!(env!("OUT_DIR"), "/data/agendas.json")),
+    ),
+    (
+        "difficulties",
+        include_str!(concat!(env!("OUT_DIR"), "/data/difficulties.json")),
+    ),
+    (
+        "cheat_scale",
+        include_str!(concat!(env!("OUT_DIR"), "/data/cheat_scale.json")),
+    ),
+    (
+        "speeds",
+        include_str!(concat!(env!("OUT_DIR"), "/data/speeds.json")),
+    ),
+    (
+        "goody_huts",
+        include_str!(concat!(env!("OUT_DIR"), "/data/goody_huts.json")),
+    ),
+    (
+        "eras",
+        include_str!(concat!(env!("OUT_DIR"), "/data/eras.json")),
+    ),
+    (
+        "wmds",
+        include_str!(concat!(env!("OUT_DIR"), "/data/wmds.json")),
+    ),
+    (
+        "tree_effects",
+        include_str!(concat!(env!("OUT_DIR"), "/data/tree_effects.json")),
+    ),
+    (
+        "disasters",
+        include_str!(concat!(env!("OUT_DIR"), "/data/disasters.json")),
+    ),
+    (
+        "dedications",
+        include_str!(concat!(env!("OUT_DIR"), "/data/dedications.json")),
+    ),
+    (
+        "historic_moments",
+        include_str!(concat!(env!("OUT_DIR"), "/data/historic_moments.json")),
+    ),
+    (
+        "city_states",
+        include_str!(concat!(env!("OUT_DIR"), "/data/city_states.json")),
+    ),
 ];
 
 fn add_effects(target: &mut BTreeMap<String, f64>, source: &BTreeMap<String, f64>) {
