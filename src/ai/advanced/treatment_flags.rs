@@ -445,6 +445,10 @@ impl AdvancedAi {
         /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
+        /// as Neutral is asked for a friendship too; see
+        /// `advanced/friendship_asks_the_neutral.rs`.
+        friendship_asks_the_neutral => enable_friendship_asks_the_neutral, disable_friendship_asks_the_neutral;
         /// Opt-in gene `fog-yields-to-a-stranded-settler-2`; see
         /// [`Self::fog_yields_to_a_stranded_settler_2`].
         fog_yields_to_a_stranded_settler_2 => enable_fog_yields_to_a_stranded_settler_2, disable_fog_yields_to_a_stranded_settler_2;
@@ -822,10 +826,6 @@ impl AdvancedAi {
         /// seat's next Settler before the first Shrine and Prayers; see
         /// `advanced/religion_seat_third_city_first.rs`.
         religion_seat_third_city_first => enable_religion_seat_third_city_first, disable_religion_seat_third_city_first;
-        /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
-        /// as Neutral is asked for a friendship too; see
-        /// `advanced/friendship_asks_the_neutral.rs`.
-        friendship_asks_the_neutral => enable_friendship_asks_the_neutral, disable_friendship_asks_the_neutral;
         /// Opt-in gene `refused-friendship-waits`: a major that refused our
         /// friendship is not asked again for ten turns; see
         /// `advanced/refused_friendship_waits.rs`.
