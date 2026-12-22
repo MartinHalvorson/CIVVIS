@@ -1710,6 +1710,13 @@ def git_output(repo: Path, *args: str) -> str:
 PGO_TRAINING_GAMES = 3
 PGO_TRAINING_SEED = 26_081_900
 
+# A panic ends the pinned binary at once instead of unwinding. A panicking
+# game ends its segment either way (the work pool re-raises it), and without
+# landing pads the compiler lays the rest out tighter.
+# Measured 2026-12-22 on mbp-m5-pro-64, both arms profile-guided, 15 pairs of
+# 3 games: identical games, 1.8% fewer cycles, 2.9% fewer instructions.
+PINNED_BUILD_ENV = {"CARGO_PROFILE_RELEASE_PANIC": "abort"}
+
 
 def llvm_profdata() -> Path | None:
     """The toolchain's own `llvm-profdata` (rustup's `llvm-tools`), or None."""
@@ -1798,7 +1805,8 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
         try:
             shutil.rmtree(work, ignore_errors=True)
             run_checked(build, cwd=source_dir, description="build instrumented gene_screen",
-                        env={"RUSTFLAGS": f"-Cprofile-generate={raw}", "CARGO_TARGET_DIR": str(instrumented)})
+                        env={**PINNED_BUILD_ENV, "RUSTFLAGS": f"-Cprofile-generate={raw}",
+                             "CARGO_TARGET_DIR": str(instrumented)})
             run_checked([str(instrumented / "release" / "gene_screen"), "--games", str(PGO_TRAINING_GAMES),
                          "--start-seed", str(PGO_TRAINING_SEED), "--jobs", "1", "--quiet",
                          "--victory-mask", VICTORY_MASK,
@@ -1807,7 +1815,7 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
             run_checked([str(tool), "merge", "-o", str(merged), str(raw)], cwd=source_dir,
                         description="merge gene_screen's profile")
             run_checked(build, cwd=source_dir, description="build pinned gene_screen",
-                        env={"RUSTFLAGS": f"-Cprofile-use={merged}"})
+                        env={**PINNED_BUILD_ENV, "RUSTFLAGS": f"-Cprofile-use={merged}"})
             prune_pinned_build_intermediates(source_dir)
             return "pgo"
         except (SchedulerError, OSError) as error:
@@ -1816,7 +1824,7 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
         finally:
             # The instrumented build is several gigabytes and is not needed again.
             shutil.rmtree(instrumented, ignore_errors=True)
-    run_checked(build, cwd=source_dir, description="build pinned gene_screen")
+    run_checked(build, cwd=source_dir, description="build pinned gene_screen", env=PINNED_BUILD_ENV)
     prune_pinned_build_intermediates(source_dir)
     return "plain"
 
