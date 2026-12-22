@@ -15,6 +15,7 @@ import unittest
 ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
 APP = (ASSETS / "app.js").read_text(encoding="utf-8")
 PALETTE = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+SETUP = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
 
 
 def between(source, start, end):
@@ -31,7 +32,11 @@ let state, TMAP, RULES;
 ) + between(
     APP, "function falloutStrength(", "// The ☢ glyph"
 ) + between(
+    APP, "function planetGpuMapFaceCoords(", "function planetGpuMapFaceGeometry("
+) + between(
     APP, "function planetGpuMapDirtyCells(", "// --- marks"
+) + between(
+    SETUP, "// ---- The globe's painted ground, a square at a time", "// \u2500\u2500 deferred cross-file init"
 )
 
 
@@ -255,6 +260,7 @@ const DPR=1, PLANET_STRATEGIC_DETAIL_SCALE=.3, PLANET_STRATEGIC_INRADIUS=10,
       SHOW_RESOURCES=true, RESOURCE_DISPLAY="all", SHOW_ARTIFACT_SITES=false,
       PLANET_FLOODPLAIN_FEATURES=new Set(["floodplains"]);
 let cam={scale:1,rot:0}, cameraZoom=null, dragState=null, touchGesture=null, cameraFlight=null, cx={};
+let planetGpuMapTexture=null, gpuNeedsSettledPaint=false;
 const main=cx, PLANET_GPU_MAP_STATS={markPaints:0,bakeMs:0,markMs:0};
 const FINE=()=>false, shouldDrawResourceBadges=()=>true,
       districtBuildingsByTile=()=>new Map(), isNaturalWonder=()=>false,
@@ -318,6 +324,40 @@ assert.equal(peakMarkPixels, size * size);
 assert.equal(map.markCanvas.width, 1);
 assert.equal(map.markCanvas.height, 1);
 assert.deepEqual(ops.at(-1), ["mip"]);
+
+// 3. Another size: a sheet of its own, a row at a time, and the marks there serve until it is whole.
+let made=0; const dropped=[];
+planetGpuMapTexture=()=>"sheet"+(++made); gl.deleteTexture=t=>dropped.push(t);
+let clock=performance.now()+1000; performance.now=()=>clock;
+const paintMark=planetGpuMapPaintMark; planetGpuMapPaintMark=(...a)=>{ clock+=1; paintMark(...a); };
+const before=map.marks_, bigger={...frame, radius:1333}; ops.length=0; painted.length=0;
+assert.equal(planetGpuMapMarks(gl, map, bigger), "");
+assert.equal(map.marks_, before); assert.ok(map.marksAhead.asked===before.asked*2);
+assert.ok(painted.length>0 && painted.length<60); assert.ok(gpuNeedsSettledPaint);
+// A mark that changes while the new sheet is made is right in the sheet on show, and in the new one.
+state={...state, turn:7, map:{tiles:state.map.tiles.map((t,i)=>i===0 ? {...t, improvement:"mine"} : t)}};
+for (let i=0; i<20 && map.marksAhead; i++) assert.equal(planetGpuMapMarks(gl, map, bigger), "");
+assert.equal(map.marksAhead, null); assert.equal(map.marks, "sheet1"); assert.deepEqual(dropped, [1]);
+assert.equal(map.marks_.asked, before.asked*2); assert.equal(map.marks_.slotOf.size, 60); assert.ok(map.marks_.serial>before.serial);
+assert.equal(map.marks_.keyOf.get("0,0"), map.markKeys.wanted.find(item=>item.tileKey==="0,0").markKey);
+assert.equal(map.marks_.state, state);
+painted.length=0; planetGpuMapMarks(gl, map, bigger); assert.deepEqual(painted, []);
+// Zoomed back out before a sheet is done: it is dropped, and its texture with it.
+planetGpuMapMarks(gl, map, {...frame, radius:2700}); assert.ok(map.marksAhead);
+planetGpuMapMarks(gl, map, {...frame, radius:10, scale:.1}); assert.equal(map.marksAhead, null); assert.deepEqual(dropped, [1, "sheet2"]);
+
+// A zoom through size after size from afar, no marks yet: the sheet begun is the one that is shown.
+const held=map.marks_; map.marks_=null; cameraZoom={}; painted.length=0;
+let zoomed=1300, frames=0; do { assert.equal(planetGpuMapMarks(gl, map, {...frame, radius:zoomed}), ""); zoomed*=1.5; frames++; } while (map.marksAhead);
+assert.equal(painted.length, 60); assert.ok(frames>1 && frames<6, frames); assert.equal(map.marks_.asked, 32);
+cameraZoom=null; clock+=1000; map.marks_=held;
+
+// 4. A jump to quite other tiles: no mark is placed past the end of the sheet.
+const sheet=map.marks_;
+state={...state, turn:8, map:{tiles:state.map.tiles.map(t=>({pos:[t.pos[0]+100,0], terrain:"grass", hills:true}))}};
+map.cellIndex=new Map(state.map.tiles.map((t,i)=>[key(t.pos),i]));
+planetGpuMapMarks(gl, map, bigger); assert.equal(map.marks_, sheet); assert.equal(sheet.slotOf.size, 60);
+assert.ok([...sheet.slotOf.values()].every(slot=>slot<sheet.capacity)); assert.equal(new Set(sheet.slotOf.values()).size, 60);
 """)
 
     def test_lean_face_size_uses_half_octave_steps_and_idle_marks_shrink_to_1x1(self):
@@ -381,7 +421,7 @@ const gl = { TEXTURE_CUBE_MAP_POSITIVE_X: 10, RGBA: 6408, UNSIGNED_BYTE: 5121,
   },
   texSubImage2D(face, l, x, y) { uploads.push(["sub", face, x, y]); },
   generateMipmap() { uploads.push(["mip"]); } };
-const context = { setTransform() {}, clearRect() {}, save() {}, restore() {} };
+const context = { setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {} };
 const map = { maxCube: 256, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
   faceContext: context, patchContext: context, cells: [{nbrs: []}, {nbrs: []}],
   cellIndex: new Map([["0,0", 0], ["1,0", 1]]) };
@@ -400,7 +440,7 @@ planetGpuMapBakeLines(gl, map, frame);
 assert.equal(cx, main);
 assert.deepEqual(paintedFaces, [0]);
 assert.deepEqual(geoFaces, [0]);
-assert.deepEqual([...map.bake.pendingFaces].sort(), [1, 2, 3, 4, 5]);
+assert.deepEqual([...map.bake.pending].map(square => square.face), [1, 2, 3, 4, 5]);
 assert.deepEqual(uploads.splice(0), [
   ["paint", 10], ["null", 11, 128, 128, null], ["null", 12, 128, 128, null],
   ["null", 13, 128, 128, null], ["null", 14, 128, 128, null], ["null", 15, 128, 128, null], ["mip"]
@@ -422,9 +462,114 @@ assert.deepEqual(paintedFaces, [0]);
 const rotated = { ...frame, basis: {out: [-1, 0, 0]} };
 planetGpuMapBakeLines(gl, map, rotated);
 assert.deepEqual(paintedFaces, [0, 1]);
-assert.equal(map.bake.pendingFaces.has(1), false);
-assert.deepEqual(uploads.splice(0), [["paint", 11], ["mip"]]);
+assert.equal([...map.bake.pending].some(square => square.face === 1), false);
+assert.deepEqual(uploads.splice(0), [["sub", 11, 0, 0], ["mip"]]);
 assert.equal(map.faceCanvas.width, 1);
+""")
+
+    def test_squares_tile_the_globe_and_only_those_on_the_stage_show(self):
+        self.check_js("""
+const MAPW = 1000, MAPH = 700;
+for (const [size, side] of [[256, 1], [512, 1], [768, 2], [1024, 2], [2048, 4]]) {
+  const squares = planetGpuMapSquares(size);
+  assert.equal(squares.length, 6 * side * side);
+  assert.equal(squares.reduce((area, square) => {
+    const {x0, y0, x1, y1} = planetGpuMapSquareRect(square, size);
+    assert.ok(x1 - x0 <= 512 && y1 - y0 <= 512);
+    return area + (x1 - x0) * (y1 - y0);
+  }, 0), 6 * size * size);
+}
+// Every point of the globe that is on the stage lies in a square that shows.
+const squares = planetGpuMapSquares(2048), n = 4;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = v => v.map(x => x / Math.hypot(...v));
+for (const radius of [200, 500, 900, 3000]) for (const out of [[1, 0, 0], unit([1, 1, 1]), unit([-2, 1, .3]), unit([0, -1, 5])]) {
+  const right = unit(Math.abs(out[2]) < .9 ? [-out[1], out[0], 0] : [0, -out[2], out[1]]);
+  const up = [out[1] * right[2] - out[2] * right[1], out[2] * right[0] - out[0] * right[2], out[0] * right[1] - out[1] * right[0]];
+  const frame = {radius, centerX: 420, centerY: 350, basis: {out}};
+  const shown = new Set(squares.filter(square => planetGpuMapSquareShows(square, frame)));
+  if (radius >= 900) assert.ok(shown.size < squares.length / 2, `${radius}: ${shown.size}`);
+  for (let i = 0; i < 4000; i++) {
+    const z = 1 - (2 * i + 1) / 4000, ring = Math.sqrt(1 - z * z), turn = i * 2.399963;
+    const point = [ring * Math.cos(turn), ring * Math.sin(turn), z];
+    if (dot(point, out) <= 0) continue;
+    const x = frame.centerX + radius * dot(point, right), y = frame.centerY - radius * dot(point, up);
+    if (x < 0 || y < 0 || x > MAPW || y > MAPH) continue;
+    let face = 0, major = -Infinity, at;
+    for (let f = 0; f < 6; f++) { const c = planetGpuMapFaceCoords(f, ...point); if (c[0] > major) { major = c[0]; face = f; at = c; } }
+    const place = v => Math.min(n - 1, Math.floor((Math.atan2(v, major) / (Math.PI / 2) + .5) * n));
+    assert.ok(shown.has(squares[(face * n + place(at[2])) * n + place(at[1])]), `radius ${radius}, face ${face}`);
+  }
+}
+""")
+
+    def test_a_zoom_paints_a_sharper_ground_a_few_squares_at_a_time_and_then_swaps_it_in(self):
+        self.check_js("""
+let clock = 0;
+const performance = {now: () => clock};
+const setTimeout = (later, ms) => { asked = {later, ms}; return 1; }, clearTimeout = () => { asked = null; };
+let asked = null, gpuNeedsSettledPaint = false;
+const MAPW = 1000, MAPH = 700, DPR = 1, PLANET_STRATEGIC_DETAIL_SCALE = .3, SKY_MARKERS = 10,
+      PLANET_GPU_MAP_SETTLE_MS = 600, PLANET_GPU_MAP_REBAKE_DRIFT = .02, PLANET_GPU_MAP_MOVING_DRIFT = .25,
+      PLANET_GPU_MAP_MOVING_REBAKE_MS = 300;
+let cameraZoom = null, cameraFlight = null, touchGesture = null, cx = {};
+const main = cx, PLANET_GPU_MAP_STATS = {faceBakes: 0, fullBakes: 0, bakeMs: 0, lineMs: 0};
+const planetGpuMapFaceSize = radius => radius < 500 ? 512 : radius < 1500 ? 1024 : 4096;
+const live = new Set([1]); let made = 1, bound = 0, mips = 0; const uploads = [];
+const planetGpuMapTexture = () => { live.add(++made); return bound = made; };
+const gl = {TEXTURE_CUBE_MAP_POSITIVE_X: 10, bindTexture(target, texture) { assert.ok(live.has(texture)); bound = texture; },
+  pixelStorei() {}, texImage2D() {}, deleteTexture(texture) { assert.ok(live.delete(texture)); }, generateMipmap() { mips++; },
+  texSubImage2D(face, l, x, y, w, h) { uploads.push([bound, face - 10, x, y, w, h]); }};
+const context = {setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}};
+const map = {maxCube: 2048, lines: 1, faceCanvas: {width: 1, height: 1}, patchCanvas: {width: 1, height: 1},
+  faceContext: context, patchContext: context, cells: [{nbrs: []}], cellIndex: new Map([["0,0", 0]])};
+const planetGpuMapFaceGeometry = (m, bake, face) => ({byIndex: new Map(face === 0 ? [[0, {box: [-3, -3, -1, -1]}]] : []), reach: 1});
+const planetGpuMapFaceEntries = (m, g, box) => box || "all";
+let cost = 0; function planetGpuMapPaintGround() { assert.equal(cx, context); clock += cost; }
+const frameAt = radius => ({radius, scale: radius / 500, spectator: true, centerX: 500, centerY: 350, basis: {out: [1, 0, 0]}});
+const draw = radius => { gpuNeedsSettledPaint = false; const answer = planetGpuMapBakeLines(gl, map, frameAt(radius)); assert.equal(cx, main); return answer; };
+state = {seed: 7, turn: 1, map: {tiles: [{pos: [0, 0]}]}};
+TMAP = new Map();
+
+// The first ground is painted whole.
+assert.equal(draw(400), ""); assert.equal(map.bake.faceSize, 512); assert.equal(PLANET_GPU_MAP_STATS.fullBakes, 1);
+const first = map.bake;
+
+// A zoom under way: the old ground serves, and squares cost no more than their time.
+clock = 1000; cost = 5; cameraZoom = {}; uploads.length = 0; mips = 0;
+assert.equal(draw(800), "");
+assert.equal(map.bake, first); assert.equal(map.ahead.faceSize, 512, "half as sharp while the camera moves");
+assert.equal(uploads.length, 2); assert.ok(uploads.every(([texture]) => texture === map.ahead.texture)); assert.equal(mips, 0);
+assert.ok(gpuNeedsSettledPaint);
+
+// A turn passes meanwhile: the ground on show gets it at once, the one being made when it takes over.
+state = {...state, turn: 2, map: {tiles: [{pos: [0, 0], owner: 3}]}};
+assert.equal(draw(800), "");
+assert.ok(uploads.some(([texture, face, x, y, w]) => texture === 1 && face === 0 && w < 20));
+for (let i = 0; i < 6 && map.ahead; i++) assert.equal(draw(800), "");
+assert.equal(map.ahead, null); assert.notEqual(map.bake, first); assert.equal(map.bake.radius, 800);
+assert.equal(map.bake.turn, 2); assert.equal(map.bake.tiles, state.map.tiles);
+assert.deepEqual([...live], [map.lines]);
+assert.ok(uploads.some(([texture, face, x, y, w]) => texture === map.lines && face === 0 && w < 20), "the turn's change is in it");
+assert.equal(asked?.ms, 620, "the sharp ground is asked for once the camera has stopped");
+
+// Stopped: as sharp as the camera asks, only what is on the stage; the rest waits for the camera to turn.
+cameraZoom = null; clock += 1000; uploads.length = 0;
+for (let i = 0; i < 20 && (i === 0 || map.ahead); i++) assert.equal(draw(800), "");
+assert.equal(map.bake.faceSize, 1024); assert.equal(asked, null); assert.equal(gpuNeedsSettledPaint, false);
+const waiting = map.bake.pending.size; assert.ok(waiting > 0);
+uploads.length = 0; assert.equal(draw(800), ""); assert.deepEqual(uploads, []);
+planetGpuMapBakeLines(gl, map, {...frameAt(800), basis: {out: [-1, 0, 0]}});
+assert.ok(uploads.length > 0 && map.bake.pending.size < waiting);
+
+// Zoomed so far that the ground on show would be a smear: the cells are inked one by one meanwhile.
+cameraZoom = {}; clock += 1000;
+assert.equal(draw(3000), "");
+assert.equal(draw(9000), "zooming");
+// Another world is never shown on this one's ground.
+cameraZoom = null; clock += 1000; state = {...state, seed: 8};
+assert.equal(draw(800), ""); assert.equal(map.ahead, null); assert.equal(map.bake.pending.size, 0);
+assert.deepEqual([...live], [map.lines]);
 """)
 
     def test_both_stages_of_every_program_give_a_shared_uniform_one_precision(self):
