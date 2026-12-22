@@ -582,8 +582,11 @@ to one another), so a change to Home's table is a change to Tournaments'.
 Tournaments gives the table a narrower column than Home's page does (690px
 on a 1280px laptop), so in a card narrower than the table's one line a
 column's name takes more lines and the cells a little less padding: the four
-kinds of game stand side by side with nothing to scroll in any card of 600px
-or more, on either page, and on a phone they scroll under the players' names.
+kinds of game stand side by side with nothing to scroll in any card of 680px
+or more, on either page. A narrower card, a phone's, puts each margin under
+its figure and each player's stars after its note, and still shows all four.
+Until 2026-12-22 a phone showed the names alone, and the ratings were
+scrolled to. Under the table are the marks that are on it and what they say.
 
 On every Elo table, a margin of error over 200 is white, as its figure is,
 and one of 200 or under stays grey: the white ones mark the figures that are
