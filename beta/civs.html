@@ -594,8 +594,12 @@
      a tooltip, and the table under the chart holds them all. */
   .civ-plot { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 150px; margin-top: 4px; padding-top: 20px; border-bottom: 1px solid var(--border-strong); }
   .civ-col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; height: 100%; outline: none; cursor: default; }
-  .civ-cap { margin-bottom: 3px; color: #fff; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .civ-bar { width: min(24px, 72%); min-height: 1px; border-radius: 4px 4px 0 0; background: #3b97d6; transition: background-color 120ms ease; }
+  /* The figure stands over whichever reaches higher, its column or the
+     column's interval (`bottom`, set with them), so the whisker never runs
+     through the digits; and the column keeps its height whatever stands on
+     it (`flex: none`). */
+  .civ-cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .civ-bar { flex: none; width: min(24px, 72%); min-height: 1px; border-radius: 4px 4px 0 0; background: #3b97d6; transition: background-color 120ms ease; }
   .civ-col.is-clipped .civ-bar { border-top: 2px dashed rgba(255, 255, 255, 0.85); }
   .civ-ci { position: absolute; left: 50%; width: 1.5px; margin-left: -0.75px; background: rgba(255, 255, 255, 0.55); pointer-events: none; }
   .civ-ci::before, .civ-ci::after { content: ""; position: absolute; left: -2.5px; width: 6.5px; height: 1px; background: rgba(255, 255, 255, 0.55); }
@@ -1533,19 +1537,32 @@
           const clipped = b.games > 0 && rates[i] > top;
           const col = el("div", "civ-col" + (b.games < FEW ? " is-few" : "") + (clipped ? " is-clipped" : ""));
           const name = (words.name || spanName)(b.span);
-          col.append(el("span", "civ-cap", b.games ? pct(rates[i]) : "\u2014"));
+          // One scale for the column, its interval and the hairline: a share
+          // of the column's own height, which is the plot's less the 20px
+          // kept over it for the figures. Until 2026-12-22 the whisker was
+          // measured as the hairline is, on `100% - 20px`, but inside the
+          // column, which is that height already: every interval stood at
+          // 109/129 of its place, a sixth too low against its own column.
+          // And the figure was a flex item over the column, so a column
+          // within 20px of the top was squeezed to make room for it.
+          const cap = el("span", "civ-cap", b.games ? pct(rates[i]) : "\u2014");
+          col.append(cap);
           const bar = el("span", "civ-bar");
-          bar.style.height = b.games ? Math.min(100, (100 * rates[i]) / top).toFixed(1) + "%" : "0";
+          const height = b.games ? Math.min(1, rates[i] / top) : 0;
+          bar.style.height = (100 * height).toFixed(1) + "%";
           col.append(bar);
           const ci = wilson(b.wins, b.games);
+          let over = height;
           if (ci) {
             const lo = Math.min(1, ci[0] / top), hi = Math.min(1, ci[1] / top);
             const whisker = el("span", "civ-ci");
             whisker.setAttribute("aria-hidden", "true");
-            whisker.style.bottom = "calc(" + lo.toFixed(4) + " * (100% - 20px))";
-            whisker.style.height = "calc(" + Math.max(0.01, hi - lo).toFixed(4) + " * (100% - 20px))";
+            whisker.style.bottom = (100 * lo).toFixed(2) + "%";
+            whisker.style.height = (100 * Math.max(0.01, hi - lo)).toFixed(2) + "%";
             col.append(whisker);
+            over = Math.max(over, hi);
           }
+          cap.style.bottom = "calc(" + (100 * over).toFixed(2) + "% + 3px)";
           tipped(col, b.games ? pct(rates[i]) : "No " + many, words.when(b.span) + ": CIVVIS won " + fmt(b.wins) + " of " + plural(b.games, one, many) + ciText(b.wins, b.games) + ".");
           plot.append(col);
           const bin = el("span", "civ-bin");

@@ -1088,5 +1088,28 @@ class TheSnapshots(unittest.TestCase):
             self.assertTrue(type(turn) is int and type(through) is int and 0 <= turn <= through, key)
 
 
+
+class TheIntervalStandsOnItsColumnsScale(unittest.TestCase):
+    """2026-12-22: the 95% whisker of a column was measured as the hairline
+    is, on `100% - 20px`, but inside the column, which is that height already,
+    so every interval stood at 109/129 of its place: 42 wins in 529 games
+    (5.9% to 10.5%) was drawn as 5.0% to 8.9% against its own column. The
+    figure over a column was a flex item, so the tallest column was squeezed
+    to fit it, and the whisker ran through its digits."""
+
+    def test_the_whisker_is_a_share_of_the_columns_own_height(self):
+        self.assertIn('            whisker.style.bottom = (100 * lo).toFixed(2) + "%";\n', PAGE)
+        self.assertIn('            whisker.style.height = (100 * Math.max(0.01, hi - lo)).toFixed(2) + "%";\n', PAGE)
+        # Only the hairline, a child of the plot and not of a column, is
+        # measured on the plot less the 20px kept over the columns.
+        self.assertEqual(PAGE.count("(100% - 20px)"), 1)
+        self.assertIn('        ref.style.bottom = "calc(" + Math.min(1, all / top).toFixed(4) + " * (100% - 20px))";\n', PAGE)
+
+    def test_the_column_keeps_its_height_and_the_figure_clears_the_whisker(self):
+        self.assertIn("  .civ-bar { flex: none; width: min(24px, 72%);", PAGE)
+        self.assertIn("  .civ-cap { position: absolute; left: 50%; transform: translateX(-50%);", PAGE)
+        self.assertIn("            over = Math.max(over, hi);\n", PAGE)
+        self.assertIn('          cap.style.bottom = "calc(" + (100 * over).toFixed(2) + "% + 3px)";\n', PAGE)
+
 if __name__ == "__main__":
     unittest.main()
