@@ -170,6 +170,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -1421,7 +1422,12 @@ def for_page(page: str, data: dict | None) -> dict | None:
     if data is None:
         return data
     if LEVEL_PICKER in page:
-        return data if BUILD_TREE in page else {key: value for key, value in data.items() if key != "build_orders"}
+        drop = set()
+        if BUILD_TREE not in page:
+            drop.add("build_orders")
+        if 'id="res-side-tourney"' not in page:
+            drop.add("tournament_rates")
+        return data if not drop else {key: value for key, value in data.items() if key not in drop}
     out = {key: value for key, value in data.items() if key not in ("levels", "level", "tournament_rates", "build_orders")}
     deity = data.get("levels", {}).get(str(ranks.CIV6_RUNGS.index("deity") + 1))
     out["deity"] = {**deity, "name": "CIVVIS vs Deity AI"} if deity else None
@@ -1465,13 +1471,36 @@ def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    data = research(pathlib.Path(argv[1]))
     if len(argv) == 2:
+        data = research(pathlib.Path(argv[1]))
         json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
         print()
         return 0
     page = pathlib.Path(argv[2])
     text = page.read_text(encoding="utf-8")
+    if not SLOT.search(text):
+        print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
+        return 0
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "research_page.json"
+        if cache_path.is_file():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if data is None:
+            data = research(pathlib.Path(argv[1]))
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        data = research(pathlib.Path(argv[1]))
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

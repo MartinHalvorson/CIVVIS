@@ -5759,6 +5759,10 @@ pub struct AdvancedAi {
     /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friendship-asks-the-neutral`: a rival the host reads as Neutral is
+    /// asked for a friendship too, once, on the turn we meet it. See
+    /// `advanced/friendship_asks_the_neutral.rs`. Off by default.
+    friendship_asks_the_neutral: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -6670,6 +6674,9 @@ pub struct AdvancedAi {
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
+    /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
+    /// asked, by seat. Empty with the gene off.
+    neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,
@@ -9884,6 +9891,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friendship-asks-the-neutral`: see
+/// `advanced/friendship_asks_the_neutral.rs`.
+mod friendship_asks_the_neutral;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
