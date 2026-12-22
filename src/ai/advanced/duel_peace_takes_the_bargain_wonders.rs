@@ -1,6 +1,6 @@
 //! `duel-peace-takes-the-bargain-wonders`: in a two-player game at peace, a
 //! Domination seat takes the bargain wonders `cheapest-wonder-first` opens:
-//! a wonder its strongest cities finish within [`CHEAPEST_WONDER_TURNS`].
+//! a wonder one of its working cities finishes within [`DUEL_WONDER_TURNS`].
 //!
 //! The wonder arm refuses a Domination seat the score race outright ("a
 //! Domination contract needs production for its campaign, not a new race for
@@ -32,20 +32,41 @@
 //!   before the other claims, a Trader for an empty route, a Market). A gate
 //!   on the scorer alone would almost never fire, so the gene is also a claim.
 //!
-//! **What the gene does.** With the seat targeting Domination, exactly one
-//! other living major, no war with it, and `live-wonder-race` on (the
+//! **Which seats (2026-12-22).** The rule opened for a Domination target only,
+//! and the seat rarely keeps one. In a duel that only Conquest or Score can
+//! win, `stalled-conquest-takes-science` turns a quiet Domination seat to
+//! Score at turn 62: it did in 7 of the 8 Domination duels of 2026-12-22
+//! whose journals were read, and those 7 started 0 to 2 bargain wonders each.
+//! Playing for the tally closed the rule that wins it.
+//! `civvis-t12-20261222T093719Z` could finish Etemenanki in 5 to 10 turns in
+//! its capital from turn 60 on and never named it. A seat dealt Science,
+//! Culture, Religion or Diplomacy in the same lobby holds no target at all
+//! and was never covered. So in a lobby with only Conquest and Score the rule
+//! now opens for every target. In a lobby with another victory it still needs
+//! the Domination target.
+//!
+//! **How many (2026-12-22).** The claim held one wonder per six cities, in a
+//! city with 0.8 of the best Production, within twelve turns. In the
+//! simulated live duel at Prince and King, 400 maps the setting was not
+//! picked on, every city with 0.3 of the best Production racing one within
+//! 25 turns won 44.0% against 37.0% (paired z 3.4), with 14.1 wonders to 11.5
+//! and 1.10 cities lost to 1.55. Opening the rule to every target at the old
+//! limits was worth +1.5 points on 200 maps, within chance.
+//!
+//! **What the gene does.** With the seat targeting Domination, or any target
+//! in a lobby only Conquest or Score can win, exactly one other living
+//! major, no war with it, and `live-wonder-race` on (the
 //! bargain does not need `cheapest-wonder-first`, which the live controller
 //! deals at random as part of a trial bundle):
 //! - **The claim** (`claim_duel_bargain_wonder`, after the Diplomatic-point
 //!   wonder claim in `run_idle_queue_claims`). One city a turn starts the
-//!   wonder it finishes soonest, within [`CHEAPEST_WONDER_TURNS`]. The city
-//!   must hold at least [`CHEAPEST_WONDER_CITY_SHARE`] of the empire's best
+//!   wonder it finishes soonest, within [`DUEL_WONDER_TURNS`]. The city
+//!   must hold at least [`DUEL_WONDER_CITY_SHARE`] of the empire's best
 //!   Production and two buildings, the empire three cities. The wonder must
 //!   be no more than two eras behind the world's (or offered in this city by
 //!   the host's own build menu this turn) and done within 0.65 of the
-//!   turns left, and the empire's wonders in flight must stay under one lane
-//!   per six cities. Not on a Recovery plan, and not in a threatened or
-//!   struck city.
+//!   turns left. Every such city may hold one at the same time. Not on a
+//!   Recovery plan, and not in a threatened or struck city.
 //! - **What it yields to and displaces.** It yields to every claim the
 //!   Diplomatic-point wonder claim yields to: the early Settler floor,
 //!   Granary, Monument, deterrent, Trader, backlog Builder, capped Aqueduct
@@ -72,13 +93,27 @@ pub(crate) const DUEL_BARGAIN_MIN_CITIES: usize = 3;
 /// The share of the turns left a claimed wonder may take, as the wonder arm.
 const DUEL_BARGAIN_REMAINING_SHARE: f64 = 0.65;
 
+/// The most turns a claimed wonder may take. See the module, "How many".
+pub(crate) const DUEL_WONDER_TURNS: f64 = 25.0;
+
+/// The share of the empire's best Production a claiming city needs.
+const DUEL_WONDER_CITY_SHARE: f64 = 0.3;
+
 impl AdvancedAi {
-    /// Whether the bargain wonder race opens for this Domination seat: the
-    /// gene is on, the seat targets Domination, exactly one other major is
-    /// alive, and we are at peace with it.
+    /// Whether only Conquest or the tally can end this game. Every seat then
+    /// needs the tally, whatever lane it was dealt.
+    fn conquest_or_tally_only(g: &Game) -> bool {
+        let lobby = &g.victory_conditions;
+        lobby.score && !lobby.science && !lobby.culture && !lobby.religious && !lobby.diplomatic
+    }
+
+    /// Whether the bargain wonder race opens for this seat: the gene is on,
+    /// the seat targets Domination or only Conquest and the tally can end the
+    /// game, exactly one other major is alive, and we are at peace with it.
     pub(super) fn duel_peace_bargain_wonders(&self, g: &Game, pid: usize) -> bool {
         if !self.duel_peace_takes_the_bargain_wonders
-            || self.victory_target != Some(VictoryTarget::Domination)
+            || !(self.victory_target == Some(VictoryTarget::Domination)
+                || Self::conquest_or_tally_only(g))
         {
             return false;
         }
@@ -95,8 +130,19 @@ impl AdvancedAi {
         }
     }
 
+    /// Whether `cid` makes at least [`DUEL_WONDER_CITY_SHARE`] of the
+    /// Production of the empire's best city.
+    fn duel_wonder_city(g: &Game, pid: usize, cid: u32) -> bool {
+        let best = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|other| g.city_yields(other).production)
+            .fold(0.0_f64, f64::max);
+        g.city_yields(cid).production >= DUEL_WONDER_CITY_SHARE * best
+    }
+
     /// The bargain wonder `cid` would claim and its build turns: the legal
-    /// wonder it finishes soonest within [`CHEAPEST_WONDER_TURNS`]. `None`
+    /// wonder it finishes soonest within [`DUEL_WONDER_TURNS`]. `None`
     /// with the gene off and wherever a guard of the module fails.
     pub(super) fn duel_bargain_wonder_item(
         &self,
@@ -126,20 +172,8 @@ impl AdvancedAi {
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || city_count < DUEL_BARGAIN_MIN_CITIES
             || city.buildings.len() < 2
-            || !self.wonder_bargain_city(g, pid, cid)
+            || !Self::duel_wonder_city(g, pid, cid)
         {
-            return None;
-        }
-        let in_flight = g
-            .cities
-            .values()
-            .filter(|other| {
-                other.owner == pid
-                    && other.id != cid
-                    && matches!(other.queue.first(), Some(Item::Wonder { .. }))
-            })
-            .count();
-        if in_flight >= Self::live_wonder_race_lanes(city_count).max(1) {
             return None;
         }
         let remaining = g
@@ -185,8 +219,7 @@ impl AdvancedAi {
                 let turns = host_turns.unwrap_or_else(|| {
                     g.item_remaining_cost_for_city(pid, cid, &item) / production
                 });
-                (turns <= CHEAPEST_WONDER_TURNS
-                    && turns <= remaining * DUEL_BARGAIN_REMAINING_SHARE)
+                (turns <= DUEL_WONDER_TURNS && turns <= remaining * DUEL_BARGAIN_REMAINING_SHARE)
                     .then_some((item, turns))
             })
             .min_by(|a, b| {
@@ -276,7 +309,7 @@ impl AdvancedAi {
         {
             think!(self.journal(), Cities, Decision,
                 "{name} starts the {label}";
-                "duel-peace-takes-the-bargain-wonders: {turns:.1} turns in one of our strongest \
+                "duel-peace-takes-the-bargain-wonders: {turns:.1} turns in one of our working \
                  cities, at peace in a two-player game; fifteen points at the tally{}",
                 head.map_or(String::new(), |item| format!(
                     "; {} keeps its progress", Self::plain_item(&item))));

@@ -11,7 +11,7 @@
 //! ([`Game::shooter_stacked_in_city`]: 657 of 746 such shots refused across
 //! 70 live logs of 2026-11-10, against 3% for a shooter alone on its tile),
 //! but nothing in the seat ever moved the second soldier out, and
-//! `shooters-man-the-capital` (armed live) calls a shooter that stands on the
+//! `shooters-man-the-capital` (armed live until 2026-12-22) calls a shooter that stands on the
 //! capital's centre, cannot fire it there, and holds it there for the turn.
 //!
 //! **Why (live Deity, 6 players, Small Continents, Online: the 28 games of
