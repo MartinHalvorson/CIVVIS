@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>General · CIVVIS.ai</title>
 <meta name="description" content="How many games CIVVIS plays, over time: CIVVIS self-play games, Firaxis self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, Dev Playtesting, and Centaur Games, by the day and by the week.">
 <link rel="canonical" href="https://civvis.ai/charts/general/">
@@ -964,6 +965,8 @@
       }
       c.svg.append(grid);
 
+      c.bars = [];
+      c.activeBar = null;
       if (state.view === "week") {
         const points = values.map((value, at) => `${x(at).toFixed(1)},${y(value).toFixed(1)}`).join("L");
         c.svg.append(
@@ -978,7 +981,9 @@
         values.forEach((value, at) => {
           if (!value) return;
           const tall = Math.max(1, y(0) - y(value)), round = Math.min(4, wide / 2, tall), x0 = x(at) - wide / 2, y0 = y(0) - tall;
-          bars.append(svg("path", { class: "gen-bar", "data-at": at, d: `M${x0},${y(0)}V${y0 + round}Q${x0},${y0} ${x0 + round},${y0}H${x0 + wide - round}Q${x0 + wide},${y0} ${x0 + wide},${y0 + round}V${y(0)}Z` }));
+          const bar = svg("path", { class: "gen-bar", "data-at": at, d: `M${x0},${y(0)}V${y0 + round}Q${x0},${y0} ${x0 + round},${y0}H${x0 + wide - round}Q${x0 + wide},${y0} ${x0 + wide},${y0 + round}V${y(0)}Z` });
+          c.bars[at] = bar;
+          bars.append(bar);
         });
         c.svg.append(bars);
       }
@@ -1004,13 +1009,16 @@
     const show = (c, at) => {
       const g = c.geometry;
       at = Math.max(0, Math.min(g.shown - 1, at));
+      if (at === c.at && !c.tip.hidden) return;
       c.at = at;
       const day = g.start + at, last = day === c.daily.length - 1, px = g.x(at), week = state.view === "week";
       for (const end of ["x1", "x2"]) c.cross.setAttribute(end, px);
       c.cross.setAttribute("visibility", "visible");
       c.mark.setAttribute("visibility", week ? "visible" : "hidden");
       if (week) { c.mark.setAttribute("cx", px); c.mark.setAttribute("cy", g.y(c.rolling[day])); }
-      for (const bar of c.svg.querySelectorAll(".gen-bar")) bar.classList.toggle("is-on", Number(bar.dataset.at) === at);
+      if (c.activeBar && c.activeBar !== c.bars[at]) c.activeBar.classList.remove("is-on");
+      c.activeBar = c.bars[at] || null;
+      if (c.activeBar) c.activeBar.classList.add("is-on");
       const row = (lead, games, words) => {
         const line = el("p", `gen-tip-row${lead ? " is-lead" : ""}`);
         line.append(el("span", `gen-key${lead ? "" : " is-none"}`), el("b", "", fmt(games)), ` ${words}`);
@@ -1028,7 +1036,7 @@
       c.tip.hidden = true;
       if (c.cross) c.cross.setAttribute("visibility", "hidden");
       if (c.mark) c.mark.setAttribute("visibility", "hidden");
-      for (const bar of c.svg.querySelectorAll(".gen-bar.is-on")) bar.classList.remove("is-on");
+      if (c.activeBar) { c.activeBar.classList.remove("is-on"); c.activeBar = null; }
     };
 
     for (const c of cards) {
@@ -1092,5 +1100,6 @@
     }
   })();
   </script>
+  <span id="slots-read" hidden></span>
 </body>
 </html>
