@@ -124,6 +124,11 @@
     no network. Games run as fast as your processor will run them, and keep
     running long after this website is gone.
   </p>
+  <p>
+    Looking to play against CIVVIS AI inside Civilization VI? Use the
+    <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
+    setup instead.
+  </p>
 
   <h2>Get it</h2>
   <div class="downloads">
@@ -155,7 +160,6 @@
 <pre>civvis simulate --players 8 --turns 500       one whole game, printed
 civvis benchmark                              how many turns a second this machine plays
 civvis soak --games 24                        many games, with anomalies flagged
-civvis tournament                             AIs played off against each other
 civvis play                                   the viewer, in your own browser
 civvis play --spectate                        the same, all seats played by the AI</pre>
   <p>
@@ -176,13 +180,14 @@ civvis play --spectate                        the same, all seats played by the 
   </ul>
 
   <h2>Or build it yourself</h2>
-<pre>git clone https://civvis.ai/github
+<pre>git clone https://civvis.ai/github CIVVIS
 cd CIVVIS
 cargo build --release
 ./target/release/civvis benchmark</pre>
   <p>
-    Rust stable and nothing else; the engine's few dependencies (<code>serde</code>,
-    <code>libm</code>, <code>memchr</code>, <code>mimalloc</code>) come from crates.io as it builds.
+    Rust stable and nothing else; the engine&#8217;s few dependencies (<code>serde</code>,
+    <code>serde_json</code>, <code>libm</code>, <code>memchr</code>, <code>mimalloc</code>)
+    come from crates.io as it builds.
   </p>
 
   <!-- Lane-relative, like every link between the site's pages: the test
