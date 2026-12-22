@@ -832,6 +832,11 @@
      "right now we highlight the +- score uncertainty when under the limit,
      we should highlight the over"); one of 200 or under stays grey. */
   .fair-elo-table td.is-value small.is-unsure { color: #fff; }
+  .fair-elo-table td.is-value.is-cross { position: relative; font-style: italic; }
+  .fair-elo-table td.is-value.is-cross::after {
+    content: "↗"; position: absolute; top: 2px; right: 2px;
+    color: var(--accent); font-size: 8.5px; font-style: normal; line-height: 1; opacity: 0.72; pointer-events: none;
+  }
   .fair-elo-table td.is-none { color: var(--faint); font-weight: 400; text-align: right; }
   .fair-elo-table td.is-none::after { content: ""; display: inline-block; width: calc(2.9em + 3px); }
   /* The active sort column stands in focus: ~50% larger, extra-bold hero
@@ -1571,13 +1576,23 @@
         const W = Number(spark.getAttribute("width")) || 104, H = Number(spark.getAttribute("height")) || 36;
         const PAD = 5, top = Math.max(1, ...trend);
         const x = (at) => PAD + (W - 2 * PAD) * at / (trend.length - 1), y = (games) => H - PAD - (H - 2 * PAD) * games / top;
+        const tip = document.createElementNS(SVG, "title");
+        const peakTrend = Math.max(...trend), latest = trend[trend.length - 1];
+        let spanText = "Last " + trend.length + " days";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(part.from))) {
+          const firstMs = Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10));
+          const startDay = new Date(firstMs + Math.max(0, rolling.length - trend.length) * DAY);
+          const endDay = new Date(firstMs + (rolling.length - 1) * DAY);
+          spanText = MONTHS[startDay.getUTCMonth()] + " " + startDay.getUTCDate() + "–" + MONTHS[endDay.getUTCMonth()] + " " + endDay.getUTCDate();
+        }
+        tip.textContent = spanText + " (" + span + "-day rolling total): latest " + fmt(latest) + " · peak " + fmt(peakTrend);
         const path = document.createElementNS(SVG, "path");
         path.setAttribute("d", "M" + trend.map((games, at) => x(at).toFixed(1) + "," + y(games).toFixed(1)).join("L"));
         const dot = document.createElementNS(SVG, "circle");
         dot.setAttribute("cx", x(trend.length - 1).toFixed(1));
         dot.setAttribute("cy", y(trend[trend.length - 1]).toFixed(1));
         dot.setAttribute("r", "3.5");
-        spark.append(path, dot);
+        spark.append(tip, path, dot);
         spark.style.visibility = "";
       } else {
         spark.style.visibility = "hidden";
@@ -1911,7 +1926,7 @@
         row.append(cheat);
         for (const key of columns) {
           const x = rated(r, key);
-          const cell = make("td", (x ? "is-value" : "is-none") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
+          const cell = make("td", (x ? "is-value" : "is-none") + (x && x.cross && state.play !== "self" ? " is-cross" : "") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
           if (x) cell.append(make("small", !x.baseline && unsure(x) ? "is-unsure" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
           cell.title = said(r, key);
           row.append(cell);
