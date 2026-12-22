@@ -1642,7 +1642,8 @@
       const head = el("div", "tour-head");
       const about = el("div");
       if (t.idea) about.append(el("p", "tour-idea", t.idea));
-      if (video(t)) about.append(video(t));
+      const clip = video(t);
+      if (clip) about.append(clip);
       const figure = el("div", "tour-figure");
       figure.append(el("p", "tour-score", record(t)), el("p", "tour-rate", plural(t.games, "game", "games")
         + (t.size == null ? (over ? "" : " · indefinite") : " of " + t.size) + (t.games ? " · " + rate(t) + " won" : "")));
@@ -1651,8 +1652,10 @@
       const settings = hyper(t);
       if (settings) body.append(settings);
       body.append(strip(t, !over), counts(t));
-      if (bench(t.benchmark)) body.append(bench(t.benchmark));
-      if (standings(t)) body.append(standings(t));
+      const benchTable = bench(t.benchmark);
+      if (benchTable) body.append(benchTable);
+      const standingTable = standings(t);
+      if (standingTable) body.append(standingTable);
       body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",
         t.wall ? "wall time " + t.wall : "", t.run ? "run time " + t.run : "", t.note].filter(Boolean).join(" · ")));
       const results = over ? [] : list(t.results);
@@ -2247,6 +2250,7 @@
       const dots = ["pool", "on"].map((key) => draw("circle", { class: "sp-dot is-" + key, r: 4.5, visibility: "hidden" }));
       svg.append(cross, ...dots);
       const show = (i) => {
+        if (i === chosen && (i < 0 ? tip.hidden : !tip.hidden)) return;
         chosen = i;
         const p = points[i];
         if (!p) { cross.setAttribute("visibility", "hidden"); for (const dot of dots) dot.setAttribute("visibility", "hidden"); tip.hidden = true; return; }

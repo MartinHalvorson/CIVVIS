@@ -118,6 +118,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import os
 import pathlib
 import re
 import sys
@@ -545,6 +546,18 @@ def performance(source: pathlib.Path) -> dict | None:
     return out if out["windows"] or out["videos"] or out["speedup"] or out["control"] else None
 
 
+RANDOM_PERF_KEYS = ("batches", "path", "spans_per_tenfold", "taken", "windows")
+
+
+def for_page(data: dict | None, page: str) -> dict | None:
+    """Trim the performance record to the keys `page` reads."""
+    if not isinstance(data, dict):
+        return data
+    if 'id="rnd-perf-steps"' in page and 'id="perf-line"' not in page:
+        return {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+    return data
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     # `<` is escaped so no name or sentence can close the script element.
@@ -565,13 +578,37 @@ def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    data = performance(pathlib.Path(argv[1]))
     if len(argv) == 2:
+        data = performance(pathlib.Path(argv[1]))
         json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
         print()
         return 0
     page = pathlib.Path(argv[2])
-    filled = fill(page.read_text(encoding="utf-8"), data)
+    text = page.read_text(encoding="utf-8")
+    if not SLOT.search(text):
+        print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
+        return 0
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "performance_page.json"
+        if cache_path.is_file():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if data is None:
+            data = performance(pathlib.Path(argv[1]))
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        data = performance(pathlib.Path(argv[1]))
+    filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
         return 0

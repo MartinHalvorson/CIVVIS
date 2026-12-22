@@ -355,6 +355,14 @@ if [ "$commit" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then pinned_elsewhe
 # after it: a failure there costs its page the figures (the slot stays
 # `null`, which every page reads as "no record"), never the deployment,
 # which would hold /test back too.
+fill_cache=""
+if [ -z "$scratch" ]; then
+  scratch="$(mktemp -d)"
+  trap 'rm -rf "$scratch"' EXIT
+fi
+fill_cache="$scratch/fill-cache"
+mkdir -p "$fill_cache"
+
 fill() {
   local script="$source_tree/beta/$1" page="$2"
   if [ ! -f "$script" ]; then
@@ -362,10 +370,10 @@ fill() {
     return 0
   fi
   if [ "$pinned_elsewhere" = 1 ]; then
-    python3 "$script" "$source_tree" "$page" \
+    CIVVIS_FILL_CACHE="$fill_cache" python3 "$script" "$source_tree" "$page" \
       || echo "::warning::$short: beta/$1 failed on ${page#"$out"/}; the page is published without its figures"
   else
-    python3 "$script" "$source_tree" "$page"
+    CIVVIS_FILL_CACHE="$fill_cache" python3 "$script" "$source_tree" "$page"
   fi
 }
 
@@ -900,7 +908,7 @@ ESBUILD="esbuild@0.24.0"
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null && compgen -G "$out/assets/*.js" >/dev/null; then
   minified="$(mktemp -d)"
   scripts_before=$(cat "$out"/assets/*.js | wc -c | tr -d ' ')
-  npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --charset=utf8 \
+  npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --minify-syntax --charset=utf8 \
     --legal-comments=none --log-level=warning --outdir="$minified"
   for script in "$out"/assets/*.js; do
     [ -s "$minified/$(basename "$script")" ] \
@@ -1111,11 +1119,22 @@ viewer_files() {
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
 if command -v brotli >/dev/null; then
-  viewer_files | while read -r file; do
+  jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+  [ "$jobs" -gt 8 ] && jobs=8
+  br_pids=()
+  while IFS= read -r file; do
     case "$file" in
-      *.wasm|*.js|*.json|*.css) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" ;;
+      *.wasm|*.js|*.json|*.css)
+        brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
+        br_pids+=($!)
+        if [ "${#br_pids[@]}" -ge "$jobs" ]; then
+          for pid in "${br_pids[@]}"; do wait "$pid"; done
+          br_pids=()
+        fi
+        ;;
     esac
-  done
+  done < <(viewer_files)
+  for pid in "${br_pids[@]}"; do wait "$pid"; done
 fi
 # The engine has a gzip copy as well, and it is the only file that does.
 # Cloudflare Pages takes no file over 25 MiB and the engine is on its way

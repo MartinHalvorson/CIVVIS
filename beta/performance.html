@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>CIVVIS Performance · CIVVIS.ai</title>
 <meta name="description" content="How fast the CIVVIS simulator plays: how many times faster than a game played by hand, the fastest complete game on video, how long a self-play game takes at the 1st, 10th, 50th, 90th and 99th percentile, and game time batch by batch.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
@@ -2599,9 +2600,14 @@
           track.style.setProperty(side === "above" ? "--over" : "--under", Math.ceil(reach + room) + "px");
         }
       };
-      wide.addEventListener("change", fit);
-      window.addEventListener("resize", fit);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+      let fitRaf = 0;
+      const scheduleFit = () => {
+        if (fitRaf) return;
+        fitRaf = requestAnimationFrame(() => { fitRaf = 0; fit(); });
+      };
+      wide.addEventListener("change", scheduleFit);
+      window.addEventListener("resize", scheduleFit);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleFit);
       return fit;
     })();
 
@@ -3365,5 +3371,6 @@
     }
   })();
   </script>
+  <span id="slots-read" hidden></span>
 </body>
 </html>

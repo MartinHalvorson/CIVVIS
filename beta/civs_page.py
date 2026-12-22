@@ -104,6 +104,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import re
 import sys
@@ -1774,7 +1775,14 @@ def for_page(data: dict | None, page: str) -> dict | None:
     the charts page 39. `fields` names what is kept, in order, so `F` still
     finds every field the page reads.
     """
-    games = (data or {}).get("games")
+    if not isinstance(data, dict):
+        return data
+    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games` and `self_play`
+    # from the civ slot; drop `policy_tech`, `build_orders`, and `civs` so it
+    # does not embed unused Civ Analytics sections.
+    if 'id="rnd-civs"' in page:
+        data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs")}
+    games = data.get("games")
     if not isinstance(games, dict) or not games.get("rows"):
         return data
     # The dealt blocks go only to a page that reads them (`GAMES.blocks`).
@@ -1880,7 +1888,30 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
-    data = packed(for_page(record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text), text), text)
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    want_cards = CARDS_AND_TECHS in text
+    raw_data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "civs_page.json"
+        if cache_path.is_file():
+            try:
+                loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+                if not want_cards or (isinstance(loaded, dict) and loaded.get("policy_tech") is not None):
+                    raw_data = loaded
+            except (OSError, ValueError):
+                pass
+        if raw_data is None:
+            raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(raw_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
+    data = packed(for_page(raw_data, text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
