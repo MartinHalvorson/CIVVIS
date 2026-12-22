@@ -421,12 +421,15 @@ function hudNumericTickKeepsShape(record) {
 // DOM rebuild or map repaint: skipping it stops idle paused frames from
 // churning Blink Oilpan DOM nodes, forced layouts, and minimap redraws.
 function samePausedSnapshot(cur, next) {
-  if (!cur || !next || cur.paused !== true || next.paused !== true) return false;
+  return cur?.paused === true && next?.paused === true &&
+    cur.restart_in === next.restart_in && samePaintedWorld(cur, next);
+}
+function samePaintedWorld(cur, next) {
   if (cur.seed !== next.seed || cur.turn !== next.turn ||
       stateFrameSequence(cur) !== stateFrameSequence(next)) return false;
   if (cur.winner !== next.winner || cur.victory_type !== next.victory_type ||
       cur.view_player !== next.view_player || cur.spectate !== next.spectate ||
-      cur.pace !== next.pace || cur.restart_in !== next.restart_in) return false;
+      cur.pace !== next.pace) return false;
   if (Array.isArray(next.map?.tiles) || (next.map?.tiles_changed?.length || 0) > 0) return false;
   if ((cur.players?.length || 0) !== (next.players?.length || 0) ||
       (cur.cities?.length || 0) !== (next.cities?.length || 0) ||
@@ -435,6 +438,27 @@ function samePausedSnapshot(cur, next) {
   return Boolean(paintedFrame && paintedFrame.seed === next.seed &&
                  paintedFrame.turn === next.turn &&
                  paintedFrame.sequence === stateFrameSequence(next));
+}
+
+// A finished world stands still too, but it is not paused: the count to the
+// next game runs, so every poll differed from the last by that number, and the
+// globe, the chart and every panel were painted again under the result for each
+// one, as fast as the page could ask (2026-12-22, docs/VIEWER_SMOOTHNESS.md).
+// The world is painted once. A later answer that brings nothing but the count
+// moves the count, and this returns how long to wait before asking again: never
+// past the end of the count, so the next game opens when it always did. Zero
+// means the answer has something to paint.
+const FINISHED_POLL_MS = 200;
+function heldFinishedWorld(cur, next) {
+  if (!cur || !next || !gameFinished(cur) || !gameFinished(next)) return 0;
+  if (cur.paused === true || next.paused === true) return 0;
+  const left = Number(next.restart_in_ms ?? next.restart_in * 1000);
+  if (!(left > 0) || cur.restart_in === undefined || !document.getElementById("respawn") ||
+      next.ai_reasoning?.thoughts?.length || !samePaintedWorld(cur, next)) return 0;
+  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms"]) cur[name] = next[name];
+  updateBetweenGameCountdownControl(next);
+  syncExhibitionCountdown(next);
+  return Math.min(FINISHED_POLL_MS, left);
 }
 
 let playerHudMetricsKey = null;

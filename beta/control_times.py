@@ -272,7 +272,9 @@ def record(
     played to a victory has a time.
 
     `days` are the days with `MIN_GAMES` games or more, oldest first, each a
-    `summary` under its `day`. `week` is the benchmark's reading, the summary
+    `summary` under its `day`, with the benchmark's reading as it stood that
+    day (`lately`: the games of the `WINDOW_DAYS` days to it, the middle one's
+    seconds and the middle one's seconds a turn). `week` is that reading now, the summary
     of the last `WINDOW_DAYS` days back from the newest game's, and `first`
     the summary of the first `WINDOW_DAYS` days of the record, each with the
     days it spans (`from`, `to`). `all` counts every game, and the games left
@@ -285,9 +287,19 @@ def record(
     by_day: dict[str, list[dict]] = collections.defaultdict(list)
     for game in games:
         by_day[game["day"]].append(game)
-    days = [{"day": day, **summary(played)} for day, played in sorted(by_day.items()) if len(played) >= MIN_GAMES]
     oldest, newest = games[0]["day"], games[-1]["day"]
     span = datetime.timedelta(days=WINDOW_DAYS - 1)
+
+    def lately(day: str) -> list:
+        since = (datetime.date.fromisoformat(day) - span).isoformat()
+        read = summary([game for game in games if since <= game["day"] <= day])
+        return [read["games"], read["p"][1], read["a_turn"][1] if read["a_turn"] else None]
+
+    days = [
+        {"day": day, **summary(played), "lately": lately(day)}
+        for day, played in sorted(by_day.items())
+        if len(played) >= MIN_GAMES
+    ]
     since = (datetime.date.fromisoformat(newest) - span).isoformat()
     until = (datetime.date.fromisoformat(oldest) + span).isoformat()
 

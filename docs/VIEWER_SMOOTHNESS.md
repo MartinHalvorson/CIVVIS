@@ -191,6 +191,66 @@ some border edges (a browser smooths a short path and a long one by two
 methods): 0.13% of the ink by more than 16 levels of 255, against 0.05%, the
 worst pixel by 170 against 168, and no line missing in either.
 
+### A finished world is painted once (2026-12-22)
+
+A paused world stopped being painted again for every poll on 2026-12-05. A
+finished one did not: the count to the next game runs, so no two answers were
+the same, and under the result card the page painted the globe, the chart and
+every panel again as fast as it could ask. Of 87 such paints read field by
+field, 86 brought the count and nothing else.
+
+- `heldFinishedWorld` lets such an answer move the count and nothing more. One
+  that brings anything else (a pause, One more turn, another seat to watch as,
+  a tile, a thought) is painted as before.
+- The page then waits 200 ms before it asks again, or to the end of the count
+  if that is sooner, so the next game opens when it always did.
+
+| the 5 s result, lean, processor held to a quarter | before | now |
+|---|---|---|
+| whole paints | 94 | 2 |
+| time in them | 2,983 ms | 239 ms |
+| polls | 96 | 25 |
+| frames a second | 38.5 | 56.9 |
+| result shown to next game's first paint | 5.22 s | 5.29 s |
+
+Set aside the same day: the four places a turn makes the browser lay the page
+out (`turnPlateMaxWidth`, `drawSide`'s scroll position, the tracker's names,
+`syncPlayerHudShedColumns`), 9 ms of a 72 ms turn. Answering the first three
+from memory moved the layout to the next reader and saved nothing (a median of
+72.6 ms a turn before, 74.1 after, alternate turns). It pays only if every read
+of a turn comes before its first write.
+||||||| 7b55e54004
+
+### A turn draws only what shows (2026-12-22)
+
+With the two changes above in place, three parts of a turn's paint still did
+work nobody could see.
+
+- **Borders.** Every edge of a border was a line of its own with two round
+  ends, three times over (keyline and two lanes), and the ends were most of
+  what the canvas had to fill: 4.5 of the 6.9 ms its patches took to be drawn.
+  Edges that meet are now one line (`planetFrontierRuns`). A round join covers
+  what two round ends at one point do: of 492,096 inked pixels 0.6% differ by
+  more than 16 levels of 255 and 36 by more than 64, all of them edge softness.
+- **The minimap.** It drew 3,220 cells one by one. About 490 lie off the
+  square, which holds four fifths of the world, and about 1,220 are one colour,
+  open sea. The first are left out and the second are laid under the rest at
+  one stroke.
+- **Empire names.** Every territory was found again each turn to place them.
+  Some border moves on nearly every turn (154 of 159), but one empire's or two,
+  so a spectator's page keeps the rest (`planetEmpireLabelSpots`). 182 turns
+  gave the same names in the same places.
+
+| processor held to a quarter, alternate turns of one page | the whole turn, before | now |
+|---|---|---|
+| lean, 1366x768 | 53.3 ms | 49.0 ms |
+| lean, 1920x1080 at 1.25 | 74.4 ms | 68.1 ms |
+| full effects, 1366x768 | 47.5 ms | 43.6 ms |
+
+Set aside the same day: keeping the minimap's picture from turn to turn. A turn
+changes a median of 7 of its cells, but the turning globe moves the chart by
+1.3 px a turn and by 4.7 at most, so a kept picture would jump.
+
 Alternatives considered and set aside on 2026-11-29:
 
 - Pacing Max speed on slow machines: fewer hitches a second, same hitch.

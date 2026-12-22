@@ -587,6 +587,16 @@
   .rank-table td:first-child { color: #fff; font-weight: 600; white-space: normal; }
   .rank-table td small { display: block; max-width: 520px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
   .rank-table td code { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  /* Eleven columns want 900px. With less, a kind of seat takes a line and
+     its figures stand under it, each below its column's name (`data-label`). */
+  @media (max-width: 1079px) {
+    #int-aims-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #int-aims-table tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px 10px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
+    #int-aims-table tbody td { padding: 0; border-top: 0; text-align: left; }
+    #int-aims-table tbody td:first-child { grid-column: 1 / -1; }
+    #int-aims-table td.is-none { display: none; }
+    #int-aims-table td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; line-height: 1.35; }
+  }
   .res-details { margin-top: 10px; }
   .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .int-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 26px; margin-top: 6px; }
@@ -871,13 +881,13 @@
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
           <p class="int-genes-say" id="int-genes-say"></p>
-          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on.</p>
+          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance.</p>
           <div class="int-tools" id="int-genes-tools"></div>
           <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
           <div class="res-scroll" id="int-genes-matches" hidden>
             <table class="rank-table int-rules" id="int-genes-filtered">
-              <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+              <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -888,7 +898,7 @@
             <p class="int-kind-sub" id="int-genes-best-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-best">
-                <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
+                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">Best genome</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -898,7 +908,7 @@
             <p class="int-kind-sub" id="int-genes-worst-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-worst">
-                <thead><tr><th scope="col">Rule</th><th scope="col">On less off</th><th scope="col">Sure it hurts</th><th scope="col">Best genome</th></tr></thead>
+                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it hurts</th><th scope="col">Best genome</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -1005,7 +1015,7 @@
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
     if (genes) tiles.push([fmt(genes.rows.length), "genes", "each a switch on one rule"]);
     if (genes) tiles.push([fmt(genes.on), "genes switched on", "the best genome so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "max seats pricing a gene", "Prince self-play; a seat is one civ"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "seats behind one gene's price", "the most of any; a seat is one civ in a Prince self-play game"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));
@@ -1360,12 +1370,17 @@
       // The table names every victory once, as columns after the win rate.
       const headRow = $("int-aims-table").querySelector("thead tr");
       for (const v of VICTORIES) {
-        const th = el("th", "", "By " + VICTORY[v]);
+        const th = el("th", "", VICTORY[v] + " wins");
         th.scope = "col";
         headRow.append(th);
       }
       Array.from($("int-aims-table").querySelectorAll("tbody tr")).forEach((tr, i) => {
         for (const v of VICTORIES) tr.append(el("td", "", fmt(Number((T[aims[i]].won_by || {})[v]) || 0)));
+        // Where the columns do not fit, each figure carries its column's name.
+        Array.from(tr.cells).forEach((td, k) => {
+          if (k) td.dataset.label = headRow.cells[k].textContent;
+          if (k > 4 && td.textContent === "0") td.className = "is-none";
+        });
       });
 
       // The empire at every 25th turn: a line a kind of seat, a chart a measure.
