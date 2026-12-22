@@ -1560,6 +1560,10 @@ pub const GENES: &[Gene] = &[
     // the routine claims (`ai/monument_opens_the_city.rs`,
     // `advanced/monument_first.rs`). The screens this row was measured on
     // predate both.
+    // Keep it on the live list: it is that direction. A ranking prune took it
+    // off on 2026-12-13 (#7531). The capital's Monument stood at a median
+    // turn 16 in that day's 49 live six-player games and turn 92 in the 72
+    // from 2026-12-20 on.
     Gene { tag: "monument-first", field: "monument_first", kind: Kind::OptIn, enable: AdvancedAi::enable_monument_first, disable: AdvancedAi::disable_monument_first },
     Gene { tag: "shared-danger", field: "shared_danger", kind: Kind::OptIn, enable: AdvancedAi::enable_shared_danger, disable: AdvancedAi::disable_shared_danger },
     // Upgrades spent the treasury to 30 Gold at war; a one-turn upkeep swing
