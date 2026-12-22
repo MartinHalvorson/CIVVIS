@@ -926,10 +926,10 @@ What is left in the longest frames is a turn landing in the middle of a zoom.
 Dragging the globe straight after a zoom stays at 60 frames a second with
 squares still waiting.
 
-The picture once the camera has settled is the one a fresh painting gives: with
-full effects, pixel for pixel on five of six cameras and within 16 levels of 255
-on the sixth; on a lean page about 1% of pixels differ, all of it edge softness
-along borders.
+The picture once the camera has settled is the one a fresh painting gives. Late
+in a game, on six cameras: with full effects fewer than one pixel in a thousand
+differs, by at most 24 levels of 255; on a lean page about 1% do, by at most 58
+and 1 to 3 on average, all of it edge softness along borders.
 
 `beta/globe_patches_test.py` holds it: the squares cover the globe and every
 point on the stage is in one that shows, a zoom spends its few milliseconds a
