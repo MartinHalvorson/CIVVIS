@@ -486,6 +486,44 @@ local function localDefense()
     place(0,2,6,4)
     row:next()
     assert(row:active(1,"GUARD"), "multiple barbarian attackers can threaten an undefended city")
+    at={}
+    row:load()
+    row:next()
+    assert(row:active(1,"CAMPUS") and not row:active(1,"GUARD"), "quiet peace releases the emergency")
+
+    -- A healthy field army can cover a warrior. A siege or ranged unit in
+    -- striking distance can still threaten the city without entering it.
+    row.p.units={{GetType=constant(4)},{GetType=constant(4)},{GetType=constant(4)}}
+    row.p.stats.GetMilitaryStrength=constant(300)
+    row.p.atWar[3]=true
+    place(3,1,3,4)
+    row:next()
+    assert(row:active(1,"SCREEN") and not row:active(1,"GUARD"), "one warrior facing a stronger army")
+    for _,class in ipairs({"RANGED","SIEGE","NAVAL_RANGED","NAVAL_RAIDER"}) do
+        row.info.Units[7]={UnitType="UNIT_TEST", Combat=20, PromotionClass="PROMOTION_CLASS_"..class,
+            Domain=class:find("NAVAL") and "DOMAIN_SEA" or "DOMAIN_LAND"}
+        place(3,1,3,7)
+        detected=false
+        row:next()
+        assert(not row:active(1,"GUARD"), "a concealed attacker cannot raise the alarm")
+        detected=true
+        row:next()
+        assert(row:active(1,"GUARD") and not row:active(1,"CAMPUS"), class.." inside the second ring")
+        at={}
+        row:next()
+        assert(row:active(1,"GUARD"), "briefly retain the alert while at war")
+    end
+    row.p.atWar[3]=false
+    place(3,1,6,7)
+    row.turn=row.turn+3
+    assert(not row:active(1,"GUARD"), "one raider with no damage and no major opponent")
+    row.env.DefenseTypes.DISTRICT_OUTER=2
+    row.p.districts={{GetType=constant(3),GetDamage=function(_,layer) return layer==2 and 10 or 0 end}}
+    row:next()
+    assert(row:active(1,"GUARD"), "a ranged raider near damaged walls")
+    row.p.units,row.p.districts={},{}
+    row.p.stats.GetMilitaryStrength=constant(20)
+    at={}
     row.p.atWar[3]=true
     row.turn=row.turn+8
     row.env.PlayersVisibility=nil
