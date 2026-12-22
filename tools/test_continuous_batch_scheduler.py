@@ -3981,5 +3981,287 @@ class SerialPublicationTestThreads(unittest.TestCase):
                                 "--machine", "m", *extra])
                 self.assertEqual(tick.call_args.kwargs["games_stopped"], expected)
 
+class DiskRetentionTests(unittest.TestCase):
+    """Pinned sources and retired batches must not grow disk without bound."""
+
+    def init_repo(self, root: Path) -> tuple[Path, str, str]:
+        repo = root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "config", "user.name", "Test")
+        git(repo, "config", "user.email", "test@example.invalid")
+        (repo / ".gitignore").write_text("/target\n", encoding="utf-8")
+        (repo / "Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "big.json").write_bytes(b"x" * (32 * 1024))
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "base")
+        first = git(repo, "rev-parse", "HEAD")
+        (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+        git(repo, "commit", "-qam", "second")
+        second = git(repo, "rev-parse", "HEAD")
+        return repo, first, second
+
+    def add_source(self, repo: Path, dest: Path, commit: str, *, age_seconds: float = 0.0) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        git(repo, "worktree", "add", "-q", "--detach", str(dest), commit)
+        binary = dest / "target" / "release" / "gene_screen"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"bin")
+        if age_seconds > 0:
+            old = scheduler.time.time() - age_seconds
+            for marker in (dest, dest / ".git", dest / "target", dest / "target" / "release", binary):
+                if marker.exists():
+                    os.utime(marker, (old, old))
+        return dest
+
+    def test_prune_pinned_build_intermediates_keeps_binary_and_profdata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            release = source / "target" / "release"
+            pgo = source / "target" / "pgo"
+            (release / "deps").mkdir(parents=True)
+            (release / "deps" / "crate.rlib").write_bytes(b"rlib")
+            (release / "incremental").mkdir()
+            (release / "build").mkdir()
+            (release / ".fingerprint").mkdir()
+            (release / "examples").mkdir()
+            (release / "gene_screen.d").write_text("deps", encoding="utf-8")
+            (pgo / "raw").mkdir(parents=True)
+            (pgo / "raw" / "0.profraw").write_bytes(b"raw")
+            (pgo / "instrumented").mkdir()
+            (pgo / "training.jsonl").write_text("{}\n", encoding="utf-8")
+            (pgo / "merged.profdata").write_bytes(b"profdata")
+            (source / "target" / "curated-screen-build.json").write_text("{}", encoding="utf-8")
+
+            # Without the built binary, nothing is touched.
+            self.assertEqual(scheduler.prune_pinned_build_intermediates(source), 0)
+            self.assertTrue((release / "deps").is_dir())
+
+            (release / "gene_screen").write_bytes(b"binary")
+            removed = scheduler.prune_pinned_build_intermediates(source)
+            self.assertGreaterEqual(removed, 8)
+            self.assertTrue((release / "gene_screen").is_file())
+            self.assertTrue((pgo / "merged.profdata").is_file())
+            self.assertTrue((source / "target" / "curated-screen-build.json").is_file())
+            for gone in (release / "deps", release / "incremental", release / "build",
+                         release / ".fingerprint", release / "examples", release / "gene_screen.d",
+                         pgo / "raw", pgo / "instrumented", pgo / "training.jsonl"):
+                self.assertFalse(gone.exists(), f"expected {gone} to be pruned")
+
+    def test_checkout_detached_source_populates_clean_worktree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, second = self.init_repo(root)
+            dest = root / "state" / "sources" / second
+            import civvis_collab
+            with mock.patch.object(civvis_collab, "populate_worktree",
+                                   wraps=civvis_collab.populate_worktree) as populate:
+                scheduler.checkout_detached_source(repo, dest, second)
+            populate.assert_called_once_with(repo, dest)
+            self.assertEqual(git(dest, "rev-parse", "HEAD"), second)
+            self.assertEqual(git(dest, "status", "--porcelain"), "")
+            self.assertEqual((dest / "docs" / "big.json").read_bytes(), b"x" * (32 * 1024))
+            # Also works for an older commit whose tracked file differs from repo HEAD.
+            older = root / "state" / "sources" / first
+            scheduler.checkout_detached_source(repo, older, first)
+            self.assertEqual(git(older, "rev-parse", "HEAD"), first)
+            self.assertEqual(git(older, "status", "--porcelain"), "")
+
+    def test_prune_unused_sources_reclaims_only_clean_old_unreferenced_worktrees(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, second = self.init_repo(root)
+            state_root = root / "state"
+            state = scheduler.new_state(100, 10)
+            old_age = 10 * 3600.0
+
+            current_src = self.add_source(repo, state_root / "sources" / "curr", second, age_seconds=old_age)
+            state["current"]["source"] = {"commit": "curr", "worktree": str(current_src)}
+
+            next_src = self.add_source(repo, state_root / "sources" / "next", second, age_seconds=old_age)
+            scheduler.atomic_json(state_root / scheduler.PREBUILT_SOURCE_NAME,
+                                  {"commit": "next", "worktree": str(next_src)})
+
+            pending_src = self.add_source(repo, state_root / "sources" / "pending", first, age_seconds=old_age)
+            pending_child = scheduler.new_state(10, 10)
+            pending_child["current"]["id"] = "20261201T000000Z-aaaa"
+            pending_child["current"]["phase"] = "publishing"
+            pending_child["current"]["source"] = {"commit": "pending", "worktree": str(pending_src)}
+            scheduler.atomic_json(
+                state_root / "publications" / "20261201T000000Z-aaaa" / "scheduler-state.json",
+                pending_child,
+            )
+
+            prewarm_src = self.add_source(repo, state_root / "sources" / "prewarm", second, age_seconds=old_age)
+            scheduler.atomic_json(state_root / "prewarm" / "last-attempt.json", {"commit": "prewarm"})
+
+            dirty_src = self.add_source(repo, state_root / "sources" / "dirty", first, age_seconds=old_age)
+            (dirty_src / "Cargo.toml").write_text("modified\n", encoding="utf-8")
+
+            fresh_src = self.add_source(repo, state_root / "sources" / "fresh", first, age_seconds=60.0)
+            live_src = self.add_source(repo, state_root / "sources" / "live", first, age_seconds=old_age)
+            obsolete_src = self.add_source(repo, state_root / "sources" / "obsolete", first, age_seconds=old_age)
+
+            pub_child = scheduler.new_state(1, 10)
+            pub_child["current"]["id"] = "20261101T000000Z-bbbb"
+            pub_child["current"]["phase"] = "published"
+            pub_child_root = state_root / "publications" / "20261101T000000Z-bbbb"
+            scheduler.atomic_json(pub_child_root / "scheduler-state.json", pub_child)
+            leaked_src = self.add_source(repo, pub_child_root / "sources" / "leaked", first, age_seconds=old_age)
+
+            with mock.patch.object(scheduler, "command_lines",
+                                   return_value=[f"{live_src}/target/release/gene_screen --games 10"]):
+                dry = scheduler.prune_unused_sources(state_root, state, repo, dry_run=True)
+                self.assertEqual(set(dry), {obsolete_src, leaked_src})
+                self.assertTrue(obsolete_src.is_dir())
+                removed = scheduler.prune_unused_sources(state_root, state, repo, dry_run=False)
+            self.assertEqual(set(removed), {obsolete_src, leaked_src})
+            self.assertFalse(obsolete_src.exists())
+            self.assertFalse(leaked_src.exists())
+            for kept in (current_src, next_src, pending_src, prewarm_src, dirty_src, fresh_src, live_src):
+                self.assertTrue(kept.is_dir(), f"expected {kept.name} to be preserved")
+
+    def test_prune_unused_sources_fails_closed_on_ambiguous_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, _ = self.init_repo(root)
+            state_root = root / "state"
+            state = scheduler.new_state(100, 10)
+            obsolete = self.add_source(repo, state_root / "sources" / "old", first, age_seconds=10 * 3600.0)
+
+            with mock.patch.object(scheduler, "command_lines", return_value=None):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            with mock.patch.object(scheduler, "command_lines", return_value=[]), \
+                    mock.patch.object(scheduler, "lock_is_held", return_value=True):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            partial = state_root / "publications" / "20261202T000000Z-cccc.partial"
+            partial.mkdir(parents=True)
+            with mock.patch.object(scheduler, "command_lines", return_value=[]):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            partial.rmdir()
+            bad = state_root / "publications" / "20261202T000000Z-dddd" / "scheduler-state.json"
+            bad.parent.mkdir(parents=True)
+            bad.write_text("{not json", encoding="utf-8")
+            with mock.patch.object(scheduler, "command_lines", return_value=[]):
+                self.assertEqual(scheduler.prune_unused_sources(state_root, state, repo), [])
+            self.assertTrue(obsolete.is_dir())
+
+    def test_prune_published_batches_respects_retention_pending_and_live_processes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_root = Path(temporary) / "state"
+            state = scheduler.new_state(500, 10)
+            state["current"]["id"] = "20261210T000000Z-curr"
+
+            def populate_batch(batch_dir: Path) -> None:
+                (batch_dir / "parts").mkdir(parents=True, exist_ok=True)
+                (batch_dir / "parts" / "part-1.jsonl").write_text("{}\n", encoding="utf-8")
+                (batch_dir / "rows-continuous.jsonl").write_text("{}\n", encoding="utf-8")
+                (batch_dir / "rows-deadline-cutoff.jsonl").write_text("{}\n", encoding="utf-8")
+                (batch_dir / "analysis.json").write_text('{"ok": true}\n', encoding="utf-8")
+                (batch_dir / "logs").mkdir(exist_ok=True)
+                (batch_dir / "logs" / "check.log").write_text("ok\n", encoding="utf-8")
+
+            # Serial merged batch (history only, oldest)
+            b1 = "20261201T000000Z-0001"
+            state["history"].append({"id": b1, "publication": {"stage": "merged"}})
+            populate_batch(state_root / "batches" / b1)
+
+            # Pipelined confirmed-published batches (oldest -> newest)
+            b2 = "20261202T000000Z-0002"
+            b3 = "20261203T000000Z-0003"
+            b4 = "20261204T000000Z-0004"
+            for bid in (b2, b3, b4):
+                state["history"].append({"id": bid, "publication": {"stage": "handed_off"}})
+                child = scheduler.new_state(1, 10)
+                child["current"]["id"] = bid
+                child["current"]["phase"] = "published"
+                scheduler.atomic_json(state_root / "publications" / bid / "scheduler-state.json", child)
+                populate_batch(state_root / "batches" / bid)
+                populate_batch(state_root / "publications" / bid / "batches" / bid)
+
+            # Pending publication (must NEVER be pruned even if older timestamp!)
+            b_pending = "20261130T000000Z-pend"
+            state["history"].append({"id": b_pending, "publication": {"stage": "handed_off"}})
+            pending_child = scheduler.new_state(1, 10)
+            pending_child["current"]["id"] = b_pending
+            pending_child["current"]["phase"] = "publishing"
+            scheduler.atomic_json(state_root / "publications" / b_pending / "scheduler-state.json", pending_child)
+            populate_batch(state_root / "batches" / b_pending)
+            populate_batch(state_root / "publications" / b_pending / "batches" / b_pending)
+
+            # Current batch
+            populate_batch(state_root / "batches" / state["current"]["id"])
+
+            # Fail closed if command_lines() returns None
+            with mock.patch.object(scheduler, "command_lines", return_value=None):
+                self.assertEqual(scheduler.prune_published_batches(state_root, state, retain=2), [])
+            self.assertTrue((state_root / "batches" / b1 / "rows-continuous.jsonl").is_file())
+
+            # Live process referencing b2's publication copy protects that copy only
+            b2_pub_dir = state_root / "publications" / b2 / "batches" / b2
+            with mock.patch.object(scheduler, "command_lines",
+                                   return_value=[f"python3 reader.py {b2_pub_dir}/rows-continuous.jsonl"]):
+                removed = scheduler.prune_published_batches(state_root, state, retain=2)
+
+            # b1 and b2/batches/b2 pruned; b2_pub_dir kept due to live process; b3, b4, b_pending, current kept
+            self.assertFalse((state_root / "batches" / b1 / "rows-continuous.jsonl").exists())
+            self.assertFalse((state_root / "batches" / b1 / "parts").exists())
+            self.assertTrue((state_root / "batches" / b1 / "analysis.json").is_file())
+            self.assertTrue((state_root / "batches" / b1 / "logs" / "check.log").is_file())
+            self.assertFalse((state_root / "batches" / b2 / "rows-continuous.jsonl").exists())
+            self.assertTrue((b2_pub_dir / "rows-continuous.jsonl").is_file())
+            for kept_dir in (
+                state_root / "batches" / b3,
+                state_root / "publications" / b3 / "batches" / b3,
+                state_root / "batches" / b4,
+                state_root / "batches" / b_pending,
+                state_root / "publications" / b_pending / "batches" / b_pending,
+                state_root / "batches" / state["current"]["id"],
+            ):
+                self.assertTrue((kept_dir / "rows-continuous.jsonl").is_file(), str(kept_dir))
+            self.assertEqual(len(removed), 6)
+
+    def test_tick_rotate_and_cli_prune_reclaim_retired_artifacts(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, first, _ = self.init_repo(root)
+            state_root = root / "state"
+            state_path = state_root / "scheduler-state.json"
+            state = scheduler.new_state(100, 10)
+            state["current"]["phase"] = "published"
+            state["current"]["publication"] = {"stage": "merged"}
+            scheduler.atomic_json(state_path, state)
+            with mock.patch.object(scheduler, "refresh_status", return_value=scheduler.empty_status()), \
+                    mock.patch.object(scheduler, "poll_publications"), \
+                    mock.patch.object(scheduler, "reclaim_retired_artifacts_best_effort") as reclaim:
+                outcome = scheduler.tick(state_root, state_path, state, repo=repo, jobs=1,
+                                         machine="m", agent="a", publish=True)
+            self.assertEqual(outcome, "rotated")
+            reclaim.assert_called_once_with(state_root, state, repo)
+
+            obsolete = self.add_source(repo, state_root / "sources" / "old", first, age_seconds=10 * 3600.0)
+            out = io.StringIO()
+            with mock.patch.object(scheduler, "command_lines", return_value=[]), \
+                    contextlib.redirect_stdout(out):
+                rc = scheduler.main([
+                    "prune", "--state-dir", str(state_root), "--repo", str(repo),
+                    "--min-source-age-hours", "1", "--retain-published-rows", "1", "--dry-run",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("dry-run prune: 1 unused source worktree(s)", out.getvalue())
+            self.assertTrue(obsolete.is_dir())
+            with mock.patch.object(scheduler, "command_lines", return_value=[]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rc = scheduler.main([
+                    "prune", "--state-dir", str(state_root), "--repo", str(repo),
+                    "--min-source-age-hours", "1", "--retain-published-rows", "1",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertFalse(obsolete.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
