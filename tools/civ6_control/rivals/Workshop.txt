@@ -15,6 +15,8 @@ No extra app or configuration files. Keep Rivals enabled when continuing a save.
 [h2]What changed in Rivals 4[/h2]
 Computer opponents look for visible threats near their cities before putting the whole empire on defense. They count Traders and Spies under construction, check whether a Great Prophet is still available and adjust space priorities as they unlock projects.
 
+In team games, computer players recognize their teammates' contributions to a shared victory. In a culture race they watch which opponent is closest to the required number of tourists.
+
 [h2]Choose your opponents[/h2]
 Mixed rivals is the default. In Create Game → Advanced Setup, choose CIVVIS Rivals to practice against one style or pick JackOfAllTrades for opponents that adapt to their position.
 [list]

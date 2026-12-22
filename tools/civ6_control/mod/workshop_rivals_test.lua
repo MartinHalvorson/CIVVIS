@@ -264,6 +264,66 @@ local function raceWarnings()
 end
 raceWarnings()
 
+local function teamWarnings()
+    local row=world("moonshot",true,true)
+    local partner=row.players[0] -- human teammate in Hot Seat
+    row.p.met[0]=true
+    row.p.GetTeam,partner.GetTeam=constant(0),constant(0)
+    row.p.culture.GetStaycationers=constant(99)
+    row.p.stats.GetMilitaryStrength=constant(200)
+    row.p.CanDeclareWarOn=constant(true)
+    partner.stats.GetMilitaryStrength=constant(50)
+    partner.stats.GetNumProjectsAdvanced=constant(1)
+    partner.stats.GetDiplomaticVictoryPoints=constant(19)
+    partner.culture.GetTouristsTo=constant(90)
+    partner.GetReligion=constant({GetReligionTypeCreated=constant(2)})
+    row.faiths={{Religion=1,Founder=1},{Religion=2,Founder=0}}
+    local city=row:addCity()
+    city.GetReligion=constant({GetMajorityReligion=constant(2)})
+    local unseen=0
+    row.players[2].GetTeam=function() unseen=unseen+1 return 0 end
+    for _,key in ipairs({"DENY_SPACE","DENY_VOTE","DENY_TOUR","DENY_FAITH"}) do
+        assert(not row:active(1,key),"a teammate triggered "..key)
+    end
+    assert(not row.observe(1,1).advantage and unseen==0)
+    partner.GetTeam=constant(3)
+    row:next()
+    assert(row:active(1,"DENY_TOUR"),"a rival can still trigger a counter")
+    local observed=row.observe(1,1)
+    assert(observed.rivalSpace and observed.rivalTour==0.9 and observed.conversionRisk)
+    partner.culture.GetTouristsTo=constant(0)
+    row:next()
+    assert(row:active(1,"DENY_VOTE"),"a met opponent can threaten another victory")
+    city.GetReligion=constant({GetMajorityReligion=constant(0)})
+    assert(not row.observe(1,1).conversionRisk,"a pantheon is not a rival religion")
+    row.p.GetTeam,partner.GetTeam=constant(-1),constant(-1)
+    assert(row.observe(1,1).rivalSpace,"unassigned seats are independent")
+end
+teamWarnings()
+
+local function cultureTargets()
+    local row=world("moonshot")
+    local a,b=row.players[3],row.players[4]
+    row.p.met[3],row.p.met[4]=true,true
+    row.p.culture.GetStaycationers=constant(99)
+    a.culture.GetTouristsTo=constant(92)
+    b.culture.GetStaycationers=constant(199)
+    b.culture.GetTouristsTo=constant(82)
+    -- 82 of 100 is a closer race than 92 of 200. No team API required.
+    assert(row.observe(1,nil).rivalTour==0.82 and row:active(1,"DENY_TOUR"))
+    a.GetTeam,b.GetTeam=constant(2),constant(2)
+    assert(row.observe(1,nil).rivalTour==0.92,"a rival's teammate cannot raise its target")
+    row.p.GetTeam,b.GetTeam=constant(0),constant(0)
+    assert(not row.observe(1,nil).rivalTour,"a teammate can defend against a visiting rival")
+    row.p.culture.GetStaycationers=constant(199)
+    row.p.GetTeam=constant(1)
+    assert(not row.observe(1,nil).rivalTour,"equal domestic leaders both face the full target")
+    row.p.met[4]=false
+    row.p.culture.GetStaycationers=constant(99)
+    assert(row.observe(1,nil).rivalTour==0.92,"unmet teams cannot block a known threat")
+end
+cultureTargets()
+
 local function spaceMilestones()
     local row = world("moonshot")
     row.p.tech.HasTech = function(_, i) return i <= row.tech end
