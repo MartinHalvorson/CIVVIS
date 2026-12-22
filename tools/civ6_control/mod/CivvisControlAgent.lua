@@ -1547,7 +1547,18 @@ local function survey()
 			end
 			return #types > 0 and types or nil;
 		end, nil),
-		players = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1),
+		-- A reload runs the survey again. Eliminations leave the survivors'
+		-- original ids intact, so the mirror still needs all starting slots.
+		-- ClimateScreen.lua:812 supplies this roster. Read only its length.
+		-- The rivals export still uses living players we have met.
+		players = (function()
+			local alive = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1);
+			local ok, original = pcall(function() return PlayerManager.GetWasEverAliveMajors(); end);
+			if ok and type(original) == "table" and #original > alive and #original > 0 then
+				return #original;
+			end
+			return alive;
+		end)(),
 		-- Reserve every configured city-state seat in the persistent mirror. The
 		-- `minors` state list contains only actors already met, so sizing from that
 		-- list on turn 1 leaves nowhere to put a city-state discovered later.
