@@ -25831,6 +25831,69 @@ CivvisWcJoinCast = function(q)
 		elseif us ~= nil and n ~= nil and denial then
 			rec.claim_why = "denial_passing";
 		end
+		-- ★★ AND WHEN THE CLAIM IS OUT OF REACH, THE DENIAL THE SAME VOTES
+		-- PRICE. The join below votes A on the rival that takes the +2, for
+		-- our matching point. Option B on that rival pays the same point and
+		-- turns its +2 into a -2, so when a few votes carry it the join hands
+		-- a contender four points for nothing. Replayed over the 647 ballots
+		-- of 245 live games (2026-12-05..22, Diplomatic Victory on), four
+		-- change, all in the 23 games since 2026-12-20, for 4 to 24 Favor;
+		-- older fields carried A by margins past any bank. Two of the four
+		-- had joined the rival, and each game was lost to that rival's
+		-- Diplomatic Victory:
+		--   * civvis-t12-20261222T105623Z t152: rival 1 on 15 points, A 14
+		--     against B 11, 172 Favor in the bank. Four votes (24 Favor)
+		--     carried B; the join took it to 19 and it won at t172;
+		--   * civvis-t12-20261220T214446Z t131: rival 4 on 9, A 6 against
+		--     B 4, 78 Favor. Three votes (12) carried B; 14, and it won at
+		--     t172.
+		-- The other two were option ties the host broke for B. So while A
+		-- carries (or ties) with a rival first among its voters, and not on a
+		-- tie our own A vote is in, the vote is B on that rival with the
+		-- fewest votes that return (B, rival): from `DvDenyFloor` (8) points
+		-- up to `DvDenyMaxFavor` (40), and from `DiploVictoryVoteFloor` (12),
+		-- where two sessions can end the game, with the whole bank. Armed
+		-- with the claim (`DvClaimCast`). Recorded as `deny` (`choice`) with
+		-- `deny_target`, `deny_votes`, `deny_price` and `deny_why`.
+		-- `Game::join_the_cast` does not model it.
+		if config.DvClaimCast == true and keepOption ~= 2
+				and not (option == 1 and mine == key
+					and (keepTarget == nil or keepTarget == key)) then
+			local rivalPoints = type(q.rivalPoints) == "table" and q.rivalPoints or {};
+			local threat, block, held = nil, 0, 0;
+			for target, v in pairs(byTarget[1]) do
+				local p = tonumber(rivalPoints[tonumber(target)]) or 0;
+				if target ~= key and (v > block or (v == block and (p > held
+						or (p == held and threat ~= nil and target < threat)))) then
+					threat, block, held = target, v, p;
+				end
+			end
+			local at = threat ~= nil and held >= (tonumber(config.DvDenyFloor) or 8)
+				and index(threat) or nil;
+			local need = nil;
+			for m = 1, at ~= nil and cap or 0 do
+				if tonumber(costs[m - 1]) == nil then break; end
+				local wo, wt = outcome(2, threat, m);
+				if wo == 2 and wt == threat then need = m; break; end
+			end
+			if need ~= nil then
+				local paid = (votes > 1 and tonumber(costs[votes - 1])) or 0;
+				local price = (need > 1 and tonumber(costs[need - 1])) or 0;
+				local limit = (tonumber(q.favor) or 0) + paid;
+				if held < (tonumber(config.DiploVictoryVoteFloor) or 12) then
+					limit = math.min(limit, tonumber(config.DvDenyMaxFavor) or 40);
+				end
+				rec.deny_target, rec.deny_votes, rec.deny_price = threat, need, price;
+				if price > limit then
+					rec.deny_why = "deny_unaffordable";
+				else
+					rec.choice, rec.why = "deny", nil;
+					rec.winner_option, rec.winner = 2, threat;
+					rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+					return 2, at, need, rec;
+				end
+			end
+		end
 	end
 	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
 	-- ★★★ OPT-IN (`WcCarryOffered`, off unless set): A RESULT WE WOULD MISS IS
@@ -35278,7 +35341,9 @@ local function tick()
 								option, selection, votes = co, cs, cn;
 								favor, spent = favor + back, spent - back;
 								if rtype == "WC_RES_DIPLOVICTORY" then
-									mode = (castRecord and castRecord.choice == "claim") and "cast_claim" or "cast_join";
+									local how = castRecord and castRecord.choice;
+									mode = how == "claim" and "cast_claim"
+										or how == "deny" and "cast_deny" or "cast_join";
 								end
 							end
 						end
