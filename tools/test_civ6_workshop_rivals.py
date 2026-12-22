@@ -229,6 +229,34 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs"):
             verify.subscription(self.stage)
 
+    def test_in_place_upgrade_needs_a_new_subscriber_session(self):
+        self.log_fixture()
+        logs = (self.modding, self.core, self.ai)
+        latest = max(p.stat().st_mtime for p in logs) + 60
+        # Even a one-file update can keep the same folder, GUID and opening.
+        for path in self.content.iterdir():
+            with self.subTest(file=path.name):
+                original = path.stat()
+                os.utime(path, (latest, latest))
+                with self.assertRaisesRegex(ValueError, "predates the Workshop update"):
+                    verify.subscription(self.stage)
+                os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+        for log in logs:
+            os.utime(log, (latest, latest))
+        for log in logs:
+            with self.subTest(log=log.name):
+                os.utime(log, (1, 1))
+                with self.assertRaisesRegex(ValueError, log.name + " predates"):
+                    verify.subscription(self.stage)
+                os.utime(log, (latest, latest))
+        # A verifier can still inspect historical logs against a local build.
+        script = self.content / "CivvisRivals.lua"
+        os.utime(script, (latest + 60, latest + 60))
+        self.assertEqual(verify.verify(self.content, logs=self.stage)["native_seats"], [1])
+        for log in logs:
+            os.utime(log, (latest + 59, latest + 59))
+        self.assertEqual(verify.subscription(self.stage)["native_seats"], [1])
+
     def test_cached_subscription_uses_the_active_gameplay_script(self):
         self.log_fixture()
         component = "Applying Component - CivvisRivalsAI (AddGameplayScripts)"
