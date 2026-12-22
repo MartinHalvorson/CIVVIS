@@ -1414,6 +1414,27 @@ pub struct StateOpinionModifier {
     pub score: f64,
 }
 
+/// The host's own numbers for a leader's change of heart
+/// (`DiplomaticStateTransitions`) and for what Gold buys of it (the
+/// `TradeValuePerModifierPoint` of `STANDARD_DIPLOMATIC_ONE_SIDED_TRADES`). A
+/// rival mod may move them: RHAI v5 warms an Unfriendly leader at 10, not 5,
+/// and asks 35 Gold a point, not 10. Read by `civvis_orders::friend_price`.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct StateAttitudeRules {
+    /// Unfriendly must turn Neutral at this opinion.
+    #[serde(default)]
+    pub unfriendly_warms_at: Option<f64>,
+    /// Neutral may turn Unfriendly only at or under this opinion.
+    #[serde(default)]
+    pub neutral_cools_to: Option<f64>,
+    /// Neutral may turn Friendly from this opinion.
+    #[serde(default)]
+    pub neutral_warms_from: Option<f64>,
+    /// Trade value that buys one point of opinion.
+    #[serde(default)]
+    pub gold_per_point: Option<f64>,
+}
+
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateRival {
     #[serde(default)]
@@ -2258,6 +2279,9 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// See [`StateAttitudeRules`]. `None` on an older export.
+    #[serde(default)]
+    pub attitude_rules: Option<StateAttitudeRules>,
     /// `Game.GetEras():GetNextEraCountdown()`: the turns left AFTER this one in
     /// the world era (0 on its last turn), negative before the countdown has
     /// started. `None` on an older export. The model's
