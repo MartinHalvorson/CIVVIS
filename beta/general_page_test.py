@@ -761,7 +761,7 @@ class Drawn(unittest.TestCase):
     def moved(self, part: dict) -> str:
         diff = part["week"] - part["prior"]
         if not diff:
-            return "the same as the 7 days before"
+            return "the same as the 7 days before" if part["week"] else "none in the 7 days before either"
         return ("▲" if diff > 0 else "▼") + f"{abs(diff):,} {'more' if diff > 0 else 'fewer'} than the 7 days before"
 
     def peak_day(self, part: dict) -> tuple[int, str]:
@@ -994,13 +994,24 @@ class Drawn(unittest.TestCase):
         for card, part in zip(seen["cards"], parts):
             self.assertFalse(card["hidden"])
             first = datetime.date.fromisoformat(part["from"])
-            self.assertEqual(card["tiles"], [
+            tiles = [
                 ["Last 7 days", number(part["week"]), self.moved(part)],
                 ["The 7 days before", number(part["prior"]), ""],
                 ["All time", number(part["total"]), f"since {first:%b} {first.day}, {first.year}"],
-            ])
-            # It opens on the seven-day total, a line, over every day there is.
-            self.assertEqual((card["lines"], card["bars"]), (1, 0))
+            ]
+            # It opens on the seven-day total, a line, over every day there
+            # is, with the week the newest is to be read against.
+            if part["total"] >= 30:
+                weeks = [sum(part["daily"][max(0, at - 6):at + 1]) for at in range(len(part["daily"]) - 1)] + [part["week"]]
+                at = max(at for at, games in enumerate(weeks) if games == max(weeks))
+                to = first + datetime.timedelta(days=at)
+                tiles.append(["Busiest 7 days", number(max(weeks)), "these" if at == len(weeks) - 1 else f"to {to:%b} {to.day}, {to.year}"])
+                self.assertEqual((card["lines"], card["bars"]), (1, 0))
+            else:
+                # A handful of games is a bar a day: summed over seven days
+                # one game was a plateau a week wide.
+                self.assertEqual((card["lines"], card["bars"]), (0, sum(1 for games in part["daily"] if games)))
+            self.assertEqual(card["tiles"], tiles)
             self.assertEqual(card["rows"], len(part["daily"]))
             # The newest day leads the table: the day so far, and the week's own figure.
             self.assertEqual(card["top"], ["Dec 12, 2026 (so far)", number(part["daily"][-1]), number(part["week"])])
@@ -1059,6 +1070,53 @@ class Drawn(unittest.TestCase):
         first = datetime.date.fromisoformat(part["from"])
         self.assertEqual(said["first"], [f"{first:%b} {first.day}, {first.year}", f"{daily[0]:,} in the 7 days to it", f"{daily[0]:,} that day"])
         self.assertIsNone(said["gone"])
+
+    def test_a_date_stands_at_one_place_under_every_chart(self):
+        # Each chart ran from its own first game: a day in one stood over
+        # another day in the next, and none could be read against another.
+        where = """(() => Object.fromEntries([...document.querySelectorAll(".gen-card")].map((card) => {
+            const box = card.querySelector("svg").getBoundingClientRect();
+            return [card.id, {
+              names: [...card.querySelectorAll("svg .gen-tick")].filter((n) => /^[A-Z]/.test(n.textContent)).map((n) => [n.textContent, Math.round(n.getBoundingClientRect().left - box.left)]),
+              bars: [...card.querySelectorAll("svg .gen-bar")].map((n) => { const r = n.getBoundingClientRect(); return [+(r.left - box.left).toFixed(2), +(r.right - box.left).toFixed(2)]; }),
+              days: [...card.querySelectorAll("svg .gen-bar")].map((n) => Number(n.dataset.at)),
+              tall: box.height,
+            }];
+          })))()"""
+        for width in (1280, 390):
+            self.opened("general", width, PAGE_READ)
+            for span in ("all", "30"):
+                self.dev.evaluate(f"""document.querySelector('[data-range="{span}"]').click()""")
+                drawn = self.dev.evaluate(where)
+                names = [card["names"] for card in drawn.values()]
+                self.assertTrue(names[0])
+                self.assertTrue(all(one == names[0] for one in names), (width, span, names))
+                # A day of the one is the day of the other: the centaur game
+                # is one of dev's, on the same day.
+                self.assertEqual(len(drawn["centaur-games"]["bars"]), 1)
+                self.assertIn(drawn["centaur-games"]["bars"][0], drawn["dev-playtesting"]["bars"])
+                # Two days are two bars, however narrow, and a kind with few
+                # games is on a short chart.
+                for card in drawn.values():
+                    for one, other in zip(card["bars"], card["bars"][1:]):
+                        self.assertLess(one[1], other[0], (width, span))
+                self.assertLess(drawn["centaur-games"]["tall"], drawn["firaxis"]["tall"])
+
+    def test_a_kind_that_starts_late_is_read_from_its_first_day(self):
+        self.opened("general", 1280, PAGE_READ)
+        part = self.record["dev_playtesting"]
+        said = self.dev.evaluate("""(() => {
+          const card = document.getElementById("dev-playtesting"), plot = card.querySelector(".gen-plot");
+          const tip = () => [...card.querySelectorAll(".gen-tip p")].map((p) => p.textContent);
+          const press = (key) => { plot.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); return tip(); };
+          const home = press("Home"), before = press("ArrowLeft");
+          const frame = plot.querySelector("svg").getBoundingClientRect();
+          plot.dispatchEvent(new PointerEvent("pointermove", { clientX: frame.left + 60, clientY: frame.top + 40, bubbles: true }));
+          return { home, before, far: tip(), end: press("End") }; })()""")
+        first = datetime.date.fromisoformat(part["from"])
+        opening = [f"{first:%b} {first.day}, {first.year}", f"{part['daily'][0]} that day", f"{part['daily'][0]} in the 7 days to it"]
+        self.assertEqual((said["home"], said["before"], said["far"]), (opening, opening, opening))
+        self.assertEqual(said["end"], ["Dec 12, 2026", f"{part['daily'][-1]} so far that day", f"{part['week']} in the 7 days to now"])
 
     def test_general_on_a_phone_fits_its_charts_to_the_page(self):
         seen = self.opened("general", 390, PAGE_READ)
