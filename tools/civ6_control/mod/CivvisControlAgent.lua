@@ -36727,6 +36727,16 @@ end
 --     joined, World Games 12 of 51, Aid Request 9 of 52, Military Aid 2 of 5);
 --     in 13 games of seats that do not race, 50 proposals skipped as
 --     `not_this_lane` and no first place.
+--   * under the same switch every other seat (Domination, Score, and one that
+--     picks its own victory) joins the Aid Requests alone. First place is 2 of
+--     the 20 points, and a Gold gift in the last turns can take it with no
+--     Production spent (`civvis::ai::player::aid`). 23 live six-player games
+--     of 2026-12-20 to 12-22 with that victory on: seats that joined led 11 of
+--     16, and in 12 of the 14 that ran to their end the best rival had 82
+--     points or fewer, one point a Gold. The five Domination and own-choice
+--     seats skipped all 8 that came up. Of those 8, three asked for a rival we
+--     were at war with, one would have ended after the game, and in two the
+--     seat had under 100 Gold at the end: two could have been won by a gift.
 -- Never the war emergencies (Military, City-State, Religious, Nuclear,
 -- Betrayal): a vote for one of those is a declaration of war.
 --
@@ -36762,9 +36772,9 @@ CivvisCongressJoin.choose = function(pid, categories, config, atWarWith, blocker
 	local asks, skipped = {}, {};
 	config = type(config) == "table" and config or {};
 	local lane = config.VictoryLane;
+	local joinsAid = config.WcJoinCompetitions == true and diplomaticOn == true and lane ~= nil;
 	local joinsAll = CivvisCongressRacer(config)
-		or (config.WcJoinCompetitions == true and diplomaticOn == true
-			and (lane == "science" or lane == "culture" or lane == "religious"));
+		or (joinsAid and (lane == "science" or lane == "culture" or lane == "religious"));
 	for _, category in pairs(type(categories) == "table" and categories or {}) do
 		for _, prop in pairs(type(category) == "table" and type(category.ProposalsOfType) == "table"
 				and category.ProposalsOfType or {}) do
@@ -36775,7 +36785,8 @@ CivvisCongressJoin.choose = function(pid, categories, config, atWarWith, blocker
 				local why = nil;
 				if config[kind.flag] == false then
 					why = "disabled";
-				elseif not joinsAll and not (lane ~= nil and kind[lane] == true) then
+				elseif not joinsAll and not (joinsAid and kind.aid)
+						and not (lane ~= nil and kind[lane] == true) then
 					why = "not_this_lane";
 				elseif prop.Disabled then
 					why = "proposal_disabled";
