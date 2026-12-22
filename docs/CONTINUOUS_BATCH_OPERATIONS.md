@@ -74,6 +74,12 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
    publishing/<batch>`. Neither plays a game.
    Only the head of the queue publishes; the next handed-off batch waits
    for that merge, so two publications never regenerate the table at once.
+
+   Two machines still can. Whichever publication lands second meets a conflict
+   in every generated file, so the publisher takes main's copies, rotates its
+   own report into them, checks the ledger, pushes and ships again (up to five
+   times in a row, then the usual 30-minute retry). A conflict in any other
+   file is left open in the publication worktree for a person.
    One that stops short of its merge is started again every 30 minutes (each
    stage is idempotent). One whose phase is `blocked` waits for you.
 4. When the child state says `published`, the merge (PR number and all) is
