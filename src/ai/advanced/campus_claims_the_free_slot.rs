@@ -243,9 +243,9 @@ impl AdvancedAi {
     /// a turn. Exact no-op with the gene off.
     pub(super) fn claim_free_slot_campus(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let campus_and_library = self.campus_and_library_opens_free_slot(g);
-        let religion_post_holy_site =
-            self.active_victory_target(g) == Some(VictoryTarget::Religion)
-                && g.players[pid].religion.is_some();
+        let religion_post_holy_site = self.active_victory_target(g)
+            == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some();
         let first_campus_before_settler = (self.first_campus_before_the_settler
             && self.conquest_or_score_seat(g))
             || self.science_seat_takes_the_first_campus(g);
@@ -507,7 +507,13 @@ mod religion_campus_tests {
         game.turn = 60;
         game.players[0].gold = 200.0;
         game.players[0].gold_per_turn = 10.0;
-        for tech in ["pottery", "writing", "astrology", "mining", "bronze_working"] {
+        for tech in [
+            "pottery",
+            "writing",
+            "astrology",
+            "mining",
+            "bronze_working",
+        ] {
             game.players[0].techs.insert(Name::new(tech));
         }
         game.cities.get_mut(&cid).unwrap().pop = 4;

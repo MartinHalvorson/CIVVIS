@@ -1347,8 +1347,8 @@ impl AdvancedAi {
                                 g.wdist(*p, at) == 1
                                     && g.map.get(*p).is_some_and(|t| g.rules.is_water(t))
                             }));
-                    let naval_bombard_threat = spec.has_ranged_attack()
-                        && g.attack_reach(*id).binary_search(&at).is_ok();
+                    let naval_bombard_threat =
+                        spec.has_ranged_attack() && g.attack_reach(*id).binary_search(&at).is_ok();
                     naval_melee_threat || naval_bombard_threat
                 })
             })
@@ -1425,7 +1425,9 @@ impl AdvancedAi {
             for uid in g.player_unit_ids(pid) {
                 let unit_dist = g.units.get(&uid).map(|unit| g.wdist(unit.pos, at));
                 let near = if sea_only {
-                    unit_dist.is_some_and(|dist| dist <= 2 || (is_shooter(g, uid) && dist <= HOLD_RADIUS))
+                    unit_dist.is_some_and(|dist| {
+                        dist <= 2 || (is_shooter(g, uid) && dist <= HOLD_RADIUS)
+                    })
                 } else {
                     members.contains(&uid) || unit_dist.is_some_and(|dist| dist <= HOLD_RADIUS)
                 };
@@ -1995,9 +1997,7 @@ mod coastal_hold_tests {
         g.found_city_for(1, crate::hex::offset_to_axial(28, 8), None);
         for pid in 0..2 {
             g.players[pid].met.insert(1 - pid);
-            g.players[pid]
-                .explored
-                .extend(g.map.tiles.keys().copied());
+            g.players[pid].explored.extend(g.map.tiles.keys().copied());
         }
         g.at_war.clear();
         g.at_war.insert((0, 1));
