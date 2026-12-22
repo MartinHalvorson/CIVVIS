@@ -2320,9 +2320,16 @@ function planetEmpireGroundSpots(cells, spacing) {
 // unit flags, small health bars, and the atmosphere rim (~30-45 ms/frame in
 // CrGpuMain on a 4 GB ARM64 laptop). On lean `gpuInk` frames with no
 // interactive under-unit Canvas overlays, batch all five layers directly onto
-// `PLANET_GPU.canvas` in <= 5 WebGL 2 instanced draw calls (~1 ms GPU), with
+// `PLANET_GPU.canvas` in <= 4 WebGL 2 instanced draw calls (~1 ms GPU), with
 // async `KHR_parallel_shader_compile` (zero boot stall) and incremental dirty-
 // rect atlas sync (zero steady-frame texture uploads).
+//
+// A uniform both stages of a program declare has to have one precision in both
+// or the program does not link, and a vertex shader's floats are `highp` unless
+// it says otherwise. These fragment shaders asked for `mediump` until
+// 2026-12-22, so from the day they were written no browser linked them and
+// every lean page painted all of this on its canvas. `highp` is also what they
+// need: at 16 bits a distance across the globe is good to a pixel.
 const PLANET_GPU_OVERLAY_STATS = {
   frames: 0, badges: 0, tails: 0, units: 0, health: 0, rims: 0, uploads: 0,
 };
@@ -2336,27 +2343,39 @@ uniform float uMapH;
 uniform float uDpr;
 out vec2 vUv;
 out vec4 vColor;
+out vec2 vAt;
+flat out vec4 vBox;
 flat out float vTextured;
 void main() {
-  vec2 css = aRect.xy + aCorner * aRect.zw;
+  vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
+  // A solid rectangle reaches a pixel further, for the edges it covers in part.
+  vec2 spare = vec2(vTextured > 0.5 ? 0.0 : 1.0 / uDpr);
+  vec2 css = mix(aRect.xy - spare, aRect.xy + aRect.zw + spare, aCorner);
   vec2 px = vec2(css.x * uDpr, (uMapH - css.y) * uDpr);
   gl_Position = vec4((px / uViewport) * 2.0 - 1.0, 0.0, 1.0);
-  vTextured = aUv.z >= 0.0 ? 1.0 : 0.0;
+  vAt = css * uDpr;
+  vBox = vec4(aRect.xy, aRect.xy + aRect.zw) * uDpr;
   vUv = mix(aUv.xy, aUv.zw, aCorner);
   vColor = aColor;
 }`;
 const PLANET_GPU_OVERLAY_QUAD_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 uniform sampler2D uSheet;
 in vec2 vUv;
 in vec4 vColor;
+in vec2 vAt;
+flat in vec4 vBox;
 flat in float vTextured;
 out vec4 fragColor;
 void main() {
   if (vTextured > 0.5) {
     fragColor = texture(uSheet, vUv) * vColor.a;
   } else {
-    fragColor = vec4(vColor.rgb * vColor.a, vColor.a);
+    // How much of this pixel the rectangle is on: a health bar's frame is
+    // half a pixel wide.
+    vec2 on = clamp(min(vAt + 0.5, vBox.zw) - max(vAt - 0.5, vBox.xy), 0.0, 1.0);
+    float a = vColor.a * on.x * on.y;
+    fragColor = vec4(vColor.rgb * a, a);
   }
 }`;
 const PLANET_GPU_OVERLAY_TAIL_VS = `#version 300 es
@@ -2371,6 +2390,7 @@ out vec2 vLocal;
 out vec4 vColor;
 flat out float vLen;
 flat out float vHalfW;
+flat out float vJoined;
 void main() {
   vec2 a = aSeg.xy;
   vec2 b = aSeg.zw;
@@ -2378,7 +2398,9 @@ void main() {
   float len = length(d);
   vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
   vec2 perp = vec2(-dir.y, dir.x);
-  float halfW = aWidth * 0.5;
+  // Less than nothing for a step that goes on from the one before it.
+  vJoined = aWidth < 0.0 ? 1.0 : 0.0;
+  float halfW = abs(aWidth) * 0.5;
   float pad = halfW + 1.5 / max(1.0, uDpr);
   float along = mix(-pad, len + pad, aCorner.x);
   float across = mix(-pad, pad, aCorner.y);
@@ -2391,18 +2413,22 @@ void main() {
   vHalfW = halfW;
 }`;
 const PLANET_GPU_OVERLAY_TAIL_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 uniform float uDpr;
 in vec2 vLocal;
 in vec4 vColor;
 flat in float vLen;
 flat in float vHalfW;
+flat in float vJoined;
 out vec4 fragColor;
 void main() {
   float dx = vLocal.x - clamp(vLocal.x, 0.0, vLen);
   float dist = length(vec2(dx, vLocal.y)) - vHalfW;
   float aa = 0.75 / max(1.0, uDpr);
   float cov = 1.0 - smoothstep(-aa, aa, dist);
+  // The step before this one has inked the round end they share. A trail is
+  // drawn through, so inked twice it is a bead at every turn.
+  if (vJoined > 0.5) cov *= smoothstep(-aa, aa, length(vLocal) - vHalfW);
   if (cov <= 0.001) discard;
   float a = vColor.a * cov;
   fragColor = vec4(vColor.rgb * a, a);
@@ -2421,7 +2447,7 @@ void main() {
   vCss = css;
 }`;
 const PLANET_GPU_OVERLAY_RIM_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 uniform vec2 uCenter;
 uniform float uRadius;
 uniform float uDpr;
@@ -2489,8 +2515,9 @@ const planetGpuOverlayState = {
   active: false, paused: false, gpu: null, overlay: null,
   citySheet: null, unitSheet: null, rim: null,
   city: {data: new Float32Array(64 * 12), count: 0},
-  unit: {data: new Float32Array(256 * 12), count: 0},
-  health: {data: new Float32Array(256 * 12), count: 0},
+  // The units' flags and their health bars, in the order they are painted: a
+  // unit that stands over another covers its bar as well.
+  unit: {data: new Float32Array(512 * 12), count: 0},
   tail: {data: new Float32Array(256 * 9), count: 0},
 };
 function planetGpuOverlayGrow(batch, stride, extra = 1) {
@@ -2611,7 +2638,7 @@ function planetGpuOverlayResources(gpu) {
 function planetGpuOverlayBegin(gpu, spectator) {
   const s = planetGpuOverlayState;
   s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
-  s.city.count = 0; s.unit.count = 0; s.health.count = 0; s.tail.count = 0;
+  s.city.count = 0; s.unit.count = 0; s.tail.count = 0;
   s.citySheet = null; s.unitSheet = null; s.rim = null;
   if (!leanEffects() || !spectator || !gpu || gpu.lost || !(gpu.width > 0 && gpu.height > 0)) return false;
   if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
@@ -2649,16 +2676,18 @@ function planetGpuOverlayQueueUnitFlag(sheet, picture, x, y, w, h) {
   if (!planetGpuOverlayActive() || !sheet.canvas) return false;
   planetGpuOverlayState.unitSheet = sheet;
   planetGpuOverlayQueueSprite(planetGpuOverlayState.unit, sheet, picture, x, y, w, h, 1);
+  PLANET_GPU_OVERLAY_STATS.units++;
   return true;
 }
 function planetGpuOverlayPushRect(x, y, w, h, rgba, alphaScale = 1) {
-  const batch = planetGpuOverlayState.health;
+  const batch = planetGpuOverlayState.unit;
   const data = planetGpuOverlayGrow(batch, 12, 1);
   const at = batch.count * 12;
   data[at] = x; data[at + 1] = y; data[at + 2] = w; data[at + 3] = h;
   data[at + 4] = 0; data[at + 5] = 0; data[at + 6] = -1; data[at + 7] = 0;
   data[at + 8] = rgba[0]; data[at + 9] = rgba[1]; data[at + 10] = rgba[2]; data[at + 11] = rgba[3] * alphaScale;
   batch.count++;
+  PLANET_GPU_OVERLAY_STATS.health++;
 }
 function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlpha) {
   planetGpuOverlayPushRect(x - bw / 2 - frame, by - frame, bw + frame * 2, bh + frame * 2,
@@ -2677,7 +2706,9 @@ function planetGpuOverlayQueueHealth(x, by, bw, bh, frame, frac, color, pulseAlp
     }
   }
 }
-function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha) {
+// `segs` is four numbers a step; `joined[i]` says step i starts where the one
+// before it ends.
+function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha, joined = null) {
   const n = segs.length >> 2;
   if (!n) return;
   const batch = planetGpuOverlayState.tail;
@@ -2690,7 +2721,7 @@ function planetGpuOverlayQueueTail(segs, trimColor, fillColor, alpha) {
       const at = batch.count * 9;
       data[at] = segs[i]; data[at + 1] = segs[i + 1]; data[at + 2] = segs[i + 2]; data[at + 3] = segs[i + 3];
       data[at + 4] = c[0]; data[at + 5] = c[1]; data[at + 6] = c[2]; data[at + 7] = a;
-      data[at + 8] = width;
+      data[at + 8] = joined?.[i >> 2] ? -width : width;
       batch.count++;
     }
   }
@@ -2743,7 +2774,7 @@ function planetGpuOverlayDrawQuads(gl, ov, gpu, batch, tex) {
   gl.uniform1f(ov.quad.at.uMapH, MAPH);
   gl.uniform1f(ov.quad.at.uDpr, DPR);
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, tex || ov.unitTex.tex);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.uniform1i(ov.quad.at.uSheet, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, ov.quadBuf);
   gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * 12), gl.STREAM_DRAW);
@@ -2754,7 +2785,7 @@ function planetGpuOverlayFlush() {
   if (!s.active) return;
   const gpu = s.gpu, ov = s.overlay, gl = gpu.gl;
   s.active = false; s.paused = false;
-  if (!s.city.count && !s.tail.count && !s.unit.count && !s.health.count && !s.rim) return;
+  if (!s.city.count && !s.tail.count && !s.unit.count && !s.rim) return;
   gl.viewport(0, 0, gpu.width, gpu.height);
   gl.activeTexture(gl.TEXTURE0);
   gl.disable(gl.SCISSOR_TEST);
@@ -2773,10 +2804,9 @@ function planetGpuOverlayFlush() {
     gl.bufferData(gl.ARRAY_BUFFER, s.tail.data.subarray(0, s.tail.count * 9), gl.STREAM_DRAW);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.tail.count);
   }
-  if (s.unit.count && planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet))
+  // Bars alone, with every flag on the page's own canvas, need no sheet.
+  if (s.unit.count && (!s.unitSheet || planetGpuOverlaySyncSheet(gl, ov, ov.unitTex, s.unitSheet)))
     planetGpuOverlayDrawQuads(gl, ov, gpu, s.unit, ov.unitTex.tex);
-  if (s.health.count)
-    planetGpuOverlayDrawQuads(gl, ov, gpu, s.health, null);
   if (s.rim) {
     const pad = s.rim.radius * 1.05 + 2;
     const x0 = Math.max(0, s.rim.centerX - pad), y0 = Math.max(0, s.rim.centerY - pad);
@@ -2801,8 +2831,6 @@ function planetGpuOverlayFlush() {
   PLANET_GPU_OVERLAY_STATS.frames++;
   PLANET_GPU_OVERLAY_STATS.badges += s.city.count;
   PLANET_GPU_OVERLAY_STATS.tails += s.tail.count;
-  PLANET_GPU_OVERLAY_STATS.units += s.unit.count;
-  PLANET_GPU_OVERLAY_STATS.health += s.health.count;
 }
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
@@ -3242,28 +3270,29 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
     if (typeof leanEffects === "function" && leanEffects() && typeof cx !== "undefined" && cx) {
       const useGpuTails = typeof planetGpuOverlayQueueTail === "function" && planetGpuOverlayActive();
       if (useGpuTails) {
-        const segs = [];
+        const segs = [], joined = [];
         for (const group of kept.groups) {
           const alpha = unitAlpha * group.alpha * 0.78;
           if (!(alpha > 0)) continue;
-          segs.length = 0;
+          segs.length = joined.length = 0;
           for (const cells of group.trails) {
-            let prev = null;
+            let prev = null, drawing = false;
             for (let i = 0; i < cells.length; i++) {
               const cell = cells[i];
               const center = cell && cellByKey.centerOf(cell);
-              if (!center || center.z < minZ) { prev = null; continue; }
+              if (!center || center.z < minZ) { prev = null; drawing = false; continue; }
               if (prev) {
                 if (cull && ((prev.x < -16 && center.x < -16) || (prev.x > MAPW + 16 && center.x > MAPW + 16) ||
                              (prev.y < -16 && center.y < -16) || (prev.y > MAPH + 16 && center.y > MAPH + 16))) {
-                  prev = center; continue;
+                  drawing = false; prev = center; continue;
                 }
                 segs.push(prev.x, prev.y, center.x, center.y);
+                joined.push(drawing); drawing = true;
               }
               prev = center;
             }
           }
-          if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha);
+          if (segs.length) planetGpuOverlayQueueTail(segs, group.trim, group.color, alpha, joined);
         }
         return;
       }
