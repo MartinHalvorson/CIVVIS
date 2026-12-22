@@ -5783,6 +5783,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "napoleon-leaves-no-intervals",
     "napoleon-marches-to-meet-it",
     "napoleon-reserves-every-chance",
+    "napoleon-sallies-from-the-lines",
     "napoleon-studies-the-great-captains",
     "napoleon-sustains-the-offensive",
     "naval-recon",
