@@ -272,6 +272,22 @@ that gap: the same seat makes 91 Science with no war pace, 56 at pace 500 and
 often than live (46% of them at t50 under pace 500, against 22%) and eliminate
 20% or more.
 
+**The chairs leave the Statue of Liberty to others since 2026-12-22**
+(`rivals_leave_the_statue`), as the live Firaxis AI does: no rival's Statue was
+seen in 73 live Deity games with every victory on. The table above predates it.
+On 200 paired Deity maps a lane, every victory on:
+
+| Our seat | Our Statue | A rival's Statue | Won | Won by t157 |
+|---|---|---|---|---|
+| Diplomatic, before | 113 | 69 | 181 | 114 |
+| Diplomatic, after | 161 | 0 | 188 | 130 |
+| Science, before | 117 | 59 | 174 | 107 |
+| Science, after | 145 | 1 | 183 | 120 |
+
+It makes a field that was already too easy with the Diplomatic victory open a
+little easier. Read a gene there by the turn we win, not by wins: in the live
+games a rival had won 15% of the time by t153, 45% by t177 and 87% by t193.
+
 **War is what costs the seat its games here.** On Science seats with Diplomatic
 closed it wins 26% with no war pace (77 of 300), 14% at pace 100 (28 of 200), 11% at 200,
 6% at 500. A gene that only pays in peace reads well on the standard screen and
