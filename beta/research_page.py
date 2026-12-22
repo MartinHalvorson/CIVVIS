@@ -732,7 +732,8 @@ def started(key: str, ending: dict) -> datetime.datetime | None:
         return None
 
 
-def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}) -> list[tuple]:
+def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {},
+                     met_mods: list | None = None) -> list[tuple]:
     """Every finished game of every tournament, at a level the tables list:
     when it began, the level the game's AI played at, whether CIVVIS won it,
     and the table it stands in (`on`, `off`, `religion_off` or `duel`). The games and
@@ -753,19 +754,29 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     and Real Strategy at Lv 4-8 to fill the ELO Rankings' mod rows
     (`elo_page.MODS`), and a Deity game against a mod pooled as Lv 8 would
     move the Lv 8 rate for an opponent the row does not name. The Civs page
-    leaves them out the same way (`civs_page.game_rows`)."""
+    leaves them out the same way (`civs_page.game_rows`).
+
+    `met_mods`, given a list, is handed when each game left out for its mods
+    began: the page says how many of them are newer than its newest game
+    (`tournament_rates`), so a table that has stood still for days says what
+    the seat has been playing instead."""
     modded = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     games: dict[str, tuple] = {}
     for series in ranks.tournament_series(rows, specs, detail=True, enforce_victories=False) or []:
         for key, ending in series["played"]:
             at = started(key, ending)
             if (ranks.level(ending.get("difficulty")) in RATE_LEVELS and at
-                    and key not in modded and "+" not in str(ending.get("civ") or "")):
-                games[key] = (at, ending)
+                    and "+" not in str(ending.get("civ") or "")):
+                if key not in modded:
+                    games[key] = (at, ending)
+                elif met_mods is not None:
+                    met_mods.append(at)
     known = switch(sorted({tag for key, (_, ending) in games.items() for tag in (ending.get("tag") or key, key)}))
     out = []
     for key, (at, ending) in games.items():
         if MODDED in (known.get(ending.get("tag") or key), known.get(key)):
+            if met_mods is not None:
+                met_mods.append(at)
             continue
         table = known.get(ending.get("tag") or key, known.get(key))
         if table is not None:
@@ -1057,7 +1068,15 @@ def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | No
         if not rows:
             return None
         specs = json.loads((source / TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
-        return win_rates(tournament_games(rows, rated_specs(specs, rows), lambda tags: tables_of(source, tags)))
+        met_mods: list = []
+        rates = win_rates(tournament_games(rows, rated_specs(specs, rows), lambda tags: tables_of(source, tags), met_mods))
+        if rates:
+            # The games against an AI mod that began after the newest game
+            # counted (to the minute `to` is written to). On 2026-12-22 the
+            # tables had stood at 2026-12-16 for six days and said only that
+            # no game had finished since, while the seat played 226 of these.
+            rates["mods_since"] = sum(1 for at in met_mods if at.strftime("%Y-%m-%d %H:%MZ") > rates["to"])
+        return rates
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no win rates over the tournaments' games ({error})", file=sys.stderr)
         return None
