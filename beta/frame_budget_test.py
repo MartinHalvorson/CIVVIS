@@ -1781,14 +1781,23 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const SKY_BUBBLE_LY = 1, LIGHT_YEAR = 1, MAPW = 800, MAPH = 600;\n"
             "const knowsNeighbourhood = () => false, skyFade = () => 0;\n"
             "const hash2 = (a, b) => { hashCalls++; return ((a * 37 + b * 17) % 97) / 97; };\n"
-            "const cx = { fillStyle: '', globalAlpha: 1, save(){}, restore(){}, beginPath(){},\n"
-            "  rect(){ starRects++; }, fill(){ starFills++; } };\n"
-            "let SKY_STAR_BUCKETS = null;\n"
+            "const starsAt = [];\n"
+            "const cx = { fillStyle: '', globalAlpha: 1, save(){}, restore(){},\n"
+            "  fillRect(x, y, w, h){ starRects++; starsAt.push([x + w / 2, y + h / 2]); } };\n"
+            "let SKY_STAR_BUCKETS = null, PLANET_GPU = null;\n"
+            "const planetEarthCenter = () => [400, 300];\n"
             + function("app.js", "drawSkyStars") + "\n}\n"
             "drawSkyStars(1, 100);\n"
             "const star1 = {hashCalls, starFills, starRects};\n"
             "drawSkyStars(1, 100);\n"
             "const star2 = {hashCalls, starFills, starRects};\n"
+            # Over the GPU's globe a star on its disc is left out, and only such a star.
+            "const everyStar = starsAt.slice(0, 130); starsAt.length = 0;\n"
+            "PLANET_GPU = {mapActive: true}; drawSkyStars(1, 100);\n"
+            "const offDisc = everyStar.filter(([x, y]) => Math.hypot(x - 400, y - 300) > 100);\n"
+            "const starsRound = {same: JSON.stringify(starsAt) === JSON.stringify(offDisc), left: starsAt.length};\n"
+            "PLANET_GPU = {mapActive: false}; starsAt.length = 0; drawSkyStars(1, 100);\n"
+            "starsRound.bare = starsAt.length;\n"
             "const PARCH = '#d8c184', TERRITORY_TINT_SCALE = 1, AZIMUTHAL_MINI_SQUARE_HALF = 1.9, AZIMUTHAL_MINI_FILL_CHUNK = 48;\n"
             "const MAP_CIV_HIERARCHY = {minimapCityState: 0.35, minimapMajor: 0.45, cityStateMarker: 0.8};\n"
             "const key = p => p.join(','), tileGroundColor = t => t.c, cityBannerColor = () => '#ff0000', ownerIsCityState = () => false;\n"
@@ -1829,12 +1838,15 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "state = {view_player: null, cities: []}; TMAP = new Map([['0,0', {pos:[0,0], c:'#12305c', owner:0}]]);\n"
             "drawPlanetMini();\n"
             "const mini4Recolored = {bgFills, mainDraws};\n"
-            "console.log(JSON.stringify({palOk, star1, star2, colorInPlace, mini1, mini2Cached, mini3Rotated, mini4Recolored, bgRects}));\n"
+            "console.log(JSON.stringify({palOk, star1, star2, starsRound, colorInPlace, mini1, mini2Cached, mini3Rotated, mini4Recolored, bgRects}));\n"
         )
         self.assertTrue(out["palOk"])
         self.assertTrue(out["colorInPlace"])
-        self.assertEqual(out["star1"], {"hashCalls": 520, "starFills": 4, "starRects": 130})
-        self.assertEqual(out["star2"], {"hashCalls": 520, "starFills": 8, "starRects": 260})
+        self.assertEqual(out["star1"], {"hashCalls": 520, "starFills": 0, "starRects": 130})
+        self.assertEqual(out["star2"], {"hashCalls": 520, "starFills": 0, "starRects": 260})
+        self.assertTrue(out["starsRound"]["same"])
+        self.assertTrue(0 < out["starsRound"]["left"] < 130)
+        self.assertEqual(out["starsRound"]["bare"], 130)
         self.assertEqual(out["mini1"], {"bgFills": 1, "mainDraws": 1})
         self.assertEqual(out["mini2Cached"], {"bgFills": 1, "mainDraws": 2})
         self.assertEqual(out["mini3Rotated"], {"bgFills": 2, "mainDraws": 3})
@@ -2916,13 +2928,34 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             # 4. drawSkySatelliteOrbitPath affine ellipse accuracy & edge-on fallback
             "const basis = { ring: 1.85, ux: 0.8, uy: 0.6, uz: 0, wx: -0.36, wy: 0.48, wz: 0.8 };\n"
             "const view = { ...camG, radius: 1 };\n"
-            "let xform = null, arcCalls = 0, lineTos = 0;\n"
+            "const MAPW = 800, MAPH = 600;\n"
+            "let xform = null, arcs = [], lineTos = 0, clips = 0;\n"
             "const orbitCtx = {\n"
-            "  save(){}, restore(){}, beginPath(){}, stroke(){},\n"
+            "  save(){}, restore(){}, beginPath(){}, stroke(){}, rect(){}, clip(){ clips++; },\n"
             "  transform(a,b,c,d,e,f) { xform = [a,b,c,d,e,f]; },\n"
-            "  arc() { arcCalls++; }, moveTo(){}, lineTo(){ lineTos++; }\n"
+            "  arc(x, y, r, from, to) { arcs.push([from, to]); }, moveTo(){}, lineTo(){ lineTos++; }\n"
             "};\n"
             "drawSkySatelliteOrbitPath(orbitCtx, basis, view, radiusG, cxG, cyG);\n"
+            "const arcCalls = arcs.length, orbitXform = xform;\n"
+            # The arcs are the ring less what crosses the disc, whatever way it leans, and nothing is clipped.
+            "let astray = 0, looked = 0; const arcsOf = new Set();\n"
+            "for (let i = 0; i < 60; i++) {\n"
+            "  const lean = i * .7, node = i * 1.3, ring = 1.05 + (i % 7) * .4;\n"
+            "  const b = {ring, ux:Math.cos(node), uy:Math.sin(node), uz:0,\n"
+            "    wx:-Math.sin(node) * Math.cos(lean), wy:Math.cos(node) * Math.cos(lean), wz:Math.sin(lean)};\n"
+            "  arcs = []; drawSkySatelliteOrbitPath(orbitCtx, b, view, radiusG, cxG, cyG); arcsOf.add(arcs.length);\n"
+            "  for (let s = 0; s < 720; s++) {\n"
+            "    const a = s / 720 * 2 * Math.PI, p = planetProject(skySatelliteSite(b, a), view, radiusG, cxG, cyG);\n"
+            "    const off = Math.hypot(p.x - cxG, p.y - cyG) - radiusG;\n"
+            "    if (Math.abs(off) < 1e-6) continue;\n"
+            "    const drawn = arcs.some(([from, to]) => [-2, -1, 0, 1, 2].some(k => a + k * 2 * Math.PI >= from && a + k * 2 * Math.PI <= to));\n"
+            "    looked++; if (drawn !== off > 0) astray++;\n"
+            "  }\n"
+            "}\n"
+            "const roundTheDisc = {astray, looked, clips, arcsOf: [...arcsOf].sort()};\n"
+            "xform = orbitXform;\n"
+            "arcs = []; drawSkySatelliteOrbitPath(orbitCtx, {ring:.9, ux:1, uy:0, uz:0, wx:0, wy:0, wz:1}, view, radiusG, cxG, cyG);\n"
+            "roundTheDisc.within = arcs.length; xform = orbitXform;\n"
             "let maxErr = 0;\n"
             "for (let s = 0; s <= 72; s++) {\n"
             "  const a = s / 72 * 6.283;\n"
@@ -2934,7 +2967,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "}\n"
             "const chartLineBefore = lineTos;\n"
             "drawSkySatelliteOrbitPath(orbitCtx, basis, { ...view, chart: true }, radiusG, cxG, cyG);\n"
-            "const chartFallbackLines = lineTos - chartLineBefore;\n"
+            "const chartFallbackLines = lineTos - chartLineBefore, chartClips = clips;\n"
             # 5. planetWorkedTileSet caching
             "const cities1 = [{ citizens: { worked_tiles: [[0,0],[1,0]] } }];\n"
             "const w1 = planetWorkedTileSet(cities1), w2 = planetWorkedTileSet(cities1);\n"
@@ -2944,7 +2977,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  sameA: fastInA === fastInA2, fullProjCalls, inradCalls, tileMatch: hitA.tile === tileA,\n"
             "  fillSame: f1 === f2, fillLogs: [c1, c2, c3], fillDiff: f3 < f1,\n"
             "  strokesAfterZoomReuse, drawImgs, spriteSize: cityTextSprites.map.size, zeroed,\n"
-            "  arcCalls, maxErr, chartFallbackLines,\n"
+            "  arcCalls, maxErr, chartFallbackLines, chartClips, roundTheDisc,\n"
             "  workedSameRef: w1 === w2, workedRebuilt: w3 !== w1 && w3.has('2,0') && !w3.has('0,0')\n"
             "}));\n"
         )
@@ -2964,7 +2997,13 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertGreaterEqual(out["zeroed"], 12)
         self.assertEqual(out["arcCalls"], 1)
         self.assertLess(out["maxErr"], 1e-9)
+        self.assertEqual(out["roundTheDisc"]["astray"], 0)
+        self.assertGreater(out["roundTheDisc"]["looked"], 40000)
+        self.assertEqual(out["roundTheDisc"]["arcsOf"], [1, 2])
+        self.assertEqual(out["roundTheDisc"]["clips"], 0)
+        self.assertEqual(out["roundTheDisc"]["within"], 0)
         self.assertEqual(out["chartFallbackLines"], 72)
+        self.assertEqual(out["chartClips"], 1)
         self.assertTrue(out["workedSameRef"])
         self.assertTrue(out["workedRebuilt"])
         planet_map = function("app.js", "drawPlanetMap")
@@ -2975,6 +3014,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn("cellByKey.center", function("app.js", "planetStrikeLunge"))
         self.assertIn("cellByKey.center", function("app.js", "drawPlanetCombatEffects"))
         self.assertIn("drawSkySatelliteOrbitPath(", function("app.js", "drawSkySatellites"))
+        # Neither asks for a clip as wide as the stage, which is painted in memory and uploaded every frame.
+        for sky in (planet_map, function("app.js", "drawSkySatellites"), function("app.js", "drawSkyStars")):
+            self.assertNotIn(".clip(\"evenodd\")", sky)
 
 
 if __name__ == "__main__":

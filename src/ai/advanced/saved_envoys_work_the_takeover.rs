@@ -25,6 +25,17 @@
 //! package still outranks it. A city-state already securely ours or shared
 //! by an allied Suzerain is never worked: when nothing else is open the seat
 //! still saves. Off by default, a no-op without `envoy-building-dividends`.
+//!
+//! **The bank does not hold a worked envoy.** `bank-envoys` is fixed on in
+//! every seat, live and simulated. It keeps up to six envoys while the best
+//! score is negative, and every work encoding is negative, so it banked
+//! nearly every envoy this gene had chosen a place for. Over 101 six-player
+//! live games of 2026-12-20 to 22 an envoy was carried from one turn to the
+//! next on 4,126 turns (41 a game), and two of those games replayed logged
+//! "Banking" on 23 and 32 first frames and "Working toward" on none, with
+//! best scores like -2921 (three envoys away). Four simulated games logged
+//! "Banking" 311 times. `advanced_envoys` now asks `saved_envoy_work_chosen`
+//! before it banks.
 
 use super::*;
 
