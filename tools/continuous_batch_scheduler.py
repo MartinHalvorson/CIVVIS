@@ -160,6 +160,9 @@ PUBLICATION_RETRY_SECONDS = 1800.0
 # (exit 2): dead until someone restarted it on a host without launchd, and
 # PUBLICATION_RETRY_SECONDS late under --overlap-publication.
 PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
+#: Times in a row a publication is redone because another one merged first,
+#: before the queue's ordinary retry delay applies again.
+PUBLICATION_REGENERATIONS = 5
 # ``--overlap-publication`` also builds the next batch's source before the
 # boundary, since its successor is pinned before the merge anyway: one
 # background ``prebuild`` a batch, started once the live segment's own pace
@@ -3230,13 +3233,26 @@ def reporting_write_command(report: str) -> list[str]:
     A completed reporting batch is evidence for the operator's recorded
     completed-seat-weighted selection rule.  The generator owns the strict
     threshold and family resolution, so the scheduler must ask it to reselect
-    rather than carrying a stale genome from the publication task's base.
+    rather than carrying a stale genome from the publication task's base. The
+    evidence floor then holds that selection to the flips the newest reports
+    resolve: alone it moves about 140 defaults a batch, most of them on noise.
     """
     return [
         sys.executable, "tools/genes.py", "write",
-        "--reselect-deployment-defaults",
+        "--reselect-deployment-defaults", "--evidence-floor",
         "--reporting-batch", report,
     ]
+
+
+def selection_note(worktree: Path) -> str | None:
+    """The default-genome change a publication made, as its ledger records it."""
+    try:
+        rules = json.loads((worktree / "docs/gene_ledger.json").read_text(encoding="utf-8"))["rules"]
+        now, before = set(rules["deployment_genome"]), set(rules["prior_deployment_genome"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return (f"**Default genome {len(before)} -> {len(now)}** (+{len(now - before)}/-{len(before - now)}). "
+            + str(rules.get("retained_selection_note") or "")).strip()
 
 
 def retried_note(batch: dict[str, Any]) -> str:
@@ -3248,7 +3264,7 @@ def retried_note(batch: dict[str, Any]) -> str:
 
 
 def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent: str,
-                     coordinated: str, computer: str) -> str:
+                     coordinated: str, computer: str, selection: str | None = None) -> str:
     source = batch["source"]
     return "\n".join((
         "## Ownership claim",
@@ -3274,8 +3290,10 @@ def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent:
         f"- The games were pinned to clean source `{source['commit']}` / binary "
         f"`{source['binary_sha256']}`. This publication changes no game mechanics; it updates "
         "the generated table evidence and reselects the default genome under the recorded "
-        "completed-seat-weighted latest-three-batch policy.",
+        "completed-seat-weighted latest-three-batch policy, held to the evidence floor "
+        "(`tools/evidence_floor.py`).",
         "",
+        *((selection, "") if selection else ()),
         "overwrite-guard: allow this report deliberately regenerates the complete ranking snapshot from "
         "a frozen batch, replacing its current table, ledger, and evidence rows.",
         "",
@@ -3471,6 +3489,57 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
         atomic_json(state_pathname, state)
 
 
+def write_publication_tables(worktree: Path, report: str, batch: dict[str, Any]) -> None:
+    """Rotate the report into the generated tables of this worktree."""
+    publication = batch["publication"]
+    write = reporting_write_command(report)
+    first = subprocess.run(write, cwd=worktree, text=True, capture_output=True, check=False)
+    if first.returncode != 0:
+        reason = (
+            f"The immutable {batch['id']} continuous result was built from clean "
+            f"{batch['source']['commit']}; it remains latest-three evidence for the "
+            "completed-seat-weighted deployment policy, but that historic build cannot "
+            "be re-verified locally."
+        )
+        run_checked(
+            [*write, "--reporting-unverified-build", reason], cwd=worktree,
+            description="record historical reporting-build exception",
+        )
+        publication["build_exception"] = reason
+    run_checked([sys.executable, "tools/gene_fires.py", "--prune-proven"], cwd=worktree,
+                description="delete the fire waivers the report proves")
+
+
+def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any]) -> bool:
+    """Redo a publication on the main that another publication just moved.
+
+    Two machines publish into the same generated files, so whichever lands
+    second meets a merge conflict in every one of them, and shipping again
+    meets it again. Nothing in those files is written by hand: take main's and
+    rotate this report into them. ``ship`` leaves that merge open; a conflict
+    in any other file is a person's to resolve, and nothing here touches it.
+    Returns whether a merge was completed. CI runs the full Rust suite on the
+    result before it can merge.
+    """
+    unmerged = set(run_checked(["git", "diff", "--name-only", "--diff-filter=U"], cwd=worktree,
+                               description="list unmerged paths").stdout.split())
+    generated = [*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES]
+    if not unmerged or unmerged - set(generated):
+        return False
+    run_checked(["git", "checkout", "MERGE_HEAD", "--", *generated], cwd=worktree,
+                description="take main's generated files")
+    write_publication_tables(worktree, report, batch)
+    for description, command in (
+            ("verify generated ranking", [sys.executable, "tools/genes.py", "check"]),
+            ("run generated-ranking regressions", [sys.executable, "tools/test_genes.py"])):
+        run_checked(command, cwd=worktree, description=description)
+    run_checked(["git", "add", "--", *generated], cwd=worktree, description="stage publication")
+    run_checked(["git", "commit", "-m", "Merge main and regenerate the publication on it",
+                 "-m", f"Computer: {batch['publication'].get('computer') or computer_name()}"],
+                cwd=worktree, description="commit regenerated publication")
+    return True
+
+
 def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo: Path,
                   machine: str, agent: str, speculate: bool = False,
                   build_jobs: int | None = None, games_stopped: bool = False) -> None:
@@ -3575,22 +3644,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         # mtimes spares cargo a full rebuild of the crate before the tests.
         unchanged = file_snapshots(worktree, [report, *generated])
         write_reporting_artifact(analysis_path(state_root, batch), target, batch)
-        write = reporting_write_command(report)
-        first = subprocess.run(write, cwd=worktree, text=True, capture_output=True, check=False)
-        if first.returncode != 0:
-            reason = (
-                f"The immutable {batch['id']} continuous result was built from clean "
-                f"{batch['source']['commit']}; it remains latest-three evidence for the "
-                "completed-seat-weighted deployment policy, but that historic build cannot "
-                "be re-verified locally."
-            )
-            run_checked(
-                [*write, "--reporting-unverified-build", reason], cwd=worktree,
-                description="record historical reporting-build exception",
-            )
-            publication["build_exception"] = reason
-        run_checked([sys.executable, "tools/gene_fires.py", "--prune-proven"], cwd=worktree,
-                    description="delete the fire waivers the report proves")
+        write_publication_tables(worktree, report, batch)
         restore_unchanged_mtimes(worktree, unchanged)
         changed = set(
             run_checked(["git", "status", "--porcelain"], cwd=worktree,
@@ -3628,7 +3682,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         check_quiet(worktree, number)
         body = publication_body(batch, report, machine=machine, agent=agent,
                                 coordinated=str(publication.get("coordinated") or "none"),
-                                computer=str(publication["computer"]))
+                                computer=str(publication["computer"]),
+                                selection=selection_note(worktree))
         run_checked(["gh", "pr", "edit", str(number), "--body", body], cwd=worktree,
                     description="write publication PR body")
         # A pull_request.edited workflow is allowed to start; wait through it
@@ -3661,7 +3716,18 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                     batch, publication, worktree=worktree, number=number):
                 atomic_json(state_pathname, state)
                 return
-            raise
+            if not regenerate_on_main(worktree, report, batch):
+                raise
+            publication["regenerations"] = int(publication.get("regenerations") or 0) + 1
+            publication["stage"] = "committed"
+            atomic_json(state_pathname, state)
+            print(f"{utc_now()} another publication landed first; regenerated on its main",
+                  flush=True)
+            if publication["regenerations"] % PUBLICATION_REGENERATIONS == 0:
+                raise
+            publish_batch(state_root, state_pathname, state, repo=repo, machine=machine,
+                          agent=agent, build_jobs=build_jobs, games_stopped=games_stopped)
+            return
         publication["stage"] = "merged"
         publication["merged_at"] = utc_now()
         batch["phase"] = "published"

@@ -292,7 +292,6 @@ impl AdvancedAi {
             || rules.diplomatic
             || rules.religious
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !g.is_at_war(pid, 1)
             || !city.is_capital
             || city.original_owner != pid

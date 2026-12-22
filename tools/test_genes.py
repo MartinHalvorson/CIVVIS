@@ -18,6 +18,7 @@ import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evidence_floor  # noqa: E402
 import genes  # noqa: E402
 
 # Both of the tools this file used to test are one module now; the old names
@@ -1128,6 +1129,19 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertEqual(prior, sorted(set(prior)), "sorted, unique")
         tags = gene_ledger.screenable_tags()
         note = rules.get("retained_selection_note")
+        if note and note.startswith(evidence_floor.NOTE_HEAD) and prior != rules["deployment_genome"]:
+            # A batch publication: the window's re-pick held to the evidence
+            # floor. The ledger keeps the selection it started from, so the
+            # flips, their z and the note come out the same again.
+            genome, said = gene_ledger.evidence_floored(
+                ledger, gene_ledger.retained_deployment_genome_from_batches(batches, tags, prior_on=prior),
+                tuple(prior))
+            self.assertEqual(rules["deployment_genome"], list(genome))
+            self.assertEqual(note, said)
+            self.assertFalse(holds & set(genome))
+            self.assertEqual(rules["hysteresis_held"],
+                             gene_ledger.hysteresis_held(batches, tags, rules["deployment_genome"]))
+            return
         if note:
             # A reporting-only rotation the operator kept instead of re-picking
             # (2026-10-09: the first observed-player batch, 18,660 seats alone
