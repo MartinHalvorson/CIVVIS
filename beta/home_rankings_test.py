@@ -819,7 +819,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn("section.hidden = false;", bench_script)
         self.assertLess(
             TOURNAMENTS.index('<script type="application/json" id="home-benchmark">null</script>'),
-            TOURNAMENTS.index('<span id="slots-read" hidden></span>'),
+            TOURNAMENTS.index("</body>"),
         )
         publish = (BETA / "publish.sh").read_text(encoding="utf-8")
         self.assertIn('  fill home_rankings.py "$out/$tournaments_at/index.html"\n', publish)
@@ -946,7 +946,7 @@ class HomeRankings(unittest.TestCase):
         script = script[: script.index("</script>", script.index("<script>"))]
         self.assertLess(
             TOURNAMENTS.index('<script type="application/json" id="mod-benchmark">null</script>'),
-            TOURNAMENTS.index('<span id="slots-read" hidden></span>'),
+            TOURNAMENTS.index("</body>"),
         )
         self.assertNotIn("innerHTML", script)
         # The same cells as the benchmark's: the shade against its par, the

@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
-<link rel="expect" href="#slots-read" blocking="render">
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>CIVVIS Performance · CIVVIS.ai</title>
 <meta name="description" content="How fast the CIVVIS simulator plays: how many times faster than a game played by hand, the fastest complete game on video, how long a self-play game takes at the 1st, 10th, 50th, 90th and 99th percentile, and game time batch by batch.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Charts and Tournaments pages repeat them: the pages are one site
      and read as one. Each is a single file with no shared stylesheet, so
@@ -1147,6 +1149,7 @@
     <p class="intro">
       How fast CIVVIS plays a complete game of <cite>Civilization VI</cite>, at the game&#8217;s own controls and in the simulator, against a game played by hand.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The figures. `beta/publish.sh` fills the `performance-data` slot
          below (`beta/performance_page.py`): the record videos from
@@ -3496,6 +3499,5 @@
     }
   })();
   </script>
-  <span id="slots-read" hidden></span>
 </body>
 </html>

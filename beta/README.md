@@ -629,16 +629,17 @@ same kind of computer in its own way: a video tile that leaves the screen
 takes its picture back (`landing.html`). Tests: `beta/lean_page_test.py`,
 `beta/home_videos_test.py`.
 
-**A page is not painted until its parts are in place.** Home, Tournaments
-and ELO Rankings show their parts from scripts at the foot of the page, and
-the first part, ELO Rankings, from the last script. A slow computer painted
-between two of them and the reader watched a table appear and then be
-pushed a screen down. Their heads hold `<link rel="expect"
-href="#slots-read" blocking="render">` and their last element is that mark,
-so a Chromium browser's first paint waits for every script. A script that
-shows a part of one of these pages goes over the mark, in the page, not
-deferred. `docs/VIEWER_SMOOTHNESS.md`, "A page that jumped while it
-loaded"; `beta/page_jump_test.py`.
+**A page shows its header and introduction at once, and the rest in one go.**
+Ten pages show their parts from scripts at the foot of the page, and not in
+the order the parts stand in. A slow computer painted between two of them and
+the reader watched a table appear and then be pushed a screen down. What is
+under the introduction is laid out and not seen until the last script has run
+(`.reading`, in each page's head), and the first paint waits for the
+introduction and no longer (`<link rel="expect" href="#intro-read"
+blocking="render">`; a browser that does not know the link paints as it
+comes, and still nothing seen can move). A script that shows a part goes in
+the page, not in a file of its own. `docs/VIEWER_SMOOTHNESS.md`, "A page that
+jumped while it loaded"; `beta/page_jump_test.py`.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that
