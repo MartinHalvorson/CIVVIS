@@ -22,6 +22,9 @@ NORTH_STAR_MASK = "diplomatic+religious"
 NORTH_STAR_OFF_Z = -3.0
 NORTH_STAR_LIMIT = 2
 PLAYED_SHARE = 0.9
+#: How every note of this rule begins, so a reader of the ledger can tell a
+#: selection it decided from one an operator retained by hand.
+NOTE_HEAD = "Evidence-floor reselection"
 
 
 def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
@@ -146,7 +149,7 @@ def note(why: dict) -> str:
         return ", ".join(tag if z(tag) is None else f"{tag} (z {z(tag):+.2f})" for tag in tags) or "none"
 
     text = (
-        f"Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, "
+        f"{NOTE_HEAD} (operator 2026-11-13: include beneficial genes, exclude harmful ones, "
         f"no drastic changes): the recorded +3 latest-three reselection proposed "
         f"+{why['proposed_on']}/-{why['proposed_off']}; over the newest {len(window)} reports "
         f"({sum(int(report['games']) for report in window):,} games) this publication turns on only flips with "

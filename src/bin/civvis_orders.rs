@@ -4324,6 +4324,17 @@ fn aid_project_finishes_by_deadline(
     })
 }
 
+/// The met major an Aid Request pays, `None` when the host exports no such rival.
+fn aid_recipient(
+    state: &civvis::mirror::StateSnapshot,
+    target: i64,
+) -> Option<&civvis::mirror::StateRival> {
+    state
+        .rivals
+        .iter()
+        .find(|rival| rival.player as i64 == target)
+}
+
 /// Append the direct Gold fallback for an Aid Request that can be won before
 /// it closes.  The target must be a currently exported peaceful major: that
 /// means the Lua side has a met player id it can validate rather than a guessed
@@ -4355,10 +4366,13 @@ fn append_aid_gift_order(
                     .filter(|score| score.is_finite())
                     .fold(0.0, f64::max)
             }),
-            peaceful_met_target: state
-                .rivals
-                .iter()
-                .any(|rival| rival.player as i64 == emergency.target && !rival.at_war),
+            peaceful_met_target: aid_recipient(state, emergency.target)
+                .is_some_and(|rival| !rival.at_war),
+            cold: aid_recipient(state, emergency.target)
+                .and_then(|rival| rival.diplomatic_state.as_deref())
+                .is_some_and(|mood| {
+                    matches!(mood, "DIPLO_STATE_UNFRIENDLY" | "DIPLO_STATE_DENOUNCED")
+                }),
             project_finishes: aid_project_finishes_by_deadline(state, emergency),
         })
         .collect();
