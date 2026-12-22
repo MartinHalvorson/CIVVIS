@@ -10,8 +10,30 @@ fn opportunity() -> Opportunity<'static> {
         ours: Some(50.0),
         leader: Some(200.0),
         peaceful_met_target: true,
+        cold: false,
         project_finishes: false,
     }
+}
+
+#[test]
+fn a_cold_recipient_is_offered_a_gift_it_takes() {
+    let mut ops = [opportunity()];
+    ops[0].ours = Some(0.0);
+    ops[0].leader = Some(0.0);
+    assert_eq!(choose(101.0, &ops).unwrap().1, 1);
+    ops[0].cold = true;
+    assert_eq!(choose(101.0, &ops).unwrap().1, 30);
+    assert!(choose(100.0, &ops).is_none(), "the reserve still holds");
+    ops[0].leader = Some(29.0);
+    assert_eq!(choose(251.0, &ops).unwrap().1, 30);
+    ops[0].leader = Some(30.0);
+    assert_eq!(choose(251.0, &ops).unwrap().1, 31, "a wider gap is paid");
+    ops[0].ours = Some(1.0);
+    ops[0].leader = Some(0.0);
+    assert!(
+        choose(251.0, &ops).is_none(),
+        "a standing lead pays nothing"
+    );
 }
 
 #[test]

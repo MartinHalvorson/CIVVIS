@@ -2800,6 +2800,111 @@ class PublicationShipTimeout(unittest.TestCase):
             self.assertEqual(batch["phase"], "published")
 
 
+class PublicationOvertaken(unittest.TestCase):
+    """Two machines publish into the same generated files."""
+
+    LEDGER = "docs/gene_ledger.json"
+
+    def conflicted(self, root: Path, *, also: str | None = None) -> Path:
+        """A publication worktree that ``ship`` left with main half merged."""
+        def git(*args: str, check: bool = True) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                           cwd=root, check=check, capture_output=True)
+
+        generated = [*scheduler.PUBLICATION_GENERATED_FILES, *scheduler.PUBLICATION_PRUNED_FILES]
+
+        def write(text: str) -> None:
+            for name in [*generated, *([also] if also else [])]:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "t")
+        git("config", "user.email", "t@example.com")
+        for branch, text in (("main", "base\n"), ("mine", "mine\n"), ("main", "theirs\n")):
+            git("checkout", "-q", *(["-b"] if branch == "mine" else []), branch,
+                check=text != "base\n")
+            write(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", text)
+        git("checkout", "-q", "mine")
+        git("merge", "main", check=False)
+        return root
+
+    def regenerate(self, root: Path) -> tuple[bool, list[str]]:
+        read, checked = [], []
+
+        def tables(worktree: Path, _report: str, _batch: dict) -> None:
+            read.append((worktree / self.LEDGER).read_text(encoding="utf-8"))
+            (worktree / self.LEDGER).write_text("theirs, then mine\n", encoding="utf-8")
+
+        real = scheduler.run_checked
+
+        def run(command, **kwargs):
+            if command[0] == sys.executable:
+                checked.append(command[1])
+                return SimpleNamespace(stdout="")
+            return real(command, **kwargs)
+
+        with mock.patch.object(scheduler, "write_publication_tables", side_effect=tables), \
+                mock.patch.object(scheduler, "run_checked", side_effect=run):
+            done = scheduler.regenerate_on_main(root, "r.json", {"publication": {"computer": "c"}})
+        self.assertEqual(checked, ["tools/genes.py", "tools/test_genes.py"] if done else [])
+        return done, read
+
+    def test_a_publication_is_redone_on_the_main_another_one_moved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary))
+            done, read = self.regenerate(root)
+            self.assertTrue(done)
+            self.assertEqual(read, ["theirs\n"], "the report is rotated into main's own tables")
+            out = lambda *args: subprocess.run(  # noqa: E731
+                ["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.split()
+            self.assertEqual(out("status", "--porcelain"), [])
+            self.assertEqual(len(out("log", "-1", "--format=%P")), 2, "a merge commit")
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "theirs, then mine\n")
+
+    def test_a_conflict_in_a_written_file_is_left_for_a_person(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary), also="src/ai.rs")
+            self.assertEqual(self.regenerate(root), (False, []))
+            self.assertTrue((root / ".git/MERGE_HEAD").exists())
+            self.assertIn("<<<<<<<", (root / self.LEDGER).read_text(encoding="utf-8"))
+
+    def test_an_overtaken_publication_says_so_pushes_and_ships_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            batch["publication"]["computer"] = "c"
+            did = []
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                did.append(command)
+                if command == scheduler.publication_ship_command() and did.count(command) == 1:
+                    raise scheduler.SchedulerError("latest main did not merge cleanly")
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "check_quiet"), \
+                    mock.patch.object(scheduler, "publication_body", return_value="body"), \
+                    mock.patch.object(scheduler, "regenerate_on_main", return_value=True) as again, \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                scheduler.publish_batch(
+                    root, root / "scheduler-state.json", state, repo=root,
+                    machine="test-machine", agent="continuous-batch")
+
+            self.assertEqual(again.call_count, 1)
+            self.assertEqual([command[:3] for command in did], [
+                scheduler.publication_ship_command()[:3], ["gh", "pr", "edit"],
+                ["git", "push", "origin"], scheduler.publication_ship_command()[:3]])
+            self.assertEqual(batch["publication"]["regenerations"], 1)
+            self.assertEqual(batch["phase"], "published")
+
+
 class PublicationMetadata(unittest.TestCase):
     def test_artifact_name_is_unique_to_the_batch_and_uses_seats(self):
         batch = scheduler.new_batch(1, 5_000, ident="rotation-a")
