@@ -27093,14 +27093,18 @@ CivvisQueue.warPending = function(player, pid, row, turn)
 		or CivvisQueue.strikeWarPending(player, pid, row, turn);
 end;
 
--- Native 131233 t68: an awake Archer shared its city with a Warrior whose
--- MOVE_TO came later in the same batch. Its opening shot was refused; it
--- moved and fired on the next frame. Do not infer a universal stacking rule:
--- wait only when the host currently DECLINES this exact shot and every other
--- land-combat occupant already has a first MOVE_TO later in this batch.
+-- Native 131233 t68 and 2026-12-20/21 live games: an awake ranged unit shared
+-- its city with a land-combat unit whose MOVE_TO was in the same batch (either
+-- earlier or later). Because UnitManager.RequestOperation(MOVE_TO) is
+-- asynchronous (Civ6Common.lua:163), an earlier MOVE_TO has not vacated the
+-- tile yet when this row is processed in applyOrders; wait whenever the host
+-- currently DECLINES this exact shot and every other land-combat occupant has a
+-- valid first MOVE_TO off the tile in this batch — either still ahead in rows
+-- with moves remaining, or already accepted/queued earlier in this batch (and
+-- neither refused nor a reciprocal swap that refills the tile).
 -- Civ6Common.lua:148 asks the same four-argument ranged eligibility question;
 -- Units.xml gives Warrior/Archer FORMATION_CLASS_LAND_COMBAT. No move is added.
-CivvisQueue.rangedDepartureWait = function(player, pid, row, rows, index)
+CivvisQueue.rangedDepartureWait = function(player, pid, row, rows, index, firstRefused)
 	if tostring(row.kind or "") ~= "unit" or tostring(row.verb or "") ~= "RANGE_ATTACK"
 			or tonumber(row.x) == nil or tonumber(row.y) == nil then return nil; end
 	return try(function()
@@ -27116,25 +27120,37 @@ CivvisQueue.rangedDepartureWait = function(player, pid, row, rows, index)
 		local x, y = unit:GetX(), unit:GetY();
 		local peers = {};
 		for _, other in player:GetUnits():Members() do
-			if other:GetID() ~= subject and other:GetX() == x and other:GetY() == y then
+			local otherId = other:GetID();
+			if otherId ~= subject and other:GetX() == x and other:GetY() == y then
 				local info = GameInfo.Units[other:GetUnitType()];
 				if info == nil or info.FormationClass == nil then return nil; end
 				if info.FormationClass == "FORMATION_CLASS_LAND_COMBAT" then
-					if info.Domain ~= "DOMAIN_LAND" or other:IsEmbarked() ~= false
-							or other:GetMovesRemaining() <= 0 then return nil; end
+					if info.Domain ~= "DOMAIN_LAND" or other:IsEmbarked() ~= false then return nil; end
 					local departure;
 					for i, planned in ipairs(rows) do
-						if tostring(planned.kind or "") == "unit" and tonumber(planned.subject) == other:GetID() then
+						if tostring(planned.kind or "") == "unit" and tonumber(planned.subject) == otherId then
 							local px, py = tonumber(planned.x), tonumber(planned.y);
-							if i > index and tostring(planned.verb or "") == "MOVE_TO"
+							if tostring(planned.verb or "") == "MOVE_TO"
 									and px ~= nil and py ~= nil and px >= 0 and py >= 0
 									and px % 1 == 0 and py % 1 == 0
-									and (px ~= x or py ~= y) then departure = true; end
+									and (px ~= x or py ~= y) then
+								if i > index then
+									if other:GetMovesRemaining() > 0 then departure = true; end
+								elseif i < index then
+									local pending = CivvisQueue.pending ~= nil and CivvisQueue.pending[otherId] or nil;
+									local departing = CivvisQueue.departing ~= nil and CivvisQueue.departing[otherId] == true;
+									if (firstRefused == nil or not firstRefused[otherId])
+											and (departing or pending ~= nil)
+											and not (pending ~= nil and pending.reciprocal ~= nil) then
+										departure = true;
+									end
+								end
+							end
 							break;
 						end
 					end
 					if not departure then return nil; end
-					peers[#peers + 1] = other:GetID();
+					peers[#peers + 1] = otherId;
 				end
 			end
 		end
@@ -31944,7 +31960,7 @@ local function applyOrders(player, pid, turn, rows)
 					exchange = CivvisQueue.tryReciprocal(player, pid, rows, reciprocalFirsts, index, subject, turn);
 				end
 				if exchange == nil then
-					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index)
+					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index, firstRefused)
 						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
