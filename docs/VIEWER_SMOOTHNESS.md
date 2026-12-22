@@ -1327,6 +1327,38 @@ two interleaved pairs `A1, B1, A2, B2`, turns 55-75, 177-180 units, 49-52 cities
 `beta/lean_page_test.py` checks all four lean-mode CSS rules and their selector
 specificity.
 
+## The first table was styled again for every measurement (2026-12-22)
+
+The standings' columns are as wide as their widest text, so the first table has
+to be measured before its widths are known. `syncPlayerHudEloFloor` measured the
+handles, wrote their width, measured the ratings, wrote theirs, measured the Elo
+changes, wrote theirs, and then read the class's column bias. Each reading after
+a write had the browser style the whole table again. The widths can also leave
+room for one column fewer than the table was built with, and that was only found
+out after the column grips, the turn plate and the map's box had been measured
+on a table about to be thrown away.
+
+**The change** (`web/assets/app.js`): everything is measured first and the
+widths are written together, and a first table that has to lose a column is
+built again as soon as its widths are written.
+
+Measured on `/test/?game=132624161&fx=lean` served from disk, with the page's
+thread held to a quarter of an M5 Max, old and new alternating:
+
+| first visit | before | after |
+|---|---|---|
+| forced passes from the standings' sizing (4 pairs) | 26, 140 ms | 22, 106 ms |
+| all style work up to the first turns (4 pairs) | 323 ms | 284 ms |
+| layout work up to the first turns (4 pairs) | 569 ms | 571 ms |
+| longest freeze, mean (7 pairs) | 670 ms | 639 ms |
+
+The freeze is the noisiest of the four: it was shorter in 5 of the 7 pairs. The
+finished page is the same: position, size, text and type size of every element
+of the standings, the victory tracker, the map and the minimap matched on turns
+1 and 3 to 9 at 1366x768, 1920x1080 and 1100x700.
+
+`beta/standings_rows_test.py` holds the order: no reading follows a write.
+
 ## The sky was clipped to the stage every frame (2026-12-22)
 
 A shape on a 2D canvas is cheap when the graphics processor can draw it
