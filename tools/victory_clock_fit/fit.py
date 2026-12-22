@@ -110,12 +110,12 @@ def summary(corpus):
 def table(corpus, games):
     """The one table the fitted games were played at. The engine publishes the fit at no
     other (`fitted_for` in learned_clock.rs), so a fit over two shapes is a change there too."""
-    shapes = {(game["players"], game["speed"], game["limit"])
+    shapes = {(game["players"], game["speed"], game["limit"], game["difficulty"])
               for game, fitted in zip(corpus.games, games) if fitted}
     if len(shapes) != 1:
         raise SystemExit(f"the fitted games were played at more than one table: {sorted(shapes)}")
-    seats, speed, limit = shapes.pop()
-    return {"seats": int(seats), "speed": speed, "turn_limit": int(limit)}
+    seats, speed, limit, difficulty = shapes.pop()
+    return {"seats": int(seats), "speed": speed, "turn_limit": int(limit), "difficulty": difficulty}
 
 
 def loss(measured):

@@ -74,6 +74,7 @@ class Corpus:
         self.games.append({
             "seed": game["seed"], "field": field, "end": end, "limit": limit,
             "victory": game["victory"], "players": len(majors), "speed": game["speed"],
+            "difficulty": game["difficulty"],
             "pulse": np.array(game["pulse"], dtype=np.float32),
         })
         for sample in game["samples"]:

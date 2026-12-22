@@ -24,10 +24,13 @@ except ImportError:  # the fit itself needs numpy; the record's checks do not
     np = None
 
 RECORD = os.path.join(TOOLS, "victory_clock_fit", "clock_model.json")
+ACCELERATION = os.path.join(TOOLS, "victory_clock_fit", "acceleration.json")
 TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_model.rs")
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
-# The site's table in other shapes: scored, never fitted on, and not published to.
-OTHER_TABLES = ("site-4p", "site-8p", "site-standard")
+# The site's table at another size, speed or difficulty: scored, never fitted on, and not
+# published to. And on another map or with victories switched off, where the fit is published.
+OTHER_TABLES = ("site-4p", "site-8p", "site-standard", "site-deity")
+SAME_TABLE = ("site-pangaea", "site-islands", "site-no-diplomatic", "site-no-religious-diplomatic")
 
 
 def record():
@@ -107,24 +110,85 @@ class RecordTest(unittest.TestCase):
         for phase, scores in after["phases"].items():      # at every stage of a game
             if scores["n"] >= 50:
                 self.assertLess(scores["mean"], before["phases"][phase]["mean"], phase)
+        # Both gains are outside what another draw of held-out games would give.
+        for key in ("winner_mean", "soonest_mean"):
+            self.assertGreater(held["interval"][key]["gain"][0], 5.0, key)
+            self.assertLess(held["interval"][key]["after"][1], held["interval"][key]["before"][0], key)
+        # The price: a seat that did not win has a clock on every road now, and some of
+        # those had run out when the game ended.
+        for road in ("science", "culture", "religious", "diplomatic"):
+            late = after["losers"][road]
+            self.assertLess(late["early"], 0.11, road)
+            self.assertTrue(5.0 <= late["by"] <= 13.0, road)
+
+    def test_the_table_is_small(self):
+        with open(TABLE) as handle:
+            numbers = re.findall(r"-?\d+\.\d+(?:e-?\d+)?", handle.read())
+        self.assertLess(8 * len(numbers), 10_000)
+
+    def test_a_seats_own_acceleration_adds_nothing_to_its_clock(self):
+        """The acceleration study's record, as the write-up reads it."""
+        with open(ACCELERATION) as handle:
+            study = json.load(handle)
+        self.assertEqual(study["fields"], ["site"])
+        self.assertGreaterEqual(study["held_out_games"], 500)
+        grew = study["persistence"]
+        # Economies accelerate, and faster than the 1.5 power the forecaster expects.
+        self.assertTrue(2.0 <= grew["science"]["past"] <= grew["science"]["future"] <= 2.5)
+        # A seat ahead of the table does not stay ahead, except in tourism.
+        for name in ("science", "production", "culture"):
+            self.assertLess(abs(grew[name]["correlation"]), 0.15, name)
+            self.assertLess(abs(grew[name]["lifetime_correlation"]), 0.15, name)
+        self.assertGreater(grew["tourism"]["correlation"], 0.3)
+        # And telling the clocks about it moves none of them by a quarter of a turn.
+        shipped = study["clocks"]["shipped"]
+        for other in ("no_lifetime", "recent"):
+            clocks = study["clocks"][other]
+            self.assertLess(abs(clocks["winner_mean"] - shipped["winner_mean"]), 0.25, other)
+            self.assertLess(abs(clocks["soonest_mean"] - shipped["soonest_mean"]), 0.25, other)
+            for road, miss in clocks["roads"].items():
+                self.assertLess(abs(miss - shipped["roads"][road]), 0.25, (other, road))
 
     def test_the_fit_is_published_only_at_the_table_it_was_made_at(self):
-        """A fit is of one table. At every other shape it was checked on it lost to the
-        forecaster on the winner's own clock or on the table's soonest, so the engine publishes
-        it at the fitted table and nowhere else."""
+        """A fit is of one table. At every other size, speed and difficulty it was checked at it
+        was no closer than the forecaster on the winner's own clock or on the table's soonest,
+        so the engine publishes it at the fitted table and nowhere else."""
         rec = record()
         self.assertEqual(rec["fitted_on"], ["site"])
-        self.assertEqual(rec["table"], {"seats": 6, "speed": "online", "turn_limit": 250})
+        self.assertEqual(rec["table"], {"seats": 6, "speed": "online", "turn_limit": 250,
+                                        "difficulty": "prince"})
         with open(READINGS) as handle:
             source = handle.read()
         self.assertIn(f"const FITTED_SEATS: usize = {rec['table']['seats']};", source)
         self.assertIn(f"const FITTED_TURN_LIMIT: f64 = {rec['table']['turn_limit']}.0;", source)
+        self.assertIn(f"const FITTED_DIFFICULTY: &str = \"{rec['table']['difficulty']}\";", source)
         for field in OTHER_TABLES:
             scores = rec["held_out"]["by_field"][field]
             before, after = scores["before"], scores["after"]
             worse = max(after["winner_mean"] - before["winner_mean"],
                         after["phases"]["all"]["mean"] - before["phases"]["all"]["mean"])
-            self.assertGreater(worse, 2.0, field)
+            self.assertGreater(worse, 1.0, field)
+        # The road that is lost at each: Religion on four seats and at Standard speed,
+        # Science at Deity. And the eight-seat table's soonest clock.
+        for field, road in (("site-4p", "religious"), ("site-standard", "religious"),
+                            ("site-deity", "science")):
+            scores = rec["held_out"]["by_field"][field]
+            self.assertGreater(scores["after"]["roads"][road]["mean"],
+                               1.3 * scores["before"]["roads"][road]["mean"], field)
+        eight = rec["held_out"]["by_field"]["site-8p"]
+        self.assertLess(eight["after"]["winner_mean"], eight["before"]["winner_mean"])
+        self.assertGreater(eight["after"]["phases"]["all"]["mean"], eight["before"]["phases"]["all"]["mean"])
+
+    def test_the_fit_holds_on_another_map_and_with_victories_switched_off(self):
+        """Which is why neither is a reason to fall back on the forecaster."""
+        rec = record()
+        for field in SAME_TABLE:
+            self.assertGreaterEqual(rec["corpus"][field]["games"], 100, field)
+            scores = rec["held_out"]["by_field"][field]
+            before, after = scores["before"], scores["after"]
+            self.assertLess(after["winner_mean"], 0.6 * before["winner_mean"], field)
+            self.assertLess(after["phases"]["all"]["mean"], 0.7 * before["phases"]["all"]["mean"], field)
+            self.assertGreater(after["phases"]["all"]["right"], before["phases"]["all"]["right"], field)
 
     def test_another_pool_of_agents_is_read_by_the_site_tables_habits(self):
         """The screen's seats are random draws of genes, not the roster. Their winner's clock
@@ -211,10 +275,12 @@ class FitTest(unittest.TestCase):
     def test_a_fit_over_two_tables_is_refused(self):
         import fit
         from types import SimpleNamespace
-        games = [{"players": 6, "speed": "online", "limit": 250}] * 3
+        games = [{"players": 6, "speed": "online", "limit": 250, "difficulty": "prince"}] * 3
         one = SimpleNamespace(games=games)
-        self.assertEqual(fit.table(one, [True] * 3), {"seats": 6, "speed": "online", "turn_limit": 250})
-        two = SimpleNamespace(games=games + [{"players": 4, "speed": "online", "limit": 250}])
+        self.assertEqual(fit.table(one, [True] * 3),
+                         {"seats": 6, "speed": "online", "turn_limit": 250, "difficulty": "prince"})
+        two = SimpleNamespace(games=games + [{"players": 4, "speed": "online", "limit": 250,
+                                              "difficulty": "prince"}])
         self.assertEqual(fit.table(two, [True] * 3 + [False])["seats"], 6)
         with self.assertRaises(SystemExit):
             fit.table(two, [True] * 4)

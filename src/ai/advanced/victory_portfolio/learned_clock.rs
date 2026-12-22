@@ -13,8 +13,8 @@
 //!
 //! Display only: the planner keeps `AdvancedAi::victory_forecasts`. And only
 //! for games like the recorded ones, which the engine plays itself with six
-//! majors at Online speed: any other game keeps the forecaster's own clocks
-//! (`fitted_for`).
+//! majors at Online speed and Prince: any other game keeps the forecaster's
+//! own clocks (`fitted_for`).
 
 use super::clock_model::MODELS;
 use super::{
@@ -35,6 +35,9 @@ const FITTED_TURN_LIMIT: f64 = 250.0;
 
 /// The majors every recorded game seated.
 pub(super) const FITTED_SEATS: usize = 6;
+
+/// The difficulty every recorded game was played at.
+const FITTED_DIFFICULTY: &str = "prince";
 
 /// The four launches of the Science victory, in the order they are built.
 pub(super) const LAUNCHES: [&str; 4] = [
@@ -75,7 +78,6 @@ impl Regime {
         Self::DiplomacyOpen,
     ];
 
-    #[cfg(any(test, feature = "developer-tools"))]
     pub(super) const fn name(self) -> &'static str {
         match self {
             Self::ScienceFlight => "science_flight",
@@ -100,7 +102,6 @@ impl Regime {
 
     /// The readings of this regime, in the order `Readings::values` holds
     /// them.
-    #[cfg(any(test, feature = "developer-tools"))]
     pub(super) const fn readings(self) -> &'static [&'static str] {
         match self {
             Self::ScienceFlight => &["frac", "left", "flight"],
@@ -202,7 +203,9 @@ impl Regime {
         }
     }
 
+    /// The table holds one model for each regime, in the order of `ALL`.
     fn model(self) -> &'static Model {
+        debug_assert_eq!(Self::ALL[self as usize], self);
         &MODELS[self as usize]
     }
 }
@@ -881,13 +884,22 @@ pub(super) fn readings(
     yields: Yields,
     seat: &Seat,
 ) -> Option<Readings> {
-    match target {
+    let read = match target {
         VictoryTarget::Science => science_readings(g, pid, yields, seat),
         VictoryTarget::Culture => culture_readings(g, pid, yields, seat),
         VictoryTarget::Religion => religion_readings(g, pid, yields, seat),
         VictoryTarget::Diplomacy => diplomacy_readings(g, pid, seat),
         VictoryTarget::Domination | VictoryTarget::Score => None,
+    };
+    if let Some(read) = &read {
+        debug_assert_eq!(
+            read.values.len(),
+            read.regime.readings().len(),
+            "{}: one value for each of the regime's readings",
+            read.regime.name()
+        );
     }
+    read
 }
 
 /// Whether any regime of this road has a fit checked in.
@@ -921,10 +933,12 @@ pub(super) fn turns_left(
 /// public figures, and keeps the forecaster's clocks, which were fitted to
 /// host games (`docs/eval/2026-12-06-victory-clock-fit.md`); no self-play
 /// game has Firaxis's rivals in it. And a fit made at one table does not
-/// carry to another: on four seats, on eight, and at Standard speed the
-/// fitted clocks were further from the real ending than the forecaster's
-/// (`docs/eval/2026-12-22-victory-clock-self-play-fit.md`), so those games
-/// keep the forecaster's too.
+/// carry to every other: on four seats, on eight, at Standard speed and at
+/// Deity the fitted clocks were no closer to the real ending than the
+/// forecaster's (`docs/eval/2026-12-22-victory-clock-self-play-fit.md`), so
+/// a game of another size, speed or difficulty keeps the forecaster's too.
+/// Another map or fewer victories switched on is still the recorded table:
+/// there the fit held.
 fn fitted_for(g: &Game) -> bool {
     let seats = g
         .players
@@ -934,6 +948,7 @@ fn fitted_for(g: &Game) -> bool {
     g.observed_public_empire_stats.is_empty()
         && seats == FITTED_SEATS
         && g.game_speed.turn_limit() == FITTED_TURN_LIMIT as u32
+        && g.difficulty == FITTED_DIFFICULTY
 }
 
 /// Replace the forecaster's clock with the fitted one wherever a road has

@@ -34,9 +34,9 @@ fn table(seats: usize, speed: &str, limit: u32) -> Game {
 }
 
 /// The recorded games were all played by the engine, six majors at Online
-/// speed. On four seats, on eight and at Standard speed the same fit was
-/// further from the real ending than the forecaster, so it is published
-/// nowhere else.
+/// speed and Prince. On four seats, on eight, at Standard speed and at Deity
+/// the same fit was no closer to the real ending than the forecaster, so it
+/// is published at no other size, speed or difficulty.
 #[test]
 fn the_fit_speaks_only_for_a_game_at_the_recorded_table() {
     let record = record();
@@ -45,6 +45,16 @@ fn the_fit_speaks_only_for_a_game_at_the_recorded_table() {
         record["table"]["turn_limit"].as_f64(),
         Some(FITTED_TURN_LIMIT)
     );
+    assert_eq!(
+        record["table"]["difficulty"].as_str(),
+        Some(FITTED_DIFFICULTY)
+    );
+    let harder = Game::new_with(GameOptions {
+        speed: "online".into(),
+        difficulty: "deity".into(),
+        ..GameOptions::new(FITTED_SEATS, 60, 38, 914_356_900, 250, 0)
+    });
+    assert!(!fitted_for(&harder));
     assert!(fitted_for(&table(FITTED_SEATS, "online", 250)));
     assert!(!fitted_for(&table(4, "online", 250)));
     assert!(!fitted_for(&table(8, "online", 250)));

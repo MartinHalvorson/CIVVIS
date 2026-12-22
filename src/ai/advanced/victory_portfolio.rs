@@ -1006,7 +1006,6 @@ impl AdvancedAi {
 }
 
 mod clock_model;
-#[cfg(feature = "developer-tools")]
 mod clock_probe;
 mod learned_clock;
 
