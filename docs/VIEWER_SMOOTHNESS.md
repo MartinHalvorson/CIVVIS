@@ -1394,4 +1394,3 @@ Tried the same day and left out:
   walks at once with bits was slower than the walks.
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
-||||||| 130bf54f61
