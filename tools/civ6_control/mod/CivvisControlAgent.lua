@@ -25920,7 +25920,30 @@ CivvisWcJoinCast = function(q)
 			end
 		end
 	end
-	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
+	-- ★★ A RESULT THAT STANDS WITHOUT THE BOUGHT VOTES GIVES THEM BACK. The
+	-- counts above are set before the cast votes are read (three on Military
+	-- Advisory, up to nine on World Ideology), and a vote already on the
+	-- winner, or on a result the ballot cannot join, kept all of them. Live
+	-- six-player games of 2026-12-20..22 with the Diplomatic victory on: 43
+	-- regular resolutions with bought votes, 1,316 Favor; 580 of it (23
+	-- ballots) changed neither the option nor the target. Three of those
+	-- games then met a Diplomatic Victory claim 6, 17 and 48 Favor short,
+	-- and lost. So the vote keeps its option and target with the fewest
+	-- votes that leave the same result, and only once every rival row is
+	-- cast (a late vote could need them). Recorded as `trim` (`choice`).
+	local function trim(why)
+		rec.why = why;
+		if not rec.armed or uncast > 0 or votes == 1 then return nil, nil, nil, rec; end
+		for m = 1, votes - 1 do
+			local wo, wt = outcome(option, mine, m);
+			if wo == keepOption and wt == keepTarget then
+				rec.choice, rec.before_votes, rec.trim_votes = "trim", votes, m;
+				return option, selection, m, rec;
+			end
+		end
+		return nil, nil, nil, rec;
+	end
+	if keepOption == option and keepTarget == mine then return trim("already"); end
 	-- ★★★ OPT-IN (`WcCarryOffered`, off unless set): A RESULT WE WOULD MISS IS
 	-- OUTBID WITH THE FEWEST VOTES THE BALLOT OFFERS. What is left after the
 	-- join, the carry and the settle below: the rivals carry a target the
@@ -26089,7 +26112,11 @@ CivvisWcJoinCast = function(q)
 	end
 	local o, t = keepOption, keepTarget;
 	local s = index(t);
-	if s == nil then rec.why = t == nil and "no_target" or "not_offered"; return stand(); end
+	if s == nil then
+		local oo, os, on = carryOffered();
+		if oo ~= nil then return oo, os, on, rec; end
+		return trim(t == nil and "no_target" or "not_offered");
+	end
 	local n = nil;
 	for m = 1, votes do
 		local wo, wt = outcome(o, t, m);
@@ -35368,7 +35395,8 @@ local function tick()
 								if rtype == "WC_RES_DIPLOVICTORY" then
 									local how = castRecord and castRecord.choice;
 									mode = how == "claim" and "cast_claim"
-										or how == "deny" and "cast_deny" or "cast_join";
+										or how == "deny" and "cast_deny"
+										or how == "trim" and mode or "cast_join";
 								end
 							end
 						end
