@@ -568,7 +568,8 @@ do
 end
 
 -- A rival's price for the peace we asked for: paid when it is affordable
--- Gold, a town of ours it already holds, or both; refused for anything else.
+-- Gold, Favor, resources, great works or towns of ours it already holds;
+-- refused for anything else.
 do
 	local other, sid = 30, 1400
 	local TOWN = 327684
@@ -585,6 +586,8 @@ do
 	local function lump(amount) return item(7, "gold", 0, amount) end
 	local function rate(amount) return item(7, "gold", 30, amount) end
 	local function town(subtype) return item(7, "cities", 0, TOWN, subtype or 1) end
+	local function favor(amount) return item(7, "favor", 0, amount) end
+	local function good(kind, duration, amount) return item(7, kind, duration, amount) end
 	-- `price` builds the rival's package beyond mutual peace, `ours` our copy.
 	local function ask(price, opts)
 		opts = opts or {}
@@ -682,10 +685,23 @@ do
 		{ "a lump sum at a deficit", function() return { lump(36) } end, { balance = 238, net = -10 } },
 		{ "whatever the rival adds", function() return { rate(5), item(other, "favor", 0, 11) } end },
 		{ "the largest price", function() return { rate(10) } end, { net = 40 } },
+		-- 20261220T083418Z t60, Deity: 21 Favor, and the rival added Gold.
+		{ "Favor", function() return { favor(21), item(other, "gold", 0, 60) } end },
+		{ "the largest Favor", function() return { favor(100) } end },
+		-- 20261222T113401Z t75, Deity: 10 Horses, and the rival added Niter and Gold.
+		{ "a strategic resource", function() return { good("resources", 0, 10) } end },
+		{ "a luxury for thirty turns", function() return { good("resources", 30, 1) } end },
+		-- A great work's item answers no amount.
+		{ "a great work", function() return { good("greatwork", nil, nil) } end },
+		-- 20261221T010720Z t136, Deity: London, already lost, 4 Gold and 3 a turn.
+		{ "our lost original capital", function() return { town(), lump(4), rate(3) } end, { capital = true } },
 	}) do
 		local state = ask(case[2], case[3])
 		check("accepts " .. case[1], state.sends[2].action, "accepted")
 	end
+	ask(function() return { favor(8), good("resources", 0, 10), good("greatwork", nil, nil) } end)
+	check("the ledger has the Favor", eventField(lastEvent("peace_counter"), "favor"), "8")
+	check("the ledger has the goods", eventField(lastEvent("peace_counter"), "goods"), "2")
 
 	local five = function() return { rate(5) } end
 	for _, case in ipairs({
@@ -693,7 +709,13 @@ do
 		{ "a rate that empties the treasury", five, { net = 2 } },
 		{ "a price over the limit", function() return { lump(1), rate(10) } end, { net = 90 } },
 		{ "another term", function() return { item(7, "gold", 10, 5) } end },
-		{ "Favor", function() return { item(7, "favor", 0, 11) } end },
+		{ "more Favor than the limit", function() return { favor(101) } end },
+		{ "an unreadable Favor", function() return { favor(nil) } end },
+		{ "four resources", function()
+			local x = good("resources", 0, 1)
+			return { x, x, x, x }
+		end },
+		{ "an item of a kind it does not price", function() return { good("captive", 0, 1) } end },
 		{ "an unreadable amount", function() return { item(7, "gold", 30, nil) } end },
 		{ "a third party", function() return { item(8, "gold", 30, 5) } end },
 		{ "another agreement", function() return { item(other, "agreements", 0, nil, "open_borders") } end },
@@ -702,8 +724,9 @@ do
 		{ "a city we hold", function() return { town() } end, { holder = 7 } },
 		{ "a vanished town", function() return { town() } end, { gone = true } },
 		{ "another empire's town", function() return { town() } end, { founder = 8 } },
-		{ "our original capital", function() return { town() } end, { capital = true } },
+		{ "our original capital while we hold it", function() return { town() } end, { capital = true, holder = 7 } },
 		{ "a different price in our copy", five, { ours = function() return { rate(6) } end } },
+		{ "a different Favor in our copy", function() return { favor(8) } end, { ours = function() return { favor(9) } end } },
 		{ "an invalid deal", five, { invalid = true } },
 		{ "different copies", five, { different = true } },
 		{ "a deal pending", five, { pending = true } },
