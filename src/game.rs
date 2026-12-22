@@ -4295,16 +4295,16 @@ mod players_stamp_tests;
 
 /// A `Players` write stamp no other roster in this process has used or will.
 ///
-/// ★ Caches outlive the `Game` that filled them. `OWNER_TILE_YIELD_CTX_TLS`
-/// keeps a seat's plot bonuses per thread, keyed by the seat's epoch. When
-/// every roster counted from its own zero, a look-ahead clone that wrote a
-/// seat and the game it came from, writing the same seat a moment later,
-/// stamped the same number: on an Archipelago game a Vietnam with no pantheon
-/// was paid a priced pantheon's Faith on three of its plots and changed which
-/// citizens it worked. Every stamp is now drawn once in the process (a thread
-/// prefix and a per-thread count, so writers never contend). A clone that
-/// writes nothing keeps the stamps it copied, which is right: its seats are
-/// the same. Readers compare stamps for equality only.
+/// ★ Caches outlive the `Game` that filled them. Thread-local caches keyed by
+/// a seat's epoch compare stamps across boards. When every roster counted from
+/// its own zero, a look-ahead clone that wrote a seat and the game it came
+/// from, writing the same seat a moment later, stamped the same number: on an
+/// Archipelago game a Vietnam with no pantheon was paid a priced pantheon's
+/// Faith on three of its plots and changed which citizens it worked. Every
+/// stamp is now drawn once in the process (a thread prefix and a per-thread
+/// count, so writers never contend). A clone that writes nothing keeps the
+/// stamps it copied, which is right: its seats are the same. Readers compare
+/// stamps for equality only.
 #[inline]
 fn fresh_players_stamp() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};

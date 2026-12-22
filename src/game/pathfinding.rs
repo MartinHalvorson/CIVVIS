@@ -622,17 +622,6 @@ fn fill_denied_city_tiles(
     })
 }
 
-struct ClosedBordersBitsEntry {
-    host: Arc<HostMirror>,
-    slot_ptr: usize,
-    slot_weak: std::sync::Weak<Vec<u32>>,
-    tile_len: usize,
-    first_pos: Pos,
-    last_pos: Pos,
-    all_on_grid: bool,
-    bits: Arc<Vec<u64>>,
-}
-
 type RouteCityMasks = (
     bool,
     [u64; ROUTE_CITY_MASK_WORDS],
@@ -1011,8 +1000,6 @@ thread_local! {
             .collect::<Vec<_>>()
             .into_boxed_slice(),
     );
-    static CLOSED_BORDERS_BITS_CACHE: RefCell<Vec<ClosedBordersBitsEntry>> =
-        const { RefCell::new(Vec::new()) };
     #[cfg(not(test))]
     static TLS_MOVEMENT_SCRATCH: RefCell<TlsMovementScratch> =
         RefCell::new(TlsMovementScratch::default());
@@ -7117,82 +7104,16 @@ impl Game {
     #[inline]
     fn resolve_closed_borders_bits(&self) -> Option<Arc<Vec<u64>>> {
         let grid = &self.map.tiles;
-        let map_tiles = grid.values().as_slice();
-        let tile_len = map_tiles.len();
+        let tile_len = grid.values().as_slice().len();
         if tile_len == 0 {
             return None;
         }
-        let slot_arc = grid.slot_arc();
-        let slot_ptr = Arc::as_ptr(slot_arc) as usize;
-        let first_pos = map_tiles[0].pos;
-        let last_pos = map_tiles[tile_len - 1].pos;
-        CLOSED_BORDERS_BITS_CACHE.with(|cell| {
-            let mut cache = cell.borrow_mut();
-            if let Some(pos) = cache.iter().position(|e| {
-                Arc::ptr_eq(&e.host, &self.host)
-                    && e.slot_ptr == slot_ptr
-                    && e.tile_len == tile_len
-                    && e.first_pos == first_pos
-                    && e.last_pos == last_pos
-            }) {
-                if pos != 0 {
-                    cache[..=pos].rotate_right(1);
-                }
-                let e = &cache[0];
-                return e.all_on_grid.then(|| Arc::clone(&e.bits));
-            }
-            drop(cache);
-            self.resolve_closed_borders_bits_miss(slot_arc, slot_ptr, tile_len, first_pos, last_pos)
-        })
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn resolve_closed_borders_bits_miss(
-        &self,
-        slot_arc: &Arc<Vec<u32>>,
-        slot_ptr: usize,
-        tile_len: usize,
-        first_pos: Pos,
-        last_pos: Pos,
-    ) -> Option<Arc<Vec<u64>>> {
-        let grid = &self.map.tiles;
         let mut words = vec![0u64; tile_len.div_ceil(64)];
-        let mut all_on_grid = true;
         for &pos in &self.closed_borders {
-            if let Some(idx) = grid.index_of(pos) {
-                words[idx >> 6] |= 1u64 << (idx & 63);
-            } else {
-                all_on_grid = false;
-            }
+            let idx = grid.index_of(pos)?;
+            words[idx >> 6] |= 1u64 << (idx & 63);
         }
-        let bits = Arc::new(words);
-        let ret = all_on_grid.then(|| Arc::clone(&bits));
-        CLOSED_BORDERS_BITS_CACHE.with(|cell| {
-            let mut cache = cell.borrow_mut();
-            const MAX_CLOSED_SLOTS: usize = 8;
-            if cache.len() >= MAX_CLOSED_SLOTS {
-                if let Some(dead) = cache.iter().position(|e| e.slot_weak.strong_count() == 0) {
-                    cache.remove(dead);
-                } else {
-                    cache.pop();
-                }
-            }
-            cache.insert(
-                0,
-                ClosedBordersBitsEntry {
-                    host: Arc::clone(&self.host),
-                    slot_ptr,
-                    slot_weak: Arc::downgrade(slot_arc),
-                    tile_len,
-                    first_pos,
-                    last_pos,
-                    all_on_grid,
-                    bits,
-                },
-            );
-        });
-        ret
+        Some(Arc::new(words))
     }
 
     #[cold]

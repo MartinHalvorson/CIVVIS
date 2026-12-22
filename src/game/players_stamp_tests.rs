@@ -49,7 +49,7 @@ fn a_clone_and_its_game_never_stamp_a_seat_alike() {
 }
 
 /// What the city's citizens are offered on `pos`: the per-city path, which
-/// reads the seat's plot bonuses through `OWNER_TILE_YIELD_CTX_TLS`.
+/// computes the seat's plot bonuses for the worked-tile query.
 fn city_plot_yields(game: &Game, city: u32, pos: Pos) -> Yields {
     let tables = crate::game::city::worked_yield_tables(&game.rules);
     game.workable_tile_yields_for_city_with_memo(
