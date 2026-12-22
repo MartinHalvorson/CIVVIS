@@ -13,9 +13,9 @@ a requested map seed).
     python3 tools/civ6_ai_fix_bench.py run --games 4 --plan   # print the commands only
     python3 tools/civ6_ai_fix_bench.py report             # read every game on this host
 
-Seat 0 is the human slot the autoplay manager takes. The game counts it as a
-person's (no difficulty bonus, and the mod leaves it alone), so it is in
-neither side. Of the five computer seats a random three play with the mod in
+Seat 0 is the human slot the autoplay manager takes. It gets no difficulty
+bonus, so it is in neither side. Once the autoplay has it the game no longer
+calls it human, and the mod would plan for it too: the seat list keeps it out. Of the five computer seats a random three play with the mod in
 one game and the other two in the next, which cancels anything a slot number
 does. The next pair of games plays the next lineup of `--lineups`, so the
 mod's default ("mixed") and "strong" are measured side by side and never pooled.
@@ -35,6 +35,11 @@ How many games it takes, from the same recorded games (80% power): about 25 to
 see 20% more science at turn 100, 40 for 20% more culture, 70 for seats that
 win twice as often. So give one lineup 20 games or more before reading it, and
 do not split a short series between two.
+
+A game takes 5 to 10 minutes (310 s for the pilot of 2026-12-22, a science win
+at turn 167). That pilot ran the Workshop's version 3, which has no seat list:
+the subscribed item switched itself on in every seat, and `report` left the
+game out for it. Measure a build only once Steam's copy on the Mac has the list.
 
 It starts nothing while the operator's halt is on (`gamelock.py --halt-status`).
 """

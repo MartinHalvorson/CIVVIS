@@ -1925,7 +1925,10 @@ impl Game {
                     (Some((tb, _)), (mask, true)) => (tb & mask) != 0,
                     _ => owner_player.techs.contains(&names.shipbuilding),
                 });
-        let mountain = if is_builder || is_mil_eng {
+        // The observed host blocks a Builder on bare peaks after either
+        // unlock. Foreign Trade opens Qhapaq Nan long before Ski Resorts.
+        // A finished passage is checked separately on the tile.
+        let mountain = if (is_builder && !self.observed_builders_avoid_mountains) || is_mil_eng {
             let imp_unlocked = |unlock: (u128, u128, bool), imp: Name| -> bool {
                 if let Some((tb, cb)) = bits {
                     if unlock.2 {
@@ -1939,9 +1942,7 @@ impl Game {
                     &self.rules.improvements[imp].civic,
                 )
             };
-            (is_builder
-                && !self.observed_builders_avoid_mountains
-                && imp_unlocked(tables.ski_resort_bits, names.ski_resort))
+            (is_builder && imp_unlocked(tables.ski_resort_bits, names.ski_resort))
                 // Qhapaq Nan is built by a Builder *on* a mountain. The
                 // ordinary mountain passage comes from the finished route,
                 // but an Incan Builder must be able to reach the first site
