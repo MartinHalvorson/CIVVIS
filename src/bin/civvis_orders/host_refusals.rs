@@ -833,7 +833,7 @@ pub(super) fn withhold_refused_orders(
     refusals: &mut HostOrderRefusals,
 ) -> (Vec<Order>, Vec<String>) {
     let (allowed, withheld, _) =
-        withhold_refused_orders_sparing(orders, state, refusals, |_| false);
+        withhold_refused_orders_sparing(orders, state, refusals, |_, _| false);
     (allowed, withheld)
 }
 
@@ -845,7 +845,7 @@ pub(super) fn withhold_refused_orders_sparing(
     orders: Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
     refusals: &mut HostOrderRefusals,
-    spare: impl Fn(&Order) -> bool,
+    spare: impl Fn(&Order, &str) -> bool,
 ) -> (Vec<Order>, Vec<String>, usize) {
     let turn = state.turn;
     refusals.observe_war_permissions(state);
@@ -856,7 +856,7 @@ pub(super) fn withhold_refused_orders_sparing(
     let mut spared = 0;
     for order in orders {
         match refusals.withheld(&order, turn) {
-            Some(_) if spare(&order) => {
+            Some(reason) if spare(&order, reason) => {
                 spared += 1;
                 allowed.push(order);
             }
@@ -872,7 +872,16 @@ pub(super) fn withhold_refused_orders_sparing(
     (allowed, withheld, spared)
 }
 
-/// Withhold only peace orders whose known Firaxis cooldown has not expired.
+/// A rival's plain "no" to a peace is an answer for that turn, not an order the
+/// host refuses, and [`defer_host_peace_retries`] already paces the next ask.
+/// Three of them used to silence the peace for ten more turns: 422 turns over 39
+/// live games of 2026-12-21 and 22, against 353 turns with an ask sent. An ask
+/// nobody answered still counts, because its session may be stuck.
+pub(super) fn declined_peace_is_paced_elsewhere(order: &Order, reason: &str) -> bool {
+    order.kind == "peace" && reason == "peace_declined"
+}
+
+/// Withhold only peace orders whose known cooldown has not expired.
 ///
 /// This is deliberately below translation, so native `MakePeace`, negotiated
 /// peace deals, and the report-only mirrored peace path all obey the same host

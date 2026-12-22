@@ -20031,7 +20031,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	--   claim more than "submitted".
 	--
 	-- ⚠ Re-asking every turn would rebuild the working deal against a rival who
-	-- just said no. One ask per target per PeaceRetryTurns (default 5) turns.
+	-- just said no. One ask per target per PeaceRetryTurns (default 5) turns,
+	-- or per PeaceQuietRetryTurns (2) when the seat's process paces the asks.
 	if kind == "peace" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -20063,7 +20064,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return true, "peace_offered_back";
 		end
 		local asked = peaceAsked[subject];
-		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
+		-- The seat's own process paces its asks (`HostPeaceRetries` in
+		-- civvis_orders.rs: five turns, two in a quiet war), so here the window
+		-- is only the floor under it. A hotseat keeps the full window.
+		local window = cfg.PeaceRetryTurns or 5;
+		if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+			window = math.min(window, tonumber(cfg.PeaceQuietRetryTurns) or 2);
+		end
+		if asked ~= nil and (turn - asked) < window then
 			return false, "peace_cooldown";
 		end
 		local major = try(function() return Players[subject]:IsMajor(); end, true);
