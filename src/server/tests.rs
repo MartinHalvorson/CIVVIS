@@ -9859,21 +9859,25 @@ fn the_published_site_opens_at_max_speed_as_a_soft_choice() {
     );
 }
 
-/// The control is Max Speed (operator 2026-11-15): a cap in turns per second,
-/// Max first and unpaced, then 5, 2, 1, 0.5, 0.25 and 0.1 turns a second.
-/// Each value is the whole-turn budget in milliseconds the server already
-/// takes, so a pace remembered under the old names keeps its meaning.
+/// The control is Max Speed (operator 2026-11-15): a cap, Max first and
+/// unpaced, then 10, 5, 2 and 1 turns a second. Below one turn a second a
+/// rate is a fraction nobody reads at a glance, so those caps are named the
+/// other way up, in seconds a turn: 2, 5 and 10 (operator 2026-12-22: "lets
+/// add a 10turns/s speed. and lets convert turns/s < 1 to s/turn. so 2, 5,
+/// 10"). Each value is the whole-turn budget in milliseconds the server
+/// already takes, so a pace remembered under the old names keeps its meaning.
 #[test]
 fn max_speed_offers_turns_per_second_caps() {
     assert!(EMBEDDED_INDEX.contains("<div class=\"speed-row\"><span>Max Speed</span>"));
     let ladder = concat!(
         "<option value=\"0\" selected>Max</option>\n",
+        "              <option value=\"100\">10 turns/s</option>\n",
         "              <option value=\"200\">5 turns/s</option>\n",
         "              <option value=\"500\">2 turns/s</option>\n",
         "              <option value=\"1000\">1 turn/s</option>\n",
-        "              <option value=\"2000\">0.5 turns/s</option>\n",
-        "              <option value=\"4000\">0.25 turns/s</option>\n",
-        "              <option value=\"10000\">0.1 turns/s</option>\n",
+        "              <option value=\"2000\">2 s/turn</option>\n",
+        "              <option value=\"5000\">5 s/turn</option>\n",
+        "              <option value=\"10000\">10 s/turn</option>\n",
         "            </select>",
     );
     assert!(

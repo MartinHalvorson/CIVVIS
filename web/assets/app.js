@@ -8160,8 +8160,10 @@ setInterval(followLiveServer, FOLLOW_POLL_MS);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) followLiveServer();
 });
-// Max Speed is a whole-turn budget shown as a cap in turns/s (operator 11-15:
-// Max default, then 5, 2, 1, 0.5, 0.25, 0.1). Max is zero: no wait at all. A
+// Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
+// second and in s/turn below it, where a rate is a fraction nobody reads at a
+// glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
+// 10 s/turn; the list is `#specspeed`). Max is zero: no wait at all. A
 // pick has to outlive the server that received it: every game is a new
 // process on the server's default (Max since 11-15; it was half a second),
 // where a viewer's slower cap would quietly lapse at the next world. So a pace
@@ -8383,7 +8385,7 @@ function refreshRenderResolution() {
 // At rapid exhibition speeds the acting seat changes too quickly to read; its
 // marker becomes a flickering distraction rather than useful turn context.
 // Two seconds is the first pace where the viewer can follow a whole turn, so
-// only 0.5 turns/s and slower mark the acting civilization in the HUD.
+// only 2 s/turn and slower mark the acting civilization in the HUD.
 const PLAYER_HUD_ACTIVE_MIN_PACE_MS = 2000;
 function highlightActingPlayerInHud() {
   const pace = Number(state?.pace);

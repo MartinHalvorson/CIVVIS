@@ -7874,14 +7874,15 @@
             </select>
           </div>
           <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice caps the turns per second">
+            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
               <option value="0" selected>Max</option>
+              <option value="100">10 turns/s</option>
               <option value="200">5 turns/s</option>
               <option value="500">2 turns/s</option>
               <option value="1000">1 turn/s</option>
-              <option value="2000">0.5 turns/s</option>
-              <option value="4000">0.25 turns/s</option>
-              <option value="10000">0.1 turns/s</option>
+              <option value="2000">2 s/turn</option>
+              <option value="5000">5 s/turn</option>
+              <option value="10000">10 s/turn</option>
             </select>
           </div>
           <div class="speed-row"><span>Unit Tail (Turns)</span>

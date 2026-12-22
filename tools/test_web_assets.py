@@ -2631,6 +2631,42 @@ console.log("defeated order checks passed");
         self.assertIn("defeated order checks passed", done.stdout)
 
 
+class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
+    """Operator, 2026-12-22: "lets add a 10turns/s speed. and lets convert
+    turns/s < 1 to s/turn. so 2, 5, 10 instrad of 0.5, 0.2, 0.1".
+
+    A cap's value is its whole-turn budget in milliseconds, and its name is
+    worked out from that value here, so a cap cannot be renamed, or a new one
+    added, with a name that says something else."""
+
+    def offered(self) -> list[tuple[int, str]]:
+        page = INDEX.read_text(encoding="utf-8")
+        block = re.search(r'<select id="specspeed".*?</select>', page, re.S)
+        self.assertIsNotNone(block, "#specspeed is not on the page")
+        caps = re.findall(r'<option value="(\d+)"[^>]*>([^<]*)</option>', block.group(0))
+        self.assertEqual(len(caps), block.group(0).count("<option"), "an option the test cannot read")
+        return [(int(ms), label.strip()) for ms, label in caps]
+
+    def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
+        for ms, label in self.offered():
+            if ms == 0:
+                wanted = "Max"
+            elif ms <= 1000:
+                self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
+                rate = 1000 // ms
+                wanted = f"{rate} turn{'' if rate == 1 else 's'}/s"
+            else:
+                self.assertEqual(ms % 1000, 0, f"{ms} ms is not a whole number of seconds a turn")
+                wanted = f"{ms // 1000} s/turn"
+            self.assertEqual(label, wanted, f"the {ms} ms cap")
+
+    def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
+        budgets = [ms for ms, _ in self.offered()]
+        self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
+        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class PublishedViewingDefaults(unittest.TestCase):
     def test_fresh_visitors_spin_with_two_turn_trails_and_saved_choices_win(self):

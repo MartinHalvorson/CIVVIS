@@ -1100,7 +1100,7 @@
   // battle opens at 2 turns/s whatever the visitor watches full games at, and the
   // viewer is the one that knows which kind of world arrived.
   const WATCH_PACE_KEY = "civvis-watch-pace";
-  const WATCH_PACES_MS = new Set([0, 200, 500, 1000, 2000, 4000, 10000]);
+  const WATCH_PACES_MS = new Set([0, 100, 200, 500, 1000, 2000, 5000, 10000]);
   const PUBLISHED_SITE_PACE_MS = 0;
   const FINALE_KEY = "civvis-between-game-countdown";
   const DEFAULT_FINALE_MS = 5000;
