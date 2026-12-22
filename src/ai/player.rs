@@ -322,6 +322,8 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // the live bridge sends every logged order. The refusal re-opens the
         // turn when a frame is left to plan it again. See
         // `advanced/frame_steps_past_a_refusal.rs`.
+        let (refused_before, cities) = (refused.len(), game.player_city_ids(pid));
+        ai.production_stands = false;
         let mut changed = execute_frame_recorded(
             game,
             pid,
@@ -345,6 +347,10 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             );
             changed = reopened;
             ai.note_frame_steps_past_a_refusal(game, pid, &stepped);
+            // The queues this frame chose are on the board, and the next
+            // frame may keep them. See `advanced/standing_production.rs`.
+            ai.production_stands =
+                refused.len() == refused_before && game.player_city_ids(pid) == cities;
         }
         ai.policy_window.note(game, pid, &deck);
         ai.reconcile_observed_movement(game, movement_memory, &executed_movement);

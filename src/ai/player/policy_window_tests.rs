@@ -101,7 +101,8 @@ fn a_card_the_rules_retire_leaves_the_deck_open() {
 /// The rule in play: every turn on which a seat moved its cards is a turn a
 /// civic was completed, a slot stood empty or the government changed, and no
 /// window outlives the turn it was named for. A card tied to a Great Person
-/// class is retired by the rules when the class closes, on any turn.
+/// class is retired by the rules when the class closes, on any turn, and the
+/// slot it leaves is an empty one the same turn may fill.
 #[test]
 fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
     let mut game = Game::new_with(GameOptions {
@@ -130,9 +131,10 @@ fn a_played_game_moves_its_cards_only_when_the_deck_is_open() {
             |card: &&crate::name::Name| game.rules.policies[*card].requires_great_person.is_some();
         let dealt = !after.policies.is_subset(&deck);
         let dropped = deck.difference(&after.policies).any(|card| !retired(&card));
+        let vacated = deck.difference(&after.policies).any(|card| retired(&card));
         if (dealt || dropped) && after.government == government {
             assert!(
-                open,
+                open || vacated,
                 "seat {pid} moved its cards on turn {turn} with the deck closed"
             );
             moved += 1;

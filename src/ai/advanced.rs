@@ -2248,6 +2248,10 @@ pub struct AdvancedAi {
     /// When a production player may change its policy cards. See
     /// `player::policy_window`.
     pub(crate) policy_window: crate::ai::player::policy_window::PolicyWindow,
+    /// Whether the last frame of this turn left every queue it chose
+    /// standing. Written only by `ai::player::take_turn`, and used up by the
+    /// frame that reads it. See `advanced/standing_production.rs`.
+    pub(crate) production_stands: bool,
     /// Whether this seat's planning views keep city yields between passes,
     /// and how many they have answered that way; see `player::ViewYields`.
     pub(crate) view_yields: crate::ai::player::ViewYieldKeeping,
@@ -9564,6 +9568,7 @@ mod stalled_spreader;
 /// `stalled-surge-takes-the-peace`: see
 /// `advanced/stalled_surge_takes_the_peace.rs`.
 mod stalled_surge_takes_the_peace;
+mod standing_production;
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
@@ -23870,6 +23875,8 @@ impl AdvancedAi {
         // no-op with the gene off. See `advanced/coalition.rs`.
         self.coalition_observe(g, pid, &plan);
         self.census.count(plan.strategy);
+        let production_stands = std::mem::take(&mut self.production_stands);
+        let spending_begins = g.log.len();
         self.advanced_research(g, pid, &plan);
         // `capital-archers-before-the-surprise`: the Slingers at the watched
         // capital take their Archer upgrade before any purchase below can
@@ -24107,6 +24114,25 @@ impl AdvancedAi {
         self.exit_the_drain(g, pid);
         self.advanced_spies(g, pid, &plan);
         self.byzantium_tagma_production(g, pid, &plan);
+        // A frame planned again keeps the queues of the frame before it while
+        // nothing they were chosen from has moved.
+        if production_stands
+            && standing_production::production_has_nothing_new(g, pid, spending_begins)
+        {
+            let after = standing_production::AfterProduction {
+                active_victory_target,
+                lane_delegating,
+                surprise_defense_purchase,
+                held_acropolis_site,
+                first_keshig_queues: self.native_duel_first_keshig_queues(g, pid, &plan),
+                screened_first_campus: self.observe_screened_first_campus(g, pid, &plan),
+                builder_review,
+                upkeep_review,
+                campus_review,
+            };
+            self.take_turn_after_production(g, pid, plan, after);
+            return;
+        }
 
         // Assessment can ask for a settle site before research, government,
         // or policy changes land. Those changes affect adjacency and tile
@@ -24622,6 +24648,40 @@ impl AdvancedAi {
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
+        let after = standing_production::AfterProduction {
+            active_victory_target,
+            lane_delegating,
+            surprise_defense_purchase,
+            held_acropolis_site,
+            first_keshig_queues,
+            screened_first_campus,
+            builder_review,
+            upkeep_review,
+            campus_review,
+        };
+        self.take_turn_after_production(g, pid, plan, after);
+    }
+
+    /// The rest of the turn once every queue stands: the baseline buyer, the
+    /// units, and the readings that close the turn.
+    fn take_turn_after_production(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: StrategicPlan,
+        after: standing_production::AfterProduction,
+    ) {
+        let standing_production::AfterProduction {
+            active_victory_target,
+            lane_delegating,
+            surprise_defense_purchase,
+            held_acropolis_site,
+            first_keshig_queues,
+            screened_first_campus,
+            builder_review,
+            upkeep_review,
+            campus_review,
+        } = after;
         // A delegating lane has already spent through the baseline governor.
         if active_victory_target.is_some() && !lane_delegating && !surprise_defense_purchase {
             let counts = self.counts(g, pid);
