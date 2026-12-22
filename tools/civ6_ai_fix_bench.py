@@ -26,6 +26,16 @@ counts only when the mod itself says it planned for every seat it was dealt and
 for no other (`fix` in the turn rows). A game that fails that is named and left
 out, never filed as either side.
 
+The two sides are compared on a log scale (geometric means). A plain ratio of
+means reads the mod ahead when both sides are the same AI: over every split of
+the stock rivals in 34 and 97 recorded Deity games it said +5% science at turn
+100 and +10% at turn 150, where the log scale says 0.
+
+How many games it takes, from the same recorded games (80% power): about 25 to
+see 20% more science at turn 100, 40 for 20% more culture, 70 for seats that
+win twice as often. So give one lineup 20 games or more before reading it, and
+do not split a short series between two.
+
 It starts nothing while the operator's halt is on (`gamelock.py --halt-status`).
 """
 
@@ -35,6 +45,7 @@ import argparse
 import json
 import math
 import random
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -147,10 +158,13 @@ def seat_value(majors: dict, seat: int, metric: str) -> float | None:
 
 
 def edge(game: dict, turn: int, metric: str) -> float | None:
-    """The mod seats' mean over the stock seats' mean, less one, at `turn`.
+    """How far the mod seats stand over the stock seats at `turn`, in logs.
 
-    None when the game was over by then, a seat could not be read, or the
-    stock side stands at zero (no ratio).
+    The difference of the two sides' mean logarithms: swapping the sides flips
+    its sign exactly, so equal sides average zero over a pair of games. A seat
+    below a tenth of the table's median (out of the game, or none of it yet)
+    counts as that tenth. None when the game was over by then, a seat could not
+    be read, or the median seat has none.
     """
     majors = game["turns"].get(turn)
     if majors is None:
@@ -161,8 +175,16 @@ def edge(game: dict, turn: int, metric: str) -> float | None:
         if value is None:
             return None
         sides[0 if seat in game["seats"] else 1].append(value)
-    stock = sum(sides[1]) / len(sides[1])
-    return None if stock <= 0 else sum(sides[0]) / len(sides[0]) / stock - 1
+    least = statistics.median(sides[0] + sides[1]) / 10
+    if least <= 0:
+        return None
+    mod, stock = (statistics.mean(math.log(max(value, least)) for value in side) for side in sides)
+    return mod - stock
+
+
+def percent(log: float | None) -> float | None:
+    """A log difference as the share more (or less) it stands for."""
+    return None if log is None else math.exp(log) - 1
 
 
 def interval(values: list[float]) -> dict:
@@ -199,7 +221,8 @@ def report(games: list[dict]) -> dict:
             for metric in METRICS:
                 values = [v for g in group if (v := edge(g, turn_of(g), metric)) is not None]
                 if values:
-                    readings[metric] = interval(values)
+                    read = interval(values)
+                    readings[metric] = {**read, **{k: percent(read[k]) for k in ("mean", "low", "high")}}
             marks[name] = readings
         out["builds"][" ".join(key)] = {"games": len(group), "wins": wins(group), "edges": marks}
     return out
