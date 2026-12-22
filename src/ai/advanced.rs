@@ -15981,7 +15981,7 @@ impl AdvancedAi {
         if quoted.is_empty() {
             return Vec::new();
         }
-        crate::shared_sort::sort_by(&mut quoted, |left, right| {
+        quoted.sort_by_shared(|left, right| {
             right
                 .0
                 .total_cmp(&left.0)
