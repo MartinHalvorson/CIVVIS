@@ -6830,9 +6830,9 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
-    /// `luxury-buy-asks`: the live bridge asks a peaceful rival for a luxury
-    /// copy (`append_luxury_buy_order` in `civvis_orders`). Off: no rival
-    /// ever priced one -- 644 EQUALIZE asks of October 4-5, none closed.
+    /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
+    /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
+    /// as the Amenity shortage wants.
     luxury_buy_asks: bool,
     /// `overwhelming-power-declares`: a Domination seat holding
     /// `one_war::OVERWHELMING_POWER_RATIO` times its target's power declares

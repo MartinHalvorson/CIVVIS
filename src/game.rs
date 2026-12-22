@@ -1452,11 +1452,14 @@ impl Game {
     /// walking `GameInfo.Beliefs()` and taking the FIRST UNTAKEN ROW. The empire's
     /// one permanent pantheon was chosen by database order, in every live game.
     ///
-    /// `Online.scale(25.0)` is 12.5, which is the price the host was charging.
-    /// Standard is unchanged at 25.0, so self-play at the default speed is
-    /// untouched; only the speeds that were already wrong move.
+    /// The host charges a whole number, like [`Self::growth_cost`]:
+    /// `Online.scale(25.0)` is 12.5 and the price is 12. Of the 250 live games
+    /// since 2026-12-12 whose log shows the offer, 232 were offered it at 12
+    /// Faith, and `civvis-t12-20261222T085007Z` went 13 -> 1 on founding. The
+    /// half point cost 221 of them one turn and that game 25: its God-King
+    /// left the deck at 12 Faith, so 12.5 never came.
     pub fn pantheon_faith_cost(&self) -> f64 {
-        self.game_speed.scale(PANTHEON_FAITH_STANDARD)
+        self.game_speed.scale(PANTHEON_FAITH_STANDARD).floor()
     }
 
     pub fn standard_duration(&self, turns: u32) -> u32 {
@@ -2776,35 +2779,11 @@ pub struct QueryCache {
     /// `player_decision_view_inner` readbacks, kept across turns while nothing
     /// affecting that owner's cities has changed. Starts empty on clone.
     pub(in crate::game) public_city_rates: std::cell::RefCell<player_view::PublicCityRatesCache>,
-    /// True while [`Game::keeping_yields_across`] is evaluating speculative
-    /// counterfactual rearrangements (e.g. policy deck scoring) so one-shot
-    /// probes skip `CITY_YIELDS_BOARD_CACHE` key hashing and do not evict live
-    /// cities.
-    in_what_if: std::cell::Cell<bool>,
-    /// Per-owner epoch-validated minor/religion/congress folds for
-    /// `city_yields_board_key`, indexed by `owner`:
-    /// `(players_epoch_beyond_sight, cities_location_stamp, turn, congress_sig, owner_world_sig, minor_ids_mask, owner_flags)`.
-    yields_world_sigs: std::cell::RefCell<Vec<Option<YieldsWorldSigEntry>>>,
-    /// Per-owner epoch-validated folds for `city_yields_board_key`, indexed by
-    /// `owner` so interleaved `self.cities.values()` walks do not thrash a
-    /// single-owner slot.
-    /// `(seat_epoch, cities_location_stamp, turn, owner_base_sig)`.
-    yields_owner_sigs: std::cell::RefCell<Vec<Option<YieldsOwnerSigEntry>>>,
-    /// Per-owner epoch-validated empire-cities folds for `city_yields_board_key`,
-    /// indexed by `owner`: `(cities_gen, city_power_state_id, mode_flags, empire_cities_sig)`.
-    yields_empire_cities_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireSigEntry>>>,
-    /// Per-owner board-validated 128-bit local-tile folds for cross-board Pass-3
-    /// `CITY_YIELDS_BOARD_CACHE` reconciliation across `player_decision_view` and
-    /// authoritative boards.
-    yields_empire_tiles_sigs: std::cell::RefCell<Vec<Option<YieldsEmpireTilesSigEntry>>>,
-    /// Per-city epoch-validated base signature folds for `city_yields_board_key`,
-    /// direct-mapped by `(cid as usize) & 63`.
-    yields_city_base_sigs: std::cell::RefCell<Vec<YieldsCityBaseSigEntry>>,
     /// Per-owner epoch-validated full city-state unique bonus mask for
     /// `city_yield_cs_bonus_mask`.
     yields_cs_bonus_masks: std::cell::RefCell<Vec<YieldsCsBonusMaskEntry>>,
     /// Cached `(tiles_state_id, max_fallout_until)` for `map_max_fallout_until`
-    /// so repeated `city_yields_board_key` probes avoid TLS lock traffic.
+    /// so repeated reads avoid TLS lock traffic.
     yields_max_fallout: std::cell::Cell<(u64, u32)>,
     /// Epoch-validated minor city-state suzerain fold for `envelope_belligerence_fingerprint`:
     /// `(players_epoch_beyond_sight, cities_location_stamp, turn, fold)`.
@@ -3219,32 +3198,6 @@ impl Clone for QueryCache {
 /// guard clears it.
 /// Every unit flying a patrol, as `(owner, tile)` — see `Game::air_patrols`.
 type AirPatrols = Arc<Vec<(usize, Pos)>>;
-type YieldsWorldSigEntry = (u64, u64, u32, u64, u64, u64, u8, u64, u16);
-type YieldsOwnerSigEntry = (u64, u64, u32, u64);
-type YieldsEmpireSigEntry = (u64, u64, u8, u64);
-
-#[derive(Clone, Copy)]
-struct YieldsCityBaseSigEntry {
-    owner_cities_gen: u64,
-    seat_epoch: u64,
-    pressure_players_epoch: u64,
-    city_base_sig: u64,
-    cid: u32,
-    pressure_turn: u32,
-    owner: u16,
-}
-
-impl YieldsCityBaseSigEntry {
-    const EMPTY: Self = Self {
-        owner_cities_gen: 0,
-        seat_epoch: 0,
-        pressure_players_epoch: 0,
-        city_base_sig: 0,
-        cid: u32::MAX,
-        pressure_turn: 0,
-        owner: u16::MAX,
-    };
-}
 
 #[derive(Clone, Copy)]
 struct YieldsCsBonusMaskEntry {
@@ -3263,18 +3216,6 @@ impl YieldsCsBonusMaskEntry {
     };
 }
 
-#[derive(Clone, Copy)]
-struct YieldsEmpireTilesSigEntry {
-    cities_gen: u64,
-    players_epoch: u64,
-    turn: u32,
-    seats_gen_sig: u64,
-    cities_loc_stamp: u64,
-    tiles_state_id: u64,
-    fallout_turn: u32,
-    dim: u64,
-    sig: (u64, u64),
-}
 /// `true` at `Name::id` for improvements that grant passage — see
 /// `Game::passage_improvements`.
 type PassageTable = Arc<Vec<bool>>;
@@ -6486,21 +6427,6 @@ mod city_roster {
             });
             *self.owner_by_id.borrow_mut() = Some(built.clone());
             built
-        }
-
-        /// Borrow the cached dense `cid -> owner` table once across a hot loop,
-        /// avoiding per-tile `RefCell::borrow` traffic.
-        #[inline]
-        pub(super) fn with_owner_table<R>(&self, f: impl FnOnce(Option<&[u16]>) -> R) -> R {
-            if self.owner_by_id.borrow().is_none() {
-                let _ = self.dense_owners();
-            }
-            let borrow = self.owner_by_id.borrow();
-            let table = borrow
-                .as_ref()
-                .and_then(Option::as_deref)
-                .map(Vec::as_slice);
-            f(table)
         }
 
         /// Fast city owner lookup using the cached dense table when available.

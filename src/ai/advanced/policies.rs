@@ -1040,7 +1040,8 @@ impl AdvancedAi {
         // Wanted first, so `desired_set` below keeps it slotted through the
         // civic swap; it leaves the list the turn the pantheon is founded and
         // the slot goes to Colonization exactly as before.
-        if self.expansion_pantheon && self.pantheon_faith_card_pays(g, pid) {
+        let pantheon_card = self.expansion_pantheon && self.pantheon_faith_card_pays(g, pid);
+        if pantheon_card {
             temporary.retain(|card| *card != "god_king");
             temporary.insert(0, "god_king");
         }
@@ -1513,6 +1514,15 @@ impl AdvancedAi {
                         return true;
                     }
                     !desired_set.contains(current.as_str())
+                        // `expansion-pantheon`: the base review drops God-King
+                        // for Urban Planning at the second civic, and
+                        // `urban-planning-fills-the-slot` then protects the
+                        // newcomer as a wanted card. 116 of 449 live games
+                        // since 2026-12-12 lost the card that way short of the
+                        // price and founded a median 21 turns later.
+                        || (pantheon_card
+                            && card == "god_king"
+                            && current.as_str() == "urban_planning")
                         || (craftsmen_production.is_some()
                             && card == "craftsmen"
                             && current.as_str() == "logistics")
@@ -1703,6 +1713,12 @@ impl AdvancedAi {
                                "Religious Orders takes the lower-ranked Economic card {}", plain(&current);
                                "religion-seat-slots-the-orders: the founder has an Apostle in the field; \
                                 use this policy window for +5 theological strength");
+                    } else if pantheon_card && card == "god_king" {
+                        think!(self.journal(), Policies, Decision,
+                               "Slotted god king over {}", plain(&current);
+                               "expansion-pantheon: {:.0} Faith of the {:.0} the pantheon costs, \
+                                and the card is the empire's only Faith",
+                               g.players[pid].faith, g.pantheon_faith_cost());
                     } else if praetorium_hold && card == "praetorium" {
                         think!(self.journal(), Policies, Decision,
                                "Slotted praetorium over {}", plain(&current);
