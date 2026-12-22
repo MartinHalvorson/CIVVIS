@@ -3930,7 +3930,7 @@ const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
     if (liveClockTickKeepsShape(record)) continue;
-    if (hudNumericTickKeepsShape(record)) continue;
+    if (hudNumericTickKeepsShape(record) || hudOutsideTheFitter(record)) continue;
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -7344,9 +7344,10 @@ function updateSpecPauseButtons() {
   const icon = specPaused ? "▶" : "⏸";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
-  main.textContent = `${icon} ${action}`;
+  // Asked on every turn, so a label that already reads so is left alone.
+  if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
   main.setAttribute("aria-pressed", String(specPaused));
-  collapsed.textContent = icon;
+  if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
   collapsed.setAttribute("aria-pressed", String(specPaused));
@@ -28848,11 +28849,14 @@ function patchHudMarkup(root, markup) {
   const parts = typeof pendingHudParts !== "undefined" && pendingHudParts?.root === root ? pendingHudParts : null;
   if (parts) pendingHudParts = null;
   if (parts && typeof patchPlayerHudFast === "function" && patchPlayerHudFast(root, parts)) return;
+  const byText = !parts && typeof hudWriteChanges === "function";
+  if (byText && hudWriteChanges(root, markup, null, true)) return;
   const next = typeof hudPatchParse === "function" ? null : document.createElement("template");
   const content = next ? (next.innerHTML = markup, next.content) : hudPatchParse(markup);
   patchHudChildren(root, content);
   if (!next) clearHudPatchTemplate();
-  if (parts && typeof playerHudPartsCache !== "undefined") playerHudPartsCache.set(root, parts);
+  if (parts && typeof playerHudPartsCache !== "undefined") { playerHudPartsCache.set(root, parts); hudForgetRows(root); }
+  if (byText) hudRemember(root, markup, true);
 }
 
 // The major civilizations in the order the masthead lists them, under whatever
