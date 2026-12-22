@@ -529,7 +529,7 @@ const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, se
 const unitSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 32, h: 32 }] };
 assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 100, 100, 24, 24, 1), true);
 assert.equal(planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 200, 120, 16, 16, 0.78), true);
-planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5, [false, true]);
+planetGpuOverlayQueueTail([10, 20, 30, 40, 30, 40, 50, 60], "#ffffff", "#ff0000", 0.5, [false, true], [0, .5, .5, 1]);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20), true);
 assert.equal(planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 180, 150, 20, 20), true);
 // Pause for a clipped/natural-wonder unit: must decline while paused, resume after.
@@ -548,7 +548,11 @@ planetGpuOverlayFlush();
 assert.equal(depthMaskCalls, 0);
 // A step that goes on from the one before it says so, and does not ink their shared end twice.
 const near = (got, want) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 1e-6), `${got}`);
-near(sent[1].filter((_, i) => i % 9 === 8), [2.2, -2.2, 1.1, -1.1]);
+near(sent[1].filter((_, i) => i % 11 === 8), [2.2, -2.2, 1.1, -1.1]);
+// It is as full at its two ends as the canvas's gradient makes it, "66" and "e6".
+const ends = sent[1].filter((_, i) => i % 11 > 8), full = sent[1][7];
+[0x66, (0x66 + 0xe6) / 2, (0x66 + 0xe6) / 2, 0xe6].forEach((want, i) =>
+  assert.ok(Math.abs(full * ends[i] - .5 * want / 255) < 1e-6, `${full * ends[i]}`));
 // Flags and bars go in the order they were painted: textured (0) flags, then solid (-1) bars.
 assert.deepEqual(sent[2].filter((_, i) => i % 12 === 6).map(u => u < 0 ? "bar" : "flag"),
   ["flag", "flag", "flag", "bar", "bar", "bar", "bar", "bar", "bar", "bar", "bar"]);
@@ -602,15 +606,16 @@ uploads.length = 0;
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
 planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
 planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 100, 100, 24, 24, 1);
-planetGpuOverlayQueueTail([10, 20, 30, 40], "#ffffff", "#ff0000", 0.5);
+planetGpuOverlayQueueTail([10, 20, 30, 40], "#ffffff", "#ff0000", 0.5, [false], [0, 1]);
 planetGpuOverlayQueueWonder(wonderSheet, { x: 0, y: 0, side: 64 }, 40, 50, 32, 32);
 assert.equal(planetGpuOverlayQueueWonderEdges(edges, lanes), true);
 sent.length = 0;
 planetGpuOverlayFlush();
 assert.deepEqual(sent.map(a => [a[0], a[1]]), [[40, 50], [1, 2], [100, 100], [10, 20], [150, 150]]);
 assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 6], ["inst", 4, 1], ["inst", 4, 2], ["inst", 4, 1]]);
-assert.deepEqual(sent[1].filter((_, i) => i % 9 === 8), [3, 3, 6, 2, 2, 4]);
-near(sent[1].filter((_, i) => i % 9 === 7), [.5, .5, .5, 1, 1, 1]);
+assert.deepEqual(sent[1].filter((_, i) => i % 11 === 8), [3, 3, 6, 2, 2, 4]);
+near(sent[1].filter((_, i) => i % 11 === 7), [.5, .5, .5, 1, 1, 1]);
+assert.ok(sent[1].filter((_, i) => i % 11 > 8).every(fade => fade === 1)); // and an outline does not fade
 assert.deepEqual(uploads.splice(0), [["full", 512, 512]]);
 // A wonder painted on the page's own canvas is over all of this, so its outline has to go there too.
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
@@ -629,6 +634,49 @@ lean = false; assert.equal(planetGpuOverlayBegin(gpu, true), false);
 // Color parser handles 8-digit hex alpha accurately.
 const c = planetGpuOverlayColor("#10151dd8");
 assert.ok(Math.abs(c[0] - 16 / 255) < 1e-6 && Math.abs(c[3] - 216 / 255) < 1e-6);
+""")
+
+    def test_a_trail_in_the_overlay_fades_as_the_full_pages_does(self):
+        # The full page strokes each stretch in sight along a gradient from its
+        # first point to its last. The overlay is handed the same stretches.
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        at = setup.index("// ---- Active movement tails resolve their planet cells once per turn")
+        section = setup[at:setup.index("\n// ---- ", at + 10)]
+        self.check_js("""
+const MAPW = 1000, MAPH = 700, UNIT_TAIL_TURNS = 6, planetGroundProjection = () => 1, leanEffects = () => true;
+const pcol = o => "#ff000" + o, pcol2 = o => "#00ff0" + o, cx = {};
+const planetProject = null, solidCellGeometry = null, planetChartAntipodeFloor = null;
+const queued = [], planetGpuOverlayActive = () => true;
+const planetGpuOverlayQueueTail = (segs, trim, color, alpha, joined, along) =>
+  queued.push({segs: [...segs], trim, color, alpha, joined: [...joined], along: along.map(v => Math.round(v * 1e6) / 1e6)});
+const spots = {a: [100, 100, 1], b: [200, 100, 1], c: [200, 200, 1], d: [300, 200, 1], back: [0, 0, -1], out: [-300, 100, 1], far: [-200, 100, 1]};
+const PLANET = {cells: new Map(Object.entries(spots).map(([name, [x, y, z]]) => [name, {x, y, z}]))};
+TMAP = new Map(Object.keys(spots).map(name => [name, {}]));
+const cellByKey = {centerOf: cell => cell};
+let drawPlanetUnitMovementTails = () => { throw new Error("fell back"); };
+""" + section + """
+const trail = (owner, turn, ...names) => ({owner, turn, path: names.map(name => [name])});
+const draw = (...trails) => { queued.length = 0; state = {turn: 20, unit_move_trails: trails}; drawPlanetUnitMovementTails(cellByKey, null, 1); return queued; };
+// Down the line from its first point to its last, whatever way the steps between them turn.
+const [bent] = draw(trail(1, 20, "a", "b", "c", "d"));
+assert.deepEqual(bent.segs, [100,100,200,100, 200,100,200,200, 200,200,300,200]);
+assert.deepEqual(bent.along, [0, .4, .4, .6, .6, 1]);
+assert.deepEqual(bent.joined, [false, true, true]);
+assert.deepEqual([bent.trim, bent.color, bent.alpha], ["#00ff01", "#ff0001", .6]);
+// Two stretches either side of the horizon are two ramps, and so are two trails of one owner and age.
+const [split] = draw(trail(1, 20, "a", "b", "back", "c", "d"));
+assert.deepEqual([split.along, split.joined], [[0, 1, 0, 1], [false, false]]);
+const [pair] = draw(trail(1, 20, "a", "b"), trail(1, 20, "c", "d"));
+assert.deepEqual([pair.along, pair.joined], [[0, 1, 0, 1], [false, false]]);
+// A step off the stage is left out, and the rest are where they were on the ramp.
+const [cut] = draw(trail(1, 20, "out", "far", "a", "b"));
+assert.deepEqual([cut.segs, cut.along, cut.joined], [[-200,100,100,100, 100,100,200,100], [.2, .8, .8, 1], [false, true]]);
+// A trail that ends where it began has no line to fade along: one tone, and never NaN.
+const [loop] = draw(trail(1, 20, "a", "b", "a"));
+assert.deepEqual(loop.along, [.75, .75, .75, .75]);
+// Older is fainter, too old is gone, and one point is not a trail.
+assert.ok(Math.abs(draw(trail(1, 17, "a", "b"))[0].alpha - .3) < 1e-9);
+assert.equal(draw(trail(1, 14, "a", "b"), trail(1, 20, "a", "back")).length, 0);
 """)
 
     def test_a_wonder_is_painted_once_and_stamped_on_every_frame_after(self):
