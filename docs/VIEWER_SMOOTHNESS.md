@@ -160,6 +160,67 @@ Memory (standing rule since 2026-11-23: size for an 8 GB laptop): the worker
 holds a second copy of the cube faces (6 × faceSize² × 4 bytes; 6 MB at 512,
 24 MB at 1024) plus the tiles. Budget it, and release it when a world ends.
 
+### The ground's patches, painted on one sheet (2026-12-22)
+
+On a lean page with the processor held to a quarter, the ground's part of a
+turn (`planetGpuMapBakeLines`) was 30-34 ms of a 71-78 ms paint, and only 6 of
+those were the painting. A turn has about six patches. Each was painted on the
+same canvas, resized to it first, so each made a canvas and threw one away
+(5.5 ms), and each upload took a picture of that canvas, which is when a
+canvas kept in memory is drawn at all (14 ms).
+
+- A turn's patches are now painted side by side on one sheet that keeps its
+  size (512 px square, 1 MB, more only for a turn that needs it), and uploaded
+  from their places on it. One picture serves them all.
+- A patch reached a whole cell past the cells that changed. Their ink does
+  not: whole faces painted at each of 512 repaints, in two worlds at three
+  sizes, and compared with the repaint before, had 98.6-99.2% of the changed
+  pixels within a tenth of a cell of a changed cell. The rest are not ink: they
+  lie at every distance up to eleven cells, where nothing changed, and are the
+  smoothing below. The reach is now a quarter of a cell.
+
+| processor held to a quarter, alternate turns of one page | the ground, before | now | the whole turn, before | now |
+|---|---|---|---|---|
+| lean, 1366x768 | 30.4 ms | 10.0 ms | 71.5 ms | 49.0 ms |
+| lean, 1920x1080 at 1.25 | 48.1 ms | 15.9 ms | 100.7 ms | 69.1 ms |
+| full effects, 1366x768 | 8.5 ms | 3.4 ms | 53.7 ms | 48.8 ms |
+
+The texture was read back every fourth turn and compared with whole faces
+painted afresh. It differs from them as it did before, in the softness of
+some border edges (a browser smooths a short path and a long one by two
+methods): 0.13% of the ink by more than 16 levels of 255, against 0.05%, the
+worst pixel by 170 against 168, and no line missing in either.
+
+### A finished world is painted once (2026-12-22)
+
+A paused world stopped being painted again for every poll on 2026-12-05. A
+finished one did not: the count to the next game runs, so no two answers were
+the same, and under the result card the page painted the globe, the chart and
+every panel again as fast as it could ask. Of 87 such paints read field by
+field, 86 brought the count and nothing else.
+
+- `heldFinishedWorld` lets such an answer move the count and nothing more. One
+  that brings anything else (a pause, One more turn, another seat to watch as,
+  a tile, a thought) is painted as before.
+- The page then waits 200 ms before it asks again, or to the end of the count
+  if that is sooner, so the next game opens when it always did.
+
+| the 5 s result, lean, processor held to a quarter | before | now |
+|---|---|---|
+| whole paints | 94 | 2 |
+| time in them | 2,983 ms | 239 ms |
+| polls | 96 | 25 |
+| frames a second | 38.5 | 56.9 |
+| result shown to next game's first paint | 5.22 s | 5.29 s |
+
+Set aside the same day: the four places a turn makes the browser lay the page
+out (`turnPlateMaxWidth`, `drawSide`'s scroll position, the tracker's names,
+`syncPlayerHudShedColumns`), 9 ms of a 72 ms turn. Answering the first three
+from memory moved the layout to the next reader and saved nothing (a median of
+72.6 ms a turn before, 74.1 after, alternate turns). It pays only if every read
+of a turn comes before its first write.
+||||||| 7b55e54004
+
 Alternatives considered and set aside on 2026-11-29:
 
 - Pacing Max speed on slow machines: fewer hitches a second, same hitch.
@@ -506,6 +567,24 @@ two opened in turn:
 The first paints are of the six-load round the link was in; the largest
 paint moved by 8 ms or less on Home and ELO Rankings and by 36 ms on
 Tournaments.
+
+**What it cost, and what stands now (2026-12-22).** Those paints are of files
+the laptop already had. On a line that has to bring the page, waiting for its
+last script is waiting for its last byte. Since 2026-12-22 the paint waits for
+the introduction alone, and what is under it is laid out with `visibility:
+hidden` until the last script has run, so nothing seen can move. The pages as
+published on `/test`, compressed, the processor held to a quarter, a
+telephone's width:
+
+| 50 KB a second | first paint, before | first paint, now | all of it, before | all of it, now |
+|---|---|---|---|---|
+| Civ Analytics | 3,396 ms | 416 ms | 3,275 ms | 3,347 ms |
+| Unreviewed Gen AI Charts | 2,844 ms | 420 ms | 2,815 ms | 2,831 ms |
+| Tournaments | 2,044 ms | 432 ms | 1,957 ms | 1,970 ms |
+| Home | 832 ms | 400 ms | 791 ms | 780 ms |
+
+One load each. The ten pages shifted by 0.0002 at most over 30 such pairs, at
+50 and 200 KB a second and at a desktop's width.
 
 **Tried first, and worse.** Keeping the parts undisplayed under a class on
 the root until a last script took it off stopped the jump on Tournaments

@@ -565,6 +565,23 @@ class MarkerSizeTests(unittest.TestCase):
         self.assertEqual(verify.marker_size("Build size" + old + other, 5087019), "Build size 4.9 MiB")
 
 
+class RestFileTests(unittest.TestCase):
+    def test_a_page_that_asks_for_a_file_has_it_beside_it(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            lane = pathlib.Path(scratch)
+            for name, text in (("home", "<p>no file</p>"), ("charts/civ-analytics", '{"tables":{},"rest":"tables.json"}')):
+                (lane / name).mkdir(parents=True)
+                (lane / name / "index.html").write_text(text, encoding="utf-8")
+            pages, rest = ["home", "charts/civ-analytics", "charts/not-in-this-lane"], lane / "charts/civ-analytics/tables.json"
+            self.assertIn("it is not there", verify.rest_problem(lane, pages))
+            rest.write_text('{"tables": {"8/any/', encoding="utf-8")
+            self.assertIn("cannot be read", verify.rest_problem(lane, pages))
+            rest.write_text('{"tables": {}}', encoding="utf-8")
+            self.assertIn("holds no tables", verify.rest_problem(lane, pages))
+            rest.write_text('{"tables": {"8/any/all": {}}}', encoding="utf-8")
+            self.assertIsNone(verify.rest_problem(lane, pages))
+
+
 class TetherTests(unittest.TestCase):
     """A child is tethered to the process that started it, however that
     process ends (operator 2026-11-29, of the headless browsers four killed

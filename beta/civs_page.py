@@ -1866,6 +1866,34 @@ def packed(data: dict | None, page: str) -> dict | None:
     return {**data, "games": {**games, "rows": text}}
 
 
+#: The file beside the page that holds every table of cards and techs, and
+#: what in a page's source says that it asks for one.
+REST = "tables.json"
+ASKS_FOR_THE_REST = "PT.rest"
+
+
+def split(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
+    """The record for the page's slot, and what goes in the file beside it.
+
+    ⭐ WHY (2026-12-22). The page weighed 149 KB of gzip, 86 of them the
+    tables of cards and techs for the levels, switches and windows of days it
+    does not open on, read by a visitor who presses a filter and sent to all.
+    The slot keeps the table the page opens on. The file is the whole of
+    `policy_tech` and not the tables alone, because a table names a card by
+    its place in the list, and a page can be older than the file it asks for.
+
+    A page that asks for no file keeps everything, and so does a record
+    without the table the page would open on."""
+    whole = (data or {}).get("policy_tech")
+    if not data or not whole or ASKS_FOR_THE_REST not in page:
+        return data, None
+    opens = f"{(data.get('games') or {}).get('level')}/any/all"
+    table = whole["tables"].get(opens)
+    if not table or "same" in table:
+        return data, None
+    return {**data, "policy_tech": {**whole, "tables": {opens: table}, "rest": REST}}, whole
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -1954,11 +1982,13 @@ def main(argv: list[str]) -> int:
                 pass
     else:
         raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
-    data = packed(for_page(raw_data, text), text)
+    data, rest = split(packed(for_page(raw_data, text), text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
+    if rest is not None:
+        (page.parent / REST).write_text(json.dumps(rest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     page.write_text(filled, encoding="utf-8")
     if data is None:
         print(f"civs_page: no figures to write into {page}", file=sys.stderr)

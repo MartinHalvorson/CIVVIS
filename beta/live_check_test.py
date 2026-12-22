@@ -1038,6 +1038,20 @@ class EveryFileAPageAsksForByItsVersion(Checked):
         self.assertIn(f"{address} asked for br: the file, kept for a year ({size:,} bytes sent, br)", right)
         self.assertIn(f"{self.site.probe('')} asked for br: a version this lane does not hold, sent for no cache", right)
 
+    def test_a_gzip_file_sent_unpacked_is_the_file_and_another_unpacked_is_not(self):
+        # Cloudflare's edge holds the brotli copy a browser was sent of what
+        # the file holds, and decodes it for a request that reads neither.
+        delta = self.site.address("", DELTA, 16)
+        self.site.told[delta] = KEPT
+        self.site.other[delta] = unpacked = gzip.decompress(self.site.files[""][DELTA])
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, wrong), (18, [], []))
+        self.assertIn(f"{delta} asked for no encoding: the file, kept for a year ({len(unpacked):,} bytes sent, as it is)", right)
+        self.site.other[delta] = gzip.decompress(self.site.files["/test"][DELTA])
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, len(wrong)), (17, [], 1))
+        self.assertIn(delta, wrong[0])
+
     def test_only_when_it_is_told_to(self):
         right, unlearned, wrong = check(self.site.root, BASE, fetcher=self.site.fetch, wait=0, every=0, pause=0, confirm=0,
                                         decode_brotli=unbrotli, sleep=lambda seconds: None)

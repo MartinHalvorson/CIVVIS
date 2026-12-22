@@ -8,7 +8,9 @@ remaining decisions, then the winningest civs.
 from __future__ import annotations
 
 import contextlib
+import functools
 import gzip
+import http.server
 import io
 import json
 import pathlib
@@ -17,10 +19,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import urllib.request
 from unittest import mock
 
 import civs_page
+from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -1161,6 +1167,265 @@ class TheSnapshots(unittest.TestCase):
         while "same" in t:
             t = pt["tables"][t["same"]]
         self.assertEqual(t["techs"]["games"], 1)
+
+
+def made_record() -> dict:
+    """A record small enough to do its sums by hand: four techs whose edges
+    are clear, clear and small, only luck, and clear the other way, and two
+    cards, one of them with a long name and a turn in every span."""
+    spans = 22
+    tables = {f"8/{diplo}/{days}": {"same": "8/any/all"} for diplo in ("any", "on", "off") for days in ("7", "30", "all")}
+    tables["8/any/all"] = {
+        "from": "2026-11-01", "to": "2026-12-20",
+        "cards": {"games": 2000, "wins": 240, "base": [2000, 240] * spans + [0, 0] * (25 - spans),
+                  "rows": [[0, 900, 180, 0, *([400, 80] * spans)], [1, 30, 6, 12, *([20, 4] * 4)]]},
+        # Its place, games, wins, turn, the three marks of its place in the
+        # order, how often before the others (in a thousand), then the games
+        # and wins when it was early and when it was later.
+        "techs": {"games": 2000, "wins": 240, "rows": [
+            [0, 400, 100, 20, 1, 2, 3, 900, 200, 80, 200, 20],
+            [1, 2000, 230, 40, 2, 3, 4, 700, 1000, 150, 1000, 80],
+            [2, 20, 6, 60, 3, 4, 5, 500, 10, 4, 10, 2],
+            [3, 400, 80, 80, 4, 5, 6, 300, 200, 20, 200, 60]]},
+    }
+    # A level the page does not open on: the one tech, and no cards.
+    tables["7/any/all"] = {"from": "2026-11-01", "to": "2026-12-20", "cards": {"games": 0, "wins": 0, "base": [], "rows": []},
+                           "techs": {"games": 77, "wins": 7, "rows": [[2, 77, 7, 33, 1, 1, 1, 0, 40, 4, 37, 3]]}}
+    return {
+        "build_orders": None, "self_play": None, "civs": None,
+        "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
+                             "cities50", "rival_cities50", "science100"],
+                  "first": "2026-11-01", "names": ["Tithe"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
+                  "level": 8, "targets": [], "rows": [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40] for i in range(24)]},
+        "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
+                        "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
+                        "finished": {"8": 2000}, "tables": tables},
+    }
+
+
+class Drawn(unittest.TestCase):
+    """The techs and the policy cards in a browser, on `made_record`."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-civs-"))
+        cls.chrome = None
+        # Served, as the page asks for the tables it does not open on.
+        slot, rest = civs_page.split(made_record(), PAGE)
+        (cls.stage / "index.html").write_text(civs_page.fill(PAGE, slot), encoding="utf-8")
+        (cls.stage / civs_page.REST).write_text(json.dumps(rest), encoding="utf-8")
+        cls.asked, cls.lost = [], False
+
+        class Site(http.server.SimpleHTTPRequestHandler):
+            def do_GET(self):
+                name = self.path.split("?")[0].lstrip("/")
+                cls.asked.append(name)
+                if cls.lost and name == civs_page.REST:
+                    self.send_error(404)
+                else:
+                    super().do_GET()
+
+            def log_message(self, *_):
+                pass
+
+        cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(cls.stage)))
+        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
+        cls.address = f"http://127.0.0.1:{cls.site.server_address[1]}/"
+        cls.profile = fresh_profile("civvis-civs-profile-")
+        chrome = find_chrome()
+        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+            return
+        port = free_port()
+        cls.chrome = subprocess.Popen(
+            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
+             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tether(cls.chrome)
+        target, deadline = None, time.time() + 60
+        while time.time() < deadline and target is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
+                    target = next((page for page in json.load(answer)
+                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
+            except OSError:
+                time.sleep(0.2)
+        if target is None:
+            cls.chrome.terminate()
+            cls.chrome = None
+            raise AssertionError("Chrome never offered a debuggable page within 60s")
+        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.dev.call("Page.enable")
+        cls.dev.call("Runtime.enable")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.chrome:
+            cls.chrome.terminate()
+            try:
+                cls.chrome.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                cls.chrome.kill()
+        cls.site.shutdown()
+        cls.site.server_close()
+        shutil.rmtree(cls.stage, ignore_errors=True)
+        shutil.rmtree(cls.profile, ignore_errors=True)
+
+    def until(self, expression: str) -> None:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if self.dev.evaluate(expression):
+                return
+            time.sleep(0.05)
+        self.fail(f"never so: {expression}")
+
+    def opened(self, width: int) -> None:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride",
+                      {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        address = f"{self.address}?{time.time()}"
+        self.dev.call("Page.navigate", {"url": address})
+        deadline = time.time() + 20
+        ready = f"document.readyState === 'complete' && location.href === {json.dumps(address)} && !!document.querySelector('#civ-techs td')"
+        while time.time() < deadline:
+            try:
+                if self.dev.evaluate(ready):
+                    return
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.05)
+        self.fail(f"the page never drew its techs ({self.dev.console[-5:]})")
+
+    def press(self, chart: str, value: str) -> None:
+        self.dev.evaluate(f"document.querySelector('#{chart} [data-value=\"{value}\"]').click()")
+
+    def techs(self) -> list[dict]:
+        """Each tech's name, its edge as written and the edge's class."""
+        return json.loads(self.dev.evaluate(
+            "JSON.stringify([...document.querySelectorAll('#civ-techs tr')].filter((r) => r.querySelector('.civ-tech-name') && r.querySelector('td')).map((r) => {"
+            " const heads = [...document.querySelectorAll('#civ-techs th')].map((n) => n.textContent.trim());"
+            " const cell = r.children[heads.indexOf('Edge when early')];"
+            " return {name: r.querySelector('.civ-tech-name').textContent, edge: cell ? cell.textContent : null, look: cell ? cell.className : null}; }))"))
+
+    def test_a_tech_s_edge_has_its_margin_and_luck_is_not_coloured(self):
+        self.opened(1440)
+        self.press("civ-techs", "early")
+        told = self.techs()
+        # Luck's 20 points come off twenty games: they are behind Small's 7,
+        # which come off two thousand.
+        self.assertEqual([row["name"] for row in told], ["Clear", "Small", "Luck", "Worse"])
+
+        def written(ge: int, we: int, gl: int, wl: int) -> str:
+            early, late = (we + 1) / (ge + 2), (wl + 1) / (gl + 2)
+            margin = 1.96 * (early * (1 - early) / (ge + 2) + late * (1 - late) / (gl + 2)) ** 0.5
+            edge = 100 * (we / ge - wl / gl)
+            return ("+" if edge > 0 else "\u2212") + f"{abs(edge):.1f}\u00b1{100 * margin:.1f}"
+
+        self.assertEqual([re.sub(r"\s+", "", row["edge"]) for row in told],
+                         [written(*games) for games in
+                          ((200, 80, 200, 20), (1000, 150, 1000, 80), (10, 4, 10, 2), (200, 20, 200, 60))])
+        self.assertEqual([re.search(r"is-(up|down|unsure)", row["look"])[1] for row in told], ["up", "up", "unsure", "down"])
+
+    def test_no_window_hides_a_column_the_reader_is_not_told_of(self):
+        # A scroll box takes what does not fit without a sign of it, so it is
+        # asked for its own widths.
+        for width in (360, 390, 639, 640, 768, 939, 940, 1100, 1120, 1440):
+            with self.subTest(width=width):
+                self.opened(width)
+                for sort in ("order", "before", "ahead", "early"):
+                    self.press("civ-techs", sort)
+                    self.assertEqual(json.loads(self.dev.evaluate(
+                        "JSON.stringify([...document.querySelectorAll('#civ-techs .civ-scroll, #civ-cards .civ-scroll')]"
+                        ".map((n) => n.scrollWidth - n.clientWidth))")), [0, 0], sort)
+
+    def test_a_phone_keeps_the_column_the_techs_are_sorted_by(self):
+        heads = ("JSON.stringify([...document.querySelectorAll('#civ-techs th')].filter((n) => n.offsetWidth)"
+                 ".map((n) => n.textContent.trim()).filter(Boolean).slice(2))")
+        self.opened(390)
+        for sort, head in (("before", ["Before the others"]), ("ahead", ["Ahead of the tree"]), ("early", ["Edge when early"])):
+            self.press("civ-techs", sort)
+            self.assertEqual(json.loads(self.dev.evaluate(heads)), head)
+        self.opened(1440)
+        self.assertEqual(len(json.loads(self.dev.evaluate(heads))), 6)
+
+    def test_a_phone_shows_a_card_s_edge_and_every_turn_and_a_tap_reads_one(self):
+        self.opened(390)
+        seen = json.loads(self.dev.evaluate(
+            "JSON.stringify((() => { const box = document.querySelector('#civ-cards .civ-scroll').getBoundingClientRect();"
+            " const row = [...document.querySelectorAll('#civ-cards tr')].find((r) => r.textContent.includes('Long Name'));"
+            " const inside = (n) => { const b = n.getBoundingClientRect(); return b.width > 0 && b.left >= box.left - 1 && b.right <= box.right + 1; };"
+            " const turns = [...row.querySelectorAll('td.civ-heat-cell[data-tip-value]')], edge = row.querySelector('.civ-heat-edge');"
+            " const tip = document.querySelector('.civ-tip'), before = !tip || tip.hidden; turns[9].click();"
+            " const after = document.querySelector('.civ-tip');"
+            " return {turns: turns.length, inside: turns.every(inside), edge: inside(edge), lines: new Set(turns.map((n) => n.getBoundingClientRect().top)).size,"
+            "  before, after: !after.hidden, says: after.textContent}; })())"))
+        self.assertEqual((seen["turns"], seen["inside"], seen["edge"], seen["lines"]), (22, True, True, 1))
+        self.assertEqual((seen["before"], seen["after"]), (True, True))
+        self.assertIn("20%", seen["says"])
+
+    def test_the_tables_not_opened_on_are_asked_for_when_a_filter_is_reached_for(self):
+        names = "[...document.querySelectorAll('#civ-techs td.civ-tech-name')].map((n) => n.textContent).join()"
+        self.asked.clear()
+        self.opened(1440)
+        self.assertEqual(self.dev.evaluate(names), "Clear,Small,Luck,Worse")
+        self.assertNotIn(civs_page.REST, self.asked)
+        # A pointer on the filters is a head start, and asks once.
+        for _ in range(2):
+            self.dev.evaluate("document.querySelector('#civ-filtered .civ-filters').dispatchEvent(new PointerEvent('pointerenter'))")
+        self.press("civ-f-games", "7")
+        self.until(f"{names} === 'Luck'")
+        self.assertIn("77 games", self.dev.evaluate("document.querySelector('#civ-techs [data-sub]').textContent"))
+        self.assertIn("No game here has its policy cards", self.dev.evaluate("document.getElementById('civ-cards').textContent"))
+        self.press("civ-f-games", "8")
+        self.assertEqual(self.dev.evaluate(names), "Clear,Small,Luck,Worse")
+        self.assertEqual(self.dev.evaluate("document.querySelectorAll('#civ-filtered [aria-busy]').length"), 0)
+        self.assertEqual(self.asked.count(civs_page.REST), 1)
+
+    def test_a_file_that_does_not_arrive_is_said_and_asked_for_again(self):
+        names = "[...document.querySelectorAll('#civ-techs td.civ-tech-name')].map((n) => n.textContent).join()"
+        self.opened(1440)
+        type(self).lost = True
+        try:
+            self.press("civ-f-games", "7")
+            self.until("document.querySelector('#civ-techs [data-sub]').textContent === 'The figures for these games did not arrive.'")
+        finally:
+            type(self).lost = False
+        # The figures of the level before are not left under this one's name.
+        self.assertEqual(self.dev.evaluate(names), "")
+        self.dev.evaluate("document.querySelector('#civ-techs [data-chart] button').click()")
+        self.until(f"{names} === 'Luck'")
+
+
+class TheTablesNotOpenedOn(unittest.TestCase):
+    def test_the_slot_keeps_the_table_the_page_opens_on_and_the_file_has_all(self):
+        made = made_record()
+        slot, rest = civs_page.split(made, PAGE)
+        self.assertEqual(list(slot["policy_tech"]["tables"]), ["8/any/all"])
+        self.assertEqual(slot["policy_tech"]["rest"], civs_page.REST)
+        self.assertEqual(rest, made_record()["policy_tech"])
+        self.assertEqual({key: value for key, value in slot.items() if key != "policy_tech"},
+                         {key: value for key, value in made.items() if key != "policy_tech"})
+        self.assertEqual(made, made_record())
+
+    def test_a_page_that_asks_for_no_file_keeps_everything(self):
+        made = made_record()
+        self.assertEqual(civs_page.split(made, PAGE.replace(civs_page.ASKS_FOR_THE_REST, "PT.none")), (made, None))
+        self.assertEqual(civs_page.split(None, PAGE), (None, None))
+        self.assertEqual(civs_page.split({**made, "policy_tech": None}, PAGE), ({**made, "policy_tech": None}, None))
+        # Without the table it opens on, the page would open on a wait.
+        del made["policy_tech"]["tables"]["8/any/all"]
+        self.assertEqual(civs_page.split(made, PAGE), (made, None))
+
+    def test_filling_the_page_writes_the_file_beside_it(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(PAGE, encoding="utf-8")
+            with mock.patch.object(civs_page, "record", return_value=made_record()), contextlib.redirect_stderr(io.StringIO()), \
+                 mock.patch.dict("os.environ", clear=False) as env:
+                env.pop("CIVVIS_FILL_CACHE", None)
+                self.assertEqual(civs_page.main(["civs_page.py", scratch, str(page)]), 0)
+            self.assertEqual(json.loads((page.parent / civs_page.REST).read_text(encoding="utf-8")), made_record()["policy_tech"])
+            self.assertIn('"rest":"tables.json"', page.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
