@@ -38,6 +38,29 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-22: a volley is fired before the rest of the turn is planned
+
+A seat's turn opens with a finishing pass: the shots that will kill a wounded
+enemy. `ai::player` planned the whole turn behind those shots, fired them, and
+when one landed dropped the plan and made it again on the board the volley
+left. The volley now goes first and the turn is planned once, on what it did.
+Only the last frame of a turn still plans before it fires, because no frame is
+left to plan again. A volley opened 1,303 of 22,408 frames over nine games.
+
+| Fired first against planned first | Games | Result |
+|---|---:|---:|
+| Cycles per game, paired | 84 pairs of 3 | **-4.5% (standard error 0.9)** |
+| Instructions per game, paired | the same | -4.9% (1.0) |
+| Win rate, seats split within each game | 1,800 | +0.5 points (z +0.7) |
+| Score share, seats split within each game | 1,800 | -0.4% (z -0.6) |
+
+**The caches that are left all pay, or cost nothing.** The table below tried 22.
+Another 22 were switched off the same way (96 pairs of 3 games, identical
+games, standard error 0.12%). `BOARD_SETTLING_CACHE` saves 17%, and was held on
+so that its size would not blur the rest. Of the other 21, the largest savings
+are `UNIT_VISION_BUCKETS` 1.8%, `GP_MARKET_CACHE` 1.1% and `BOARD_ZONES_CACHE`
+1.1%, and none costs cycles beyond the error.
+
 ## 2026-12-22: a replan keeps the production the frame before it chose
 
 `ai::player` plans a turn up to three times: again after new sight, a landed
