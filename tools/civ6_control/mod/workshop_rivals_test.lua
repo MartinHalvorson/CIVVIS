@@ -422,12 +422,19 @@ recruitableProphet()
 
 local function localDefense()
     local row = world("moonshot")
+    -- The observer catches game API failures. Record forbidden reads outside
+    -- that protected call so a caught error still fails the test.
+    local forbidden = 0
+    local function forbiddenRead(message)
+        forbidden = forbidden + 1
+        error(message)
+    end
     row:addCity()
     row:addCity() -- same coordinates deliberately overlap both rings
     row.p.met[3], row.p.atWar[3] = true, true
     row.p.stats.GetMilitaryStrength=constant(20)
     row.players[3].stats.GetMilitaryStrength=constant(100)
-    row.players[3].GetUnits=function() error("foreign list inspected") end
+    row.players[3].GetUnits=function() forbiddenRead("foreign list inspected") end
     row.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
     row.info.Units[5]={UnitType="UNIT_SCOUT",Domain="DOMAIN_LAND",Combat=10,PromotionClass="PROMOTION_CLASS_RECON"}
     local directions={{1,0},{1,-1},{0,-1},{-1,0},{-1,1},{0,1}}
@@ -443,14 +450,17 @@ local function localDefense()
     row.env.Units={GetUnitsInPlot=function(plot)
         local key=plot:GetX()..","..plot:GetY()
         lookups=lookups+1
-        assert(visible and at[key], "a hidden tile was inspected")
+        if not (visible and at[key]) then forbiddenRead("a hidden tile was inspected") end
         return occupant[key]
     end}
     local function place(x,y,owner,t)
         local key=x..","..y
         at[key]=true
-        occupant[key]={{GetOwner=constant(owner),GetUnitType=function()
-            assert(detected, "an undetected unit was inspected")
+        occupant[key]={{GetOwner=function()
+            if not detected then forbiddenRead("an undetected owner was inspected") end
+            return owner
+        end,GetUnitType=function()
+            if not detected then forbiddenRead("an undetected unit was inspected") end
             return t
         end}}
         return occupant[key][1]
@@ -535,6 +545,7 @@ local function localDefense()
     assert(not row.observe(1).advantage, "a weak ally is no excuse for a siege")
     row.p.CanDeclareWarOn=constant(true)
     assert(row.observe(1).advantage)
+    assert(forbidden==0, "the observer attempted to read hidden information")
 end
 localDefense()
 
