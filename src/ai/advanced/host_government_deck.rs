@@ -1,8 +1,25 @@
 //! Price maintenance relief in a free host government window after the
 //! strategic deck and all production orders are known.
+//!
+//! The first deck review of such a window reads the unit bill as nothing
+//! (`BasicAi::defer_host_upkeep`), so it gives Conscription's seat away
+//! whether or not the card was held. This review therefore runs for a seat
+//! that began the turn with the card too. It used to skip that seat, and
+//! over 99 six-player live games since 2026-12-20 a held upkeep card was
+//! lost at 236 of 428 deck changes and came back a median 14 turns later
+//! (`20261222T070017Z`: slotted t76, lost t80, slotted t84, lost t86, slotted
+//! t111, lost t116 with the bill going from 29 to 69 Gold a turn).
 
+use super::retainers_leads_an_amenity_crisis::RETAINERS_REPAIR_CITIES;
 use super::*;
 use crate::ai::deck_queue::is_queue_card;
+use crate::ai::policy_deck::{empire_reading, DECK_GROWTH_FOOD_SHARE};
+
+/// Effects the deck's own reading prices whole, as city yields. A military
+/// card with only these gives its seat to upkeep relief that reads higher.
+/// Every other effect (combat, movement, loyalty, upgrades) keeps its seat:
+/// the reading does not see all of it.
+const READ_AS_YIELDS: [&str; 2] = ["garrison_amenity", "industrial_zone_adjacency_pct"];
 
 pub(super) struct UpkeepReview {
     government: String,
@@ -29,14 +46,14 @@ impl AdvancedAi {
         if !self.base.defer_host_upkeep(g, pid)
             || g.players[pid].pending_government.is_some()
             || g.in_anarchy(pid)
-            || g.policy_effect(pid, "unit_maintenance_discount") > 0.0
         {
             return None;
         }
         let available = g.available_policies(pid);
+        let held = &g.players[pid].policies;
         let relief = [crate::name!("levee_en_masse"), crate::name!("conscription")]
             .into_iter()
-            .find(|card| available.contains(card))?;
+            .find(|card| available.contains(card) || held.contains(card))?;
         Some(UpkeepReview {
             government: g.players[pid].government.clone()?,
             relief,
@@ -77,7 +94,7 @@ impl AdvancedAi {
         let remove = if probe.apply(pid, &slot).is_ok() {
             None
         } else {
-            let Some(idle) = g.players[pid].policies.iter().copied().find(|card| {
+            let idle = g.players[pid].policies.iter().copied().find(|card| {
                 if !is_queue_card(g, *card)
                     || g.rules.policies[*card].slot != "military"
                     || card == "integrated_space_cell"
@@ -98,7 +115,9 @@ impl AdvancedAi {
                 probe.players[pid].policies.insert(*card);
                 probe.board_written();
                 idle
-            }) else {
+            });
+            let Some(idle) = idle.or_else(|| self.card_worth_less_than_relief(g, pid, relief))
+            else {
                 return;
             };
             let drop = Action::UnslotPolicy { policy: idle };
@@ -118,6 +137,55 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Decision, "Slotting {}", plain(&relief);
                    "maintenance-aware-deck: estimates {saving:.1} Gold per turn saved without slowing a queue");
         }
+    }
+
+    /// The held military card priced whole by [`READ_AS_YIELDS`] whose seat
+    /// is worth most to `relief`: the deck reads higher with `relief` in its
+    /// place, at the weights the ordinary review uses and with the unit bill
+    /// counted. `None` when no such card reads lower. Retainers stays while it
+    /// repairs an amenity crisis, and `solvent-or-hold` keeps its say.
+    fn card_worth_less_than_relief(&self, g: &Game, pid: usize, relief: Name) -> Option<Name> {
+        let mut w = self.base.w.clone();
+        if self.base.deck_prices_growth {
+            w.pol_growth = w.pol_food * DECK_GROWTH_FOOD_SHARE;
+        }
+        let income = self.base.deck_reads_player_income;
+        let at_major_war = Self::at_war_with_a_major(g, pid);
+        let bill = g.modeled_unit_maintenance(pid);
+        let now = empire_reading(g, pid, &w, true, income);
+        let mut best: Option<(f64, Name)> = None;
+        for card in g.players[pid].policies.iter().copied() {
+            let spec = &g.rules.policies[card];
+            if spec.slot != "military"
+                || spec.dark_age
+                || spec.effects.is_empty()
+                || !spec
+                    .effects
+                    .keys()
+                    .all(|effect| READ_AS_YIELDS.contains(&effect.as_str()))
+                || (card == "retainers"
+                    && self.retainers_repairs(g, pid, at_major_war) >= RETAINERS_REPAIR_CITIES)
+            {
+                continue;
+            }
+            let mut swapped = g.clone();
+            if swapped
+                .apply(pid, &Action::UnslotPolicy { policy: card })
+                .and_then(|_| swapped.apply(pid, &Action::SlotPolicy { policy: relief }))
+                .is_err()
+            {
+                continue;
+            }
+            let saving = bill - swapped.modeled_unit_maintenance(pid);
+            if self.solvency_keeps_card_priced(g, pid, &card, &relief, Some(saving)) {
+                continue;
+            }
+            let gain = empire_reading(&swapped, pid, &w, true, income) - now;
+            if gain > best.map_or(1e-9, |(top, _)| top) {
+                best = Some((gain, card));
+            }
+        }
+        best.map(|(_, card)| card)
     }
 }
 
@@ -257,5 +325,71 @@ mod tests {
         assert_eq!(g.players[0].policies, original);
         Arc::make_mut(&mut g.blocked_policies).insert(crate::name!("conscription"));
         assert!(ai.host_upkeep_review(&g, 0).is_none());
+    }
+
+    /// The first review of a free window reads the bill as nothing and gives
+    /// the seat of a held card away; this review must still run for it.
+    #[test]
+    fn a_card_held_when_the_turn_began_is_reviewed_too() {
+        let (mut g, ai, _) = upkeep_case();
+        let conscription = crate::name!("conscription");
+        g.players[0].policies.remove(&crate::name!("agoge"));
+        g.players[0].policies.insert(conscription);
+        let review = ai.host_upkeep_review(&g, 0).unwrap();
+        // Kept by the first review: nothing to do.
+        ai.finish_host_upkeep_review(&mut g, 0, review);
+        assert!(g.players[0].policies.contains(&conscription));
+        // Given away by it: an idle production card hands the seat back.
+        let review = ai.host_upkeep_review(&g, 0).unwrap();
+        g.players[0].policies.remove(&conscription);
+        g.players[0].policies.insert(crate::name!("agoge"));
+        ai.finish_host_upkeep_review(&mut g, 0, review);
+        assert!(g.players[0].policies.contains(&conscription));
+        assert!(!g.players[0].policies.contains(&crate::name!("agoge")));
+    }
+
+    /// Craftsmen without an Industrial Zone and Retainers without a garrison
+    /// pay nothing, so the bill's saving takes the seat. It does not when the
+    /// saving is worth nothing to the deck.
+    #[test]
+    fn a_card_read_in_yields_gives_way_only_to_a_larger_saving() {
+        for card in ["craftsmen", "retainers"] {
+            for (gold_weight, swap) in [(0.6, true), (0.0, false)] {
+                let (mut g, mut ai, _) = upkeep_case();
+                ai.base.w.pol_gold = gold_weight;
+                g.players[0].policies.remove(&crate::name!("agoge"));
+                g.players[0].policies.insert(Name::new(card));
+                let review = ai.host_upkeep_review(&g, 0).unwrap();
+                ai.finish_host_upkeep_review(&mut g, 0, review);
+                let cards = &g.players[0].policies;
+                assert_eq!(
+                    cards.contains(&crate::name!("conscription")),
+                    swap,
+                    "{card}"
+                );
+                assert_eq!(cards.contains(&Name::new(card)), !swap, "{card}");
+            }
+        }
+    }
+
+    /// `solvent-or-hold` still keeps an amenity card whose seat would not
+    /// cover the deficit.
+    #[test]
+    fn a_deficit_the_saving_cannot_cover_keeps_retainers() {
+        for (income, swap) in [(-50.0, false), (5.0, true)] {
+            let (mut g, mut ai, _) = upkeep_case();
+            ai.solvent_or_hold = true;
+            g.players[0].gold_per_turn = income;
+            g.players[0].policies.remove(&crate::name!("agoge"));
+            g.players[0].policies.insert(crate::name!("retainers"));
+            let review = ai.host_upkeep_review(&g, 0).unwrap();
+            ai.finish_host_upkeep_review(&mut g, 0, review);
+            assert_eq!(
+                g.players[0]
+                    .policies
+                    .contains(&crate::name!("conscription")),
+                swap
+            );
+        }
     }
 }
