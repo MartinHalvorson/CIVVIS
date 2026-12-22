@@ -535,8 +535,36 @@ pixels, 1,011 are then more than 16 levels from the canvas's, and none more
 than 64.
 
 What is drawn on the page's own canvas is above the overlay. So the wash of
-land changing hands, and a natural wonder's outline, now pass over a unit
-they used to pass under. A lens never meets it: the GPU globe declines one.
+land changing hands now passes over a unit it used to pass under. A lens never
+meets it: the GPU globe declines one.
+
+### The natural wonders are in the overlay too (2026-12-22)
+
+They were the largest ink left under the units: each wonder a dozen shapes
+inside a clip of its own hexes, and all their outlines three strokes round the
+whole ball for each weight of line. On a lean page each is now painted once
+into a sheet, by the same painters, and stamped below everything else in the
+overlay; the outlines go through the program that draws the trails. On the same
+laptop, seven wonders of one to four hexes on a turning globe:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| canvas | +8.6 | 47 / 60 | 1.8 / 1.6 |
+| overlay | +0.7 | 59 / 60 | 1.0 / 0.7 |
+
+A picture is made at the next size up a ladder of steps a quarter apart, so it
+is only ever drawn smaller, and a turning globe does not remake it. It is not
+clipped to the wonder's hexes: at one to seven hexes, none of the 34 wonders
+reaches past its picture, and a test holds that. Of 14,851 inked pixels, 2,247
+are more than 16 levels from the canvas's and 31 more than 64 (the worst 100),
+at the edges of lines and art; side by side at three times size the two could
+not be told apart. If a picture cannot be held, all the wonders and their
+outlines are painted on the page as before.
+
+Priced the same day and left alone, each within the noise of an empty page:
+40 flags each clipped to a hex of its own (a unit moved aside for a resource
+badge), +0.3 ms a frame, and 40 city names stamped from canvases of their own,
++0.35 ms. A small convex clip is not the expensive kind.
 
 ### Measuring on Windows
 
@@ -924,6 +952,42 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
+
+## A first map was built as a tree to be written out once (2026-12-22)
+
+A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
+its first document. The engine built each tile as a `serde_json::Value`, a tree
+of thirty-one allocated keys, wrote the text from the tree and dropped it. A
+module's memory never shrinks, so what those trees took stayed taken for the
+whole visit.
+
+**The change** (`src/obs.rs`, `src/wasm.rs`): the browser's `/state` asks for a
+whole map as text. Each tile is written straight from its typed document, whose
+fields are declared in the tree's order, and the text is put in the document's
+place for it. A later turn still sends only the tiles that changed, built as
+before. The socket server is unchanged.
+
+Measured in Node, one module with the change switched off and on, a new process
+for every visit so each compiles from nothing, as a first visit does:
+
+| | off | on |
+|---|---|---|
+| first document, median (30 pairs, faster in all 30) | 34.5 ms | 27.0 ms |
+| the same again, once compiled | 13.8 ms | 6.6 ms |
+| the module's memory after it | 41.4 MB | 33.1 MB |
+| the module's memory at turn 60 (4 worlds) | 69.0 MB | 60.2 MB |
+
+The text is the same byte for byte
+(`a_marked_frame_builds_exactly_the_tiles_it_sends`), and four worlds
+played to turn 60 gave the same documents.
+
+Tried the same day and left out:
+
+- Adding up the starting regions' distance walks as they go (44% of making a
+  world, natively): 4 ms of 135 in the browser's build, for ninety lines. Sixty-four
+  walks at once with bits was slower than the walks.
+- WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
+  the same worlds. Not worth a browser requirement.
 
 ## A zoom painted the whole globe in one frame (2026-12-22)
 

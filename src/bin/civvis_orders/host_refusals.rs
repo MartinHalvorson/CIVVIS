@@ -45,6 +45,11 @@ pub(super) struct HostUnitOrderKey {
     pub(super) builder_charges: Option<i32>,
 }
 
+enum ProductionFocus {
+    Requested,
+    Starved,
+}
+
 #[derive(Default)]
 pub(super) struct HostMoveRefusals {
     /// The last `MOVE_TO` sent per host unit: where it stood, the long
@@ -75,6 +80,9 @@ pub(super) struct HostMoveRefusals {
     /// `CivvisMuseumSwaps.lastTurn` allows at most one Great Work transfer
     /// (`museum_swap` or `palace_rehang`) per turn across all replan frames.
     same_turn_museum_swap_sent: bool,
+    /// A release on the opening board can reflect changes since last turn.
+    /// Only a focus tried and released in this turn tests today's workers.
+    same_turn_focus: std::collections::BTreeMap<i64, ProductionFocus>,
     /// A failed long route gets individually planned steps on the next turn.
     /// This does not label known terrain impassable after a transient failure.
     pub(super) local_retry: std::collections::BTreeMap<i64, (u32, (i32, i32))>,
@@ -160,6 +168,7 @@ impl HostMoveRefusals {
             self.same_turn_chained_moves.clear();
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
+            self.same_turn_focus.clear();
             self.same_turn_production_orders.clear();
         }
         // A planner may revise a queue several times before this batch is
@@ -231,6 +240,11 @@ impl HostMoveRefusals {
                 }
             }
 
+            if order.kind == "city_focus" && self.repeats_starving_focus(order, state) {
+                dropped += 1;
+                return false;
+            }
+
             let Some(unit) = order.subject else {
                 return true;
             };
@@ -297,6 +311,44 @@ impl HostMoveRefusals {
             true
         });
         dropped
+    }
+
+    /// Releasing the governor's focus restores the earlier surplus. That
+    /// restored Food is no evidence that focusing again will feed the city.
+    fn repeats_starving_focus(
+        &mut self,
+        order: &Order,
+        state: &civvis::mirror::StateSnapshot,
+    ) -> bool {
+        let Some(id) = order.subject else {
+            return false;
+        };
+        match order.verb.as_deref() {
+            Some("RELEASE_PRODUCTION") => {
+                let Some(attempt) = self.same_turn_focus.get_mut(&id) else {
+                    return false;
+                };
+                if state.cities.iter().any(|city| {
+                    city.id == id
+                        && city.production_focus_managed == Some(true)
+                        && city.production_favored == Some(true)
+                        && city.food_surplus.is_finite()
+                        && city.food_surplus < 0.0
+                }) {
+                    *attempt = ProductionFocus::Starved;
+                }
+                false
+            }
+            Some("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER") => {
+                matches!(
+                    self.same_turn_focus
+                        .entry(id)
+                        .or_insert(ProductionFocus::Requested),
+                    ProductionFocus::Starved
+                )
+            }
+            _ => false,
+        }
     }
 
     /// Remember a `MOVE_TO` sent onto a plot another of our units stands on.
@@ -977,5 +1029,104 @@ mod museum_swap_tests {
             refusals.suppress_same_turn_replays(&mut next_turn, &state_next, &mut ours);
         assert_eq!(dropped_next, 0);
         assert_eq!(next_turn.len(), 1);
+    }
+}
+
+/// Lugudunon, turn 151: the governor moved the city from +9 Food to −2,
+/// then back to +9 on release. The last reading is for the restored workers.
+#[cfg(test)]
+mod production_focus_tests {
+    use super::*;
+    use civvis::mirror::{StateCity, StateSnapshot};
+
+    fn city(id: i64, focused: bool, food: f64) -> StateCity {
+        StateCity {
+            id,
+            pop: 10,
+            housing: Some(10.0),
+            food_surplus: food,
+            production_favored: Some(focused),
+            production_disfavored: Some(false),
+            production_focus_managed: Some(focused),
+            food_favored: Some(false),
+            food_disfavored: Some(false),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_starving_city_keeps_the_release_of_a_focus_it_just_tried() {
+        let mut memory = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut frame = |turn, frame, cities| {
+            let state = StateSnapshot {
+                turn,
+                frame,
+                cities,
+                ..Default::default()
+            };
+            let mut orders = Vec::new();
+            append_citizen_growth_orders(
+                &Default::default(),
+                &state,
+                false,
+                citizen_growth::ProductionLeans {
+                    capped_city: true,
+                    ..Default::default()
+                },
+                &mut orders,
+            );
+            let dropped = memory.suppress_same_turn_replays(&mut orders, &state, &mut ours);
+            let sent: Vec<_> = orders
+                .into_iter()
+                .map(|o| (o.subject.unwrap(), o.verb.unwrap()))
+                .collect();
+            (dropped, sent)
+        };
+        let favor = |id| (id, "FAVOR_PRODUCTION_CAPPED".to_string());
+        assert_eq!(
+            frame(151, 0, vec![city(12, false, 9.0)]),
+            (0, vec![favor(12)])
+        );
+        assert_eq!(
+            frame(151, 1, vec![city(12, true, -2.0)]),
+            (0, vec![(12, "RELEASE_PRODUCTION".into())])
+        );
+        assert_eq!(
+            frame(151, 2, vec![city(12, false, 9.0), city(13, false, 5.0)]),
+            (1, vec![favor(13)])
+        );
+        assert_eq!(
+            frame(152, 0, vec![city(12, false, 9.0)]),
+            (0, vec![favor(12)])
+        );
+    }
+
+    #[test]
+    fn a_carried_focus_or_a_fed_city_can_still_try_a_new_build() {
+        for (carried, food) in [(true, -2.0), (false, 0.0)] {
+            let mut memory = HostMoveRefusals::default();
+            let mut ours = std::collections::BTreeMap::new();
+            let mut send = |frame, city, verb: &str| {
+                let state = StateSnapshot {
+                    turn: 7,
+                    frame,
+                    cities: vec![city],
+                    ..Default::default()
+                };
+                let mut orders = vec![Order {
+                    kind: "city_focus",
+                    subject: Some(21),
+                    verb: Some(verb.into()),
+                    pos: None,
+                }];
+                memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+            };
+            if !carried {
+                assert_eq!(send(0, city(21, false, 5.0), "FAVOR_PRODUCTION_CAPPED"), 0);
+            }
+            assert_eq!(send(1, city(21, true, food), "RELEASE_PRODUCTION"), 0);
+            assert_eq!(send(2, city(21, false, 4.0), "FAVOR_PRODUCTION"), 0);
+        }
     }
 }
