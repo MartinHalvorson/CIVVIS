@@ -584,23 +584,31 @@
      win rate graph by lv default lv 8 and 3rd city down turn win rate"): a
      column per span of turns, in turn order and "never" last, its height
      CIVVIS's win rate over the games whose city went down in it, the rate
-     on its cap and the games under its span. One measure, so one colour:
+     on its cap, the 95% interval of that rate as a line through it, and
+     the games under its span. The column, the interval and the hairline are
+     all shares of one height, the plot's under its padding: until 2026-12-22
+     the intervals were shares of 20px less and stood a sixth too low against
+     the columns. The rate stands over its interval, so nothing is drawn
+     through it. An interval that runs off the top of the plot fades out with
+     no end mark. One measure, so one colour:
      the site's blue stepped down to the dark chart band (#3b97d6, OKLCH L
      0.64, checked at 3:1 and more on the panel), its own light blue on
      hover. A column over fewer than `FEW` games is faint. The hairline
-     across is the win rate over every game counted, named at its right
-     end, over the late spans, whose columns stand lowest.
+     across is the win rate over every game counted, which the line under the
+     title gives.
      Every column is a target the height of the chart, with the figures in
      a tooltip, and the table under the chart holds them all. */
-  .civ-plot { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 150px; margin-top: 4px; padding-top: 20px; border-bottom: 1px solid var(--border-strong); }
-  .civ-col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; height: 100%; outline: none; cursor: default; }
-  .civ-cap { margin-bottom: 3px; color: #fff; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .civ-bar { width: min(24px, 72%); min-height: 1px; border-radius: 4px 4px 0 0; background: #3b97d6; transition: background-color 120ms ease; }
+  .civ-plot { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 170px; margin-top: 4px; padding-top: 20px; border-bottom: 1px solid var(--border-strong); }
+  .civ-col { position: relative; min-width: 0; height: 100%; outline: none; cursor: default; }
+  .civ-cap { position: absolute; z-index: 1; left: 50%; margin-bottom: 2px; padding: 0 2px; transform: translateX(-50%); background: var(--panel); color: #fff; line-height: 1.25; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .civ-bar { position: absolute; bottom: 0; left: 50%; width: min(24px, 72%); min-height: 1px; transform: translateX(-50%); border-radius: 4px 4px 0 0; background: #3b97d6; transition: background-color 120ms ease; }
   .civ-col.is-clipped .civ-bar { border-top: 2px dashed rgba(255, 255, 255, 0.85); }
   .civ-ci { position: absolute; left: 50%; width: 1.5px; margin-left: -0.75px; background: rgba(255, 255, 255, 0.55); pointer-events: none; }
   .civ-ci::before, .civ-ci::after { content: ""; position: absolute; left: -2.5px; width: 6.5px; height: 1px; background: rgba(255, 255, 255, 0.55); }
   .civ-ci::before { top: 0; }
   .civ-ci::after { bottom: 0; }
+  .civ-ci.is-open { background: linear-gradient(to top, rgba(255, 255, 255, 0.55) 60%, transparent); }
+  .civ-ci.is-open::before { display: none; }
   .civ-col.is-few .civ-ci { opacity: 0.35; }
   .res-build.is-few { opacity: 0.58; }
   .civ-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 6px; }
@@ -616,7 +624,6 @@
   .civ-col.is-few .civ-bar { opacity: 0.4; }
   .civ-col.is-few .civ-cap { color: var(--faint); font-weight: 600; }
   .civ-ref { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--muted); pointer-events: none; }
-  .civ-ref span { position: absolute; right: 0; bottom: 2px; padding: 0 0 0 4px; background: var(--panel); color: var(--muted); font-size: 10.5px; white-space: nowrap; }
   .civ-axis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: 4px; }
   .civ-bin { display: grid; justify-items: center; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.3; text-align: center; font-variant-numeric: tabular-nums; }
   .civ-bin small { color: var(--faint); font-size: 10px; }
@@ -645,10 +652,11 @@
   .civ-settlement .civ-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   @media (max-width: 799px) { .civ-settlement .civ-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 479px) { .civ-tiles, .civ-settlement .civ-tiles { grid-template-columns: minmax(0, 1fr); } }
-  .civ-tile { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
+  .civ-tile { display: grid; align-content: start; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
   .civ-tile-label { color: var(--muted); font-size: 13px; font-weight: 600; }
   .civ-tile-value { color: #fff; font-size: 30px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .civ-tile-sub { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .civ-tile.is-few .civ-tile-value { color: var(--muted); }
 
   /* A win rate per belief (operator: "a win rate for each pantheon belief
      and a win rate for each religion first belief"): a row per belief, best
@@ -686,9 +694,11 @@
   .civ-heat .civ-heat-cell { width: 28px; min-width: 28px; padding: 0; color: #fff; cursor: default; }
   .civ-heat .civ-heat-any { min-width: 74px; color: #fff; font-weight: 700; text-align: right; }
   .civ-heat .civ-heat-any small { margin-left: 3px; color: var(--faint); font-size: 10.5px; font-weight: 400; }
-  .civ-heat .civ-heat-edge { min-width: 44px; font-weight: 700; text-align: right; }
+  .civ-heat .civ-heat-edge { min-width: 74px; font-weight: 700; text-align: right; }
+  .civ-heat .civ-heat-edge small { display: inline-block; min-width: 30px; margin-left: 3px; color: var(--faint); font-size: 10.5px; font-weight: 400; text-align: left; }
   .civ-heat .is-up { color: #8ec2ff; }
   .civ-heat .is-down { color: #f2a07c; }
+  .civ-heat .is-unsure { color: var(--muted); font-weight: 600; }
   .civ-heat .is-few, .civ-heat .is-few .civ-heat-any { color: var(--faint); font-weight: 600; }
   .civ-heat tr.is-base td { color: var(--muted); font-weight: 600; }
   .civ-heat tr.is-base .civ-heat-name { color: var(--muted); font-style: italic; }
@@ -889,13 +899,13 @@
           <div class="res-side-name">
             <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;5</p>
             <h2 class="res-side-title" id="civ-capital-title">Win rate by capital settlement turn</h2>
-            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all recorded difficulties combined</p>
+            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all difficulties. Par is what each turn&#8217;s mix of difficulties would win.</p>
           </div>
         </header>
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level: the levels are not spread evenly over the turns, and an easier level is won more often. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -1110,9 +1120,10 @@
           A religion&#8217;s founder and follower beliefs are the two chosen when it was founded; the beliefs added when it is enhanced are not counted.
           A game is first invaded on the first turn another civilization&#8217;s unit fights CIVVIS on its own ground: it attacks one of our cities or districts, or one of our units while it or its attacker stands on our land. A barbarian&#8217;s or a city-state&#8217;s attack does not count, and neither does a fight past our borders. Never means no civ invaded us before the game ended, however early that was.
           Cities at turn 50 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
+          The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
           A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the middle game. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later. A late tech is researched only in games that last, and those are its games.
-          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over the win rate of every game still being played in those turns and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less those games&#8217;, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
+          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over the win rate of every game still being played in those turns and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less those games&#8217;, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
           In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
           A figure over fewer than ten games is faint.
           <span id="civ-left"></span>
@@ -1210,15 +1221,18 @@
     const shown = [];
 
     // The record has one bucket per capital settlement turn at Online
-    // speed, pooled across difficulties and independent of later filters.
+    // speed, pooled across difficulties and independent of later filters,
+    // with the win rate its games' difficulties alone would give it (`par`).
     const capital = data.games?.capital_settlement;
     if (capital) {
       const tiles = document.getElementById("civ-capital-tiles");
-      for (const [turn, { games, wins }] of Object.entries(capital)) {
-        const tile = el("div", "civ-tile");
+      for (const [turn, { games, wins, par }] of Object.entries(capital)) {
+        const tile = el("div", "civ-tile" + (games < 10 ? " is-few" : ""));
         tile.append(el("span", "civ-tile-label", "Turn " + turn),
           el("span", "civ-tile-value", games ? (100 * wins / games).toFixed(1) + "%" : "\u2014"),
           el("span", "civ-tile-sub", games ? plural(wins, "win", "wins") + " in " + plural(games, "game", "games") : "No recorded games"));
+        if (games && typeof par === "number") tile.append(el("span", "civ-tile-sub", "Par " + (100 * par).toFixed(1) + "%"));
+        if (games) tile.title = "Turn " + turn + ": CIVVIS won " + fmt(wins) + " of " + plural(games, "game", "games") + ciText(wins, games) + ".";
         tiles.append(tile);
       }
       document.getElementById("civ-capital-settlement").hidden = false;
@@ -1510,7 +1524,7 @@
         });
         const total = spans.reduce((s, b) => s + b.games, 0), won = spans.reduce((s, b) => s + b.wins, 0);
         const words = WORDS[city];
-        sub.textContent = words.sub + ", over " + plural(total, one, many) + ".";
+        sub.textContent = words.sub + "." + (total ? " Line: all " + plural(total, one, many) + ", " + pct(won / total) + "." : "");
         if (!total) {
           host.replaceChildren(el("p", "civ-none", words.none(pick.games === "self")));
           return;
@@ -1519,10 +1533,14 @@
         const steady = spans.filter((b) => b.games >= FEW).map((b) => b.wins / b.games);
         const all = won / total;
         // The top of the scale: the highest rate over enough games (or over
-        // any, when none has enough), and the rate over every game, with a
-        // little room, so a faint column of one won game does not flatten
-        // the rest. A column over the top stands at the top.
-        const top = Math.max(all, ...(steady.length ? steady : rates)) * 1.12 || 1;
+        // any, when none has enough), and the rate over every game, with
+        // room for the highest interval of those columns, up to twice the
+        // rate: past that one wide interval would flatten the rest. A column
+        // over the top stands at the top.
+        const peak = Math.max(all, ...(steady.length ? steady : rates));
+        const reach = Math.max(0, ...spans.filter((b) => b.games >= FEW).map((b) => wilson(b.wins, b.games)[1]));
+        const top = Math.max(peak * 1.12, Math.min(reach, peak * 2)) || 1;
+        const share = (rate) => (100 * Math.min(1, rate / top)).toFixed(2) + "%";
         const plot = el("div", "civ-plot");
         const axis = el("div", "civ-axis");
         const table = el("table");
@@ -1533,17 +1551,17 @@
           const clipped = b.games > 0 && rates[i] > top;
           const col = el("div", "civ-col" + (b.games < FEW ? " is-few" : "") + (clipped ? " is-clipped" : ""));
           const name = (words.name || spanName)(b.span);
-          col.append(el("span", "civ-cap", b.games ? pct(rates[i]) : "\u2014"));
-          const bar = el("span", "civ-bar");
-          bar.style.height = b.games ? Math.min(100, (100 * rates[i]) / top).toFixed(1) + "%" : "0";
-          col.append(bar);
           const ci = wilson(b.wins, b.games);
+          const cap = el("span", "civ-cap", b.games ? pct(rates[i]) : "\u2014");
+          cap.style.bottom = ci ? share(ci[1]) : "0";
+          const bar = el("span", "civ-bar");
+          bar.style.height = b.games ? share(rates[i]) : "0";
+          col.append(cap, bar);
           if (ci) {
-            const lo = Math.min(1, ci[0] / top), hi = Math.min(1, ci[1] / top);
-            const whisker = el("span", "civ-ci");
+            const whisker = el("span", "civ-ci" + (ci[1] > top ? " is-open" : ""));
             whisker.setAttribute("aria-hidden", "true");
-            whisker.style.bottom = "calc(" + lo.toFixed(4) + " * (100% - 20px))";
-            whisker.style.height = "calc(" + Math.max(0.01, hi - lo).toFixed(4) + " * (100% - 20px))";
+            whisker.style.bottom = share(ci[0]);
+            whisker.style.top = "calc(100% - " + share(ci[1]) + ")";
             col.append(whisker);
           }
           tipped(col, b.games ? pct(rates[i]) : "No " + many, words.when(b.span) + ": CIVVIS won " + fmt(b.wins) + " of " + plural(b.games, one, many) + ciText(b.wins, b.games) + ".");
@@ -1564,7 +1582,6 @@
         // the plot's padding box, 20px taller than the columns it rises in.
         const ref = el("div", "civ-ref");
         ref.style.bottom = "calc(" + Math.min(1, all / top).toFixed(4) + " * (100% - 20px))";
-        ref.append(el("span", "", "All " + pct(all)));
         plot.append(ref);
         const details = el("details", "civ-table");
         details.append(el("summary", "", "Table"), table);
@@ -1672,7 +1689,7 @@
         const a = Math.min(1, Math.abs(diff) / 0.15) * (few ? 0.22 : 0.62);
         return (diff >= 0 ? "rgba(57, 135, 229, " : "rgba(217, 89, 38, ") + a.toFixed(3) + ")";
       };
-      const sorts = { cards: "any", techs: "order" };
+      const sorts = { cards: "edge", techs: "order" };
       const everything = { cards: false, techs: false };
       const filterState = { cardSlot: "all", cardQuery: "", techQuery: "" };
       const more = (key, shown, total, few, redraw) => {
@@ -1689,6 +1706,16 @@
       // in `PT.cards`, the games that ever slotted it and their wins, the
       // first span it was in play in, then from there its games and wins
       // span by span.
+      // An edge with its 95% margin, and the part of it that is `sure`: its
+      // interval's end nearer nought, and nought when the interval has nought
+      // in it. A game is one win or loss however many spans the card was in
+      // play in, so the margin is of its games, two wins and two losses added
+      // (Agresti and Coull), which keeps a card that never won from reading
+      // as certain.
+      const edgeOf = (edge, rate, g) => {
+        const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);
+        return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
+      };
       const cardsChart = () => {
         const box = document.getElementById("civ-cards");
         const host = box.querySelector("[data-chart]");
@@ -1711,32 +1738,35 @@
           // played, span by span, over the spans it was in play in, a span
           // weighing as many games as the card had in it. Also track the
           // counterfactual edge vs games *without* the card in those spans.
-          let lifted = 0, weight = 0, cfLifted = 0, cfWeight = 0;
+          let lifted = 0, weight = 0, cfLifted = 0, cfWeight = 0, won = 0;
           spans.forEach(([sg, sw], s) => {
             if (!sg || !base[s][0]) return;
             lifted += sg * (sw / sg - baseRate[s]);
             weight += sg;
+            won += sw;
             const og = base[s][0] - sg, ow = base[s][1] - sw;
             if (og > 0) {
               cfLifted += sg * (sw / sg - ow / og);
               cfWeight += sg;
             }
           });
-          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, edge: weight ? lifted / weight : 0, cfEdge: cfWeight ? cfLifted / cfWeight : null };
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g), cfEdge: cfWeight ? cfLifted / cfWeight : null };
         });
         // Best first by the column picked; a row of few games in it after
         // the rest, and a row of none last.
         const key = sorts.cards;
         const gamesIn = (r) => (key === "any" || key === "edge" ? r.g : r.spans[key][0]);
-        const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.edge : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
+        const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.sure : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
         const tier = (r) => (gamesIn(r) >= FEW ? 0 : gamesIn(r) > 0 ? 1 : 2);
-        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || b.g - a.g || a.name.localeCompare(b.name));
+        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || (key === "edge" && b.edge - a.edge) || b.g - a.g || a.name.localeCompare(b.name));
         const q = filterState.cardQuery.trim().toLowerCase();
         const filtered = rows.filter((r) => (filterState.cardSlot === "all" || r.slot === filterState.cardSlot) && (!q || r.name.toLowerCase().includes(q)));
         const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW);
-        const by = key === "any" ? "any turn" : key === "edge" ? "edge" : spanWords(key);
-        sub.textContent = "Win rate of the games that had the card in a slot, over " + plural(C.games, "game", "games")
-          + " (CIVVIS won " + pct(all) + "); best first by " + by + ". Press a column’s head to sort by it.";
+        const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
+        sub.textContent = "Edge: points won above every game still playing on the same turns, over " + plural(C.games, "game", "games")
+          + ". Grey could be luck. Best first by " + by + "; press a column’s head to sort.";
+        // The spans some game was still being played in: the rest are empty.
+        const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
 
         const tools = el("div", "civ-tools");
         const slotSeg = el("div", "civ-seg");
@@ -1782,9 +1812,9 @@
         };
         head.append(
           sorter("any", "Any turn", "Sort by the win rate of the games that ever slotted the card", "civ-heat-any"),
-          sorter("edge", "Edge", "Sort by the edge: the card's win rate less every game's still being played in the same turns, in points", "civ-heat-edge"),
+          sorter("edge", "Edge", "Sort by the edge outside its margin: the card's win rate less every game's still being played in the same turns, in points", "civ-heat-edge"),
         );
-        for (let s = 0; s < PT.spans; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
+        for (let s = 0; s < played; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
         const thead = el("thead");
         thead.append(head);
         const tbody = el("tbody");
@@ -1793,7 +1823,7 @@
         baseRow.append(el("td", "civ-heat-name", "Every game still playing"),
           tipOn(el("td", "civ-heat-any", pct(all)), pct(all), "CIVVIS won " + fmt(C.wins) + " of these " + plural(C.games, "game", "games") + "."),
           el("td", "civ-heat-edge", ""));
-        base.forEach(([g, w], s) => {
+        base.slice(0, played).forEach(([g, w], s) => {
           const td = el("td", "civ-heat-cell", g ? String(Math.round(100 * w / g)) : "");
           if (g) tipOn(td, pct(w / g) + " of " + plural(g, "game", "games"), "Every game still being played in " + spanWords(s) + ": CIVVIS won " + fmt(w) + " of " + fmt(g) + ".");
           baseRow.append(td);
@@ -1809,11 +1839,14 @@
           const any = el("td", "civ-heat-any", pct(r.w / r.g));
           any.append(el("small", "", "(" + fmt(r.g) + ")"));
           tipOn(any, pct(r.w / r.g), r.name + " in a slot at any turn: CIVVIS won " + fmt(r.w) + " of " + plural(r.g, "game", "games") + ciText(r.w, r.g) + ".");
-          const edge = el("td", "civ-heat-edge " + (r.edge >= 0 ? "is-up" : "is-down"), points(r.edge));
-          tipOn(edge, points(r.edge) + " points", r.name + ": its games won " + points(r.edge) + " points vs all alive games in the same spans"
-            + (r.cfEdge != null ? " (" + points(r.cfEdge) + " points vs games without this card)" : "") + ".");
+          const margin = (100 * r.margin).toFixed(1);
+          const edge = el("td", "civ-heat-edge" + (r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"), points(r.edge));
+          edge.append(el("small", "", "±" + margin));
+          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against every game still being played on the same turns"
+            + (r.cfEdge != null ? "; " + points(r.cfEdge) + " against the games without it" : "") + "."
+            + (r.sure ? "" : " Inside its margin, so it could be luck."));
           tr.append(name, any, edge);
-          r.spans.forEach(([g, w], s) => {
+          r.spans.slice(0, played).forEach(([g, w], s) => {
             const few = g < FEW;
             const td = el("td", "civ-heat-cell" + (few ? " is-few" : ""), g ? String(Math.round(100 * w / g)) : "");
             if (g) {

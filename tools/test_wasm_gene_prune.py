@@ -193,8 +193,17 @@ class TheRealCrate(unittest.TestCase):
     def setUpClass(cls):
         cls.result = prune.analyse(ROOT)
 
-    def test_most_opt_in_genes_are_pruned(self):
-        self.assertGreater(len(self.result["pruned"]), 300)
+    def test_most_genes_no_browser_seat_turns_on_are_pruned(self):
+        # A share, because each publication and each removed gene moves the
+        # count: at "more than 300" a batch that turned three more genes on
+        # than off failed here (#8459, 2026-12-22: 299). It was 303 of 328.
+        genes = (ROOT / "src/ai/advanced/genes.rs").read_text(encoding="utf-8")
+        site = (ROOT / "src/ai/advanced/site_deployment.rs").read_text(encoding="utf-8")
+        seated = prune.string_list(genes, "DEPLOYMENT_GENOME") | prune.string_list(
+            site, "SITE_EXPERIMENT_GENES")
+        free = [tag for tag, _, kind, _ in prune.registry(ROOT) if kind == "OptIn" and tag not in seated]
+        self.assertGreater(len(free), 0)
+        self.assertGreater(len(self.result["pruned"]), 0.8 * len(free))
 
     def test_flags_a_seat_switches_on_mid_turn_are_kept(self):
         # Both are set in `take_turn_inner` from the seat's specialization;

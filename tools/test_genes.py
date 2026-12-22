@@ -1103,6 +1103,39 @@ class ThePrecisionWeightedPosterior(unittest.TestCase):
         self.assertAlmostEqual(constant / math.sqrt(3600), 39.09, places=2)
 
 
+class OneEvidenceFloorDecides(unittest.TestCase):
+    """A selection that says the floor chose it is chosen by this tree's floor."""
+
+    @staticmethod
+    def asked(**given) -> argparse.Namespace:
+        return argparse.Namespace(**{
+            "preserve_deployment_defaults": True, "reselect_deployment_defaults": False,
+            "evidence_floor": False, "retained_deployment_genome": '["a-gene"]',
+            "retained_selection_note": None, **given})
+
+    def test_a_carried_floor_selection_is_decided_again_here(self):
+        args = self.asked(retained_selection_note=evidence_floor.NOTE_HEAD + " over the newest 3 reports")
+        self.assertTrue(gene_ledger.floor_decides(args))
+        self.assertTrue(args.reselect_deployment_defaults and args.evidence_floor)
+        self.assertFalse(args.preserve_deployment_defaults)
+        self.assertIsNone(args.retained_deployment_genome)
+        self.assertIsNone(args.retained_selection_note)
+
+    def test_an_operators_kept_selection_is_left_alone(self):
+        for note in (None, "The operator kept this selection through a short first batch."):
+            args = self.asked(retained_selection_note=note)
+            before = dict(vars(args))
+            self.assertFalse(gene_ledger.floor_decides(args))
+            self.assertEqual(vars(args), before)
+
+    def test_a_reselection_is_left_alone(self):
+        args = self.asked(preserve_deployment_defaults=False, reselect_deployment_defaults=True,
+                          evidence_floor=True, retained_deployment_genome=None)
+        before = dict(vars(args))
+        self.assertFalse(gene_ledger.floor_decides(args))
+        self.assertEqual(vars(args), before)
+
+
 class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
     """The checked-in ledger's selection follows its recorded policy.
 

@@ -29,6 +29,14 @@ games, and nothing about the simulator had changed. The tool now runs such
 an hour on until it has games to read, so a thin hour is one the tournament
 was held through for hours on end.
 
+An hour is `full` when the tournament had the machine: its workers kept at
+least `FULL_SHARE` of the processors busy and finished `FULL_GAMES` games or
+more. The scheduler's governor holds the workers back while Civilization VI
+plays, and all of them on battery, and an hour taken then says what the
+machine was doing and nothing of how many games it can play. `best` is the
+full hour that finished the most: the reading the speed line and the page's
+headline take (`beta/speedup_timeline.py`).
+
 Like the computer control games' times (`beta/control_times.py`) nothing
 here is committed. The ledger moves with every hour taken, and each lane
 shows the hours as of its build.
@@ -52,6 +60,12 @@ MIN_MINUTES = 30
 
 #: An hour with fewer finished games than this gives no time of a game.
 MIN_GAMES = 5
+
+#: What makes an hour `full`: the least share of the machine's processors its
+#: workers kept busy, and the fewest games they finished. The hours the
+#: tournament was held through ran at a third of the machine or less.
+FULL_SHARE = 0.5
+FULL_GAMES = 100
 
 #: The figures that are the time of a game, or go with one.
 OF_A_GAME = ("p", "cpu_a_turn", "cpu_a_game", "turns")
@@ -131,7 +145,23 @@ def hour(row: dict) -> dict | None:
     if out["thin"]:
         for name in OF_A_GAME:
             out[name] = None
+    out["full"] = bool(out["games"] >= FULL_GAMES and out["running"] and out["machine_cores"]
+                       and out["running"] >= FULL_SHARE * out["machine_cores"])
     return out
+
+
+def played(hours, machine: str) -> list[dict]:
+    """The `full` hours of one machine, by its chip (`machine`), that say how
+    long a game took. The record holds every machine's that ran the watcher."""
+    return [read for read in hours
+            if read["full"] and read["machine"] == machine and read["games_an_hour"] and read["p"] and read["cpu_a_game"]]
+
+
+def best(hours, machine: str) -> dict | None:
+    """The full hour of one machine that finished the most games an hour, the
+    newest of two that finished as many, or `None` where it has none."""
+    full = played(hours, machine)
+    return max(full, key=lambda read: (read["games_an_hour"], read["taken"]), default=None)
 
 
 def mean(values: list[float], places: int = 1) -> float | None:

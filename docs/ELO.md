@@ -328,13 +328,15 @@ imaginary games every entrant gets, so a level we have always beaten reads
 quadrature.
 
 It is fitted when the site is built, off the run ledger, so the levels move
-with every finished game and never wait for a rating run: over the last 7
-days for the rating shown, and once a day for the line over time.
+with every finished game and never wait for a rating run: over the last 30
+days for the rating shown (`elo_page.WINDOW_DAYS`; 7 until 2026-12-22, when a
+category's week held 26 to 49 games for five levels and left Immortal with
+no figure), and once a day for the line over time.
 
 **The agents in Civilization VI.** The same games rate our agents there too
 (operator 2026-11-28: "we should also have data on the player strategies
 playing firaxis civ 6. please fill that out too"). An agent's games are the
-ones its lane played in those 7 days (`elo_page.TWINS` again: the Religious
+ones its lane played in those 30 days (`elo_page.TWINS` again: the Religious
 lane's games are HolyRoller's). Each is a table of the agent and five AIs at
 the level's rating as just fitted, and the agent's rating is the one at which
 its expected wins equal its wins, with the pair of imaginary games every
