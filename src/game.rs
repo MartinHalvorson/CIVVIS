@@ -1907,7 +1907,7 @@ pub struct VisionCache {
 /// [`VisionCache::rays_at`]: the rays, and the sight geometry they answer for.
 #[derive(Default)]
 struct RaysAt {
-    rays: crate::fast_map::FastMap<RayAt, Arc<TileBits>>,
+    rays: crate::fast_map::FastMap<RayAt, SharedSight>,
     /// The parts of `VisionCache::stamp`, when the cache was moved to it by
     /// [`VisionCache::rebase`]. `None` after a plain reset, and in a fresh
     /// clone: the next change of stamp then has nothing to compare with and
@@ -3759,14 +3759,14 @@ impl VisionCache {
     /// times.
     const RAYS_AT_CAP: usize = 1024;
 
-    fn ray_at(&mut self, stamp: u64, at: &RayAt) -> Option<Arc<TileBits>> {
+    fn ray_at(&mut self, stamp: u64, at: &RayAt) -> Option<SharedSight> {
         if self.stamp != stamp {
             return None;
         }
         self.rays_at.rays.get(at).cloned()
     }
 
-    fn put_ray_at(&mut self, stamp: u64, at: RayAt, seen: Arc<TileBits>) {
+    fn put_ray_at(&mut self, stamp: u64, at: RayAt, seen: SharedSight) {
         if self.stamp != stamp {
             self.reset(stamp);
         }
