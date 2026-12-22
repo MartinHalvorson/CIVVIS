@@ -1155,8 +1155,9 @@
           Cities at turn 50 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
           The line through a column is the 95% interval of its win rate; one that fades out runs past the top of the chart.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
-          A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the middle game. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later. A late tech is researched only in games that last, and those are its games.
-          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over the win rate of every game still being played in those turns and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less those games&#8217;, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
+          A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the middle game. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later, and Edge when early is how far above par the first won, less how far the second did. A late tech is researched only in games that last, and those are its games.
+          A game&#8217;s par is the win rate of the games begun the same week with the same victories on, for a card those still being played on the same turns, for a tech those that had it. CIVVIS won 1 of the 322 Deity games it began in the week of 9 November 2026 and 60 of 422 two weeks later: beside every game together, a card only the first had would look like one that loses.
+          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over par and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less its par, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it; the figure after it is its 95% margin, by the card&#8217;s games, and an edge smaller than its margin is grey. The cards stand by what is left of the edge past the margin. With this many cards, about one in twenty passes by luck. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
           In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
           A figure over fewer than ten games is faint.
           <span id="civ-left"></span>
@@ -1750,12 +1751,12 @@
         node.dataset.tipText = text;
         return node;
       };
-      const points = (x) => (x >= 0 ? "+" : "−") + Math.abs(100 * x).toFixed(1);
+      const points = (x) => (x >= 0.0005 ? "+" : x <= -0.0005 ? "−" : "") + Math.abs(100 * x).toFixed(1);
       const SLOTS = { military: "Military", economic: "Economic", diplomatic: "Diplomatic", wildcard: "Wildcard" };
       const spanWords = (s) => (s === PT.spans - 1 ? "turns " + (s * PT.span + 1) + " and on" : "turns " + (s * PT.span + 1) + "–" + (s * PT.span + PT.span));
-      // A cell's shade: blue as far as its win rate is over every game still
-      // being played in those turns, orange as far as it is under, full at
-      // 15 points; a cell of few games is shaded lightly.
+      // A cell's shade: blue as far as its win rate is over its par, orange
+      // as far as it is under, full at 15 points; a cell of few games is
+      // shaded lightly.
       const shade = (diff, few) => {
         const a = Math.min(1, Math.abs(diff) / 0.15) * (few ? 0.22 : 0.62);
         return (diff >= 0 ? "rgba(57, 135, 229, " : "rgba(217, 89, 38, ") + a.toFixed(3) + ")";
@@ -1803,26 +1804,24 @@
         const base = Array.from({ length: PT.spans }, (_, s) => [C.base[2 * s] || 0, C.base[2 * s + 1] || 0]);
         const baseRate = base.map(([g, w]) => (g ? w / g : 0));
         const all = C.wins / C.games;
-        const rows = C.rows.map(([place, g, w, start, ...cells]) => {
-          const spans = Array.from({ length: PT.spans }, () => [0, 0]);
-          for (let i = 0; 2 * i + 1 < cells.length && start + i < PT.spans; i += 1) spans[start + i] = [cells[2 * i], cells[2 * i + 1]];
-          // The edge: the card's win rate less every game's still being
-          // played, span by span, over the spans it was in play in, a span
-          // weighing as many games as the card had in it. Also track the
-          // counterfactual edge vs games *without* the card in those spans.
-          let lifted = 0, weight = 0, cfLifted = 0, cfWeight = 0, won = 0;
-          spans.forEach(([sg, sw], s) => {
-            if (!sg || !base[s][0]) return;
-            lifted += sg * (sw / sg - baseRate[s]);
+        const rows = C.rows.map(([place, g, w, start, ...cells], at) => {
+          const spans = Array.from({ length: PT.spans }, () => [0, 0, 0]);
+          // A card's par in a span: what the games of the same weeks and
+          // victories won. A file from before it was kept has every game's.
+          const pars = (C.pars || [])[at] || [];
+          for (let i = 0; 2 * i + 1 < cells.length && start + i < PT.spans; i += 1) {
+            spans[start + i] = [cells[2 * i], cells[2 * i + 1], pars[i] == null ? baseRate[start + i] : pars[i] / 1000];
+          }
+          // The edge: the card's win rate less its par, span by span, over
+          // the spans it was in play in, a span weighing as many games as
+          // the card had in it.
+          let lifted = 0, weight = 0, won = 0;
+          for (const [sg, sw, par] of spans) {
+            lifted += sw - sg * par;
             weight += sg;
             won += sw;
-            const og = base[s][0] - sg, ow = base[s][1] - sw;
-            if (og > 0) {
-              cfLifted += sg * (sw / sg - ow / og);
-              cfWeight += sg;
-            }
-          });
-          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g), cfEdge: cfWeight ? cfLifted / cfWeight : null };
+          }
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g) };
         });
         // Best first by the column picked; a row of few games in it after
         // the rest, and a row of none last.
@@ -1835,8 +1834,8 @@
         const filtered = rows.filter((r) => (filterState.cardSlot === "all" || r.slot === filterState.cardSlot) && (!q || r.name.toLowerCase().includes(q)));
         const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW);
         const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
-        sub.textContent = "Edge: points won above every game still playing on the same turns, over " + plural(C.games, "game", "games")
-          + ". Grey could be luck. Best first by " + by + "; press a column’s head to sort.";
+        sub.textContent = "Edge: points above par, the win rate of the same week’s games with the same victories on. Grey could be luck. "
+          + plural(C.games, "game", "games") + ", best first by " + by + ".";
         // The spans some game was still being played in: the rest are empty.
         const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
 
@@ -1899,13 +1898,13 @@
         };
         head.append(
           sorter("any", "Any turn", "Sort by the win rate of the games that ever slotted the card", "civ-heat-any"),
-          sorter("edge", "Edge", "Sort by the edge outside its margin: the card's win rate less every game's still being played in the same turns, in points", "civ-heat-edge"),
+          sorter("edge", "Edge", "Sort by the edge outside its margin: the card's win rate less its par on the same turns, in points", "civ-heat-edge"),
         );
         for (let s = 0; s < played; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
         const thead = el("thead");
         thead.append(head);
         const tbody = el("tbody");
-        // First, every game still being played: what a cell is shaded against.
+        // First, every game still being played.
         const baseRow = el("tr", "is-base");
         baseRow.append(el("td", "civ-heat-name", "Every game still playing"),
           tipOn(el("td", "civ-heat-any", pct(all)), pct(all), "CIVVIS won " + fmt(C.wins) + " of these " + plural(C.games, "game", "games") + "."),
@@ -1929,20 +1928,17 @@
           const margin = (100 * r.margin).toFixed(1);
           const edge = el("td", "civ-heat-edge" + (r.sure > 0 ? " is-up" : r.sure < 0 ? " is-down" : " is-unsure"), points(r.edge));
           edge.append(el("small", "", "±" + margin));
-          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against every game still being played on the same turns"
-            + (r.cfEdge != null ? "; " + points(r.cfEdge) + " against the games without it" : "") + "."
+          tipOn(edge, points(r.edge) + " points, ±" + margin, r.name + ": against the games begun the same weeks with the same victories on, still being played on the same turns."
             + (r.sure ? "" : " Inside its margin, so it could be luck."));
           tr.append(name, any, edge);
-          r.spans.slice(0, played).forEach(([g, w], s) => {
+          r.spans.slice(0, played).forEach(([g, w, par], s) => {
             const few = g < FEW;
             const td = el("td", "civ-heat-cell" + (few ? " is-few" : ""), g ? String(Math.round(100 * w / g)) : "");
             if (g) {
-              const diff = w / g - baseRate[s];
-              const og = base[s][0] - g, ow = base[s][1] - w;
-              const cfText = og > 0 ? "; vs games without it: " + points(w / g - ow / og) + " pts" : "";
+              const diff = w / g - par;
               td.style.background = shade(diff, few);
               tipOn(td, pct(w / g) + " of " + plural(g, "game", "games"), r.name + " in a slot in " + spanWords(s) + ": CIVVIS won " + fmt(w) + " of " + fmt(g) + ciText(w, g)
-                + ". Alive games then: " + pct(baseRate[s]) + " (" + points(diff) + " pts" + cfText + ").");
+                + ". Its par is " + pct(par) + " (" + points(diff) + " points).");
             }
             tr.append(td);
           });
@@ -1959,7 +1955,7 @@
           span.append(i, document.createTextNode(label));
           return span;
         };
-        keyRow.append(swatch(shade(0.15, false), "Won more than every game still playing then"), swatch(shade(-0.15, false), "Won less"));
+        keyRow.append(swatch(shade(0.15, false), "Won more than par"), swatch(shade(-0.15, false), "Won less"));
         for (const [slot, label] of Object.entries(SLOTS)) {
           const span = el("span");
           span.append(el("span", "civ-slot is-" + slot), document.createTextNode(label));
@@ -1976,17 +1972,19 @@
       // wins, its middle turn, its place in the order at the 25th, 50th and
       // 75th percentile, how often it came before another tech the same
       // game had (in thousandths), and the games that had it by its middle
-      // turn, their wins, the games that had it later and theirs. Its place
-      // in the tree taken cheapest first is `PT.tree_places`.
+      // turn, their wins, the games that had it later and theirs, and the
+      // par of each. Its place in the tree taken cheapest first is
+      // `PT.tree_places`.
       const TOP_TECHS = 25;
-      // What a tech had early goes with: the win rate of the games that had
-      // it by its middle turn less that of the games that had it later, its
+      // What a tech had early goes with: how far above par the games won
+      // that had it by its middle turn, less how far those that had it later
+      // did (a file from before a tech had pars reads as par for all), its
       // 95% margin (Agresti and Caffo, a win and a loss added to each side)
       // and the part of it that is `sure`, as a card's edge has. Until
       // 2026-12-22 two points were coloured whatever the games behind them,
       // at Prince over 30 days 55 techs of 76 and not one outside its margin.
-      const earlyEdge = (ge, we, gl, wl) => {
-        const pe = (we + 1) / (ge + 2), pl = (wl + 1) / (gl + 2), edge = we / ge - wl / gl;
+      const earlyEdge = (ge, we, gl, wl, pars) => {
+        const pe = (we + 1) / (ge + 2), pl = (wl + 1) / (gl + 2), edge = (we / ge - pars[0]) - (wl / gl - pars[1]);
         const margin = 1.96 * Math.sqrt((pe * (1 - pe)) / (ge + 2) + (pl * (1 - pl)) / (gl + 2));
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
@@ -2004,12 +2002,12 @@
           return;
         }
         const T = t.techs;
-        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, ge, we, gl, wl]) => {
-          const tree = Number((PT.tree_places || [])[place]) || 0;
+        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, ge, we, gl, wl, parEarly = 0, parLate = 0]) => {
+          const tree = Number((PT.tree_places || [])[place]) || 0, pars = [parEarly / 1000, parLate / 1000];
           return {
             name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree,
-            ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl,
-            paid: ge && gl ? earlyEdge(ge, we, gl, wl) : null,
+            ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl, pars,
+            paid: ge && gl ? earlyEdge(ge, we, gl, wl, pars) : null,
           };
         });
         const most = Math.max(PT.tree || 0, ...rows.map((r) => r.o75), 1);
@@ -2056,7 +2054,7 @@
         const by = (column) => (column === key ? "is-by" : "");
         for (const [cls, label, title] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], [by("order"), "Turn"],
           [by("before"), "Before the others"], [by("ahead"), "Ahead of the tree"], ["", "Win rate early · later", "Of the games that had the tech by its middle turn, and of the games that had it later"],
-          [by("early"), "Edge when early", "The first win rate less the second, in points, with its 95% margin: grey could be luck"], ["", "Games"]]) {
+          [by("early"), "Edge when early", "How much further above par the early games won than the later ones, in points, with its 95% margin: grey could be luck"], ["", "Games"]]) {
           const th = el("th", cls, label);
           th.scope = "col";
           if (title) th.title = title;
@@ -2093,7 +2091,7 @@
             + " of the other techs those games also researched."
             + (r.ahead == null ? "" : " Its place in the tree, cheapest first, is " + place(r.tree) + ": "
               + (Math.abs(r.ahead) < 0.5 ? "taken where its cost puts it." : place(Math.abs(Math.round(2 * r.ahead) / 2)) + (r.ahead > 0 ? " places sooner" : " places later") + " than its cost puts it."))
-            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + fmt(r.ge) + " games that had it by turn " + r.turn + ", " + pct(r.late) + " of the " + fmt(r.gl) + " that had it later (snowballing civs reach techs sooner)."));
+            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + fmt(r.ge) + " games that had it by turn " + r.turn + ", " + pct(r.late) + " of the " + fmt(r.gl) + " that had it later. Their pars are " + pct(r.pars[0]) + " and " + pct(r.pars[1]) + "."));
           tbody.append(tr);
         });
         table.append(thead, tbody);
