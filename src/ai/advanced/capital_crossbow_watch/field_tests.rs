@@ -99,6 +99,20 @@ fn an_unfriendly_field_army_triggers_one_funded_upgrade_before_war() {
         );
     }
     let mut ai = ai;
+    // A quiet duel plays for Score from turn 62, and a seat dealt a victory
+    // this lobby lacks holds no live target. The capital still decides it.
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        let mut seat = ai.clone();
+        seat.victory_target = target;
+        assert!(
+            seat.fund_native_duel_emergency_ranged_upgrade(&mut g.clone(), 0, &plan),
+            "{target:?}"
+        );
+    }
     assert!(!g.is_at_war(0, 1));
     assert!(ai.fund_native_duel_emergency_ranged_upgrade(&mut g, 0, &plan));
     assert_eq!(g.units[&own[0]].kind, "crossbowman");

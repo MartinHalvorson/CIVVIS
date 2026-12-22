@@ -41,7 +41,6 @@ impl AdvancedAi {
             && !v.diplomatic
             && !v.religious
             && crate::mirror::modeled_major_player_count(g) == 2
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
     }
 
     fn native_duel_next_wall(g: &Game, wall_city: u32) -> Option<(u32, Item, Name)> {

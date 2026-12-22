@@ -28,7 +28,12 @@
 //!
 //! **What it changes.** Only on the stock duel goal's own board (the live
 //! duel wall profile: the mirrored seat, Online speed, Domination and Score
-//! only, two majors, the Domination lane).
+//! only, two majors). The seat's own target does not matter: a quiet duel
+//! plays for Score from live turn 62 (`stalled-conquest-takes-science`), and
+//! a seat dealt a victory the lobby lacks holds no target. While the profile
+//! asked for Domination, 19 of the 31 duels whose capital fell since 12-20
+//! had its Medieval Walls on offer for 10 or more turns: ten never built them
+//! and nine built them late.
 //! - At peace, a rival fielding at least our power calls the capital's next
 //!   tier with version 2's limits (8 turns of research, 8 of building) and no
 //!   watch. At war it reads as version 2 does.
