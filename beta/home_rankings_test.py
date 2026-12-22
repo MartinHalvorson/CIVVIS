@@ -888,9 +888,18 @@ class HomeRankings(unittest.TestCase):
             {"at": at, "level": 8, "won": True, "table": "on", "mod": None},
         ]
         rows = [{"tag": "civvis-t12-20261214T120000Z"}]
-        with unittest.mock.patch.object(elo_page, "mod_games", return_value=games) as read:
+        with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=[]), \
+                unittest.mock.patch.object(elo_page, "mod_games", return_value=games) as read:
             shown = home_rankings.mod_benchmark(ROOT, rows)
         self.assertIs(read.call_args.args[1], rows)
+        # Benchmark-series mod games (e.g. T11 games against an AI mod) are
+        # included alongside `mod_games`, matching `elo_page.record`.
+        t11_mod = [{"at": at, "level": 5, "won": True, "table": "on", "mod": "real-strategy"}]
+        with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=t11_mod), \
+                unittest.mock.patch.object(elo_page, "mod_games", return_value=games):
+            with_t11 = home_rankings.mod_benchmark(ROOT, rows)
+        self.assertEqual([entry["mod"] for entry in with_t11["mods"]], ["real-strategy", "rhai", "ai-plus"])
+        self.assertEqual(with_t11["games"], 4)
         # In the ELO Rankings' order, a mod with no game left out.
         self.assertEqual([entry["mod"] for entry in shown["mods"]], ["rhai", "ai-plus"])
         self.assertEqual([entry["name"] for entry in shown["mods"]], [elo_page.MODS["rhai"], elo_page.MODS["ai-plus"]])
@@ -916,10 +925,12 @@ class HomeRankings(unittest.TestCase):
                 self.assertIn("the AI mods' win rates", said.getvalue())
                 self.assertEqual(json.loads(home_rankings.MOD_BENCHMARK_SLOT.search(page.read_text(encoding="utf-8"))[2]), shown)
         for none in ([], [game for game in games if game["mod"] is None]):
-            with unittest.mock.patch.object(elo_page, "mod_games", return_value=none):
+            with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=[]), \
+                    unittest.mock.patch.object(elo_page, "mod_games", return_value=none):
                 self.assertIsNone(home_rankings.mod_benchmark(ROOT, rows))
         self.assertIsNone(home_rankings.mod_benchmark(ROOT, []))
-        with unittest.mock.patch.object(elo_page, "mod_games", side_effect=OSError("no ledger")), \
+        with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=[]), \
+                unittest.mock.patch.object(elo_page, "mod_games", side_effect=OSError("no ledger")), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertIsNone(home_rankings.mod_benchmark(ROOT, rows))
 
