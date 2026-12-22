@@ -28,10 +28,15 @@ def report(readings: dict[str, float], star: dict[str, float] | None = None,
     }
 
 
-def decide(prior, proposed, reports, families=(), played=None, held_off=()):
-    registered = {gene["tag"] for r in reports for gene in r["genes"]} | set(prior) | set(proposed)
-    return floor.decide(set(prior), set(proposed), reports, [list(f) for f in families], registered,
-                        None if played is None else set(played), frozenset(held_off))
+#: Genes that ship and read nothing, so that a flip is a small part of a genome.
+STEADY = {f"steady-{n}" for n in range(30)}
+
+
+def decide(prior, proposed, reports, families=(), held_off=()):
+    """`floor.decide` on a genome that also holds `STEADY`, which is left out of the answer."""
+    genome, why = floor.decide(set(prior) | STEADY, set(proposed) | STEADY, reports,
+                               [list(f) for f in families], frozenset(held_off))
+    return genome - STEADY, why
 
 
 class Floor(unittest.TestCase):
@@ -120,28 +125,33 @@ class Floor(unittest.TestCase):
         genome, why = decide({"a", "b", "paid"}, {"a", "b", "paid"}, [read])
         self.assertEqual((genome, why["star_off"]), ({"b", "paid"}, ["a"]))
 
-    def test_the_genome_the_batch_played_mostly_ships(self):
-        played = {f"g{n}" for n in range(10)}
-        read = report({tag: -2.5 - int(tag[1:]) / 10 for tag in played})
-        genome, why = decide(played, set(), [read], played=played)
-        self.assertEqual(genome, played)
-        self.assertEqual(len(why["guarded"]), 10)
-        # What ships today is kept before what does not, whatever each reads.
-        read = report({tag: 0.0 for tag in played} | {"g0": -2.5, "g1": 1.9})
-        genome, why = decide(played - {"g1"}, played - {"g0", "g1"}, [read], played=played)
-        self.assertEqual(genome, played)
-        self.assertEqual(why["guarded"], ["g0", "g1"])
+    def test_one_publication_keeps_most_of_what_ships(self):
+        harmful = {f"g{n}" for n in range(10)}
+        read = report({tag: -2.5 - int(tag[1:]) / 10 for tag in harmful})
+        # 40 genes ship and all ten that hurt would go: three may, the worst.
+        genome, why = decide(harmful, set(), [read])
+        self.assertEqual(why["off"], ["g7", "g8", "g9"])
+        self.assertEqual(genome, harmful - {"g7", "g8", "g9"})
+        self.assertEqual(len(why["guarded"]), 7)
+        self.assertIn("kept 7 gene(s) on this time", floor.note(why))
+
+    def test_the_guard_never_turns_a_gene_on(self):
+        harmful = {f"g{n}" for n in range(10)}
+        read = report({**dict.fromkeys(harmful, -2.5), "played-once": 1.9})
+        genome, why = decide(harmful, {"played-once"}, [read])
+        self.assertNotIn("played-once", genome)
+        self.assertEqual(why["on"], [])
 
     def test_a_held_off_gene_stays_off_whatever_it_reads(self):
-        genome, why = decide(set(), {"g"}, [report({"g": 9.0})], played={"g"}, held_off={"g"})
+        genome, why = decide(set(), {"g"}, [report({"g": 9.0})], held_off={"g"})
         self.assertEqual((genome, why["proposed_on"]), (set(), 0))
 
     def test_the_note_names_every_flip(self):
         _, why = decide({"hurts"}, {"helps"}, [report({"helps": 2.5, "hurts": -2.5})])
         said = floor.note(why)
-        for words in ("proposed +1/-1", f"{floor.WINDOW_GAMES:,} games", floor.NOTE_READING, "On: helps (z +2.50).", "Off: hurts (z -2.50)."):
+        for words in ("proposed +1/-1", f"{floor.WINDOW_GAMES:,} games", floor.NOTE_READING, floor.NOTE_FORM, "On: helps (z +2.50).", "Off: hurts (z -2.50)."):
             self.assertIn(words, said)
-        self.assertNotIn("Played-genome guard", said)
+        self.assertNotIn("on this time", said.split("No drastic change")[1])
 
 
 if __name__ == "__main__":

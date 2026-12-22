@@ -1602,7 +1602,7 @@ better). Before those tests a gene with a resolved compute cost is
 charged 0.25 points of win for each percent of compute. The games with
 Diplomatic and Religious Victory closed (the live Level 8 kind) can hold a
 flip or turn off an incumbent that reads harmful there at z ≤ −3, and over 90%
-of the genome the batch played stays on. The ledger keeps every flip and its z
+of the genome that ships today stays on. The ledger keeps every flip and its z
 in `rules.retained_selection_note`.
 
 **One floor decides** (2026-12-22). `genes.py write` can also be handed a
