@@ -9888,6 +9888,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friendship-asks-the-neutral`: see
+/// `advanced/friendship_asks_the_neutral.rs`.
+mod friendship_asks_the_neutral;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
@@ -9929,9 +9932,6 @@ mod recon_disruption;
 /// `recovery-holds-the-muster`: no siege muster while losing ground at
 /// home. Opt-in; see `advanced/recovery_holds_the_muster.rs`.
 mod recovery_holds_the_muster;
-/// `friendship-asks-the-neutral`: see
-/// `advanced/friendship_asks_the_neutral.rs`.
-mod friendship_asks_the_neutral;
 /// `refused-friendship-waits`: see `advanced/refused_friendship_waits.rs`.
 mod refused_friendship_waits;
 /// The religious corps: the four opt-in genes for what a founder buys with
