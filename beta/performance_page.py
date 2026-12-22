@@ -469,6 +469,30 @@ def _hour(source: pathlib.Path, runs: list[dict]) -> list[dict]:
     }] if read else []
 
 
+#: The machine the snapshot's batches were played on, by its chip: the hour
+#: that stands beside them is one of the same machine's.
+SELF_PLAY_CHIP = "Apple M5 Max"
+
+
+def newest_hour(source: pathlib.Path) -> dict | None:
+    """How long a self-play game takes now: the newest full benchmark hour
+    (`self_play_hours.played`) of the machine the batches were played on,
+    its games' p10, p50 and p90 by the wall clock, the middle game's own
+    processor seconds (`cpu`), and what they were played under. `None` where
+    the clone holds no such hour.
+
+    The batches are a snapshot of one host's files and stand until somebody
+    takes another: on 2026-12-22 the page still opened on a batch of
+    2026-11-21, 92.6 s to the middle game, the day an hour of 11,105 games
+    read 5.0."""
+    full = self_play_hours.played(speedup_timeline.benchmark_hours(source), SELF_PLAY_CHIP)
+    if not full:
+        return None
+    read = max(full, key=lambda hour: hour["taken"])
+    return {"taken": read["taken"][:10], "games": read["games"], "minutes": round(read["minutes"]), "p": read["p"],
+            "cpu": read["cpu_a_game"], "turns": read["turns"], "workers": read["workers"], "build": read["build"], "machine": read["machine"]}
+
+
 def _behind(rows: list[dict], every_core: list[dict]) -> dict | None:
     """How far the simulator has come since the latencies were timed: the
     standard game's every-core record over the best of its runs up to that
@@ -584,6 +608,7 @@ def performance(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"performance_page: no self-play times ({error})", file=sys.stderr)
         out.update(windows={}, batches=[], taken="")
+    out["hour"] = newest_hour(source)
     try:
         out["videos"] = videos(json.loads((source / VIDEOS).read_text(encoding="utf-8")).get("videos"))
     except (OSError, ValueError, AttributeError) as error:
@@ -592,6 +617,7 @@ def performance(source: pathlib.Path) -> dict | None:
     return (
         out
         if out["windows"]
+        or out["hour"]
         or out["videos"]
         or out["speedup"]
         or out["control"]
