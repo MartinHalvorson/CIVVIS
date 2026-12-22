@@ -326,16 +326,25 @@ impl AdvancedAi {
         uid: u32,
         offensive: bool,
     ) -> bool {
-        let Some(city) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) else {
-            return false;
-        };
+        let (city, moved) =
+            if let Some(cid) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) {
+                (cid, false)
+            } else {
+                let Some((to, cid)) = self.deciding_conversion_step(g, pid, uid, offensive) else {
+                    return false;
+                };
+                if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+                    return false;
+                }
+                (cid, true)
+            };
         let speaker = if g.units[&uid].kind == "missionary" {
             "Missionary"
         } else {
             "Apostle"
         };
         if g.apply(pid, &Action::Spread { unit: uid }).is_err() {
-            return false;
+            return moved;
         }
         think!(self.journal(), Faith, Decision,
             "{} takes the adjacent conversion in {}", speaker, g.cities[&city].name;
@@ -351,6 +360,72 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         offensive: bool,
+    ) -> Option<(u32, FlipRows)> {
+        self.one_charge_conversion_from(g, pid, uid, offensive, g.units.get(&uid)?.pos)
+    }
+
+    /// One step can put the last city needed for victory in range. A kept
+    /// Apostle would otherwise leave to hunt a rival. Count the holdout's
+    /// cities from the host before diverting it, and leave movement to spread.
+    fn deciding_conversion_step(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+    ) -> Option<(Pos, u32)> {
+        if !offensive
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !self.religion_seat_counts_the_pressure
+        {
+            return None;
+        }
+        let (converted, total) = g.religious_conversion_from_host(pid)?;
+        if converted == 0 || converted + 1 != total {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        let faith = g.players[pid].religion.as_deref()?;
+        if unit.kind != "apostle" || unit.moves_left <= 0.0 || unit.charges <= 0 {
+            return None;
+        }
+        let mut holdouts = g
+            .players
+            .iter()
+            .filter(|p| p.id != pid && living_major(p) && !g.civ_follows_religion(p.id, faith));
+        let owner = holdouts.next()?.id;
+        if holdouts.next().is_some()
+            || g.is_at_war(pid, owner)
+            || !Self::adjacent_flip_clinches_native_majority(g, owner, faith)
+        {
+            return None;
+        }
+        g.nbrs(unit.pos).into_iter().find_map(|to| {
+            let cid = planned_spreads::spread_target(g, to)?;
+            let city = &g.cities[&cid];
+            if city.owner != owner
+                || g.wdist(unit.pos, city.pos) != 2
+                || !g.host_observed.contains(&to)
+                || g.rules.is_water(g.map.get(to)?)
+                || !g.can_move(uid, to)
+                || g.can_move_observed_step(uid, unit.pos, to) == Some(false)
+                || g.step_cost_for(uid, unit.pos, to) >= unit.moves_left
+            {
+                return None;
+            }
+            self.one_charge_conversion_from(g, pid, uid, offensive, to)?;
+            Some((to, cid))
+        })
+    }
+
+    fn one_charge_conversion_from(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+        from: Pos,
     ) -> Option<(u32, FlipRows)> {
         if !offensive
             || pid != crate::game::MIRRORED_SEAT
@@ -376,8 +451,8 @@ impl AdvancedAi {
         // Spread has no target parameter. Read the same center/neighbor
         // selection that the modeled order will use.
         let cid = g
-            .city_at(unit.pos)
-            .or_else(|| g.nbrs(unit.pos).into_iter().find_map(|pos| g.city_at(pos)))?;
+            .city_at(from)
+            .or_else(|| g.nbrs(from).into_iter().find_map(|pos| g.city_at(pos)))?;
         let city = &g.cities[&cid];
         if city.owner == pid
             || !living_major(&g.players[city.owner])
