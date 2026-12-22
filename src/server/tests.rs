@@ -2521,7 +2521,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
-        "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Thought exercises/</a>\n",
+        "title=\"Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.\">Thought exercises/</a>\n",
         "          <div class=\"home-menu\">\n",
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
@@ -7035,7 +7035,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // choice between whole games is not data the server rosters. The full
     // game wears the project's own name; only its wire value stays `civ`,
     // because staged settings and saved lobbies already carry it.
-    assert!(EMBEDDED_INDEX.contains("<option value=\"civ\" selected>Civvis</option>"));
+    assert!(EMBEDDED_INDEX.contains("<option value=\"civ\" selected>CIVVIS</option>"));
     assert!(EMBEDDED_INDEX.contains("<option value=\"tactics\">Tactics</option>"));
     // Who plays leads the primary path. The advanced ruleset and the
     // start-era ladder still come from the server, so a new ruleset — or a
@@ -7298,14 +7298,14 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(
         EMBEDDED_INDEX.contains("<option value=\"ai_sim\" selected>AI-only simulation</option>")
     );
-    assert!(EMBEDDED_INDEX.contains("<option value=\"single\">Sim debugger - WIP</option>"));
+    assert!(EMBEDDED_INDEX.contains("<option value=\"single\">AI Debugger - WIP</option>"));
     assert!(!EMBEDDED_INDEX.contains("Single player · later"));
     assert!(!EMBEDDED_INDEX.contains("Multiplayer · later"));
     let ai_sim_mode = EMBEDDED_INDEX
         .find("AI-only simulation")
         .expect("ai sim mode");
     let single_mode = EMBEDDED_INDEX
-        .find("<option value=\"single\">Sim debugger - WIP</option>")
+        .find("<option value=\"single\">AI Debugger - WIP</option>")
         .expect("single player mode");
     assert!(ai_sim_mode < single_mode);
     // A world already on screen sets the mode select, so the panel beside a
@@ -9365,7 +9365,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains("<span>Watch as</span>"));
     assert_eq!(
         EMBEDDED_INDEX
-            .matches("Spectator - Full Map Visablity")
+            .matches("Spectator - Full Map Visibility")
             .count(),
         2,
         "the initial and refreshed viewpoint menus should use the same spectator label"

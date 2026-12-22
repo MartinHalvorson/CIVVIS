@@ -481,7 +481,7 @@ class Simulator(unittest.TestCase):
         self.assertIn(
             '        <div class="home-folder" id="gamesfolder">\n'
             '          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" '
-            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
+            'title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>\n'
             '          <div class="home-menu">\n'
             '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
             '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
