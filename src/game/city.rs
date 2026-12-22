@@ -8912,6 +8912,34 @@ impl Game {
         self.query_memo.own_yields.borrow_mut().clear();
     }
 
+    /// Governor preferences or per-city directives changed for `owner` only.
+    /// Drops `owner`'s kept yields and citizen plans while leaving every other
+    /// seat's cached rival derivations warm.
+    pub(crate) fn owner_yields_written(&mut self, owner: usize) {
+        if self.current == owner {
+            self.query_memo.own_yields.borrow_mut().clear();
+        }
+        let mut rival = self.query_memo.rival_yields.borrow_mut();
+        if !rival.yields.is_empty()
+            || !rival.plans.is_empty()
+            || !rival.housing.is_empty()
+            || !rival.local_amenities.is_empty()
+            || !rival.district_yields.is_empty()
+            || rival.luxuries.contains_key(&owner)
+        {
+            self.cities.with_ids_for_owner(owner, |cids| {
+                for cid in cids {
+                    rival.yields.remove(cid);
+                    rival.plans.remove(cid);
+                    rival.housing.remove(cid);
+                    rival.local_amenities.remove(cid);
+                    rival.district_yields.remove(cid);
+                }
+            });
+            rival.luxuries.remove(&owner);
+        }
+    }
+
     /// Run `what_if`, which may rearrange the board in place and must put it
     /// back exactly as it found it, then hand back what
     /// [`Game::keep_rival_yields`] held before it, with the tile epoch and

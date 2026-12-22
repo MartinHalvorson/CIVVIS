@@ -64,39 +64,51 @@ impl AdvancedAi {
                 add_unit(unit);
             }
         } else {
-            position.units.values().for_each(add_unit);
-            for city in position.cities.values().filter(|city| city.owner == enemy) {
-                // ★★★★ THE CALLER PROVES THESE ILLEGAL BY CLONING THE WHOLE
-                // GAME. Every reply this function returns is tried as
-                // `let mut branch = position.clone(); if branch.apply(..).is_err()
-                // { continue; }` — so a city with no walls left, a spent
-                // strike, no Encampment, or a victim three tiles away cost a
-                // full game copy to establish something the city already
-                // knew. Both strikes were pushed unconditionally for every
-                // enemy city at every forcing node. These are the engine's own
-                // preconditions from `do_city_strike` and
-                // `do_encampment_strike`, asked before the copy rather than
-                // after it; the branch was discarded either way, so no search
-                // value moves. Range only — line of sight and the
-                // occupied-tile rules stay where they are, because those the
-                // clone must still answer.
-                if position.city_can_strike(city) && position.wdist(city.pos, victim_pos) <= 2 {
-                    replies.push(Action::CityStrike {
-                        city: city.id,
-                        target: victim_pos,
-                    });
-                }
-                for district in position.defending_districts(city) {
-                    if position.defending_district_can_strike(city, &district)
-                        && position.wdist(district.pos, victim_pos) <= 2
-                    {
-                        replies.push(
-                            position
-                                .defending_district_strike_action(city.id, &district, victim_pos),
-                        );
+            position.units.with_owner_ids(enemy, |ids| {
+                for id in ids {
+                    if let Some(unit) = position.units.get(id) {
+                        add_unit(unit);
                     }
                 }
-            }
+            });
+            position.cities.with_ids_for_owner(enemy, |cids| {
+                for cid in cids {
+                    let Some(city) = position.cities.get(cid) else {
+                        continue;
+                    };
+                    // ★★★★ THE CALLER PROVES THESE ILLEGAL BY CLONING THE WHOLE
+                    // GAME. Every reply this function returns is tried as
+                    // `let mut branch = position.clone(); if branch.apply(..).is_err()
+                    // { continue; }` — so a city with no walls left, a spent
+                    // strike, no Encampment, or a victim three tiles away cost a
+                    // full game copy to establish something the city already
+                    // knew. Both strikes were pushed unconditionally for every
+                    // enemy city at every forcing node. These are the engine's own
+                    // preconditions from `do_city_strike` and
+                    // `do_encampment_strike`, asked before the copy rather than
+                    // after it; the branch was discarded either way, so no search
+                    // value moves. Range only — line of sight and the
+                    // occupied-tile rules stay where they are, because those the
+                    // clone must still answer.
+                    if position.city_can_strike(city) && position.wdist(city.pos, victim_pos) <= 2 {
+                        replies.push(Action::CityStrike {
+                            city: city.id,
+                            target: victim_pos,
+                        });
+                    }
+                    for district in position.defending_districts(city) {
+                        if position.defending_district_can_strike(city, &district)
+                            && position.wdist(district.pos, victim_pos) <= 2
+                        {
+                            replies.push(
+                                position.defending_district_strike_action(
+                                    city.id, &district, victim_pos,
+                                ),
+                            );
+                        }
+                    }
+                }
+            });
         }
         replies
     }
@@ -135,43 +147,43 @@ impl AdvancedAi {
     /// copying the board we know which destinations are too far away.
     /// Siege range can grow beside a Balloon or Drone. Keep every approach
     /// for those units and measure again on the moved board.
-    fn forcing_approaches<'a>(
-        position: &'a Game,
+    fn forcing_approaches(
+        position: &Game,
         enemy: usize,
         victim_pos: Pos,
-        direct_attackers: &'a BTreeSet<u32>,
-    ) -> impl Iterator<Item = (u32, Pos)> + 'a {
-        position
-            .units
-            .values()
-            .filter_map(move |unit| {
-                if unit.owner != enemy
-                    || unit.attacks_left <= 0
-                    || direct_attackers.contains(&unit.id)
-                {
-                    return None;
+        direct_attackers: &BTreeSet<u32>,
+    ) -> std::vec::IntoIter<(u32, Pos)> {
+        let mut approaches = Vec::new();
+        position.units.with_owner_ids(enemy, |ids| {
+            for id in ids {
+                let Some(unit) = position.units.get(id) else {
+                    continue;
+                };
+                if unit.attacks_left <= 0 || direct_attackers.contains(&unit.id) {
+                    continue;
                 }
                 let spec = &position.rules.units[unit.kind];
                 if spec.class != "military" || spec.domain.as_deref() == Some("air") {
-                    return None;
+                    continue;
                 }
                 let reach = position.unit_attack_range(unit.id);
                 if position.wdist(unit.pos, victim_pos) > reach + 2 {
-                    return None;
+                    continue;
                 }
                 let bound = (spec.promotion_class != "siege").then_some(reach.max(1));
-                Some((unit, bound))
-            })
-            .flat_map(move |(unit, bound)| {
-                position.nbrs(unit.pos).into_iter().filter_map(move |to| {
+                for to in position.nbrs(unit.pos) {
                     if let Some(range) = bound {
                         if position.wdist_capped(to, victim_pos, range) > range {
-                            return None;
+                            continue;
                         }
                     }
-                    position.can_move(unit.id, to).then_some((unit.id, to))
-                })
-            })
+                    if position.can_move(unit.id, to) {
+                        approaches.push((unit.id, to));
+                    }
+                }
+            }
+        });
+        approaches.into_iter()
     }
 
     pub(super) fn forcing_reply_line(
@@ -226,7 +238,7 @@ impl AdvancedAi {
             };
             direct_attackers.extend(reply_unit);
             let attacker = reply_unit.map(|id| (id, position.units[&id].hp));
-            let mut branch = position.clone();
+            let mut branch = position.speculative_clone();
             if branch.apply(enemy, &reply).is_err() {
                 continue;
             }
@@ -381,24 +393,78 @@ impl AdvancedAi {
             .map(|player| player.id)
             .collect();
         let mut worst_reply = 0.0_f64;
-        // With one front there is no clone to save, so retain the original
-        // path exactly. The broad geometry scan only earns its keep when it
-        // can eliminate one or more other warring seats.
-        let has_multiple_enemies = enemies.len() > 1;
+        let victim_positions: Vec<Pos> = victims
+            .iter()
+            .filter_map(|victim| after.units.get(victim).map(|unit| unit.pos))
+            .collect();
 
         for enemy in enemies {
-            if has_multiple_enemies
-                && !Self::enemy_can_force_a_reply_against_any(after, enemy, &victims)
-            {
+            // Collect only enemy units and cities within forcing-reply reach
+            // of a victim before cloning. If none can reach a victim, skip
+            // cloning and searching this enemy entirely (even for a single
+            // enemy). Distant units and cities only participate through
+            // immutable position/ownership reads, so resetting only nearby
+            // ones avoids unnecessary unit clones and `Cities` COW detachments.
+            // Military units include embarked ones because `forcing_approaches`
+            // admits a one-step disembark-and-attack.
+            let near_enemy_units: Vec<u32> = after.units.with_owner_ids(enemy, |ids| {
+                ids.iter()
+                    .copied()
+                    .filter(|uid| {
+                        let Some(unit) = after.units.get(uid) else {
+                            return false;
+                        };
+                        let spec = &after.rules.units[unit.kind];
+                        let reach = after.unit_attack_range(unit.id);
+                        if spec.domain.as_deref() == Some("air") {
+                            victim_positions
+                                .iter()
+                                .any(|&vpos| after.wdist(unit.pos, vpos) <= reach)
+                        } else {
+                            spec.class == "military"
+                                && victim_positions
+                                    .iter()
+                                    .any(|&vpos| after.wdist(unit.pos, vpos) <= reach + 2)
+                        }
+                    })
+                    .collect()
+            });
+            let (any_city_in_range, near_enemy_cities): (bool, Vec<u32>) =
+                after.cities.with_ids_for_owner(enemy, |cids| {
+                    let mut any = false;
+                    let mut unrested = Vec::new();
+                    for &cid in cids {
+                        let Some(city) = after.cities.get(&cid) else {
+                            continue;
+                        };
+                        let in_range = victim_positions.iter().any(|&vpos| {
+                            after.wdist(city.pos, vpos) <= 2
+                                || after
+                                    .defending_districts(city)
+                                    .any(|district| after.wdist(district.pos, vpos) <= 2)
+                        });
+                        if !in_range {
+                            continue;
+                        }
+                        any = true;
+                        let rested = !city.struck
+                            && !city.encampment_struck
+                            && city.encampment_extra_strikes_used == 0
+                            && city.defending_districts.iter().all(|district| {
+                                !district.struck && district.extra_strikes_used == 0
+                            });
+                        if !rested {
+                            unrested.push(cid);
+                        }
+                    }
+                    (any, unrested)
+                });
+            if near_enemy_units.is_empty() && !any_city_in_range {
                 continue;
             }
             let mut reply_position = after.speculative_clone();
             reply_position.current = enemy;
-            // Only the enemy's units and cities are written. `values_mut`
-            // copied every unit and city on the shared board into the clone
-            // and dropped every city cache to change one seat's.
-            let enemy_units = reply_position.units.with_owner_ids(enemy, <[u32]>::to_vec);
-            for uid in enemy_units {
+            for uid in near_enemy_units {
                 reply_position.units.update_in_place(&uid, |unit| {
                     // Only attacks are searched, so a generous movement budget
                     // merely restores next-turn attack availability; it cannot
@@ -409,18 +475,7 @@ impl AdvancedAi {
                     unit.zoc_stopped = false;
                 });
             }
-            for cid in reply_position.player_city_ids(enemy) {
-                let city = &reply_position.cities[&cid];
-                let rested = !city.struck
-                    && !city.encampment_struck
-                    && city.encampment_extra_strikes_used == 0
-                    && city
-                        .defending_districts
-                        .iter()
-                        .all(|district| !district.struck && district.extra_strikes_used == 0);
-                if rested {
-                    continue;
-                }
+            for cid in near_enemy_cities {
                 let Some(city) = reply_position.cities.get_mut(&cid) else {
                     continue;
                 };
@@ -458,16 +513,17 @@ impl AdvancedAi {
     /// encampment strikes.  City checks are intentionally looser than the
     /// engine (range only), which preserves every uncertain branch rather than
     /// proving a legal counterattack away from the search.
+    #[cfg(test)]
     pub(super) fn enemy_can_force_a_reply_against_any(
         position: &Game,
         enemy: usize,
         victims: &[u32],
     ) -> bool {
-        let unit_can_reach_a_victim = position
-            .units
-            .values()
-            .filter(|unit| unit.owner == enemy)
-            .any(|unit| {
+        let unit_can_reach_a_victim = position.units.with_owner_ids(enemy, |ids| {
+            ids.iter().any(|id| {
+                let Some(unit) = position.units.get(id) else {
+                    return false;
+                };
                 let spec = &position.rules.units[unit.kind];
                 let reach = position.unit_attack_range(unit.id);
                 if spec.domain.as_deref() == Some("air") {
@@ -486,16 +542,17 @@ impl AdvancedAi {
                             .is_some_and(|victim| position.wdist(unit.pos, victim.pos) <= reach + 2)
                     })
                     && !position.is_embarked(unit)
-            });
+            })
+        });
         if unit_can_reach_a_victim {
             return true;
         }
 
-        position
-            .cities
-            .values()
-            .filter(|city| city.owner == enemy)
-            .any(|city| {
+        position.cities.with_ids_for_owner(enemy, |cids| {
+            cids.iter().any(|cid| {
+                let Some(city) = position.cities.get(cid) else {
+                    return false;
+                };
                 victims.iter().any(|victim| {
                     let Some(victim) = position.units.get(victim) else {
                         return false;
@@ -506,6 +563,7 @@ impl AdvancedAi {
                             .any(|district| position.wdist(district.pos, victim.pos) <= 2)
                 })
             })
+        })
     }
 
     /// Price a forcing reply against an untouched board, cloning and applying
