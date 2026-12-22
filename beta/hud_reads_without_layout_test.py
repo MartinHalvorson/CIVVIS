@@ -263,6 +263,43 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertTrue(out["identical"])
         self.assertFalse(out["resumed"] or out["turnAdvanced"] or out["viewSwitched"] or out["tileChanged"] or out["fullTiles"])
 
+    def test_a_finished_world_is_painted_once_and_only_its_count_moves(self):
+        script = (
+            "const stateFrameSequence = st => st.frame_sequence ?? 0;\n"
+            "let paintedFrame = {seed: 7, turn: 161, sequence: 160}, card = {}, counted = [];\n"
+            "const document = {getElementById: id => id === 'respawn' ? card : null};\n"
+            "const updateBetweenGameCountdownControl = () => {}, syncExhibitionCountdown = st => counted.push(st.restart_in_ms);\n"
+            + function("app.js", "gameFinished") + "\n" + self.standings_tail() + "\n"
+            "const base = {seed: 7, turn: 161, frame_sequence: 160, paused: false, finished: true, winner: 2,\n"
+            "  victory_type: 'science', view_player: null, spectate: true, pace: 0, players: [1,2], cities: [1],\n"
+            "  units: [1,2], events: [1], restart_in: 5, restart_in_ms: 4900, restart_hold: 1,\n"
+            "  between_game_countdown_ms: 5000, ai_reasoning: {thoughts: []}, map: {tiles_changed: []}};\n"
+            "const held = (next, cur = {}) => heldFinishedWorld({...base, ...cur}, {...base, restart_in_ms: 3700, restart_in: 4, ...next});\n"
+            "const shown = {...base}, later = {...base, restart_in: 9, restart_in_ms: 8800, restart_hold: 2};\n"
+            "const out = {count: held({}), counted: [...counted], end: held({restart_in: 1, restart_in_ms: 60})};\n"
+            "out.rearmed = heldFinishedWorld(shown, later); out.shown = [shown.restart_in_ms, shown.restart_hold];\n"
+            "counted.length = 0;\n"
+            "Object.assign(out, {\n"
+            "  first: held({}, {finished: false, winner: null, restart_in: undefined}),\n"
+            "  uncounted: held({restart_in: undefined, restart_in_ms: undefined}), spent: held({restart_in: 0, restart_in_ms: 0}),\n"
+            "  paused: held({paused: true}), resumed: held({}, {paused: true}), playedOn: held({finished: false, winner: null}),\n"
+            "  turn: held({turn: 162}), seat: held({view_player: 0}), tile: held({map: {tiles_changed: [[0, {}]]}}),\n"
+            "  thought: held({ai_reasoning: {thoughts: [{}]}}),\n"
+            "});\n"
+            "card = null; out.noCard = held({}); out.countedAgain = counted.length;\n"
+            "console.log(JSON.stringify(out));\n"
+        )
+        out = node(script)
+        self.assertEqual(out.pop("count"), 200)
+        self.assertEqual(out.pop("counted"), [3700])
+        self.assertEqual(out.pop("end"), 60, "the next game waited past the end of the count")
+        self.assertEqual(out.pop("rearmed"), 200)
+        self.assertEqual(out.pop("shown"), [8800, 2], "the clock belongs to a hold the page does not hold")
+        self.assertEqual(set(out.values()), {0}, out)
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertIn("if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }", app)
+        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    render(st);"))
+
     def test_tile_sight_reuses_tmap_for_sight_from_tiles_frames(self):
         script = (
             "let keyCalls = 0;\n"

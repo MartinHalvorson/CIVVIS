@@ -160,6 +160,35 @@ Memory (standing rule since 2026-11-23: size for an 8 GB laptop): the worker
 holds a second copy of the cube faces (6 × faceSize² × 4 bytes; 6 MB at 512,
 24 MB at 1024) plus the tiles. Budget it, and release it when a world ends.
 
+### A finished world is painted once (2026-12-22)
+
+A paused world stopped being painted again for every poll on 2026-12-05. A
+finished one did not: the count to the next game runs, so no two answers were
+the same, and under the result card the page painted the globe, the chart and
+every panel again as fast as it could ask. Of 87 such paints read field by
+field, 86 brought the count and nothing else.
+
+- `heldFinishedWorld` lets such an answer move the count and nothing more. One
+  that brings anything else (a pause, One more turn, another seat to watch as,
+  a tile, a thought) is painted as before.
+- The page then waits 200 ms before it asks again, or to the end of the count
+  if that is sooner, so the next game opens when it always did.
+
+| the 5 s result, lean, processor held to a quarter | before | now |
+|---|---|---|
+| whole paints | 94 | 2 |
+| time in them | 2,983 ms | 239 ms |
+| polls | 96 | 25 |
+| frames a second | 38.5 | 56.9 |
+| result shown to next game's first paint | 5.22 s | 5.29 s |
+
+Set aside the same day: the four places a turn makes the browser lay the page
+out (`turnPlateMaxWidth`, `drawSide`'s scroll position, the tracker's names,
+`syncPlayerHudShedColumns`), 9 ms of a 72 ms turn. Answering the first three
+from memory moved the layout to the next reader and saved nothing (a median of
+72.6 ms a turn before, 74.1 after, alternate turns). It pays only if every read
+of a turn comes before its first write.
+
 Alternatives considered and set aside on 2026-11-29:
 
 - Pacing Max speed on slow machines: fewer hitches a second, same hitch.
