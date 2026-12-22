@@ -1681,6 +1681,10 @@ class History(unittest.TestCase):
         self.assertNotIn("steady", pace)
         self.assertNotIn("slower", pace)
 
+    def test_a_pace_is_said_to_the_figures_it_bears(self):
+        self.assertEqual([speedup_timeline._fold(factor) for factor in (1.03, 1.664, 1.996, 2.84, 6.81, 9.96, 11.42, 1234.5)],
+                         ["1.03x", "1.66x", "2x", "2.8x", "6.8x", "10x", "11x", "1,234x"])
+
     def test_a_short_span_has_no_halving_time_and_one_reading_no_pace(self):
         pace = speedup_timeline.pace([{"taken": "2026-11-22", "seconds": 57.1}, {"taken": "2026-11-24", "seconds": 34.5}])
         self.assertEqual((pace["days"], pace["over"], pace["times"]), (2, "2 days", "1.66x"))
