@@ -540,7 +540,6 @@ fn a_merged_census_sums_every_gate_counter() {
     };
     let game = TacticsCensus {
         gate: one,
-        rates: FIRAXIS_RATES,
         ..TacticsCensus::default()
     };
     let mut all = TacticsCensus::default();
