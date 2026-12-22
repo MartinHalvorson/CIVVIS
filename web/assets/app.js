@@ -7068,7 +7068,7 @@ function syncViewPlayer() {
   const signature = `${state.seed}|${majors.map(p => `${p.id}:${p.civ}:${p.leader || ""}`).join("|")}`;
   if (select.dataset.signature !== signature) {
     select.dataset.signature = signature;
-    select.innerHTML = `<option value="spectator">Spectator - Full Map Visablity</option>` +
+    select.innerHTML = `<option value="spectator">Spectator - Full Map Visibility</option>` +
       majors.map(p => `<option value="${p.id}">Player ${p.id + 1} - ${p.civ} (${p.leader || "Unknown leader"})</option>`).join("");
   }
   select.value = state.view_player === null || state.view_player === undefined
@@ -16438,7 +16438,7 @@ const PLANET_GPU_MARK_TILES = new WeakMap();
 function planetGpuMapMarkFeature(tile) {
   return tile.feature && tile.feature !== "ice";
 }
-function planetGpuMapMarkKeys(frame) {
+function planetGpuMapMarkKeys(frame, prevKeys = null) {
   const campSet = new Set(), cityTiles = new Set(), disasters = new Map();
   for (const pos of state.camps) campSet.add(key(pos));
   for (const city of state.cities) cityTiles.add(key(city.pos));
@@ -16448,8 +16448,8 @@ function planetGpuMapMarkKeys(frame) {
     for (const pos of event.tiles || []) { const k = key(pos); if (!disasters.has(k)) disasters.set(k, event.kind); }
   }
   const turn = state.turn || 0;
-  const wanted = [];
-  for (const tile of state.map.tiles) {
+  const tiles = state.map.tiles;
+  const buildEntry = tile => {
     // What the tile alone says, worked out once per tile object.
     let own = PLANET_GPU_MARK_TILES.get(tile);
     if (!own) {
@@ -16461,24 +16461,88 @@ function planetGpuMapMarkKeys(frame) {
                tile.fallout_until > 0)};
       PLANET_GPU_MARK_TILES.set(tile, own);
     }
-    if (own.wonder) continue;
+    if (own.wonder) return null;
     const tileKey = own.tileKey;
     const camp = campSet.size > 0 && campSet.has(tileKey);
     const disaster = disasters.size ? disasters.get(tileKey) || "" : "";
-    if (!own.marked && !camp && !disaster) continue;
+    if (!own.marked && !camp && !disaster) return null;
     const resource = resourceMarkerVisible(tile);
     const fallout = tile.fallout_until > turn;
     if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
           tile.improvement ||
           camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
-          tile.flooded || tile.submerged || fallout || disaster)) continue;
+          tile.flooded || tile.submerged || fallout || disaster)) return null;
     const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
     const buildings = tile.district ? JSON.stringify(districtBuildings.get(tileKey) || null) : "";
     const markKey = `${planetGpuMapMarkFields(tile)}|${camp ? 1 : 0}${resource ? 1 : 0}` +
       `${hillSeatsLow(tile, tileKey, cityTiles) ? 1 : 0}${fallout ? 1 : 0}|${disaster}|${alpha}|${buildings}`;
-    wanted.push({tile, tileKey, markKey, alpha});
+    return {tile, tileKey, markKey, alpha};
+  };
+  const canIncremental = Boolean(
+    prevKeys && prevKeys.byIndex && prevKeys.indexByKey &&
+    prevKeys.tiles === tiles._prevTiles && prevKeys.tiles.length === tiles.length &&
+    Array.isArray(tiles._changedIndices) &&
+    (frame.spectator || prevKeys.visible === frame.visible));
+  if (canIncremental) {
+    const byIndex = prevKeys.byIndex;
+    const indexByKey = prevKeys.indexByKey;
+    const falloutIndices = prevKeys.falloutIndices;
+    const dirty = new Set(tiles._changedIndices);
+    const markKeyDirty = k => {
+      const idx = indexByKey.get(k);
+      if (idx !== undefined) dirty.add(idx);
+    };
+    const prevCamps = prevKeys.context.campSet;
+    for (const k of campSet) if (!prevCamps.has(k)) markKeyDirty(k);
+    for (const k of prevCamps) if (!campSet.has(k)) markKeyDirty(k);
+    const prevCities = prevKeys.context.cityTiles;
+    for (const k of cityTiles) if (!prevCities.has(k)) markKeyDirty(k);
+    for (const k of prevCities) if (!cityTiles.has(k)) markKeyDirty(k);
+    const prevDisasters = prevKeys.disasters;
+    for (const [k, v] of disasters) if (prevDisasters.get(k) !== v) markKeyDirty(k);
+    for (const k of prevDisasters.keys()) if (!disasters.has(k)) markKeyDirty(k);
+    const prevBuildings = prevKeys.context.districtBuildings;
+    const sameList = (a, b) => {
+      if (a === b) return true;
+      if (!a || !b || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    };
+    for (const [k, v] of districtBuildings) if (!sameList(prevBuildings.get(k), v)) markKeyDirty(k);
+    for (const k of prevBuildings.keys()) if (!districtBuildings.has(k)) markKeyDirty(k);
+    if (turn !== prevKeys.turn) {
+      for (const idx of falloutIndices) dirty.add(idx);
+    }
+    for (const idx of dirty) {
+      const tile = tiles[idx];
+      if (!tile) continue;
+      if (tile.fallout_until > 0) falloutIndices.add(idx);
+      else falloutIndices.delete(idx);
+      const prevItem = byIndex[idx];
+      const nextItem = buildEntry(tile);
+      if (nextItem && prevItem && prevItem.center !== undefined) nextItem.center = prevItem.center;
+      byIndex[idx] = nextItem;
+    }
+    const wanted = [];
+    for (let i = 0; i < byIndex.length; i++) if (byIndex[i]) wanted.push(byIndex[i]);
+    return {wanted, context:{campSet, cityTiles, districtBuildings},
+            tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
   }
-  return {wanted, context:{campSet, cityTiles, districtBuildings}};
+  const byIndex = new Array(tiles.length);
+  const indexByKey = new Map();
+  const falloutIndices = new Set();
+  const wanted = [];
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    const item = buildEntry(tile);
+    const tileKey = item ? item.tileKey : (PLANET_GPU_MARK_TILES.get(tile)?.tileKey || key(tile.pos));
+    indexByKey.set(tileKey, i);
+    if (tile.fallout_until > 0) falloutIndices.add(i);
+    byIndex[i] = item;
+    if (item) wanted.push(item);
+  }
+  return {wanted, context:{campSet, cityTiles, districtBuildings},
+          tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
 }
 
 function planetGpuMapPaintMark(marks, item, context, x0, y0) {
@@ -16548,10 +16612,11 @@ function planetGpuMapMarks(gl, map, frame) {
   let keys = map.markKeys;
   if (!keys || keys.state !== state || keys.visible !== frame.visible ||
       keys.signature !== signature) {
+    const prevKeys = keys && keys.signature === signature ? keys : null;
     keys = map.markKeys = {state, visible:frame.visible, signature,
-                           ...planetGpuMapMarkKeys(frame)};
+                           ...planetGpuMapMarkKeys(frame, prevKeys)};
     for (const item of keys.wanted)
-      item.center = map.cells[map.cellIndex.get(item.tileKey)]?.center || null;
+      if (item.center === undefined) item.center = map.cells[map.cellIndex.get(item.tileKey)]?.center || null;
   }
   const context = keys.context;
   let wanted = keys.wanted;
@@ -27440,17 +27505,38 @@ function drawPlanetMini() {
   if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
       coloured.visible !== visible || coloured.spectator !== spectator) {
     const canReuse = Boolean(coloured && coloured.spectator === spectator && (spectator || coloured.visible === visible));
+    const tilesArray = state.map?.tiles;
     let changed = !coloured;
-    for (const entry of index.entries) {
-      const nextTile = TMAP.get(entry.key);
-      if (canReuse && entry.tile === nextTile && entry.color) continue;
-      entry.tile = nextTile;
-      const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
-      const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
-      entry.color = next;
-      if (!changed && (!prev || !next || p0 !== next[0] || p1 !== next[1] || p2 !== next[2])) changed = true;
+    if (canReuse && tilesArray && index.colouredTiles === tilesArray._prevTiles &&
+        index.colouredTiles.length === tilesArray.length && Array.isArray(tilesArray._changedIndices)) {
+      if (!index.byKey) {
+        index.byKey = new Map();
+        for (const entry of index.entries) index.byKey.set(entry.key, entry);
+      }
+      for (const ti of tilesArray._changedIndices) {
+        const nextTile = tilesArray[ti];
+        if (!nextTile) continue;
+        const entry = index.byKey.get(key(nextTile.pos));
+        if (!entry || (entry.tile === nextTile && entry.color)) continue;
+        entry.tile = nextTile;
+        const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
+        const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
+        entry.color = next;
+        if (!changed && (!prev || !next || p0 !== next[0] || p1 !== next[1] || p2 !== next[2])) changed = true;
+      }
+    } else {
+      for (const entry of index.entries) {
+        const nextTile = TMAP.get(entry.key);
+        if (canReuse && entry.tile === nextTile && entry.color) continue;
+        entry.tile = nextTile;
+        const prev = entry.color, p0 = prev?.[0], p1 = prev?.[1], p2 = prev?.[2];
+        const next = planetMiniCellColor(entry.tile, visible, spectator, prev);
+        entry.color = next;
+        if (!changed && (!prev || !next || p0 !== next[0] || p1 !== next[1] || p2 !== next[2])) changed = true;
+      }
     }
     if (changed) index.colorSerial = (index.colorSerial || 0) + 1;
+    index.colouredTiles = tilesArray;
     index.coloured = {state, tiles:TMAP, visible, spectator};
   }
   const canCacheBg = typeof document !== "undefined" && typeof document.createElement === "function" && typeof mx2.drawImage === "function";
@@ -27701,22 +27787,50 @@ function drawMini() {
   if (drawPlanetMini() || mobiusDrawMini()) return;
   const tiles = state.map.tiles;
   const {width:miniWidth, height:miniHeight} = syncMiniCanvas();
-  mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-  mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight);
   // Turned to the bearing this world is charted at, so the minimap agrees with
   // the map it belongs to instead of quietly reporting a north the map is
   // withholding. Everything below, the viewport quad included, is drawn in the
   // unturned frame and comes along.
   const chart = chartRot();
-  if (chart) {
-    mx2.translate(miniWidth / 2, miniHeight / 2);
-    mx2.rotate(chart);
-    mx2.translate(-miniWidth / 2, -miniHeight / 2);
-  }
   const layout = miniLayout(miniWidth, miniHeight);
   const visible = tileSight().turnVisible;
-  drawFlatMiniTiles(tiles, layout, visible);
-  drawMiniNaturalWonderPerimeters(tiles, layout);
+  const canCacheBg = typeof document !== "undefined" && typeof document.createElement === "function" && typeof mx2.drawImage === "function";
+  const bgKey = canCacheBg
+    ? `${miniWidth}|${miniHeight}|${DPR}|${chart.toFixed(5)}|${layout.size.toFixed(5)}|${layout.originX.toFixed(3)}|${layout.originY.toFixed(3)}|${TERRITORY_TINT_SCALE}|${state.view_player ?? ""}`
+    : "";
+  let bg = drawMini._bg;
+  const bgHit = canCacheBg && bg && bg.tiles === tiles && bg.visible === visible && bg.key === bgKey;
+  if (!bgHit) {
+    const mainMx = mx2;
+    if (canCacheBg) {
+      if (!bg) { const c = document.createElement("canvas"); bg = drawMini._bg = {canvas:c, ctx:c.getContext("2d"), tiles:null, visible:null, key:""}; }
+      const bw = Math.max(1, Math.round(miniWidth * DPR)), bh = Math.max(1, Math.round(miniHeight * DPR));
+      if (bg.canvas.width !== bw) bg.canvas.width = bw;
+      if (bg.canvas.height !== bh) bg.canvas.height = bh;
+      mx2 = bg.ctx;
+    }
+    try {
+      mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
+      mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight);
+      if (chart) {
+        mx2.translate(miniWidth / 2, miniHeight / 2);
+        mx2.rotate(chart);
+        mx2.translate(-miniWidth / 2, -miniHeight / 2);
+      }
+      drawFlatMiniTiles(tiles, layout, visible);
+      drawMiniNaturalWonderPerimeters(tiles, layout);
+    } finally { mx2 = mainMx; }
+    if (canCacheBg) { bg.tiles = tiles; bg.visible = visible; bg.key = bgKey; }
+  }
+  if (canCacheBg) {
+    mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
+    mx2.drawImage(bg.canvas, 0, 0, miniWidth, miniHeight);
+    if (chart) {
+      mx2.translate(miniWidth / 2, miniHeight / 2);
+      mx2.rotate(chart);
+      mx2.translate(-miniWidth / 2, -miniHeight / 2);
+    }
+  }
   drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
     const [x, y] = miniHexCenter(c.pos, layout);
