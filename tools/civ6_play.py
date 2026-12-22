@@ -139,8 +139,8 @@ def apply_firaxis_self_play(args) -> str | None:
     seats = getattr(args, "ai_fix_seats", None)
     if seats is not None:
         numbers = [part.strip() for part in str(seats).split(",")]
-        # Seat 0 is the one handed to the autoplay manager. The game still
-        # counts it as a person's, which CIVVIS AI fix leaves alone.
+        # Seat 0 is the one handed to the autoplay manager: it plays without
+        # the difficulty bonus the computer seats get, so it is on neither side.
         if not all(part.isdigit() and int(part) > 0 for part in numbers):
             return (f"--ai-fix-seats takes computer seats from 1 up, such as 1,3,5 "
                     f"(got {seats!r})")
