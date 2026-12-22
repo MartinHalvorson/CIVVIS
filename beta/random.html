@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
+<link rel="expect" href="#slots-read" blocking="render">
 <title>Unreviewed Gen AI Charts · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS Unreviewed Gen AI Charts: the charts the AI agents building CIVVIS.ai added to its pages on their own, gathered in one place until they are asked for, each with the page it came from.">
 <link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">
@@ -1640,9 +1641,14 @@
   (() => {
     let any = false;
     for (const group of document.querySelectorAll(".rnd-group[data-slot]")) {
-      let record = null;
-      try { record = JSON.parse(document.getElementById(group.dataset.slot).textContent); } catch (_) { record = null; }
-      if (record) { group.hidden = false; any = true; }
+      const el = document.getElementById(group.dataset.slot);
+      const raw = el ? el.textContent.trim() : "";
+      let present = false;
+      if (raw && raw !== "null") {
+        if (raw.length > 32) present = true;
+        else { try { present = Boolean(JSON.parse(raw)); } catch (_) { present = false; } }
+      }
+      if (present) { group.hidden = false; any = true; }
     }
     document.getElementById("rnd-empty").hidden = any;
   })();
@@ -3791,6 +3797,7 @@
     };
 
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
+    let changedKey = "";
     const render = () => {
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -3809,18 +3816,23 @@
           + " · CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
       list(document.getElementById("civ-victories"), c.beliefs ? targeted(c.victory) : [],
         c.beliefs ? "No game here has the victory it aimed for on record." : "A self-play seat records no victory it aimed for.");
-      gap();
-      statue();
-      faith();
-      space();
-      makeup();
-      research();
-      army();
-      raids();
-      volume();
-      ends();
-      cities();
-      screens();
+      // Only `#civ-victories` above depends on `pick.days`; the twelve weekly
+      // and screen sections below ignore `days`, so skip rebuilding ~55 SVGs
+      // when only the `Days` toggle changed.
+      if (changedKey !== "days") {
+        gap();
+        statue();
+        faith();
+        space();
+        makeup();
+        research();
+        army();
+        raids();
+        volume();
+        ends();
+        cities();
+        screens();
+      }
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");
@@ -3835,7 +3847,9 @@
         const b = e.target.closest("button");
         if (!b || b.disabled || pick[key] === b.dataset.value) return;
         pick[key] = b.dataset.value;
+        changedKey = key;
         render();
+        changedKey = "";
       });
     }
     render();
@@ -4741,5 +4755,6 @@
     }
   })();
   </script>
+  <span id="slots-read" hidden></span>
 </body>
 </html>

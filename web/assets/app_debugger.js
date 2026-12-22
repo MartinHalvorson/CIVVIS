@@ -4387,7 +4387,11 @@ async function debugFollow(turn, how, hold = false) {
 // Where this half's map is looking, as the few numbers the camera is made of.
 // A half says so when it changes; a half told to look somewhere does not say
 // it back.
-let debugCameraSaid = "";
+let debugCameraSaid = null;
+function debugCameraSame(a, b) {
+  return !!a && !!b && a.x === b.x && a.y === b.y && a.scale === b.scale &&
+    a.rot === b.rot && a.tilt === b.tilt && a.pan.x === b.pan.x && a.pan.y === b.pan.y;
+}
 function debugCameraNow() {
   return {x: cam.x, y: cam.y, scale: cam.scale, rot: cam.rot, tilt: cam.tilt,
     pan: {x: SKY_PAN.x, y: SKY_PAN.y}};
@@ -4418,7 +4422,7 @@ function debugCameraLook(view) {
   SKY_PAN = {x: +view.pan.x, y: +view.pan.y};
   if (Array.isArray(view.focus) && typeof reframeCurrentMapFocus === "function") reframeCurrentMapFocus(view.focus);
   else { draw(); drawMini(); }
-  debugCameraSaid = JSON.stringify(debugCameraNow());
+  debugCameraSaid = debugCameraNow();
 }
 // Where an unseen half was told to look, kept until it is seen.
 let debugLookKept = null;
@@ -4552,10 +4556,14 @@ if (DEBUG_PANE !== null) {
   });
   setInterval(() => {
     if (!state || SPEC) return;
-    const said = JSON.stringify(debugCameraNow());
-    if (said === debugCameraSaid) return;
-    debugCameraSaid = said;
-    window.parent.postMessage({civvis: "pane-camera", pane: DEBUG_PANE, view: JSON.parse(said)}, location.origin);
+    if (debugCameraSaid &&
+        cam.x === debugCameraSaid.x && cam.y === debugCameraSaid.y &&
+        cam.scale === debugCameraSaid.scale && cam.rot === debugCameraSaid.rot &&
+        cam.tilt === debugCameraSaid.tilt &&
+        SKY_PAN.x === debugCameraSaid.pan.x && SKY_PAN.y === debugCameraSaid.pan.y) return;
+    const view = debugCameraNow();
+    debugCameraSaid = view;
+    window.parent.postMessage({civvis: "pane-camera", pane: DEBUG_PANE, view}, location.origin);
   }, 120);
 }
 

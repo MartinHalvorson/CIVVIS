@@ -696,12 +696,6 @@
     .games-visual-bridge { flex-direction: row; padding: 2px 0; }
     .games-visual-bridge svg { transform: rotate(90deg); width: 18px; height: 18px; }
   }
-  @media (max-width: 540px) {
-    .games-tile { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-    .games-tile-spark { justify-self: end; }
-    .games-tile-time { justify-items: start; text-align: left; }
-    .games-tile-videos { justify-items: end; text-align: right; }
-  }
 
   /* Shared section head and card rules used by the ELO Leaderboard (`#elo`). */
   .res-block { display: grid; gap: 10px; min-width: 0; }
@@ -1353,7 +1347,7 @@
             <span class="games-visual-tag">Full 3D</span>
           </div>
           <div class="games-visual-frame">
-            <img src="assets/firaxis-civ6.webp" width="900" height="630" decoding="async" alt="Detailed 3D view of French cities, the Taj Mahal, rivers, coastline, and mountains in Sid Meier&#8217;s Civilization VI">
+            <img src="assets/firaxis-civ6.webp" width="900" height="630" loading="lazy" decoding="async" alt="Detailed 3D view of French cities, the Taj Mahal, rivers, coastline, and mountains in Sid Meier&#8217;s Civilization VI">
           </div>
           <figcaption>
             <b>Ground-level 3D world</b>
@@ -1370,7 +1364,7 @@
             <span class="games-visual-tag">Zoomed out</span>
           </div>
           <a class="games-visual-frame" href="../" title="Open the live CIVVIS simulator">
-            <img src="assets/civvis-sim.webp" width="900" height="630" decoding="async" alt="Zoomed-out CIVVIS simulator view showing the whole-world strategic hex globe, six-player standings, and victory tracker">
+            <img src="assets/civvis-sim.webp" width="900" height="630" loading="lazy" decoding="async" alt="Zoomed-out CIVVIS simulator view showing the whole-world strategic hex globe, six-player standings, and victory tracker">
           </a>
           <figcaption>
             <b>Zoomed-out abstraction</b>

@@ -94,7 +94,8 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
     out
 }
 
-const GENE_RANKING: &str = include_str!("../GENE_HEURISTIC_RANKING.md");
+const GENE_RANKING_COMPACT: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/gene_ranking_compact.tsv"));
 
 /// One gene's row of the committed ranking, as the strategy panel reads it.
 struct RankingRow {
@@ -108,44 +109,36 @@ struct RankingRow {
     diff_points: Option<f64>,
 }
 
-/// The committed gene ranking by tag, read from the build's own embedded
-/// copy. `tools/genes.py write` regenerates the table and CI holds it
-/// current, so the first prose a human reads about a gene in the strategy
-/// panel is the same sentence the ranking derived from the gene's own doc
-/// comment, and its figures are the newest tournament's rather than the
-/// older ledger's. Rows are recognised by their backticked tag cell; a gene
-/// the ranking has not priced simply has no entry.
+/// The committed gene ranking by tag, read from the compact table `build.rs`
+/// extracts out of `GENE_HEURISTIC_RANKING.md`. `tools/genes.py write`
+/// regenerates the markdown table and CI holds it current, so the first prose
+/// a human reads about a gene in the strategy panel is the same sentence the
+/// ranking derived from the gene's own doc comment, and its figures are the
+/// newest tournament's rather than the older ledger's.
 fn ranking_rows() -> &'static std::collections::HashMap<&'static str, RankingRow> {
     static ROWS: std::sync::OnceLock<std::collections::HashMap<&'static str, RankingRow>> =
         std::sync::OnceLock::new();
     ROWS.get_or_init(|| {
-        let percent =
-            |cell: Option<&String>| -> Option<f64> { cell?.strip_suffix('%')?.trim().parse().ok() };
         let mut out = std::collections::HashMap::new();
-        for line in GENE_RANKING.lines() {
-            // Markdown escapes a literal pipe inside a cell (the version
-            // column is "1 \| 2"); hold those together across the split.
-            let cells: Vec<String> = line
-                .replace("\\|", "\u{0}")
-                .split('|')
-                .map(|cell| cell.trim().replace('\u{0}', "|"))
-                .collect();
-            if cells.len() < 5 {
+        for line in GENE_RANKING_COMPACT.lines().skip(1) {
+            let mut cols = line.splitn(5, '\t');
+            let (Some(tag), Some(rank), Some(p_helps), Some(diff_points), Some(desc)) = (
+                cols.next(),
+                cols.next(),
+                cols.next(),
+                cols.next(),
+                cols.next(),
+            ) else {
                 continue;
-            }
-            let tag_cell = &cells[2];
-            if tag_cell.len() < 3 || !tag_cell.starts_with('`') || !tag_cell.ends_with('`') {
-                continue;
-            }
-            let tag = &tag_cell[1..tag_cell.len() - 1];
+            };
             if let Some(gene) = crate::ai::gene(tag) {
                 out.insert(
                     gene.tag,
                     RankingRow {
-                        description: Some(cells[3].clone()).filter(|text| !text.is_empty()),
-                        rank: cells[1].parse().ok(),
-                        p_helps: percent(cells.get(6)),
-                        diff_points: percent(cells.get(12)),
+                        description: (!desc.is_empty()).then(|| desc.to_string()),
+                        rank: rank.parse().ok(),
+                        p_helps: p_helps.parse().ok(),
+                        diff_points: diff_points.parse().ok(),
                     },
                 );
             }
@@ -157,26 +150,13 @@ fn ranking_rows() -> &'static std::collections::HashMap<&'static str, RankingRow
 /// How much play the ranking's figures stand on: the seats of its three
 /// displayed batches, and the `MM-DD` the newest of them ended.
 fn ranking_sample() -> Value {
-    let header = GENE_RANKING
-        .lines()
-        .find(|line| line.starts_with("| Rank |"))
-        .unwrap_or("");
-    let seats: u64 = header
-        .split("(n=")
-        .skip(1)
-        .filter_map(|rest| {
-            rest.chars()
-                .take_while(|c| c.is_ascii_digit() || *c == ',')
-                .filter(char::is_ascii_digit)
-                .collect::<String>()
-                .parse::<u64>()
-                .ok()
-        })
-        .sum();
-    let newest_end = header
-        .split("end=")
-        .nth(1)
-        .map(|rest| rest.chars().take(5).collect::<String>());
+    let header = GENE_RANKING_COMPACT.lines().next().unwrap_or("");
+    let mut parts = header.split('\t');
+    let seats: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let newest_end = parts
+        .next()
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
     json!({"seats": seats, "newest_end": newest_end})
 }
 

@@ -46,8 +46,107 @@ pub trait SharedSort<T> {
 
 #[cfg(any(target_arch = "wasm32", test))]
 #[inline(never)]
+fn sort_indices_stable(perm: &mut [usize], compare: &mut dyn FnMut(usize, usize) -> Ordering) {
+    perm.sort_by(|&a, &b| compare(a, b));
+}
+
+/// Apply a sorted index permutation `perm` in place across raw element bytes.
+///
+/// # Safety
+/// `base` must point to `perm.len()` contiguous initialized values of size
+/// `elem_size`, uniquely borrowed for the duration of this call; `perm` must
+/// be a permutation of `0..perm.len()` with `perm.len() < (usize::MAX >> 1)`.
+#[cfg(any(target_arch = "wasm32", test))]
+#[inline(never)]
+unsafe fn apply_permutation_raw(base: *mut u8, elem_size: usize, perm: &mut [usize]) {
+    if elem_size == 0 {
+        return;
+    }
+    const DONE: usize = 1usize << (usize::BITS - 1);
+    for start in 0..perm.len() {
+        let first = perm[start];
+        if (first & DONE) != 0 || first == start {
+            perm[start] = first | DONE;
+            continue;
+        }
+        let mut cur = start;
+        loop {
+            let next = perm[cur];
+            perm[cur] = next | DONE;
+            if next == start {
+                break;
+            }
+            debug_assert_ne!(cur, next);
+            core::ptr::swap_nonoverlapping(
+                base.add(cur * elem_size),
+                base.add(next * elem_size),
+                elem_size,
+            );
+            cur = next;
+        }
+    }
+}
+
+/// Type-erased stable sort shared across every element type on `wasm32`.
+///
+/// Sorting indices with std's stable driftsort once (for `usize`) and then
+/// permuting the underlying bytes produces the exact same total order as
+/// `slice.sort_by(compare)` for every strict weak ordering while collapsing
+/// ~200 per-type driftsort instantiations into one.
+///
+/// # Safety
+/// `base` must point to `len` contiguous initialized values of size `elem_size`,
+/// uniquely borrowed for the duration of this call, and `compare` must only
+/// read through the two pointers it is handed (each within `0..len`).
+#[cfg(any(target_arch = "wasm32", test))]
+#[inline(never)]
+unsafe fn stable_raw(
+    base: *mut u8,
+    len: usize,
+    elem_size: usize,
+    compare: &mut dyn FnMut(*const u8, *const u8) -> Ordering,
+) {
+    if len <= 1 {
+        return;
+    }
+    let mut stack = [0usize; 32];
+    let mut heap: Vec<usize>;
+    let perm: &mut [usize] = if len <= stack.len() {
+        for (i, slot) in stack[..len].iter_mut().enumerate() {
+            *slot = i;
+        }
+        &mut stack[..len]
+    } else {
+        heap = (0..len).collect();
+        &mut heap[..]
+    };
+    sort_indices_stable(perm, &mut |a, b| {
+        compare(
+            base.add(a * elem_size) as *const u8,
+            base.add(b * elem_size) as *const u8,
+        )
+    });
+    apply_permutation_raw(base, elem_size, perm);
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[inline(never)]
 fn stable<T>(slice: &mut [T], compare: &mut dyn FnMut(&T, &T) -> Ordering) {
-    slice.sort_by(|a, b| compare(a, b));
+    let len = slice.len();
+    if len <= 1 {
+        return;
+    }
+    // SAFETY: `slice` is uniquely borrowed, `base` stays valid across both
+    // the read-only comparison phase and the non-panicking byte-swap phase,
+    // and every offset `i * size_of::<T>()` is aligned for `T`.
+    unsafe {
+        stable_raw(
+            slice.as_mut_ptr().cast::<u8>(),
+            len,
+            core::mem::size_of::<T>(),
+            &mut |a, b| compare(&*a.cast::<T>(), &*b.cast::<T>()),
+        );
+    }
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -394,5 +493,24 @@ mod tests {
         ours.sort_by_key_shared(|value| value.0);
         std.sort_by_key(|value| value.0);
         assert_eq!(ours, std);
+
+        // Exercise stack-buffer boundaries (0, 1, 2, 32, 33), ZSTs, odd element
+        // widths, and drop-bearing values on the type-erased stable path.
+        for n in [0usize, 1, 2, 3, 17, 32, 33, 64] {
+            let mut ours: Vec<(u8, String)> = (0..n)
+                .map(|i| (((i * 37 + 13) % 5) as u8, format!("item-{i}")))
+                .collect();
+            let mut std = ours.clone();
+            stable(&mut ours, &mut |a, b| a.0.cmp(&b.0));
+            std.sort_by(|a, b| a.0.cmp(&b.0));
+            assert_eq!(ours, std, "len={n}");
+        }
+        let mut zst = [(), (), ()];
+        stable(&mut zst, &mut |a, b| a.cmp(b));
+        let mut odd: Vec<[u8; 3]> = vec![[3, 1, 0], [1, 2, 1], [3, 0, 2], [2, 9, 3], [1, 8, 4]];
+        let mut odd_std = odd.clone();
+        stable(&mut odd, &mut |a, b| a[0].cmp(&b[0]));
+        odd_std.sort_by(|a, b| a[0].cmp(&b[0]));
+        assert_eq!(odd, odd_std);
     }
 }

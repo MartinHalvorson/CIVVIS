@@ -133,3 +133,42 @@ fn a_previously_invested_wonder_keeps_its_race_value_after_another_build_interru
     ai.victory_target = Some(VictoryTarget::Domination);
     assert_eq!(value(&ai, &g, cid, &item), before);
 }
+
+#[test]
+fn major_war_blocks_new_score_or_live_race_wonders_but_keeps_existing_progress() {
+    let (mut g, cid, item) = wonder_board("eiffel_tower");
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    let mut score_ai = AdvancedAi::targeting(VictoryTarget::Score);
+    score_ai.enable_live_wonder_race();
+    score_ai.enable_wonder_score_tally();
+    let score_plan = wonder_plan(GrandStrategy::Expansion, g.turn);
+    assert!(
+        score_ai.production_value(&g, 0, cid, &item, &score_plan, &score_ai.counts(&g, 0))
+            <= -10_000.0,
+        "Score seat must not start a brand-new wonder while at war with a major"
+    );
+
+    let mut live_ai = AdvancedAi::new();
+    live_ai.enable_live_wonder_race();
+    live_ai.lane_lost = true;
+    assert!(
+        live_ai.production_value(&g, 0, cid, &item, &score_plan, &live_ai.counts(&g, 0))
+            <= -10_000.0,
+        "Released/live-race seat must not start a brand-new score wonder during a major war"
+    );
+
+    g.apply(
+        0,
+        &Action::Produce {
+            city: cid,
+            item: item.clone(),
+        },
+    )
+    .unwrap();
+    g.cities.get_mut(&cid).unwrap().production = g.item_cost_for_city(0, cid, &item) / 2.0;
+    assert!(
+        score_ai.production_value(&g, 0, cid, &item, &score_plan, &score_ai.counts(&g, 0)) > 0.0,
+        "a wonder already under construction keeps its valuation when war starts"
+    );
+}

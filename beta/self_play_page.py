@@ -406,6 +406,24 @@ def self_play(source: pathlib.Path) -> dict | None:
         return None
 
 
+_DROP_ROW_KEYS = ("file", "seats", "lanes", "lane_masks")
+
+
+def for_page(data: dict | None, page: str) -> dict | None:
+    """Drop per-tournament keys `tournaments.html` never reads (`file`,
+    `seats`, `lanes`, `lane_masks`); top-level `data["lanes"]` is kept."""
+    if not isinstance(data, dict) or 'id="self-play"' not in page:
+        return data
+    rows = data.get("tournaments")
+    if not isinstance(rows, list):
+        return data
+    trimmed = [
+        {k: v for k, v in row.items() if k not in _DROP_ROW_KEYS} if isinstance(row, dict) else row
+        for row in rows
+    ]
+    return {**data, "tournaments": trimmed}
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     # `<` is escaped so no name or sentence can close the script element.
@@ -424,7 +442,8 @@ def main(argv: list[str]) -> int:
         print()
         return 0
     page = pathlib.Path(argv[2])
-    filled = fill(page.read_text(encoding="utf-8"), data)
+    text = page.read_text(encoding="utf-8")
+    filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"self_play_page: {page} has no self-play slot; left as it is", file=sys.stderr)
         return 0

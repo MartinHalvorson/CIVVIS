@@ -88,3 +88,70 @@ fn a_replan_still_observes_damage_and_capture_in_the_same_turn() {
         .is_none());
     assert_eq!(ai.commitments.census.capture.completed, 1);
 }
+
+/// A later frame of the same turn rebuilds the board, so a Settler and a
+/// Builder that have walked read as unacted with the movement they have left.
+/// When that cannot pay the next tile they keep their destinations: the tile
+/// is closed for the rest of this turn, not off their road.
+#[test]
+fn an_owner_short_of_movement_on_a_later_frame_keeps_its_destination() {
+    let (mut g, _) = conquest_fixture();
+    // The road is judged here, not a raider's reach.
+    g.at_war.clear();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let open = |g: &Game, pos: Pos| {
+        let tile = &g.map.tiles[&pos];
+        !g.rules.is_water(tile) && g.rules.is_passable(tile) && g.units_at(pos).is_empty()
+    };
+    let start = g
+        .wdisk(home, 2)
+        .into_iter()
+        .filter(|pos| *pos != home && open(&g, *pos))
+        .min()
+        .expect("open land beside the capital");
+    for (kind, unit) in [(Kind::Settle, "settler"), (Kind::Improve, "builder")] {
+        let mut g = g.clone();
+        let uid = g.spawn_test_unit(unit, 0, start);
+        let (site, next) = g
+            .wdisk(start, 6)
+            .into_iter()
+            .filter(|pos| g.wdist(*pos, start) >= 3 && open(&g, *pos))
+            .filter_map(|pos| Some((pos, g.route_step(uid, pos, 0)?)))
+            .find(|(_, next)| open(&g, *next))
+            .expect("a site with an open road");
+        g.map.tiles.get_mut(&next).unwrap().feature = Some(crate::name!("forest"));
+        let mut ai = AdvancedAi::new();
+        ai.enable_commitment_owner_acts();
+        match kind {
+            Kind::Settle => ai.settler_targets.insert(uid, site),
+            _ => ai.builder_targets.insert(uid, site),
+        };
+        let kept = |ai: &AdvancedAi| match kind {
+            Kind::Settle => ai.settler_targets.get(&uid) == Some(&site),
+            _ => ai.builder_targets.get(&uid) == Some(&site),
+        };
+        std::sync::Arc::make_mut(&mut g.host_unit_facts).insert(
+            uid,
+            crate::game::HostUnitFacts {
+                max_moves: Some(2.0),
+                ..Default::default()
+            },
+        );
+        g.units.get_mut(&uid).unwrap().moves_left = 0.5;
+        assert_eq!(
+            g.route_step(uid, site, 0).map(|step| g.can_move(uid, step)),
+            Some(false)
+        );
+        ai.commitment_owners_act(&mut g, 0);
+        assert!(kept(&ai), "{unit}: the destination stands");
+        assert!(!ai.settler_site_is_dead(uid, site));
+        assert!(!ai.builder_avoid.contains_key(&uid));
+        assert_eq!(g.units[&uid].pos, start);
+
+        // The next turn's first frame gives it a full move, and it walks.
+        g.units.get_mut(&uid).unwrap().moves_left = 2.0;
+        ai.commitment_owners_act(&mut g, 0);
+        assert!(kept(&ai), "{unit}: and still stands");
+        assert_ne!(g.units[&uid].pos, start, "{unit}: it walks on");
+    }
+}

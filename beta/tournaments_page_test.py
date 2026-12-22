@@ -282,7 +282,8 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual([(t["name"], t["size"]) for t in waiting["scheduled"]], [("Bench", None)])
         for piece in ('t.size == null ? (over ? "" : " · indefinite") : " of " + t.size',
                       't.size == null ? "Indefinite" : plural(t.size, "game", "games")',
-                      'if (bench(t.benchmark)) body.append(bench(t.benchmark));',
+                      'const benchTable = bench(t.benchmark);',
+                      'if (benchTable) body.append(benchTable);',
                       'el("p", "tour-latest-title", "Win rate by level")'):
             self.assertIn(piece, PAGE)
 
@@ -472,7 +473,8 @@ class TournamentsPage(unittest.TestCase):
         # The page draws it under the strip, for a tournament being played
         # and for one that has finished: the one card draws both.
         for piece in ('const standings = (t) => {', 'el("p", "tour-latest-title", "Wins by player")',
-                      'if (standings(t)) body.append(standings(t));'):
+                      'const standingTable = standings(t);',
+                      'if (standingTable) body.append(standingTable);'):
             self.assertIn(piece, PAGE)
         # The committed T13 counts by player.
         defined = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))
@@ -912,7 +914,8 @@ class TournamentsPage(unittest.TestCase):
             'const link = el("a", "tour-video", "Result video");',
             r'if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(t.video || "")) return null;',
             'link.target = "_blank";',
-            "if (video(t)) about.append(video(t));",
+            "const clip = video(t);",
+            "if (clip) about.append(clip);",
         ):
             self.assertIn(piece, PAGE)
         # The definitions name the three videos the channel has, by number,
