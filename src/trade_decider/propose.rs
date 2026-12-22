@@ -280,6 +280,15 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     }
     // Strategics: our surplus sold, theirs bought where we need it.
     for name in position.strategics.keys() {
+        // A surplus can still be unavailable to this buyer. The host may
+        // refuse the item or trim the quantity while we ask full price.
+        if partner
+            .our_tradeable_resources
+            .as_ref()
+            .is_some_and(|offers| offers.get(name).copied().unwrap_or(0) < STRATEGIC_LOT)
+        {
+            continue;
+        }
         let lot = strategic(name, STRATEGIC_LOT);
         let cost =
             position.cost_of_giving(&Item::Strategic(name.clone(), STRATEGIC_LOT), Some(partner));

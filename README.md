@@ -4,16 +4,15 @@ On a quest to fix Civ 6 AI
 
 All for fun. Everything is free, open source, and runs locally. Only ask is that you don't use AI against other players in multiplayer online.
 
-CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/chronology/).
+CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/).
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
 <a id="play-against-civvisai-agents-in-civ-6"></a>
 
 ## Battle CIVVIS AI in Civ 6
 
-[**CIVVIS Rivals for Steam Workshop**](docs/CIV6_WORKSHOP.md) packages five
-CIVVIS strategies for normal computer opponents. Everything runs inside Civ VI.
-The build is available for testing. A public listing is pending.
+[**CIVVIS Rivals for Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
+CIVVIS strategies as normal single-player computer opponents inside Civ VI (public beta).
 
 **Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.
 
@@ -23,7 +22,7 @@ It's not a polished process yet but roughly:
 
 [Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.
 
-At present (12/15/26), it's probably the most fun for Lv 7 Immortal players.
+At present, it's probably the most fun for Lv 7 Immortal players.
 
 (I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
 

@@ -169,8 +169,10 @@ Each new item still needs a subscribed play test of its own.
 3. **A quick game** (#6367; in the download since the rebuild of
    2026-12-04). The window's first choice, "Quick game: it starts by itself",
    is the default, and with it there is nothing more to press: Civilization
-   VI opens its Hot Seat setup page, sets it to our single-player game,
-   confirms it, seats CIVVIS in the five rows under yours and starts. The
+   VI opens its Hot Seat setup page, applies the selected preset (originally
+   the 6P Small Continents Online ladder table below, or **Crowded 7/4P
+   Pangaea** in the current menu), confirms it, seats CIVVIS in the opponent
+   rows under yours, and starts. Under the original 6P Continents preset the
    game you get is said under the choice before you press Play: 6 players on
    a Small Continents map at Online speed, every row at Deity, no game modes,
    with a random leader for you (Gathering Storm rules), and CIVVIS seats

@@ -1768,30 +1768,44 @@
         // The spans some game was still being played in: the rest are empty.
         const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
 
-        const tools = el("div", "civ-tools");
-        const slotSeg = el("div", "civ-seg");
-        slotSeg.setAttribute("role", "group");
-        slotSeg.setAttribute("aria-label", "Filter cards by slot type");
-        for (const [id, label] of [["all", "All"], ...Object.entries(SLOTS)]) {
-          const b = el("button", "", label);
-          b.type = "button";
-          b.setAttribute("aria-pressed", String(filterState.cardSlot === id));
-          b.addEventListener("click", () => { filterState.cardSlot = id; cardsChart(); });
-          slotSeg.append(b);
+        // Mount the slot filter + search input once so typing never rebuilds the input or drops IME/focus.
+        let tools = host.querySelector(":scope > .civ-tools");
+        let body = host.querySelector(":scope > [data-cards-body]");
+        if (!tools || !body) {
+          tools = el("div", "civ-tools");
+          const slotSeg = el("div", "civ-seg");
+          slotSeg.setAttribute("role", "group");
+          slotSeg.setAttribute("aria-label", "Filter cards by slot type");
+          for (const [id, label] of [["all", "All"], ...Object.entries(SLOTS)]) {
+            const b = el("button", "", label);
+            b.type = "button";
+            b.dataset.slot = id;
+            b.setAttribute("aria-pressed", String(filterState.cardSlot === id));
+            b.addEventListener("click", () => { filterState.cardSlot = id; cardsChart(); });
+            slotSeg.append(b);
+          }
+          const search = el("input", "civ-search");
+          search.type = "search";
+          search.placeholder = "Filter policy cards…";
+          search.setAttribute("aria-label", "Filter policy cards by name");
+          search.value = filterState.cardQuery;
+          search.addEventListener("input", () => {
+            filterState.cardQuery = search.value;
+            cardsChart();
+          });
+          tools.append(slotSeg, search);
+          body = el("div");
+          body.dataset.cardsBody = "";
+          host.replaceChildren(tools, body);
+        } else {
+          for (const b of tools.querySelectorAll("button[data-slot]")) {
+            b.setAttribute("aria-pressed", String(b.dataset.slot === filterState.cardSlot));
+          }
         }
-        const search = el("input", "civ-search");
-        search.type = "search";
-        search.placeholder = "Filter policy cards…";
-        search.setAttribute("aria-label", "Filter policy cards by name");
-        search.value = filterState.cardQuery;
-        search.addEventListener("input", () => {
-          const pos = search.selectionStart;
-          filterState.cardQuery = search.value;
-          cardsChart();
-          const next = host.querySelector("input.civ-search");
-          if (next) { next.focus(); if (pos != null) next.setSelectionRange(pos, pos); }
-        });
-        tools.append(slotSeg, search);
+        if (!listed.length) {
+          body.replaceChildren(el("p", "civ-none", q ? "No policy cards match “" + filterState.cardQuery.trim() + "”." : "No policy cards match the current filter."));
+          return;
+        }
 
         const table = tipsIn(el("table", "civ-heat"));
         const head = el("tr");
@@ -1879,10 +1893,10 @@
           keyRow.append(span);
         }
         keyRow.append(el("span", "", "A cell’s figure is the win rate; faint under " + FEW + " games."));
-        const parts = [tools, scroll, keyRow];
+        const parts = [scroll, keyRow];
         const button = !q && filterState.cardSlot === "all" ? more("cards", listed.length, filtered.length, "only the cards slotted in " + FEW + " games or more", cardsChart) : null;
         if (button) parts.push(button);
-        host.replaceChildren(...parts);
+        body.replaceChildren(...parts);
       };
 
       // The techs: a row a tech, its place in `PT.techs`, its games and
@@ -1927,20 +1941,28 @@
         sub.textContent = plural(T.games, "game", "games") + " · "
           + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the techs whose early games won most over their later ones first" }[key]
           + ". The bar is the middle half of the games’ places in the order, the mark the middle game.";
-        const techTools = el("div", "civ-tools");
-        const techSearch = el("input", "civ-search");
-        techSearch.type = "search";
-        techSearch.placeholder = "Filter techs…";
-        techSearch.setAttribute("aria-label", "Filter technologies by name");
-        techSearch.value = filterState.techQuery;
-        techSearch.addEventListener("input", () => {
-          const pos = techSearch.selectionStart;
-          filterState.techQuery = techSearch.value;
-          techsChart();
-          const next = host.querySelector("input.civ-search");
-          if (next) { next.focus(); if (pos != null) next.setSelectionRange(pos, pos); }
-        });
-        techTools.append(techSearch);
+        let techTools = host.querySelector(":scope > .civ-tools");
+        let techBody = host.querySelector(":scope > [data-techs-body]");
+        if (!techTools || !techBody) {
+          techTools = el("div", "civ-tools");
+          const techSearch = el("input", "civ-search");
+          techSearch.type = "search";
+          techSearch.placeholder = "Filter techs…";
+          techSearch.setAttribute("aria-label", "Filter technologies by name");
+          techSearch.value = filterState.techQuery;
+          techSearch.addEventListener("input", () => {
+            filterState.techQuery = techSearch.value;
+            techsChart();
+          });
+          techTools.append(techSearch);
+          techBody = el("div");
+          techBody.dataset.techsBody = "";
+          host.replaceChildren(techTools, techBody);
+        }
+        if (!listed.length) {
+          techBody.replaceChildren(el("p", "civ-none", "No techs match “" + filterState.techQuery.trim() + "”."));
+          return;
+        }
         const table = tipsIn(el("table", "civ-techs-table"));
         const head = el("tr");
         for (const [cls, label] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], ["", "Turn"],
@@ -1984,10 +2006,10 @@
         table.append(thead, tbody);
         const scroll = el("div", "civ-scroll");
         scroll.append(table);
-        const parts = [techTools, scroll];
+        const parts = [scroll];
         const button = !tq ? more("techs", listed.length, filtered.length, "the first " + TOP_TECHS, techsChart) : null;
         if (button) parts.push(button);
-        host.replaceChildren(...parts);
+        techBody.replaceChildren(...parts);
       };
       document.querySelector("#civ-techs [data-sorts]").addEventListener("click", (e) => {
         const b = e.target.closest("button");
@@ -2027,6 +2049,7 @@
           const tile = el("div", "civ-tile");
           tile.append(el("span", "civ-tile-label", label), el("span", "civ-tile-value", g ? pct(w / g) : "\u2014"),
             el("span", "civ-tile-sub", "CIVVIS won " + fmt(w) + " of " + plural(g, one, many)));
+          if (g) tile.title = label + ": CIVVIS won " + fmt(w) + " of " + plural(g, one, many) + " (" + pct(w / g) + ")" + ciText(w, g);
           return tile;
         }));
         const noBeliefs = "A self-play seat records whether it founded a religion, not its pantheon or beliefs.";
@@ -2061,9 +2084,14 @@
     // table over every level names the highest level a civ has won at
     // beside it instead.
     const civRow = (i, name, wins, losses, title) => {
+      const n = wins + losses, ci = wilson(wins, n);
       const item = el("li", "rank-row");
       item.dataset.civName = String(name).toLowerCase();
-      item.title = title + ciText(wins, wins + losses);
+      item.dataset.civRate = String(n ? wins / n : 0);
+      item.dataset.civLower = String(ci ? ci[0] : 0);
+      item.dataset.civGames = String(n);
+      item.dataset.civOrig = String(i);
+      item.title = title + ciText(wins, n);
       item.append(el("span", "rank-n", String(i + 1)));
       const label = el("span", "rank-name", name);
       const figure = el("span", "rank-value", (100 * wins / (wins + losses)).toFixed(1) + "%");
@@ -2077,21 +2105,55 @@
       input.type = "search";
       input.placeholder = "Filter civs…";
       input.setAttribute("aria-label", "Filter civilizations");
-      let expanded = false;
-      if (moreBtn) moreBtn.addEventListener("click", () => { expanded = true; });
-      input.addEventListener("input", () => {
-        const q = input.value.trim().toLowerCase();
-        if (!q) {
-          listBox.replaceChildren(...(expanded || !top ? allRows : allRows.slice(0, top)));
-          if (moreBtn) moreBtn.hidden = expanded || !top || allRows.length <= top;
-          return;
+      const sortSeg = el("div", "civ-seg");
+      sortSeg.setAttribute("role", "group");
+      sortSeg.setAttribute("aria-label", "Sort civilizations by");
+      let sortMode = "rate", expanded = false;
+      const emptyNote = el("p", "civ-none", "");
+      emptyNote.hidden = true;
+      const ordered = () => {
+        const copy = allRows.slice();
+        if (sortMode === "lower") {
+          copy.sort((a, b) => Number(b.dataset.civLower) - Number(a.dataset.civLower) || Number(b.dataset.civGames) - Number(a.dataset.civGames) || Number(a.dataset.civOrig) - Number(b.dataset.civOrig));
+        } else if (sortMode === "games") {
+          copy.sort((a, b) => Number(b.dataset.civGames) - Number(a.dataset.civGames) || Number(b.dataset.civRate) - Number(a.dataset.civRate) || Number(a.dataset.civOrig) - Number(b.dataset.civOrig));
         }
-        listBox.replaceChildren(...allRows.filter((item) => item.dataset.civName.includes(q)));
-        if (moreBtn) moreBtn.hidden = true;
-      });
+        return copy;
+      };
+      const apply = () => {
+        const q = input.value.trim().toLowerCase();
+        const sorted = ordered();
+        const matching = q ? sorted.filter((item) => item.dataset.civName.includes(q)) : sorted;
+        const shownRows = q || expanded || !top ? matching : matching.slice(0, top);
+        shownRows.forEach((item, idx) => { item.querySelector(".rank-n").textContent = String(idx + 1); });
+        listBox.replaceChildren(...shownRows);
+        emptyNote.hidden = matching.length > 0;
+        if (!matching.length) emptyNote.textContent = "No civilizations match “" + input.value.trim() + "”.";
+        if (moreBtn) moreBtn.hidden = !!q || expanded || !top || matching.length <= top;
+      };
+      for (const [id, label, tipText] of [
+        ["rate", "Win rate", "Sort by raw win rate"],
+        ["lower", "95% CI low", "Sort by lower bound of the 95% Wilson confidence interval"],
+        ["games", "Games", "Sort by games played"],
+      ]) {
+        const b = el("button", "", label);
+        b.type = "button";
+        b.title = tipText;
+        b.setAttribute("aria-pressed", String(id === sortMode));
+        b.addEventListener("click", () => {
+          if (sortMode === id) return;
+          sortMode = id;
+          for (const other of sortSeg.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === b));
+          apply();
+        });
+        sortSeg.append(b);
+      }
+      if (moreBtn) moreBtn.addEventListener("click", () => { expanded = true; apply(); });
+      input.addEventListener("input", apply);
       const tools = el("div", "civ-tools");
-      tools.append(input);
+      tools.append(input, sortSeg);
       card.insertBefore(tools, listBox);
+      listBox.after(emptyNote);
     };
     const civs = data.civs;
     if (civs && Array.isArray(civs.rows) && civs.rows.length) {

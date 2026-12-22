@@ -1279,6 +1279,38 @@
       const hover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: 0, visibility: "hidden" });
       root.append(hover);
       const slot = x(state.span) - x(0), barW = Math.min(24, Math.max(1, slot - 2));
+      const firstBin = Math.ceil(turnFrom / state.span);
+      let activeBin = null;
+      const showBin = (i, posX, posY) => {
+        if (i < firstBin || i >= s.totals.length) return;
+        activeBin = i;
+        hover.setAttribute("x", x(i * state.span));
+        hover.setAttribute("width", slot);
+        hover.setAttribute("visibility", "visible");
+        const total = s.totals[i];
+        const rows = s.active.filter((v) => s.bins[v][i] > 0).reverse().map((v) => ({
+          colour: colour(v), value: pct1(s.bins[v][i] / s.w.games), name: NAMES[v], n: fmt(s.bins[v][i]),
+        }));
+        rows.push({ colour: "transparent", value: pct1(total / s.w.games), name: onlyVictory ? NAMES[onlyVictory] : worded(chart.total), n: fmt(total) });
+        showTip({ pageX: posX, pageY: posY }, spanName(i, state.span) + " · " + worded(chart.short), rows);
+      };
+      const clearBin = () => { activeBin = null; hover.setAttribute("visibility", "hidden"); hideTip(); };
+      root.setAttribute("tabindex", "0");
+      root.addEventListener("keydown", (event) => {
+        const last = s.totals.length - 1;
+        const firstNonZero = s.totals.findIndex((t, idx) => idx >= firstBin && t > 0);
+        let next = null;
+        if (event.key === "ArrowLeft") next = activeBin == null ? last : Math.max(firstBin, activeBin - 1);
+        else if (event.key === "ArrowRight") next = activeBin == null ? (firstNonZero >= firstBin ? firstNonZero : firstBin) : Math.min(last, activeBin + 1);
+        else if (event.key === "Home") next = firstBin;
+        else if (event.key === "End") next = last;
+        else if (event.key === "Escape") { clearBin(); return; }
+        if (next == null) return;
+        event.preventDefault();
+        const r = root.getBoundingClientRect();
+        showBin(next, r.left + window.scrollX + x(next * state.span) + slot / 2, r.top + window.scrollY + m.t + 16);
+      });
+      root.addEventListener("blur", clearBin);
       s.totals.forEach((total, i) => {
         // A span before the axis opens holds no game (`turnFrom`).
         if (i * state.span < turnFrom) return;
@@ -1304,21 +1336,13 @@
         });
         // The hit area is the whole span, the full height of the plot.
         const hit = svg("rect", { x: x(i * state.span), y: m.t, width: slot, height: height - m.t - m.b, fill: "transparent" });
-        hit.addEventListener("pointermove", (event) => {
-          hover.setAttribute("x", x(i * state.span));
-          hover.setAttribute("width", slot);
-          hover.setAttribute("visibility", "visible");
-          const rows = s.active.filter((v) => s.bins[v][i] > 0).reverse().map((v) => ({
-            colour: colour(v), value: pct1(s.bins[v][i] / s.w.games), name: NAMES[v], n: fmt(s.bins[v][i]),
-          }));
-          rows.push({ colour: "transparent", value: pct1(total / s.w.games), name: onlyVictory ? NAMES[onlyVictory] : worded(chart.total), n: fmt(total) });
-          showTip(event, spanName(i, state.span) + " · " + worded(chart.short), rows);
-        });
-        hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
+        hit.addEventListener("pointermove", (event) => showBin(i, event.pageX, event.pageY));
+        hit.addEventListener("pointerleave", clearBin);
         root.append(hit);
       });
       if (s.med != null) {
-        const mx = Math.round(x(s.med)) + 0.5;
+        // Turn `t` occupies [t - 1, t] along the turnFrom..TURNS axis, so center at t - 0.5.
+        const mx = Math.round(x(s.med - 0.5)) + 0.5;
         root.append(svg("line", { class: "res-median", x1: mx, x2: mx, y1: m.t, y2: height - m.b }));
         const anchor = mx > width - m.r - 44 ? "end" : mx < m.l + 44 ? "start" : "middle";
         const tag = svg("text", { class: "res-median-tag", x: anchor === "end" ? mx - 3 : anchor === "start" ? mx + 3 : mx, y: m.t - 4, "text-anchor": anchor });

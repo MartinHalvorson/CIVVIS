@@ -460,7 +460,8 @@
      with the lines between rows from 2026-11-29 ("shade the lines a bit
      more visible for the elo rankings"). Where the table is
      wider than its card it scrolls sideways under the players' names,
-     which stay at the card's edge. */
+     which stay at the card's edge; a phone shows the column it is ranked by
+     and a list to pick another from. */
   .elo-table { min-width: 0; container: elo-table / inline-size; }
   .elo-table[hidden] { display: none; }
   .elo-table .elo-sub { margin: 2px 0 8px; color: var(--faint); font-size: 12px; line-height: 1.45; }
@@ -590,8 +591,37 @@
   @container elo-table (max-width: 899px) {
     .elo-table td.is-ident small { display: none; }
   }
+  .elo-table .elo-pick, .elo-table .elo-narrow { display: none; }
+  /* A phone. Seventeen columns are five phones wide, and until 2026-12-22 it
+     showed the names, "(none)" and the edge of one figure, with the column
+     the table is ranked by out of sight. It shows that column alone now, or
+     the two the page opens on, with its margins in full, and a list over the
+     table picks another. A player's stars stand under its name. */
   @container elo-table (max-width: 599px) {
-    .elo-table td.is-ident { max-width: 9.5em; }
+    .elo-table .elo-pick { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .elo-table .elo-pick select {
+      flex: 1; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+      background: var(--panel-raised); color: var(--text); font: inherit; font-size: 13px;
+    }
+    .elo-table .elo-pick select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .elo-table .elo-any, .elo-table thead tr, .elo-table .is-cheat, .elo-table tbody td[data-elo-side]:not(.is-sorted) { display: none; }
+    .elo-table thead tr.elo-narrow { display: table-row; }
+    .elo-table thead tr.elo-narrow th { height: auto; padding: 0 4px 4px; font-size: 10.5px; line-height: 1.2; white-space: normal; vertical-align: bottom; }
+    .elo-table thead tr.elo-narrow th.is-ident { padding-left: 6px; }
+    .elo-table th, .elo-table td { padding: 0 4px; }
+    .elo-table tbody td { height: 40px; }
+    .elo-table td.is-ident { max-width: none; font-size: 14px; line-height: 1.2; }
+    .elo-table td.is-ident small[data-stars] { display: block; margin: 1px 0 0; font-size: 0; }
+    .elo-table td.is-ident small[data-stars]::after { content: attr(data-stars); color: var(--text); font-size: 9.5px; letter-spacing: .5px; }
+    .elo-table tbody td[data-elo-side] { width: 27%; border-left: 0; }
+    .elo-table .elo-box { padding: 3px 7px; line-height: 1.15; }
+    .elo-table td.is-none .elo-box, .elo-table td.is-stand .elo-box:not(:has(small)) { line-height: 2.3; }
+    .elo-table td.is-value small { display: block; margin: 0; line-height: 1.15; }
+  }
+  @container elo-table (max-width: 299px) {
+    .elo-table td.is-ident { font-size: 12.5px; }
+    .elo-table th, .elo-table td { padding: 0 2px; }
+    .elo-table .elo-box { padding: 3px 5px; font-size: 13px; }
   }
   /* elo-table: end */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
@@ -799,8 +829,9 @@
              the one table from the slot; until the slot is filled it stays
              hidden. -->
         <div class="elo-table" hidden>
-          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale, in Civilization VI under computer control and in CIVVIS self-play. Any column sorts. Scale of Cheating: a star for each step of AI bonuses, none at Prince to &#9733;&#9733;&#9733;&#9733; at Deity.</p>
+          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale. <span data-elo-by></span> <span class="elo-any">Any column sorts.</span> &#9733; is one step of AI bonuses: none at Prince, &#9733;&#9733;&#9733;&#9733; at Deity.</p>
           <p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span><span class="elo-kind is-level">Classic Firaxis AI</span><span class="elo-kind is-person">Dev</span></p>
+          <label class="elo-pick">Ranked by <select data-elo-pick></select></label>
           <div class="elo-scroll">
             <table aria-label="ELO of every player, in Civilization VI under computer control and in CIVVIS self-play"><thead></thead><tbody></tbody></table>
           </div>
@@ -1414,6 +1445,10 @@
     }
     const rated = (r) => Object.keys(r.at.control).length + Object.keys(r.at.self).length > 0;
     if (![...entries.values()].some(rated)) return;
+    // The colours of the kinds with a row, and no other.
+    for (const kind of ["agent", "level", "person"]) {
+      table.querySelector(".elo-kind.is-" + kind).hidden = ![...entries.values()].some((r) => r.kind === kind);
+    }
     // The mods of Civilization VI's AI (operator 2026-11-27, last in the
     // format: "Mods"): none is rated yet, and the row holds their place.
     const MODS = { kind: "mods", name: "Mods", tilt: "Rated on Home & Tournaments", cheating: null, at: { control: {}, self: {} } };
@@ -1518,7 +1553,27 @@
         names.append(cell);
       });
     }
-    head.append(top, groups, names);
+    // On a phone, one row: over the figures shown, the part they are of.
+    const narrow = el("tr", "elo-narrow");
+    narrow.append(el("th", "is-n"), el("th", "is-ident", "Player"), ...SIDES.map((side) => el("th", "is-" + side, side === "self" ? "Self-play" : sideName[side])));
+    head.append(top, groups, names, narrow);
+    // And the columns as a list, by the part they are of.
+    const pick = table.querySelector("[data-elo-pick]");
+    const option = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
+    const columnName = (column) => column[2].replace(" Online", "") + " · " + column[1];
+    pick.append(option(OPEN, columnName(SELF[0]) + ", both"));
+    for (const side of SIDES) {
+      const part = el("optgroup");
+      part.label = sideName[side];
+      part.append(...columnsOf[side].map((column) => option(side + ":" + column[0], columnName(column))));
+      pick.append(part);
+    }
+    // What the ranking is by, in words: the one it opens on is by two columns.
+    const ranking = (sort) => {
+      const [side, key] = sort.split(":");
+      return sort === OPEN ? "Ranked by " + columnName(SELF[0]) + ": CIVVIS AI by self-play, the Firaxis AI and people by Civilization VI."
+        : "Ranked by " + columnName(columnsOf[side].find((column) => column[0] === key)) + (side === "self" ? " in CIVVIS self-play." : " in Civilization VI.");
+    };
     const cells = (row, r, side, sort) => {
       columnsOf[side].forEach((column, at) => {
         const x = r.at[side][column[0]];
@@ -1566,7 +1621,11 @@
         }
         row.append(rankCell);
         const name = el("td", "is-ident", r.name);
-        if (r.tilt) name.append(el("small", "", r.tilt));
+        if (r.tilt) {
+          const plays = el("small", "", r.tilt);
+          if (r.cheating > 0) plays.dataset.stars = stars(r.cheating);
+          name.append(plays);
+        }
         // Its place on the scale in stars, a star a step (operator
         // 2026-12-10: "lets use stars to denote cheat level"): none is no
         // star and "(none)", a little faint, and a dash is a player whose
@@ -1590,7 +1649,11 @@
         const [side, key] = button.dataset.sort.split(":");
         button.setAttribute("aria-pressed", String(sorted(side, key, sort)));
       }
+      for (const side of SIDES) narrow.querySelector(".is-" + side).hidden = sort !== OPEN && !sort.startsWith(side + ":");
+      pick.value = sort;
+      table.querySelector("[data-elo-by]").textContent = ranking(sort);
     };
+    pick.addEventListener("change", () => show(pick.value));
     for (const button of table.querySelectorAll(".rank-sort")) button.addEventListener("click", () => show(button.dataset.sort));
     show(OPEN);
     // Scrolled sideways, the players' names stay, and their edge is marked
