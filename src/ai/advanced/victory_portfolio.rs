@@ -997,5 +997,8 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(feature = "developer-tools")]
+mod clock_probe;
+
 #[cfg(test)]
 mod tests;

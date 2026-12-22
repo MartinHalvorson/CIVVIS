@@ -1,0 +1,268 @@
+//! Play whole games and write what the victory clocks read on the way beside
+//! how each game really ended, so the clocks can be fitted to the record.
+//!
+//! `cargo run --release --features developer-tools --bin clock_export --
+//! --field site --games 500 --jobs 4 > clocks.jsonl`
+//!
+//! One line a game. `pulse` holds every major's cheap readings for every turn
+//! (`AdvancedAi::victory_clock_pulse`), so a fit can read how fast each seat
+//! has been growing; `samples` holds the parts of every road's clock every
+//! `--every` turns (`AdvancedAi::victory_clock_probe`). The readings are taken
+//! from the authoritative board at the start of the turn, which is the board
+//! a watched table publishes its clocks from.
+//!
+//! Fields (`--field`):
+//! - `site`: the world a first visit to civvis.ai opens on, six majors on a
+//!   Small Continents planet, seated as the watched table seats them
+//!   (`strategies::table`).
+//! - `screen`: the gene screen's board (six majors, 74x46 Continents, nine
+//!   city-states, barbarians at Deity), every seat an independent draw of the
+//!   screenable genes around the deployment genome and a target from the
+//!   screen's mix, and the screen's cycle of victory masks.
+use civvis::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use civvis::game::{Action, Game, GameOptions, VictoryConditions};
+use civvis::rng::Rng;
+use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
+use serde_json::{json, Value};
+use std::io::{self, Write};
+use std::sync::Mutex;
+
+fn option(args: &[String], flag: &str, default: &str) -> String {
+    args.iter()
+        .position(|arg| arg == flag)
+        .map(|index| args.get(index + 1).expect("option needs a value").clone())
+        .unwrap_or_else(|| default.to_string())
+}
+
+fn number<T: std::str::FromStr>(args: &[String], flag: &str, default: &str) -> T {
+    option(args, flag, default)
+        .parse()
+        .unwrap_or_else(|_| panic!("invalid {flag}"))
+}
+
+/// The screen's cycle of victory masks: all lanes, no Diplomatic, no
+/// Diplomatic or Religious, a third of the games each.
+fn screen_victories(seed: u64) -> VictoryConditions {
+    let mut victories = VictoryConditions {
+        science: true,
+        culture: true,
+        religious: true,
+        diplomatic: true,
+        domination: true,
+        score: true,
+    };
+    match seed % 3 {
+        1 => victories.diplomatic = false,
+        2 => {
+            victories.diplomatic = false;
+            victories.religious = false;
+        }
+        _ => {}
+    }
+    victories
+}
+
+/// One screen seat: the universe of engine repairs, then every screenable
+/// gene on with the screen's odds (three in four when the ledger deploys it,
+/// one in four otherwise), and a target from the screen's mix.
+fn screen_seat(seed: u64, seat: usize) -> AdvancedAi {
+    let mut rng = Rng::new(
+        seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(seat as u64)
+            .wrapping_add(0x5EED_6E4E),
+    );
+    let mut ai = AdvancedAi::new();
+    ai.enable_engine_repairs_universe();
+    for gene in civvis::ai::screenable_genes() {
+        let deployed = civvis::ai::ledger_default_on(gene.tag).unwrap_or(gene.universe_on());
+        let on = rng.chance(if deployed { 0.75 } else { 0.25 });
+        if on != gene.universe_on() {
+            if on {
+                (gene.enable)(&mut ai);
+            } else {
+                (gene.disable)(&mut ai);
+            }
+        }
+    }
+    let mix = [
+        None,
+        Some(VictoryTarget::Science),
+        Some(VictoryTarget::Culture),
+        Some(VictoryTarget::Religion),
+        Some(VictoryTarget::Diplomacy),
+        Some(VictoryTarget::Domination),
+        Some(VictoryTarget::Score),
+    ];
+    if let Some(target) = civvis::ai::player::target_for(seed, seat, &mix) {
+        ai.retarget(target);
+    }
+    ai.enable_tournament_ballots();
+    ai
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let flags = [
+        "--games",
+        "--jobs",
+        "--start-seed",
+        "--every",
+        "--field",
+        "--speed",
+        "--difficulty",
+    ];
+    let (pairs, remainder) = args[1..].as_chunks::<2>();
+    assert!(remainder.is_empty(), "every option needs a value");
+    for pair in pairs {
+        assert!(
+            flags.contains(&pair[0].as_str()),
+            "unknown option {}",
+            pair[0]
+        );
+    }
+    let games: usize = number(&args, "--games", "8");
+    let jobs: usize = number(&args, "--jobs", "1");
+    let first_seed: u64 = number(&args, "--start-seed", "20261222000000");
+    let every: u32 = number(&args, "--every", "5");
+    let field = option(&args, "--field", "site");
+    let speed_id = option(&args, "--speed", "online");
+    let difficulty = option(&args, "--difficulty", "prince");
+    assert!(games > 0 && jobs > 0 && every > 0);
+    assert!(matches!(field.as_str(), "site" | "screen"), "unknown field");
+    let speed = GameSpeed::from_id(&speed_id).expect("unknown speed");
+    let output = Mutex::new(io::stdout());
+    civvis::parallel::map(games, jobs, |index| {
+        let seed = first_seed.checked_add(index as u64).expect("seed overflow");
+        let started = std::time::Instant::now();
+        let players = 6;
+        let site = field == "site";
+        let (mut game, mut ais): (Game, Vec<Box<dyn Ai + Send>>) = if site {
+            let size = MapSize::for_players(players);
+            let topology = MapTopology::Planet;
+            let (width, height) = size.dimensions(topology);
+            let game = Game::new_with(GameOptions {
+                map_script: MapScript::Continents,
+                map_topology: topology,
+                map_poles: MapPoles::Poles,
+                difficulty: difficulty.clone(),
+                speed: speed.id().to_string(),
+                randomize_civs: true,
+                ..GameOptions::new(
+                    players,
+                    width,
+                    height,
+                    seed,
+                    speed.turn_limit(),
+                    size.default_city_states,
+                )
+            });
+            let mut ais: Vec<Box<dyn Ai + Send>> = game
+                .players
+                .iter()
+                .map(|p| -> Box<dyn Ai + Send> {
+                    if p.is_minor || p.is_barbarian {
+                        Box::new(BasicAi::new())
+                    } else {
+                        let mut ai = AdvancedAi::new();
+                        ai.enable_site_deployment();
+                        Box::new(ai)
+                    }
+                })
+                .collect();
+            let seats: Vec<usize> = game
+                .players
+                .iter()
+                .filter(|p| !p.is_minor && !p.is_barbarian)
+                .map(|p| p.id)
+                .collect();
+            let table = civvis::strategies::table(seats.len(), game.seed);
+            for (seat, row) in seats.into_iter().zip(table) {
+                ais[seat] = row.build();
+            }
+            (game, ais)
+        } else {
+            let mut game = Game::new_with(GameOptions {
+                map_script: MapScript::Continents,
+                difficulty: difficulty.clone(),
+                barbarian_difficulty: "deity".to_string(),
+                speed: speed.id().to_string(),
+                randomize_civs: true,
+                victory_conditions: screen_victories(seed),
+                ..GameOptions::new(players, 74, 46, seed, speed.turn_limit(), 9)
+            });
+            game.native_competitions = true;
+            let mut seat = 0;
+            let ais: Vec<Box<dyn Ai + Send>> = game
+                .players
+                .iter()
+                .map(|p| -> Box<dyn Ai + Send> {
+                    if p.is_minor || p.is_barbarian {
+                        Box::new(AdvancedAi::new())
+                    } else {
+                        seat += 1;
+                        Box::new(screen_seat(seed, seat - 1))
+                    }
+                })
+                .collect();
+            (game, ais)
+        };
+        let majors: Vec<usize> = game
+            .players
+            .iter()
+            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .map(|p| p.id)
+            .collect();
+        game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));
+        game.set_war_ledger(false);
+        let mut pulse: Vec<Vec<Value>> = vec![Vec::new(); majors.len()];
+        let mut samples = Vec::new();
+        let mut observed_turn = None;
+        while game.winner.is_none() && game.turn <= game.max_turns {
+            if observed_turn != Some(game.turn) {
+                observed_turn = Some(game.turn);
+                for (index, &pid) in majors.iter().enumerate() {
+                    pulse[index].push(json!(AdvancedAi::victory_clock_pulse(&game, pid)));
+                }
+                if game.turn.is_multiple_of(every) {
+                    let seats: Vec<Value> = majors
+                        .iter()
+                        .map(|&pid| AdvancedAi::victory_clock_probe(&game, pid))
+                        .collect();
+                    samples.push(json!({"turn": game.turn, "seats": seats}));
+                }
+            }
+            let pid = game.current;
+            ais[pid].take_turn(&mut game, pid);
+            if game.winner.is_none() && game.current == pid {
+                game.apply(pid, &Action::EndTurn).expect("end turn");
+            }
+        }
+        let victories = game.effective_victory_conditions();
+        let row = json!({
+            "schema": "civvis-clock-v1", "field": field, "seed": seed,
+            "players": majors.len(), "majors": majors,
+            "width": game.map.width, "height": game.map.height,
+            "max_turns": game.max_turns, "speed": game.speed,
+            "difficulty": game.difficulty,
+            "victories": VictoryConditions::NAMES
+                .iter()
+                .filter(|name| victories.is_enabled(name))
+                .collect::<Vec<_>>(),
+            "civs": majors.iter().map(|&pid| game.players[pid].civ.clone()).collect::<Vec<_>>(),
+            "winners": game.winning_players(), "end_turn": game.turn,
+            "victory": game.victory_type,
+            "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
+            "pulse": pulse, "samples": samples,
+        });
+        let mut writer = output.lock().expect("stdout lock");
+        serde_json::to_writer(&mut *writer, &row).expect("write game");
+        writeln!(writer).expect("write newline");
+        writer.flush().expect("flush game");
+        eprintln!(
+            "seed {seed} ended turn {} ({:?}) in {:.1}s",
+            game.turn,
+            game.victory_type,
+            started.elapsed().as_secs_f64()
+        );
+    });
+}
