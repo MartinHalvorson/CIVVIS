@@ -8013,6 +8013,10 @@ CivvisMenus.purchasable = function(city)
 		if g ~= nil then entry.g = g; end
 		if f ~= nil then entry.f = f; end
 	end
+	-- The engine can sell a spreader that this Hot Seat table refuses.
+	-- Use the purchase arm's rule here too so the planner can spend its
+	-- Faith elsewhere. A missing owner leaves the engine menu intact.
+	local owner = cfg.Hotseat == true and try(function() return city:GetOwner(); end) or nil;
 	for row in GameInfo.Units() do
 		local g, f = nil, nil;
 		if row.PurchaseYield == "YIELD_GOLD" then
@@ -8023,7 +8027,10 @@ CivvisMenus.purchasable = function(city)
 		end, false) == true then
 			f = price(CityCommandTypes.PARAM_UNIT_TYPE, row.Hash, faith);
 		end
-		record(row.UnitType, g, f);
+		if (g ~= nil or f ~= nil)
+			and (owner == nil or not CivvisHotseatSpreaderRefused(owner, city, row.UnitType)) then
+			record(row.UnitType, g, f);
+		end
 	end
 	for row in GameInfo.Buildings() do
 		local g, f = nil, nil;
