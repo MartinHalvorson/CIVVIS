@@ -1605,6 +1605,13 @@ flip or turn off an incumbent that reads harmful there at z ≤ −3, and over 9
 of the genome the batch played stays on. The ledger keeps every flip and its z
 in `rules.retained_selection_note`.
 
+**One floor decides** (2026-12-22). `genes.py write` can also be handed a
+finished genome to keep (`--preserve-deployment-defaults`
+`--retained-deployment-genome`). When its note says the evidence floor chose it,
+the genome handed in is not used and `tools/evidence_floor.py` chooses here.
+#8454 carried a three-report selection and undid all six flips #8451 had made
+from 202,588 games twelve minutes earlier.
+
 **Why twenty batches and not the three the ranking shows** (2026-12-22). A
 gene's effect hardly moves with the code around it: over the 140 published
 batches with a date, the true win effects of two batches agree at 0.97 a day
