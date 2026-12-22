@@ -3301,6 +3301,34 @@ add `--genes …` to screen.) The Lv 7 corpus above was 4p Tiny Pangaea —
 `--players 4 --rival-chairs 3 --width 60 --height 38 --city-states 6 --map
 pangaea` — for re-reading it.
 
+**The live duel** (2026-12-22). `--rivals` seats a two-player game too: one
+rival chair and one measured seat, which changes chairs with the game index.
+It asked for three players until then, so the live 2-player setup (Pangaea
+Duel, only Conquest and Score on) had no screen, while the live seat stood at
+2 of 40 there against RHAI v5. The recipe:
+
+```
+gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
+  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace \
+  --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 \
+  --victories domination,score --target-mix domination,civvis \
+  --difficulty-rotate prince:1,king:1 --out rows.jsonl
+```
+
+With `--deployment-genome`, 30 games a level (seeds 61000000+), against the 40
+live RHAI v5 duels that ended 2026-12-20 to 2026-12-21:
+
+| Level | Screen wins | Live wins | Screen: lost to Domination | Live: lost to Conquest |
+|---|---|---|---|---|
+| Deity | 0 of 30 | 0 of 16 | 25 of 30 | 13 of 16 |
+| Emperor | 0 of 30 | 0 of 7 | 25 of 30 | 6 of 7 |
+| Prince | 14 of 30 | 2 of 5 | 1 of 16 losses | 3 of 3 losses (one recorded as an elimination) |
+
+The seat never won at Emperor or above, so screen wins at Prince and King.
+⚠ At Prince the ending differs: the screen's rival mostly wins on Score, the
+live one by taking the capital, so a gene that only defends the capital reads
+weaker here than it would live.
+
 **`--trace`** writes every major's economy at turns 10–100 by tens, 125, 150,
 175, 200 and 225 onto its row as `trace` (cities, population, the five yields
 with the rung's handicap, tourism, domestic and foreign tourists, techs,
