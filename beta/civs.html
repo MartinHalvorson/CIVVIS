@@ -652,10 +652,11 @@
   .civ-settlement .civ-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   @media (max-width: 799px) { .civ-settlement .civ-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 479px) { .civ-tiles, .civ-settlement .civ-tiles { grid-template-columns: minmax(0, 1fr); } }
-  .civ-tile { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
+  .civ-tile { display: grid; align-content: start; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 45%), var(--panel); box-shadow: var(--shadow-card); }
   .civ-tile-label { color: var(--muted); font-size: 13px; font-weight: 600; }
   .civ-tile-value { color: #fff; font-size: 30px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .civ-tile-sub { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .civ-tile.is-few .civ-tile-value { color: var(--muted); }
 
   /* A win rate per belief (operator: "a win rate for each pantheon belief
      and a win rate for each religion first belief"): a row per belief, best
@@ -898,13 +899,13 @@
           <div class="res-side-name">
             <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;5</p>
             <h2 class="res-side-title" id="civ-capital-title">Win rate by capital settlement turn</h2>
-            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all recorded difficulties combined</p>
+            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all difficulties. Par is what each turn&#8217;s mix of difficulties would win.</p>
           </div>
         </header>
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. Par is the win rate these games would have had if each had won as often as all the games here at its own level: the levels are not spread evenly over the turns, and an easier level is won more often. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -1220,15 +1221,18 @@
     const shown = [];
 
     // The record has one bucket per capital settlement turn at Online
-    // speed, pooled across difficulties and independent of later filters.
+    // speed, pooled across difficulties and independent of later filters,
+    // with the win rate its games' difficulties alone would give it (`par`).
     const capital = data.games?.capital_settlement;
     if (capital) {
       const tiles = document.getElementById("civ-capital-tiles");
-      for (const [turn, { games, wins }] of Object.entries(capital)) {
-        const tile = el("div", "civ-tile");
+      for (const [turn, { games, wins, par }] of Object.entries(capital)) {
+        const tile = el("div", "civ-tile" + (games < 10 ? " is-few" : ""));
         tile.append(el("span", "civ-tile-label", "Turn " + turn),
           el("span", "civ-tile-value", games ? (100 * wins / games).toFixed(1) + "%" : "\u2014"),
           el("span", "civ-tile-sub", games ? plural(wins, "win", "wins") + " in " + plural(games, "game", "games") : "No recorded games"));
+        if (games && typeof par === "number") tile.append(el("span", "civ-tile-sub", "Par " + (100 * par).toFixed(1) + "%"));
+        if (games) tile.title = "Turn " + turn + ": CIVVIS won " + fmt(wins) + " of " + plural(games, "game", "games") + ciText(wins, games) + ".";
         tiles.append(tile);
       }
       document.getElementById("civ-capital-settlement").hidden = false;

@@ -1247,6 +1247,27 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
     }
 
 
+def level_pars(settled: dict[tuple[int, int], list[int]]) -> dict[int, dict]:
+    """The capital's founding turns, 1 through 5, each with its `games` and
+    `wins` over every level and its `par`: the win rate those games would have
+    had if each had won as often as all the counted games at its own level.
+    The levels are not dealt evenly to the turns, and a Prince game is won
+    several times as often as a Deity one, so a turn's rate alone says as much
+    of which levels it was played at as of the turn. `None` with no game."""
+    levels: dict[int, list[int]] = {}
+    for (_, level), (games, wins) in settled.items():
+        tally = levels.setdefault(level, [0, 0])
+        tally[0] += games
+        tally[1] += wins
+    out = {}
+    for turn in CAPITAL_TURNS:
+        held = {level: tally for (at, level), tally in settled.items() if at == turn}
+        games = sum(tally[0] for tally in held.values())
+        expected = sum(tally[0] * levels[level][1] / levels[level][0] for level, tally in held.items())
+        out[turn] = {"games": games, "wins": sum(tally[1] for tally in held.values()), "par": round(expected / games, 4) if games else None}
+    return out
+
+
 def game_rows(
     source: pathlib.Path, rows: list[dict], held: dict[str, dict], invaded: dict[str, int] | None = None
 ) -> dict | None:
@@ -1268,7 +1289,8 @@ def game_rows(
     level, those without a reading among them. `capital_settlement` pools
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
-    Online speed."""
+    Online speed, and beside each turn's games and wins its `par`
+    (`level_pars`)."""
     games = finished_games(rows)
     if not games:
         return None
@@ -1306,7 +1328,7 @@ def game_rows(
 
     counted = []
     finished: dict[str, int] = {}
-    capital_settlement = {turn: {"games": 0, "wins": 0} for turn in CAPITAL_TURNS}
+    settled: dict[tuple[int, int], list[int]] = {}
     for key, tags, won, day, level in games:
         reached = marks.get(key) or {}
         # ⭐ Only games against Firaxis' own AI (2026-12-08). T12 plays our
@@ -1327,9 +1349,9 @@ def game_rows(
         cities = found.get("cities") or []
         turn = capital_turns.get(key)
         if turn is not None and tags and opening_speeds.get(tags[0], (None, None))[0] == "GAMESPEED_ONLINE":
-            tally = capital_settlement[turn]
-            tally["games"] += 1
-            tally["wins"] += int(won)
+            tally = settled.setdefault((turn, level), [0, 0])
+            tally[0] += 1
+            tally[1] += int(won)
         religion = found.get("religion") or {}
         on = next((switched[tag] for tag in tags if tag in switched), None)
         counted.append((day, tags, [
@@ -1367,7 +1389,7 @@ def game_rows(
         "blocks": dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]),
         "rows": out,
         "finished": finished,
-        "capital_settlement": capital_settlement,
+        "capital_settlement": level_pars(settled),
         "level": OPENING_LEVEL,
         "targets": TARGET_NAMES,
     }

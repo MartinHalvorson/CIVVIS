@@ -621,11 +621,21 @@ class TheRecord(unittest.TestCase):
             repo = ledger(scratch, rows, runs)
             out = civs_page.game_rows(repo, rows, held)
         self.assertEqual(out["capital_settlement"], {
-            1: {"games": 3, "wins": 2}, 2: {"games": 1, "wins": 0},
-            3: {"games": 1, "wins": 1}, 4: {"games": 1, "wins": 0},
-            5: {"games": 1, "wins": 1},
+            # Deity won 3 of its 5 games here and Emperor 1 of its 2.
+            1: {"games": 3, "wins": 2, "par": round((0.6 + 0.6 + 0.5) / 3, 4)}, 2: {"games": 1, "wins": 0, "par": 0.5},
+            3: {"games": 1, "wins": 1, "par": 0.6}, 4: {"games": 1, "wins": 0, "par": 0.6},
+            5: {"games": 1, "wins": 1, "par": 0.6},
         })
 
+    def test_a_turn_s_par_is_what_its_levels_alone_would_win(self):
+        # Turn 1 looks three times as good as turn 2, and is not: it was
+        # played at Prince, and at each level the two turns won alike.
+        settled = {(1, 4): [90, 45], (1, 8): [10, 1], (2, 4): [10, 5], (2, 8): [90, 9]}
+        out = civs_page.level_pars(settled)
+        self.assertEqual((out[1], out[2]), ({"games": 100, "wins": 46, "par": 0.46}, {"games": 100, "wins": 14, "par": 0.14}))
+        self.assertEqual(out[3], {"games": 0, "wins": 0, "par": None})
+        self.assertEqual(list(out), list(civs_page.CAPITAL_TURNS))
+        self.assertIn('"Par " + (100 * par).toFixed(1) + "%"', PAGE)
 
     def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
         count = civs_page.settlers_for_army
