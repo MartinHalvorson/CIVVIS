@@ -4353,10 +4353,9 @@ fn append_work_sale_order(
 // already-visible gap immediately, provided the target accepts it.
 //
 // This is deliberately a finish-line fallback, not a treasury-to-score
-// conversion.  It acts only in the final three host turns, keeps 100 Gold for
-// ordinary emergency purchases, and will never spend more score than the
-// official project gives.  The current tracker—not a guessed opponent total—
-// sets the exact amount required to move strictly ahead.
+// conversion.  It acts only in the final three host turns, within the reserve
+// and the limits `civvis::ai::player::aid` sets.  The current tracker, not a
+// guessed opponent total, sets the amount required to move strictly ahead.
 #[cfg(test)]
 use civvis::ai::player::aid::FINISH_WINDOW as AID_GIFT_FINISH_WINDOW;
 
