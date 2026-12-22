@@ -27387,8 +27387,10 @@ function drawPlanetMini() {
       const paintReach = Math.min(Math.PI - .01, Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
       const towardFloor = Math.cos(paintReach);
       const screen = planetMiniCornerScreen(projection);
-      const batches = new Map();
-      for (const entry of index.entries) {
+      const batches = new Map(), seams = planetMiniSeams(index), {shown} = seams;
+      shown.fill(-1);
+      for (let cell = 0; cell < index.entries.length; cell++) {
+        const entry = index.entries[cell];
         if (projection.kind !== "globe" &&
             dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
         if (!planetMiniCellShows(entry, projection, screen)) continue;
@@ -27396,7 +27398,7 @@ function drawPlanetMini() {
         const packed = ((color[0] + .5) | 0) << 16 | ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
         let batch = batches.get(packed);
         if (!batch) { batch = []; batches.set(packed, batch); }
-        batch.push(entry);
+        batch.push(cell); shown[cell] = packed;
       }
       mx2.save();
       planetMiniClipPath(projection); mx2.clip();
@@ -27413,10 +27415,11 @@ function drawPlanetMini() {
       for (const [packed, cells] of batches) {
         const style = typeof planetMiniRgbStyle === "function" ? planetMiniRgbStyle(packed) : `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
         mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
+        if (planetMiniPatchPath(seams, cells, packed, screen)) { mx2.fill(); mx2.stroke(); continue; }
         for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
           const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
           mx2.beginPath();
-          for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
+          for (let cell = start; cell < end; cell++) planetMiniCellPath(index.entries[cells[cell]], screen);
           mx2.fill(); mx2.stroke();
         }
       }
