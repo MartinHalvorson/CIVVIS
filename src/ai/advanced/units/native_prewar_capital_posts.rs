@@ -65,7 +65,6 @@ impl AdvancedAi {
             || v.diplomatic
             || v.religious
             || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
         {
             return None;
         }
@@ -181,6 +180,26 @@ mod tests {
             taker,
             shooters,
         )
+    }
+
+    /// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+    /// dealt a victory this lobby lacks holds no live target. The capital still
+    /// decides the game.
+    #[test]
+    fn the_local_crossbows_stay_whatever_the_seat_aims_at() {
+        let (g, mut ai, _, _, [held, _, _]) = ulundi();
+        for target in [
+            Some(VictoryTarget::Score),
+            Some(VictoryTarget::Science),
+            None,
+        ] {
+            ai.victory_target = target;
+            assert_eq!(
+                ai.native_prewar_capital_post_owner(&g, 0, held),
+                Some((HOME, 1)),
+                "{target:?}"
+            );
+        }
     }
 
     #[test]

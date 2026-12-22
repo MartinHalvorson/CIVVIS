@@ -910,3 +910,22 @@ fn the_wartime_floor_does_not_block_the_only_known_defender_without_its_native_e
         assert_eq!(game.units[&game.player_unit_ids(0)[0]].kind, "courser");
     }
 }
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn a_denouncing_rival_is_read_whatever_the_seat_aims_at() {
+    let (g, _, mut ai) = native_denounced_duel();
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        ai.victory_target = target;
+        assert!(
+            ai.native_duel_denounced_capital_rival(&g, 0).is_some(),
+            "{target:?}"
+        );
+    }
+}

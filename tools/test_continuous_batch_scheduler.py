@@ -2206,6 +2206,43 @@ class PrebuiltSource(unittest.TestCase):
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
 
+    def test_a_boundary_that_waited_starts_the_next_prebuild_earlier(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"):
+            root = Path(temporary)
+            learned, learn = scheduler.learned_prebuild_lead, scheduler.learn_prebuild_lead
+            self.assertEqual(learned(root), 3_600.0)
+            # Fourteen minutes of idle workers was forty-two in the background.
+            self.assertEqual(learn(root, waited=840.0, ready_for=0.0), 6_120.0)
+            self.assertEqual(learned(root), 6_120.0)
+            # A boundary an hour and a half out is now inside the lead.
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=None,
+                                           spawn=lambda command, log: spawned.append(command))
+            self.assertIsNotNone(builder.poll(root, self.playing(400, 1_000, 60)))
+            # Ready within the margin, it is right; ready long before, it gives
+            # half the excess back, and never falls below the floor.
+            self.assertEqual(learn(root, waited=0.0, ready_for=600.0), 6_120.0)
+            self.assertEqual(learn(root, waited=0.0, ready_for=2_100.0), 5_520.0)
+            self.assertEqual(learn(root, waited=0.0, ready_for=36_000.0), 3_600.0)
+            self.assertEqual(learn(root, waited=3_600.0, ready_for=0.0),
+                             scheduler.PREBUILD_LEAD_MAX_SECONDS)
+            for unreadable in ("", "[]", '{"lead_seconds": true}', '{"lead_seconds": "9"}'):
+                (root / scheduler.PREBUILD_LEAD_NAME).write_text(unreadable, encoding="utf-8")
+                self.assertEqual(learned(root), 3_600.0)
+
+    def test_the_boundary_records_the_lead_it_needed(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"), self.git():
+            root = Path(temporary)
+            held = iter([True, True, False])
+            clock = iter([0.0, 0.0, 840.0])
+            self.prebuilt(root)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: next(held)), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background", return_value=0), \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: next(clock)), \
+                    mock.patch.object(scheduler.time, "sleep"):
+                self.assertIsNotNone(scheduler.adopt_prebuilt_source(root))
+            self.assertEqual(scheduler.learned_prebuild_lead(root), 6_120.0)
+
     def test_a_wrappers_prebuild_runs_through_the_wrapper(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2798,11 +2835,27 @@ class PublicationMetadata(unittest.TestCase):
             scheduler.reporting_write_command("docs/gene_screens/example.json"),
             [
                 sys.executable, "tools/genes.py", "write",
-                "--reselect-deployment-defaults",
+                "--reselect-deployment-defaults", "--evidence-floor",
                 "--reporting-batch",
                 "docs/gene_screens/example.json",
             ],
         )
+
+    def test_the_publication_body_says_what_the_default_genome_changed_to(self):
+        batch = {"id": "b", "complete_games": 1, "complete_seats": 6, "wins": 1,
+                 "source": {"commit": "c", "binary_sha256": "s"}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertIsNone(scheduler.selection_note(root))
+            (root / "docs").mkdir()
+            (root / "docs/gene_ledger.json").write_text(json.dumps({"rules": {
+                "deployment_genome": ["kept", "new"], "prior_deployment_genome": ["gone", "kept", "left"],
+                "retained_selection_note": "Why."}}), encoding="utf-8")
+            note = scheduler.selection_note(root)
+        self.assertEqual(note, "**Default genome 3 -> 2** (+1/-2). Why.")
+        said = {"machine": "m", "agent": "a", "coordinated": "none", "computer": "c"}
+        self.assertIn(note, scheduler.publication_body(batch, "r.json", selection=note, **said).splitlines())
+        self.assertNotIn("Default genome", scheduler.publication_body(batch, "r.json", **said))
 
     def test_the_guard_knows_every_path_genes_py_write_records(self):
         """⭐ The allowed set is DERIVED from the writers, not restated here.

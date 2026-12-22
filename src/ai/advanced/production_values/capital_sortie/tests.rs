@@ -114,3 +114,19 @@ fn a_faster_quoted_anti_tank_crew_releases_the_air_queue() {
     quote(&mut g, cid, "at_crew", 6.0);
     assert!(holds(&g, &ai, cid));
 }
+
+/// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
+/// dealt a victory this lobby lacks holds no live target. The capital still
+/// decides the game.
+#[test]
+fn the_paid_sortie_keeps_its_place_whatever_the_seat_aims_at() {
+    let (g, mut ai, cid, _, _) = fixture();
+    for target in [
+        Some(VictoryTarget::Score),
+        Some(VictoryTarget::Science),
+        None,
+    ] {
+        ai.victory_target = target;
+        assert!(holds(&g, &ai, cid), "{target:?}");
+    }
+}

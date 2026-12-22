@@ -247,7 +247,7 @@ fn war_and_a_third_major_close_the_claim() {
 
 #[test]
 fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
-    let (mut g, cid, _) = bargain_board();
+    let (mut g, cid, item) = bargain_board();
     g.cities.get_mut(&cid).unwrap().queue.clear();
     let on = domination(true);
     assert_eq!(
@@ -258,10 +258,12 @@ fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
         cid,
         crate::rules::Yields {
-            production: 5.0,
+            production: 1.0,
             ..Default::default()
         },
     );
+    let turns = g.item_remaining_cost_for_city(0, cid, &item) / g.city_yields(cid).production;
+    assert!(turns > DUEL_WONDER_TURNS, "fixture: {turns:.1} turns");
     assert_eq!(on.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
 }
 
@@ -306,5 +308,83 @@ fn an_older_wonder_opens_when_the_host_offers_it() {
     assert!(
         value(&off, &g, cid, &item) <= -10_000.0,
         "without the gene a Domination seat still refuses it"
+    );
+}
+
+/// The live duel lobby: only Conquest or the tally ends the game.
+fn conquest_or_score_lobby(g: &mut Game) {
+    g.victory_conditions.domination = true;
+    g.victory_conditions.score = true;
+    g.victory_conditions.science = false;
+    g.victory_conditions.culture = false;
+    g.victory_conditions.religious = false;
+    g.victory_conditions.diplomatic = false;
+}
+
+fn with_rule(mut ai: AdvancedAi) -> AdvancedAi {
+    ai.enable_live_wonder_race();
+    ai.enable_duel_peace_takes_the_bargain_wonders();
+    ai
+}
+
+/// `stalled-conquest-takes-science` turns a quiet Domination duel to Score at
+/// turn 62, and a lane the lobby switched off leaves no target at all. Both
+/// need the tally's wonders as much as the Domination seat did.
+#[test]
+fn a_score_or_untargeted_seat_claims_the_wonder_when_only_the_tally_is_left() {
+    let (mut g, cid, item) = bargain_board();
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    for ai in [
+        with_rule(AdvancedAi::targeting(VictoryTarget::Score)),
+        with_rule(AdvancedAi::new()),
+    ] {
+        assert!(
+            !ai.duel_peace_bargain_wonders(&g, 0),
+            "another victory is open: the Domination target is still needed"
+        );
+        let mut duel = g.clone();
+        conquest_or_score_lobby(&mut duel);
+        assert!(ai.duel_peace_bargain_wonders(&duel, 0));
+        ai.claim_duel_bargain_wonder(&mut duel, 0, &plan());
+        assert_eq!(duel.cities[&cid].queue.first(), Some(&item));
+    }
+}
+
+#[test]
+fn war_closes_the_claim_for_a_score_seat_too() {
+    let (mut g, cid, _) = bargain_board();
+    conquest_or_score_lobby(&mut g);
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    g.at_war.insert((0, 1));
+    let ai = with_rule(AdvancedAi::targeting(VictoryTarget::Score));
+    assert!(!ai.duel_peace_bargain_wonders(&g, 0));
+    ai.claim_duel_bargain_wonder(&mut g, 0, &plan());
+    assert!(g.cities[&cid].queue.is_empty());
+}
+
+/// Every working city may race one: a wonder in another queue does not close
+/// the claim, and a city under a third of the best one stays out.
+#[test]
+fn a_second_city_may_race_beside_the_first() {
+    let (mut g, cid, item) = bargain_board();
+    let on = domination(true);
+    let other = g
+        .player_city_ids(0)
+        .into_iter()
+        .find(|other| *other != cid)
+        .expect("the board holds three cities");
+    g.cities.get_mut(&other).unwrap().queue = vec![Item::Wonder {
+        wonder: crate::name!("stonehenge"),
+        pos: g.cities[&other].pos,
+    }];
+    assert_eq!(
+        on.duel_bargain_wonder_item(&g, 0, cid, &plan())
+            .map(|(offered, _)| offered),
+        Some(item)
+    );
+    assert!(AdvancedAi::duel_wonder_city(&g, 0, cid));
+    assert!(
+        !AdvancedAi::duel_wonder_city(&g, 0, other),
+        "the small city makes under a third of the capital's Production"
     );
 }

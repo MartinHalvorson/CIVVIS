@@ -110,8 +110,16 @@ walls went 100, 26, 0 on t58-59 and the city fell at t60 to a Spearman. Our
 Archers fired three times in six turns, every shot from the one Archer alone
 on its tile. The three on the centre received no order but the bridge's
 default hold, and the host refused every Fortify, Alert and Skip it sent
-them. `shooters-man-the-capital` (armed) calls a shooter on the capital's
-centre, finds no legal shot for it, and holds it there for the turn.
+them. `shooters-man-the-capital` (armed until 2026-12-22) calls a shooter on
+the capital's centre, finds no legal shot for it, and holds it there for the
+turn.
+
+**2026-12-22: `shooters-man-the-capital` left the live list.** It held about a
+quarter of the soldier-turns near falling cities, and the capital fell as often
+with it as without. 600 paired six-player Deity maps against RHAI v5 on the
+live genome, half to turn 120 and half to turn 150: without it 82.5% of seats
+were alive at the end against 77.5%, and lost 1.38 cities a game against 1.53.
+The table below was written while it was armed.
 
 **Attrition (summary.combat).** Kills per loss, over the 244 Deity summaries: eliminated 1.25, games that lost a city and survived 1.62, games that lost no city 2.9. Damage dealt
 per damage taken: 0.80, 0.93, 1.15.
