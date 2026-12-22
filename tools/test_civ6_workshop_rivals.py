@@ -420,12 +420,15 @@ class RivalsBuild(unittest.TestCase):
         path = install.MOD_SOURCE / "workshop_rivals_test.lua"
         rt.execute(path.read_text(encoding="utf-8"))
 
+    @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
+    def test_a_trial_build_plays_by_the_same_rules(self):
+        rt = LuaRuntime()
+        rt.globals().built = rt.table_from(
+            {**rivals.trial_files(), "CivvisSetup.sql": rivals.files()["CivvisSetup.sql"]})
+        rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
+
     def test_a_trial_build_is_the_same_mod_and_shares_no_name(self):
         published, trial = rivals.files(), rivals.trial_files()
-        # Every rule check, on the renamed files.
-        rt = LuaRuntime()
-        rt.globals().built = rt.table_from({**trial, "CivvisSetup.sql": published["CivvisSetup.sql"]})
-        rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
         self.assertNotIn(rivals.MOD_ID, "".join(trial.values()))
         self.assertFalse(published.keys() & trial.keys())
         quoted = re.compile(r"""["'](C(?:IVVIS|ivvis|IVTRY)[A-Za-z0-9_]*)["']|ExposedMembers\.(\w+)|GameEvents\.(Civvis\w+)""")
