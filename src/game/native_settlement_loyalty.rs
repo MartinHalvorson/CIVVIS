@@ -39,12 +39,6 @@ struct LensScratch {
     felt_foreign: Vec<f64>,
 }
 
-struct CachedLoyaltyIndexSlot {
-    slot_ptr: usize,
-    _slot_weak: Weak<Vec<u32>>,
-    index: Arc<SettlementLoyaltyIndex>,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct LensCitySource {
     id: u32,
@@ -72,8 +66,6 @@ const SETTLER_LENS_TLS_CAP: usize = 24;
 thread_local! {
     static LENS_SCRATCH: RefCell<LensScratch> = RefCell::new(LensScratch::default());
     static LENS_CITIES_SCRATCH: RefCell<Vec<LensCitySource>> = const { RefCell::new(Vec::new()) };
-    static LOYALTY_INDEX_CACHE: RefCell<[Option<CachedLoyaltyIndexSlot>; 8]> =
-        const { RefCell::new([const { None }; 8]) };
     static SETTLER_LENS_TLS: RefCell<Vec<CachedBoardSettlerLens>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -164,34 +156,7 @@ impl Game {
             .as_ref()
             .is_some_and(|index| index.matches(reading, tile_count))
         {
-            let slot_arc = self.map.tiles.slot_arc();
-            let slot_ptr = Arc::as_ptr(slot_arc) as usize;
-            let from_tls = LOYALTY_INDEX_CACHE.with(|cell| {
-                let Ok(mut slots) = cell.try_borrow_mut() else {
-                    return None;
-                };
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|e| {
-                        e.slot_ptr == slot_ptr && e.index.matches(reading, tile_count)
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    return slots[0].as_ref().map(|e| Arc::clone(&e.index));
-                }
-                let built = Arc::new(SettlementLoyaltyIndex::build(self, reading));
-                slots.rotate_right(1);
-                slots[0] = Some(CachedLoyaltyIndexSlot {
-                    slot_ptr,
-                    _slot_weak: Arc::downgrade(slot_arc),
-                    index: Arc::clone(&built),
-                });
-                Some(built)
-            });
-            *cached = Some(
-                from_tls.unwrap_or_else(|| Arc::new(SettlementLoyaltyIndex::build(self, reading))),
-            );
+            *cached = Some(Arc::new(SettlementLoyaltyIndex::build(self, reading)));
         }
         let index = cached.as_ref().unwrap();
         let plot_idx = match self.map.tiles.index_of(position) {
@@ -523,18 +488,12 @@ impl Game {
         let owned_index = if base_tile_to_plot.is_some_and(|m| m.len() == tile_count) {
             None
         } else {
-            let slot_ptr = Arc::as_ptr(self.map.tiles.slot_arc()) as usize;
-            LOYALTY_INDEX_CACHE.with(|cell| {
-                let Ok(slots) = cell.try_borrow() else {
-                    return None;
-                };
-                slots.iter().find_map(|slot| {
-                    slot.as_ref().and_then(|e| {
-                        (e.slot_ptr == slot_ptr && e.index.matches(base, tile_count))
-                            .then(|| Arc::clone(&e.index))
-                    })
-                })
-            })
+            self.query_memo
+                .settlement_loyalty_index
+                .borrow()
+                .as_ref()
+                .filter(|idx| idx.matches(base, tile_count))
+                .map(Arc::clone)
         };
         let idx_slots: Option<&[u32]> = base_tile_to_plot
             .filter(|m| m.len() == tile_count)

@@ -1598,37 +1598,15 @@ class Drawn(unittest.TestCase):
         # 690px of card in a 1280px window, so there a column's name takes
         # more lines and the cells a little less padding (the scoreboard's
         # own rules, `fair-elo`): the four kinds of game are all in sight
-        # with nothing to scroll, in two columns and in one.
-        for width in (1500, 1280, 1000, 768):
+        # with nothing to scroll, in two columns and in one. A 1100px window
+        # gives it 576px, and a phone 322: until 2026-12-22 both scrolled.
+        for width in (1500, 1280, 1100, 1000, 768, 390, 360):
             with self.subTest(width=width):
                 self.rows(width)
                 fits = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo'), pane = card.querySelector('.fair-elo-scroll');
                   return [pane.scrollWidth <= pane.clientWidth, document.documentElement.scrollWidth <= innerWidth,
                     Math.round(card.querySelector('.fair-elo').getBoundingClientRect().width)]; })()""")
-                self.assertGreaterEqual(fits[2], 600)
                 self.assertEqual(fits[:2], [True, True], f"the table scrolls sideways in a card {fits[2]}px wide")
-        self.assertEqual(self.dev.console, [])
-
-    def test_the_elo_table_scrolls_sideways_inside_its_card(self):
-        # On a phone the table is wider than its card: it scrolls there, the
-        # player's name staying at the card's edge, and the page does not
-        # scroll sideways for it.
-        self.rows(390)
-        moved = self.dev.evaluate("""new Promise(done => {
-          const card = document.getElementById('tour-elo'), pane = card.querySelector('.fair-elo-scroll');
-          const name = () => card.querySelector('tbody tr').children[1];
-          const left = node => Math.round(node.getBoundingClientRect().left);
-          const span = pane.scrollWidth - pane.clientWidth;
-          pane.scrollLeft = span;
-          setTimeout(() => {
-            const after = [span, pane.scrollLeft, left(name()) - left(pane)];
-            pane.scrollLeft = 0;
-            setTimeout(() => done([...after, pane.scrollLeft, card.scrollWidth > card.clientWidth + 1]), 300);
-          }, 300);
-        })""")
-        span, at, name_at, back, spills = moved
-        self.assertGreater(span, 0, moved)
-        self.assertEqual((at, name_at, back, spills), (span, 0, 0, False), moved)
         self.assertEqual(self.dev.console, [])
 
     def test_a_row_of_games_is_labelled_first_and_last(self):
