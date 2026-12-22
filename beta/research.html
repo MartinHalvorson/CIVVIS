@@ -486,11 +486,24 @@
   .res-counted { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .res-counted b { color: #fff; font-weight: 700; }
 
-  /* The legend: a swatch per victory type, in the order of the stack. */
-  .res-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
-  .res-legend li { display: inline-flex; align-items: center; gap: 6px; }
+  /* The legend: a swatch per victory type, in the order of the stack.
+     Clicking a victory isolates it across all four column charts; clicking
+     again restores all victories. */
+  .res-legend { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 10px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
+  .res-legend li { display: inline-flex; align-items: center; }
+  .res-legend button {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px; border: 1px solid transparent; border-radius: 4px;
+    background: transparent; color: var(--text); font: 500 12.5px/1.3 var(--sans); cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  }
+  .res-legend button:hover { background: var(--panel-raised); color: #fff; }
+  .res-legend button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .res-legend button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .res-legend.is-filtered button[aria-pressed="false"] { opacity: 0.42; }
   .res-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
   .res-linekey { width: 16px; height: 2px; border-radius: 1px; flex: none; }
+  .res-median { stroke: rgba(255, 255, 255, 0.72); stroke-width: 1.25; stroke-dasharray: 3 3; pointer-events: none; }
+  .res-median-tag { fill: #fff; font: 600 10.5px var(--sans); font-variant-numeric: tabular-nums; pointer-events: none; }
 
   /* A chart: its title, the counts it is drawn from, and the plot. The plot
      is drawn by the script below at the width it is given. */
@@ -1035,6 +1048,7 @@
     // The benchmark's two tables have no window to choose: each lists its
     // four side by side.
     const state = { windows: { self_play: "7", ai: "30" }, span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    let onlyVictory = null;
     // A sentence for the level chosen: `{level}` is "Lv 4 Prince" and
     // `{rung}` is "Prince".
     const worded = (text) => String(text).replaceAll("{level}", "Lv " + state.level + " " + RUNGS[state.level]).replaceAll("{rung}", RUNGS[state.level]);
@@ -1058,6 +1072,13 @@
     // rounds to it.
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
     const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
+    // 95% Wilson score interval for a win share w / n (z = 1.96).
+    const wilson = (w, n) => {
+      if (!(n > 0)) return null;
+      const z = 1.96, z2 = z * z, p = w / n, d = 1 + z2 / n;
+      const c = (p + z2 / (2 * n)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n)) / d;
+      return [Math.max(0, c - r), Math.min(1, c + r)];
+    };
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
     // "Nov 18–21", or "Oct 25–Nov 21" across a month. A window counted in
@@ -1151,14 +1172,52 @@
     };
 
     // ---- When each victory lands: a stacked column per span, per kind.
+    // Clicking a victory in the legend isolates it across all four charts.
     const legend = document.getElementById("res-legend");
+    const legendButtons = {};
     for (const v of VICTORIES) {
       const item = el("li");
+      const btn = el("button", "");
+      btn.type = "button";
+      btn.dataset.victory = v;
+      btn.setAttribute("aria-pressed", "false");
+      btn.title = "Show only " + NAMES[v] + " victories (click again for all)";
       const swatch = el("span", "res-swatch");
       swatch.style.background = colour(v);
-      item.append(swatch, NAMES[v]);
+      btn.append(swatch, NAMES[v]);
+      btn.addEventListener("click", () => {
+        onlyVictory = onlyVictory === v ? null : v;
+        legend.classList.toggle("is-filtered", !!onlyVictory);
+        for (const [key, b] of Object.entries(legendButtons)) b.setAttribute("aria-pressed", String(onlyVictory === key));
+        hideTip();
+        draw();
+      });
+      legendButtons[v] = btn;
+      item.append(btn);
       legend.append(item);
     }
+    const activeVictories = () => (onlyVictory ? [onlyVictory] : VICTORIES);
+    // Exact median turn across the active victories of a chart (lower middle).
+    const medianTurn = (w, side, active) => {
+      const counts = new Array(TURNS).fill(0);
+      let total = 0;
+      for (const v of active) {
+        const arr = sided(w.victories[v], side);
+        for (let i = 0; i < TURNS && i < arr.length; i++) {
+          const n = Number(arr[i]) || 0;
+          counts[i] += n;
+          total += n;
+        }
+      }
+      if (!total) return null;
+      const target = Math.floor((total - 1) / 2);
+      let seen = 0;
+      for (let i = 0; i < TURNS; i++) {
+        seen += counts[i];
+        if (seen > target) return i + 1;
+      }
+      return null;
+    };
     // A chart's games: per victory the count in each span, and the spans'
     // totals. `games` is the chart's own count (one side's wins, or every
     // victory); a column's height is always a share of `w.games`, every game
@@ -1167,11 +1226,13 @@
     const stacks = (chart) => {
       const w = win(chart.kind);
       if (!w || !w.games) return null;
+      const active = activeVictories();
       const bins = {};
-      for (const v of VICTORIES) bins[v] = binned(sided(w.victories[v], chart.side), state.span);
-      const totals = bins[VICTORIES[0]].map((_, i) => VICTORIES.reduce((s, v) => s + bins[v][i], 0));
-      const games = chart.side === "all" ? w.games : totals.reduce((s, n) => s + n, 0);
-      return { w, bins, totals, games };
+      for (const v of active) bins[v] = binned(sided(w.victories[v], chart.side), state.span);
+      const totals = bins[active[0]].map((_, i) => active.reduce((s, v) => s + bins[v][i], 0));
+      const games = !onlyVictory && chart.side === "all" ? w.games : totals.reduce((s, n) => s + n, 0);
+      const med = medianTurn(w, chart.side, active);
+      return { w, active, bins, totals, games, med };
     };
     const drawStacks = (chart, ymax) => {
       const box = document.getElementById("res-kind-" + chart.id);
@@ -1182,48 +1243,52 @@
       // two charts that split its games by winner have nothing to split.
       box.hidden = !s && chart.kind === "ai" && chart.side !== "all";
       box.querySelector("[data-title]").textContent = worded(chart.head);
+      if (onlyVictory) box.querySelector("[data-title]").textContent += " · " + NAMES[onlyVictory];
       const tally = box.querySelector("[data-count]");
+      const medText = s && s.med != null ? " · med t" + s.med : "";
       tally.textContent = !s ? ""
-        : chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + days(s.w)
-        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + pct(s.games / s.w.games);
+        : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + days(s.w) + medText
+        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + pct(s.games / s.w.games) + medText;
       // Self-play's count of games stands out in big white type, its days
       // after it as before (operator 2026-11-24: "hightlight the civvis self
       // play game count in the chart. 13k is a very solid number").
       if (s && chart.kind === "self_play") {
         tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " · " + days(s.w));
+        if (onlyVictory) tally.append(" · " + NAMES[onlyVictory] + " " + fmt(s.games) + " (" + pct(s.games / s.w.games) + ")");
+        if (s.med != null) tally.append(" · med t" + s.med);
       }
       // A level that has games has them in every window, since a window
       // counts back from the level's own newest game: none here is none yet.
       if (!s) { plot.append(el("p", "is-none", chart.kind === "ai" ? worded("No games against the {level} AI yet.") : "No games of this kind in the window.")); return; }
-      if (!s.games) { plot.append(el("p", "is-none", worded(chart.none))); return; }
-      const width = Math.max(280, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 8, b: 38 };
+      if (!s.games) { plot.append(el("p", "is-none", onlyVictory ? "No " + NAMES[onlyVictory] + " victories in this window." : worded(chart.none))); return; }
+      const width = Math.max(280, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 16, b: 38 };
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
-      const top = VICTORIES.map((v) => NAMES[v] + " " + pct1(s.bins[v].reduce((sum, n) => sum + n, 0) / s.w.games)).join(", ");
-      root.setAttribute("aria-label", worded(chart.label) + ": " + fmt(s.games) + (chart.side === "all" ? "" : " of " + fmt(s.w.games))
-        + " games by the turn they ended, " + top + (chart.side === "all" ? "" : " of the games") + ".");
+      const top = s.active.map((v) => NAMES[v] + " " + pct1(s.bins[v].reduce((sum, n) => sum + n, 0) / s.w.games)).join(", ");
+      root.setAttribute("aria-label", worded(chart.label) + ": " + fmt(s.games) + (chart.side === "all" && !onlyVictory ? "" : " of " + fmt(s.w.games))
+        + " games by the turn they ended, " + top + (s.med != null ? ", median turn " + s.med : "") + ".");
       const { x, y } = frame(root, width, height, m, ymax, (t) => (t === 0 ? "0" : (100 * t).toFixed(t * 100 % 1 ? 1 : 0) + "%"));
       const hover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: 0, visibility: "hidden" });
       root.append(hover);
-      const slot = x(state.span) - x(0), barW = Math.min(24, Math.max(1, slot - 2)), gap = 2;
+      const slot = x(state.span) - x(0), barW = Math.min(24, Math.max(1, slot - 2));
       s.totals.forEach((total, i) => {
         const left = x(i * state.span) + (slot - barW) / 2;
         let base = y(0);
-        const parts = VICTORIES.filter((v) => s.bins[v][i] > 0);
+        const parts = s.active.filter((v) => s.bins[v][i] > 0);
         parts.forEach((v, k) => {
           const h = y(0) - y(s.bins[v][i] / s.w.games);
           const last = k === parts.length - 1;
-          const drawn = last ? h : Math.max(0, h - gap);
-          const yTop = base - h + (last ? 0 : gap);
-          if (drawn > 0.3) {
-            const r = last ? Math.min(4, barW / 2, drawn) : 0;
-            const path = r > 0
-              ? "M" + left + "," + base + "V" + (yTop + r) + "Q" + left + "," + yTop + " " + (left + r) + "," + yTop
-                + "H" + (left + barW - r) + "Q" + (left + barW) + "," + yTop + " " + (left + barW) + "," + (yTop + r) + "V" + base + "Z"
-              : "M" + left + "," + base + "V" + yTop + "H" + (left + barW) + "V" + base + "Z";
-            const seg = svg("path", { d: path });
-            seg.style.fill = colour(v);
-            root.append(seg);
-          }
+          // Keep nonzero slivers visible instead of dropping segments under 2.3px.
+          const sep = last ? 0 : h >= 4 ? 1.5 : h >= 2 ? 0.5 : 0;
+          const drawn = Math.max(0.8, h - sep);
+          const yTop = Math.max(m.t, base - Math.max(h, drawn) + sep);
+          const r = last ? Math.min(4, barW / 2, drawn) : 0;
+          const path = r > 0
+            ? "M" + left + "," + base + "V" + (yTop + r) + "Q" + left + "," + yTop + " " + (left + r) + "," + yTop
+              + "H" + (left + barW - r) + "Q" + (left + barW) + "," + yTop + " " + (left + barW) + "," + (yTop + r) + "V" + base + "Z"
+            : "M" + left + "," + base + "V" + yTop + "H" + (left + barW) + "V" + base + "Z";
+          const seg = svg("path", { d: path });
+          seg.style.fill = colour(v);
+          root.append(seg);
           base -= h;
         });
         // The hit area is the whole span, the full height of the plot.
@@ -1232,15 +1297,23 @@
           hover.setAttribute("x", x(i * state.span));
           hover.setAttribute("width", slot);
           hover.setAttribute("visibility", "visible");
-          const rows = VICTORIES.filter((v) => s.bins[v][i] > 0).reverse().map((v) => ({
+          const rows = s.active.filter((v) => s.bins[v][i] > 0).reverse().map((v) => ({
             colour: colour(v), value: pct1(s.bins[v][i] / s.w.games), name: NAMES[v], n: fmt(s.bins[v][i]),
           }));
-          rows.push({ colour: "transparent", value: pct1(total / s.w.games), name: worded(chart.total), n: fmt(total) });
+          rows.push({ colour: "transparent", value: pct1(total / s.w.games), name: onlyVictory ? NAMES[onlyVictory] : worded(chart.total), n: fmt(total) });
           showTip(event, spanName(i, state.span) + " · " + worded(chart.short), rows);
         });
         hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
         root.append(hit);
       });
+      if (s.med != null) {
+        const mx = Math.round(x(s.med)) + 0.5;
+        root.append(svg("line", { class: "res-median", x1: mx, x2: mx, y1: m.t, y2: height - m.b }));
+        const anchor = mx > width - m.r - 44 ? "end" : mx < m.l + 44 ? "start" : "middle";
+        const tag = svg("text", { class: "res-median-tag", x: anchor === "end" ? mx - 3 : anchor === "start" ? mx + 3 : mx, y: m.t - 4, "text-anchor": anchor });
+        tag.textContent = "med t" + s.med;
+        root.append(tag);
+      }
       const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 3, "text-anchor": "middle" });
       title.textContent = "Online game turn · a column is " + state.span + " turns";
       root.append(title);
@@ -1318,6 +1391,14 @@
             tr.append(td);
           }
           body.append(tr);
+          const par = name === "duel" ? 1 / 2 : PAR;
+          (Array.isArray(row.windows) ? row.windows : []).forEach((w, idx) => {
+            const games = Number(w.games) || 0, wins = Number(w.wins) || 0;
+            const cell = tr.children[idx + 1];
+            if (!cell || games < MIN_GAMES) return;
+            const ci = wilson(wins, games);
+            cell.title = "CIVVIS won " + fmt(wins) + " of " + fmt(games) + " (" + pct1(wins / games) + ", 95% CI " + pct(ci[0]) + "–" + pct(ci[1]) + ") · par " + pct1(par);
+          });
         }
       }
     };
@@ -1336,7 +1417,8 @@
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
         rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
-          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ")");
+          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only");
+        rate.title = "Victory-ending games only (eliminations and early concessions have no victory turn and are counted in the benchmark tables above, not these histograms).";
       }
     };
 
