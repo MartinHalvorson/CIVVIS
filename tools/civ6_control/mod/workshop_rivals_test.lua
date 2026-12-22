@@ -66,6 +66,7 @@ local function world(mode, multiplayer, hotseat)
     function gc.GetValue(key)
         if key == "CIVVIS_LINEUP" then return h.mode end
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
+        if key == "GAME_HANDICAP" then return h.difficulty end
         return 0
     end
     local info = {
@@ -144,6 +145,129 @@ assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
+-- The same Computer seats play at every native difficulty. Neither choosing
+-- a strategy nor switching it off may write the game's handicap or slot type.
+local function checkPicker()
+    for _, level in ipairs({"SETTLER","CHIEFTAIN","WARLORD","PRINCE","KING","EMPEROR","IMMORTAL","DEITY"}) do
+        for _, mode in ipairs({"mixed","firaxis","split"}) do
+            local row = world(mode)
+            row.difficulty = "DIFFICULTY_" .. level
+            row.open = true
+            row:load()
+            for id=0,6 do
+                row:start(id)
+                local signed = false
+                for key in pairs(ids) do if row:active(id,key) then signed = true end end
+                local plays = id>0 and id<6 and (mode=="mixed" or (mode=="split" and id%2==1))
+                assert(signed==plays, mode.." at "..level.." slot "..id)
+                local props = row.players[id].properties
+                if plays then
+                    assert(props.CivvisRivalsMemory1 and props.CivvisRivalsHistory1)
+                    if mode=="mixed" then
+                        assert(props.CivvisRivalsMemory1==h.players[id].properties.CivvisRivalsMemory1,
+                            "keep the Play Now mix at "..level)
+                    end
+                else
+                    assert(next(props)==nil, "untouched computer, human or city-state")
+                end
+            end
+            if mode=="firaxis" then
+                row.env.GameEvents.BuildingConstructed(1,1,2)
+                assert(next(row.properties)==nil)
+                -- No Controls or Reports hooks are available. The UI must exit.
+                setfenv(assert(loadstring(report,"CivvisReport.lua")),row.env)()
+                assert(next(row.env.ExposedMembers)==nil)
+            end
+            assert(row.env.GameConfiguration.GetValue("GAME_HANDICAP")=="DIFFICULTY_"..level)
+        end
+    end
+    -- Choose by original computer order, even with gaps, other humans,
+    -- out-of-order enumeration and a reload after the first computer falls.
+    local row = world("split",true,true)
+    local p = row.players
+    p[1].IsHuman = constant(true)
+    row.env.PlayerManager.GetWasEverAliveMajors = constant({p[4],p[0],p[2],p[1],p[5]})
+    row.env.PlayerManager.GetAliveMajors = row.env.PlayerManager.GetWasEverAliveMajors
+    for _, id in ipairs({1,2,4,5}) do row:start(id) end
+    assert(p[2].properties.CivvisRivalsMemory1 and p[5].properties.CivvisRivalsMemory1)
+    assert(next(p[1].properties)==nil and next(p[4].properties)==nil)
+    p[2].IsAlive=constant(false)
+    row.env.PlayerManager.GetAliveMajors=constant({p[0],p[1],p[4],p[5]})
+    row:load()
+    row:start(4)
+    for key in pairs(ids) do assert(not row:active(4,key)) end
+    local answered = false
+    for key in pairs(ids) do if row:active(5,key) then answered = true end end
+    assert(next(p[4].properties)==nil and answered)
+    -- A build without the roster helper still knows who started the game.
+    row.env.PlayerManager.GetWasEverAliveMajors=nil
+    p[3]=nil
+    p[2].WasEverAlive=constant(true)
+    row:load()
+    row:start(4)
+    for key in pairs(ids) do assert(not row:active(4,key), "split changed after elimination") end
+    assert(next(p[4].properties)==nil)
+end
+checkPicker()
+
+-- A leader who cannot earn a Prophet should not turn five different
+-- specialties into two copies of one opening and no religion opponent.
+local function checkMixedOpenings()
+    for blocked=1,5 do
+        for seed=-5,5 do
+            local row=world("mixed")
+            local get=row.env.GameConfiguration.GetValue
+            row.env.GameConfiguration.GetValue=function(key)
+                if key=="GAME_SYNC_RANDOM_SEED" then return seed end
+                return get(key)
+            end
+            row.info.LeaderTraits=rows({{LeaderType="L"..blocked,TraitType="BLOCK"}})
+            row.blocked[1]={GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET",TraitType="BLOCK"}
+            local dealt={}
+            for _,id in ipairs({4,2,3,5,1}) do
+                row:start(id)
+                local opening=row.players[id].properties.CivvisRivalsMemory1:match("^(%a+)|")
+                assert(id~=blocked or opening~="holy", "ineligible founder")
+                assert(not dealt[opening], "duplicate "..opening.." with a restricted leader")
+                dealt[opening]=true
+            end
+            assert(dealt.holy and dealt.tourist and dealt.moonshot and dealt.swing and dealt.siege)
+        end
+    end
+end
+checkMixedOpenings()
+
+-- With two opponents and no possible religion opening, both remaining
+-- specialist victories should be represented, including in a late start.
+local function checkClosedRace()
+    for _,reason in ipairs({"era","exclusions","slots","prophets"}) do
+        local row=world("mixed")
+        row.off.VICTORY_CONQUEST,row.off.VICTORY_DIPLOMATIC=true,true
+        row.env.PlayerManager.GetAliveMajors=constant({row.players[0],row.players[1],row.players[2]})
+        if reason=="era" then
+            for id=1,2 do row.players[id].GetEra=constant(4) end
+        elseif reason=="exclusions" then
+            row.info.LeaderTraits[2]={LeaderType="L2",TraitType="BLOCK"}
+            row.blocked[1]={GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET",TraitType="BLOCK"}
+        elseif reason=="slots" then
+            row.faiths={{Religion=1,Founder=3},{Religion=2,Founder=4}}
+        else
+            row.info.GreatPersonIndividuals={[1]={GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}}
+            row.env.Game.GetGreatPeople=constant({
+                GetTimeline=constant({{Individual=1,Claimant=4}}),CanRecruitPerson=constant(false)})
+        end
+        row:start(1)
+        row:start(2)
+        local seen={}
+        for id=1,2 do
+            local opening=row.players[id].properties.CivvisRivalsMemory1:match("^(%a+)|")
+            seen[opening]=true
+        end
+        assert(seen.tourist and seen.moonshot,"lost specialty when religion unavailable: "..reason)
+    end
+end
+checkClosedRace()
+
 local blocked = world("holy")
 blocked.blocked[1]={GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET",TraitType="BLOCK"}
 assert(not blocked:active(1,"FOUND"))
@@ -658,7 +782,7 @@ for lane,suffix in pairs(solo) do
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","strong","jack","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","holy","tourist","moonshot","swing","siege"}) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -669,8 +793,9 @@ for mask=0,31 do
                     total=total+1
                 end
             end
-            assert(total==(mask==0 and 0 or 1))
-            assert(row:active(seat,"SCORE")== (mask==0))
+            local plays=mode~="firaxis" and (mode~="split" or seat%2==1)
+            assert(total==(plays and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and mask==0))
         end
     end
 end
@@ -829,6 +954,7 @@ local function screen()
     row.off={}
     buttons.Previous()
     assert(controls.Title.text=="SiegeTheDay")
+    assert(controls.Caption.text:find("Create Game → Choose AI"))
     buttons.Close()
     row.open=true
     buttons.RivalsButton()
@@ -859,7 +985,7 @@ local function screen()
     assert(controls.Connection.text:find("Waiting"), "old save history cannot confirm a fresh session")
     row.env.ExposedMembers.CivvisRivalsStatus=function() return "mixed",3,3 end
     buttons.RivalsButton()
-    assert(controls.Connection.text=="Mixed rivals   /   Check setup")
+    assert(controls.Connection.text=="Mixed AI Strategies   /   Check setup")
     row.env.ExposedMembers.CivvisRivalsStatus=function() error("unavailable game script") end
     buttons.RivalsButton()
     assert(controls.Connection.text:find("Unconfirmed"))
@@ -871,6 +997,29 @@ local function screen()
     assert(controls.Connection.text=="No computer opponents")
 end
 screen()
+
+local function splitReport()
+    local row=world("split")
+    row.open=true
+    row.players[0].met[1],row.players[0].met[2]=true,true
+    row.players[2].GetProperty=function() error("Firaxis opponent has no CIVVIS history") end
+    local buttons,controls=reportUI(row)
+    row:start(2)
+    for key in pairs(ids) do assert(not row:active(2,key)) end
+    buttons.RivalsButton()
+    assert(controls.Connection.text=="CIVVIS + Firaxis   /   Waiting")
+    buttons.Close()
+    row:start(1)
+    for key in pairs(ids) do row:active(1,key) end
+    buttons.RivalsButton()
+    assert(controls.Connection.text=="CIVVIS + Firaxis   /   Connected")
+    assert(controls.Title.text=="Known empire 1" and controls.Page.text=="1  /  7")
+    buttons.Close()
+    for _,id in ipairs({1,3,5}) do row.players[id].IsAlive=constant(false) end
+    buttons.RivalsButton()
+    assert(controls.Connection.text=="No CIVVIS opponents")
+end
+splitReport()
 
 -- Two humans have met different opponents. Neither the screen nor a read of
 -- the previous player's history should survive a pass between their seats.
@@ -913,4 +1062,4 @@ local function handoff()
     assert(reads==3)
 end
 handoff()
-print("CIVVIS AI fix: verified the subscriber scripts, 32 victory masks, 8 lineups and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 10 AI choices and local report.")
