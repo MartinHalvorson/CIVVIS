@@ -37,7 +37,8 @@ nothing but itself to be judged. What is asked for is what the tree's
 `versions.json` (`beta/held_versions.py`) and its pages agree on: each
 address a page names by the version the lane holds, reading brotli as a
 browser does (a file that is gzip already is asked for as it is). Each
-answer has to be the bytes its version names, and to be
+answer has to be the bytes its version names, or for a gzip file those bytes
+unpacked (`unpacked_of`), and to be
 told what the Worker tells such an answer: to be kept for a year
 (`versionHeld` in `beta/_worker.js`). And once a lane, a file is asked for
 by a version the lane does not hold, made of this run's own stamp: that
@@ -399,12 +400,35 @@ def keeping(headers: dict) -> Tuple[bool, bool, str]:
     return "immutable" in words and bool(ages) and min(ages) >= A_YEAR, "no-store" in words, told or "nothing"
 
 
+def unpacked_of(site: Path, address: str) -> Optional[str]:
+    """The sha256 of what a gzip file of the tree unpacks to, for a request at
+    its address (`/test/assets/x.bin.gz?v=...`); None for any other file.
+
+    The Worker answers a browser that reads brotli with the brotli copy of
+    what such a file holds (`DELTA` and `BANKED` in `beta/_worker.js`), and
+    Cloudflare's edge keeps that answer. A request that names no encoding is
+    then sent the kept copy, decoded on the way: the engine's difference
+    itself, which `worker.js` reads as readily as the gzip. Whether a browser
+    had asked first decided whether this check passed, and on 2026-12-22 a
+    publish that had put the right files up was failed for it. A promotion
+    that fails is taken back (`to-prod-auto-6h.yml`)."""
+    path = urllib.parse.unquote(address.partition("?")[0]).lstrip("/")
+    if not path.endswith(".gz"):
+        return None
+    try:
+        return hashlib.sha256(gzip.decompress((site / path).read_bytes())).hexdigest()
+    except (OSError, EOFError, ValueError, zlib.error):
+        return None
+
+
 def judged_file(version: str, what: str, answer: Tuple[int, dict, bytes],
-                decode_brotli: Callable[[bytes], Optional[bytes]] = brotli_decoded) -> Tuple[str, str]:
+                decode_brotli: Callable[[bytes], Optional[bytes]] = brotli_decoded,
+                unpacked: Optional[str] = None) -> Tuple[str, str]:
     """What an answer at a file's versioned address came to, and the line
-    that says so. "right": the bytes the version names, to be kept for a
-    year. "slow": those bytes, told anything less. "wrong": other bytes, or
-    no file. "unlearned": an answer that says nothing of the file."""
+    that says so. "right": the bytes the version names, or for a gzip file
+    what it unpacks to (`unpacked`, its sha256), to be kept for a year.
+    "slow": those bytes, told anything less. "wrong": other bytes, or no
+    file. "unlearned": an answer that says nothing of the file."""
     got, bad, unknown = sent(what, answer, decode_brotli, "the file")
     if bad:
         return "wrong", bad
@@ -412,14 +436,15 @@ def judged_file(version: str, what: str, answer: Tuple[int, dict, bytes],
         return "unlearned", unknown or f"{what}: nothing to judge"
     a_year, _, told = keeping(answer[1])
     digest = hashlib.sha256(got).hexdigest()
-    if not digest.startswith(version):
+    if not digest.startswith(version) and digest != unpacked:
         kept = ", and told to keep it for a year: a cache that took this answer holds it until it is emptied" if a_year else ""
         return "wrong", (f"{what}: sent {len(got):,} bytes (sha256 {digest[:12]}) where the version asked for is "
                          f"{version[:12]}{kept}")
     if not a_year:
         return "slow", f"{what}: the file, told `{told}` where the version asked for is kept for a year"
     encoding = (answer[1].get("content-encoding") or "as it is").strip()
-    return "right", f"{what}: the file, kept for a year ({len(answer[2]):,} bytes sent, {encoding})"
+    form = "the file" if digest.startswith(version) else "the file unpacked"
+    return "right", f"{what}: {form}, kept for a year ({len(answer[2]):,} bytes sent, {encoding})"
 
 
 def judged_other(what: str, answer: Tuple[int, dict, bytes]) -> Tuple[str, str]:
@@ -466,7 +491,7 @@ def asked_as(address: str) -> Tuple[Optional[str], str]:
     return accepts, f"{address} asked for {accepts or 'no encoding'}"
 
 
-def file_answered(fetcher: Fetch, base: str, address: str, version: Optional[str], *, pause: float,
+def file_answered(fetcher: Fetch, base: str, site: Path, address: str, version: Optional[str], *, pause: float,
                   decode_brotli: Callable[[bytes], Optional[bytes]], sleep: Callable[[float], None]) -> Tuple[str, str]:
     """What one request at a versioned address came to (`judged_file`), or
     with no `version` what one at a version not held did (`judged_other`)."""
@@ -475,7 +500,9 @@ def file_answered(fetcher: Fetch, base: str, address: str, version: Optional[str
         answer = asked(fetcher, base + address, accepts, pause=pause, sleep=sleep)
     except Unlearned as none:
         return "unlearned", str(none)
-    return judged_other(what, answer) if version is None else judged_file(version, what, answer, decode_brotli)
+    if version is None:
+        return judged_other(what, answer)
+    return judged_file(version, what, answer, decode_brotli, unpacked_of(site, address))
 
 
 def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_SECONDS, every: float = ASK_EVERY,
@@ -566,7 +593,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                     unasked += 1
                     continue
                 try:
-                    kind, line = file_answered(fetcher, base, address, version, **how)
+                    kind, line = file_answered(fetcher, base, site, address, version, **how)
                 except Exception as fault:  # this request's own: the others are still judged
                     kind, line = "unlearned", f"{asked_as(address)[1]}: could not be judged ({said(fault)})"
                 if kind == "wrong":
@@ -587,7 +614,7 @@ def check(site: Path, base: str, *, fetcher: Fetch = fetch, wait: float = WAIT_S
                                      f"answer that was not ({line[len(what) + 2:]})")
                     continue
                 try:
-                    again, line_again = file_answered(fetcher, base, address, version, **how)
+                    again, line_again = file_answered(fetcher, base, site, address, version, **how)
                 except Exception as fault:
                     again, line_again = "unlearned", f"{what}: could not be judged ({said(fault)})"
                 if again in ("right", "slow"):

@@ -1143,6 +1143,24 @@ class EveryFileAPageAsksForByItsVersion(Checked):
         self.assertEqual([one for one in self.file_requests() if one[0] == address], [(address, None)] * 2)
         self.assertEqual(wrong[0].under, live_check.NOT_THE_FILE)
 
+    def test_a_gzip_file_sent_unpacked_is_the_file(self):
+        # A browser asked first and was sent the brotli copy; the edge kept it
+        # and decodes it for a request that names no encoding. On 2026-12-22
+        # the publish that had put the file up was failed for it.
+        address, slept = self.site.address("/test", DELTA, 16), []
+        inside = gzip.decompress(self.site.files["/test"][DELTA])
+        self.site.other[address], self.site.told[address] = inside, KEPT
+        right, unlearned, wrong = self.check(sleep=slept.append)
+        self.assertEqual((len(right), unlearned, wrong, slept), (18, [], [], []))
+        self.assertIn(f"{address} asked for no encoding: the file unpacked, kept for a year ({len(inside):,} bytes sent, as it is)", right)
+
+    def test_what_another_gzip_file_unpacks_to_is_not_the_file(self):
+        address = self.site.address("/test", DELTA, 16)
+        self.site.other[address], self.site.told[address] = gzip.decompress(self.site.files[""][DELTA]), KEPT
+        right, unlearned, wrong = self.check()
+        self.assertEqual((len(right), unlearned, len(wrong)), (17, [], 1))
+        self.assertIn("where the version asked for is", wrong[0])
+
     def test_a_status_that_says_nothing_of_the_file_is_not_a_failure(self):
         address = self.site.address("", "shim.js")
         self.site.status[(address, "br")] = 403
