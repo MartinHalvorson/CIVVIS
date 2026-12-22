@@ -5487,10 +5487,22 @@ def ledger_small_files_missing(root: Path, tracking: str) -> List[str]:
     wanted = sorted(set(wanted))
     if not wanted:
         return []
-    held = subprocess.run(("git", "-C", str(root), "cat-file", "--batch-check=%(objectname) %(objecttype)"),
-                          input="\n".join(wanted) + "\n", text=True, check=False,
+    # One listing of everything the clone holds, and the difference taken
+    # here. Asked name by name (`cat-file --batch-check` of the wanted ones),
+    # git looks through the pack directory again after every name it does
+    # not find, and a clone that fetches every five minutes with `gc.auto=0`
+    # holds many packs: on one of 1,829 packs and 2,333 summaries never
+    # fetched (2026-12-22) that was 4 ms a miss, 9.5 s of every
+    # `live_status.py` run and every refresh. The listing took 0.5 s there
+    # for 307,629 objects and gave the same 2,333 names.
+    held = subprocess.run(("git", "-C", str(root), "cat-file", "--batch-all-objects", "--unordered",
+                           "--batch-check=%(objectname)"), text=True, check=False,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
-    return [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
+    if held.returncode != 0:
+        # Nothing is called missing on the word of a listing that failed.
+        return []
+    have = set(held.stdout.split())
+    return [name for name in wanted if name not in have]
 
 
 def exclude_ledger_from_default_fetch(root: Path) -> None:
