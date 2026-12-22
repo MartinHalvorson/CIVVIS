@@ -7987,6 +7987,7 @@ let specFetchGeneration = 0;
 // follower that reads it because the frame loop below starts on the line it is
 // written on, and a `let` cannot be read before then.
 let lastSpecFrameAt = Date.now();
+let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 function specFetch() {
   if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
   const generation = specFetchGeneration;
@@ -8015,10 +8016,12 @@ function specFetch() {
   requestAnimationFrame(specFrame);
   lastSpecFrameAt = Date.now();
   const st = specPending;
-  if (!st) { specFetch(); return; }
+  if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   specPending = null;
   try {
     if (samePausedSnapshot(state, st)) { specFetch(); return; }
+    const rest = heldFinishedWorld(state, st);
+    if (rest) { specRestUntil = performance.now() + rest; return; }
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
