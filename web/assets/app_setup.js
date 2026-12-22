@@ -3255,7 +3255,7 @@ drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityS
 //
 // A wonder on the globe was a dozen canvas shapes inside a clip of its own
 // hexes, and all of the wonders' outlines three strokes round the whole ball
-// for each weight of line, on every frame it turned: 3.8 ms a frame of the
+// for each weight of line, on every frame it turned: 8.6 ms a frame of the
 // graphics process on a 4 GB laptop, with seven of them in the world. The same
 // painters now paint each wonder once, at the next size up a ladder a factor
 // of 1.25 apart, and `planetGpuOverlayFlush` stamps it under the outlines,

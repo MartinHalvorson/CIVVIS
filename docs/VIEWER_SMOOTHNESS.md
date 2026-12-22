@@ -535,8 +535,31 @@ pixels, 1,011 are then more than 16 levels from the canvas's, and none more
 than 64.
 
 What is drawn on the page's own canvas is above the overlay. So the wash of
-land changing hands, and a natural wonder's outline, now pass over a unit
-they used to pass under. A lens never meets it: the GPU globe declines one.
+land changing hands now passes over a unit it used to pass under. A lens never
+meets it: the GPU globe declines one.
+
+### The natural wonders are in the overlay too (2026-12-22)
+
+They were the largest ink left under the units: each wonder a dozen shapes
+inside a clip of its own hexes, and all their outlines three strokes round the
+whole ball for each weight of line. On a lean page each is now painted once
+into a sheet, by the same painters, and stamped below everything else in the
+overlay; the outlines go through the program that draws the trails. On the same
+laptop, seven wonders of one to four hexes on a turning globe:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| canvas | +8.6 | 47 / 60 | 1.8 / 1.6 |
+| overlay | +0.7 | 59 / 60 | 1.0 / 0.7 |
+
+A picture is made at the next size up a ladder of steps a quarter apart, so it
+is only ever drawn smaller, and a turning globe does not remake it. It is not
+clipped to the wonder's hexes: at one to seven hexes, none of the 34 wonders
+reaches past its picture, and a test holds that. Of 14,851 inked pixels, 2,247
+are more than 16 levels from the canvas's and 31 more than 64 (the worst 100),
+at the edges of lines and art; side by side at three times size the two could
+not be told apart. If a picture cannot be held, all the wonders and their
+outlines are painted on the page as before.
 
 ### Measuring on Windows
 

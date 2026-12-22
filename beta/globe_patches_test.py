@@ -6,6 +6,7 @@ the other should cost two patches, and each patch must include the ink
 that reaches past the changed cells. Run the actual invalidation and upload
 loop in Node with a recording WebGL context.
 """
+import json
 from pathlib import Path
 import re
 import shutil
@@ -522,7 +523,7 @@ assert.equal(linkChecks, 0);
 khrDone = true;
 assert.equal(planetGpuOverlayBegin(gpu, true), true);
 assert.equal(linkChecks, 3);
-assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1]]);
+assert.deepEqual(uploads.splice(0), [["seed", 1, 1], ["seed", 1, 1], ["seed", 1, 1]]);
 
 const citySheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 48, h: 48 }] };
 const unitSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [{ x: 0, y: 0, w: 32, h: 32 }] };
@@ -594,6 +595,33 @@ planetGpuOverlayQueueHealth(150, 160, 16, 3, 1, 0.65, "#4fd45c", 0);
 planetGpuOverlayFlush();
 assert.deepEqual(draws.splice(0), [["inst", 4, 2]]);
 
+// The natural wonders lie under everything else, each lane of their outlines over the last.
+const wonderSheet = { canvas: { width: 512, height: 512 }, side: 512, wiped: 0, serial: 1, dirty: [] };
+const lanes = [["#201707", 6, .5], ["#d7a928", 4, 1]], edges = new Map([[.5, [[1, 2, 3, 4], [3, 4, 5, 6]]], [1, [[7, 8, 9, 10]]]]);
+uploads.length = 0;
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+planetGpuOverlayQueueUnitFlag(unitSheet, { x: 0, y: 0, side: 32 }, 150, 150, 20, 20);
+planetGpuOverlayQueueCityBadge(citySheet, { x: 0, y: 0, side: 48 }, 100, 100, 24, 24, 1);
+planetGpuOverlayQueueTail([10, 20, 30, 40], "#ffffff", "#ff0000", 0.5);
+planetGpuOverlayQueueWonder(wonderSheet, { x: 0, y: 0, side: 64 }, 40, 50, 32, 32);
+assert.equal(planetGpuOverlayQueueWonderEdges(edges, lanes), true);
+sent.length = 0;
+planetGpuOverlayFlush();
+assert.deepEqual(sent.map(a => [a[0], a[1]]), [[40, 50], [1, 2], [100, 100], [10, 20], [150, 150]]);
+assert.deepEqual(draws.splice(0), [["inst", 4, 1], ["inst", 4, 6], ["inst", 4, 1], ["inst", 4, 2], ["inst", 4, 1]]);
+assert.deepEqual(sent[1].filter((_, i) => i % 9 === 8), [3, 3, 6, 2, 2, 4]);
+near(sent[1].filter((_, i) => i % 9 === 7), [.5, .5, .5, 1, 1, 1]);
+assert.deepEqual(uploads.splice(0), [["full", 512, 512]]);
+// A wonder painted on the page's own canvas is over all of this, so its outline has to go there too.
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+planetGpuOverlayState.wonderOnPage = true;
+assert.equal(planetGpuOverlayQueueWonderEdges(edges, lanes), false);
+planetGpuOverlayFlush();
+assert.deepEqual(draws.splice(0), []);
+assert.equal(planetGpuOverlayBegin(gpu, true), true);
+assert.equal(planetGpuOverlayState.wonderOnPage, false);
+planetGpuOverlayFlush();
+
 // 5. Interactive/non-spectator/non-lean gates cleanly decline overlay.
 assert.equal(planetGpuOverlayBegin(gpu, false), false);
 sel = { id: 1 }; assert.equal(planetGpuOverlayBegin(gpu, true), false); sel = null;
@@ -602,6 +630,94 @@ lean = false; assert.equal(planetGpuOverlayBegin(gpu, true), false);
 const c = planetGpuOverlayColor("#10151dd8");
 assert.ok(Math.abs(c[0] - 16 / 255) < 1e-6 && Math.abs(c[3] - 216 / 255) < 1e-6);
 """)
+
+    def test_a_wonder_is_painted_once_and_stamped_on_every_frame_after(self):
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        sheet = between(setup, "const CITY_BADGE_SHEET_SIDE", "function cityBadgeStamp(")
+        pictures = between(setup, "const WONDER_PICTURE_STEP", "// ---- Active movement tails resolve their planet cells once per turn")
+        self.check_js("""
+const S = 36, DPR = 1.25; let LITF = 1, active = true;
+const NATURAL_WONDER_ART = {peak: {}, reef: {}};
+const page = {name: "page"}; let cx = page;
+const context = () => new Proxy({}, {get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => (t[k] = v, true)});
+const document = {createElement: () => ({width: 0, height: 0, getContext: context})};
+const painted = [], onPage = [], queued = [];
+const paintNaturalWonder = (feature, x, y, entries) => { assert.notEqual(cx, page); painted.push(`${feature} ${entries.length}`); return true; };
+const planetGpuOverlayState = {wonderOnPage: false}, planetGpuOverlayActive = () => active;
+const planetGpuOverlayQueueWonder = (sheet, picture, x, y, w, h) => queued.push([x + w / 2, y + h / 2, w]);
+const planetStrategicScale = entry => entry.scale;
+const buildPlanetNaturalWonderPlacements = cells => new Map(cells.map((placement, i) => [i, placement]));
+let drawPlanetNaturalWonders = cells => { onPage.push(cells.length); };
+""" + sheet + pictures + """
+const at = (x, y, scale) => ({center: {x, y}, scale});
+const world = scale => [{feature: "peak", entries: [at(100, 200, scale)]}, {feature: "reef", entries: [at(300, 80, scale), at(320, 100, scale)]}];
+// Painted once each, in the middle of their hexes, and the page's own canvas is given back.
+drawPlanetNaturalWonders(world(.30));
+assert.deepEqual(painted, ["peak 1", "reef 2"]);
+assert.deepEqual(queued.map(([x, y]) => [Math.round(x), Math.round(y)]), [[100, 200], [310, 90]]);
+assert.equal(cx, page);
+// A turning globe changes their size a little on every frame: the picture is kept, the stamp follows.
+const serial = wonderPictureSheet.serial, wide = queued[0][2];
+for (let i = 0; i < 50; i++) drawPlanetNaturalWonders(world(.30 + i * .0005));
+assert.equal(painted.length, 2);
+assert.equal(wonderPictureSheet.serial, serial);
+assert.ok(Math.abs(queued.at(-2)[2] / wide - .3245 / .30) < 1e-9);
+// A picture is never stretched, and never more than one step too fine.
+for (let scale = .22; scale < 1.4; scale *= 1.03) {
+  const {side, half} = wonderPicture("peak", [0], scale), stretch = (side / 2 / half) / (scale * DPR);
+  assert.ok(stretch >= .999 && stretch <= WONDER_PICTURE_STEP * 1.001, `${scale}: ${stretch}`);
+}
+// No overlay, a wonder with no art, or one no sheet can hold: all of them on the page, and it says so.
+assert.deepEqual(onPage, []);
+active = false; queued.length = 0; drawPlanetNaturalWonders(world(.3)); active = true;
+assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[2], 0, false]);
+drawPlanetNaturalWonders([...world(.3), {feature: "unknown", entries: [at(5, 5, .3)]}]);
+assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[3], 0, true]);
+planetGpuOverlayState.wonderOnPage = false;
+drawPlanetNaturalWonders(world(40));
+assert.deepEqual([onPage.splice(0), queued.length, planetGpuOverlayState.wonderOnPage], [[2], 0, true]);
+""")
+
+    def test_no_wonders_art_reaches_past_its_picture(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        whole = lambda source, name: between(source, f"\nfunction {name}(", "\n}\n") + "\n}\n"
+        sizes = "\n".join(re.findall(r"^const STRATEGIC_(?:VOLCANO|MOUNTAIN)\w*\s*=[^;]*;", app + "\n" + palette, re.M))
+        painters = between(app, "const WONDER_PAINTER = {", "function paintNaturalWonder(")
+        names = ["wonderFace", "wonderShadow", "wonderWater", "tri", "drawMinimalVolcanoCaldera"]
+        if "function paintReefShelf(" not in painters:
+            names.append("paintReefShelf")
+        script = f"""
+const S = 36, SQ3 = Math.sqrt(3), DEFAULT_YS = 1, YS = 1; let LITF = 1;
+{sizes}
+{between(palette, "const NATURAL_WONDER_ART = {", chr(10) + "};")}}};
+{between(palette, "function shade(", "function clothMat(")}
+{"".join(whole(app, name) for name in names)}{painters}{whole(app, "paintNaturalWonder")}{whole(setup, "wonderPictureReach")}
+""" + """
+// A canvas that only remembers how far from the middle it was inked.
+let m, stack, most, points; const at = (x, y, pad = 0) => { most = Math.max(most, Math.abs(m[0]*x + m[2]*y + m[4]) + pad * Math.hypot(m[0], m[1]), Math.abs(m[1]*x + m[3]*y + m[5]) + pad * Math.hypot(m[0], m[1])); };
+const by = (a,b,c,d,e,f) => { m = [m[0]*a+m[2]*b, m[1]*a+m[3]*b, m[0]*c+m[2]*d, m[1]*c+m[3]*d, m[0]*e+m[2]*f+m[4], m[1]*e+m[3]*f+m[5]]; };
+const gradient = () => ({addColorStop() {}}), to = (...pairs) => points.push(...pairs);
+const cx = {lineWidth: 1, globalAlpha: 1, save() { stack.push(m); }, restore() { m = stack.pop(); },
+  translate(x, y) { by(1,0,0,1,x,y); }, scale(x, y) { by(x,0,0,y,0,0); }, rotate(a) { by(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0); },
+  beginPath() { points = []; }, closePath() {}, clip() {}, moveTo(x, y) { to([x, y]); }, lineTo(x, y) { to([x, y]); },
+  quadraticCurveTo(a, b, x, y) { to([a, b], [x, y]); }, bezierCurveTo(a, b, c, d, x, y) { to([a, b], [c, d], [x, y]); },
+  ellipse(x, y, rx, ry) { to([x-rx, y-ry], [x+rx, y+ry]); }, arc(x, y, r) { to([x-r, y-r], [x+r, y+r]); }, rect(x, y, w, h) { to([x, y], [x+w, y+h]); },
+  fill() { for (const [x, y] of points) at(x, y); }, stroke() { for (const [x, y] of points) at(x, y, this.lineWidth / 2); },
+  fillRect(x, y, w, h) { at(x, y); at(x+w, y+h); }, createLinearGradient: gradient, createRadialGradient: gradient};
+let seen = 0; const past = [];
+for (LITF of [1, -1]) for (const feature of Object.keys(NATURAL_WONDER_ART)) for (let hexes = 1; hexes <= 7; hexes++) {
+  m = [1,0,0,1,0,0]; stack = []; most = 0; points = [];
+  if (!paintNaturalWonder(feature, 0, 0, Array(hexes)) || !(most > 5)) throw new Error("not painted: " + feature);
+  seen++; if (most > wonderPictureReach(hexes)) past.push(`${feature} on ${hexes}: ${most}`);
+}
+console.log(JSON.stringify({seen, past}));
+"""
+        out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+        found = json.loads(out)
+        self.assertGreaterEqual(found["seen"], 30 * 14)
+        self.assertEqual(found["past"], [])
 
 
 if __name__ == "__main__":
