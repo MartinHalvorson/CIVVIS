@@ -12,8 +12,8 @@ Operator, 2026-12-05: Mac and Windows only (no Linux), the bare minimum
 steps in the most efficient order. The download adds the mod itself, so it is
 no step of its own.
 
-So `beta/battle.html`, at `battle-civvis-ai-in-civ-6/`, opens on a row of
-two tabs, Windows and Mac, and under each a panel of three numbered columns:
+So `beta/battle.html`, at `battle-civvis-ai-in-civ-6/`, offers the Workshop
+mod first. The desktop app has Windows and Mac tabs with three columns each:
 the game on Steam, the CIVVIS download, Play. Every page's site list and the
 simulator open it, and the README points to it rather than repeating the
 steps.
@@ -97,6 +97,27 @@ class SetupPage(unittest.TestCase):
         self.assertIn(f'<link rel="canonical" href="{URL}">', PAGE)
         self.assertIn(f'battle_at="$(address "$battle_page" {ADDRESS})"', PUBLISH)
 
+    def test_workshop_is_a_visible_choice_before_both_desktop_downloads(self):
+        # The Workshop item has one stable ID even when its title changes.
+        url = "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201"
+        main = PAGE.split('<main class="shell" id="bt-setup">', 1)[1]
+        top = main.split('class="bt-os"', 1)[0]
+        self.assertEqual(main.count(url), 1)
+        start, stop = top.index('id="steam-workshop"'), top.index('id="desktop-app"')
+        guide = top[start:stop]
+        self.assertNotIn("<details", top[:stop])
+        self.assertNotIn(" hidden", guide)
+        self.assertIn(f'href="{url}" target="_blank" rel="noopener"', guide)
+        for label in ("Steam Workshop", "Public beta", "Subscribe", "Single Player",
+                      "Create Game", "Computer", "above Prince", "Reports", "Global", "Connected"):
+            self.assertIn(label, said(guide))
+        self.assertIn("CIVVIS - Mixed AI Strategies", said(guide))
+        self.assertIn("Choose AI", said(guide))
+        self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
+        self.assertNotIn(RELEASE, guide)
+        self.assertIn("Hot Seat", said(top[stop:]))
+        self.assertNotIn("no Steam Workshop step", said(main))
+
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
         tabs = main[main.index('<div class="bt-os" role="tablist"'):]
@@ -138,7 +159,7 @@ class SetupPage(unittest.TestCase):
                 self.assertIn("Gathering Storm", buy)
                 # Column 3: Play, and the mod is added for the player.
                 self.assertIn("Nothing else to press.", said(play))
-                self.assertIn("CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step.", said(play))
+                self.assertIn("The desktop app installs its own mod.", said(play))
 
     def test_the_downloads_are_the_hotseat_release(self):
         windows, mac = (steps(os)[1] for os, _ in SYSTEMS)

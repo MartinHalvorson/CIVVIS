@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <title>Battle CIVVIS AI in Civ 6 · CIVVIS.ai</title>
-<meta name="description" content="Play CIVVIS AI agents in your own copy of Civilization VI on a Mac or Windows PC: get Civ 6 and Gathering Storm on Steam, download CIVVIS, press Play.">
+<meta name="description" content="Get the CIVVIS AI mod from the Steam Workshop for single-player Civilization VI, or install the CIVVIS desktop app for Hot Seat on Windows or Mac.">
 <link rel="canonical" href="https://civvis.ai/battle-civvis-ai-in-civ-6/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -388,7 +388,7 @@
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
 
-  .intro { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  .intro, .bt-setup-hint { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
 
   /* Battle CIVVIS AI in Civ 6's own parts. The page is the setup steps,
      drawn: a row of tabs for the visitor's system, three numbered columns
@@ -397,6 +397,28 @@
      is (`.bt-ui`), in the words on it. */
   .bt-hero { margin: 22px 0 18px; }
   .bt-title { margin: 0; color: #fff; font-size: clamp(24px, 4vw, 32px); font-weight: 800; letter-spacing: 0.01em; line-height: 1.2; }
+
+  .bt-workshop {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 28px;
+    margin-bottom: 26px;
+    padding: clamp(16px, 2vw, 24px);
+    border: 1px solid #355b78;
+    border-radius: var(--radius-md);
+    background: linear-gradient(110deg, #183448, var(--panel) 78%);
+  }
+  .bt-workshop h3, .bt-desktop { margin: 0; color: #fff; font-size: 20px; line-height: 1.3; }
+  .bt-workshop .intro, .bt-workshop .bt-setup-hint { color: #ccddeb; }
+  .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
+  .bt-workshop .bt-btn { grid-column: 2; grid-row: 1 / span 2; justify-content: center; align-items: center; min-height: 46px; }
+  .bt-workshop .bt-check { margin: 8px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
+  @media (max-width: 759px) {
+    .bt-workshop { grid-template-columns: minmax(0, 1fr); }
+    .bt-workshop .bt-btn { grid-area: auto; margin-top: 8px; }
+  }
 
   /* The two systems: big tabs in one row on any screen, the chosen one
      in the battle red. */
@@ -466,7 +488,8 @@
   .bt-btn.is-steam:hover, .bt-btn.is-steam:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #73cfff); }
   .bt-btn.is-battle { background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5); }
   .bt-btn.is-battle:hover, .bt-btn.is-battle:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); }
-  .bt-btn.is-workshop { background: linear-gradient(90deg, #2a3746 35%, #4f6378); box-shadow: inset 0 0 0 1px #6f86a0; }
+  .bt-btn.is-workshop { background: #1555ad; border: 1px solid #6cbcf4; }
+  .bt-btn.is-workshop:hover, .bt-btn.is-workshop:focus-visible { background: #1b64bf; }
   .bt-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .bt-btn.is-off { background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--muted); cursor: default; }
   .bt-btn.is-off small { color: var(--faint); text-transform: uppercase; }
@@ -625,21 +648,25 @@
     </nav>
   </header>
   <main class="shell" id="bt-setup">
-    <!-- How to play the CIVVIS AI agents in your own copy of Civilization
-         VI. Operator, 2026-12-03: "at top, Windows, Mac, Linux. each has 3
-         instructions ... this will be our canonical setup instructions.
-         github readme should reference the website version for setup."
-         Operator, 2026-12-05: Mac and Windows only (no Linux), the bare
-         minimum steps in the most efficient order. The mod needs no step of
-         its own (the download adds it), so step 3 is Play. These are THE
-         setup steps: the README links here and keeps none of its own, so a
-         change to how the game is set up is made on this page. -->
     <div class="bt-hero">
       <h2 class="bt-title">Battle CIVVIS AI in Civ 6 <span aria-hidden="true">⚔️</span></h2>
-      <p class="intro">
-        You play the first seat of a Hot Seat game in your own <cite>Civilization VI</cite>; CIVVIS AI agents play the rest. Three steps, on a Mac or Windows PC.
-      </p>
     </div>
+
+    <section id="steam-workshop" class="bt-workshop" aria-labelledby="bt-mod-title">
+      <div>
+        <p class="bt-kicker">Single Player · Public beta</p>
+        <h3 id="bt-mod-title">CIVVIS AI is now on the Steam Workshop</h3>
+      </div>
+      <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
+      <div>
+        <p class="intro">Close <cite>Civilization VI</cite> and select <b>Subscribe</b> on Steam. Once the download finishes, launch the game and choose <b>Single Player → Create Game</b>.</p>
+        <p class="bt-setup-hint">If you see <b>Choose AI</b>, leave <b>CIVVIS - Mixed AI Strategies</b> selected. Pick your difficulty and start with <b>Computer</b> opponents. They keep the usual bonuses above Prince.</p>
+        <p class="bt-check">After a computer turn, open <b>Reports → Global</b>. Look for <b>Connected</b> in the CIVVIS report.</p>
+      </div>
+    </section>
+
+    <h3 class="bt-desktop" id="desktop-app">CIVVIS desktop app for Hot Seat</h3>
+    <p class="bt-setup-hint">The Workshop mod works without this app. For Hot Seat against the desktop agents, choose your computer below.</p>
 
     <!-- Windows, Mac: the visitor's own system is picked when the page
          opens (the script at the end), and a link can name one with
@@ -701,7 +728,7 @@
             <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
             <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
             <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
-            <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
+            <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
       </ol>
@@ -753,7 +780,7 @@
             <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
             <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
             <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
-            <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
+            <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
       </ol>
@@ -781,7 +808,7 @@
         <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod that replaces the same screens won&#8217;t load.</li>
         <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://civvis.ai/github</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested: <a href="https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
-        <li>Want CIVVIS as normal single-player AI opponents with no Hot Seat wrapper? Subscribe to <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">CIVVIS AI fix on Steam Workshop</a> (public beta; <a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">build docs</a>).</li>
+        <li><a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">Workshop mod guide</a> for setup, strategy choices and troubleshooting.</li>
         <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
       </ul>
     </details>
