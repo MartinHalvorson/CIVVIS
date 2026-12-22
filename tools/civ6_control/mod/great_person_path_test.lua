@@ -113,6 +113,7 @@ local function unitObject(u)
 		GetX = function() return u.x end,
 		GetY = function() return u.y end,
 		GetMovesRemaining = function() return 2 end,
+		GetMaxMoves = function() return 2 end,
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
 		GetDamage = function() return 0 end,
@@ -126,6 +127,8 @@ local function unitObject(u)
 end
 
 UnitManager = {
+	GetQueuedDestination = function() return nil end,
+	GetActivityType = function() return nil end,
 	GetUnit = function(_, id)
 		local u = host.units[id]
 		return u ~= nil and unitObject(u) or nil
@@ -299,6 +302,7 @@ local function spaceCity(id, project, opts)
 		GetID = function() return id end, GetOwner = function() return PID end,
 		GetBuildQueue = function() return {
 			GetCurrentProductionTypeHash = function() return project end,
+			GetProductionYield = function() return opts.production or 20 end,
 			GetTurnsLeft = function() return opts.turns or 10 end,
 			GetProjectProgress = function() return opts.progress or 0 end,
 			GetProjectCost = function(_, index)
@@ -458,6 +462,75 @@ applyOrders(player, PID, 7, {})
 local sagan = nil
 for _, op in ipairs(host.ops) do if op.id == 63 then sagan = op end end
 check("a pad a sibling holds is skipped", sagan and sagan.x, 8)
+
+-- A forwarded command may leave its unit visible until the next frame.
+-- Keeping that unit on the board must not cause a second activation.
+reset(70)
+host.canActivate = true
+applyOrders(player, PID, 7, { { kind = "unit", subject = 70, verb = "ACTIVATE_GREAT_PERSON" } })
+check("a direct activation spends once", #host.commands, 1)
+check("a direct activation leaves its removal marker", CivvisLedger.expected_gp_activation["70"], 7)
+
+-- The decision arrives before the camera is ready for its unit. The
+-- fallback must leave its charges and project untouched for the queue.
+do
+	local now = 100
+	UI = { GetElapsedTime = function() return now end }
+	ExposedMembers = {}
+	CivvisControlConfig.OrderQueue = true
+	CivvisPace.on = true
+	local function queuePerson(id)
+		CivvisQueue.reset(7)
+		CivvisPace.reset(-1)
+		LOG = {}
+		applyOrders(player, PID, 7, { { kind = "unit", subject = id, verb = "ACTIVATE_GREAT_PERSON" } })
+		check("activation waits for the watch", CivvisQueue.pendingCount(), 1)
+		check("the fallback spends no charge ahead of the camera", #host.commands, 0)
+		check("no early activation report", lastEvent("gp") == nil, true)
+	end
+	local function drain()
+		for _ = 1, 6 do
+			now = now + 2
+			CivvisQueue.drain(player, PID, 7)
+		end
+		check("the activation queue drains", CivvisQueue.pendingCount(), 0)
+	end
+	spaceCase(71, 1, 2)
+	queuePerson(71)
+	drain()
+	check("the queue alone spends the charge", #host.commands, 1)
+	check("CIVVIS owns its queued activation",
+		(lastEvent("gp") or ""):find('"action":"activated_by_civvis"', 1, true) ~= nil, true)
+	check("no refused duplicate", CivvisQueue.stats.refused, 0)
+	check("the queued activation can explain a removal", CivvisLedger.expected_gp_activation["71"], 7)
+	reset(72)
+	host.canActivate = true
+	queuePerson(72)
+	host.canActivate = false
+	drain()
+	check("a changed host gate is respected at dispatch", #host.commands, 0)
+	check("a real refusal is still reported", CivvisQueue.stats.refused, 1)
+	check("a refusal leaves no removal marker", CivvisLedger.expected_gp_activation["72"], nil)
+
+	reset(73)
+	host.canActivate = true
+	applyOrders(player, PID, 7, {})
+	check("an unmentioned person still uses the fallback", #host.commands, 1)
+
+	reset(74)
+	host.canActivate = true
+	queuePerson(74)
+	local request = UnitManager.RequestCommand
+	UnitManager.RequestCommand = function(unit, command)
+		request(unit, command)
+		CivvisLedger.onUnitRemoved(PID, unit:GetID())
+	end
+	drain()
+	UnitManager.RequestCommand = request
+	check("a synchronous removal names the activation",
+		(lastEvent("unit_lost") or ""):find('"cause":"great_person_activation"', 1, true) ~= nil, true)
+	check("the removal consumes its marker", CivvisLedger.expected_gp_activation["74"], nil)
+end
 
 if failures > 0 then
 	print(string.format("%d failure(s)", failures))
