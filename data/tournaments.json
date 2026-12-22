@@ -148,7 +148,7 @@
     "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
     "7": "100 Lv 8 Deity games, no Diplo allowed",
     "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
-    "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (Settler discount), wins by player"
+    "9": "Top Non-Cheating AI Mods (T13), wins by player"
   },
   "hyperparameters": {
     "1": {
@@ -344,7 +344,7 @@
       "name": "Lv 4 to Lv 8 against the Firaxis AI, 1 CIVVIS agent + 5 AI",
       "benchmark": true,
       "description": "Official Benchmark",
-      "idea": "Benchmark games, played whenever no tournament is: one CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4, 5, 6 and 7, half of each level's games with the Diplomatic victory allowed. Since 2026-11-27 one launch in two is its third category instead: Lv 8 Deity with both the Diplomatic and the Religious victory off, counted beside it and not in it, and a table of its own on Win Analytics. A scheduled tournament pauses it, and it resumes when that tournament is done. Its win rate at each level is our primary benchmark against the Firaxis AI, tracked over time here and on Win Analytics. Claude Opus 5.5 reviews every game for our mistakes, and a mistake that recurs is fixed in code, so the agent improves as the benchmark runs.",
+      "idea": "How often do we beat each Firaxis level? One CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7. Half of each level's games allow the Diplomatic victory. Claude Opus 5.5 reviews every game, and a mistake that recurs is fixed in code.",
       "conditions": "Lv 8 one game in two, Lv 4-7 one in eight each, Diplomatic victory on in half, Religious victory always on; 6P Continents Online, 1 CIVVIS + 5 AI",
       "note": "Until 2026-11-23 its games were Lv 6, Lv 7, Lv 8 and Lv 8 in turn, all with the Diplomatic victory off.",
       "start": "civvis-t7-",
@@ -372,7 +372,7 @@
         {
           "name": "Lv 8 Deity against the Firaxis AI, 1 CIVVIS agent + 5 AI, Diplomatic and Religious victories off",
           "description": "Lv 8 Deity, Diplomatic and Religious off",
-          "idea": "The benchmark's third category (operator 2026-11-27: \"add a third category to the tournament for lv 8 deity no diplo no religion. lets grind this hard. self improve from our mistakes.\"): one launch in two of the benchmark's since 2026-11-27, against the Lv 8 Deity AI with the Diplomatic and the Religious victories both off. Its games are counted here and not in the benchmark. Claude Opus 5.5 reviews every game, as it does the benchmark's, and a mistake that recurs is fixed in code.",
+          "idea": "Can we win at Deity without the Diplomatic or the Religious victory? Dealt in turn with the benchmark's games and counted apart from them.",
           "conditions": "Lv 8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
           "start": "civvis-t7-20261127T063345Z",
           "end": "civvis-t8-",
@@ -398,7 +398,7 @@
         {
           "name": "2P Pangaea Online, only Domination, Score (T9)",
           "description": "2P Pangaea Online, only Domination, Score (T9)",
-          "idea": "A separate one-on-one benchmark against Firaxis AI. Half the games are Deity and one eighth each are Prince, King, Emperor and Immortal.",
+          "idea": "Can we conquer one rival? One-on-one against the Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4 to Lv 7.",
           "conditions": "Lv 4–8, 2P Pangaea Online, only Domination and Score",
           "start": "civvis-t9-",
           "prefix": "civvis-t9-",
@@ -426,7 +426,7 @@
         {
           "name": "3P Pangaea Online, only Domination, Score (T10)",
           "description": "3P Pangaea Online, only Domination, Score (T10)",
-          "idea": "Three civilizations on the Duel-size Pangaea map: one CIVVIS agent against two Lv 8 Deity Firaxis AI, with only the Domination and Score victories (operator 2026-12-03: \"start playing 3 civ battles on duel maps\", then \"lets play 2p duel maps with 3 civs. domination and score only. lv 8. rotate leaders.\"). Leaders rotated at first, then Gran Colombia alone for the first three-civ Domination win. Played from 2026-12-03 21:47 to 2026-12-04, then back to the benchmark (operator 2026-12-04: \"can save this 3p pangaea as t10 and save the games played to there\").",
+          "idea": "Can we conquer two rivals? One CIVVIS agent against two Lv 8 Deity AI on a Duel-size Pangaea, won by Domination or Score. The leaders rotated at first; the later games were all Gran Colombia.",
           "conditions": "Lv 8, 3P Pangaea (Duel map) Online, 1 CIVVIS + 2 AI, only Domination and Score",
           "start": "civvis-t9-20261203T214704Z",
           "prefix": "civvis-t9-",
@@ -454,7 +454,7 @@
     },
     {
       "name": "Lv 8 Deity, Diplomatic victory off, 100 games",
-      "idea": "One hundred games against the Lv 8 Deity AI with the Diplomatic victory off, to raise our Deity win rate: each game's victory lane is picked by Thompson sampling over Religious, Science and Culture, so the lane that wins is played more, and the civ is drawn among those suited to it. Claude Opus 5.5 reviews every game, and a mistake that recurs is fixed in code, so the agent improves as the tournament runs.",
+      "idea": "Can we win more at Deity without the Diplomatic victory? Thompson sampling picks each game's lane from Religious, Science and Culture, so the lane that wins is played more, with a civ suited to it.",
       "conditions": "Lv 8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic victory",
       "start": "civvis-t8-",
       "end": "civvis-t9-",
@@ -464,7 +464,7 @@
     {
       "name": "Level, Victory Type & ELO Benchmarking",
       "description": "Level, Victory Type & ELO Benchmarking (T11)",
-      "idea": "An indefinite benchmark against the Firaxis AI across levels and victory types (operator 2026-12-04: \"80% Lv 8, 10% Lv 7, 10% Lv 6 ... 1/4 all victory types, 1/4 no diplo, 1/4 no diplo or religion, and 1/2 2P Pangaea Domination duels. otherwise 6P continents games\"). The four kinds are dealt at 1:1:1:2, and each kind plays Lv 8, 7 and 6 at 8:1:1. Each game counts in its own category: its table of the Firaxis benchmark's win rates on Home and Win Analytics, and its column of the ELO Rankings, where it rates the Firaxis levels, each duel as one AI against our seat.",
+      "idea": "How strong is each Firaxis level, and which victories can we win against it? Four kinds of game are dealt at 1:1:1:2: every victory, no Diplomatic, no Diplomatic or Religious, and one-on-one Domination. Lv 8, 7 and 6 are dealt at 8:1:1.",
       "conditions": "Lv 8 80%, Lv 7 10%, Lv 6 10%; 6P Continents (every victory, no Diplomatic, no Diplomatic or Religious) and 2P Pangaea Duel (Domination) at 1:1:1:2",
       "start": "civvis-t11-",
       "end": "civvis-t12-",
@@ -491,7 +491,7 @@
         {
           "name": "T11: 6P Continents, every victory type",
           "description": "T11 · 6P Continents, every victory",
-          "idea": "T11's games with every victory type allowed, one launch in five.",
+          "idea": "Every victory type allowed; one launch in five.",
           "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, every victory type",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
@@ -524,7 +524,7 @@
         {
           "name": "T11: 6P Continents, Diplomatic victory off",
           "description": "T11 · 6P Continents, no Diplomatic",
-          "idea": "T11's games with the Diplomatic victory off, one launch in five.",
+          "idea": "The Diplomatic victory off; one launch in five.",
           "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic victory",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
@@ -557,7 +557,7 @@
         {
           "name": "T11: 6P Continents, Diplomatic and Religious victories off",
           "description": "T11 · 6P Continents, no Diplomatic or Religious",
-          "idea": "T11's games with the Diplomatic and the Religious victories off, one launch in five.",
+          "idea": "The Diplomatic and the Religious victories off; one launch in five.",
           "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
@@ -590,7 +590,7 @@
         {
           "name": "T11: 2P Pangaea Duel, Domination and Score",
           "description": "T11 · 2P Pangaea Duel, Domination",
-          "idea": "T11's one-on-one games: one CIVVIS agent against one Firaxis AI on a Duel Pangaea, two launches in five.",
+          "idea": "One CIVVIS agent against one Firaxis AI on a Duel-size Pangaea; two launches in five.",
           "conditions": "Lv 6-8 2P Pangaea Duel Online, 1 CIVVIS + 1 AI, only Domination and Score",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
@@ -630,7 +630,7 @@
     {
       "name": "Top Non-Cheating AI Mods",
       "description": "Top Non-Cheating AI Mods (T13)",
-      "idea": "Civilization VI's most used AI mods that give the AI no bonus, against two of our agents and Firaxis' own AI (operator 2026-12-06: \"a tournament testing the top noncheating mods ... Everyone playing on Prince ... lets track the total wins by player\"). Each table seats HolyRoller and a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades) as CIVVIS, and four Firaxis AI that all play the test, since a mod is on for every AI in a game: Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) and, since 2026-12-10, RHAI's newest, v5.222 Beta, in turn. RHAI v5.222 Beta is the one exception to no bonus: its script buys Settlers at 65% of the game's gold price (50% for the first two). The operator chose to test it beside V3 knowing that (\"please make sure the most recent versions of each mod are the ones being tested\"). Wins are counted by player, and by seat: a player as strong as the rest wins a sixth of its seats.",
+      "idea": "Which AI mod is strongest with no AI bonuses? Each table seats two CIVVIS agents and four AI, all four on the game's test: Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta. That last one is not quite bonus-free: its script buys Settlers at a discount. A player as strong as the rest wins a sixth of its seats.",
       "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 AI on the test (Firaxis, Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15, RHAI v5.222 Beta with its Settler discount); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
       "start": "civvis-t13-",
       "prefix": "civvis-t13-",
