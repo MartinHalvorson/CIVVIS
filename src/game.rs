@@ -1452,11 +1452,14 @@ impl Game {
     /// walking `GameInfo.Beliefs()` and taking the FIRST UNTAKEN ROW. The empire's
     /// one permanent pantheon was chosen by database order, in every live game.
     ///
-    /// `Online.scale(25.0)` is 12.5, which is the price the host was charging.
-    /// Standard is unchanged at 25.0, so self-play at the default speed is
-    /// untouched; only the speeds that were already wrong move.
+    /// The host charges a whole number, like [`Self::growth_cost`]:
+    /// `Online.scale(25.0)` is 12.5 and the price is 12. Of the 250 live games
+    /// since 2026-12-12 whose log shows the offer, 232 were offered it at 12
+    /// Faith, and `civvis-t12-20261222T085007Z` went 13 -> 1 on founding. The
+    /// half point cost 221 of them one turn and that game 25: its God-King
+    /// left the deck at 12 Faith, so 12.5 never came.
     pub fn pantheon_faith_cost(&self) -> f64 {
-        self.game_speed.scale(PANTHEON_FAITH_STANDARD)
+        self.game_speed.scale(PANTHEON_FAITH_STANDARD).floor()
     }
 
     pub fn standard_duration(&self, turns: u32) -> u32 {
