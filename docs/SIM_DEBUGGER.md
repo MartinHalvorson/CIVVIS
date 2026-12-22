@@ -1,6 +1,6 @@
-# Sim debugger
+# AI Debugger
 
-The Sim debugger is the played game (`docs/SINGLE_PLAYER.md`) with a
+The AI Debugger (formerly Sim debugger) is the played game (`docs/SINGLE_PLAYER.md`) with a
 debugger's controls on it. Playing every decision by hand is its lowest
 level; everything here is a layer of automation above that, or a way to move
 through the game's own history.
@@ -232,7 +232,7 @@ seclected settings, add a 2P pangaea New Game, 6P Continents New Game on teh
 right. theses function the same as the new game except set the player count
 and map as well to the claimed settings. same for civvis: edge of tomorrow".
 
-In a played game (the AI Debugger, Edge of Tomorrow, and a sim debugger game
+In a played game (the AI Debugger, Edge of Tomorrow, and a single-player AI Debugger game
 picked in Game Setup) the left panel has two buttons over Start new game:
 **2P Pangaea New Game** on the left and **6P Continents New Game** on the
 right (`#preset-games`, shown with `body.debugger-view`, and on Edge of Tomorrow, which wears the Civilization VI screen, with `html.tomorrow`). Each sets World size

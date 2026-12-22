@@ -1626,13 +1626,17 @@
     };
     const isDayGap = (prev, curr) => {
       const parse = (s) => {
-        const m = /^(\d{2})-(\d{2})$/.exec(String(s || ""));
-        return m ? Date.UTC(2026, +m[1] - 1, +m[2]) : NaN;
+        const m = /^(?:(\d{4})-)?(\d{2})-(\d{2})$/.exec(String(s || ""));
+        return m ? [m[1] ? +m[1] : null, +m[2], +m[3]] : null;
       };
       const a = parse(prev), b = parse(curr);
-      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
-      const diff = (b - a) / 864e5;
-      return diff > 1 || (diff < -1 && diff > -360);
+      if (!a || !b) return false;
+      const y1 = a[0] || 2024; // leap year so Feb 29 parses cleanly when year is omitted
+      let t1 = Date.UTC(y1, a[1] - 1, a[2]);
+      let t2 = Date.UTC(b[0] || y1, b[1] - 1, b[2]);
+      if (!b[0] && t2 < t1) t2 = Date.UTC(y1 + 1, b[1] - 1, b[2]);
+      const diff = Math.round((t2 - t1) / 864e5);
+      return diff > 1 || diff < 0;
     };
     const bench = (b) => {
       const levels = list(b && b.levels);
@@ -1941,13 +1945,16 @@
     // last square it is the label's own width.
     // A row drawn later (a kind of game, opened) is measured then.
     function labelled(within) {
+      const measured = [];
       within.querySelectorAll(".tour-end").forEach((label) => {
         const wide = label.getBoundingClientRect().width;
-        if (!wide) return;
+        if (wide) measured.push([label, wide]);
+      });
+      for (const [label, wide] of measured) {
         const first = label.classList.contains("is-first");
         label.parentNode.style.setProperty(first ? "--lead" : "--trail",
           (first ? Math.ceil((wide + 4) / 14) * 14 : Math.ceil(wide + 5)) + "px");
-      });
+      }
     }
     labelled(document);
 
@@ -2393,8 +2400,9 @@
     })).filter((p) => Number.isFinite(p.x));
     if (now && points.length) {
       const last = points[points.length - 1];
+      const lastAt = at(totals.last);
       points.push({
-        x: Math.max(at(totals.last) + 864e5, last.x + 864e5), when: "The genome that ships now", on: now.on, pool: last.pool, games: null,
+        x: Number.isFinite(lastAt) ? Math.max(lastAt + 864e5, last.x + 864e5) : last.x + 864e5, when: "The genome that ships now", on: now.on, pool: last.pool, games: null,
         up: list(now.turned_on).length, down: list(now.turned_off).length, swapped: list(now.upgraded).length,
       });
     }
@@ -2456,13 +2464,21 @@
       const stepped = (key) => points.map((p, i) => (i ? "H" + X(p.x).toFixed(1) + "V" + Y(p[key]).toFixed(1) : "M" + X(p.x).toFixed(1) + "," + Y(p[key]).toFixed(1))).join("");
       svg.append(draw("path", { class: "sp-line is-pool", d: stepped("pool") }), draw("path", { class: "sp-line is-on", d: stepped("on") }));
       // Each line's last figure, over the highest the line stands in the
-      // label's width: a line that fell just before its end ran through it.
+      // label's width: push colliding labels apart vertically.
       const end = points[points.length - 1];
-      for (const [key, words] of [["pool", " in the pool"], ["on", " on by default"]]) {
+      const endLabels = [["pool", " in the pool"], ["on", " on by default"]].map(([key, words]) => {
         const from = W - right - 7 * (num(end[key]) + words).length;
         const first = Math.max(0, points.findIndex((p) => X(p.x) >= from) - 1);
         const peak = Math.max(...points.slice(first).map((p) => p[key]));
-        svg.append(draw("text", { class: "sp-value", x: W - right, y: Y(peak) - 7, "text-anchor": "end" }, num(end[key]) + words));
+        return { text: num(end[key]) + words, y: Y(peak) - 7 };
+      });
+      if (endLabels.length === 2 && Math.abs(endLabels[1].y - endLabels[0].y) < 14) {
+        const upper = endLabels[0].y <= endLabels[1].y ? endLabels[0] : endLabels[1];
+        const lower = upper === endLabels[0] ? endLabels[1] : endLabels[0];
+        upper.y = Math.max(top + 8, lower.y - 14);
+      }
+      for (const lbl of endLabels) {
+        svg.append(draw("text", { class: "sp-value", x: W - right, y: lbl.y, "text-anchor": "end" }, lbl.text));
       }
       // The genes turned on and off, a bar a tournament either side of none.
       svg.append(draw("line", { class: "sp-zero", x1: left, x2: W - right, y1: mid, y2: mid }));
@@ -2589,6 +2605,12 @@
       });
       cell.append(button);
       tr.after(more);
+      return { more, button };
+    };
+    const searchHay = (t) => {
+      const g = t.genome || {};
+      return [t.date, t.title, t.map, t.level, t.scope, t.design,
+        ...list(g.turned_on), ...list(g.turned_off), ...list(g.upgraded).flat()].filter(Boolean).join(" ").toLowerCase();
     };
     const row = (t, cls) => {
       const tr = el("tr", cls);
@@ -2616,41 +2638,56 @@
       tr.append(el("td", "", t.date || ""), name, el("td", "is-num", num(t.games)), el("td", "is-num", num(t.genes)),
         el("td", "is-num", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "", table), el("td", "is-num", lasted(t.hours)));
       body.append(tr);
-      change(moves, t.genome, tr);
-      return tr;
+      const extra = change(moves, t.genome, tr);
+      return { tr, extra, scope: t.scope, hay: searchHay(t), isNow: false };
     };
     const searchInput = box.querySelector("[data-sp-search]");
     const countNode = box.querySelector("[data-sp-count]");
-    let activeScope = "screen";
-    const matchesQuery = (t, q) => {
-      if (!q) return true;
-      const g = t.genome || {};
-      const hay = [t.date, t.title, t.map, t.level, t.scope, t.design,
-        ...list(g.turned_on), ...list(g.turned_off), ...list(g.upgraded).flat()].filter(Boolean).join(" ").toLowerCase();
-      return hay.includes(q);
-    };
+    let activeScope = null;
+    // Build all table rows once; attach only the active scope's rows when
+    // Screens/All toggles, and toggle `.hidden` in place on search keystrokes.
+    const builtRows = [];
+    if (now) {
+      const tr = el("tr", "is-now");
+      const name = el("th", "", "The genome that ships now");
+      name.scope = "row";
+      const moves = el("td");
+      tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num", num(now.on)), moves, el("td"), el("td"), el("td"));
+      body.append(tr);
+      const extra = change(moves, now, tr);
+      builtRows.push({ tr, extra, scope: "screen", hay: searchHay({ title: "The genome that ships now", genome: now }), isNow: true });
+    }
+    const dated = all.filter((t) => t.date).reverse().concat(all.filter((t) => !t.date));
+    for (const t of dated) builtRows.push(row(t, t.scope === "probe" ? "is-probe" : ""));
     const fill = (which) => {
+      const scopeChanged = activeScope !== which;
       activeScope = which;
       const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
-      body.textContent = "";
-      if (now && (!q || matchesQuery({ title: "The genome that ships now", genome: now }, q))) {
-        const tr = el("tr", "is-now");
-        const name = el("th", "", "The genome that ships now");
-        name.scope = "row";
-        const moves = el("td");
-        tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num", num(now.on)), moves, el("td"), el("td"), el("td"));
-        body.append(tr);
-        change(moves, now, tr);
-      }
-      const dated = all.filter((t) => t.date).reverse().concat(all.filter((t) => !t.date));
       let shownRows = 0, totalRows = 0;
-      for (const t of dated) {
-        if (which !== "all" && t.scope !== "screen") continue;
-        totalRows += 1;
-        if (!matchesQuery(t, q)) continue;
-        row(t, t.scope === "probe" ? "is-probe" : "");
-        shownRows += 1;
+      const frag = scopeChanged ? document.createDocumentFragment() : null;
+      for (const item of builtRows) {
+        const inScope = item.isNow || which === "all" || item.scope === "screen";
+        if (!inScope) {
+          if (item.extra) {
+            item.extra.more.hidden = true;
+            item.extra.button.setAttribute("aria-expanded", "false");
+          }
+          continue;
+        }
+        if (!item.isNow) totalRows += 1;
+        const showRow = !q || item.hay.includes(q);
+        item.tr.hidden = !showRow;
+        if (item.extra && !showRow) {
+          item.extra.more.hidden = true;
+          item.extra.button.setAttribute("aria-expanded", "false");
+        }
+        if (frag) {
+          frag.append(item.tr);
+          if (item.extra) frag.append(item.extra.more);
+        }
+        if (!item.isNow && showRow) shownRows += 1;
       }
+      if (frag) body.replaceChildren(frag);
       if (countNode) countNode.textContent = q ? num(shownRows) + " of " + num(totalRows) : "";
     };
     const buttons = box.querySelectorAll("[data-show]");
