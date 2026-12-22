@@ -909,7 +909,7 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null && compgen -G "
   minified="$(mktemp -d)"
   scripts_before=$(cat "$out"/assets/*.js | wc -c | tr -d ' ')
   npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --charset=utf8 --minify-syntax \
-    --legal-comments=none --log-level=warning --outdir="$minified"
+    --minify-identifiers --legal-comments=none --log-level=warning --outdir="$minified"
   for script in "$out"/assets/*.js; do
     [ -s "$minified/$(basename "$script")" ] \
       || { echo "esbuild wrote nothing for $(basename "$script")" >&2; exit 1; }
