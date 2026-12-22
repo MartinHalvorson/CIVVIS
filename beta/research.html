@@ -441,6 +441,7 @@
     #res-window-self_play .res-wide { display: none; }
     #res-window-self_play button { padding: 0 8px; }
   }
+  @media (max-width: 359px) { #res-window-self_play button { padding: 0 5px; font-size: 12px; } }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* The level of Civilization VI's AI: a slider over the games against
      it, Lv 4 Prince to Lv 8 Deity (operator, 2026-11-22: "civvis vs lv 8
@@ -1452,7 +1453,7 @@
         root.append(tag);
       }
       const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 3, "text-anchor": "middle" });
-      title.textContent = "Online game turn" + (turnFrom ? ", from turn " + turnFrom : "") + " · a column is " + state.span + " turns";
+      title.textContent = (width < 300 ? "Online turn" : "Online game turn" + (turnFrom ? ", from turn " + turnFrom : "")) + " · a column is " + state.span + " turns";
       root.append(title);
       plot.append(root);
     };

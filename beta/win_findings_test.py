@@ -85,7 +85,8 @@ class Findings(unittest.TestCase):
         page = stage / "index.html"
         page.write_text(research_page.fill(PAGE, RECORD), encoding="utf-8")
         self.dev = browser(self)
-        opened(self.dev, page.as_uri(), 1280)
+        self.address = page.as_uri()
+        opened(self.dev, self.address, 1280)
 
     def said(self, chart: str) -> str | None:
         return self.dev.evaluate(f'(() => {{ const say = document.getElementById("res-say-{chart}"); return say.offsetHeight ? say.textContent.trim() : null; }})()')
@@ -112,6 +113,15 @@ class Findings(unittest.TestCase):
         self.assertIsNone(self.said("self_play"))
         self.dev.evaluate(press % "diplomatic")
         self.assertIsNotNone(self.said("self_play"))
+
+    def test_nothing_runs_past_the_narrowest_phone(self):
+        # At 320 px the five windows' buttons took the page 17 px past it.
+        for width in (320, 360):
+            opened(self.dev, self.address, width)
+            past = self.dev.evaluate("""[...document.querySelectorAll("#res-record *")]
+                .filter((one) => one.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+                .map((one) => (one.id || one.getAttribute("class") || one.tagName) + " " + one.textContent.trim().slice(0, 40))""")
+            self.assertEqual(past, [], width)
 
     def test_each_chart_carries_the_key_to_its_own_colours(self):
         keys = """[...document.querySelectorAll("[data-mix]")].map((key) => key.offsetHeight
