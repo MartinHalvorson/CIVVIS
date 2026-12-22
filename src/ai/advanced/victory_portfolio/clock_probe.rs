@@ -2,19 +2,14 @@
 //! recorded games really ended. Developer tools only: `clock_export` writes
 //! these readings beside each game's real ending.
 
-use super::{empire_yields, growth_origin, opponents, YieldGrowth};
+use super::learned_clock::{
+    self, bar_rise, culture_bar, holy_sites, rival_converted, rivals, visitor_rate, FaithPurse,
+    FaithTally, Regime, ScienceParts,
+};
+use super::{empire_yields, growth_origin, opponents, VictoryTarget, YieldGrowth};
 use crate::ai::AdvancedAi;
-use crate::game::{Game, Item};
-use crate::name::Name;
+use crate::game::Game;
 use serde_json::{json, Value};
-
-/// The four launches of the Science victory, in the order they are built.
-const LAUNCHES: [&str; 4] = [
-    "launch_earth_satellite",
-    "launch_moon_landing",
-    "launch_mars_colony",
-    "exoplanet_expedition",
-];
 
 fn round(value: f64, places: i32) -> f64 {
     if !value.is_finite() {
@@ -31,7 +26,10 @@ impl AdvancedAi {
     /// In order: science, culture, production, faith, gold and food a turn;
     /// tourism a turn; foreign and domestic tourists; Diplomatic Victory
     /// Points; technologies; civics; cities; citizens; score; military power;
-    /// Science launches finished; capitals held.
+    /// Science launches finished; capitals held; the most domestic tourists
+    /// any living rival has; and our faith's cities short of a majority in
+    /// the rivals holding out, those rivals, and its cities anywhere (each
+    /// -1 with no religion founded).
     pub fn victory_clock_pulse(g: &Game, pid: usize) -> Vec<f64> {
         let _memo = g.query_memo();
         let player = &g.players[pid];
@@ -48,6 +46,9 @@ impl AdvancedAi {
                     && !g.players[city.original_owner].is_barbarian
             })
             .count();
+        let faith = FaithTally::read(g, pid, &rivals(g, pid));
+        let faith =
+            |read: fn(&FaithTally) -> i64| faith.as_ref().map_or(-1.0, |tally| read(tally) as f64);
         vec![
             round(yields.science, 2),
             round(yields.culture, 2),
@@ -67,6 +68,10 @@ impl AdvancedAi {
             round(g.military_power(pid), 1),
             player.science_projects.len() as f64,
             capitals as f64,
+            culture_bar(g, pid) as f64,
+            faith(|tally| tally.missing),
+            faith(|tally| tally.holdouts),
+            faith(|tally| tally.following),
         ]
     }
 
@@ -98,7 +103,29 @@ impl AdvancedAi {
                 })
                 .collect()
         };
-        let rivals = opponents(g, pid);
+        let met = opponents(g, pid);
+        let rivals = rivals(g, pid);
+        let period = g.standard_duration(30).max(1);
+        let roads = [
+            VictoryTarget::Science,
+            VictoryTarget::Culture,
+            VictoryTarget::Religion,
+            VictoryTarget::Diplomacy,
+        ];
+        let readings: Vec<Value> = roads
+            .into_iter()
+            .filter_map(|target| learned_clock::readings(g, pid, target, yields))
+            .map(|readings| json!([readings.regime.name(), readings.values]))
+            .collect();
+        let fitted: Vec<Value> = roads
+            .into_iter()
+            .map(|target| {
+                json!([
+                    target.as_str(),
+                    learned_clock::turns_left(g, pid, target, yields).map(|turns| round(turns, 2)),
+                ])
+            })
+            .collect();
         json!({
             "pid": pid,
             "alive": player.alive,
@@ -107,132 +134,98 @@ impl AdvancedAi {
                 round(races.science, 1), round(races.culture, 1), round(races.religious, 1),
                 round(races.diplomatic, 1), round(races.domination, 1), round(races.score, 1),
             ],
-            "met": rivals.len(),
+            "met": met.len(),
+            "rivals": rivals.len(),
+            "readings": readings,
+            "fitted": fitted,
             "science": Self::probe_science(g, pid, yields.science),
-            "culture": Self::probe_culture(g, pid, &rivals),
+            "culture": Self::probe_culture(g, pid, &met, &rivals),
             "religion": Self::probe_religion(g, pid, &rivals, yields.faith),
             "domination": Self::probe_domination(g, pid),
             "score": [
                 g.team_score_rank_key(pid).0,
                 rivals.iter().map(|other| g.team_score_rank_key(*other).0).max().unwrap_or(0),
             ],
-            "favor": round(player.diplomatic_favor, 1),
+            "diplomacy": {
+                "favor": round(player.diplomatic_favor, 1),
+                "rival": rivals.iter().map(|other| g.players[*other].dvp).max().unwrap_or(0),
+                "congress": g.world_era >= 2,
+                "to_session": period - g.turn % period,
+                "period": period,
+                "sources": player
+                    .counters
+                    .iter()
+                    .filter_map(|(key, points)| {
+                        key.strip_prefix("dvp:").map(|source| (source.to_string(), *points))
+                    })
+                    .collect::<std::collections::BTreeMap<String, i64>>(),
+            },
             "flat": clocks(YieldGrowth::FLAT),
             "published": clocks(YieldGrowth::EXPECTED),
         })
+    }
+
+    /// The names of every regime's readings, in the order a probe lists
+    /// their values.
+    pub fn victory_clock_reading_names() -> Value {
+        Regime::ALL
+            .iter()
+            .map(|regime| (regime.name().to_string(), json!(regime.readings())))
+            .collect::<serde_json::Map<String, Value>>()
+            .into()
     }
 
     /// The Science road's parts: for every stage still to build, the science
     /// its technologies still cost and the turns its production takes at
     /// today's pace. A clock for any growth can be rebuilt from these.
     fn probe_science(g: &Game, pid: usize, science: f64) -> Value {
-        let player = &g.players[pid];
-        let needed = g.science_victory_points_needed(pid);
-        let tree: f64 = g.rules.techs.keys().map(|tech| g.tech_cost(tech)).sum();
-        let known: f64 = player.techs.iter().map(|tech| g.tech_cost(tech)).sum();
+        let read = ScienceParts::read(g, pid, science);
         let mut parts = json!({
-            "science": round(science, 2),
-            "needed": needed,
-            "tree": round(tree, 0),
-            "known": round(known + player.research_progress, 0),
-            "done": LAUNCHES.iter().filter(|name| player.science_projects.contains(**name)).count(),
+            "science": round(read.science, 2),
+            "needed": read.needed,
+            "tree": round(read.tree, 0),
+            "known": round(read.known, 0),
+            "done": read.done,
         });
-        if player.science_projects.contains("exoplanet_expedition") {
-            parts["flying"] = json!([
-                round((needed - g.science_victory_points(pid)).max(0.0), 2),
-                round(g.exoplanet_speed(pid), 3),
-            ]);
+        if let Some((distance, speed)) = read.flying {
+            parts["flying"] = json!([round(distance, 2), round(speed, 3)]);
             return parts;
         }
-        let Some(cid) = Self::science_drive_pick_launch_city_v2(g, pid) else {
+        let Some(production) = read.launch_production else {
             return parts;
         };
-        let city = &g.cities[&cid];
-        let production = g.city_yields(cid).production;
         parts["launch_production"] = json!(round(production, 2));
         if production <= 0.0 || science <= 0.0 {
             return parts;
         }
-        let build = |item: &Item| {
-            let bank = if city.queue.first() == Some(item) {
-                city.production
-            } else {
-                0.0
-            };
-            (g.item_cost_for_city(pid, cid, item) - bank).max(0.0)
-                / (production * g.item_prod_mult(pid, cid, Some(item))).max(0.1)
-        };
-        // Each stage as [science its technologies still cost, build turns].
-        let mut stages: Vec<Value> = Vec::new();
-        let pad = crate::name!("spaceport");
-        parts["pad"] = json!(Self::city_has_spaceport(g, cid));
-        if !Self::city_has_spaceport(g, cid) {
-            let Some(pos) = city
-                .queue
+        parts["pad"] = json!(read.pad);
+        if read.no_site {
+            parts["no_site"] = json!(true);
+            return parts;
+        }
+        if !read.stages.is_empty() {
+            parts["stages"] = read
+                .stages
                 .iter()
-                .find_map(|item| match item {
-                    Item::District { district, pos } if *district == pad => Some(*pos),
-                    _ => None,
-                })
-                .or_else(|| g.district_sites(cid, pad).into_iter().next())
-            else {
-                parts["no_site"] = json!(true);
-                return parts;
-            };
-            let item = Item::District { district: pad, pos };
-            stages.push(json!([
-                round(Self::tech_work(g, pid, crate::name!("rocketry")), 1),
-                round(build(&item), 3),
-            ]));
+                .map(|(work, build)| json!([round(*work, 1), round(*build, 3)]))
+                .collect();
         }
-        let mut goals = vec![crate::name!("rocketry")];
-        for name in LAUNCHES {
-            if player.science_projects.contains(name) {
-                continue;
-            }
-            let Some(project) = g.rules.projects.get(name) else {
-                break;
-            };
-            if let Some(tech) = project.tech {
-                goals.push(tech);
-            }
-            let item = Item::Project {
-                project: Name::new(name),
-            };
-            stages.push(json!([
-                round(Self::tech_work_many(g, pid, &goals), 1),
-                round(build(&item), 3),
-            ]));
-        }
-        parts["stages"] = json!(stages);
         parts
     }
 
     /// The Culture road's parts: our visitors and what we draw a turn, and
     /// every met rival's bar and how fast it rises.
-    fn probe_culture(g: &Game, pid: usize, rivals: &[usize]) -> Value {
-        let tourism = g.tourism_per_turn(pid).max(0.0);
-        let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-        let starting = g
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-            .count()
-            .max(1);
-        let rate = rivals
-            .iter()
-            .map(|other| {
-                (tourism - religious) * g.international_tourism_multiplier(pid, *other, false)
-                    + religious * g.international_tourism_multiplier(pid, *other, true)
-            })
-            .sum::<f64>()
-            / (starting as f64 * crate::game::TOURISM_PER_VISITOR);
+    fn probe_culture(g: &Game, pid: usize, met: &[usize], everyone: &[usize]) -> Value {
         json!({
             "visitors": g.foreign_tourists(pid),
             "domestic": g.domestic_tourists(pid),
-            "tourism": round(tourism, 2),
-            "rate": round(rate, 4),
-            "rivals": rivals
+            "tourism": round(g.tourism_per_turn(pid).max(0.0), 2),
+            "rate": round(visitor_rate(g, pid, met), 4),
+            "rate_all": round(visitor_rate(g, pid, everyone), 4),
+            "bar": culture_bar(g, pid),
+            "rise": round(bar_rise(g, everyone), 4),
+            "rival_visitors": everyone.iter().map(|other| g.foreign_tourists(*other)).max().unwrap_or(0),
+            "rivals": met
                 .iter()
                 .map(|other| json!([
                     g.domestic_tourists(*other),
@@ -246,66 +239,34 @@ impl AdvancedAi {
     /// short of a majority in them, and the faith to pay for the charges.
     fn probe_religion(g: &Game, pid: usize, rivals: &[usize], faith_income: f64) -> Value {
         let player = &g.players[pid];
-        let Some(faith) = player.religion.as_deref() else {
+        let (Some(faith), Some(tally)) =
+            (player.religion.as_deref(), FaithTally::read(g, pid, rivals))
+        else {
             return json!({
                 "founded": false,
                 "open": g.religions_founded() < g.max_religions(),
+                "holy_sites": holy_sites(g, pid),
             });
         };
-        let mut missing_cities = 0usize;
-        let mut holdouts = 0usize;
-        let mut farthest = 0i32;
-        let own = g.player_city_ids(pid);
-        for other in rivals.iter().copied().chain(std::iter::once(pid)) {
-            if g.civ_follows_religion(other, faith) {
-                continue;
-            }
-            holdouts += 1;
-            let cities = g.player_city_ids(other);
-            let majority = cities.len() / 2 + 1;
-            let held = cities
-                .iter()
-                .filter(|cid| g.city_religion(&g.cities[cid]) == Some(faith))
-                .count();
-            missing_cities += majority.saturating_sub(held);
-            for cid in cities {
-                if let Some(distance) = own
-                    .iter()
-                    .map(|home| g.wdist(g.cities[home].pos, g.cities[&cid].pos))
-                    .min()
-                {
-                    farthest = farthest.max(distance);
-                }
-            }
-        }
-        let charges: i32 = g
-            .player_unit_ids(pid)
-            .iter()
-            .filter_map(|uid| {
-                let unit = &g.units[uid];
-                (unit.religion.as_deref() == Some(faith)
-                    && g.rules.units[&unit.kind].religious_spread > 0.0)
-                    .then_some(unit.charges)
-            })
-            .sum();
-        let price = own
-            .iter()
-            .filter_map(|cid| {
-                g.unit_purchase_cost(pid, *cid, "missionary", "faith")
-                    .or_else(|| g.unit_purchase_cost(pid, *cid, "apostle", "faith"))
-            })
-            .min_by(f64::total_cmp);
+        let purse = FaithPurse::read(g, pid, faith, faith_income);
         json!({
             "founded": true,
-            "holdouts": holdouts,
-            "missing": missing_cities,
-            "farthest": farthest,
-            "charges": charges,
-            "price": price.map(|price| round(price, 1)),
-            "bank": round(player.faith, 1),
-            "income": round(faith_income, 2),
-            "following": g.cities_following_religion(pid),
+            "holdouts": tally.holdouts,
+            "missing": tally.missing,
+            "largest": tally.largest,
+            "nearest": tally.nearest,
+            "farthest": tally.farthest,
+            "following": tally.following,
+            "rival_cities": tally.rival_cities,
+            "home": g.civ_follows_religion(pid, faith),
+            "units": purse.units,
+            "charges": purse.charges,
+            "price": purse.price.map(|price| round(price, 1)),
+            "bank": round(purse.bank, 1),
+            "income": round(purse.income, 2),
             "cities": g.cities.len(),
+            "religions": g.religions_founded(),
+            "rival_converted": rival_converted(g, rivals),
         })
     }
 
@@ -363,6 +324,8 @@ impl AdvancedAi {
         json!({
             "held": held,
             "capitals": capitals.len(),
+            "majors": g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian).count(),
+            "alive": g.players.iter().filter(|p| !p.is_minor && !p.is_barbarian && p.alive).count(),
             "remaining": remaining,
             "travel": round(travel, 1),
             "power": round(g.military_power(pid), 1),

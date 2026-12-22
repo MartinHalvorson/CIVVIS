@@ -11,6 +11,10 @@
 //! from the authoritative board at the start of the turn, which is the board
 //! a watched table publishes its clocks from.
 //!
+//! `--time-clocks yes` also times, on every sampled turn, what publishing a
+//! seat's clocks costs beside the forecaster alone, and reports both for
+//! the game on standard error.
+//!
 //! Fields (`--field`):
 //! - `site`: the world a first visit to civvis.ai opens on, six majors on a
 //!   Small Continents planet, seated as the watched table seats them
@@ -110,6 +114,8 @@ fn main() {
         "--field",
         "--speed",
         "--difficulty",
+        "--players",
+        "--time-clocks",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -127,14 +133,15 @@ fn main() {
     let field = option(&args, "--field", "site");
     let speed_id = option(&args, "--speed", "online");
     let difficulty = option(&args, "--difficulty", "prince");
-    assert!(games > 0 && jobs > 0 && every > 0);
+    let players: usize = number(&args, "--players", "6");
+    let time_clocks = option(&args, "--time-clocks", "no") == "yes";
+    assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
     assert!(matches!(field.as_str(), "site" | "screen"), "unknown field");
     let speed = GameSpeed::from_id(&speed_id).expect("unknown speed");
     let output = Mutex::new(io::stdout());
     civvis::parallel::map(games, jobs, |index| {
         let seed = first_seed.checked_add(index as u64).expect("seed overflow");
         let started = std::time::Instant::now();
-        let players = 6;
         let site = field == "site";
         let (mut game, mut ais): (Game, Vec<Box<dyn Ai + Send>>) = if site {
             let size = MapSize::for_players(players);
@@ -188,7 +195,20 @@ fn main() {
                 speed: speed.id().to_string(),
                 randomize_civs: true,
                 victory_conditions: screen_victories(seed),
-                ..GameOptions::new(players, 74, 46, seed, speed.turn_limit(), 9)
+                ..if players == 6 {
+                    GameOptions::new(players, 74, 46, seed, speed.turn_limit(), 9)
+                } else {
+                    let size = MapSize::for_players(players);
+                    let (width, height) = size.dimensions(MapTopology::Flat);
+                    GameOptions::new(
+                        players,
+                        width,
+                        height,
+                        seed,
+                        speed.turn_limit(),
+                        size.default_city_states,
+                    )
+                }
             });
             game.native_competitions = true;
             let mut seat = 0;
@@ -217,11 +237,33 @@ fn main() {
         let mut pulse: Vec<Vec<Value>> = vec![Vec::new(); majors.len()];
         let mut samples = Vec::new();
         let mut observed_turn = None;
+        // Nanoseconds spent publishing a seat's clocks and on the forecaster
+        // alone, and the seats timed.
+        let mut timing = (0u128, 0u128, 0u32);
         while game.winner.is_none() && game.turn <= game.max_turns {
             if observed_turn != Some(game.turn) {
                 observed_turn = Some(game.turn);
                 for (index, &pid) in majors.iter().enumerate() {
                     pulse[index].push(json!(AdvancedAi::victory_clock_pulse(&game, pid)));
+                }
+                if time_clocks && game.turn.is_multiple_of(every) {
+                    for &pid in &majors {
+                        // Once to warm whatever either keeps, then the count.
+                        for counted in [false, true] {
+                            let start = std::time::Instant::now();
+                            std::hint::black_box(AdvancedAi::victory_forecasts_growing(
+                                &game, pid, 1.5,
+                            ));
+                            let forecaster = start.elapsed().as_nanos();
+                            let start = std::time::Instant::now();
+                            std::hint::black_box(AdvancedAi::victory_clocks(&game, pid));
+                            if counted {
+                                timing.0 += start.elapsed().as_nanos();
+                                timing.1 += forecaster;
+                                timing.2 += 1;
+                            }
+                        }
+                    }
                 }
                 if game.turn.is_multiple_of(every) {
                     let seats: Vec<Value> = majors
@@ -239,7 +281,8 @@ fn main() {
         }
         let victories = game.effective_victory_conditions();
         let row = json!({
-            "schema": "civvis-clock-v1", "field": field, "seed": seed,
+            "schema": "civvis-clock-v2", "field": field, "seed": seed,
+            "reading_names": AdvancedAi::victory_clock_reading_names(),
             "players": majors.len(), "majors": majors,
             "width": game.map.width, "height": game.map.height,
             "max_turns": game.max_turns, "speed": game.speed,
@@ -264,5 +307,14 @@ fn main() {
             game.victory_type,
             started.elapsed().as_secs_f64()
         );
+        if timing.2 > 0 {
+            let seats = f64::from(timing.2) * 1000.0;
+            eprintln!(
+                "seed {seed} clocks: {:.1} us a seat published, {:.1} us the forecaster alone, {} seats timed",
+                timing.0 as f64 / seats,
+                timing.1 as f64 / seats,
+                timing.2
+            );
+        }
     });
 }
