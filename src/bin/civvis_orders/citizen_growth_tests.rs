@@ -349,6 +349,54 @@ fn the_widened_request_spares_the_capital_in_the_opening() {
     assert_eq!(proposed[0].verb.as_deref(), Some("FAVOR_FOOD"));
 }
 
+/// `food-focus-grows-the-small-city` v4: the Food a stalled capital gains
+/// under the focus is the focus at work. The settler pump's release waits for
+/// one more citizen; every other release does not.
+#[test]
+fn a_stalled_capital_keeps_the_focus_until_a_citizen_arrives() {
+    let (snapshot, state) = observation();
+    let mut held = state.clone();
+    let city = &mut held.cities[0];
+    city.capital = true;
+    city.pop = 2;
+    city.food_favored = Some(true);
+    city.food_focus_managed = Some(true);
+    city.food_focus_stalled_pop = Some(2);
+    city.food_surplus = 3.0;
+    for producing in ["UNIT_WARRIOR", "UNIT_SETTLER"] {
+        held.cities[0].producing = Some(producing.into());
+        assert!(
+            orders_widened(&snapshot, &held, true).is_empty(),
+            "{producing}"
+        );
+    }
+    // The Settler it finished took a citizen: still short of the one awaited.
+    held.cities[0].pop = 1;
+    assert!(orders_widened(&snapshot, &held, true).is_empty());
+    held.cities[0].pop = 2;
+    // A town training a Settler is a pump too.
+    let mut town = held.clone();
+    town.cities[0].capital = false;
+    assert!(orders_widened(&snapshot, &town, true).is_empty());
+
+    for change in 0..6 {
+        let mut altered = held.clone();
+        let city = &mut altered.cities[0];
+        match change {
+            0 => city.pop = 3,
+            1 => city.housing = Some(3.0),
+            2 => city.damage = 1.0,
+            3 => city.wall_damage = 1.0,
+            4 => altered.turn = 130,
+            // An older mod, or a focus not taken at zero.
+            _ => city.food_focus_stalled_pop = None,
+        }
+        let proposed = orders_widened(&snapshot, &altered, true);
+        assert_eq!(proposed.len(), 1, "case {change}");
+        assert_eq!(proposed[0].verb.as_deref(), Some("RELEASE_FOOD"));
+    }
+}
+
 /// Seat p3's capital on turn 11 of `hotseat-20261128T031456Z`, as its first
 /// `state` frame exported it (the fields the rule reads): four citizens, a
 /// Settler half built at 4 Production a turn on a Food surplus of 7, no
