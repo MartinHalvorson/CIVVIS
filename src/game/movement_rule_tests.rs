@@ -846,6 +846,33 @@ fn a_builder_stays_off_mountains_under_the_observed_rule() {
     assert!(g.route_distance(builder, beyond, 0).is_some());
 }
 
+/// Foreign Trade unlocks Qhapaq Nan well before Ski Resorts. On an observed
+/// Incan seat the host rejected 24 moves by one Builder onto bare peaks.
+#[test]
+fn observed_incan_builders_route_around_bare_peaks_after_foreign_trade() {
+    let (mut g, start, _) = plain_board(6_110);
+    let (peak, beyond) = straight_line(&g, start);
+    g.map.tiles.get_mut(&peak).unwrap().terrain = crate::name!("mountain");
+    g.players[0].civ = "Inca".to_string();
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    let builder = g.spawn_unit("builder", 0, start);
+    g.begin_turn(0);
+    assert!(g.can_move(builder, peak));
+
+    g.observed_builders_avoid_mountains = true;
+    assert!(!g.can_move(builder, peak));
+    let step = g.route_step(builder, beyond, 0).expect("a way around");
+    assert_ne!(step, peak);
+
+    // The unlock lets an Engineer build a tunnel. A completed passage
+    // still serves a Builder that cannot walk onto bare mountains.
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    let engineer = g.spawn_unit("military_engineer", 0, beyond);
+    assert!(g.traversal_class(engineer).mountain);
+    g.map.tiles.get_mut(&peak).unwrap().improvement = Some(crate::name!("qhapaq_nan"));
+    assert!(g.can_move(builder, peak));
+}
+
 /// Ground closed to the observing seat stops that seat's units and no one
 /// else's: a Barbarian is at war with every owner and walks in.
 #[test]

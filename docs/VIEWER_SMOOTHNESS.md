@@ -887,6 +887,42 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
 
+## A first map was built as a tree to be written out once (2026-12-22)
+
+A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
+its first document. The engine built each tile as a `serde_json::Value`, a tree
+of thirty-one allocated keys, wrote the text from the tree and dropped it. A
+module's memory never shrinks, so what those trees took stayed taken for the
+whole visit.
+
+**The change** (`src/obs.rs`, `src/wasm.rs`): the browser's `/state` asks for a
+whole map as text. Each tile is written straight from its typed document, whose
+fields are declared in the tree's order, and the text is put in the document's
+place for it. A later turn still sends only the tiles that changed, built as
+before. The socket server is unchanged.
+
+Measured in Node, one module with the change switched off and on, a new process
+for every visit so each compiles from nothing, as a first visit does:
+
+| | off | on |
+|---|---|---|
+| first document, median (30 pairs, faster in all 30) | 34.5 ms | 27.0 ms |
+| the same again, once compiled | 13.8 ms | 6.6 ms |
+| the module's memory after it | 41.4 MB | 33.1 MB |
+| the module's memory at turn 60 (4 worlds) | 69.0 MB | 60.2 MB |
+
+The text is the same byte for byte
+(`a_marked_frame_builds_exactly_the_tiles_it_sends`), and four worlds
+played to turn 60 gave the same documents.
+
+Tried the same day and left out:
+
+- Adding up the starting regions' distance walks as they go (44% of making a
+  world, natively): 4 ms of 135 in the browser's build, for ninety lines. Sixty-four
+  walks at once with bits was slower than the walks.
+- WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
+  the same worlds. Not worth a browser requirement.
+
 ## The page waited for the graphics process to answer (2026-12-08)
 
 Same 4 GB Windows on ARM laptop, Edge, www.civvis.ai through the caching
@@ -1359,38 +1395,34 @@ of the standings, the victory tracker, the map and the minimap matched on turns
 
 `beta/standings_rows_test.py` holds the order: no reading follows a write.
 
-## A first map was built as a tree to be written out once (2026-12-22)
+## The sky was clipped to the stage every frame (2026-12-22)
 
-A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
-its first document. The engine built each tile as a `serde_json::Value`, a tree
-of thirty-one allocated keys, wrote the text from the tree and dropped it. A
-module's memory never shrinks, so what those trees took stayed taken for the
-whole visit.
+A shape on a 2D canvas is cheap when the graphics processor can draw it
+itself. A clip with a hole in it, or one path made of squares all over the
+stage, it cannot: the browser paints a mask as large as the shape's bounds in
+ordinary memory and uploads it, on the graphics process's one thread, on every
+frame. The page's own clock sees none of that (the script's part is half a
+millisecond either way), so no budget the viewer keeps can notice it.
 
-**The change** (`src/obs.rs`, `src/wasm.rs`): the browser's `/state` asks for a
-whole map as text. Each tile is written straight from its typed document, whose
-fields are declared in the tree's order, and the text is put in the document's
-place for it. A later turn still sends only the tiles that changed, built as
-before. The socket server is unchanged.
+The sky did both. The stars were four paths of some thirty squares each, inside
+a clip of the whole stage less the Earth's disc. The satellites' orbits, late
+in a game and at any zoom, were stroked inside the same clip.
 
-Measured in Node, one module with the change switched off and on, a new process
-for every visit so each compiles from nothing, as a first visit does:
+- A star is asked whether it is on the disc and filled as a square of its own.
+- An orbit is an ellipse about the disc's own centre, so where it crosses the
+  edge of the disc is known (`drawSkySatelliteOrbitPath`), and only the arcs
+  outside it are stroked.
 
-| | off | on |
+| graphics process, ms a frame over an empty one (4 GB Snapdragon laptop, 1536x772 at 1.25) | before | now |
 |---|---|---|
-| first document, median (30 pairs, faster in all 30) | 34.5 ms | 27.0 ms |
-| the same again, once compiled | 13.8 ms | 6.6 ms |
-| the module's memory after it | 41.4 MB | 33.1 MB |
-| the module's memory at turn 60 (4 worlds) | 69.0 MB | 60.2 MB |
+| stars, the globe drawn back (radius under 96 px) | 16.0 (46-52 frames a second) | 0 (60) |
+| six orbits | 3.5 | 0 |
 
-The text is the same byte for byte
-(`a_marked_frame_builds_exactly_the_tiles_it_sends`), and four worlds
-played to turn 60 gave the same documents.
+Measured in a bare page holding both versions of the two functions, each run
+twice, forwards and then backwards. Of the pixels either version inks, at four
+turns of the globe, none differ by more than 46 levels of 255: the softness of
+a star's edge, and an orbit cut square where it meets the disc.
 
-Tried the same day and left out:
-
-- Adding up the starting regions' distance walks as they go (44% of making a
-  world, natively): 4 ms of 135 in the browser's build, for ninety lines. Sixty-four
-  walks at once with bits was slower than the walks.
-- WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
-  the same worlds. Not worth a browser requirement.
+The natural wonders' outlines and art are the same kind of ink, on the default
+view: about 3.8 ms a frame in the same page with the art approximated. They are
+not changed here.
