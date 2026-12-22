@@ -543,7 +543,16 @@ def performance(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, AttributeError) as error:
         print(f"performance_page: no record videos ({error})", file=sys.stderr)
         out["videos"] = []
-    return out if out["windows"] or out["videos"] or out["speedup"] or out["control"] else None
+    return (
+        out
+        if out["windows"]
+        or out["videos"]
+        or out["speedup"]
+        or out["control"]
+        or out.get("headless")
+        or out.get("path")
+        else None
+    )
 
 
 RANDOM_PERF_KEYS = ("batches", "path", "spans_per_tenfold", "taken", "windows")

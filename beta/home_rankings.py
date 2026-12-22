@@ -663,7 +663,8 @@ def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict 
         if not rows:
             return None
         specs = json.loads((source / research_page.TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
-        games = elo_page.mod_games(source, rows, specs)
+        bench_mods = [g for g in (elo_page.benchmark_games(source, rows) or []) if g.get("mod")]
+        games = [*bench_mods, *elo_page.mod_games(source, rows, specs)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"home_rankings: no win rates against the AI mods ({error})", file=sys.stderr)
         return None
