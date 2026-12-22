@@ -2094,7 +2094,7 @@
       item.title = title + ciText(wins, n);
       item.append(el("span", "rank-n", String(i + 1)));
       const label = el("span", "rank-name", name);
-      const figure = el("span", "rank-value", (100 * wins / n).toFixed(1) + "%");
+      const figure = el("span", "rank-value", (100 * wins / (wins + losses)).toFixed(1) + "%");
       figure.append(el("small", "", fmt(wins) + "\u2013" + fmt(losses)));
       item.append(label, figure);
       return item;
