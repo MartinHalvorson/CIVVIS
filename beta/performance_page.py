@@ -124,6 +124,7 @@ import re
 import sys
 
 import control_times
+import self_play_hours
 import speedup_timeline
 
 SLOT = re.compile(r'(<script type="application/json" id="performance-data">)(.*?)(</script>)', re.S)
@@ -447,6 +448,42 @@ def _throughput(run: dict) -> dict:
     }
 
 
+def _hour(source: pathlib.Path, runs: list[dict]) -> list[dict]:
+    """The self-play benchmark hour that finished the most games
+    (`self_play_hours.best`) on the machine these every-core `runs` were
+    played on, as one more of them: the tournament plays the standard game on
+    every core, and an hour of it is a longer count than the test's few
+    minutes. No run where the clone holds no hours of that machine."""
+    chips = {str((run.get("machine") or {}).get("chip") or "") for run in runs} - {""}
+    read = self_play_hours.best(speedup_timeline.benchmark_hours(source), chips.pop()) if len(chips) == 1 else None
+    return [{
+        "games_per_minute": round(read["games_an_hour"] / 60, 1),
+        "workers": read["workers"],
+        "conditions": {"workers_cpu_cores": read["cores"]},
+        "turns_per_second": round(read["turns"] * read["games_an_hour"] / 3600, 1) if read["turns"] else None,
+        "mean_turns": read["turns"],
+        "median_game_seconds": read["p"][1],
+        "taken": read["taken"],
+        "build": {"commit": read["build"]},
+        "machine": {"chip": read["machine"], "cores": read["machine_cores"]},
+    }] if read else []
+
+
+def _behind(rows: list[dict], every_core: list[dict]) -> dict | None:
+    """How far the simulator has come since the latencies were timed: the
+    standard game's every-core record over the best of its runs up to that
+    day, with the day (`taken`) and the factor (`times`). `None` while the
+    latencies are as new as the record or nothing was won since."""
+    timed = [cell["taken"] for row in rows for cell in row["latency"].values() if cell]
+    record = next((row["throughput"] for row in rows if row["key"] == STANDARD), None)
+    if not timed or not record or record["taken"] <= max(timed):
+        return None
+    before = [float(run["games_per_minute"]) for run in every_core if str(run.get("taken") or "")[:10] <= max(timed)]
+    if not before or record["games_per_minute"] < 1.1 * max(before):
+        return None
+    return {"taken": max(timed), "times": speedup_timeline.times(record["games_per_minute"] / max(before))}
+
+
 def headless(source: pathlib.Path) -> dict | None:
     """The headless benchmark, for the page (operator 2026-12-09: "we should
     visibly benchmark headless game fastest latency and highest
@@ -461,11 +498,13 @@ def headless(source: pathlib.Path) -> dict | None:
     runs: the latency run whose fastest game took the fewest seconds, the
     throughput run with the most games a second. The standard game's
     every-core runs are the games-per-minute ledger's as well as this one's,
-    since that test is this figure on that game.
+    since that test is this figure on that game, and the best self-play
+    benchmark hour is one more (`_hour`).
 
     `latency` is the fastest game of all, with the `key` and `name` of its
     game and its `mode`, and `throughput` the most games a second of all,
-    with its game's."""
+    with its game's. `behind` is how much faster the simulator has become
+    since the latencies were timed (`_behind`), where it has."""
     try:
         book = json.loads((source / HEADLESS).read_text(encoding="utf-8"))
         runs = [run for run in book["runs"] if isinstance(run, dict)]
@@ -473,7 +512,7 @@ def headless(source: pathlib.Path) -> dict | None:
             every_core = json.loads((source / GAMES_PER_MINUTE).read_text(encoding="utf-8"))["runs"]
         except (OSError, ValueError, KeyError, TypeError):
             every_core = []
-        rows, quickest, most = [], None, None
+        rows, quickest, most, standard = [], None, None, []
         for setup in book["setups"]:
             key = setup["key"]
             row: dict = {"key": str(key), "name": str(setup["name"]), "about": str(setup.get("about") or ""),
@@ -488,7 +527,10 @@ def headless(source: pathlib.Path) -> dict | None:
             counted = [run for run in runs if run.get("kind") == "throughput" and run.get("setup") == key]
             if key == STANDARD:
                 counted += [run for run in every_core if isinstance(run, dict)]
+                counted += _hour(source, counted)
             counted = [run for run in counted if float(run.get("games_per_minute") or 0) > 0]
+            if key == STANDARD:
+                standard = counted
             if counted:
                 row["throughput"] = _throughput(max(counted, key=lambda run: float(run["games_per_minute"])))
                 if most is None or row["throughput"]["games_per_second"] > most["games_per_second"]:
@@ -496,7 +538,11 @@ def headless(source: pathlib.Path) -> dict | None:
             rows.append(row)
         if quickest is None and most is None:
             return None
-        return {"rows": rows, "latency": quickest, "throughput": most}
+        shown = {"rows": rows, "latency": quickest, "throughput": most}
+        behind = _behind(rows, standard)
+        if behind:
+            shown["behind"] = behind
+        return shown
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 

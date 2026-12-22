@@ -349,7 +349,13 @@ def rivals_of(ending: dict) -> int:
 
 #: The window a level's rating is fitted over, in days back from the newest
 #: benchmark game, and the fewest games a point on its line is drawn from.
-WINDOW_DAYS = 7
+#: Thirty days, the window `VERIFIED_DAYS` and Win Analytics' tables read:
+#: at seven (until 2026-12-22) a category held 26 to 49 games for five
+#: levels, so the ledger of 2026-12-22 gave Deity +-302, Emperor and King
+#: bounds of +-421 and +-370, and Immortal, with no game that week, no figure
+#: and a place under Prince. Over thirty days the same category holds 493
+#: games: Deity +-170, Immortal 1590 +-209, Emperor +-195, King +-207.
+WINDOW_DAYS = 30
 MIN_GAMES = 3
 
 #: The reading from the verification games alone (`verified`): the level

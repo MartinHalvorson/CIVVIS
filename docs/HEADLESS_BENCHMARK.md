@@ -150,9 +150,12 @@ A run is one line of `runs`:
 The Performance page shows each game's record among the runs: the latency run
 whose fastest game took the fewest seconds, and the throughput run with the
 most games a second (`performance_page.headless`). For the standard game's
-every-core figure it reads the games-per-minute ledger too. Its first two
-tiles are the two records over every game: the fastest latency and the
-highest throughput.
+every-core figure it reads the games-per-minute ledger too, and the best full
+self-play benchmark hour of the same machine
+([`docs/SELF_PLAY_HOUR.md`](SELF_PLAY_HOUR.md)). Its first two tiles are the
+two records over every game: the fastest latency and the highest throughput.
+Every figure has its day, and where the throughput was set after the
+latencies were timed the page says how far it has risen since.
 
 A new record is a new run. Nothing is edited.
 
