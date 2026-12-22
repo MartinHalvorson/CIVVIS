@@ -507,6 +507,24 @@ The first paints are of the six-load round the link was in; the largest
 paint moved by 8 ms or less on Home and ELO Rankings and by 36 ms on
 Tournaments.
 
+**What it cost, and what stands now (2026-12-22).** Those paints are of files
+the laptop already had. On a line that has to bring the page, waiting for its
+last script is waiting for its last byte. Since 2026-12-22 the paint waits for
+the introduction alone, and what is under it is laid out with `visibility:
+hidden` until the last script has run, so nothing seen can move. The pages as
+published on `/test`, compressed, the processor held to a quarter, a
+telephone's width:
+
+| 50 KB a second | first paint, before | first paint, now | all of it, before | all of it, now |
+|---|---|---|---|---|
+| Civ Analytics | 3,396 ms | 416 ms | 3,275 ms | 3,347 ms |
+| Unreviewed Gen AI Charts | 2,844 ms | 420 ms | 2,815 ms | 2,831 ms |
+| Tournaments | 2,044 ms | 432 ms | 1,957 ms | 1,970 ms |
+| Home | 832 ms | 400 ms | 791 ms | 780 ms |
+
+One load each. The ten pages shifted by 0.0002 at most over 30 such pairs, at
+50 and 200 KB a second and at a desktop's width.
+
 **Tried first, and worse.** Keeping the parts undisplayed under a class on
 the root until a last script took it off stopped the jump on Tournaments
 and ELO Rankings (0.005 at most) and made Home's worse: the footer was painted

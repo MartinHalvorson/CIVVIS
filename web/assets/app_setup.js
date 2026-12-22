@@ -409,7 +409,7 @@ function selectedSimulationSummary(settings = null) {
   const tactics = settings ? isBattlefieldMapScript(settings.map_script)
     : readSetting("gamemode") === "tactics";
   const mode = civ6 ? "Firaxis Civ 6"
-    : spectate === true ? "AI simulation" : "Sim debugger";
+    : spectate === true ? "AI simulation" : "AI Debugger";
   const arena = !civ6 && tactics ? "Tactics" : "";
   // The world-size option already includes its dimensions and seat count; the
   // compact first clause is enough to identify the choice without turning the
