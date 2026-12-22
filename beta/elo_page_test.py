@@ -1494,5 +1494,50 @@ class Page(unittest.TestCase):
         self.assertEqual(re.findall(r'(?:href|src)="(/[^"]*)"', PAGE), [])
 
 
+
+class TheLevelsAreToldApart(unittest.TestCase):
+    """2026-12-22: the five Firaxis levels were one grey in one dash, told
+    apart by the labels at their ends alone; the table ran off the card with
+    nothing to say so; and nothing said why a player's figure here is not
+    the one on Home."""
+
+    @staticmethod
+    def luminance(ink: str) -> float:
+        parts = [int(ink[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def test_a_higher_level_is_a_lighter_line_in_longer_dashes(self):
+        inks = json.loads(re.search(r"const LEVEL_INKS = (\{[^}]*\});", PAGE).group(1).replace("8:", '"8":')
+                          .replace("7:", '"7":').replace("6:", '"6":').replace("5:", '"5":').replace("4:", '"4":'))
+        dashes = json.loads(re.search(r"const LEVEL_DASHES = (\{[^}]*\});", PAGE).group(1).replace("8:", '"8":')
+                            .replace("7:", '"7":').replace("6:", '"6":').replace("5:", '"5":').replace("4:", '"4":'))
+        self.assertEqual(sorted(inks), [str(level) for level in elo_page.LEVELS])
+        self.assertEqual(sorted(dashes), sorted(inks))
+        light = [self.luminance(inks[str(level)]) for level in sorted(elo_page.LEVELS, reverse=True)]
+        self.assertEqual(light, sorted(light, reverse=True))
+        self.assertEqual(len(set(light)), len(light))
+        # The darkest still stands 3:1 on the card it is drawn on.
+        card = re.search(r"--panel: (#[0-9a-f]{6});", PAGE).group(1)
+        self.assertGreaterEqual((min(light) + 0.05) / (self.luminance(card) + 0.05), 3.0)
+        drawn = [int(dashes[str(level)].split()[0]) for level in sorted(elo_page.LEVELS, reverse=True)]
+        self.assertEqual(drawn, sorted(set(drawn), reverse=True))
+        self.assertIn("colour: LEVEL_INKS[l.level] || LEVEL_INK, dash: LEVEL_DASHES[l.level] || LEVEL_DASH,", PAGE)
+        # A level's key is dashed whatever its dash, an agent's dotted.
+        self.assertEqual(PAGE.count('"rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : "")'), 2)
+
+    def test_the_table_fades_where_more_columns_stand_to_its_right(self):
+        self.assertIn("  .elo-table .elo-scroll.is-more {\n", PAGE)
+        self.assertIn('      pane.classList.toggle("is-more", pane.scrollLeft + pane.clientWidth < pane.scrollWidth - 1);\n', PAGE)
+        # The card is hidden while it is filled: measured when it is shown.
+        self.assertIn("    new ResizeObserver(edges).observe(pane);\n", PAGE)
+
+    def test_the_page_says_why_home_reads_otherwise(self):
+        said = ("A player&#8217;s Civilization VI figure differs from <a href=\"../../home/\">Home&#8217;s leaderboard</a>: "
+                "here it is placed against the strategies&#8217; self-play ratings, there against Lv 4 Prince at 1000.")
+        self.assertIn(said, PAGE)
+        # Said in the open, over the fold that is closed until pressed.
+        self.assertLess(PAGE.index(said), PAGE.index("<summary>How it is counted</summary>"))
+
 if __name__ == "__main__":
     unittest.main()
