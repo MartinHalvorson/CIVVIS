@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections import defaultdict
 import os
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -18,6 +19,8 @@ DATA = SOURCE.parents[2] / "data"
 MANIFEST = "CivvisRivals.modinfo"
 MOD_ID = "68ba6efa-9e24-4568-8a44-08180ed9d7e2"
 PUBLIC_ITEM = "3859997201"
+#: A build under test, on this computer only. Never uploaded: it has no item.
+TRIAL_ID = "c1a5f0d2-7b3e-4e7a-9c64-2f1d8a90be57"
 #: What players see. The files, the mod ID and the saved properties keep the
 #: `Rivals` spelling so subscriptions and saves from earlier versions still work.
 NAME = "CIVVIS AI fix"
@@ -119,6 +122,43 @@ def files() -> dict[str, str]:
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
+    return payload
+
+
+#: Every name the item puts where another mod could see it: database rows,
+#: game events, saved properties, `ExposedMembers` keys and file names. The two
+#: setup values stay shared, so one lineup setting reaches both builds.
+_TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
+                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities)"), "CivvisTrial"))
+
+
+def trial_names(text: str) -> str:
+    for pattern, name in _TRIAL_NAMES:
+        text = pattern.sub(name, text)
+    return text
+
+
+def trial_files() -> dict[str, str]:
+    """This checkout's build under names of its own, to be measured before it is published.
+
+    A Mac that subscribes to the item always loads Steam's copy, and two mods
+    with one ID are one mod. Renamed, a new build plays beside the published
+    one: in a stock game (the published copy sits out on an empty seat list) or
+    against it. The rules are the same and so is the stamp, so a trial of a
+    build and the published build are one build in the report. It has no setup
+    screen of its own.
+    """
+    payload = {trial_names(name): trial_names(text) for name, text in files().items()
+               if name != "CivvisSetup.sql"}
+    manifest = trial_names(MANIFEST)
+    info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(
+        f"<Name>{NAME}</Name>", f"<Name>{NAME} (trial build)</Name>")
+    info = re.sub(r"  <FrontEndActions>.*?</FrontEndActions>\n", "", info, flags=re.S)
+    payload[manifest] = info.replace("    <File>CivvisSetup.sql</File>\n", "")
+    root = ET.fromstring(payload[manifest])
+    if root.get("id") != TRIAL_ID or {f.text for f in root.iter("File")} != payload.keys() - {manifest}:
+        raise ValueError("AI fix trial manifest and payload disagree")
     return payload
 
 
