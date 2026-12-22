@@ -53,6 +53,15 @@ function sameTilePosition(a, b) {
 
 function nextTileIndex(index, before, tiles) {
   if (before && before.length === tiles.length && index.size === tiles.length) {
+    if (before === tiles._prevTiles && Array.isArray(tiles._changedIndices)) {
+      for (const i of tiles._changedIndices) {
+        const tile = tiles[i], old = before[i];
+        if (tile === old) continue;
+        if (!sameTilePosition(tile, old)) return fullTileIndex(tiles);
+        index.set(key(tile.pos), tile);
+      }
+      return index;
+    }
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[i], old = before[i];
       if (tile === old) continue;
@@ -73,6 +82,20 @@ function fullTileIndex(tiles) {
 
 function territoryChanges(before, tiles, now) {
   const seized = [];
+  if (before && before === tiles._prevTiles && before.length === tiles.length &&
+      Array.isArray(tiles._changedIndices)) {
+    let aligned = true;
+    for (const i of tiles._changedIndices) {
+      const tile = tiles[i], old = before[i];
+      if (tile === old) continue;
+      if (!old || !sameTilePosition(tile, old)) { aligned = false; break; }
+      if (old.owner === tile.owner) continue;
+      const owner = tile.owner ?? old.owner;
+      if (owner != null) seized.push({pos:tile.pos, owner, t0:now});
+    }
+    if (aligned) return seized;
+    seized.length = 0;
+  }
   let byPosition = null;
   for (let i = 0; i < tiles.length; i++) {
     const tile = tiles[i];
