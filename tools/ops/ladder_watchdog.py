@@ -97,6 +97,28 @@ INTERACTIVE_HOST_LOCK = Path.home() / ".civvis-interactive-host.lock"
 SUPERVISOR_SCRIPT = (Path(__file__).resolve().parent
                      / "civvis-ladder-terminal-launcher.sh")
 INTENT_ENV = "CIVVIS_OPERATOR_INTENT_FILE"
+TERMINAL_STARTER_ENV = "CIVVIS_TERMINAL_STARTER"
+TERMINAL_STARTER_DEFAULT = (
+    Path.home() / ".config" / "civvis" / "terminal-ladder-start"
+)
+
+
+def configured_terminal_starter() -> Path | None:
+    """Return a host-configured background starter path if set or present.
+
+    Matches `civvis-games.sh`: a non-empty `CIVVIS_TERMINAL_STARTER` override
+    or an existing `~/.config/civvis/terminal-ladder-start` starts the ladder
+    inside an existing Terminal-descended context without opening a new
+    Terminal window. A configured starter that is missing or fails reports
+    failure rather than falling back to opening a Terminal window.
+    """
+    override = os.environ.get(TERMINAL_STARTER_ENV, "")
+    if override:
+        return Path(override)
+    if (TERMINAL_STARTER_DEFAULT.exists()
+            or TERMINAL_STARTER_DEFAULT.is_symlink()):
+        return TERMINAL_STARTER_DEFAULT
+    return None
 
 
 def log(path: Path, message: str) -> None:
@@ -431,6 +453,14 @@ def start_supervisor(script: Path | None = None, runner=None) -> tuple[bool, str
         return False, intent
     runner = runner or subprocess.run
     script = script or SUPERVISOR_SCRIPT
+    if (starter := configured_terminal_starter()) is not None:
+        if not starter.is_file() or not os.access(starter, os.X_OK):
+            return False, f"configured terminal starter is not executable: {starter}"
+        env = {**os.environ, "CIVVIS_LADDER_KEEP_WINDOW": "1"}
+        done = runner([str(starter), str(script)],
+                      capture_output=True, text=True, timeout=60, env=env)
+        detail = (done.stderr or done.stdout or "").strip()
+        return done.returncode == 0, detail or f"exit {done.returncode}"
     command = ["open", "-a", "Terminal"]
     command[1:1] = ["-g"]
     command.append(str(script))
@@ -659,16 +689,27 @@ def start_the_loop(args: argparse.Namespace, now: datetime,
                       f"start cooldown; not starting another")
         return 1
 
-    log(args.log, f"{reason} — starting the loop through its managed host in Terminal")
-    if args.dry_run:
-        log(args.log, f"  DRY RUN — would run: open -g -a Terminal "
-                      f"{args.supervisor or SUPERVISOR_SCRIPT}")
-        return 1
+    starter = configured_terminal_starter()
+    if starter is not None:
+        log(args.log, f"{reason} — starting the loop via configured background starter {starter}")
+        if args.dry_run:
+            log(args.log, f"  DRY RUN — would run: {starter} "
+                          f"{args.supervisor or SUPERVISOR_SCRIPT}")
+            return 1
+    else:
+        log(args.log, f"{reason} — starting the loop through its managed host in Terminal")
+        if args.dry_run:
+            log(args.log, f"  DRY RUN — would run: open -g -a Terminal "
+                          f"{args.supervisor or SUPERVISOR_SCRIPT}")
+            return 1
 
     ok, detail = start_supervisor(args.supervisor)
     memory["last_problem"] = reason
+    won_msg = ("started the loop via background starter"
+               if starter is not None
+               else "asked Terminal to start the loop")
     record_action(args, memory, now, ok, detail,
-                  won="asked Terminal to start the loop",
+                  won=won_msg,
                   lost=f"could not start the loop: {detail}",
                   clock="last_start_utc", counter="starts")
     return 1

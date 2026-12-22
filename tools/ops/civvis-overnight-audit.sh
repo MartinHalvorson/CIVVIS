@@ -23,6 +23,7 @@ PLAY_LOGS=$BASE/civvis-climb-logs
 AUDIT_LOG=$BASE/civvis-civ6-runs/overnight_audit.log
 HOST_LAUNCHER=${CIVVIS_HOST_LAUNCHER:-$SELF_DIR/civvis-ladder-terminal-launcher.sh}
 MIRROR_KEEPER=${CIVVIS_MIRROR_KEEPER:-$SELF_DIR/civvis-mirror-keeper.sh}
+TERMINAL_STARTER=${CIVVIS_TERMINAL_STARTER:-$BASE/.config/civvis/terminal-ladder-start}
 # The keeper is tracked beside this script now; the old home-directory copy
 # was an untracked deployment that outlived every teardown.
 DISPLAY_KEEPER=${CIVVIS_DISPLAY_KEEPER:-$SELF_DIR/civvis-display-keeper.mjs}
@@ -59,14 +60,32 @@ newest_events() {
   /bin/ls -t "${candidates[@]}" 2>/dev/null | /usr/bin/head -n 1 || true
 }
 
+terminal_starter_configured() {
+  [[ -n ${CIVVIS_TERMINAL_STARTER:-} || -e "$TERMINAL_STARTER" || -L "$TERMINAL_STARTER" ]]
+}
+
+run_terminal_starter() {
+  local target=$1
+  [[ -f "$TERMINAL_STARTER" && -x "$TERMINAL_STARTER" ]] || return 1
+  CIVVIS_LADDER_KEEP_WINDOW=1 "$TERMINAL_STARTER" "$target" >/dev/null 2>&1
+}
+
 start_host() {
   verification_intent_running || return 1
+  if terminal_starter_configured; then
+    run_terminal_starter "$HOST_LAUNCHER"
+    return $?
+  fi
   # Start through Terminal for the App Management grant without activating it.
   /usr/bin/open -g -a Terminal "$HOST_LAUNCHER" >/dev/null 2>&1
 }
 
 start_mirror_keeper() {
   verification_intent_running || return 1
+  if terminal_starter_configured; then
+    run_terminal_starter "$MIRROR_KEEPER"
+    return $?
+  fi
   # The keeper may need to restore Chrome through AppleScript, so it needs
   # Terminal's GUI grant. Open the document without activating Terminal.
   /usr/bin/open -g -a Terminal "$MIRROR_KEEPER" >/dev/null 2>&1

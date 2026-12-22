@@ -232,9 +232,49 @@ check("before the engine is asked", requested, false)
 ok, reason = purchase("UNIT_MISSIONARY", 3, 55)
 check("a purchase in a Buddhist city is not refused as a fellow seat's faith",
 	reason ~= "hotseat_teammate_faith", true)
-cfg.VictoryLane = "science"
 
+-- Turn 158 in rhai5-match-20261220T210838Z. Haarlem offered TouristTrap
+-- a 70 Faith Missionary and a 210 Faith Apostle that the purchase arm
+-- would refuse. Keep the city's other choices and their prices.
+local prices = { UNIT_MISSIONARY = 70, UNIT_APOSTLE = 210, UNIT_ROCK_BAND = 400 }
+GameInfo.Yields = { YIELD_GOLD = { Index = 0 }, YIELD_FAITH = { Index = 1 } }
+GameInfo.Units = function()
+	local name
+	return function()
+		name = next(prices, name)
+		if name then return { UnitType = name, Hash = name, PurchaseYield = "YIELD_FAITH" } end
+	end
+end
+GameInfo.Buildings = function() return function() end end
+GameInfo.Districts = GameInfo.Buildings
+CityCommandTypes = { PARAM_UNIT_TYPE = 1, PARAM_YIELD_TYPE = 2, PURCHASE = 3 }
+local function menu(majority, owner)
+	local city = cityOn(majority)
+	city.GetOwner = function() return owner end
+	city.GetGold = function()
+		return { GetPurchaseCost = function(self, currency, hash) return prices[hash] end }
+	end
+	local offered = {}
+	for _, entry in ipairs(CivvisMenus.purchasable(city)) do offered[entry.t] = entry.f end
+	return offered
+end
+cfg.VictoryLane = "culture"
+local own = menu(5, 1)
+check("no Missionary that the seat cannot buy", own.UNIT_MISSIONARY, nil)
+check("no Apostle that the seat cannot buy", own.UNIT_APOSTLE, nil)
+check("the Rock Band stays at its price", own.UNIT_ROCK_BAND, 400)
+check("a fellow seat's faith is eligible", menu(3, 1).UNIT_MISSIONARY, 70)
+check("an unreadable majority leaves the menu intact", menu("throws", 1).UNIT_APOSTLE, 210)
+check("a missing owner leaves the menu intact", menu(5).UNIT_MISSIONARY, 70)
+cfg.HotseatBuysSeatFaith = false
+check("the same switch turns off the menu rule", menu(5, 1).UNIT_APOSTLE, 210)
+cfg.HotseatBuysSeatFaith = nil
+cfg.VictoryLane = "religious"
+check("the religious lane still buys its own faith", menu(3, 0).UNIT_MISSIONARY, 70)
+cfg.VictoryLane = "science"
+check("the science seat also spares the team religion", menu(7, 2).UNIT_MISSIONARY, nil)
 cfg.Hotseat = nil
+check("ordinary play keeps the menu", menu(5, 1).UNIT_APOSTLE, 210)
 ok, reason = order("SPREAD_RELIGION", 10, 10, 171)
 check("outside hotseat the rule is silent", reason ~= "hotseat_teammate_faith", true)
 

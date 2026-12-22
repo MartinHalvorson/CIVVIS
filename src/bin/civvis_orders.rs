@@ -424,6 +424,15 @@ fn civ6_district_type(name: &civvis::name::Name) -> String {
     format!("DISTRICT_{id}")
 }
 
+/// Reverse the alias in `mirror::civvis_belief_name`. Beliefs.xml:141 omits
+/// THE, so the literal model name leaves an Apostle retrying a rejected order.
+fn civ6_belief_type(name: &civvis::name::Name) -> String {
+    match name.as_str() {
+        "defender_of_the_faith" => "BELIEF_DEFENDER_OF_FAITH".to_string(),
+        other => format!("BELIEF_{}", other.to_ascii_uppercase()),
+    }
+}
+
 fn civ6_build_name(item: &civvis::game::Item) -> Option<String> {
     use civvis::game::Item;
     let upper = |name: &civvis::name::Name| name.as_str().to_ascii_uppercase();
@@ -8072,10 +8081,7 @@ fn translate(
         Action::EvangelizeBelief { unit, belief } => civ6_of.get(unit).map(|civ6| Order {
             kind: "unit",
             subject: Some(*civ6),
-            verb: Some(format!(
-                "EVANGELIZE_BELIEF:BELIEF_{}",
-                belief.as_str().to_ascii_uppercase()
-            )),
+            verb: Some(format!("EVANGELIZE_BELIEF:{}", civ6_belief_type(belief))),
             pos: None,
         }),
         // These are direct, parameterless entries in Firaxis' UnitOperations
@@ -8242,7 +8248,7 @@ fn translate(
         Action::ChoosePantheon { belief } => Some(Order {
             kind: "pantheon",
             subject: None,
-            verb: Some(format!("BELIEF_{}", belief.as_str().to_ascii_uppercase())),
+            verb: Some(civ6_belief_type(belief)),
             pos: None,
         }),
         Action::ChooseDedication { dedication } => Some(Order {
@@ -8286,9 +8292,9 @@ fn translate(
             kind: "religion",
             subject: None,
             verb: Some(format!(
-                "BELIEF_{},BELIEF_{}",
-                follower.as_str().to_ascii_uppercase(),
-                founder.as_str().to_ascii_uppercase()
+                "{},{}",
+                civ6_belief_type(follower),
+                civ6_belief_type(founder)
             )),
             pos: None,
         }),

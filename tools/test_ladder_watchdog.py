@@ -57,9 +57,11 @@ def setUpModule() -> None:
     os.environ["CIVVIS_OPERATOR_HALT_FILE"] = str(halt)
     os.environ["CIVVIS_GAME_LOCK_DIR"] = str(lock)
     os.environ["CIVVIS_OPERATOR_INTENT_FILE"] = str(intent)
+    os.environ.pop("CIVVIS_TERMINAL_STARTER", None)
     ladder_watchdog.gamelock.OPERATOR_HALT = halt
     ladder_watchdog.gamelock.LOCK = lock
     ladder_watchdog.gamelock.OPERATOR_INTENT = intent
+    ladder_watchdog.TERMINAL_STARTER_DEFAULT = sandbox / "terminal-ladder-start"
 
 
 class FakeRunner:
@@ -1617,6 +1619,92 @@ class ASupervisorThatIsPlayingTurnsIsNotWedged(unittest.TestCase):
         # The guard must sit BEFORE the stop, not after it.
         self.assertLess(source.index("quiet = newest_attempt_activity_s(runs)"),
                         source.index("ok, detail = stop_supervisor(alive)"))
+
+
+class WhenAHostBackgroundStarterIsConfigured(KeeperTestCase):
+    def test_starter_runs_without_opening_terminal(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            starter = tmp / "terminal-ladder-start"
+            starter.write_text("#!/bin/zsh\nexit 0\n")
+            starter.chmod(0o755)
+            runs = ledger_with(tmp, [14.3])
+            log = tmp / "log"
+            captured_envs: list[dict | None] = []
+
+            def fake_run(argv, **kwargs):
+                captured_envs.append(kwargs.get("env"))
+                return self.runner(argv, **kwargs)
+
+            with mock.patch.object(ladder_watchdog, "TERMINAL_STARTER_DEFAULT", starter), \
+                 mock.patch.object(ladder_watchdog.subprocess, "run", fake_run):
+                code = ladder_watchdog.main([
+                    "--runs", str(runs), "--stale-hours", "3",
+                    "--lock", str(tmp / "absent"),
+                    "--supervisor", "/x/supervisor.sh",
+                    "--state", str(tmp / "state.json"), "--log", str(log)])
+            self.assertEqual(code, 1)
+            self.assertEqual(self.starts, [], "must not call open -a Terminal")
+            starter_calls = [c for c in self.runner.calls if c and c[0] == str(starter)]
+            self.assertEqual(starter_calls, [[str(starter), "/x/supervisor.sh"]])
+            self.assertTrue(
+                any(env and env.get("CIVVIS_LADDER_KEEP_WINDOW") == "1" for env in captured_envs),
+                "starter invocation must pass CIVVIS_LADDER_KEEP_WINDOW=1",
+            )
+            self.assertIn("started the loop via background starter", log.read_text())
+
+    def test_failed_or_unexecutable_starter_never_falls_back_to_terminal(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            starter = tmp / "terminal-ladder-start"
+            starter.write_text("#!/bin/zsh\nexit 1\n")
+            # Not executable first
+            starter.chmod(0o644)
+            runs = ledger_with(tmp, [14.3])
+            log = tmp / "log"
+            with mock.patch.object(ladder_watchdog, "TERMINAL_STARTER_DEFAULT", starter):
+                code = ladder_watchdog.main([
+                    "--runs", str(runs), "--stale-hours", "3",
+                    "--lock", str(tmp / "absent"),
+                    "--supervisor", "/x/supervisor.sh",
+                    "--state", str(tmp / "state.json"), "--log", str(log)])
+            self.assertEqual(code, 1)
+            self.assertEqual(self.starts, [])
+            self.assertIn("not executable", log.read_text())
+
+            # Now executable but returns failure
+            starter.chmod(0o755)
+            self.runner.returncode = 1
+            with mock.patch.object(ladder_watchdog, "TERMINAL_STARTER_DEFAULT", starter):
+                code = ladder_watchdog.main([
+                    "--runs", str(runs), "--stale-hours", "3",
+                    "--lock", str(tmp / "absent"),
+                    "--supervisor", "/x/supervisor.sh",
+                    "--state", str(tmp / "state2.json"), "--log", str(log)])
+            self.assertEqual(code, 1)
+            self.assertEqual(self.starts, [], "failed starter must not fall back to Terminal")
+            self.assertIn("could not start the loop", log.read_text())
+
+    def test_dry_run_logs_configured_starter_instead_of_terminal(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            starter = tmp / "terminal-ladder-start"
+            starter.write_text("#!/bin/zsh\nexit 0\n")
+            starter.chmod(0o755)
+            runs = ledger_with(tmp, [14.3])
+            log = tmp / "log"
+            with mock.patch.object(ladder_watchdog, "TERMINAL_STARTER_DEFAULT", starter):
+                code = ladder_watchdog.main([
+                    "--runs", str(runs), "--stale-hours", "3",
+                    "--lock", str(tmp / "absent"),
+                    "--supervisor", "/x/supervisor.sh",
+                    "--state", str(tmp / "state.json"), "--log", str(log),
+                    "--dry-run"])
+            self.assertEqual(code, 1)
+            self.assertEqual(self.runner.calls, [])
+            text = log.read_text()
+            self.assertIn(f"DRY RUN — would run: {starter} /x/supervisor.sh", text)
+            self.assertNotIn("open -g -a Terminal", text)
 
 
 if __name__ == "__main__":
