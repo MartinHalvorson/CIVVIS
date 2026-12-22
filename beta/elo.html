@@ -685,7 +685,23 @@
   .elo-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .elo-details { margin-top: 10px; }
   .elo-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .elo-say { margin: 4px 0 8px; color: var(--text); font-size: 13.5px; line-height: 1.5; }
+  .elo-say b { color: #fff; }
   .elo-scroll { overflow-x: auto; }
+  #elo-points th, #elo-points td { padding-right: 8px; }
+  /* Twelve columns want a thousand pixels. With less, a moment takes a line
+     and its ratings stand under it, each below the name it is of
+     (`data-label`); a line with no point at that moment is left out. */
+  @media (max-width: 1159px) {
+    #elo-points thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #elo-points, #elo-points tbody { display: block; }
+    #elo-points tbody tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 5px 8px; padding: 7px 0 8px; border-top: 1px solid var(--border); }
+    .elo-details #elo-points tbody td { position: static; padding: 0; border-top: 0; text-align: left; }
+    .elo-details #elo-points tbody td:first-child { grid-column: 1 / -1; }
+    #elo-points td.is-none { display: none; }
+    #elo-points td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; line-height: 1.35; }
+    #elo-points td small { display: inline; margin-left: 3px; }
+  }
   .elo-details .rank-table th:first-child,
   .elo-details .rank-table td:first-child { position: sticky; left: 0; background: var(--panel); }
 </style>
@@ -843,7 +859,8 @@
 
       <section class="res-section" id="elo-over-time" data-elo-card hidden aria-labelledby="elo-over-time-title">
         <h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>
-        <p class="rank-sub" id="elo-over-time-sub" title="Prince = 1000 anchor; hover to preview or click any name to pin its line.">The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8.</p>
+        <p class="rank-sub" id="elo-over-time-sub" title="Hover to preview or click any name to pin its line.">CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>
+        <p class="elo-say" id="elo-over-time-say" hidden></p>
         <div class="elo-controls">
           <div class="res-seg" id="elo-board" role="group" aria-label="Board setup" hidden>
             <button type="button" data-board="6p" aria-pressed="true">6P Continents</button>
@@ -994,8 +1011,32 @@
       // nothing to draw says so here, in the open, where the chart would be:
       // the note under it is closed until it is pressed.
       document.getElementById("elo-over-time-sub").textContent = lines.length
-        ? "The Civ AI Agents that can be tested in Civilization VI, and the Firaxis AI at Lv 4 to Lv 8."
+        ? "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI" + (firaxis && firaxis.to ? ", the last on " + day(firaxis.to) : "") + "."
         : "No fit or benchmark game to draw for " + BOARD_NAME[board] + " with the Diplomatic victory " + side + " yet.";
+      // What the lines are read for: whether the best of ours has passed the
+      // hardest of theirs. Its line is its self-play rating. The same agent
+      // is rated in Civilization VI too, from its own games against the
+      // levels (`firaxis.agents`), and that is the figure that answers: its
+      // margin holds the levels' already, and a gap inside it settles nothing.
+      const newest = (line) => line.points[line.points.length - 1];
+      const ours = lines.filter((l) => l.agent).sort((a, b) => newest(b).elo - newest(a).elo)[0];
+      const theirs = lines.filter((l) => !l.agent).sort((a, b) => Number(b.key.slice(2)) - Number(a.key.slice(2)))[0];
+      const say = document.getElementById("elo-over-time-say");
+      say.textContent = "";
+      say.hidden = !ours || !theirs || !!newest(theirs).bound;
+      if (!say.hidden) {
+        const over = (rating) => Math.round(rating) - Math.round(newest(theirs).elo);
+        const stands = (gap) => (gap ? count(Math.abs(gap)) + (gap > 0 ? " above" : " below") : "level with");
+        const met = ((firaxis && firaxis.agents) || []).find((a) => a.id === ours.key), real = met && met.now && !met.now.bound ? met.now : null;
+        const claim = ours.name + " is " + stands(over(newest(ours).elo)) + " " + theirs.short + " by self-play";
+        if (real) {
+          const gap = over(real.elo), margin = Math.round(Number(real.margin) || 0);
+          say.append(el("b", "", claim + " and " + stands(gap) + " it" + " in Civilization VI itself."),
+            Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " Its margin there is \u00b1" + count(margin) + ", so either could be the stronger.");
+        } else {
+          say.append(el("b", "", claim + "."), " It has too few games in Civilization VI to be placed there.");
+        }
+      }
       document.getElementById("elo-over-time-fine").hidden = !lines.length;
       for (const button of document.querySelectorAll("#elo-board button")) button.setAttribute("aria-pressed", String(button.dataset.board === board));
       for (const button of document.querySelectorAll("#elo-diplo button")) button.setAttribute("aria-pressed", String(button.dataset.diplo === side));
@@ -1221,7 +1262,8 @@
         tr.append(el("td", "", new Date(t).toISOString().slice(0, 16).replace("T", " ")));
         for (const line of lines) {
           const p = line.points.find((q) => q.t === t);
-          const td = el("td", "", p ? elo(p) : "");
+          const td = el("td", p ? "" : "is-none", p ? elo(p) : "");
+          td.dataset.label = line.short || line.name;
           if (p && p.margin) td.append(el("small", "", pm(p.margin)));
           tr.append(td);
         }
@@ -1231,7 +1273,7 @@
         "An agent\u2019s line steps at each published fit of the simulator\u2019s " + BOARD_NAME[board] + " rating tables (" + count(view.fits)
         + " so far with the Diplomatic victory " + side + ") and holds until the next. A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
-        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. Hover a name in the key to pick its line out.";
+        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
     };
     const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
     const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);
