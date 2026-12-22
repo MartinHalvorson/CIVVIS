@@ -500,6 +500,44 @@ which none of this was about: playing, the graphics process holds 640-690 MB
 of its own on the lean page against 700-765 before, and the page's process
 390-640 MB against 420-480, on a computer that has 3.7 GB for everything.
 
+### The overlay that takes that ink away never linked (found 2026-12-22)
+
+Since 2026-12-15 a lean page has carried a WebGL overlay that draws the
+units' flags, their health bars, the cities, the trails and the rim in a few
+instanced calls. No lean page ever used it. Two of its three programs declare
+`uDpr` in both stages, the vertex shader's floats were `highp` and the
+fragment shader asked for `mediump`, and a program whose stages disagree
+about a uniform's precision does not link. The page took that as "no
+overlay", said nothing, and painted all of it on the canvas as before. The
+unit test passed because its stand-in for WebGL links whatever it is given;
+`test_both_stages_of_every_program_give_a_shared_uniform_one_precision` now
+reads the shaders themselves.
+
+Measured on this laptop's graphics chip (Adreno, D3D11), on a bare page with
+200 units, 55 cities and 150 trails on a turning globe of 340 px, drawn the
+canvas's way and the overlay's. Each arm ran twice:
+
+| arm | graphics ms a frame over an empty page | frames a second | script ms |
+|---|---|---|---|
+| canvas | +20.1 | 32 / 49 | 2.8 / 1.9 |
+| overlay | +0.3 | 59 / 60 | 1.2 / 0.9 |
+| canvas, 15 new flags a second | +22.3 | 37 / 37 | 2.3 / 2.3 |
+| overlay, 15 new flags a second | +0.3 | 60 / 60 | 1.3 / 1.2 |
+
+That is the overlay's share on a bench page, not a whole game's frame rate.
+
+Drawn for the first time, it differed from the canvas in three places, all
+put right: a solid rectangle now covers its edge pixels in part (a health
+bar's frame is half a pixel wide), the steps of a trail ink the round end
+they share once and not twice, and bars are drawn in the same batch as the
+flags, so a unit that stands over another covers its bar. Of 610,921 inked
+pixels, 1,011 are then more than 16 levels from the canvas's, and none more
+than 64.
+
+What is drawn on the page's own canvas is above the overlay. So the wash of
+land changing hands, and a natural wonder's outline, now pass over a unit
+they used to pass under. A lens never meets it: the GPU globe declines one.
+
 ### Measuring on Windows
 
 The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
@@ -886,6 +924,42 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
+
+## A first map was built as a tree to be written out once (2026-12-22)
+
+A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
+its first document. The engine built each tile as a `serde_json::Value`, a tree
+of thirty-one allocated keys, wrote the text from the tree and dropped it. A
+module's memory never shrinks, so what those trees took stayed taken for the
+whole visit.
+
+**The change** (`src/obs.rs`, `src/wasm.rs`): the browser's `/state` asks for a
+whole map as text. Each tile is written straight from its typed document, whose
+fields are declared in the tree's order, and the text is put in the document's
+place for it. A later turn still sends only the tiles that changed, built as
+before. The socket server is unchanged.
+
+Measured in Node, one module with the change switched off and on, a new process
+for every visit so each compiles from nothing, as a first visit does:
+
+| | off | on |
+|---|---|---|
+| first document, median (30 pairs, faster in all 30) | 34.5 ms | 27.0 ms |
+| the same again, once compiled | 13.8 ms | 6.6 ms |
+| the module's memory after it | 41.4 MB | 33.1 MB |
+| the module's memory at turn 60 (4 worlds) | 69.0 MB | 60.2 MB |
+
+The text is the same byte for byte
+(`a_marked_frame_builds_exactly_the_tiles_it_sends`), and four worlds
+played to turn 60 gave the same documents.
+
+Tried the same day and left out:
+
+- Adding up the starting regions' distance walks as they go (44% of making a
+  world, natively): 4 ms of 135 in the browser's build, for ninety lines. Sixty-four
+  walks at once with bits was slower than the walks.
+- WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
+  the same worlds. Not worth a browser requirement.
 
 ## The page waited for the graphics process to answer (2026-12-08)
 

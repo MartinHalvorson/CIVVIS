@@ -62,6 +62,10 @@ thread_local! {
     /// the worker boundary on every rendered turn.
     static BROWSER_TILE_MARKS: RefCell<Option<(SpectatorFrame, Vec<u64>)>> =
         const { RefCell::new(None) };
+    /// The whole map the answer being made carries, already written out. The
+    /// route leaves a placeholder in the document and [`civvis_request`] puts
+    /// the text in its place.
+    static WHOLE_MAP: Cell<Option<crate::obs::WholeMapText>> = const { Cell::new(None) };
     /// The seed the opening world is rolled from.
     ///
     /// A module has no clock and no entropy of its own, and this one imports
@@ -249,6 +253,12 @@ fn deliver_browser_tiles(
         let Some(Value::Array(_)) = map.remove("tiles") else {
             return;
         };
+        if let Some(text) = marked.take_text() {
+            map.insert("tiles".to_string(), Value::Null);
+            WHOLE_MAP.with(|held| held.set(Some(text)));
+            BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
+            return;
+        }
         let prior = marked
             .take_held()
             .filter(|prior| prior.len() == marked.marks.len());
@@ -371,7 +381,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             let budget = held.map_or(0, |held| advance_one_frame(session, held));
             let frame = current_frame(session);
             // Only the tiles whose mark moved since the frame the page holds
-            // are sent: move the cached mark vector into `with_frame_tiles`
+            // are sent: move the cached mark vector into `with_whole_map_as_text`
             // (which hands it back on `FrameTileMarks::take_held`) so neither
             // the observation nor the patch builder clones it.
             let held_marks = BROWSER_TILE_MARKS.with(|cached| {
@@ -383,7 +393,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             });
             let sight_from_tiles = query_value(target, "sight") == Some("tiles");
             let (mut o, tile_marks) =
-                crate::obs::with_frame_tiles(held_marks, sight_from_tiles, || session.state());
+                crate::obs::with_whole_map_as_text(held_marks, sight_from_tiles, || {
+                    session.state()
+                });
             if query_value(target, "planet") == Some("1") {
                 if let Some(geometry) = crate::obs::planet_geometry(&session.game) {
                     o["map"]["planet"] = geometry;
@@ -715,10 +727,21 @@ fn sized(bytes: Vec<u8>) -> *mut u8 {
 
 /// Serialise `value` directly after a 4-byte length prefix so large frame
 /// documents never allocate a second copy in linear memory.
-fn sized_json(value: &Value, hint: usize, record_state_len: bool) -> *mut u8 {
-    let mut out = Vec::with_capacity(hint.max(4096));
+///
+/// `whole_map` is what `map.tiles` holds when the route wrote it out itself.
+fn sized_json(
+    value: &Value,
+    whole_map: Option<&crate::obs::WholeMapText>,
+    hint: usize,
+    record_state_len: bool,
+) -> *mut u8 {
+    let mut out = Vec::with_capacity(hint.max(4096) + whole_map.map_or(0, |text| text.len()));
     out.extend_from_slice(&[0u8; 4]);
-    if let Err(error) = serde_json::to_writer(&mut out, value) {
+    let written = match whole_map {
+        Some(text) => text.write_into(value, &mut out),
+        None => serde_json::to_writer(&mut out, value),
+    };
+    if let Err(error) = written {
         out.truncate(4);
         let fallback = format!("{{\"error\":\"cannot serialise the answer: {error}\"}}");
         out.extend_from_slice(fallback.as_bytes());
@@ -805,7 +828,8 @@ pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
     };
     let answer = route(method, target, body);
     drop(parsed);
-    sized_json(&answer, hint, is_state)
+    let whole_map = WHOLE_MAP.with(Cell::take);
+    sized_json(&answer, whole_map.as_ref(), hint, is_state)
 }
 
 // The opening world's own contract — that it is six majors on a Continents
