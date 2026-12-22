@@ -2496,6 +2496,13 @@
       const light = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
       return { background: "rgb(" + rgb.join(", ") + ")", color: 1.05 / light >= light / 0.0587 ? "#fff" : "#101820" };
     };
+    const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
+    const wilson = (w, n) => {
+      if (!(n > 0)) return null;
+      const z = 1.96, z2 = z * z, p = w / n, d = 1 + z2 / n;
+      const c = (p + z2 / (2 * n)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n)) / d;
+      return [Math.max(0, c - r), Math.min(1, c + r)];
+    };
     {
       const count = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
       const [date, time] = String(BENCH.to).split(" ");
@@ -2523,6 +2530,14 @@
             tr.append(td);
           }
           body.append(tr);
+          const par = name === "duel" ? 1 / 2 : PAR;
+          (Array.isArray(row.windows) ? row.windows : []).forEach((w, idx) => {
+            const games = Number(w.games) || 0, wins = Number(w.wins) || 0;
+            const cell = tr.children[idx + 1];
+            if (!cell || games < MIN_GAMES) return;
+            const ci = wilson(wins, games);
+            cell.title = "CIVVIS won " + fmt(wins) + " of " + fmt(games) + " (" + pct1(wins / games) + ", 95% CI " + pct(ci[0]) + "–" + pct(ci[1]) + ") · par " + pct1(par);
+          });
         }
       }
     }
@@ -2556,6 +2571,13 @@
     };
     const fmt = (n) => Number(n).toLocaleString("en-US");
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
+    const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
+    const wilson = (w, n) => {
+      if (!(n > 0)) return null;
+      const z = 1.96, z2 = z * z, p = w / n, d = 1 + z2 / n;
+      const c = (p + z2 / (2 * n)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n)) / d;
+      return [Math.max(0, c - r), Math.min(1, c + r)];
+    };
     const count = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
@@ -2606,6 +2628,14 @@
             tr.append(td);
           }
           body.append(tr);
+          const par = name === "duel" ? 1 / 2 : PAR;
+          (Array.isArray(row.windows) ? row.windows : []).forEach((w, idx) => {
+            const games = Number(w.games) || 0, wins = Number(w.wins) || 0;
+            const cell = tr.children[idx + 1];
+            if (!cell || games < MIN_GAMES) return;
+            const ci = wilson(wins, games);
+            cell.title = "CIVVIS won " + fmt(wins) + " of " + fmt(games) + " (" + pct1(wins / games) + ", 95% CI " + pct(ci[0]) + "–" + pct(ci[1]) + ") · par " + pct1(par);
+          });
         }
         grid.append(body);
         scroll.append(grid);
