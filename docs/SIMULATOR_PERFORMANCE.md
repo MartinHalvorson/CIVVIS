@@ -38,6 +38,34 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-22: a replan keeps the production the frame before it chose
+
+`ai::player` plans a turn up to three times: again after new sight, a landed
+blow or a refused order. Each time it ran the production governor from the
+top, for the same cities with the same queues. That was a seventh of the time
+spent planning a turn again, and 94 in 100 of those replans ordered no
+production. The next frame now keeps the queues when the last one reached its
+ordinary orders, had no production refused and ended with the same cities, no
+queue is empty, and the frame has ordered only trades, deals or unit upgrades
+so far (`src/ai/advanced/standing_production.rs`). The live bridge still plans
+every frame in full.
+
+| Kept against planned again | Games | Result |
+|---|---:|---:|
+| Cycles per game, paired | 84 pairs of 3 | **-2.9% (standard error 1.1)** |
+| Instructions per game, paired | the same | -2.9% (1.2) |
+| Win rate, seats split within each game | 1,800 | +0.3 points (0.8) |
+| Score share, seats split within each game | 1,800 | +0.6% (z +0.9) |
+
+The games are not identical, so the speed reading carries the spread of game
+length. The split games were judged by a rule fixed before they ran: no loss
+in win rate or score share.
+
+An earlier version kept the purchases too and planned only the units. It lost
+2.4% of score (z -2.6 over 892 split games). Each purchase pass buys one thing
+and returns, so a seat makes its second and third purchase of a turn in the
+later frames.
+
 ## 2026-12-22: how the tournament binary is built, on mbp-m5-pro-64
 
 Four ways to build the same `gene_screen`, each played against its control on
