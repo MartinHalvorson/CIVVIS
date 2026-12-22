@@ -90,6 +90,7 @@ costs the site its publish.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -140,9 +141,32 @@ def moment(stamp: object) -> datetime.datetime | None:
         return None
 
 
+def _ledger_jsonl_cache_path(source: pathlib.Path, ref: str) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    branch = ref.split(":", 1)[0]
+    rev = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", branch],
+        capture_output=True, text=True, check=False,
+    )
+    if rev.returncode != 0 or not rev.stdout.strip():
+        return None
+    h = hashlib.sha256(f"{source.resolve()}\0{ref}\0{rev.stdout.strip()}".encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"ledger_jsonl_{h}.json"
+
+
 def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
     """Read a JSONL file from a git ref on `source`, or `None` when absent or
     unreadable."""
+    cache_path = _ledger_jsonl_cache_path(source, ref)
+    if cache_path and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if cached is None or isinstance(cached, list):
+                return cached
+        except (OSError, ValueError):
+            pass
     try:
         shown = subprocess.run(
             ["git", "-C", str(source), "show", ref], capture_output=True, check=False
@@ -150,6 +174,14 @@ def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
     except OSError:
         return None
     if shown.returncode != 0:
+        if cache_path:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text("null", encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
         return None
     rows: list[dict] = []
     for line in shown.stdout.decode("utf-8", "replace").splitlines():
@@ -161,6 +193,14 @@ def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
             continue
         if isinstance(parsed, dict):
             rows.append(parsed)
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
     return rows
 
 

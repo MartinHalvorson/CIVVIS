@@ -141,7 +141,16 @@ const checkLane = (lane, engines) => {
     assert.equal(sha(packed).slice(0, 16), found[2]);
     const old = engines.find((bytes) => sha(bytes) === from);
     assert.ok(old, `a difference from an engine nobody served: ${from}`);
-    assert.ok(same(apply(old, new Uint8Array(zlib.gunzipSync(packed))), neu));
+    const rawDelta = new Uint8Array(zlib.gunzipSync(packed));
+    assert.ok(same(apply(old, rawDelta), neu));
+    // When the brotli sidecar is written (smaller than .bin.gz), it must
+    // decompress byte-for-byte to the same raw delta payload.
+    const brPath = path.join(lane, FOLDER, `${found[1]}.bin.br`);
+    if (fs.existsSync(brPath)) {
+      const brPacked = fs.readFileSync(brPath);
+      assert.ok(brPacked.length < packed.length, `${brPath} should only be written when smaller than .bin.gz`);
+      assert.ok(same(new Uint8Array(zlib.brotliDecompressSync(brPacked)), rawDelta));
+    }
   }
   return Object.keys(table);
 };

@@ -139,6 +139,14 @@ class TheGames(unittest.TestCase):
         games, untimed = control_times.game_times([standard, duel, short, modded])
         self.assertEqual((len(games), untimed), (1, 0))
         self.assertEqual(games[0]["seconds"], 720.0)
+        resumed = [
+            run("civvis-20261124T120000Z", "2026-11-24T12:05:00Z", outcome="unfinished", seconds=300.0),
+            run("civvis-20261124T120000Z-cont1", "2026-11-24T12:11:00Z", outcome="win", seconds=360.0),
+            run("civvis-20261124T130000Z", "2026-11-24T13:10:00Z", outcome="win", seconds=600.0),
+            run("civvis-20261124T140000Z", "2026-11-24T14:10:00Z", outcome="win", seconds=600.0, civ="CIVILIZATION_ROME+CIVILIZATION_GREECE"),
+        ]
+        g2, u2 = control_times.game_times(resumed, modded_tags=frozenset({"civvis-20261124T130000Z"}))
+        self.assertEqual((len(g2), u2, g2[0]["seconds"]), (1, 0, 660.0))
 
     def test_the_line_the_harness_writes_is_the_line_the_page_reads(self):
         # The names on the run's line are the ladder's (`tools/civ6_ladder.py`

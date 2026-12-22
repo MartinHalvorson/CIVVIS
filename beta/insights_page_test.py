@@ -151,7 +151,7 @@ class TheRecord(unittest.TestCase):
             for victory, turns in level["victories"].items():
                 self.assertEqual(turns, games["victories"][victory]["turns"])
         source = (BETA / "insights_page.py").read_text(encoding="utf-8")
-        self.assertIn("research_page.level_groups(rows, lambda tags: research_page.limits(source, tags))", source)
+        self.assertIn("research_page.level_groups(rows, lambda tags: research_page.unmodded_limits(source, tags))", source)
         self.assertIn("research_page.window(played.get(level) or [], None)", source)
 
     def test_no_ledger_is_no_record_and_never_an_error(self):
