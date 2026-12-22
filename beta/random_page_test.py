@@ -23,6 +23,7 @@ import math
 import pathlib
 import re
 import shutil
+import statistics
 import subprocess
 import tempfile
 import time
@@ -735,6 +736,7 @@ PANELS = """(() => [...document.querySelectorAll('#civ-gap-grid .civ-gap-panel')
     bars: [...panel.querySelectorAll('.bar-range')].map(span),
     ranges: [...panel.querySelectorAll('line.range')].map(span),
     dots: panel.querySelectorAll('circle.dot').length,
+    moved: [...panel.querySelectorAll('.civ-gap-key b')].map((n) => [n.textContent, n.className]),
     thin: panel.querySelector('.civ-gap-thin') ? panel.querySelector('.civ-gap-thin').textContent : null };
 }))()"""
 
@@ -799,7 +801,8 @@ class Drawn(InChrome):
 
     #: Three weeks from Monday 2026-11-02: thirty games, twenty, then four.
     #: The last alone holds what a turn-100 mark of growth reads.
-    FIELDS = ["level", "diplo", "won", "day", "ended", "invaded", "cities50", "rival_cities50", "capped100", "short100"]
+    #: Science at turn 100 stands at about 21% in the first, 41% in the second.
+    FIELDS = ["level", "diplo", "won", "day", "ended", "invaded", "cities50", "rival_cities50", "capped100", "short100", "science100"]
 
     @classmethod
     def record(cls) -> dict:
@@ -809,7 +812,8 @@ class Drawn(InChrome):
                 level_or_ahead = i % 5 == 0
                 rows.append([8, 1, int(i % 4 == 0), 7 * week + i % 7, 0, 30 if i % 3 == 0 else 0,
                              5 if level_or_ahead else 3, 5 if i % 10 else 4,
-                             40 if week == 2 else -1, 20 if week == 2 else -1])
+                             40 if week == 2 else -1, 20 if week == 2 else -1,
+                             20 * (week + 1) + i % 3 if week < 2 else -1])
         cls.rows = rows
         return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
                           "finished": {"8": len(rows)}, "level": 8, "targets": []}, "self_play": None}
@@ -922,8 +926,47 @@ class Drawn(InChrome):
         for (low, high), drawn in zip(sure, won["ranges"]):
             self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
             self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
-        # A mean has no such range: only a share of the games is one.
-        self.assertEqual(self.panels(1440)["Cities at turn 50"]["ranges"], [])
+
+    def test_a_week_s_mean_and_median_have_their_ranges_too(self):
+        # Only shares of the games had one, and a mean of eleven games read
+        # as sure as one of three hundred.
+        panels = self.panels(1440)
+        cities = panels["Cities at turn 50"]
+        # Two lines over two weeks of ten games or more, the first line first.
+        self.assertEqual(len(cities["ranges"]), 4)
+        for drawn, week in zip(cities["ranges"], (0, 1)):
+            held = [row[6] for row in self.rows if row[3] // 7 == week]
+            mean, half = sum(held) / len(held), 1.96 * statistics.stdev(held) / math.sqrt(len(held))
+            top = max(int(tick) for tick in cities["ticks"] if tick.isdigit())
+            self.assertAlmostEqual(drawn[0], (mean - half) / top, delta=0.01)
+            self.assertAlmostEqual(drawn[1], (mean + half) / top, delta=0.01)
+        # A median's: thirty readings of 20 to 22, then twenty of 40 to 42.
+        science = panels["Science at turn 100, share of the best rival\u2019s"]
+        top = max(int(tick[:-1]) for tick in science["ticks"] if tick.endswith("%"))
+        self.assertEqual(len(science["ranges"]), 2)
+        for drawn, (low, high) in zip(science["ranges"], ((20, 22), (40, 42))):
+            self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
+            self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
+
+    def test_a_line_says_its_first_full_week_and_its_last(self):
+        # The third week holds four games: it is in no change.
+        panels = self.panels(1440)
+        self.assertEqual(panels["Science at turn 100, share of the best rival\u2019s"]["moved"], [["21% \u2192 41%", ""]])
+        # The same cities both weeks, and a share that moved by a game or two.
+        self.assertEqual(panels["Cities at turn 50"]["moved"], [["3.4 \u2192 3.4", "is-luck"], ["4.9 \u2192 4.9", "is-luck"]])
+        self.assertEqual(panels["CIVVIS won"]["moved"], [["27% \u2192 25%", "is-luck"]])
+        self.assertEqual(panels["Our cities at turn 100 that cannot grow freely"]["moved"], [])
+
+    def test_a_change_is_worded_once_and_judged_by_both_ranges(self):
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const rangeOf = (value, n) =>"):PAGE.index("    // One small chart: `series` are")]
+        said = self.dev.evaluate("(() => {" + source + """
+          return [step("Turn 136", "Turn 116"), step("3.4 cities", "3.9 cities"), step("+1.5 a turn", "\u22122.0 a turn"),
+            byLuck([10, 1000], [20, 1000], true), byLuck([10, 20], [20, 20], true), byLuck([20, 1000], [10, 1000], true),
+            byLuck([5, 40, 4, 6], [8, 40, 7, 9], false), byLuck([5, 40, 3, 7], [6, 40, 4, 8], false),
+            spread([5, 40], false)];
+        })()""")
+        self.assertEqual(said, ["Turn 136 \u2192 116", "3.4 \u2192 3.9", "+1.5 \u2192 \u22122.0", False, True, False, False, True, None])
 
     def test_too_few_weeks_for_a_line_are_said_in_words(self):
         # Four games in one week drew two dots in an empty chart.
@@ -932,6 +975,37 @@ class Drawn(InChrome):
         self.assertEqual(thin["thin"], "Housing-capped, the mean share: 40% in 4 games, Nov 16"
                          "Short of Amenities, the mean share: 20% in 4 games, Nov 16Too few weeks of 10 games to draw a line.")
 
+
+
+class CitiesSaid(InChrome):
+    """How many cities win, and the change of a figure without a range."""
+
+    FIELDS = ["level", "victory", "diplo", "won", "day", "ended", "cities50", "cities100"]
+
+    @classmethod
+    def record(cls) -> dict:
+        # Two weeks, both seats: forty games each with nine cities, a quarter
+        # won, and forty with four, a twentieth.
+        rows = [[8, seat, 1, int(i % (4 if cities == 9 else 20) == 0), i % 14, 0, 3, cities]
+                for seat in (1, 2) for cities in (9, 4) for i in range(40)]
+        return {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": rows,
+                          "finished": {"8": len(rows)}, "level": 8, "targets": ["Science", "Religious"]}, "self_play": None}
+
+    def test_the_answer_is_said_first_and_a_count_is_not_judged(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Page.navigate", {"url": self.address})
+        said, deadline = None, time.time() + 20
+        while time.time() < deadline and not said:
+            try:
+                said = self.dev.evaluate("""document.querySelector('#civ-volume-grid .civ-gap-key b') && [
+                    document.getElementById('civ-cities-says').textContent,
+                    ...new Set([...document.querySelectorAll('#civ-volume-grid .civ-gap-key b')].map((n) => n.className))]""")
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.1)
+        self.assertEqual(said, ["With 8 or more cities at turn 100, the Science seat won 25% and the Religious seat won 25%;"
+                                " with under six, 5% and 5%.", "is-bare"])
 
 
 class ScreensDrawn(InChrome):
