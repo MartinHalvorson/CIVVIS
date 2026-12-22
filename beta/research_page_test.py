@@ -1275,6 +1275,50 @@ class RunSummaries(unittest.TestCase):
         self.assertEqual(research_page.summaries(source, ["no such run", "b"], self.speed), {})
         self.assertEqual(research_page.limits(source, ["a", "f"]), {"a": ("GAMESPEED_ONLINE", 250), "f": ("GAMESPEED_STANDARD", None)})
 
+    def test_fill_cache_extracts_incrementally_and_reuses_cached_summaries(self):
+        source = self.ledger()
+        with tempfile.TemporaryDirectory() as cache_dir, mock.patch.dict(os.environ, {"CIVVIS_FILL_CACHE": cache_dir}):
+            research_page._SUMMARY_EXTRACTS.clear()
+            first = research_page.summaries(source, ["a", "f/deeper"], self.speed)
+            self.assertEqual(first, {"a": "GAMESPEED_ONLINE", "f/deeper": "not this one"})
+            # Second call in a fresh process state (cleared in-memory dict) reads from disk without cat-file.
+            research_page._SUMMARY_EXTRACTS.clear()
+            calls, real = [], subprocess.run
+
+            def recorded(argv, **more):
+                calls.append(argv[3:])
+                return real(argv, **more)
+
+            with mock.patch.object(research_page.subprocess, "run", recorded):
+                second = research_page.summaries(source, ["a"], self.speed)
+            self.assertEqual(second, {"a": "GAMESPEED_ONLINE"})
+            self.assertFalse(any(argv[:1] == ["cat-file"] for argv in calls))
+            # Asking for an unseen tag fetches only the missing tag and merges into the cache.
+            calls.clear()
+            with mock.patch.object(research_page.subprocess, "run", recorded):
+                third = research_page.summaries(source, ["a", "f"], self.speed)
+            self.assertEqual(third, {"a": "GAMESPEED_ONLINE", "f": "GAMESPEED_STANDARD"})
+            self.assertEqual(sum(1 for argv in calls if argv[:1] == ["cat-file"]), 1)
+
+    def test_level_groups_and_build_games_deduplicate_resumes_and_drop_modded_runs(self):
+        rows = [
+            {"tag": "civvis-20261215T010000Z", "outcome": "unfinished", "difficulty": "DIFFICULTY_DEITY",
+             "players": 6, "map": "Continents.lua", "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T010000Z-cont1", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "turns": 180, "difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua",
+             "civ": "CIVILIZATION_ROME"},
+            {"tag": "civvis-20261215T020000Z", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "turns": 175, "difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua",
+             "civ": "CIVILIZATION_GREECE"},
+            {"tag": "civvis-20261215T030000Z", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "turns": 100, "difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua",
+             "max_turns": 150, "civ": "CIVILIZATION_JAPAN"},
+        ]
+        lg = research_page.level_groups(rows, limit=lambda tags: {t: ("GAMESPEED_ONLINE", 250) for t in tags})
+        self.assertEqual(sum(g["games"] for g in lg[8]), 2)
+        bg = research_page.build_games(rows, modded_tags=frozenset({"civvis-20261215T020000Z"}))
+        self.assertEqual([g[0] for g in bg], ["civvis-20261215T010000Z"])
+
     def test_the_runs_are_listed_once_and_each_summary_asked_of_its_own_directory(self):
         """By its path from the top of the branch, each summary has git read
         `runs` again, and `runs` holds every run."""

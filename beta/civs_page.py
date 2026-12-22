@@ -1177,7 +1177,7 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
                 file=sys.stderr,
             )
         known.update(read_policy_techs(source, unread[:POLICY_TECH_READ_AT_PUBLISH]))
-    tags_needed = sorted({tag for game in games for tag in game[1] if game[0] in known})
+    tags_needed = sorted({tag for game in games for tag in game[1]})
     meta = research_page.summaries(
         source,
         tags_needed,
@@ -1348,7 +1348,19 @@ def game_rows(
             continue
         cities = found.get("cities") or []
         turn = capital_turns.get(key)
-        if turn is not None and tags and opening_speeds.get(tags[0], (None, None))[0] == "GAMESPEED_ONLINE":
+        opening_speed, opening_max_turns = opening_speeds.get(tags[0], (None, None)) if tags else (None, None)
+        if (
+            turn is not None
+            and opening_speed == "GAMESPEED_ONLINE"
+            and (
+                opening_max_turns is None
+                or (
+                    isinstance(opening_max_turns, int)
+                    and not isinstance(opening_max_turns, bool)
+                    and opening_max_turns >= research_page.TURNS
+                )
+            )
+        ):
             tally = settled.setdefault((turn, level), [0, 0])
             tally[0] += 1
             tally[1] += int(won)
