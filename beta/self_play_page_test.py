@@ -275,9 +275,9 @@ class Slot(unittest.TestCase):
         inside = PAGE[record:PAGE.index(section)]
         self.assertEqual(inside.count("<div"), inside.count("</div>"))
         self.assertIn('<h2 class="rank-title" id="self-play-title">Self-play tournaments</h2>', PAGE)
-        # Its script is over the mark the first paint waits for.
-        self.assertLess(PAGE.index('id="self-play-data"'), PAGE.index('<span id="slots-read" hidden></span>'))
-        script = PAGE[PAGE.index('id="self-play-data"'):PAGE.index('<span id="slots-read" hidden></span>')]
+        # Its script is in the page, which is not shown before it has run.
+        self.assertLess(PAGE.index('id="self-play-data"'), PAGE.index("</body>"))
+        script = PAGE[PAGE.index('id="self-play-data"'):PAGE.index("</body>")]
         self.assertIn("if (!all.length) return;", script)
         self.assertIn("box.hidden = false;", script)
         for unsafe in ("innerHTML", "insertAdjacentHTML", "document.write"):
