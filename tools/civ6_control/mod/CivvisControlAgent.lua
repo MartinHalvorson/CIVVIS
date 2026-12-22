@@ -15536,9 +15536,17 @@ end;
 -- next turn. A white peace leaves an occupied town with the rival as well.
 -- SubType 1 is CEDE_OCCUPIED and the city ID is in the occupier's list
 -- (Expansion2 DiplomacyDealView.lua PopulateAvailableCities :1942-1944).
-CivvisTrade.peacePrice = function(deal, pid, other)
+-- With `goods` (the live ladder's counter) our Favor, resources and great
+-- works price too, and so does our original capital once the rival holds it.
+-- The live games of 2026-12-20 to 22 declined 40 peaces, every one for such an
+-- item: at most 30 Favor, a luxury, 10 of a strategic resource, a great work
+-- or that capital. The 28 six-player wars among them ran on for 751 more turns.
+-- At most 100 Favor and three resources or great works.
+CivvisTrade.PEACE_FAVOR, CivvisTrade.PEACE_GOODS = 100, 3;
+CivvisTrade.peacePrice = function(deal, pid, other, goods)
 	local count, seen = deal:GetItemCount(), 0;
 	local peace, price = {}, { gold = 0, gold_per_turn = 0, towns = 0 };
+	if goods then price.favor, price.goods = 0, 0; end
 	for item in deal:Items() do
 		seen = seen + 1;
 		local from, kind = item:GetFromPlayerID(), item:GetType();
@@ -15555,13 +15563,22 @@ CivvisTrade.peacePrice = function(deal, pid, other)
 		elseif from == pid and DealItemTypes.CITIES ~= nil and kind == DealItemTypes.CITIES then
 			local city = item:GetSubType() == 1 and Players[other]:GetCities():FindID(item:GetValueType());
 			if not city or city:GetOwner() ~= other or city:GetOriginalOwner() ~= pid
-					or city:IsOriginalCapital() ~= false then return nil; end
+					or (not goods and city:IsOriginalCapital() ~= false) then return nil; end
 			price.towns = price.towns + 1;
+		elseif from == pid and goods and DealItemTypes.FAVOR ~= nil and kind == DealItemTypes.FAVOR then
+			local amount = item:GetAmount();
+			if type(amount) ~= "number" or amount < 1 then return nil; end
+			price.favor = price.favor + amount;
+		elseif from == pid and goods and (kind == DealItemTypes.RESOURCES
+				or (DealItemTypes.GREATWORK ~= nil and kind == DealItemTypes.GREATWORK)) then
+			price.goods = price.goods + 1;
 		elseif from == pid then
 			return nil;
 		end
 	end
 	if seen ~= count or not peace[pid] or not peace[other] then return nil; end
+	if goods and (price.favor > CivvisTrade.PEACE_FAVOR
+			or price.goods > CivvisTrade.PEACE_GOODS) then return nil; end
 	return price;
 end;
 
@@ -15599,12 +15616,12 @@ CivvisTrade.acceptPeaceCounter = function(pid, other, session, turn, statement)
 				or live.pending ~= false or live.incoming ~= live.outgoing then return nil; end
 		local incoming = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
 		local outgoing = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
-		local price = trade.peacePrice(incoming, pid, other);
+		local price = trade.peacePrice(incoming, pid, other, true);
 		if not price or not trade.peaceAffordable(pid, price) then return nil; end
 		outgoing:Validate();
-		local ours = outgoing:IsValid() == true and trade.peacePrice(outgoing, pid, other);
+		local ours = outgoing:IsValid() == true and trade.peacePrice(outgoing, pid, other, true);
 		if not ours or ours.gold ~= price.gold or ours.gold_per_turn ~= price.gold_per_turn
-				or ours.towns ~= price.towns
+				or ours.towns ~= price.towns or ours.favor ~= price.favor or ours.goods ~= price.goods
 				or DealManager.AreWorkingDealsEqual(pid, other) ~= true
 				or DealManager.HasPendingDeal(pid, other) ~= false then return nil; end
 		return price;

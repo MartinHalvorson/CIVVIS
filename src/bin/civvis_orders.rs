@@ -780,6 +780,23 @@ impl HostPeaceRetries {
     fn record(&mut self, target: i64, turn: u32) {
         self.last_request.insert(target, turn);
     }
+
+    /// An ask that never went out starts no clock: the mod puts its own marker
+    /// back (`CivvisTrade.restoreAskMarker`) so that the next turn asks again.
+    /// Live 2026-12-20 to 22, 226 of 1,440 peace asks to majors ended so, and
+    /// no next ask went out in under five turns.
+    fn forget_unasked(&mut self, verdicts: &[Order]) {
+        for row in verdicts {
+            let unasked = row.kind == "order_failed"
+                && row
+                    .verb
+                    .as_deref()
+                    .is_some_and(|verb| verb.ends_with(PEACE_NOT_ASKED));
+            if let Some(target) = row.subject.filter(|_| unasked) {
+                self.last_request.remove(&target);
+            }
+        }
+    }
 }
 
 /// The minimum delegation Civilization VI requires for any suzerainty, before a
@@ -10828,6 +10845,7 @@ fn main() {
                     &snapshot,
                     &mut host_order_refusals,
                 );
+                host_peace_retries.forget_unasked(&verdicts);
                 // The verdicts include Firaxis's named answer for an exact
                 // frontier probe. Read it before rebuilding the mirror so a
                 // transient failure cannot be mistaken for dead terrain.
