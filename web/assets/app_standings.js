@@ -416,6 +416,12 @@ function hudNumericTickKeepsShape(record) {
   if (typeof next === "string") tabularHudLastValue.set(target, next);
   return hudTextSameTabularShape(prev, next);
 }
+// The fitter sizes the victory tracker's headings and none of its paths, whose
+// rows change places on most turns: no `RESPONSIVE_TEXT_RULES` rule reaches in.
+function hudOutsideTheFitter(record) {
+  const target = record.target;
+  return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon"));
+}
 
 // A paused poll that returns the exact same unchanged world snapshot owes no
 // DOM rebuild or map repaint: skipping it stops idle paused frames from

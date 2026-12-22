@@ -719,6 +719,33 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual((out["w1"], out["w2"], out["w3"]), (out["w1"], out["w1"], out["w1"]))
         self.assertEqual((out["p1"], out["p2"], out["p3"]), (2, 2, 4))
 
+    def test_a_turn_wakes_the_type_fitter_only_for_type_it_sizes(self):
+        # The Pause button's label was written again on every turn, and every
+        # write had the whole side panel scanned and measured.
+        out = node(
+            "let writes = 0; const els = {};\n"
+            "const make = () => ({held: '', get textContent() { return this.held; }, set textContent(v) { writes++; this.held = v; }, setAttribute() {}});\n"
+            "for (const id of ['specpause', 'collapsepause', 'finale-pause']) els[id] = make();\n"
+            "const document = {getElementById: id => els[id]}, SPEC = true, gameFinished = () => false;\n"
+            "let specPaused = false, state = {turn: 1, current: 0};\n"
+            + function("app.js", "updateSpecPauseButtons") + "\n"
+            "updateSpecPauseButtons(); const first = writes; state = {turn: 9, current: 0};\n"
+            "for (let i = 0; i < 20; i++) updateSpecPauseButtons(); const steady = writes - first;\n"
+            "specPaused = true; updateSpecPauseButtons();\n"
+            + function("app_standings.js", "hudOutsideTheFitter") + "\n"
+            "const at = inside => ({closest: s => inside && s === '.victory-ribbon' ? {} : null});\n"
+            "console.log(JSON.stringify({first, steady, paused: writes - first - steady, label: els.specpause.held,\n"
+            "  held: els['finale-pause'].held, row: hudOutsideTheFitter({target: at(true)}),\n"
+            "  text: hudOutsideTheFitter({target: {parentElement: at(true)}}), heading: hudOutsideTheFitter({target: at(false)}),\n"
+            "  loose: hudOutsideTheFitter({target: {parentElement: null}})}));\n")
+        self.assertEqual(out, {"first": 3, "steady": 0, "paused": 3, "label": "\u25b6 Resume", "held": "Resume",
+                               "row": True, "text": True, "heading": False, "loose": False})
+        self.assertIn("|| hudOutsideTheFitter(record)) continue;", source("app.js"))
+        rules = statement("app.js", "const RESPONSIVE_TEXT_RULES = [")
+        self.assertNotIn(".victory-ribbon", rules)
+        self.assertNotIn(".victory-track", rules)
+        self.assertNotIn(".victory-entry", rules)
+
     # A panel's markup and the nodes it became, small enough to build here: what
     # `hudWriteChanges` may ask of a node, and a count of every write.
     PANEL = r"""
