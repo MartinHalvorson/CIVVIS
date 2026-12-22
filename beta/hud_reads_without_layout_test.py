@@ -724,8 +724,9 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         # write had the whole side panel scanned and measured.
         out = node(
             "let writes = 0; const els = {};\n"
-            "const make = () => ({held: '', get textContent() { return this.held; }, set textContent(v) { writes++; this.held = v; }, setAttribute() {}});\n"
-            "for (const id of ['specpause', 'collapsepause', 'finale-pause']) els[id] = make();\n"
+            "const make = counted => ({held: '', get textContent() { return this.held; }, set textContent(v) { writes += counted; this.held = v; }, setAttribute() {}});\n"
+            # The result card's own Pause stands only while a finished game is shown.
+            "for (const id of ['specpause', 'collapsepause', 'finale-pause']) els[id] = make(id === 'finale-pause' ? 0 : 1);\n"
             "const document = {getElementById: id => els[id]}, SPEC = true, gameFinished = () => false;\n"
             "let specPaused = false, state = {turn: 1, current: 0};\n"
             + function("app.js", "updateSpecPauseButtons") + "\n"
@@ -738,7 +739,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "  held: els['finale-pause'].held, row: hudOutsideTheFitter({target: at(true)}),\n"
             "  text: hudOutsideTheFitter({target: {parentElement: at(true)}}), heading: hudOutsideTheFitter({target: at(false)}),\n"
             "  loose: hudOutsideTheFitter({target: {parentElement: null}})}));\n")
-        self.assertEqual(out, {"first": 3, "steady": 0, "paused": 3, "label": "\u25b6 Resume", "held": "Resume",
+        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Resume",
                                "row": True, "text": True, "heading": False, "loose": False})
         self.assertIn("|| hudOutsideTheFitter(record)) continue;", source("app.js"))
         rules = statement("app.js", "const RESPONSIVE_TEXT_RULES = [")

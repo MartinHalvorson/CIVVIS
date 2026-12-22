@@ -7354,7 +7354,7 @@ function updateSpecPauseButtons() {
   collapsed.hidden = !SPEC;
   // The result card's Pause here is this same pause, so it says the same.
   const held = document.getElementById("finale-pause");
-  if (held && held.textContent !== (specPaused ? "Resume" : "Pause here")) held.textContent = specPaused ? "Resume" : "Pause here";
+  if (held) held.textContent = specPaused ? "Resume" : "Pause here";
   held?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
