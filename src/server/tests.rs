@@ -17236,7 +17236,9 @@ fn a_launch_passing_another_world_crosses_the_top_of_the_frame() {
         .split_once("\n}\n")
         .expect("the end of the flyby route")
         .0;
-    assert!(flyby.contains("launch.duration = SKY_FLYBY_MS;"));
+    // At its own launch's rate: four times as fast in a world watched at Max.
+    assert!(flyby.contains("launch.duration = skyLaunchMs(launch, SKY_FLYBY_MS);"));
+    assert!(flyby.contains("launch.endsAt = launch.t0 + launch.duration;"));
     assert!(flyby.contains("return {start:{x:left, y}, end:{x:right, y},"));
     assert!(js.contains("const SKY_FLYBY_MS = 2200;"));
     assert!(js.contains("const SKY_FLYBY_TOP = SKY_LABEL_TOP + 18,"));
@@ -17347,8 +17349,9 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
     // In sight from now until the flag has stood a while, on a world that
     // turns whenever the spin is switched on, and clear of the frame and of
     // every panel.
-    assert!(settle.contains("const lenses = [0, arrivesIn, arrivesIn + SKY_TOUCHDOWN_MS,"));
-    assert!(settle.contains("arrivesIn + SKY_TOUCHDOWN_MS + SKY_SITE_STAYS_MS]"));
+    // The landing takes as long as this launch is played at.
+    assert!(settle.contains("const down = arrivesIn + skyLaunchMs(launch, SKY_TOUCHDOWN_MS);"));
+    assert!(settle.contains("const lenses = [0, arrivesIn, down, down + SKY_SITE_STAYS_MS]"));
     assert!(settle.contains(
         "const period = WORLD_SPIN && SPEC && spinAvailable() ? worldSpinPeriodMs : Infinity;"
     ));
