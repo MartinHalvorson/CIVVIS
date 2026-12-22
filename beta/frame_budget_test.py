@@ -1266,6 +1266,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         lines = function("app.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
+        # The sheet a turn's patches share is the most that is kept: 512 square, 1 MB.
+        self.assertIn("const PLANET_GPU_MAP_SHEET = 512;", (ASSETS / "app.js").read_text(encoding="utf-8"))
 
     def test_append_hex_path_caches_unit_offsets_matching_corner(self):
         app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
@@ -1457,7 +1459,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["ssFull"], 3)
         self.assertTrue(out["tempCanvasesZeroed"])
         self.assertTrue(out["wonderEvictedZeroed"])
-        self.assertNotIn("UNPACK_SKIP_PIXELS", app_src)
+        # No canvas of the whole mark atlas (38-67 MB) to upload squares of.
+        self.assertNotIn("UNPACK_SKIP_PIXELS", function("app.js", "planetGpuMapMarks"))
 
     def test_planet_empire_label_layer_skip_and_ocean_stops(self):
         app_src = (ASSETS / "app.js").read_text(encoding="utf-8")
