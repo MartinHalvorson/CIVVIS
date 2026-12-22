@@ -4,8 +4,13 @@
 `genes.py write --reselect-deployment-defaults --evidence-floor` runs it, and
 the batch scheduler publishes with that. Seven publications of 2026-12-21 and
 12-22 were held to these tests outside the repository. Replayed over them, and
-with five genes set aside that were pinned there by hand, this turns on the
-same genes and keeps up to four fewer for the genome the batch played.
+with five genes set aside that were pinned there by hand, this turned on the
+same genes and kept up to four fewer.
+
+One publication keeps over `SHIPPED_SHARE` of the genome that ships today. Until
+the evening of 12-22 it kept that much of the genome its batch had *played*,
+which for a batch published days late held harmful genes on and could turn on
+genes that nothing had resolved.
 
 ⭐ The tests read the newest `WINDOW_GAMES` games, by when they were played, not
 the three batches the ranking shows. A gene's effect hardly moves: over 140
@@ -32,7 +37,7 @@ RIP_LIMIT = 2
 NORTH_STAR_MASK = "diplomatic+religious"
 NORTH_STAR_OFF_Z = -3.0
 NORTH_STAR_LIMIT = 2
-PLAYED_SHARE = 0.9
+SHIPPED_SHARE = 0.9
 #: How every note of this rule begins, so a reader of the ledger can tell a
 #: selection it decided from one an operator retained by hand.
 NOTE_HEAD = "Evidence-floor reselection"
@@ -45,9 +50,11 @@ WIN_PER_SHARE = 3.0
 SHARE_GAP_PP = 0.2
 #: How far one batch's errors in the two effects move together.
 ERROR_CORRELATION = 0.4
-#: What the note says of the reading: a ledger without it was decided by an
-#: earlier form of this rule, which this one cannot re-derive.
+#: What the note says of the reading.
 NOTE_READING = "z read from win and score share together"
+#: And of the guard: a ledger without it was decided by an earlier form of this
+#: rule, which this one cannot re-derive.
+NOTE_FORM = f"over {SHIPPED_SHARE:.0%} of the genome that shipped before stays on"
 #: A batch report's name carries when the batch started.
 BATCH_START = re.compile(r"-(\d{8}T\d{6}Z)-[0-9a-f]{4}\.json$")
 
@@ -115,13 +122,11 @@ def together(win: tuple[float, float], share: tuple[float, float]) -> tuple[floa
 
 
 def decide(prior: set[str], proposed: set[str], reports: Iterable[dict], families: list[list[str]],
-           registered: set[str], played: set[str] | None = None,
            held_off: frozenset[str] = frozenset()) -> tuple[set[str], dict]:
     """The genome to publish, and what each test decided.
 
     `prior` ships today, `proposed` is the latest-three selection, `reports`
-    are the published batches, the newest played first, and `played` is the
-    genome the batch being published was drawn around.
+    are the published batches, the newest played first.
     """
     proposed = proposed - held_off
     window = window_of(reports)
@@ -183,22 +188,19 @@ def decide(prior: set[str], proposed: set[str], reports: Iterable[dict], familie
     genome = (prior | arrivals) - leaving
 
     guarded = []
-    if played:
-        base = played & registered
-        need = math.floor(PLAYED_SHARE * len(base)) + 1 - len(base & genome)
-        # What ships today before what does not, and the best reading first; never
-        # a second version of a family that already ships one.
-        for tag in sorted(base - genome - held_off,
-                          key=lambda t: (t not in prior, -(z(t) if z(t) is not None else -9.0), t)):
-            if len(guarded) >= need:
-                break
-            if set(family.get(tag, ())) & genome:
-                continue
-            guarded.append(tag)
-            genome.add(tag)
+    need = math.floor(SHIPPED_SHARE * len(prior)) + 1 - len(prior & genome)
+    # The best reading first, and never a second version of a family that
+    # already ships one.
+    for tag in sorted(prior - genome - held_off, key=lambda t: (-(z(t) if z(t) is not None else -9.0), t)):
+        if len(guarded) >= need:
+            break
+        if set(family.get(tag, ())) & genome:
+            continue
+        guarded.append(tag)
+        genome.add(tag)
     return genome, {
         "window": window, "z": z, "charged": charged, "proposed_on": len(proposed - prior),
-        "proposed_off": len(prior - proposed), "on": sorted(genome - prior - set(guarded)),
+        "proposed_off": len(prior - proposed), "on": sorted(genome - prior),
         "off": sorted(prior - genome), "kept": sorted(kept & genome), "ripped": ripped,
         "held_star": sorted(held_star), "kept_star": sorted(kept_star), "star_off": star_off,
         "guarded": sorted(guarded),
@@ -228,9 +230,8 @@ def note(why: dict) -> str:
         f"{len(why['held_star'])} ON held for reading harmful there (z <= -{Z_BAR:g}), {len(why['kept_star'])} "
         f"incumbent kept for reading helpful there (z >= {Z_BAR:g}), {len(why['star_off'])} incumbent turned off "
         f"for reading harmful there beyond doubt (z <= {NORTH_STAR_OFF_Z:g}) while not helpful over every mask "
-        f"(at most {NORTH_STAR_LIMIT} a publication).")
+        f"(at most {NORTH_STAR_LIMIT} a publication). No drastic change: {NOTE_FORM}.")
     if why["guarded"]:
-        text += (f" Played-genome guard: {len(why['guarded'])} gene(s) the batch played stay on this time "
-                 f"({', '.join(why['guarded'])}) so over {PLAYED_SHARE:.0%} of its genome ships; the next batch "
-                 "played on the current genome decides them.")
+        text += (f" That kept {len(why['guarded'])} gene(s) on this time ({', '.join(why['guarded'])}); "
+                 "the next publication decides them.")
     return text

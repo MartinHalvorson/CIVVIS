@@ -1162,7 +1162,7 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertEqual(prior, sorted(set(prior)), "sorted, unique")
         tags = gene_ledger.screenable_tags()
         note = rules.get("retained_selection_note")
-        if note and note.startswith(evidence_floor.NOTE_HEAD) and evidence_floor.NOTE_READING not in note:
+        if note and note.startswith(evidence_floor.NOTE_HEAD) and evidence_floor.NOTE_FORM not in note:
             # Decided by an earlier form of the floor, which this one cannot
             # re-derive. The next publication is decided by this form.
             self.assertFalse(holds & set(rules["deployment_genome"]))
