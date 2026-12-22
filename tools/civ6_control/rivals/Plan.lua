@@ -1,26 +1,67 @@
 -- Pure decisions over one player's observations. The build prepends the Elo
 -- tables and condition IDs. No RNG calls and no dependence on table iteration
 -- order. Ages, cooldowns and opening windows are in Standard-speed turns.
+local function earlyReligion(s)
+    return s.age < 140 and s.era < 4
+end
+
 local function available(s, lane)
     if not s.enabled[lane] then return false end
     if lane == "holy" then
-        return s.founded or s.prophet or (s.canFound and s.age < 140 and s.era < 4)
+        return s.founded or s.prophet or (s.canFound and earlyReligion(s))
     end
     return true
 end
 
--- In a six-player game with five paths and five AI seats each specialty
--- appears once. At a smaller table deal the strongest eligible openings first.
-local function draft(s, elo)
+local function ranked(enabled, elo, religion)
     local choices = {}
     for _, lane in ipairs(lanes) do
-        if available(s, lane) then choices[#choices+1] = lane end
+        if enabled[lane] and (lane ~= "holy" or religion) then choices[#choices+1] = lane end
     end
-    if #choices == 0 then return "score" end
     table.sort(choices, function(a, b)
         if elo[a] == elo[b] then return a < b end
         return elo[a] > elo[b]
     end)
+    return choices
+end
+
+-- Deal once for the table. If a leader cannot recruit a Prophet, swap
+-- the religion opening with a legal founder. Dropping a lane from just
+-- one player's rotation can duplicate a specialty and lose another.
+local function mixedOpenings(config, order, excluded)
+    local dealt = {}
+    if config.mode ~= "mixed" and config.mode ~= "split" then return dealt end
+    if not config.enabled.holy or #order < 2 then return dealt end
+    -- If everyone has the same options, the ordinary per-seat draft suffices.
+    local allowed, blocked = false, false
+    for _, id in ipairs(order) do
+        if excluded(id) then blocked = true else allowed = true end
+    end
+    if not (allowed and blocked) then return dealt end
+    local elo = ratings[reference(config.duel, config.enabled)]
+    local choices = ranked(config.enabled, elo, true)
+    local width = math.min(#choices, #order)
+    for i, id in ipairs(order) do
+        dealt[id] = choices[1 + ((i - 1 + config.seed) % width)]
+    end
+    for _, id in ipairs(order) do
+        if dealt[id] == "holy" and excluded(id) then
+            for _, other in ipairs(order) do
+                if dealt[other] ~= "holy" and not excluded(other) then
+                    dealt[id], dealt[other] = dealt[other], dealt[id]
+                    break
+                end
+            end
+        end
+    end
+    return dealt
+end
+
+local function draft(s, elo)
+    if s.dealt and earlyReligion(s) and available(s, s.dealt) then return s.dealt end
+    -- A late start, a closed religion race or no eligible founders.
+    local choices = ranked(s.enabled, elo, available(s, "holy"))
+    if #choices == 0 then return "score" end
     local width = math.min(#choices, s.seats)
     return choices[1 + ((s.seat + s.seed) % width)]
 end
@@ -47,7 +88,7 @@ local function choose(s, old)
             local culture = s.enabled.tourist and ((s.seat + s.seed) % 5 == 0 or not s.enabled.moonshot)
             opening = culture and "tourist" or "moonshot"
         else
-            opening = (s.mode == "mixed" or s.mode == "strong") and draft(s, elo) or s.mode
+            opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
         end
     end
     local pressure = {
