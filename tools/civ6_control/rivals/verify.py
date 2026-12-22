@@ -196,7 +196,16 @@ def subscription(logs: Path, item: str | None = None) -> dict:
     content = Path(path).parent
     if content.is_symlink():
         raise ValueError("The subscription directory is a symlink")
-    return {"workshop_item": detected, **verify(content), **_check_logs(logs, modding=modding)}
+    build = verify(content)
+    session = _check_logs(logs, modding=modding)
+    # Steam replaces files at the same path and the mod ID survives updates.
+    # Matching today's bytes and yesterday's decisions cannot verify a launch.
+    # Allow for coarse timestamp resolution on the game or library volume.
+    latest = max((content / name).stat().st_mtime for name in build["payload_sha256"])
+    for name in ("Modding.log", "GameCore.log", "AI_Victories.csv"):
+        if (logs / name).stat().st_mtime + 2 < latest:
+            raise ValueError(f"{name} predates the Workshop update. Restart Civ VI and test a new match.")
+    return {"workshop_item": detected, **build, **session}
 
 
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None) -> dict:
