@@ -1250,8 +1250,9 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     rivals = rival_mods.parse_names(config.get("RivalMods"))
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
-    own = bool(config.get("AiFixSeats"))
-    if own and person_facing(config):
+    trial = bool(config.get("AiFixTrial"))
+    own = bool(config.get("AiFixSeats")) and not trial
+    if (own or trial) and person_facing(config):
         raise SystemExit("AiFixSeats is for a strength test, not a game a person plays")
     companion = player_mods.parse_names(config.get("PlayerMods"))
     if companion and not person_facing(config):
@@ -1283,7 +1284,7 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
             ) from direct_error
         finally:
             shutil.rmtree(staging, ignore_errors=True)
-    rivals_reindex = sync_rival_mods(target, rivals, own)
+    rivals_reindex = sync_rival_mods(target, rivals, own, trial)
     companion_reindex = sync_player_mods(target, companion)
     if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex):
         _drop_mod_index()
@@ -1315,7 +1316,8 @@ def sync_player_mods(target: Path, names: list[str]) -> bool:
     return reindex
 
 
-def sync_rival_mods(target: Path, names: list[str], own: bool = False) -> bool:
+def sync_rival_mods(target: Path, names: list[str], own: bool = False,
+                    trial: bool = False) -> bool:
     """The rival AI mods (`rival_mods.py`) beside `target`: exactly `names`.
 
     A copy sits beside CIVVIS Control with `EnabledByDefault`, so it is in every
@@ -1326,7 +1328,7 @@ def sync_rival_mods(target: Path, names: list[str], own: bool = False) -> bool:
     reindex = False
     for place in _copies(target):
         changed = rival_mods.sync(place.parent, names if place == target else [],
-                                  own and place == target)
+                                  own and place == target, trial and place == target)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 

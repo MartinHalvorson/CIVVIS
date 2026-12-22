@@ -204,12 +204,17 @@ Builds are never pooled.
 
 ```sh
 python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
+python3 tools/civ6_ai_fix_bench.py run --trial        # this checkout's build, not published yet
+python3 tools/civ6_ai_fix_bench.py run --trial --rest published   # that build against the published one
 python3 tools/civ6_ai_fix_bench.py report
 ```
 
 It needs a signed-in Steam client and an idle Mac, and it starts nothing while
 the operator's halt is on. On a Mac that subscribes to the item the game loads
-Steam's copy, so publish a build (or unsubscribe) before measuring it.
+Steam's copy. `--trial` plays this checkout's build instead, under an ID and
+names of its own, beside Steam's copy and without touching the subscription, so
+a change is measured before anyone gets it. A trial is never uploaded, and the
+next game without `--trial` removes it.
 
 A subscription covers the whole Steam account and the item is on by default,
 so it also joins the unattended games on every Mac of that account. From the

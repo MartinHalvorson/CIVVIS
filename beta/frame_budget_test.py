@@ -54,6 +54,7 @@ AFTER = "// ---- A finished move is let go of, drawn or not"
 MINI_CORNERS = "// ---- The minimap projects each corner of the planet once a redraw"
 SHED = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
 CITY_BADGE = "// ---- On a lean page a city's badge is stamped from one sheet"
+WONDER_PICTURES = "// ---- On a lean page a natural wonder is stamped from a sheet too"
 ACTIVE_TAILS = "// ---- Active movement tails resolve their planet cells once per turn"
 LEAN_HEALTH_WONDERS = "// ---- Lean small health bars and cached natural-wonder perimeters"
 FLAT_BATCHING = "// ---- Flat map, flat minimap, and flat movement-tail batching"
@@ -1086,7 +1087,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, ACTIVE_TAILS) + "\n"
+            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const cs = drawPlanetCityStamp(screen, 200, 120, 3.8, '#8844aa', '#10151d', true, false);\n"
@@ -1189,7 +1190,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", CITY_BADGE, ACTIVE_TAILS) + "\n"
+            stand_in + cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const keys = [...cityBadgeSheet.places.keys()];\n"
