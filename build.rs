@@ -142,16 +142,18 @@ fn main() {
     // reruns even an empty build script for every package-file change. Rust
     // sources and include_str!/include_bytes! inputs remain compiler-tracked.
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=GENE_HEURISTIC_RANKING.md");
 
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR set by Cargo");
     let out_path = Path::new(&out_dir);
 
-    let ranking_md = fs::read_to_string("GENE_HEURISTIC_RANKING.md")
-        .expect("GENE_HEURISTIC_RANKING.md is readable");
-    let compact = build_compact_gene_ranking(&ranking_md);
-    fs::write(out_path.join("gene_ranking_compact.tsv"), compact)
-        .expect("write gene_ranking_compact.tsv");
+    if Path::new("GENE_HEURISTIC_RANKING.md").exists() {
+        println!("cargo:rerun-if-changed=GENE_HEURISTIC_RANKING.md");
+        let ranking_md = fs::read_to_string("GENE_HEURISTIC_RANKING.md")
+            .expect("GENE_HEURISTIC_RANKING.md is readable");
+        let compact = build_compact_gene_ranking(&ranking_md);
+        fs::write(out_path.join("gene_ranking_compact.tsv"), compact)
+            .expect("write gene_ranking_compact.tsv");
+    }
 
     let is_wasm = env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32");
     if is_wasm {
@@ -159,6 +161,9 @@ fn main() {
         fs::create_dir_all(&data_out).expect("create OUT_DIR/data");
         for name in DATA_JSON_FILES {
             let src = format!("data/{name}.json");
+            if !Path::new(&src).exists() {
+                continue;
+            }
             println!("cargo:rerun-if-changed={src}");
             let raw = fs::read(&src).unwrap_or_else(|e| panic!("read {src}: {e}"));
             let min = minify_json(&raw);
