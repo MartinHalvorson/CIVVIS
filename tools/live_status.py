@@ -18,14 +18,10 @@ run, and this prints what is true today.
 
 Where the numbers come from. The live seat appends every run it plays to the
 `ledger` branch (`tools/civ6_ladder.py publish-run`), one line per run in
-`results.jsonl`. By default this fetches that branch (`git fetch origin
-ledger`, read from `FETCH_HEAD`); when the fetch fails it reads the file from
-GitHub's raw address, and when that fails too, the clone's
-`refs/remotes/origin/ledger` as it is. `--ref` reads a ref without fetching,
-`--ledger` reads a file. ⚠ The FIRST fetch of the ledger branch into a clone
-is large (every run's gzipped events log is on it) and can take many minutes
-on a slow line; later fetches are small. `--ref refs/remotes/origin/ledger`
-reads what the clone already has, and the raw file alone is about 2 MB.
+`results.jsonl`. By default the filtered ledger remote brings the branch
+without its game logs. Read the results at that tracking ref, then try the
+raw results file on GitHub if the refresh failed. A cached tracking ref is
+the last resort. Use `--ref` to read a specific ref or `--ledger` for a file.
 
 How a game is counted, exactly as the site's Tournaments page counts it
 (`beta/home_rankings.tournament_series`, which `beta/tournaments_page.py`
@@ -239,25 +235,18 @@ def load(args) -> tuple[list[dict], dict]:
         return parse_rows(blob.decode("utf-8", "replace")), {"source": f"{args.ref} {commit[:8]}", "ref": commit}
     notes = []
     try:
-        # The branch first, without its run logs (`fetch_ledger_without_logs`
-        # says when the fetch below would otherwise be 34 GB); the fetch below
-        # then brings only what a new run added.
-        try:
-            import civvis_collab
-            civvis_collab.fetch_ledger_without_logs(repo, timeout=args.fetch_timeout)
-        except Exception:  # noqa: BLE001 - the fetch below still answers
-            pass
-        fetched = _git(repo, "fetch", "--quiet", "origin", LEDGER_BRANCH, timeout=args.fetch_timeout)
-        commit = resolve(repo, "FETCH_HEAD") if fetched.returncode == 0 else None
+        import civvis_collab
+        fetched = civvis_collab.fetch_ledger_without_logs(repo, timeout=args.fetch_timeout)
+        commit = resolve(repo, TRACKING_REF) if fetched else None
+    except (ImportError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        notes.append(f"filtered ledger fetch failed: {error}")
+    else:
         if commit:
             blob = show(repo, commit, RESULTS)
             if blob is not None:
                 return parse_rows(blob.decode("utf-8", "replace")), {
                     "source": f"origin/{LEDGER_BRANCH} {commit[:8]} (fetched)", "ref": commit}
-        notes.append(f"git fetch origin {LEDGER_BRANCH} failed: "
-                     f"{fetched.stderr.decode(errors='replace').strip()[:200]}")
-    except (OSError, subprocess.SubprocessError) as error:
-        notes.append(f"git fetch origin {LEDGER_BRANCH} failed: {error}")
+        notes.append(f"filtered ledger refresh did not deliver {RESULTS}")
     try:
         with urllib.request.urlopen(RAW_URL, timeout=args.fetch_timeout) as answer:
             text = answer.read().decode("utf-8", "replace")

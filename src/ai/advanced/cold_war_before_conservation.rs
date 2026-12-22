@@ -103,7 +103,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 1,
             assessed_turn: g.turn,
-            rush: false,
         }
     }
 

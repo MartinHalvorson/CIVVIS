@@ -1,0 +1,217 @@
+"""Check a subscriber folder, optional copies of real game databases and native logs."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import itertools
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import civ6_env as env
+
+from . import MANIFEST, MOD_ID, files
+from .priorities import PRIORITIES
+
+
+def _copy(path: Path) -> sqlite3.Connection:
+    db = sqlite3.connect(":memory:")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as src:
+        src.backup(db)
+    db.execute("PRAGMA foreign_keys=ON")
+    # The shipped OnTypeInsert trigger calls an engine function missing from
+    # SQLite. Use distinct test IDs. This checks the relations, not game hashes.
+    ids = itertools.count(1 << 32)
+    db.create_function("Make_Hash", 1, lambda _: next(ids))
+    return db
+
+
+def _check_cache(cache: Path, payload: dict) -> dict:
+    result = {}
+    with closing(_copy(cache / "DebugConfiguration.sqlite")) as db:
+        if not db.execute("SELECT 1 FROM Parameters WHERE ParameterId='CivvisLineup'").fetchone():
+            db.executescript(payload["CivvisSetup.sql"])
+        modes = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain='CivvisLineups'"))
+        if set(modes) != {"mixed", "jack", "tourist", "holy", "moonshot", "swing", "siege"}:
+            raise ValueError("CIVVIS lineups missing from the configuration database")
+        options = dict(db.execute("""
+            SELECT ConfigurationId, DefaultValue FROM Parameters
+            WHERE ConfigurationGroup = 'Game' AND ConfigurationId LIKE 'CIVVIS_%'
+              AND SupportsSinglePlayer AND SupportsHotSeat
+              AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+        """))
+        if options.get("CIVVIS_LINEUP") != "mixed" or str(options.get("CIVVIS_OPEN_BOOK")) != "0":
+            raise ValueError("CIVVIS single-player and Hot Seat defaults do not match this build")
+        result["lineups"] = len(modes)
+    with closing(_copy(cache / "DebugGameplay.sqlite")) as db:
+        if not db.execute("SELECT 1 FROM Strategies WHERE StrategyType GLOB 'CIVVIS_*'").fetchone():
+            db.executescript(payload["CivvisPriorities.sql"])
+            result["database"] = "replayed in memory"
+        else:
+            result["database"] = "found in gameplay cache"
+        mapping = dict(db.execute("""
+            SELECT ThresholdValue, StrategyType FROM StrategyConditions
+            WHERE ConditionFunction='Call Lua Function' AND StringValue='CivvisRivalsActive'"""))
+        if mapping != {i: f"CIVVIS_{key}" for i, key in enumerate(PRIORITIES, 1)}:
+            raise ValueError("CIVVIS condition IDs do not match this build")
+        rows = list(db.execute("""
+            SELECT StrategyType, ListType, Item FROM Strategy_Priorities
+            JOIN AiLists USING(ListType) JOIN AiFavoredItems USING(ListType)
+            WHERE StrategyType GLOB 'CIVVIS_*'"""))
+        if {r[0] for r in rows} != set(mapping.values()):
+            raise ValueError("CIVVIS strategy with no active AI preferences")
+        result.update(strategies=len(mapping), lists=len({r[1] for r in rows}), preferences=len(rows))
+    return result
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _native_seats(logs: Path) -> set[int]:
+    # The initial "Current Civ/Leader State" can contain unresolved random
+    # leaders. Only the final config includes the city-states and free cities.
+    marker = "Initializing player from config:"
+    core = _read(logs / "GameCore.log")
+    if core.count(marker) != 1:
+        raise ValueError("Need GameCore.log from one new game. Restart Civ VI and start a single test match.")
+    seats = re.findall(r"Player (\d+): .*?Level - ([A-Z_]+),\s*SlotStatus - (\w+)",
+                       core.split(marker)[1])
+    native = {int(i) for i, level, slot in seats if level == "CIVILIZATION_LEVEL_FULL_CIV" and slot == "AI"}
+    if not native:
+        raise ValueError("No major computer opponent found in GameCore.log")
+    return native
+
+
+def _check_logs(logs: Path, *, modding: str | None = None) -> dict:
+    if modding is None:
+        modding = _read(logs / "Modding.log")
+    # Earlier games can remain in the same file. Catalog entries do not
+    # establish that this match actually applied the components.
+    target = modding.rsplit("Target in-game actions", 1)[-1]
+    if MOD_ID not in target.lower():
+        raise ValueError("Rivals is missing from the target mods in Modding.log")
+    applied = target.rsplit("Modding Framework - Applying Components", 1)[-1]
+    for token in ("UpdateDatabase - Loading CivvisPriorities.sql",
+                  "Applying Component - CivvisRivalsStrategies (UpdateDatabase)",
+                  "Applying Component - CivvisRivalsAI (AddGameplayScripts)",
+                  "Applying Component - CivvisRivalsReport (AddUserInterfaces)",
+                  "Modding Framework - Finished Apply Components"):
+        if token.casefold() not in applied.casefold():
+            raise ValueError(f"Modding.log has no {token} in this session")
+    lua_log = logs / "Lua.log"
+    if lua_log.is_file():
+        for line in _read(lua_log).splitlines():
+            if "CIVVIS Rivals could not plan" in line or (
+                    "Runtime Error" in line and ("CivvisRivals.lua" in line or "CivvisReport.lua" in line)):
+                raise ValueError(f"Rivals error in Lua.log: {line}")
+    native = _native_seats(logs)
+    ai = logs / "AI_Victories.csv"
+    if not ai.is_file():
+        raise ValueError("AI_Victories.csv is missing. Enable AI logging and play a turn.")
+    # The database and game logs can be appended to after an AI turn. On
+    # platforms that expose creation time, use it as the start of the log.
+    core_time = (logs / "GameCore.log").stat()
+    started = getattr(core_time, "st_birthtime", core_time.st_mtime)
+    if ai.stat().st_mtime + 2 < started:
+        raise ValueError("AI_Victories.csv predates the new game")
+    following = set()
+    turn = None
+    with ai.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f, skipinitialspace=True)
+        if not {"Game Turn", "Player", "Strategy", "Status"} <= set(reader.fieldnames or ()):
+            raise ValueError("Missing AI_Victories.csv columns")
+        for row in reader:
+            if None in row.values() or not row["Game Turn"].strip().isdigit():
+                raise ValueError("Incomplete turn in AI_Victories.csv")
+            current = int(row["Game Turn"])
+            if turn is not None and current < turn:
+                raise ValueError("AI_Victories.csv contains a turn reset. Start a fresh test.")
+            turn = current
+            name = row["Strategy"].strip()
+            if not name.startswith("CIVVIS_") or row["Status"].strip() != "Following":
+                continue
+            if name[7:] not in PRIORITIES:
+                raise ValueError(f"Unknown Rivals strategy {name} in AI_Victories.csv")
+            player = int(row["Player"])
+            if player not in native:
+                raise ValueError(f"Seat {player} followed {name} but is not a major computer opponent")
+            following.add((player, name))
+    if not following:
+        raise ValueError("No native AI logged Following a CIVVIS strategy")
+    missing = native - {seat for seat, _ in following}
+    if missing:
+        raise ValueError(f"No Rivals strategy yet for computer seats {sorted(missing)}. Play another turn.")
+    return {"native_seats": sorted(native), "native_following": sorted(following)}
+
+
+def subscription(logs: Path, item: str | None = None) -> dict:
+    """Find the copy Civ VI loaded from Steam, then verify its bytes and use.
+
+    A staged copy, a stale download or a copy in the user Mods folder is
+    insufficient. No client login, calls to Steam, writes or game launch.
+    """
+    modding = _read(logs / "Modding.log")
+    service = "Subscription Service - Detected "
+    session = modding.rsplit(service, 1)
+    if len(session) != 2 or not re.match(r"[1-9]\d*\s+subscriptions?\b", session[1], re.I):
+        raise ValueError("No Steam subscriptions detected. Subscribe in Steam and relaunch Civ VI.")
+    modding = session[1]
+    paths = {path.strip().replace("\\", "/") for path in
+             re.findall(r"Loading Mod - (.+)", modding, re.I)
+             if path.strip().casefold().endswith(MANIFEST.casefold())}
+    # On a warm start Civ VI logs "Discovered 0 mods." and skips Loading
+    # Mod entirely. The active AI component still gives the script's full
+    # path. Require it to agree with any manifest discovered this session.
+    target = modding.rpartition("Target in-game actions")[2]
+    active = target.rpartition("Modding Framework - Applying Components")[2]
+    active = active.partition("Modding Framework - Finished Apply Components")[0]
+    for component in active.split("Applying Component - ")[1:]:
+        if not component.startswith("CivvisRivalsAI (AddGameplayScripts)"):
+            continue
+        for script in re.findall(r"GameplayScripts - Registering (.+)", component, re.I):
+            folder, sep, name = script.strip().replace("\\", "/").rpartition("/")
+            if name.casefold() == "civvisrivals.lua":
+                paths.add(folder + sep + MANIFEST)
+    if not paths:
+        raise ValueError("Civ VI did not load Rivals. Check the subscription and Additional Content.")
+    if len(paths) != 1:
+        raise ValueError("Multiple copies of Rivals loaded. Test with only the subscribed item.")
+    path = paths.pop()
+    match = re.search(rf"/steamapps/workshop/content/{env.STEAM_APP_ID}/([1-9]\d*)/{re.escape(MANIFEST)}$",
+                      path, re.I)
+    if not match or path.startswith("//") or not Path(path).is_absolute() or ".." in Path(path).parts:
+        raise ValueError("Rivals did not load from a local Civilization VI Steam Workshop item")
+    detected = match.group(1)
+    if item is not None and detected != item:
+        raise ValueError(f"Loaded Workshop item {detected}, expected {item}")
+    if "ModdingUpdateConfigurationDatabase - Loading CivvisSetup.sql" not in modding:
+        raise ValueError("Civ VI did not load the Rivals setup options")
+    if "Target in-game actions" not in modding or "Modding Framework - Applying Components" not in modding:
+        raise ValueError("Start a new match and let Civ VI apply the game components")
+    if "Applying Component - CivvisControlAgentUI" in modding:
+        raise ValueError("The desktop controller is also active. Test Rivals on its own.")
+    content = Path(path).parent
+    if content.is_symlink():
+        raise ValueError("The subscription directory is a symlink")
+    return {"workshop_item": detected, **verify(content), **_check_logs(logs, modding=modding)}
+
+
+def verify(content: Path, cache: Path | None = None, logs: Path | None = None) -> dict:
+    payload = files()
+    if {p.name for p in content.iterdir()} != set(payload):
+        raise ValueError("unexpected or missing files in the subscription")
+    hashes = {}
+    for name, text in payload.items():
+        path = content / name
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != text.encode("utf-8"):
+            raise ValueError(f"{name} differs from the Rivals build")
+        hashes[name] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    result = {"payload_sha256": hashes}
+    if cache:
+        result.update(_check_cache(cache, payload))
+    if logs:
+        result.update(_check_logs(logs))
+    return result

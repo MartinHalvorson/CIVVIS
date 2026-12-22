@@ -218,7 +218,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 8,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, capital)
     }

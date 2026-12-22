@@ -37,7 +37,6 @@ impl AdvancedAi {
     fn air_resource_colony_sites(&self, g: &Game, pid: usize, uid: Option<u32>) -> BTreeSet<Pos> {
         if !self.air_surge_enabled()
             || self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
-            || self.war_plan.is_some()
         {
             return BTreeSet::new();
         }

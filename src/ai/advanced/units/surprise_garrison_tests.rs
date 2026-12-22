@@ -39,7 +39,6 @@ fn board() -> (Game, StrategicPlan, u32, u32, usize, Pos, Pos) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, plan, fighter, raider, barb, city, raid)
 }

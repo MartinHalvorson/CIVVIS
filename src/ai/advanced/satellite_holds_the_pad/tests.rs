@@ -54,7 +54,6 @@ fn pad_city() -> (Game, u32, StrategicPlan) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, capital, plan)
 }

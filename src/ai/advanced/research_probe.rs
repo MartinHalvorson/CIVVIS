@@ -979,7 +979,6 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let stock = AdvancedAi::new();
@@ -1242,10 +1241,10 @@ fn only_the_live_bridge_fights_the_war_conversion_pair() {
 fn the_war_economy_conquest_routing_is_gone_from_the_dispatch() {
     let src = include_str!("../advanced.rs");
     let block = src
-        .split("|| adaptive_expansion_dispatch")
+        .split("|| dispatch_target.is_some()")
         .nth(1)
         .expect("the production routing condition exists")
-        .split("self.advanced_production(g, pid, &plan, adaptive_expansion_dispatch);")
+        .split("self.advanced_production(g, pid, &plan);")
         .next()
         .expect("the routing block ends at the production call");
     assert!(
@@ -1679,7 +1678,6 @@ fn wartime_reinforcement_marches_the_standing_rear_to_the_objective() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     // Off: the step declines and the unit keeps its shipped behaviour.

@@ -465,14 +465,6 @@ impl AdvancedAi {
                 _ if self.diplo_match_point_tech(g, pid).is_some() => {
                     self.diplo_match_point_tech(g, pid)
                 }
-                _ if self.war_plan.as_ref().is_some_and(|plan| {
-                    !g.players[pid].techs.contains(&plan.breakthrough_tech)
-                }) =>
-                {
-                    self.war_plan
-                        .as_ref()
-                        .map(|plan| plan.breakthrough_tech.as_str())
-                }
                 // `byzantium-plays-its-lane`: see
                 // `advanced/byzantium_plays_its_lane.rs`.
                 _ if self.taxis_kit(g, pid)
@@ -490,9 +482,7 @@ impl AdvancedAi {
                 {
                     Some("astrology")
                 }
-                // The air surge's beeline. Behind the appointed timed war's
-                // breakthrough (that package is already half-built when it
-                // holds the research slot) and behind the Taxis religion
+                // The air surge's beeline. Behind the Taxis religion
                 // opening, ahead of everything else: three technologies is
                 // the whole appointment, and a lane goal that displaces one
                 // of them turns the surge into a research plan that never
@@ -522,28 +512,6 @@ impl AdvancedAi {
                 }
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
-                }
-                // An ancient rush rides. `rush_census` measures **0% of
-                // empires holding `horseback_riding` at turn 50**, so the
-                // stack is warriors — and a warrior attacking the measured
-                // capital takes 28 damage a blow and dies on its fourth,
-                // having dealt 134 of the 200 needed. That is the whole
-                // reason a war declared at turn 30 does not take a city until
-                // turn 53: the stack trades itself, and the next one has to be
-                // built and marched all over again.
-                //
-                // A horseman is strength 36 for 80 production against a
-                // warrior's 20 for 40 — it takes 15 a blow instead of 28, so
-                // it survives the siege rather than paying for it — and it has
-                // **4 movement against 2**, which halves the nine-to-twelve
-                // turn march that is the lane's other binding cost. At 195
-                // science it is also cheaper to reach than iron working's 225.
-                _ if plan.rush
-                    && !g.players[pid]
-                        .techs
-                        .contains(&crate::name!("horseback_riding")) =>
-                {
-                    Some("horseback_riding")
                 }
                 // Sweden t85 had Cartography available, three rivals
                 // unmet and two charged spreaders. A remote raider and

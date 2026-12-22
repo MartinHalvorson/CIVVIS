@@ -226,7 +226,7 @@ impl AdvancedAi {
                     city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory;
                 plan.threatened_city != Some(*cid)
                     && !hit
-                    && self.city_pressure_with_belief_from_hostiles(g, pid, *cid, &hostiles) <= 0.0
+                    && Self::city_pressure_from_hostiles(g, pid, *cid, &hostiles) <= 0.0
             })
             .collect()
     }
@@ -598,7 +598,6 @@ impl AdvancedAi {
                 Some(std::cmp::Ordering::Equal | std::cmp::Ordering::Greater)
             )
             || g.active_routes(pid) < 1
-            || plan.rush
             || g.max_turns.saturating_sub(g.turn) < 36
             || Self::empire_has_a_campus(g, pid)
         {

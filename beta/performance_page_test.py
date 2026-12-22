@@ -780,17 +780,24 @@ class TheSiteList(unittest.TestCase):
         self.assertEqual(
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
+                # Tournaments is a page of Charts/ since 2026-12-20, in the
+                # order asked that day
+                # (operator: "lets move tournaments under charts/. please
+                # reorder: general, elo rankings, tournaments, win analytics, civ
+                # analytics, civvis ai interpretability, civvis performance, project
+                # chronology, less refined gen ai charts"),
+                # and Charts/ opens General.
                 ("site-link", "../../home/", "Home"),
-                ("site-link", "../../tournaments/", "Tournaments"),
-                ("site-link", "../civ-analytics/", "Charts/"),
-                ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
-                ("site-link sub-link", "../win-analytics/", "Win Analytics"),
+                ("site-link", "../general/", "Charts/"),
+                ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
+                ("site-link sub-link", "../tournaments/", "Tournaments"),
+                ("site-link sub-link", "../win-analytics/", "Win Analytics"),
+                ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
                 ("site-link sub-link", "../civ-ai-interpretability/", "Civ AI Interpretability"),
                 ("site-link sub-link", "./", "CIVVIS Performance"),
-                ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
-                ("site-link sub-link", "../general/", "General"),
+                ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
@@ -827,22 +834,25 @@ class TheSiteList(unittest.TestCase):
         # (CIVVIS and AI Debugger, the two tools) still lists none of them.
         self.assertIn(
             '<a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
-            '          <a class="site-link sub-link" href="../elo-rankings/" ',
+            '          <a class="site-link sub-link" href="../civ-analytics/" ',
             RESEARCH,
         )
         self.assertIn('          <a class="site-link sub-link" href="../civvis-performance/" ', RESEARCH)
         # Since 2026-12-10 Civ AI Interpretability is the fourth, under ELO
         # Rankings (operator: "lets move civ ai interpreability under elo
-        # rankings in the list").
-        for page in (LANDING, TOURNAMENTS):
+        # rankings in the list"). Since 2026-12-20 the order is the one
+        # asked that day, with Tournaments the third page of it: Home lists
+        # the nine under charts/, and Tournaments the other eight beside it.
+        order = [("general", "General"), ("elo-rankings", "ELO Rankings"), ("tournaments", "Tournaments"),
+                 ("win-analytics", "Win Analytics"), ("civ-analytics", "Civ Analytics"),
+                 ("civ-ai-interpretability", "Civ AI Interpretability"), ("civvis-performance", "CIVVIS Performance"),
+                 ("project-chronology", "Project Chronology"), ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts")]
+        for page, under, own in ((LANDING, "../charts/", None), (TOURNAMENTS, "../", "Tournaments")):
             menu = page[page.index('<div class="site-menu">'):]
             menu = menu[:menu.index("</div>")]
             self.assertEqual(
-                re.findall(r'<a class="site-link sub-link" href="\.\./charts/([^"]+)/"[^>]*>([^<]+)</a>', menu),
-                [("civ-analytics", "Civ Analytics"), ("win-analytics", "Win Analytics"), ("elo-rankings", "ELO Rankings"),
-                 ("civ-ai-interpretability", "Civ AI Interpretability"), ("civvis-performance", "CIVVIS Performance"),
-                 ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"), ("project-chronology", "Project Chronology"),
-                 ("general", "General")],
+                re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu),
+                [("./" if name == own else f"{under}{address}/", name) for address, name in order],
             )
         self.assertNotIn("Performance</a>", VIEWER)
         for name in (">Win Analytics</a>", ">ELO Rankings</a>", ">Civ Analytics</a>", ">AI Insights</a>"):

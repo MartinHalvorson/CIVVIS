@@ -51,7 +51,6 @@ fn science_war() -> (Game, AdvancedAi, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert_eq!(g.strategic_resource_rate(0, "niter"), 0.0);
     (g, ai, target)

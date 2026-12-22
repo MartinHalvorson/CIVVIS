@@ -705,7 +705,6 @@ impl AdvancedAi {
         if !self.theater_first_active()
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || plan.threatened_city.is_some()
-            || plan.rush
             || city.hp < CITY_MAX_HP
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || (player.gold_per_turn < 0.0

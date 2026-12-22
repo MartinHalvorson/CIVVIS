@@ -130,7 +130,6 @@ fn a_stalled_war_against_the_armed_surge_target_is_not_offered_peace() {
         }
         g.players[0].gold = 0.0;
         g.players[0].gold_per_turn = -11.0;
-        ai.enable_peace_when_war_does_not_pay();
         ai.major_war_since = Some(g.turn - 40);
         ai.last_campaign_progress = g.turn - 40;
         if !hold {
@@ -148,7 +147,6 @@ fn a_stalled_war_against_the_armed_surge_target_is_not_offered_peace() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
         ai.advanced_diplomacy(&mut g, 0, &plan);
         ai.peace_offers.contains(&1)
@@ -177,7 +175,6 @@ fn a_stalled_war_on_the_rival_closest_to_winning_is_not_offered_peace() {
         }
         g.players[0].gold = 0.0;
         g.players[0].gold_per_turn = -11.0;
-        ai.enable_peace_when_war_does_not_pay();
         if spare {
             ai.enable_stalled_peace_spares_the_counter();
         }
@@ -196,7 +193,6 @@ fn a_stalled_war_on_the_rival_closest_to_winning_is_not_offered_peace() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
         ai.advanced_diplomacy(&mut g, 0, &plan);
         ai.peace_offers.contains(&1)
@@ -251,7 +247,6 @@ fn the_armed_surge_target_s_peace_offer_is_refused() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
         let _ = target;
         ai.advanced_diplomacy(&mut g, 0, &plan);
@@ -404,7 +399,6 @@ fn an_unready_wing_joins_the_land_campaigns_city() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     // A ready wing keeps its own objective.
     ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
@@ -497,7 +491,6 @@ fn the_wing_turns_on_the_rival_whose_victory_must_be_denied() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.air_surge_plan.as_mut().unwrap().phase = AirSurgePhase::Strike;
     ai.apply_air_surge_to_strategy(&g, 0, &mut campaign);
@@ -587,7 +580,6 @@ fn a_recovery_reading_does_not_offer_the_wing_s_front_peace() {
             threatened_city: Some(home),
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         };
         ai.advanced_diplomacy(&mut g, 0, &plan);
         ai.peace_offers.contains(&1)

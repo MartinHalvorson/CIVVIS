@@ -74,26 +74,29 @@ ROWS = [
 class LedgerFetchTests(unittest.TestCase):
     """The default read fetches the ledger branch, never its run logs."""
 
-    def test_the_branch_comes_without_its_logs_before_the_fetch(self):
+    def test_a_filtered_refresh_reads_its_own_ref_without_another_fetch(self):
         import civvis_collab
 
-        order = []
+        args = live_status.argparse.Namespace(ledger=None, ref=None, repo=Path("."), fetch_timeout=7)
+        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", return_value=True) as fetch, \
+                unittest.mock.patch.object(live_status, "resolve", return_value="a" * 40) as resolve, \
+                unittest.mock.patch.object(live_status, "show", return_value=b"{}\n"), \
+                unittest.mock.patch.object(live_status, "_git", side_effect=AssertionError("second fetch")):
+            _, source = live_status.load(args)
+        fetch.assert_called_once_with(args.repo, timeout=7)
+        resolve.assert_called_once_with(args.repo, "refs/remotes/origin/ledger")
+        self.assertEqual(source["ref"], "a" * 40)
 
-        def without_logs(repo, **kwargs):
-            order.append(("without logs", kwargs.get("timeout")))
-            return True
-
-        def git(repo, *args, timeout=120.0):
-            order.append(args[0])
-            return live_status.subprocess.CompletedProcess(args, 1, b"", b"no network in a test")
+    def test_failed_filtered_fetch_uses_raw_results_without_downloading_logs(self):
+        import civvis_collab
 
         args = live_status.argparse.Namespace(ledger=None, ref=None, repo=Path("."), fetch_timeout=7)
-        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", without_logs), \
-                unittest.mock.patch.object(live_status, "_git", git), \
-                unittest.mock.patch.object(live_status.urllib.request, "urlopen", side_effect=OSError("no network")):
-            with self.assertRaises(SystemExit):
-                live_status.load(args)
-        self.assertEqual(order[:2], [("without logs", 7), "fetch"])
+        with unittest.mock.patch.object(civvis_collab, "fetch_ledger_without_logs", return_value=False), \
+                unittest.mock.patch.object(live_status, "_git", side_effect=AssertionError("unfiltered fetch")), \
+                unittest.mock.patch.object(live_status.urllib.request, "urlopen") as raw:
+            raw.return_value.__enter__.return_value.read.return_value = b"{}\n"
+            _, source = live_status.load(args)
+        self.assertEqual(source["source"], live_status.RAW_URL)
 
 
 class CountingIsTheSites(unittest.TestCase):

@@ -26947,7 +26947,7 @@ end
 CivvisQueue = {
 	warRequests = {}, -- target -> turn of an accepted request, NOT acknowledgement
 	pending = {},   -- host unit id -> { rows, next, expect, ready, wait, settle_passes }
-	order = {},     -- unit ids in the order they were first queued
+	order = {},     -- visitation order, initially the order units were queued
 	count = 0,
 	-- Units whose OPENING walk is still in flight and have nothing queued
 	-- behind it: a rows-less entry that only holds the turn until the walk
@@ -28733,6 +28733,7 @@ CivvisPace.reset = function(turn)
 	if p.on and p.turn == turn then return; end
 	p.aimed, p.nextAt, p.last, p.lastAt, p.settled = nil, nil, nil, nil, {};
 	p.held, p.planned, p.turn, p.busySince, p.issued = false, 0, turn, nil, 0;
+	p.centers = nil;
 end;
 -- The pace of one action this turn: `HotseatWatchPace`, or less when the
 -- turn's planned unit orders would take longer than `HotseatWatchBudget`,
@@ -28776,6 +28777,113 @@ CivvisPace.routes = function(row)
 	end
 	return true;
 end;
+-- Film a front at a time on all-AI tables. Work on a copy of the visitation
+-- order, once after a batch. The drain still owns every row and readiness
+-- check. Only single, ordinary walks can pass one another. A strike, escort,
+-- departure wait, sequence or other special order ends the run of walks.
+-- If a board read throws, the original order remains intact.
+CivvisPace.groupWalks = function(pid, queue)
+	local width, height = Map.GetGridSize();
+	if type(width) ~= "number" or type(height) ~= "number" or width < 2 then return; end
+	local wraps = Map.GetPlotDistance(0, 0, width - 1, 0) == 1;
+	local function dx(x, origin)
+		local d = x - origin;
+		if wraps then d = (d + width / 2) % width - width / 2; end
+		return d;
+	end
+	local function valid(x, y)
+		return x and y and x >= 0 and y >= 0 and x < width and y < height;
+	end
+	local function walk(id)
+		local entry = queue.pending[id];
+		if not entry or not entry.paced_first or entry.next ~= 1 or #entry.rows ~= 1
+				or entry.departure_wait or entry.reciprocal or entry.expect then return; end
+		local row = entry.rows[1];
+		if row.verb ~= "MOVE_TO" or row._civvis_escort_shadow then return; end
+		local unit = liveUnit(pid, id);
+		if not unit or unit:GetFormationUnitCount() > 1 then return; end
+		local x, y, tx, ty = unit:GetX(), unit:GetY(), tonumber(row.x), tonumber(row.y);
+		if not valid(x, y) or not valid(tx, ty) then return; end
+		local step = dx(tx, x);
+		if math.abs(step) > 10 or math.abs(ty - y) > 6 then return; end
+		return { id = id, x = x, left = math.min(0, step), right = math.max(0, step),
+			low = math.min(y, ty), high = math.max(y, ty) };
+	end
+	-- Preserve relative order where the walks' bounding boxes touch or
+	-- overlap. This includes entering a plot someone vacates.
+	local function touches(a, b)
+		local d = dx(a.x, b.x);
+		return a.low <= b.high + 1 and a.high >= b.low - 1
+			and d + a.left <= b.right + 1 and d + a.right >= b.left - 1;
+	end
+	-- Among whole groups, pick the closest one that can move forward
+	-- without crossing a nearby route. Equal distances keep queue order.
+	local function nearestRegion(groups, from)
+		if not from then return 1; end
+		local pos, best = 1, nil;
+		for i, group in ipairs(groups) do
+			local d = dx(group.center.x, from.x);
+			local h = group.center.y - from.y;
+			local dist = d * d + h * h;
+			if best == nil or dist < best then
+				local free = true;
+				for j = 1, i - 1 do
+					if touches(group, groups[j]) then free = false; break; end
+				end
+				if free then pos, best = i, dist; end
+			end
+		end
+		return pos;
+	end
+	local order, centers, run = {}, {}, {};
+	local function flush()
+		if #run == 0 then return; end
+		local groups = {};
+		while #run > 0 do
+			local seed = run[1];
+			local left, right, low, high = seed.left, seed.right, seed.low, seed.high;
+			local later, center, ids = {}, {}, {};
+			for _, item in ipairs(run) do
+				local d = dx(item.x, seed.x);
+				local l, r = math.min(left, d + item.left), math.max(right, d + item.right);
+				local b, t = math.min(low, item.low), math.max(high, item.high);
+				-- Inner 11 x 7 plots of the wide view, clear of the HUD.
+				local fits = r - l <= 10 and t - b <= 6;
+				if fits then
+					for _, earlier in ipairs(later) do
+						if touches(item, earlier) then fits = false; break; end
+					end
+				end
+				if fits then
+					left, right, low, high = l, r, b, t;
+					ids[#ids + 1] = item.id;
+					centers[item.id] = center;
+				else
+					later[#later + 1] = item;
+				end
+			end
+			center.x = (seed.x + math.floor((left + right) / 2)) % width;
+			center.y = math.floor((low + high) / 2);
+			groups[#groups + 1] = { ids = ids, center = center,
+				x = seed.x, left = left, right = right, low = low, high = high };
+			run = later;
+		end
+		local from;
+		while #groups > 0 do
+			local group = table.remove(groups, nearestRegion(groups, from));
+			for _, id in ipairs(group.ids) do order[#order + 1] = id; end
+			from = group.center;
+		end
+	end
+	for _, id in ipairs(queue.order) do
+		local item = walk(id);
+		if item then run[#run + 1] = item;
+		else flush(); order[#order + 1] = id; end
+	end
+	flush();
+	queue.order, CivvisPace.centers = order, centers;
+end;
+
 -- A frame's orders before and after they are applied: the watch context reads
 -- the board at both and shows what changed.
 CivvisPace.batch = function(pid, turn, phase, rows)
@@ -28786,6 +28894,9 @@ CivvisPace.batch = function(pid, turn, phase, rows)
 		for _, row in ipairs(rows or {}) do
 			if tostring(row.kind or "") == "unit" then p.planned = p.planned + 1; end
 		end
+	elseif phase == "after" and type(cfg.HotseatHumanSeats) == "table" and #cfg.HotseatHumanSeats == 0 then
+		p.centers = nil;
+		pcall(p.groupWalks, pid, CivvisQueue);
 	end
 	pcall(function() LuaEvents.CivvisWatchBatch(pid, phase, turn); end);
 end;
@@ -28820,9 +28931,10 @@ CivvisPace.holds = function(pid, subject, row, ux, uy)
 		p.aimed = subject;
 		p.nextAt = now + (quiet and math.min(0.2, p.lead()) or p.lead());
 		pcall(function()
+			local center = p.centers and p.centers[subject];
 			LuaEvents.CivvisWatchUnit(pid, subject, verb, ux, uy,
 				tonumber(row.x) or -1, tonumber(row.y) or -1, tostring(row.kind or "unit"),
-				p.issued + 1, p.planned);
+				p.issued + 1, p.planned, center and center.x, center and center.y);
 		end);
 		p.held = true;
 		return true;

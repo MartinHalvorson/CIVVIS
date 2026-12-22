@@ -50,9 +50,9 @@
 //!   so a Sailing or an Astrology with an inspiration in hand walks past the
 //!   Campus building, the luxury, the wall the plan actually wanted. v2 keeps
 //!   the multiplier and the cap and changes *where it may decide*:
-//!   1. It lives in `advanced_research`, after every forced goal — the war
-//!      breakthrough, the lane beeline, the luxury, the harbour, the science
-//!      milestone — has stood down. A beeline step is never overturned.
+//!   1. It lives in `advanced_research`, after every forced goal — the lane
+//!      beeline, the luxury, the harbour, the science milestone — has stood
+//!      down. A beeline step is never overturned.
 //!   2. The ordinary argmax runs unscaled. A boosted candidate is admitted
 //!      only when its **unscaled** score is at least
 //!      `BOOST_TIEBREAK_BAND` (85%) of the ordinary winner's; among the

@@ -121,7 +121,8 @@ def idle_branches(now: datetime.datetime) -> list[str]:
         for pull in api(f"/repos/{REPOSITORY}/pulls?state=open&per_page=100")
     }
     rows = []
-    git("fetch", "--prune", "origin")
+    git("fetch", "--prune", "--no-tags", "origin", "+refs/heads/agent/*:refs/remotes/origin/agent/*",
+        "+refs/heads/main:refs/remotes/origin/main")
     for line in git(
         "for-each-ref", "refs/remotes/origin/agent/",
         "--format=%(refname:short)\t%(committerdate:unix)\t%(contents:subject)",

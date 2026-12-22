@@ -2,8 +2,8 @@
 //!
 //! `advanced_diplomacy` runs it: deals in and out (`incoming_deal_value`,
 //! `strategic_bilateral_trade`), alliances (`propose_strategic_alliance`),
-//! and when to open a war (`timed_war_opening`, `preferred_war_opening`,
-//! `strike_when_staged` and the staging checks behind them).
+//! and when to open a war (`preferred_war_opening`, `strike_when_staged` and
+//! the staging checks behind them).
 //! `congress_choice` votes in the World Congress, `advanced_envoys` places
 //! envoys with city-states, and `advanced_spies` runs the spy corps.
 //!
@@ -78,20 +78,6 @@ impl AdvancedAi {
                 }
             }
         }
-    }
-
-    fn timed_war_launch_ready(
-        &self,
-        g: &Game,
-        pid: usize,
-        plan: &WarPlan,
-        status: &WarPackageStatus,
-    ) -> bool {
-        g.players[pid].techs.contains(&plan.breakthrough_tech)
-            && status.ready_bodies >= TIMED_WAR_BODIES
-            && status.breach_ready
-            && self.timed_war_staging_ready(status)
-            && self.threatened_city(g, pid).is_none()
     }
 
     /// `denial-nearest-finish`: a rival whose victory is urgent, that our
@@ -1315,62 +1301,6 @@ impl AdvancedAi {
             .collect()
     }
 
-    /// Whether the stack standing off the victim's capital is the size the
-    /// engine's own combat math says takes it.
-    ///
-    /// A Monte Carlo over `damage`, `effective_strength` and `city_strength`
-    /// against the measured turn-50 capital (strength 17.2, mean garrison 0.7,
-    /// no walls) puts two melee units at 100% and one at 0%. Four is the
-    /// figure that still reads 100% when the defender pulls its entire field
-    /// army home — the case this lane cannot rule out, since it declares
-    /// three tiles from the victim's capital.
-    pub(super) fn early_rush_stack_ready(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        cid: u32,
-    ) -> bool {
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        let objective = city.pos;
-        let units = self.staged_campaign_units(g, pid, target, objective);
-        let takers: Vec<u32> = units
-            .into_iter()
-            .filter(|uid| g.rules.units[g.units[uid].kind].is_melee_capable())
-            .collect();
-        if takers.len() < RUSH_STACK {
-            return false;
-        }
-        // Counting takers is not the same as being able to finish, and the
-        // difference cost this lane twenty turns. War was declared at turn 30
-        // on two warriors and the first city did not fall until turn 54: a
-        // warrior against the measured capital takes 28 damage a blow and dies
-        // on its fourth, having dealt 134 of the 200 needed. The stack traded
-        // itself and the next one had to be built and marched all over again.
-        //
-        // So ask the engine's own combat math whether this force can take the
-        // city *before it dies*, using the same `damage` curve the fight will
-        // use. `30 * exp((att - def) / 25)` per blow each way, `100 / incoming`
-        // blows survived.
-        let defense = g.city_strength(cid);
-        let deliverable: f64 = takers
-            .iter()
-            .filter_map(|uid| g.units.get(uid))
-            .map(|unit| {
-                let attack = crate::game::effective_strength(g.unit_strength(unit, false), unit.hp);
-                let out = 30.0 * ((attack - defense) / 25.0).exp();
-                let incoming = (30.0 * ((defense - attack) / 25.0).exp()).max(1.0);
-                let blows = (unit.hp as f64 / incoming).floor().max(1.0);
-                out * blows
-            })
-            .sum();
-        // The city's pool, plus a turn of the 20 HP/turn it regenerates
-        // whenever the ring is not fully sealed.
-        deliverable >= city.hp as f64 + 20.0
-    }
-
     pub(super) fn campaign_staged_for_war(
         &self,
         g: &Game,
@@ -1412,88 +1342,6 @@ impl AdvancedAi {
         formation_ready && (has_capturer || capturer_close_behind) && ratio + 1e-9 >= minimum_ratio
     }
 
-    /// Own the diplomatic end of an appointed attack. Returning `true` means
-    /// the frozen appointment consumed the war-opening decision this turn,
-    /// even when it deliberately held for staging or a Formal-War timer.
-    pub(super) fn timed_war_opening(&mut self, g: &mut Game, pid: usize, target: usize) -> bool {
-        let Some(plan) = self
-            .war_plan
-            .as_ref()
-            .filter(|plan| plan.target_player == target)
-            .cloned()
-        else {
-            return false;
-        };
-        if self.urgent_victory_threat(g, target) {
-            self.record_war_abort("victory denial superseded the appointment");
-            self.war_plan = None;
-            self.war_status = WarPackageStatus::default();
-            return false;
-        }
-
-        // Denounce during mobilization so the legal preparation clock and the
-        // physical march run together. A ready casus belli is never exercised
-        // until the package itself reaches Strike.
-        if plan.phase != WarPhase::Strike {
-            if !matches!(plan.phase, WarPhase::Research) {
-                if let Some(action @ Action::Denounce { .. }) =
-                    self.preferred_war_opening(g, pid, target)
-                {
-                    let _ = g.apply(pid, &action);
-                }
-            }
-            return true;
-        }
-
-        let status = self.war_package_status(g, pid, &plan);
-        let complete = self.timed_war_launch_ready(g, pid, &plan, &status);
-        if !complete {
-            // Phase and package are recomputed at turn start, but a deal,
-            // upgrade failure, or other earlier action can change the board.
-            // The launch gate is repeated immediately before the declaration.
-            return true;
-        }
-        // `coalition_before_war_2`: the package is complete; invite the
-        // target's neighbours to a joint war and hold for the answer. See
-        // `advanced/coalition.rs`.
-        if self.coalition_invites_before_declaring(g, pid, target) {
-            return true;
-        }
-        let Some(action) = self.preferred_war_opening(g, pid, target) else {
-            return true;
-        };
-        let declares = matches!(
-            action,
-            Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
-        );
-        // The appointment's Gold reserve is an upgrade bill, and this pass only
-        // ever adds to the treasury, so it runs even while elective bilateral
-        // spending is held.
-        self.base.war_eve_liquidation(g, pid, &action);
-        if g.apply(pid, &action).is_err() || !declares {
-            return true;
-        }
-
-        if let Some(active) = self.war_plan.as_mut() {
-            active.declared_turn = Some(g.turn);
-            active.phase = WarPhase::Exploit;
-        }
-        self.war_census.declarations += 1;
-        self.war_census.complete_package_declarations += 1;
-        if let Some(tech_turn) = plan.tech_turn {
-            let elapsed = g.turn.saturating_sub(tech_turn);
-            self.war_census.tech_to_declaration_turns += elapsed;
-            self.war_census.tech_to_declaration_samples.push(elapsed);
-        }
-        self.major_war_since = Some(g.turn);
-        self.last_campaign_progress = g.turn;
-        think!(self.journal(), Military, Strategy,
-               "Launching the appointed attack on {}", g.players[target].civ;
-               "four modern bodies and the breach package are staged at {:.2} local strength; objective city {} is pinned",
-               status.local_strength_ratio, plan.objective_city);
-        true
-    }
-
     /// Return the cheapest city-state that an idle Envoy pool can take once a
     /// peace with `other` ends the Suzerain-derived war.
     ///
@@ -1513,11 +1361,7 @@ impl AdvancedAi {
             return None;
         }
         let held = g.players.get(pid)?.envoys_free;
-        let active_campaign = plan.target_player == Some(other)
-            || self
-                .war_plan
-                .as_ref()
-                .is_some_and(|war| war.target_player == other);
+        let active_campaign = plan.target_player == Some(other);
         let hostile_suzerain = g.players.get(other).is_some_and(|player| {
             player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
         });
@@ -1662,18 +1506,12 @@ impl AdvancedAi {
                 .map(|deal| {
                     let worth = self.incoming_deal_value(g, pid, deal, plan);
                     let pins_objective = deal.peace
-                        && (self.war_plan.as_ref().is_some_and(|war| {
-                            war.phase == WarPhase::Exploit
-                                && war.target_player == deal.from
-                                && g.cities
-                                    .get(&war.objective_city)
-                                    .is_some_and(|city| city.owner == deal.from)
-                        })
+                        && (
                             // `air-surge-2`: the wing's own front, as for our
                             // own offers, unless it has stalled
                             // (`stalled-surge-takes-the-peace`). See
                             // `air_surge_holds_front`.
-                            || (self.air_surge_holds_front(g, pid, deal.from)
+                            (self.air_surge_holds_front(g, pid, deal.from)
                                 && self
                                     .stalled_surge_front(g, pid, deal.from, plan)
                                     .is_none())
@@ -1684,7 +1522,8 @@ impl AdvancedAi {
                             // `open-city-is-the-objective`: see
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
-                                && self.open_city_keeps_the_war(g, pid, deal.from)));
+                                && self.open_city_keeps_the_war(g, pid, deal.from))
+                        );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
                     // before a city is named) and no peace from the rival
@@ -1747,14 +1586,9 @@ impl AdvancedAi {
         // itself illegal when the treaty lapses.
         let denied_trade_partner =
             denied_partner.filter(|target| g.peace_treaty_until(pid, *target).is_none());
-        // Quick deals can hide a Gold component inside a balanced quote. Hold
-        // all elective bilateral spending while an exact upgrade bill is
-        // reserved; trade resumes immediately when the appointment ends.
         // `foreign-site-buys-the-open-border` reads what the trade slot did.
         let log_before_trade = g.log.len();
-        if self.war_plan.is_none() {
-            self.strategic_bilateral_trade(g, pid, denied_trade_partner, plan.strategy);
-        }
+        self.strategic_bilateral_trade(g, pid, denied_trade_partner, plan.strategy);
         // `science-threat-denial`: a science threat is denounced, on the
         // same primitive. See `advanced/science_threat_denial.rs`.
         if let Some(rival) = self.science_threat_denunciation(g, pid) {
@@ -1828,17 +1662,16 @@ impl AdvancedAi {
                         .then(right.id.cmp(&left.id))
                 })
                 .and_then(|partner| {
-                    let floor = self.war_treasury_floor(g, pid);
                     let embassy_ready = g.players[pid]
                         .civics
                         .contains(&crate::name!("diplomatic_service"))
-                        && g.players[pid].gold >= floor + 25.0
+                        && g.players[pid].gold >= 25.0
                         && !g
                             .diplomatic_mission_to(pid, partner.id)
                             .is_some_and(|mission| mission.kind == "embassy");
                     if embassy_ready {
                         Some(Action::SendEmbassy { player: partner.id })
-                    } else if g.players[pid].gold >= floor + 10.0
+                    } else if g.players[pid].gold >= 10.0
                         && g.diplomatic_mission_to(pid, partner.id).is_none()
                     {
                         Some(Action::SendDelegation { player: partner.id })
@@ -1876,10 +1709,6 @@ impl AdvancedAi {
             // `advanced/stalled_surge_takes_the_peace.rs`.
             let stalled_surge = self.stalled_surge_front(g, pid, *other, plan);
             let air_front = self.air_surge_holds_front(g, pid, *other) && stalled_surge.is_none();
-            let appointed_objective = air_front
-                || self.war_plan.as_ref().is_some_and(|war| {
-                    war.phase == WarPhase::Exploit && war.target_player == *other
-                });
             let siege_grace = self.domination_siege_has_grace(g, pid, *other);
             let fatigued = self.major_war_since.is_some_and(|started| {
                 g.turn.saturating_sub(started) >= 24
@@ -1918,7 +1747,6 @@ impl AdvancedAi {
             // not appoint. Let a threatened city seek a truce before the
             // ordinary power threshold, but let the other side decide.
             let science_defensive_peace = self.victory_target == Some(VictoryTarget::Science)
-                && self.war_plan.is_none()
                 && plan.strategy != GrandStrategy::Conquest
                 && plan.threatened_city.is_some()
                 && my_power < g.military_power(*other) * 0.85
@@ -1969,23 +1797,12 @@ impl AdvancedAi {
                         && self.recovery_peace_ready(g))
                     || (self.religion_sues_peace
                         && plan.strategy == GrandStrategy::Religion
-                        && !appointed_objective)
-                    || (!appointed_objective
+                        && !air_front)
+                    || (!air_front
                         && fatigued
                         // See `stalled_peace_spares`.
                         && !self.stalled_peace_spares(g, pid, *other)
                         && g.player_city_ids(*other).len() > 1)
-                    // See `peace_when_war_does_not_pay`: the same fatigue
-                    // clause, without the appointed-objective exemption that
-                    // kept the live King seat at war for 172 of 248 turns.
-                    || (self.peace_when_war_does_not_pay
-                        && fatigued
-                        && !air_front
-                        && !self.stalled_peace_spares(g, pid, *other)
-                        && g.player_city_ids(*other).len() > 1
-                        && (!self.treasury_can_carry_a_war(g, pid)
-                            || g.turn.saturating_sub(self.last_campaign_progress)
-                                >= g.standard_duration(PEACE_STALL_TURNS)))
                     // Neither banked envoys nor a finished religious
                     // interception is worth the wing's front either.
                     || (envoy_reclaim.is_some() && !air_front)
@@ -2216,26 +2033,15 @@ impl AdvancedAi {
         else {
             return;
         };
-        if self.timed_war_opening(g, pid, target) {
-            return;
-        }
-        // The air surge owns the declaration for its own objective. Like the
-        // timed war it consumes the turn's one war-opening decision even when
-        // it deliberately holds for the wing.
+        // The air surge owns the declaration for its own objective. It
+        // consumes the turn's one war-opening decision even when it
+        // deliberately holds for the wing.
         if self.air_surge_opening(g, pid, target) {
             return;
         }
         let emergency_target = g
             .emergency_objective(pid)
             .is_some_and(|objective| objective.target == target);
-        // An ancient rush is the same decision taken earlier and on smaller
-        // numbers, so it waives the two gates that are calendar rather than
-        // condition — the turn-35 floor and the second city — and keeps every
-        // gate that is about the war itself. It is still subject to
-        // `close_enough`, to a staged stack, and to the peace deadline.
-        let rushing = self
-            .early_rush_victim(g, pid)
-            .is_some_and(|(victim, _)| victim == target);
         // `launched-racer-yields-the-capital`: the racer past its launch
         // holding the capital that completes Domination. Taking it wins
         // first, and nothing else stops a launched Expedition, so neither the
@@ -2251,9 +2057,9 @@ impl AdvancedAi {
                 .without_faith_war(g, pid, self.one_war_enemies(g, pid))
                 .is_empty()
                 && !launched_finish)
-            || (!rushing && g.turn < 35)
+            || g.turn < 35
             || g.turn < self.peace_until
-            || (!rushing && g.player_city_ids(pid).len() < 2)
+            || g.player_city_ids(pid).len() < 2
             || g.is_at_war(pid, target)
             || (!emergency_target && !self.campaign_target_legal(g, pid, target))
         {
@@ -2280,15 +2086,9 @@ impl AdvancedAi {
         // See `faith_counter_due`: a faith taking our cities is answered by the
         // war itself, like the religious match point below.
         let faith_counter_due = self.faith_counter_due(g, pid, target);
-        // `my_power > target_power * 1.32 + 12` is an empire-wide comparison,
-        // and at turn 40 both empires are three or four units, so the `+ 12`
-        // alone can outweigh the whole ratio. What decides an ancient siege is
-        // not the empires' totals but how many takers are standing at the
-        // objective, which is exactly what `early_rush_stack_ready` counts.
         // `war-policy-via-board`: the board's Siege bill staged on the
         // objective's ring, no other major war, every Defend row served —
-        // in place of the rush count, the campaign bill and the empire
-        // ratio. `None` with the gene off. See `advanced/war_policy.rs`.
+        // in place of the campaign bill and the empire ratio. `None` with the gene off. See `advanced/war_policy.rs`.
         let policy = self.war_policy_declaration(g, pid, target, plan);
         if matches!(policy, Some(Err(_))) {
             self.census.war_policy_declarations_held += 1;
@@ -2327,10 +2127,6 @@ impl AdvancedAi {
                 || road_opening
                 || if let Some(verdict) = &policy {
                     verdict.is_ok()
-                } else if rushing {
-                    plan.target_city
-                        .and_then(|city| g.cities.get(&city))
-                        .is_some_and(|city| self.early_rush_stack_ready(g, pid, target, city.id))
                 } else if let Some(campaign) = self.campaign_launch_ready(g, pid, target, plan) {
                     // `city_campaign`: the city's own bill on the staging ring,
                     // spare included, in place of the empire ratio. See
@@ -2345,16 +2141,7 @@ impl AdvancedAi {
             .target_city
             .and_then(|city| g.cities.get(&city))
             .is_some_and(|city| {
-                self.campaign_staged_for_war(
-                    g,
-                    pid,
-                    target,
-                    city.pos,
-                    // A staged rush stack is already at the objective and has
-                    // counted its own takers, so hold it to the domination
-                    // ratio rather than the elective-war one.
-                    committed_domination || rushing,
-                )
+                self.campaign_staged_for_war(g, pid, target, city.pos, committed_domination)
             });
         // `declaration-waits-for-the-breaker`: a staged army is not staged
         // for a walled city until a breaker stands on its ring. See
@@ -2396,7 +2183,6 @@ impl AdvancedAi {
             && staged
             && !urgent_denial
             && !faith_counter_due
-            && !rushing
             && racer_road.is_none();
         let breaker_held = self.declaration_hold_patience(
             g,
@@ -2466,11 +2252,10 @@ impl AdvancedAi {
         // declaration on an objective with no walls waits, on its own
         // patience, until units that can strike it this turn would take
         // FIRST_STRIKE_SHARE of its health — the rival buys walls on its
-        // first turn at war. Counters, denials and rushes are never held.
+        // first turn at war. Counters and denials are never held.
         let first_strike = if self.unwalled_target_declares_into_the_strike
             && !urgent_denial
             && !faith_counter_due
-            && !rushing
         {
             objective.and_then(|(city, _)| {
                 let health = f64::from(g.cities.get(&city)?.hp);
@@ -2670,10 +2455,6 @@ impl AdvancedAi {
             self.plan
                 .as_ref()
                 .is_some_and(|plan| plan.target_player == Some(suzerain))
-                || self
-                    .war_plan
-                    .as_ref()
-                    .is_some_and(|war| war.target_player == suzerain)
         };
         let reclaim = g
             .players

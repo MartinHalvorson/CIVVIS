@@ -320,7 +320,6 @@ fn a_founder_takes_its_faith_buildings_first() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let head = |g: &Game| g.cities[&home].queue.first().cloned();
 

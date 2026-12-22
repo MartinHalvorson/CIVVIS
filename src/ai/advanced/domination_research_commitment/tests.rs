@@ -50,7 +50,6 @@ fn fixture() -> (Game, u32, AdvancedAi, StrategicPlan, Item) {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     let item = Item::Building {
         building: crate::name!("library"),
@@ -72,7 +71,7 @@ fn unrelated_buildings_keep_the_ordinary_production_review() {
         },
     )
     .unwrap();
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
@@ -106,7 +105,7 @@ fn an_illegal_library_is_not_protected() {
     assert!(!AdvancedAi::production_commitment_is_legal(
         &g, 0, cid, &item
     ));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 
@@ -122,7 +121,7 @@ fn a_threatened_city_does_not_gain_the_fresh_research_commitment() {
         },
     )
     .unwrap();
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&item));
 }
 

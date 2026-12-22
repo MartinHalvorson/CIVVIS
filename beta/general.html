@@ -349,8 +349,11 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     eight pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page: Civ Analytics since 2026-12-10, when
+     nine pages under it (Tournaments, a name of the list's own until
+     2026-12-20, is the third of them: "lets move tournaments under
+     charts/"), and the reader picks one. Charts/ itself still
+     opens the folder's first page: General since 2026-12-20, when the list
+     took the order asked that day, and Civ Analytics from 2026-12-10, when
      Civ AI Interpretability went under ELO Rankings (operator: "lets move
      civ ai interpreability under elo rankings in the list"), and Civ AI
      Interpretability before that, since 2026-12-04, when the one chart on AI Insights, the page
@@ -526,7 +529,7 @@
          row across the top of the page (operator, 2026-11-24: "try putting
          the vertical menu from home... civ across the top instad"), where
          until then they stood in a column to the left of the title. Charts/
-         is a folder and drops down like one to its eight pages ("charts/ can
+         is a folder and drops down like one to its nine pages ("charts/ can
          drop down folder style and the user can pick the right chart"). The
          page on screen is ringed in white: this is General, the last page
          under Charts/ (operator, 2026-12-11: "Add the live charts for these
@@ -536,18 +539,18 @@
          lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
-      <a class="site-link" href="../../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
       <div class="site-folder">
-        <a class="site-link" href="../civ-analytics/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <a class="site-link" href="./" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
-          <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
-          <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
+          <a class="site-link sub-link" href="./" aria-current="page">General</a>
           <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
+          <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
-          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="./" aria-current="page">General</a>
+          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
         </div>
       </div>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
@@ -682,16 +685,17 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Games of the <a href="../../tournaments/#self-play">self-play tournaments</a>, each tournament counted when it ended. <span class="gen-undated"></span></p>
+        <p class="gen-note">Games of the <a href="../tournaments/#self-play">self-play tournaments</a>, each tournament counted when it ended. <span class="gen-undated"></span></p>
       </section>
 
-      <!-- 1b. Firaxis self-play: all-CIVVIS-AI self-play inside Civ VI Hot Seat. -->
+      <!-- 1b. Firaxis self-play: Civilization VI itself with Firaxis's own AI
+           in every seat, what self-play could do before CIVVIS. -->
       <section class="gen-card gen-firaxis-self-play" id="firaxis-self-play" aria-labelledby="gen-title-firaxis-self-play" hidden>
         <header class="gen-card-head">
           <h2 class="gen-card-title" id="gen-title-firaxis-self-play"><span class="gen-swatch" aria-hidden="true"></span>Firaxis self-play</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-firaxis-self-play">Table</button>
         </header>
-        <p class="gen-sub">CIVVIS AI self-play inside Civilization VI Hot Seat, with CIVVIS AI controlling every seat at the table.</p>
+        <p class="gen-sub">The baseline before CIVVIS: how fast and how well self-play could go inside Civilization VI itself, with Firaxis&#8217;s own AI in every seat, such as six at one table.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
@@ -708,7 +712,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished all-CIVVIS-AI Hot Seat games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a> (<code>hotseat_testing.jsonl</code> with zero Firaxis AI seats).</p>
+        <p class="gen-note">Finished games with Firaxis&#8217;s own AI in every seat on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a> (the lines of <code>hotseat_testing.jsonl</code> with no CIVVIS seat). <a href="../civvis-performance/">CIVVIS Performance</a> shows how long one takes and how much faster CIVVIS self-play is.</p>
       </section>
 
       <!-- 2. Firaxis Single Player Benchmarking: single-seat verification games in Civ VI. -->
@@ -734,7 +738,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished single-seat games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>, each counted once when it ended. Their series are on <a href="../../tournaments/">Tournaments</a>.</p>
+        <p class="gen-note">Finished single-seat games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>, each counted once when it ended. Their series are on <a href="../tournaments/">Tournaments</a>.</p>
       </section>
 
       <!-- 3. Firaxis Hotseat Testing: automated Hot Seat games. -->

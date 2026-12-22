@@ -115,10 +115,11 @@ class Counted(unittest.TestCase):
             # Same start timestamp under a resumed tag: deduplicated.
             {"tag": "hotseat-20261211T050000Z-resume", "at": ago(days=1, hours=2).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(hours=20).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory"},
-            # An all-CIVVIS-AI self-play table inside Civ VI: counted under firaxis_self_play, not hotseat_testing.
-            {"tag": "civ6-self-play-1", "at": ago(days=3, hours=1).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            # Firaxis self-play: Civilization VI itself with Firaxis's own AI in
+            # every seat. Counted under firaxis_self_play, not hotseat_testing.
+            {"tag": "firaxis-selfplay-1", "at": ago(days=3, hours=1).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": ago(days=3).strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory",
-             "players": 2, "civvis_seats": 2, "firaxis_seats": 0},
+             "players": 6, "civvis_seats": 0, "firaxis_seats": 6},
             # A person's row or faulted row should never count here.
             {"tag": "hotseat-person", "person": "dev", "ended": ago(hours=5).strftime("%Y-%m-%dT%H:%M:%SZ")},
             {"tag": "hotseat-fault", "setup_fault": "bad", "ended": ago(hours=4).strftime("%Y-%m-%dT%H:%M:%SZ")},
@@ -126,6 +127,49 @@ class Counted(unittest.TestCase):
         counted = general_page.hotseat_testing_games(rows, hotseat_rows)
         self.assertEqual(sorted(counted), sorted([(ago(days=20), 1), (ago(days=2), 1), (ago(days=1), 1)]))
         self.assertEqual(general_page.firaxis_self_play_games(hotseat_rows), [(ago(days=3), 1)])
+
+    def test_firaxis_self_play_is_firaxis_s_own_ai_in_every_seat(self):
+        """Operator, 2026-12-20: "Firaxis self-play should represent the
+        previous potential speed/ability of self-play games within firaxis.
+        say like 6 firaxis ais competing in a hotseat game or whatever". It
+        is the game's own AI against itself, and no table of ours."""
+        stamp = lambda **back: ago(**back).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+
+        def table(tag: str, days: int, **seats) -> dict:
+            return {"tag": tag, "at": stamp(days=days, hours=1), "ended": stamp(days=days), "result_kind": "victory", **seats}
+
+        six_firaxis = table("firaxis-selfplay-six", 9, players=6, civvis_seats=0, firaxis_seats=6)
+        two_firaxis = table("firaxis-selfplay-duel", 8, players=2, civvis_seats=0, firaxis_seats=2)
+        ran_out = {**table("firaxis-selfplay-time", 7, players=6, civvis_seats=0, firaxis_seats=6), "result_kind": "time"}
+        # CIVVIS on every seat (`civ6_hotseat.py --self-play`) is ours: a Hot
+        # Seat test, which is what this row counted until 2026-12-20.
+        all_civvis = table("civ6-self-play-1", 6, players=2, civvis_seats=2, firaxis_seats=0)
+        mixed = table("hotseat-mixed", 5, players=6, civvis_seats=3, firaxis_seats=3)
+        # An AI mod in Firaxis's seats is not Firaxis's own AI.
+        modded = {**table("rival-mod-selfplay", 4, players=6, civvis_seats=0, firaxis_seats=6), "rival_mods": ["rhai-5"]}
+        # Not two seats of Firaxis's, or seats that are not counts at all.
+        one_seat = table("one-firaxis-seat", 3, players=1, civvis_seats=0, firaxis_seats=1)
+        unsaid = table("no-seats-said", 2)
+        flags = table("seats-as-flags", 1, civvis_seats=False, firaxis_seats=True)
+        no_count = table("civvis-seats-a-flag", 11, civvis_seats=False, firaxis_seats=6)
+        # One that never finished is not a game, here as for a table.
+        stopped = {**table("firaxis-selfplay-stopped", 10, players=6, civvis_seats=0, firaxis_seats=6), "result_kind": "stopped"}
+        hotseat_rows = [six_firaxis, two_firaxis, ran_out, all_civvis, mixed, modded, one_seat, unsaid, flags, no_count, stopped]
+        self.assertEqual(
+            sorted(general_page.firaxis_self_play_games(hotseat_rows)),
+            [(ago(days=9), 1), (ago(days=8), 1), (ago(days=7), 1)],
+        )
+        self.assertEqual(
+            sorted(general_page.hotseat_testing_games([], hotseat_rows)),
+            [(ago(days=days), 1) for days in (11, 6, 5, 4, 3, 2, 1)],
+        )
+        # Every finished line is in one count and only one.
+        both = general_page.firaxis_self_play_games(hotseat_rows) + general_page.hotseat_testing_games([], hotseat_rows)
+        self.assertEqual(len(both), len(hotseat_rows) - 1)
+        self.assertEqual(len(set(both)), len(both))
+        # And the record says so in both parts.
+        made = general_page.record(None, None, TO, hotseat_rows=hotseat_rows)
+        self.assertEqual((made["firaxis_self_play"]["total"], made["hotseat_testing"]["total"]), (3, 7))
 
     def test_dev_playtesting_counts_dev_games_of_at_least_20_turns_including_centaurs_once(self):
         t = lambda **back: ago(**back).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
@@ -314,7 +358,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(
             [(cls, tid, href, name, bool(max_slot), dur) for cls, tid, href, name, _, max_slot, dur in tiles],
             [
-                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "15–45 min"),
+                ("is-firaxis-self-play", "games-firaxis-self-play", "../charts/general/#firaxis-self-play", "Firaxis self-play", False, "5.5–10 min"),
                 ("is-self-play", "games-self-play", "../charts/general/#self-play", "CIVVIS self-play games", True, "&lt;1s–1 min"),
                 ("is-firaxis", "games-firaxis", "../charts/general/#firaxis", "Firaxis Single Player Benchmarking", True, "4–20 min"),
                 ("is-hotseat-testing", "games-hotseat-testing", "../charts/general/#hotseat-testing", "Firaxis Hotseat Testing", False, "15–45 min"),
@@ -325,7 +369,7 @@ class Pages(unittest.TestCase):
         for _, _, _, name, desc, _, _ in tiles:
             self.assertGreater(len(desc.split()), 8, name)
         # No "last 7 days" or trend numbers on Home, while keeping all 6 trend sparklines,
-        # 6 time ranges, 6 YouTube video counts, and the 1-day max slots on self-play and
+        # 6 time ranges, 6 YouTube video counts, and the 24 hr peak slots on self-play and
         # Firaxis Single Player Benchmarking alone, plus the final Thought exercises /
         # Minigames row with its three subindented minigame rows underneath.
         self.assertNotIn("data-games-span", HOME)
@@ -375,31 +419,43 @@ class Pages(unittest.TestCase):
         for asset in ("firaxis-civ6.webp", "civvis-sim.webp"):
             self.assertTrue((BETA / "assets" / asset).is_file(), f"missing beta/assets/{asset}")
 
-    def test_general_is_the_last_page_under_charts_and_ringed(self):
+    def test_general_is_the_first_page_under_charts_and_ringed(self):
         self.assertIn("<title>General · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/general/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         menu = nav[nav.index('<div class="site-menu">'):nav.index("</div>", nav.index('<div class="site-menu">'))]
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
-        self.assertEqual(names[-2:], [("../project-chronology/", "Project Chronology"), ("./", "General")])
+        # The first page under Charts/ since 2026-12-20, the last until then
+        # (operator: "lets move tournaments under charts/. please
+        # reorder: general, elo rankings, tournaments, win analytics, civ
+        # analytics, civvis ai interpretability, civvis performance, project
+        # chronology, less refined gen ai charts"),
+        # so Charts/ opens it, from this page too.
+        self.assertEqual(names[:2], [("./", "General"), ("../elo-rankings/", "ELO Rankings")])
+        self.assertIn('<a class="site-link" href="./" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>', nav)
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">General</a>', nav)
 
-    def test_every_other_page_lists_it_last_under_charts_with_the_same_words(self):
-        said = ('title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, '
-                'Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n        </div>')
+    def test_every_other_page_lists_it_first_under_charts_with_the_same_words(self):
+        said = ('        <div class="site-menu">\n'
+                '          <a class="site-link sub-link" href="{general}" '
+                'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, '
+                'Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n')
         sources = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
                          if (BETA / source).is_file())
         listing = [source for source in sources if ">General</a>" in (BETA / source).read_text(encoding="utf-8")]
-        # Discovered: Home, Tournaments, the seven other pages of Charts/,
-        # the setup page, and this one.
+        # Discovered: Home, the eight other pages of Charts/ (Tournaments is
+        # one of them since 2026-12-20), the setup page, and this one.
         self.assertGreaterEqual(len(listing), 11)
         self.assertIn("general.html", listing)
         for source in listing:
             if source == "general.html":
                 continue
             with self.subTest(page=source):
-                self.assertIn(said, (BETA / source).read_text(encoding="utf-8"))
+                text = (BETA / source).read_text(encoding="utf-8")
+                # Beside it for a page of Charts/, under charts/ from the others.
+                beside = '<link rel="canonical" href="https://civvis.ai/charts/' in text
+                self.assertIn(said.format(general="../general/" if beside else "../charts/general/"), text)
 
     def test_it_opens_on_one_line_and_says_so_when_it_has_no_record(self):
         main = PAGE[PAGE.index('<main class="shell">'):PAGE.index("</main>")]
@@ -496,7 +552,7 @@ def made() -> dict:
         at = ago(days=back, hours=3)
         hotseat_rows.append({"tag": f"firaxis-self-{back}", "at": (at - datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
                              "ended": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "result_kind": "victory",
-                             "players": 2, "civvis_seats": 2, "firaxis_seats": 0})
+                             "players": 6, "civvis_seats": 0, "firaxis_seats": 6})
     for back, turns in ((12, 41), (8, 25), (5, 48), (2, 50)):
         at = ago(days=back, hours=1)
         people_rows.append({"tag": f"dev-{back}", "person": "dev", "at": (at - datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -615,7 +671,7 @@ class Drawn(unittest.TestCase):
         cls.pages = {}
         edge = {
             **cls.record,
-            # Undated-only self-play: total is shown, 1-day max stays hidden.
+            # Undated-only self-play: total is shown, 24 hr peak stays hidden.
             "self_play": {"week": 0, "prior": 0, "total": 120, "undated": 120, "from": None, "daily": []},
             # Firaxis with tied peak days: reports the most recent peak UTC day.
             "firaxis": {"week": 25, "prior": 0, "total": 25, "undated": 0, "from": "2026-12-10", "daily": [10, 5, 10]},
@@ -722,7 +778,7 @@ class Drawn(unittest.TestCase):
         seen = self.opened("home", 1280, HOME_READ)
         self.assertFalse(seen["hidden"])
         expected = [
-            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "15–45 min"),
+            ("games-firaxis-self-play", "Firaxis self-play", self.record["firaxis_self_play"], False, False, "5.5–10 min"),
             ("games-self-play", "CIVVIS self-play games", self.record["self_play"], True, False, "<1s–1 min"),
             ("games-firaxis", "Firaxis Single Player Benchmarking", self.record["firaxis"], True, False, "4–20 min"),
             ("games-hotseat-testing", "Firaxis Hotseat Testing", self.record["hotseat_testing"], False, False, "15–45 min"),
@@ -740,7 +796,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual((tile["line"], tile["dot"]), (1, 1))
             if has_max:
                 peak, peak_title = self.peak_day(part)
-                self.assertEqual(tile["max"], f"1-day max: {number(peak)}")
+                self.assertEqual(tile["max"], f"24 hr peak: {number(peak)}")
                 self.assertFalse(tile["maxHidden"])
                 self.assertEqual(tile["maxTitle"], peak_title)
             else:
@@ -897,12 +953,12 @@ class Drawn(unittest.TestCase):
         self.assertEqual(by_id["games-self-play"]["total"], "120")
         self.assertTrue(by_id["games-self-play"]["maxHidden"])
         self.assertEqual(by_id["games-self-play"]["max"], "")
-        self.assertEqual(by_id["games-firaxis"]["max"], "1-day max: 10")
+        self.assertEqual(by_id["games-firaxis"]["max"], "24 hr peak: 10")
         self.assertFalse(by_id["games-firaxis"]["maxHidden"])
         self.assertEqual(by_id["games-firaxis"]["maxTitle"], "Peak single UTC day: 10 games on Dec 12, 2026")
         single = self.opened("home-single", 1280, HOME_READ)
         firaxis_single = next(tile for tile in single["tiles"] if tile["id"] == "games-firaxis")
-        self.assertEqual(firaxis_single["max"], "1-day max: 1")
+        self.assertEqual(firaxis_single["max"], "24 hr peak: 1")
         self.assertEqual(firaxis_single["maxTitle"], "Peak single UTC day: 1 game on Dec 12, 2026")
         self.assertEqual(self.dev.console, [])
 

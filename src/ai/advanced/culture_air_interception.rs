@@ -239,7 +239,6 @@ impl AdvancedAi {
                 plan.strategy = GrandStrategy::Conquest;
                 plan.target_player = Some(target);
                 plan.target_city = Some(city);
-                plan.rush = false;
                 return;
             }
         }

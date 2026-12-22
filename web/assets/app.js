@@ -9130,13 +9130,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     const winnerIds = Array.isArray(st.winners) && st.winners.length ? st.winners : [st.winner];
     const winnerCivs = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => player.civ);
     const winnerName = winnerCivs.length > 1 ? "Team " + winnerCivs.join(" + ") : p.civ;
-    // A watched table is a contest between Civ AI Agents, so its result says
-    // which of them won it, and at what rating.
-    const winnerPlayers = SPEC
-      ? winnerIds.map(id => st.players[id]).filter(player => player?.ai_username)
-        .map(player => player.ai_username +
-          (playerHudEloValue(player) === null ? "" : ` (${playerEloLabel(player)})`))
-      : [];
     // A normal supervised victory needs the same resilient handoff watcher as
     // the explicit restart buttons. The regular viewer poll can be caught in
     // a request to the process that is being replaced, leaving the completed
@@ -9176,20 +9169,17 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
             title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result reads the turn, then who won and how in one line, then who played it (operator
-      // 2026-11-26: "at top is turn. remove the word "victory". lets just go civ <star symbol> "Science"").
-      const headline = SPEC ? `<span class="winner-meta winner-turn">Turn ${reportedTurn(st)}</span>
-        <strong class="winner-title">${winnerName} <span class="winner-mark" aria-hidden="true">✦</span> <span class="winner-kind">${verdict.replace(/ victory$/, "")}</span></strong>`
+      // A watched result is the count, then one line (turn, star, player and civ, star, how), then the
+      // final standings: watchedResultHeadline() and finalStandingsMarkup(), app_standings.js.
+      const headline = SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>
+        ${watchedResultHeadline(st, winnerIds, verdict)}`
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
         <span class="winner-verdict">${verdict}</span>`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
-        ${winnerPlayers.length
-          ? `<span class="winner-meta winner-player">Played by ${winnerPlayers.join(" + ")}</span>` : ``}
-        ${SPEC ? `` : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
-        ${SPEC ? `<span class="winner-countdown" id="respawn" role="timer"></span>` : ``}
+        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
         <span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">
           ${winnerActions}
@@ -29777,21 +29767,6 @@ function civDossier(p, rank, relation) {
   const strategy = plan?.strategy || p.ai_strategy || "";
   const planAge = plan ? Math.max(0, (state.turn || 0) - (plan.assessed_turn || 0)) : null;
   const forces = plan?.forces || [];
-  const warPlan = plan?.war || null;
-  const warRows = warPlan?.active
-    ? row("Attack phase", `${titleCase(warPlan.phase || "forming")}${warPlan.rapid ? " · Rapid" : warPlan.selective ? " · Selective" : ""}`,
-        warPlan.rapid
-          ? "One fully prebuilt organic Conquest package with a short launch window"
-          : warPlan.selective
-          ? "One organic Conquest target, one appointment, a mostly prebuilt army, and a fully staged superior launch"
-          : "One appointed target, breakthrough, military package, treasury reserve, staging gate and declaration lifecycle") +
-      row("Breakthrough", titleCase(warPlan.breakthrough_tech || ""),
-        `${warPlan.ready_bodies || 0}/${warPlan.required_bodies || 4} modern assault bodies ready · ` +
-        `${warPlan.staged_bodies || 0} staged · ${exactStat(warPlan.upgrade_gold_reserved || 0)} Gold still reserved`) +
-      row("Strike package", `${warPlan.ready_bodies || 0}/${warPlan.required_bodies || 4} ${titleCase(warPlan.assault_unit || "bodies")}` +
-        (warPlan.breach_unit ? ` · ${titleCase(warPlan.breach_unit)}` : " · no breach needed"),
-        warPlan.breach_ready ? "The required breach element is ready" : "The breach element is still missing")
-    : "";
   const forceChips = forces.slice(0, 6).map(force =>
     `<span class="force-chip ${force.posture}" title="${titleCase(force.posture)} · ${force.units} ${force.domain === "sea" ? "naval" : "land"} units` +
     ` · objective ${force.objective?.[0]},${force.objective?.[1]} · local strength ${Math.round((force.strength_ratio || 0) * 100)}%` +
@@ -29868,7 +29843,6 @@ function civDossier(p, rank, relation) {
         plan.target_city
           ? `Working towards ${plan.target_city.name}, a ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
           : plan.target_civ ? `${plan.target_civ} is the civilization this plan is measured against` : "") +
-      warRows +
       row("Defending", plan.threatened_city ? plan.threatened_city.name : "Nothing under threat",
         plan.threatened_city
           ? `${plan.threatened_city.name} at ${plan.threatened_city.pos?.[0]},${plan.threatened_city.pos?.[1]} is the city this plan expects to lose first`
@@ -32803,7 +32777,6 @@ function strategyPlanHtml(p) {
   const strategy = plan?.strategy || p.ai_strategy || "";
   if (!plan && !strategy) return "";
   const row = strategyRow;
-  const warPlan = plan?.war || null;
   const chips = forceChipsHtml(plan?.forces || []);
   const target = plan?.target_city
     ? `${reasonEscape(plan.target_city.name)}${plan.target_civ ? ` (${reasonEscape(plan.target_civ)})` : ""}`
@@ -32820,12 +32793,6 @@ function strategyPlanHtml(p) {
       DOCTRINE_STORY[strategy] || "The medium-term plan research, production, treasury and armies are all serving") +
     (plan ? row("Campaign", target,
         target ? "The rival this plan's armies are aimed at. This does not mean war has been declared" : "") +
-      (warPlan?.active
-        ? row("Attack phase", `${titleCase(warPlan.phase || "forming")}${warPlan.rapid ? " · Rapid" : warPlan.selective ? " · Selective" : ""}`,
-            "A timed war: research, production, treasury, diplomacy and movement all run to this one schedule") +
-          row("Strike package", `${warPlan.ready_bodies || 0}/${warPlan.required_bodies || 4} ${titleCase(warPlan.assault_unit || "bodies")} · ${warPlan.staged_bodies || 0} staged`,
-            `${titleCase(warPlan.breakthrough_tech || "Breakthrough")} · ${exactStat(warPlan.upgrade_gold_reserved || 0)} Gold reserved`)
-        : "") +
       row("Defending", plan.threatened_city ? reasonEscape(plan.threatened_city.name) : "",
         plan.threatened_city ? "The city under the most pressure right now" : "") +
       (chips ? `<div class="dossier-row dossier-chips"><span>Forces</span><b>${chips}</b></div>` : "") +

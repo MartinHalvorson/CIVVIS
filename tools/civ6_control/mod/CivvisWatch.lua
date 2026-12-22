@@ -16,9 +16,9 @@
 --    `ExposedMembers.CivvisWatchBusy` holds the agent's next unit.
 --  * A policy change is a `Card`: what went out and what came in, by name.
 --  * Each unit action (`LuaEvents.CivvisWatchUnit`, sent `lead` seconds before
---    the agent issues it): the camera goes to the unit and the `Caption` says
---    what it is about to do ("Archer fires on Barbarian Spearman", "Settler
---    heads for a spot 3 tiles away").
+--    the agent issues it): a wide shot holds nearby moves together on AI tables.
+--    The `Caption` names the action ("Archer fires on Barbarian Spearman",
+--    "Settler heads for a spot 3 tiles away").
 --  * `Ticker`: the seat's turn so far, newest last.
 --  * `Round`: every seat's turn read the same way side by side, the person's
 --    own turn included (research, civic, policies, production, cities, units
@@ -551,13 +551,116 @@ function CivvisWatch.cardColumn(names, none)
 	return none;
 end
 
-function CivvisWatch.look(x, y)
+-- No change to a person's camera. On a recorded AI table, use the inner
+-- 11 x 7 plots for movement, leaving the edges for the ticker and minimap.
+-- CameraManager.lua:48 passes zoom to LookAtPlot. Leave its normal pan on.
+local regional = W.on() and type(cfg.HotseatHumanSeats) == "table" and #cfg.HotseatHumanSeats == 0;
+local WIDE = 0.84;
+local function across(x, origin)
+	local d = x - origin;
+	if W.wrapWidth then d = (d + W.wrapWidth / 2) % W.wrapWidth - W.wrapWidth / 2; end
+	return d;
+end
+
+local function inside(cx, cy, x, y)
+	return math.abs(across(x, cx)) <= 5 and math.abs(y - cy) <= 3;
+end
+
+local function readWrap()
+	if W.wrapWidth == nil then
+		pcall(function()
+			local width = Map.GetGridSize();
+			W.wrapWidth = width > 1 and Map.GetPlotDistance(0, 0, width - 1, 0) == 1 and width or false;
+		end);
+	end
+end
+
+-- Consecutive city choices and purchases are already known. Frame the
+-- ones that fit together without changing the order or length of a beat.
+local function beatCenter(beat)
+	if not regional or not beat.x or not beat.y or #W.queue == 0 then return; end
+	readWrap();
+	local left, right, low, high = 0, 0, beat.y, beat.y;
+	for _, nextBeat in ipairs(W.queue) do
+		if nextBeat.pid ~= beat.pid or nextBeat.turn ~= beat.turn or not nextBeat.x or not nextBeat.y
+				or nextBeat.x < 0 or nextBeat.y < 0 then break; end
+		local d = across(nextBeat.x, beat.x);
+		local l, r = math.min(left, d), math.max(right, d);
+		local b, t = math.min(low, nextBeat.y), math.max(high, nextBeat.y);
+		if r - l > 10 or t - b > 6 then break; end
+		left, right, low, high = l, r, b, t;
+	end
+	local x = beat.x + math.floor((left + right) / 2);
+	if W.wrapWidth then x = x % W.wrapWidth; end
+	return x, math.floor((low + high) / 2);
+end
+
+function CivvisWatch.look(x, y, tx, ty, cx, cy)
 	if x == nil or y == nil or x < 0 or y < 0 then return false; end
-	return pcall(function() UI.LookAtPlot(x, y); end);
+	if not regional then return pcall(function() UI.LookAtPlot(x, y); end); end
+	readWrap();
+	if not tx or not ty or tx < 0 or ty < 0 then tx, ty = x, y; end
+	local dx, dy = across(tx, x), ty - y;
+	-- Very long journeys start on the unit. onGo follows the destination.
+	if math.abs(dx) > 10 or math.abs(dy) > 6 then tx, ty, dx, dy = x, y, 0, 0; end
+	local function covers(ax, ay)
+		return ax and ay and inside(ax, ay, x, y) and inside(ax, ay, tx, ty);
+	end
+	-- The game can pan on its own at combat or when a unit is selected.
+	-- Read back the focus before trusting an old aim (Automation_ObserverCamera.lua:381).
+	local view = W.view;
+	if view and covers(view.x, view.y) then
+		local ok, ax, ay, zoom = pcall(function()
+			local wx, wy = UI.GetMapLookAtWorldTarget();
+			local px, py = UI.GetPlotCoordFromWorld(wx, wy);
+			return px, py, UI.GetMapZoom();
+		end);
+		if not ok or not ax or not ay or (covers(ax, ay) and (not zoom or math.abs(zoom - WIDE) <= 0.06)) then
+			return true;
+		end
+	end
+	-- The unit may already have moved since the batch was planned.
+	if not covers(cx, cy) then
+		cx, cy = x + math.floor(dx / 2), y + math.floor(dy / 2);
+		if W.wrapWidth then cx = cx % W.wrapWidth; end
+	end
+	local ok = pcall(function() UI.LookAtPlot(cx, cy, WIDE); end);
+	if ok then
+		W.view = { x = cx, y = cy };
+		W.report("watch_camera", { { "pid", W.localPlayer() }, { "turn", W.turn() },
+			{ "center", { cx, cy } }, { "zoom", WIDE } });
+	else
+		W.view = nil;
+		return pcall(function() UI.LookAtPlot(x, y); end);
+	end
+	return true;
+end
+
+-- A deal can give way to a research popup while units are already queued.
+-- Leave both screens to the game's usual handlers. Only the watched seat
+-- waits, for at most four seconds in all this turn, even if a screen sticks.
+-- Expansion2/UI/Replacements/InGame.xml names these three contexts.
+local mapScreens = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView",
+	"/InGame/TechCivicCompletedPopup" };
+local MAX_COVER_SECONDS = 4;
+local function screenVisible(path)
+	local screen = ContextPtr:LookUpControl(path);
+	return screen ~= nil and screen:IsHidden() == false;
+end
+local function mapCovered(dt)
+	if W.coverSeconds == nil or W.coverSeconds >= MAX_COVER_SECONDS then return false; end
+	for _, path in ipairs(mapScreens) do
+		local ok, visible = pcall(screenVisible, path);
+		if ok and visible then
+			W.coverSeconds = math.min(MAX_COVER_SECONDS, W.coverSeconds + dt);
+			return W.coverSeconds < MAX_COVER_SECONDS;
+		end
+	end
+	return false;
 end
 
 function CivvisWatch.publishBusy()
-	local busy = W.current ~= nil or #W.queue > 0 or W.pending ~= nil;
+	local busy = W.covered == true or W.current ~= nil or #W.queue > 0 or W.pending ~= nil;
 	pcall(function() ExposedMembers.CivvisWatchBusy = busy; end);
 	-- The agent trusts the flag only while this frame clock moves (`CivvisPace.busy`).
 	pcall(function() ExposedMembers.CivvisWatchSeen = UI.GetElapsedTime(); end);
@@ -597,7 +700,7 @@ function CivvisWatch.startBeat(beat)
 		show("Card", true);
 	end
 	W.caption(beat.text, W.shortName(beat.pid));
-	W.look(beat.x, beat.y);
+	W.look(beat.x, beat.y, nil, nil, beatCenter(beat));
 	W.addLine(beat.text);
 	W.report("watch_beat", { { "pid", beat.pid }, { "turn", beat.turn }, { "text", beat.text },
 		beat.card ~= nil and { "card", beat.card.title } or nil });
@@ -632,6 +735,14 @@ function CivvisWatch.tick(dt)
 	if W.roundLeft > 0 then
 		W.roundLeft = W.roundLeft - dt;
 		if W.roundLeft <= 0 then show("Round", false); end
+	end
+	-- Keep reading the board above. Reserve each caption's dwell for the map.
+	local wasCovered = W.covered;
+	W.covered = mapCovered(dt);
+	if W.covered then W.publishBusy(); return; end
+	if wasCovered and W.coverSeconds < MAX_COVER_SECONDS and W.view then
+		-- A popup during a unit's lead may have moved the camera.
+		W.look(W.view.x, W.view.y);
 	end
 	if W.current ~= nil then
 		W.current.left = W.current.left - dt;
@@ -687,8 +798,8 @@ function CivvisWatch.settle(force)
 	end
 end
 
--- `CivvisPace.holds`: this unit acts next; the camera goes to it now.
-function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
+-- `CivvisPace.holds`: this unit acts next. Put its move in view.
+function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned, cx, cy)
 	local line = W.say(pid, unitId, verb, ux, uy, tx, ty);
 	local sub = W.shortName(pid);
 	if tonumber(nth) ~= nil and tonumber(planned) ~= nil and tonumber(planned) > 0 then
@@ -698,7 +809,7 @@ function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
 	-- not looked at: the camera stays on the action before it.
 	if not W.QUIET[tostring(verb)] then
 		W.caption(line, sub);
-		W.look(ux, uy);
+		W.look(ux, uy, tx, ty, cx, cy);
 	end
 	W.addLine(line);
 	-- The plot it starts from is `from`: `at` is the clock key of the cover's
@@ -707,9 +818,14 @@ function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
 		{ "from", { ux, uy } }, { "to", { tx, ty } }, { "text", line } });
 end
 
--- The order has gone out: a long walk takes the camera along half way.
+-- Keep the same shot through an in-view walk. Follow a destination beyond
+-- its edge, retaining the original halfway pan on a table with a person.
 function CivvisWatch.onGo(pid, unitId, verb, tx, ty)
-	if tostring(verb) ~= "MOVE_TO" or tx == nil or tx < 0 then return; end
+	if tostring(verb) ~= "MOVE_TO" or tx == nil or tx < 0 or ty == nil or ty < 0 then return; end
+	if regional and W.view then
+		if not inside(W.view.x, W.view.y, tx, ty) then W.look(tx, ty); end
+		return;
+	end
 	local unit = nil;
 	pcall(function() unit = Players[pid]:GetUnits():FindID(unitId); end);
 	if unit == nil then return; end
@@ -763,6 +879,8 @@ function CivvisWatch.showRound(turn)
 end
 
 function CivvisWatch.onTurnBegin()
+	W.view = nil;
+	W.coverSeconds, W.covered = nil, false;
 	local pid, turn = W.localPlayer(), W.turn();
 	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
@@ -772,6 +890,7 @@ function CivvisWatch.onTurnBegin()
 	show("Caption", false);
 	if W.isCivvis(pid) then
 		W.seat = pid;
+		if regional then W.coverSeconds = 0; end
 		local leader, civ, seat = W.seatName(pid);
 		local agents = cfg.HotseatSeatAgents or {};
 		local agent = agents[tostring(pid)] or agents[pid];
@@ -810,6 +929,9 @@ function CivvisWatch.onTurnBegin()
 end
 
 function CivvisWatch.onTurnEnd()
+	W.view = nil;
+	local covered = W.coverSeconds;
+	W.coverSeconds, W.covered = nil, false;
 	local pid, turn = W.localPlayer(), W.turn();
 	pcall(W.settle, true);   -- a frame's beats still to read are on the record
 	-- The person's last second, then no more reading.
@@ -828,7 +950,8 @@ function CivvisWatch.onTurnEnd()
 			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost }, { "used", s.used },
 			{ "research", s.research }, { "civic", s.civic }, { "policies_in", s.into },
 			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds },
-			{ "diplomacy", s.diplomacy or {} } });
+			{ "diplomacy", s.diplomacy or {} },
+			covered and covered > 0 and { "covered_seconds", covered } or nil });
 		W.turnStart[pid] = nil;
 	end
 	-- Forget old rounds: two are all the panel ever shows.

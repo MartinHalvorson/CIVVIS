@@ -1168,6 +1168,51 @@ def main(argv: list[str] | None = None) -> int:
             check(problems, f"{old} forwards to /auto-tourneys/ on a front page pinned while the page was there",
                   moved["status"] == 301 and moved["location"] == "/auto-tourneys/",
                   f"got {moved['status']} {moved['location']!r}")
+        # On 2026-12-20 Tournaments became a page of Charts/ (operator: "lets
+        # move tournaments under charts/") and its address went into the
+        # folder with it, to /charts/tournaments/. A lane built from main
+        # has it there, the first page of Charts/ it lists being General, and
+        # every address the page had forwards to it. The front page, until a
+        # promotion, still has it at /tournaments/ and serves it there, and
+        # the address it has not got yet is a page it does not have.
+        under = ["home", "charts/general", "charts/tournaments", "charts/civ-ai-interpretability",
+                 "charts/civ-analytics", "charts/win-analytics", "charts/elo-rankings",
+                 "charts/civvis-performance", "download"]
+        folded = {"": back, "/test": under}
+        page = hit(path="/test/charts/tournaments/", listed=folded)
+        check(problems, "/test/charts/tournaments/ is the page in a lane that has it under Charts/",
+              page["status"] == 200 and page["body"].strip() == "asset:/test/charts/tournaments/",
+              f"got {page['status']} {page['location']!r} {page['body'][:60]!r}")
+        for old, new in (
+            ("/test/tournaments/", "/test/charts/tournaments/"),
+            ("/test/tournaments", "/test/charts/tournaments/"),
+            ("/test/tournaments/?series=7", "/test/charts/tournaments/?series=7"),
+            # Move by move: to /tournaments/, which that lane has not got,
+            # and on to where it has the page.
+            ("/test/experiments/", "/test/charts/tournaments/"),
+            ("/test/auto-tourneys/", "/test/charts/tournaments/"),
+            # The folder opens the first page the lane lists in it.
+            ("/test/charts/", "/test/charts/general/"),
+        ):
+            moved = hit(path=old, listed=folded)
+            check(problems, f"{old} forwards to {new} in a lane that has Tournaments under Charts/",
+                  moved["status"] == 301 and moved["location"] == new,
+                  f"got {moved['status']} {moved['location']!r}")
+        still = hit(path="/tournaments/", listed=folded)
+        check(problems, "/tournaments/ is still the page on a front page from before it went under Charts/",
+              still["status"] == 200 and still["body"].strip() == "asset:/tournaments/",
+              f"got {still['status']} {still['location']!r} {still['body'][:60]!r}")
+        early = hit(path="/charts/tournaments/", listed=folded)
+        check(problems, "/charts/tournaments/ is a 404 on a front page from before the page went there",
+              early["status"] == 404 and not early["location"],
+              f"got {early['status']} {early['location']!r}")
+        promoted = hit(path="/tournaments/", listed={"": under, "/test": under})
+        check(problems, "/tournaments/ forwards to /charts/tournaments/ once the move is promoted",
+              promoted["status"] == 301 and promoted["location"] == "/charts/tournaments/" and promoted["robots"] is None,
+              f"got {promoted['status']} {promoted['location']!r} {promoted['robots']!r}")
+        # And a lane pinned to the days it was Experiments or Auto-Tourneys
+        # still forwards /tournaments/ to where it has the page, as above,
+        # although the page has moved on from that address since.
         # A name that is no address any page has had is still a 404.
         nowhere = hit(path="/test/experiment/", listed=renamed)
         check(problems, "/test/experiment/ is a 404",

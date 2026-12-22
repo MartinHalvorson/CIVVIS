@@ -2,11 +2,11 @@
 //! with cavalry behind it.
 //!
 //! ★★★★ THE CONTROLLER NEVER REACHES THE AIR AT ALL. Every road to a late war
-//! in this file walks the melee ladder: `choose_war_plan` builds its package
-//! out of units that are `is_melee_capable()` and explicitly skips
-//! `domain == "air"`, and its unlock ranking sorts by **cheapest remaining
-//! research first**, so it can only ever appoint the next tech along — never a
-//! three-step beeline. The engine, meanwhile, implements the whole air layer:
+//! walked the melee ladder: the timed war's `choose_war_plan` (since removed)
+//! built its package out of units that are `is_melee_capable()` and
+//! explicitly skipped `domain == "air"`, and its unlock ranking sorted by
+//! **cheapest remaining research first**, so it could only ever appoint the
+//! next tech along — never a three-step beeline. The engine, meanwhile, implements the whole air layer:
 //! `Action::AirStrike`, `Action::AirPillage`, `Action::AirRebase`,
 //! interception, and `air_slots` on the City Center and the Aerodrome. The
 //! tactical layer already flies what it is given (`UnitDoctrine::AirStrike`,
@@ -41,15 +41,14 @@
 //! preference — `promotion_class` `light_cavalry` / `heavy_cavalry` — because
 //! their 4–5 movement is what turns an emptied city into a captured one inside
 //! the window the wing keeps it emptied, and because `cavalry: true` means
-//! they ignore the zone of control that the melee package negotiates tile by
+//! they ignore the zone of control that melee bodies negotiate tile by
 //! tile. When the empire owns neither Horses nor Iron the surge falls back to
 //! the strongest melee body it can actually build, and says so.
 //!
 //! **Bounded on purpose.** The surge is one appointment at a time, on one
-//! objective city, and it stands down for the same reasons the timed war does:
-//! the objective changes hands, the target dies, diplomacy makes the war
-//! illegal, the launch slips past the endgame reserve, or home Recovery
-//! persists. It never opens a second front — [`AdvancedAi::air_surge_open`]
+//! objective city, and it stands down when the objective changes hands, the
+//! target dies, diplomacy makes the war illegal, the launch slips past the
+//! endgame reserve, or home Recovery persists. It never opens a second front — [`AdvancedAi::air_surge_open`]
 //! refuses while two or more major wars are already on.
 //!
 //! Off by default: registry row `air-surge`. It reaches the genome
@@ -125,8 +124,9 @@ pub(crate) const AIR_SURGE_CAVALRY_FLOOR: f64 = 0.8;
 /// bodies continue to build behind the opening captures.
 pub(crate) const AIR_SURGE_LAUNCH_BODIES: usize = 2;
 /// Standard turns that must remain after the estimated launch, or the
-/// appointment is not made and a live one stands down. The melee package
-/// reserves forty; the wing needs less because it does not march.
+/// appointment is not made and a live one stands down. The timed war's melee
+/// package (since removed) reserved forty; the wing needs less because it
+/// does not march.
 pub(crate) const AIR_SURGE_ENDGAME_RESERVE: u32 = 30;
 /// Standard turns the appointment waits for Aluminum after the breakthrough
 /// before it gives the wing up. `radio` reveals the deposits one tech
@@ -176,9 +176,8 @@ pub(crate) const AIR_SURGE_ABORT_COOLDOWN: u32 = 15;
 /// stands down.
 pub(crate) const AIR_SURGE_RECOVERY_LIMIT: u8 = 2;
 /// What a claimed package item is worth against the ordinary production
-/// ranking. The melee package prices its breach element at 8_500 and its
-/// bodies at 8_000; the wing sits between them so a live timed war keeps
-/// first claim on a shared queue.
+/// ranking. The values sat between the timed war's (since removed) breach
+/// element at 8_500 and its bodies at 8_000.
 pub(crate) const AIR_SURGE_AERODROME_VALUE: f64 = 8_400.0;
 pub(crate) const AIR_SURGE_BOMBER_VALUE: f64 = 8_200.0;
 pub(crate) const AIR_SURGE_BODY_VALUE: f64 = 7_900.0;
@@ -982,18 +981,15 @@ impl AdvancedAi {
 
     /// Whether the empire may open a surge at all this turn.
     ///
-    /// Deliberately the same shape as `may_form_war_plan`: one appointment,
-    /// no second front, no surge while the homeland is already in trouble, and
-    /// nothing that cannot finish before the endgame reserve.
+    /// One appointment, no second front, no surge while the homeland is
+    /// already in trouble, and nothing that cannot finish before the endgame
+    /// reserve.
     pub(crate) fn air_surge_open(&self, g: &Game, pid: usize) -> bool {
         if !self.air_surge_enabled()
             || self.air_surge_plan.is_some()
             // A stand-down whose cause is still true must not be undone by the
             // very call that recorded it. See `AIR_SURGE_ABORT_COOLDOWN`.
             || g.turn < self.air_surge_cooldown_until
-            // The melee appointment has the same claim on the empire's idle
-            // queues; whichever was appointed first keeps them.
-            || self.war_plan.is_some()
             || g.turn < self.peace_until
             || g.player_city_ids(pid).len() < 2
             || self.threatened_city(g, pid).is_some()
@@ -1049,10 +1045,8 @@ impl AdvancedAi {
     /// Research turns to the breakthrough, and production turns for the
     /// package the empire does not yet hold, at today's science and production.
     ///
-    /// Deliberately the same arithmetic the melee appointment uses
-    /// (`war_remaining_research_cost` over `war_science_per_turn`), so the two
-    /// lanes agree about what "in time" means. The wing does not march, so
-    /// there is no third term.
+    /// Research is `war_remaining_research_cost` over `war_science_per_turn`.
+    /// The wing does not march, so there is no march term.
     pub(crate) fn air_surge_launch_estimate(&self, g: &Game, pid: usize) -> (u32, u32) {
         let research = (Self::war_remaining_research_cost(g, pid, Name::new(AIR_SURGE_GOAL_TECH))
             / Self::war_science_per_turn(g, pid))
@@ -2018,10 +2012,9 @@ impl AdvancedAi {
         self.air_surge_status = status;
     }
 
-    /// Once the package is ready the surge owns the grand strategy, exactly
-    /// as an appointed timed war does. An appointment made during an existing
-    /// war enters Exploit immediately, even with no bombers, so readiness must
-    /// gate that phase too. Otherwise it abandons a live ground siege for an
+    /// Once the package is ready the surge owns the grand strategy. An
+    /// appointment made during an existing war enters Exploit immediately,
+    /// even with no bombers, so readiness must gate that phase too. Otherwise it abandons a live ground siege for an
     /// air objective the wing cannot yet attack.
     pub(crate) fn apply_air_surge_to_strategy(
         &mut self,
@@ -2076,7 +2069,6 @@ impl AdvancedAi {
             plan.strategy = GrandStrategy::Conquest;
             plan.target_player = Some(surge.target_player);
             plan.target_city = Some(surge.objective_city);
-            plan.rush = false;
         }
     }
 

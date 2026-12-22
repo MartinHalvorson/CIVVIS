@@ -33,7 +33,6 @@ impl AdvancedAi {
             || v.religious
             || v.diplomatic
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || !(FIRST_TURN..=LAST_TURN).contains(&g.turn)
             || crate::mirror::modeled_major_player_count(g) != 3
@@ -307,7 +306,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, rear, campus)
     }

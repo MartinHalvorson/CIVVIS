@@ -59,9 +59,6 @@ pub enum OrderStep {
     Raids,
     Hunts,
     StandDown,
-    /// `one-owner-per-unit`: an owned unit held because every step that
-    /// would have ordered it crosses its claim.
-    Kept,
     /// `commitment-owner-acts`, after the unit pass.
     Commitment,
     Escort,
@@ -69,12 +66,9 @@ pub enum OrderStep {
     Condemn,
     SwapRotation,
     Healing,
-    Retreat,
     Explorer,
-    WarObjective,
     UpgradeReturn,
     SiegeDoctrine,
-    RushSiege,
     CivilianCapture,
     RaidPrize,
     DoctrineAction,
@@ -89,7 +83,6 @@ pub enum OrderStep {
     Camp,
     Picket,
     TacticalAttack,
-    Pillage,
     BarbarianResponse,
     Reinforcement,
     Coordinated,
@@ -100,7 +93,7 @@ pub enum OrderStep {
 
 impl OrderStep {
     /// Every step, in the order the census prints them.
-    pub const ALL: [OrderStep; 45] = [
+    pub const ALL: [OrderStep; 40] = [
         OrderStep::Other,
         OrderStep::Unordered,
         OrderStep::TurnStart,
@@ -115,19 +108,15 @@ impl OrderStep {
         OrderStep::Raids,
         OrderStep::Hunts,
         OrderStep::StandDown,
-        OrderStep::Kept,
         OrderStep::Commitment,
         OrderStep::Escort,
         OrderStep::Breaker,
         OrderStep::Condemn,
         OrderStep::SwapRotation,
         OrderStep::Healing,
-        OrderStep::Retreat,
         OrderStep::Explorer,
-        OrderStep::WarObjective,
         OrderStep::UpgradeReturn,
         OrderStep::SiegeDoctrine,
-        OrderStep::RushSiege,
         OrderStep::CivilianCapture,
         OrderStep::RaidPrize,
         OrderStep::DoctrineAction,
@@ -139,7 +128,6 @@ impl OrderStep {
         OrderStep::Camp,
         OrderStep::Picket,
         OrderStep::TacticalAttack,
-        OrderStep::Pillage,
         OrderStep::BarbarianResponse,
         OrderStep::Reinforcement,
         OrderStep::Coordinated,
@@ -165,19 +153,15 @@ impl OrderStep {
             OrderStep::Raids => "raids",
             OrderStep::Hunts => "hunts",
             OrderStep::StandDown => "stand_down",
-            OrderStep::Kept => "kept",
             OrderStep::Commitment => "commitment",
             OrderStep::Escort => "escort",
             OrderStep::Breaker => "breaker",
             OrderStep::Condemn => "condemn",
             OrderStep::SwapRotation => "swap_rotation",
             OrderStep::Healing => "healing",
-            OrderStep::Retreat => "retreat",
             OrderStep::Explorer => "explorer",
-            OrderStep::WarObjective => "war_objective",
             OrderStep::UpgradeReturn => "upgrade_return",
             OrderStep::SiegeDoctrine => "siege_doctrine",
-            OrderStep::RushSiege => "rush_siege",
             OrderStep::CivilianCapture => "civilian_capture",
             OrderStep::RaidPrize => "raid_prize",
             OrderStep::DoctrineAction => "doctrine_action",
@@ -189,7 +173,6 @@ impl OrderStep {
             OrderStep::Camp => "camp",
             OrderStep::Picket => "picket",
             OrderStep::TacticalAttack => "tactical_attack",
-            OrderStep::Pillage => "pillage",
             OrderStep::BarbarianResponse => "barbarian_response",
             OrderStep::Reinforcement => "reinforcement",
             OrderStep::Coordinated => "coordinated",
@@ -762,7 +745,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 0,
-            rush: false,
         }
     }
 

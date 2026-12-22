@@ -329,7 +329,6 @@ mod tests {
             threatened_city: Some(home),
             desired_cities: 4,
             assessed_turn: 158,
-            rush: false,
         };
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
         ai.air_surge_2 = true;

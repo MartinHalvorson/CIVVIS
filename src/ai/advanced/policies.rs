@@ -646,20 +646,6 @@ impl AdvancedAi {
             desired.insert(0, "limitanei");
         }
 
-        // ⚠ FRONT of the list, not appended: these portfolios are preference
-        // ordered and the military slot is contested from the ancient era, which is
-        // exactly when loyalty pressure starts. Appending would put `limitanei`
-        // behind sixteen late-game cards and it would never be reached — which is
-        // indistinguishable from today's behaviour and would make the arm measure
-        // nothing.
-        if self.garrison_loyalty_policy
-            && matches!(
-                objective,
-                GrandStrategy::Conquest | GrandStrategy::Expansion
-            )
-        {
-            desired.insert(0, "limitanei");
-        }
         // `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
         if self.taxis_kit(g, pid) && objective == GrandStrategy::Conquest {
             desired.splice(0..0, ["chivalry", "maneuver", "raid", "conscription"]);

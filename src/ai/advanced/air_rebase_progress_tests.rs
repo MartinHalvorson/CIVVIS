@@ -42,7 +42,6 @@ fn fixture(
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert_eq!(g.wdist(base, target), current_distance);
     assert_eq!(g.wdist(destination, target), destination_distance);

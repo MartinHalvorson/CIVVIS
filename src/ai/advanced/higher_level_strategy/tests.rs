@@ -41,7 +41,6 @@ fn board_with_players(players: usize) -> (Game, AdvancedAi, StrategicPlan, u32) 
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: 40,
-        rush: false,
     };
     (g, AdvancedAi::new(), plan, cid)
 }
@@ -288,7 +287,6 @@ fn wide_plan(desired: usize) -> StrategicPlan {
         threatened_city: None,
         desired_cities: desired,
         assessed_turn: 25,
-        rush: false,
     }
 }
 

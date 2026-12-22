@@ -39,7 +39,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.urgent_victory_threat(&g, 1));
     assert!(g.player_city_ids(1).is_empty());

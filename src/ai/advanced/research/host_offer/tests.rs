@@ -61,7 +61,6 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: 172,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
 

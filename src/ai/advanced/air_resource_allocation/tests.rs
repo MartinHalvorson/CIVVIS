@@ -72,7 +72,6 @@ fn fixture(stock: f64) -> (Game, AdvancedAi, Vec<u32>, [u32; 2]) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 2.0);
     assert!(ai.threatened_city(&g, 0).is_none());
@@ -265,42 +264,6 @@ fn jet_bombers_fulfill_the_wing_instead_of_being_counted_as_ground_demand() {
     assert!(!g.players[0]
         .strategic_resource_shortages
         .contains_key(&crate::name!("aluminum")));
-}
-
-#[test]
-fn appointed_package_rechecks_fuel_after_each_upgrade() {
-    let (mut g, mut ai, cavalry, cities) = fixture(8.0);
-    g.map
-        .tiles
-        .get_mut(&g.cities[&cities[1]].pos)
-        .unwrap()
-        .resource = Some(crate::name!("aluminum"));
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: g.player_city_ids(1)[0],
-        breakthrough_tech: crate::name!("synthetic_materials"),
-        assault_unit: crate::name!("helicopter"),
-        predecessor: Some(crate::name!("cavalry")),
-        breach_unit: None,
-        estimated_research_turns: 0,
-        estimated_production_turns: 0,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 3,
-        phase: WarPhase::Mobilize,
-        appointed_turn: g.turn,
-        tech_turn: Some(g.turn),
-        declared_turn: None,
-        last_reviewed_turn: g.turn,
-        recovery_assessments: 0,
-    });
-    ai.execute_war_upgrades(&mut g, 0);
-    assert_eq!(
-        cavalry
-            .iter()
-            .filter(|uid| g.units[uid].kind == "helicopter")
-            .count(),
-        2
-    );
 }
 
 #[test]

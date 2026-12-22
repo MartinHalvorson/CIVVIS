@@ -62,7 +62,6 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<(i32, i32)>) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, cid, jobs)
 }

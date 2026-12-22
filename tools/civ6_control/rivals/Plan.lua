@@ -1,0 +1,169 @@
+-- Pure decisions over one player's observations. The build prepends the Elo
+-- tables and condition IDs. No RNG calls and no dependence on table iteration
+-- order. Ages, cooldowns and opening windows are in Standard-speed turns.
+local function available(s, lane)
+    if not s.enabled[lane] then return false end
+    if lane == "holy" then
+        return s.founded or s.prophet or (s.canFound and s.age < 140 and s.era < 4)
+    end
+    return true
+end
+
+-- In a six-player game with five paths and five AI seats each specialty
+-- appears once. At a smaller table deal the strongest eligible openings first.
+local function draft(s, elo)
+    local choices = {}
+    for _, lane in ipairs(lanes) do
+        if available(s, lane) then choices[#choices+1] = lane end
+    end
+    if #choices == 0 then return "score" end
+    table.sort(choices, function(a, b)
+        if elo[a] == elo[b] then return a < b end
+        return elo[a] > elo[b]
+    end)
+    local width = math.min(#choices, s.seats)
+    return choices[1 + ((s.seat + s.seed) % width)]
+end
+
+-- JackOfAllTrades compares the opening prior to investments that can still
+-- pay. A faith bank is no longer evidence for religion once founding closes.
+local function choose(s, old)
+    local elo = ratings[reference(s.duel, s.enabled)]
+    local opening = old.opening
+    if not opening then
+        opening = s.mode == "mixed" and draft(s, elo) or s.mode
+    end
+    local pressure = {
+        holy = (s.founded and 42 or 0) + (s.prophet and 30 or 0) + math.min(s.sites * 7, 21),
+        tourist = math.min(s.theaters * 9, 36) + math.min(35, s.tourism / 4)
+            + math.min(14, math.max(0, (s.culture - s.science) / 3)),
+        moonshot = math.min(s.campuses * 8, 32) + math.min(16, math.max(0, (s.science - s.culture) / 3))
+            + (s.rocketry and 45 or 0) + (s.spaceports > 0 and 35 or 0),
+        swing = math.min(60, 60 * s.dvp / s.goal) + math.min(15, s.favor / 12),
+        siege = math.min(32, s.troops * 3) + (s.atWar and 8 or 0) + (s.advantage and 15 or 0),
+    }
+    local best, top = "score", -math.huge
+    local score = {}
+    for _, lane in ipairs(lanes) do
+        if available(s, lane) then
+            local prior = math.max(-8, math.min(14, (elo[lane] - 1300) / 45))
+            score[lane] = pressure[lane] + prior + (lane == opening and 36 or 0)
+            if score[lane] > top then best, top = lane, score[lane] end
+        end
+    end
+    -- Four points for Liberty can end the game. Never leave a launch to chase
+    -- an unavailable wonder. A seat with no coast cannot build it either.
+    if score.swing and s.cities >= 3 and s.coast > 0 and s.statueOpen and s.dvp >= s.goal - 4 then
+        return "swing", opening
+    end
+    if old.lane and score[old.lane] then
+        if s.age < old.since + 18 or top < score[old.lane] + 14 then return old.lane, opening end
+    end
+    return best, opening
+end
+
+local function objective(s, lane)
+    if lane == "holy" then
+        if not s.founded then return "FOUND" end
+        if s.temples == 0 or (s.cities >= 3 and s.sites < 2) then return "TEMPLE" end
+        return "SPREAD"
+    elseif lane == "tourist" then
+        if s.theaters >= 2 and (s.era >= 3 or s.humanism) then return "TOUR" end
+        return "STAGE"
+    elseif lane == "moonshot" then
+        if s.rocketry or s.spaceports > 0 then return "LAUNCH" end
+        if s.cities >= 3 and s.campuses >= 2 then return "INDUSTRY" end
+        return "CAMPUS"
+    elseif lane == "swing" then
+        if s.cities >= 3 and s.coast > 0 and s.statueOpen
+            and (s.dvp >= s.goal - 4 or s.civilEngineering) then return "STATUE" end
+        return s.era >= 2 and "CONGRESS" or "ENVOYS"
+    elseif lane == "siege" then
+        if s.flight then return "AIR" end
+        if s.troops >= 4 and s.melee and (s.atWar or s.advantage) then return "SIEGE" end
+        return "MUSTER"
+    end
+    return "SCORE"
+end
+
+-- A public warning must exist before we use the tournament clock. Once
+-- comparable games are finishing, act sooner on a race already in progress.
+-- Suppress counters the empire cannot use (no religion or a full spy corps).
+local function counter(s, lane)
+    local bands = windows[reference(s.duel, s.enabled)]
+    local best, top = nil, 0
+    local function consider(target, key, risk)
+        if not s.enabled[target] then return end
+        local band = bands[target]
+        if band and s.age >= 2 * band.early then risk = risk + 10 end
+        if risk > top then best, top = key, risk end
+    end
+    if s.founded and s.conversionRisk then consider("holy", "DENY_FAITH", 85) end
+    if s.rivalDvp and s.rivalDvp >= s.goal - 4 and lane ~= "swing" then
+        consider("swing", "DENY_VOTE", 80 + 3 * (4 + s.rivalDvp - s.goal))
+    end
+    if s.rivalSpace and (s.spies or 0) < 2 then
+        consider("moonshot", "DENY_SPACE", s.rivalLaunched and 90 or 68)
+    end
+    if s.rivalTour and lane ~= "tourist" then
+        consider("tourist", "DENY_TOUR", math.min(95, 100 * s.rivalTour))
+    end
+    return best
+end
+
+-- ForwardSettle's par-site payback calculation (no_city_limit.rs). Both
+-- sides are in Standard turns, cost comes from the city's actual queue.
+-- Use the early quartile for this race as a conservative deadline when
+-- available. An observed frontier is required even if the math works.
+local function canRepay(s, lane)
+    if not s.frontier or not s.settlerCost or s.walkers > 0 then return false end
+    local band = windows[reference(s.duel, s.enabled)][lane]
+    local horizon = math.min(0.78 * s.turnLimit, band and 2 * band.early or math.huge)
+    local left = horizon - s.age
+    local earning = left - 18 - 22
+    if earning <= 0 then return false end
+    local par = 0.8 * 0.5 * (0.5 / 2.25) * earning * earning
+    local alternative = s.settlerCost * (0.04 / 1.5) * left
+    local citizen = 2 * math.min(12, left)
+    return par > alternative + citizen
+end
+
+-- One short-term priority. Do not compound every possible alarm on a single
+-- build queue. Under attack even a space bid steps aside, but retains its lane.
+local function response(s, lane, job, guardUntil)
+    if s.age < guardUntil then return "GUARD" end
+    if s.bankrupt then return "CREDIT" end
+    if job == "STATUE" or job == "LAUNCH" then return nil end
+    local answer = counter(s, lane)
+    if answer then return answer end
+    if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
+    if s.cities == 0 then return nil end
+    -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
+    -- counts toward the target. Leave a paid first Campus and a Prophet race
+    -- alone. Civ VI still evaluates sites and decides where to send the unit.
+    local goal = lane == "tourist" and 4 or 6
+    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
+        or job == "FOUND" or (lane == "siege" and s.troops < 3)
+    if not reserved and not s.atWar and s.canSettle and not s.queuedSettler then
+        if s.age < 90 and s.era <= 2 and s.cities + s.walkers < goal and s.walkers <= 1 then
+            return "EXPAND"
+        end
+        if lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
+    end
+    if s.tradeGap > 0 then return "TRADE" end
+    return nil
+end
+
+local function plan(s, old)
+    local lane, opening = choose(s, old)
+    local job = objective(s, lane)
+    local guardUntil = old.guardUntil or 0
+    if s.attacked or (s.atWar and (s.outmatched or s.troops < math.max(3, s.cities))) then
+        guardUntil = s.age + 4
+    end
+    local support = response(s, lane, job, guardUntil)
+    return {
+        lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
+        since = lane == old.lane and old.since or s.age,
+    }
+end

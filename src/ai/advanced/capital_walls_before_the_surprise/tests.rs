@@ -275,7 +275,6 @@ fn peacetime_staging_cannot_march_the_guard_out_of_the_watched_capital() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut stock = game.clone();

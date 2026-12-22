@@ -60,7 +60,6 @@ fn campaign(game: &Game) -> AdvancedAi {
         threatened_city: game.city_at((6, 12)),
         desired_cities: 6,
         assessed_turn: 59,
-        rush: false,
     });
     ai
 }

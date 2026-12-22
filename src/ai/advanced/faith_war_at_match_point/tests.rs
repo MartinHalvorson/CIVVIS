@@ -57,7 +57,6 @@ fn match_point(ours: f64, theirs: f64) -> (Game, AdvancedAi, StrategicPlan, u32)
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(g.players[0].religion.is_none(), "we founded no faith");
     assert!(!g.civ_follows_religion(0, FAITH), "our majority holds out");

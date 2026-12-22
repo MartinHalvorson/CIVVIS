@@ -126,7 +126,6 @@ fn finished_counterweight_source_allows_a_solvent_faith_army_purchase() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     let before = g.units.len();
     assert!(ai.rival_faith_presses_us(&g, 0).is_some());
@@ -167,7 +166,6 @@ fn the_shrine_takes_a_held_queue_and_the_siege_leaves_it() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
     assert_eq!(g.cities[&caracas].queue.first(), Some(&shrine));
@@ -190,7 +188,6 @@ fn a_covered_shrine_is_bought() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
     assert!(

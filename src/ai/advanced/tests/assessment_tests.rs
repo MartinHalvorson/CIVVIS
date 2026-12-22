@@ -275,7 +275,6 @@ fn live_campaign_holds_a_major_war_city_until_capture_or_emergency() {
         threatened_city: None,
         desired_cities: ranked.desired_cities,
         assessed_turn: game.turn.saturating_sub(1),
-        rush: false,
     };
 
     let mut ordinary = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -405,7 +404,6 @@ fn domination_column_takes_a_damaged_open_foothold_before_a_fresh_walled_target(
         threatened_city,
         desired_cities: 4,
         assessed_turn: game.turn.saturating_sub(1),
-        rush: false,
     });
     ai.belief.observe(&game, 0);
     assert!(!ai.plan_stale(&game, 0));

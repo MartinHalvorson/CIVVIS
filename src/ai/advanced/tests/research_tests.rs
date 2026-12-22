@@ -56,7 +56,6 @@ fn an_unconnected_luxury_names_its_tech_and_the_research_step_takes_it() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     game.players[0].research = None;
     ai.advanced_research(&mut game, 0, &plan);
@@ -94,7 +93,6 @@ fn boosted_bargain_v2_does_not_interrupt_a_forced_lane_goal() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut v2 = AdvancedAi::new();
@@ -127,7 +125,6 @@ fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut ordinary_game = game.clone();
@@ -157,53 +154,6 @@ fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
         Some("animal_husbandry"),
         "the one-turn close-value Eureka breaks the fallback tie"
     );
-}
-
-#[test]
-fn timed_war_research_follows_prerequisites_and_credits_progress() {
-    let (mut game, _, objective) = timed_war_fixture(940_005);
-    game.players[0].techs.clear();
-    let goal = crate::name!("military_tactics");
-    let full = AdvancedAi::war_remaining_research_cost(&game, 0, goal);
-    let current = game.rules.tech_ancestors[goal.as_str()]
-        .iter()
-        .next()
-        .cloned()
-        .expect("the goal has a prerequisite path");
-    game.players[0].research = Some(current.clone());
-    game.players[0].research_progress = 7.0;
-    assert_eq!(
-        AdvancedAi::war_remaining_research_cost(&game, 0, goal),
-        full - 7.0
-    );
-
-    game.players[0].research = None;
-    game.players[0].research_progress = 0.0;
-    let mut ai = AdvancedAi::new();
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        goal,
-        crate::name!("pikeman"),
-        None,
-        None,
-        WarPhase::Research,
-    ));
-    let strategic = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    ai.advanced_research(&mut game, 0, &strategic);
-    let selected = game.players[0]
-        .research
-        .as_deref()
-        .expect("the attack appointment selects a research step");
-    assert!(ai.tech_leads_to(&game, selected, goal.as_str()));
 }
 
 /// The defect this repairs, reproduced from the live board that showed it.
@@ -305,7 +255,6 @@ fn nuclear_program_beelines_only_for_a_reachable_goal_and_stops_at_its_arsenal()
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let goal = ai
         .nuclear_war_goal(&game, 0, GrandStrategy::Conquest, Some(1))
@@ -465,7 +414,6 @@ fn science_lane_keeps_its_beeline_for_a_barbarian_that_cannot_strike_this_turn()
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     ai.advanced_research(&mut game, 0, &plan);
@@ -519,7 +467,6 @@ fn adaptive_science_readiness_commits_to_the_rocketry_path() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
     assert_eq!(game.players[0].research.as_deref(), Some("rocketry"));
@@ -579,7 +526,6 @@ fn mature_diplomatic_plan_prepares_one_science_backup() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     assert!(ai.diplomatic_science_backup(&game, 0, &plan));
@@ -607,7 +553,6 @@ fn adaptive_research_routes_to_the_live_victory_plan() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 1,
-        rush: false,
     };
     let ai = AdvancedAi::new();
 
@@ -719,7 +664,6 @@ fn research_keeps_a_three_era_window_before_a_later_beeline() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 1,
-        rush: false,
     };
 
     let mut basic = setup();
@@ -823,7 +767,6 @@ fn targeted_science_takes_an_unlocked_milestone_outside_the_backlog_window() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
 
@@ -869,7 +812,6 @@ fn coastal_science_takes_one_era_gated_harbor_tech_package() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
     let selected = game.players[0]
@@ -901,7 +843,6 @@ fn wide_live_opening_unlocks_a_real_government_before_the_science_beeline() {
         threatened_city: None,
         desired_cities: PRODUCTION_CITY_TARGET_FLOOR,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut live = AdvancedAi::targeting(VictoryTarget::Science);
     live.enable_wide_map_capacity();
@@ -931,7 +872,6 @@ fn ordinary_religious_plan_routes_research_to_astrology() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::new().advanced_research(&mut game, 0, &plan);
@@ -957,7 +897,6 @@ fn enter_the_prophet_race_2_waits_for_a_feasible_commitment() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut v2 = AdvancedAi::targeting(VictoryTarget::Diplomacy);
 
@@ -1058,7 +997,6 @@ fn an_explicit_science_seat_stays_out_of_the_prophet_race() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     game.players[0].research = None;
     game.players[0].techs.clear();
@@ -1160,7 +1098,6 @@ fn advanced_research_protects_a_science_lane_from_a_nearby_barbarian_quality_gap
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
 
@@ -1350,7 +1287,6 @@ fn wartime_modernization_routes_science_through_missing_prerequisites() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     g.players[0].research = None;
     ai.advanced_research(&mut g, 0, &plan);
@@ -1431,7 +1367,6 @@ fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     for posture in [
         GrandStrategy::Recovery,
@@ -1523,7 +1458,6 @@ fn a_rival_faith_at_the_bar_opens_the_prophet_race_for_a_faithless_conqueror() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.faith_veto_due(&game, 0), "off");

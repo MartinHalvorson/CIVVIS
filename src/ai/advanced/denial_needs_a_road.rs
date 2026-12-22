@@ -293,7 +293,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: g.turn,
-            rush: false,
         });
         assert!(ai.war_holds_the_road(&g, 0, 1));
         // `stalled-peace-spares-the-counter`: nor is it offered the fatigue

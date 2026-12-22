@@ -48,7 +48,6 @@ fn bankrupt_campaign() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     (game, ai, plan, city)
 }
@@ -56,7 +55,7 @@ fn bankrupt_campaign() -> (Game, AdvancedAi, StrategicPlan, u32) {
 #[test]
 fn bankrupt_domination_production_funds_the_army_before_adding_upkeep() {
     let (mut game, mut ai, plan, city) = bankrupt_campaign();
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(
         game.cities[&city].queue.first(),
         Some(&Item::Unit {
@@ -80,7 +79,7 @@ fn bankrupt_domination_production_funds_the_army_before_adding_upkeep() {
         building: crate::name!("market"),
     };
     assert!(game.can_produce(0, city, &market));
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert_eq!(game.cities[&city].queue.first(), Some(&market));
 }
 

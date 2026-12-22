@@ -35,7 +35,6 @@ fn conquest_ai_spends_a_device_on_the_hard_city_but_spares_its_own() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -147,7 +146,6 @@ fn the_doctrine_spares_a_power_it_is_not_fighting() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.advanced_wmd_strikes(&mut game, 0, &plan);
@@ -177,7 +175,6 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     // Make every ordinary candidate miss the -1,000 choice bar while leaving
@@ -196,7 +193,7 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
     assert!(scores.iter().all(|score| *score <= -1_000.0));
     assert!(scores.iter().all(|score| *score > PRODUCTION_VETO_FLOOR));
 
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(
         game.cities[&city].queue.is_empty(),
         "one transient idle turn remains tolerated"
@@ -204,11 +201,11 @@ fn targeted_science_recovers_a_persistent_idle_city_with_a_civilian() {
 
     // Repeating the same host turn is common while the bridge drains a
     // blocking prompt and must not count as a second idle turn.
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(game.cities[&city].queue.is_empty());
 
     game.turn += 1;
-    ai.advanced_production(&mut game, 0, &plan, false);
+    ai.advanced_production(&mut game, 0, &plan);
     assert!(matches!(
         game.cities[&city].queue.first(),
         Some(Item::Unit { unit }) if unit == "builder"
@@ -283,7 +280,6 @@ fn exact_hybrid_search_uses_melee_to_finish_a_city() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
 
@@ -406,7 +402,6 @@ fn delegated_domination_does_not_start_the_baseline_space_race() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.base.book_pos = 4;

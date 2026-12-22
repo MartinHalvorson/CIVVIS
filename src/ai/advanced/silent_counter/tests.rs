@@ -223,7 +223,6 @@ fn a_threatened_city_of_ours_holds_the_front() {
         threatened_city: g.player_city_ids(0).first().copied(),
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     });
     assert_eq!(ai.racer_blocker_front(&g, 0), None);
 }

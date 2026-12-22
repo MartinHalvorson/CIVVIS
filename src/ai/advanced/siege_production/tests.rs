@@ -48,7 +48,6 @@ pub(super) fn siege_gap_case() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, home, target)
 }
@@ -288,7 +287,7 @@ fn a_full_army_can_add_missing_siege_for_medieval_walls() {
             -2_000.0
         );
     }
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
 }
 
@@ -561,40 +560,6 @@ fn delegated_domination_reserves_another_gun_when_the_first_cannot_breach() {
         g.cities[&home].queue.first(),
         Some(Item::Unit { unit }) if g.rules.units[unit].siege
     ));
-}
-
-#[test]
-fn delegated_siege_reservation_survives_an_appointed_war_plan() {
-    let (mut g, mut ai, plan, home, target) = siege_gap_case();
-    ai.enable_lane_delegates_production_2();
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: target,
-        breakthrough_tech: crate::name!("engineering"),
-        assault_unit: crate::name!("catapult"),
-        predecessor: None,
-        breach_unit: None,
-        estimated_research_turns: 0,
-        estimated_production_turns: 3,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 2,
-        phase: WarPhase::Strike,
-        appointed_turn: g.turn - 5,
-        tech_turn: Some(g.turn - 4),
-        declared_turn: Some(g.turn - 3),
-        last_reviewed_turn: g.turn,
-        recovery_assessments: 0,
-    });
-
-    assert!(ai
-        .reserve_delegated_domination_siege(&mut g, 0, &plan)
-        .is_some());
-    assert_eq!(
-        g.cities[&home].queue.first(),
-        Some(&Item::Unit {
-            unit: crate::name!("catapult"),
-        })
-    );
 }
 
 #[test]

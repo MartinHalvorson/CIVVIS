@@ -862,7 +862,8 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(self.git(clone, "rev-parse", "HEAD"), new_head)
             self.assertEqual([call.args[1:] for call in spy.call_args_list
                               if "core.bigFileThreshold=1m" in call.args],
-                             [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
+                             [("-c", "core.bigFileThreshold=1m", *collab.SYNC_FETCH_OPTIONS,
+                               "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
     def ledger_commit(self, seed, branch, log: bytes, summary: str = "{}\n"):
@@ -873,7 +874,8 @@ class FreshnessTests(unittest.TestCase):
         run.mkdir(parents=True, exist_ok=True)
         (run / "summary.json").write_text(summary, encoding="utf-8")
         (run / "events.jsonl.gz").write_bytes(log)
-        self.git(seed, "add", "runs")
+        (Path(seed) / "results.jsonl").write_text(summary + "{}\n", encoding="utf-8")
+        self.git(seed, "add", "runs", "results.jsonl")
         self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
         tip = self.git(seed, "rev-parse", "HEAD")
         blob = self.git(seed, "rev-parse", "HEAD:runs/civvis-1/events.jsonl.gz")
@@ -923,10 +925,47 @@ class FreshnessTests(unittest.TestCase):
             listing = self.git(clone, "config", "--list", "--local")
             self.assertNotIn("remote.origin.promisor", listing)
             self.assertNotIn("remote.origin.partialclonefilter", listing)
+            self.assertIn("remote.origin.fetch=^refs/heads/ledger", listing)
             self.assertEqual(self.missing(clone, "refs/remotes/origin/main"), set())
-            # A second refresh is the same answer and the same configuration.
+            # A plain fetch from a legacy job must be safe after the next rewrite.
+            next_tip, _ = self.ledger_commit(seed, "third", os.urandom(4000))
+            self.git(seed, "push", "-q", "--force", "origin", "third:ledger")
+            self.git(clone, "fetch", "--prune", "origin")
+            self.assertEqual(self.git(clone, "rev-parse", "origin/ledger"), new_tip)
+            # The filtered refresh advances the ledger without adding another rule.
             collab.refresh_repository(clone)
+            self.assertEqual(self.git(clone, "rev-parse", "origin/ledger"), next_tip)
             self.assertEqual(self.git(clone, "config", "--list", "--local"), listing)
+
+    def test_failed_filtered_fetch_never_falls_back_to_downloading_the_ledger(self):
+        import civvis_worktree_audit
+
+        with tempfile.TemporaryDirectory() as temporary:
+            seed, clone = self.guarded_clone(Path(temporary), "v1")
+            _, log = self.ledger_commit(seed, "ledger", os.urandom(4000))
+            self.git(seed, "push", "-q", "origin", "ledger")
+            self.publish_guard(seed, "v2")
+            self.git(seed, "push", "-q", "origin", "main:refs/heads/agent/other")
+            with mock.patch.object(collab, "fetch_ledger_without_logs", return_value=False):
+                result = collab.refresh_repository(clone)
+                self.assertEqual(result["origin_main"], self.git(seed, "rev-parse", "main"))
+                self.assertEqual(self.git(clone, "rev-parse", "origin/agent/other"), result["origin_main"])
+                self.assertTrue(civvis_worktree_audit.fetch(str(clone)))
+            self.assertNotIn("origin/ledger", self.git(clone, "branch", "-r"))
+            self.assertNotEqual(subprocess.run(
+                ["git", "-C", str(clone), "cat-file", "-e", log], capture_output=True,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}).returncode, 0)
+
+    def test_a_single_branch_checkout_keeps_its_refspec(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            seed, clone = self.guarded_clone(Path(temporary), "v1")
+            spec = "+refs/heads/main:refs/remotes/origin/main"
+            self.git(clone, "config", "remote.origin.fetch", spec)
+            self.git(seed, "push", "-q", "origin", "main:refs/heads/agent/other")
+            with mock.patch.object(collab, "fetch_ledger_without_logs", return_value=True):
+                self.assertIn("origin_main", collab.refresh_repository(clone))
+            self.assertEqual(self.git(clone, "config", "--get-all", "remote.origin.fetch"), spec)
+            self.assertNotIn("agent/other", self.git(clone, "branch", "-r"))
 
     @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
     def test_a_remote_with_no_ledger_is_left_with_no_ledger_remote(self):
@@ -954,7 +993,7 @@ class FreshnessTests(unittest.TestCase):
             tip, log = self.ledger_commit(seed, "ledger", os.urandom(4000), '{"a": "summary"}\n')
             summary = self.git(seed, "rev-parse", f"{tip}:runs/civvis-1/summary.json")
             self.git(seed, "push", "-q", "origin", "ledger")
-            # More missing than the limit: the branch comes, no file with it.
+            # More missing than the limit: only the results table comes.
             with mock.patch.object(collab, "LEDGER_TOP_UP_LIMIT", 0):
                 self.assertTrue(collab.fetch_ledger_without_logs(clone))
             self.assertEqual(self.missing(clone, tip), {log, summary})
@@ -969,6 +1008,7 @@ class FreshnessTests(unittest.TestCase):
         sync = Path(collab.__file__).with_name("civvis_sync.sh").read_text(encoding="utf-8")
         self.assertIn(f"remote.origin{collab.LEDGER_REMOTE_SUFFIX}.url", sync)
         self.assertIn(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}", sync)
+        self.assertIn("remote.origin.fetch=^refs/heads/ledger' fetch -q --prune origin", sync)
         self.assertLess(sync.index(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}"),
                         sync.index("fetch -q --prune origin"))
 
@@ -1452,6 +1492,87 @@ class FreshnessTests(unittest.TestCase):
             self.assertIn("unmanaged pre-push hook", report["push_guard_error"])
             self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "HEAD"))
             self.assertEqual(hook.read_text(encoding="utf-8"), "#!/bin/sh\nexit 0\n")
+
+
+class DownloadCleanupTests(unittest.TestCase):
+    PACK = b"PACK\0\0\0\2" + bytes(12)
+
+    def fragment(self, folder, name="tmp_pack_aA1234", content=PACK):
+        path = folder / name
+        path.write_bytes(content)
+        old = time.time() - collab.PACK_GRACE_SECONDS - 5
+        os.utime(path, (old, old))
+        return path
+
+    def test_cleanup_before_lock_and_fetch_under_disk_pressure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            pack = repo / ".git" / "objects" / "pack"
+            stale = self.fragment(pack)
+            active = self.fragment(pack, "tmp_pack_XY0123")
+            recent = self.fragment(pack, "tmp_pack_123456")
+            os.utime(recent, None)
+            self.fragment(pack, "pack-regular.pack")
+            self.fragment(pack, "tmp_pack_too_long")
+            self.fragment(pack, "tmp_pack_abc123", b"unrelated")
+            linked = self.fragment(pack, "tmp_pack_Lk1234")
+            os.link(linked, pack / "shared")
+            if os.name != "nt":
+                (pack / "tmp_pack_bb1234").symlink_to(linked)
+            keep = set(pack.iterdir()) - {stale}
+            with mock.patch.object(collab, "pack_is_closed", side_effect=lambda f: f != active), \
+                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=0)), \
+                    mock.patch.object(collab, "FreshnessLock", side_effect=AssertionError("disk full")), \
+                    mock.patch.object(collab, "fetch_ledger_without_logs", side_effect=AssertionError("fetch")):
+                result = collab.refresh_repository(repo, scheduled=True)
+            self.assertEqual(result["reclaimed_pack_bytes"], len(self.PACK))
+            self.assertIn("deferred", result["fetch_error"])
+            self.assertEqual(set(pack.iterdir()), keep)
+
+    @unittest.skipUnless(os.name == "nt" or shutil.which("lsof"), "needs an open-file probe")
+    def test_an_old_but_open_file_is_kept(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            folder = root / "objects" / "pack"
+            folder.mkdir(parents=True)
+            path = self.fragment(folder)
+            with path.open("rb"):
+                self.assertEqual(collab.clean_stale_packs(root), 0)
+                self.assertTrue(path.exists())
+            self.assertEqual(collab.clean_stale_packs(root), len(self.PACK))
+            self.assertFalse(path.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX open-file probe")
+    def test_unknown_open_state_does_not_authorize_removal(self):
+        for code, stdout, stderr in [(1, b"", b"warning"), (2, b"", b""), (0, b"open", b"")]:
+            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], code, stdout, stderr)):
+                self.assertFalse(collab.pack_is_closed(Path("tmp_pack_abc123")))
+        with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(collab.pack_is_closed(Path("tmp_pack_abc123")))
+
+    def test_replaced_file_and_linked_object_store_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            folder = root / "objects" / "pack"
+            folder.mkdir(parents=True)
+            path = self.fragment(folder)
+
+            def replace(candidate):
+                candidate.rename(folder / "moved")
+                self.fragment(folder)
+                return True
+
+            with mock.patch.object(collab, "pack_is_closed", side_effect=replace):
+                self.assertEqual(collab.clean_stale_packs(root), 0)
+                self.assertTrue(path.exists())
+            if os.name != "nt":
+                folder.rename(root / "elsewhere")
+                folder.symlink_to(root / "elsewhere", target_is_directory=True)
+                with mock.patch.object(collab, "pack_is_closed", return_value=True):
+                    self.assertEqual(collab.clean_stale_packs(root), 0)
+                    self.assertTrue(path.exists())
 
 
 class FreshnessLockLivenessTests(unittest.TestCase):
@@ -8000,7 +8121,10 @@ class LedgerPublishServiceTests(unittest.TestCase):
                 rc = 1 if args[:2] == ("schtasks", "/Query") else 0
                 return subprocess.CompletedProcess(args, rc, "", "")
 
-            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+            # On Python 3.9 Path() consults os.name at each call. Exercise
+            # Windows scheduling while keeping the test's real host paths.
+            with mock.patch.object(collab, "Path", type(home)), \
+                    mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
                     mock.patch.object(collab, "main_worktree", return_value=repo), \
                     mock.patch.object(collab, "repo_root", return_value=repo), \
                     mock.patch.object(collab, "common_git_dir", return_value=repo / ".git"), \

@@ -46,7 +46,6 @@ fn last_holdout() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(AdvancedAi::we_are_the_last_holdout(&g, 0, 1));
     assert!(g.is_at_war(0, 2) && !g.is_at_war(0, 1));

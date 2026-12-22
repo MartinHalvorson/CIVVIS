@@ -25,7 +25,6 @@ fn plan(strategy: GrandStrategy) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: 0,
-        rush: false,
     }
 }
 
@@ -75,33 +74,6 @@ fn optional_wartime_upgrade_yields_only_with_the_treatment() {
     ai.enable_first_launch_keeps_research();
     ai.advanced_research(&mut g, 0, &plan(GrandStrategy::Science));
     assert_eq!(g.players[0].research.as_deref(), Some("satellites"));
-}
-
-#[test]
-fn appointed_war_breakthrough_keeps_its_priority() {
-    let mut g = board(&["iron_working", "satellites"]);
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
-    ai.enable_first_launch_keeps_research();
-    ai.war_plan = Some(WarPlan {
-        target_player: 1,
-        objective_city: 0,
-        breakthrough_tech: crate::name!("iron_working"),
-        assault_unit: crate::name!("swordsman"),
-        predecessor: None,
-        breach_unit: None,
-        estimated_research_turns: 1,
-        estimated_production_turns: 1,
-        estimated_upgrade_gold: 0.0,
-        estimated_march_turns: 1,
-        phase: WarPhase::Research,
-        appointed_turn: 0,
-        tech_turn: None,
-        declared_turn: None,
-        last_reviewed_turn: 0,
-        recovery_assessments: 0,
-    });
-    ai.advanced_research(&mut g, 0, &plan(GrandStrategy::Science));
-    assert_eq!(g.players[0].research.as_deref(), Some("iron_working"));
 }
 
 #[test]

@@ -605,7 +605,7 @@ error toast when pressed.
 
 Both offer the one thing still useful: another game, on the settings currently
 in the setup panel. The observer settings' **Between-game countdown** offers
-**None**, **3s**, **5s**, and **10s** (the default). **Start another game**
+**None**, **3s**, **5s** (the default; 3s between Tactics battles), and **10s**. **Start another game**
 uses that interval, so a finished game does not sit on its result screen
 forever waiting for a click; choosing **None** starts immediately. Any click,
 key press or scroll stops a running human countdown, because somebody who is

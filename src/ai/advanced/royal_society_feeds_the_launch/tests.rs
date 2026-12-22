@@ -108,7 +108,6 @@ fn claims_royal_society_for_science_seat_and_is_noop_when_off() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
 
     let off = AdvancedAi::targeting(VictoryTarget::Science);
@@ -147,7 +146,6 @@ fn buys_builder_near_spaceport_once_royal_society_stands() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);

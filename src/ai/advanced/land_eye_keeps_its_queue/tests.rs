@@ -15,7 +15,6 @@ fn plan(g: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     }
 }
 
@@ -400,7 +399,7 @@ fn the_claimed_scout_survives_the_governor() {
         if !on {
             ai.disable_recon_replacement();
         }
-        ai.advanced_production(&mut g, 0, &plan, false);
+        ai.advanced_production(&mut g, 0, &plan);
         assert_eq!(
             g.cities[&capital].queue.first() == Some(&scout()),
             on,

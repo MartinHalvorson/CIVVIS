@@ -40,8 +40,8 @@ use crate::shared_sort::SharedSort;
 /// Turns between two asks of the same rival: the bridge refuses a repeat
 /// inside its `PeaceRetryTurns` (5) window anyway.
 pub const EMBASSY_CAPITAL_ASK_TURNS: u32 = 5;
-/// What the stock cadence holds back above the war treasury floor for an
-/// Embassy; the bridge reads the host's own cost before it asks.
+/// What the stock cadence holds back for an Embassy; the bridge reads the
+/// host's own cost before it asks.
 const EMBASSY_CAPITAL_GOLD: f64 = 25.0;
 /// Spend on a previously unlocated rival before it launches only when the
 /// research lead is substantial, using the same units as Science denial.
@@ -220,7 +220,7 @@ impl AdvancedAi {
     }
 
     /// `embassy-finds-the-capital`: send this turn's Embassy, if any rival
-    /// qualifies and the treasury clears the war floor. Returns whether one
+    /// qualifies and the treasury clears its Gold. Returns whether one
     /// was sent, so the stock cadence opens no second session this turn.
     pub(super) fn embassy_finds_the_capital_step(
         &mut self,
@@ -235,11 +235,10 @@ impl AdvancedAi {
         else {
             return false;
         };
-        let floor = self.war_treasury_floor(g, pid);
-        if g.players[pid].gold < floor + EMBASSY_CAPITAL_GOLD {
+        if g.players[pid].gold < EMBASSY_CAPITAL_GOLD {
             crate::think!(self.journal(), Diplomacy, Detail,
                 "Embassy to {} waits on the treasury", g.players[rival].civ;
-                "embassy-finds-the-capital: {:.0} Gold against a floor of {floor:.0} plus {EMBASSY_CAPITAL_GOLD:.0}",
+                "embassy-finds-the-capital: {:.0} Gold against {EMBASSY_CAPITAL_GOLD:.0}",
                 g.players[pid].gold);
             return false;
         }

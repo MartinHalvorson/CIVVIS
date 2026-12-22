@@ -222,14 +222,15 @@ def fresh_profile(prefix: str) -> str:
 # A page is named here by its address in the lane, which follows its name in
 # the site list (operator 2026-11-23: "clean up the URL please. standardized.
 # please remove research from the url"): the pages of Charts/ under charts/,
-# Tournaments at tournaments (but for 2026-11-23 to 2026-11-24, when it was
+# Tournaments among them since 2026-12-20, at charts/tournaments (at
+# tournaments until then, but for 2026-11-23 to 2026-11-24, when it was
 # named Auto-Tourneys and at auto-tourneys, and 2026-11-25 to 2026-11-26,
 # when it was named Experiments and at experiments), Civ AI Interpretability at
 # charts/civ-ai-interpretability (at charts/ai-interpretability until it took
 # that name on 2026-11-24).
 PAGES = {
     "home": b'aria-label="CIVVIS links"',
-    "tournaments": b'id="tournaments-data"',
+    "charts/tournaments": b'id="tournaments-data"',
     "charts/win-analytics": b'id="research-data"',
     "charts/elo-rankings": b'id="elo-data"',
     "charts/civ-analytics": b'id="civ-data"',
@@ -274,11 +275,14 @@ RETIRED = {"charts/ai-insights"}
 # to auto-tourneys and back, and on 2026-11-25 took the name Experiments
 # (operator: "rename tournaments to experiments") and the address that goes
 # with it, and on 2026-11-26 went back again (operator: "change experiments
-# back to tournaments"; `BETWEEN`). An address is followed move by move
+# back to tournaments"; `BETWEEN`), and on 2026-12-20 became a page of
+# Charts/ (operator: "lets move tournaments under charts/") and went to
+# charts/tournaments. An address is followed move by move
 # (`moves_from`) to wherever a lane has the page.
 FORMER = {
     "experiments": "tournaments",
     "auto-tourneys": "tournaments",
+    "tournaments": "charts/tournaments",
     "research": "charts/win-analytics",
     "performance": "charts/civvis-performance",
     "interpretability": "charts/ai-interpretability",
@@ -294,9 +298,9 @@ FORMER = {
 # 2026-11-25 to 2026-11-26 while it was named Experiments). A lane pinned to
 # a revision from in between carries the page at the address it had then,
 # and the address it went back to forwards to it (`BETWEEN` in
-# `beta/_worker.js`, which a test holds to this table). It is asked of the
-# address an address's moves end at, once the lane has the page at none of
-# them.
+# `beta/_worker.js`, which a test holds to this table). It is asked of every
+# address on the way an address's moves take, the address itself first, once
+# the lane has the page at none of them.
 BETWEEN = {
     "tournaments": ["auto-tourneys", "experiments"],
 }
@@ -460,14 +464,14 @@ def left_by(name: str) -> list:
 def forwards_to(address: str, carried: list):
     """Where an address a lane does not carry forwards in it, as the router
     does: to the first address the lane has the page at, following its moves,
-    or else, from the address those moves end at (the address itself, when
-    it has none), to one the page had in between two stays there."""
+    or else, from an address on the way (the address itself first), to one
+    the page had in between two stays there."""
     went = moves_from(address)
     onward = next((now for now in went if now in carried), None)
     if onward is not None:
         return onward
-    end = (went or [address])[-1]
-    return next((away for away in BETWEEN.get(end, ()) if away in carried), None)
+    back = next((stop for stop in (address, *went) if stop in BETWEEN), None)
+    return next((away for away in BETWEEN.get(back, ()) if away in carried), None)
 
 
 def first_address(name: str) -> str:

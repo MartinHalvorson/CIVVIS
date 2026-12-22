@@ -23,7 +23,6 @@ fn a_religion_plan_offers_peace_to_unblock_its_spread_lane() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut treated = AdvancedAi::new();
@@ -87,7 +86,6 @@ fn a_siege_arrival_is_not_a_stalled_war_only_with_v2_gene() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut arriving = AdvancedAi::new();
@@ -179,7 +177,6 @@ fn siege_progress_v3_requires_damage_and_spends_one_reset_per_city() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut proven = AdvancedAi::new();
     proven.enable_siege_is_progress_3();
@@ -252,7 +249,6 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut live_game = game.clone();
@@ -301,58 +297,6 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
         !direct_war.peace_offers.contains(&1),
         "peace with a Suzerain cannot unlock Envoys during a direct city-state war"
     );
-}
-
-#[test]
-fn timed_war_holds_an_incomplete_package_then_declares_together() {
-    let (mut game, _, objective) = timed_war_fixture(940_009);
-    clear_military(&mut game, 0);
-    let mut ai = AdvancedAi::new();
-    ai.timed_war = true;
-    game.players[0].techs.insert(crate::name!("nuclear_fusion"));
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        crate::name!("nuclear_fusion"),
-        crate::name!("giant_death_robot"),
-        None,
-        None,
-        WarPhase::Strike,
-    ));
-    ai.war_plan.as_mut().unwrap().tech_turn = Some(game.turn - 5);
-    game.players[0].denounced_until.insert(1, game.turn + 25);
-    game.players[0].denounced_since.insert(1, game.turn - 5);
-    let objective_pos = game.cities[&objective].pos;
-    let mut staged = Vec::new();
-    for position in game.wdisk(objective_pos, 5) {
-        if staged.len() == TIMED_WAR_BODIES {
-            break;
-        }
-        if g_is_open_land(&game, position) && game.unit_ids_at(position).is_empty() {
-            let unit = game.spawn_test_unit("giant_death_robot", 0, position);
-            if ai.campaign_staging_position(&game, 0, 1, unit, objective_pos, position) {
-                staged.push(unit);
-            } else {
-                game.remove_unit(unit);
-            }
-        }
-    }
-    assert_eq!(
-        staged.len(),
-        TIMED_WAR_BODIES,
-        "fixture needs four lawful staging tiles"
-    );
-    let fourth = staged.pop().unwrap();
-    let fourth_position = game.units[&fourth].pos;
-    game.remove_unit(fourth);
-    assert!(ai.timed_war_opening(&mut game, 0, 1));
-    assert!(!game.is_at_war(0, 1), "three bodies cannot launch");
-    game.spawn_test_unit("giant_death_robot", 0, fourth_position);
-    assert!(ai.timed_war_opening(&mut game, 0, 1));
-    assert!(game.is_at_war(0, 1));
-    assert_eq!(ai.war_census.declarations, 1);
-    assert_eq!(ai.war_census.complete_package_declarations, 1);
-    assert_eq!(ai.war_plan.as_ref().unwrap().phase, WarPhase::Exploit);
 }
 
 /// Nobel Peace scores Favor generated during the competition. A city-state
@@ -467,7 +411,6 @@ fn explicit_non_diplomatic_targets_do_not_score_congress_points() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 0,
-        rush: false,
     };
 
     let mut science_game = Game::new(2, 24, 16, 77, 80, 0);
@@ -523,7 +466,6 @@ fn diplomatic_congress_spends_the_full_affordable_online_bank() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 0,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Diplomacy).advanced_diplomacy(&mut game, 0, &plan);
@@ -723,7 +665,6 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let expires = game.turn + 10;
     let deal = |give_gold, request_gold, friendship, peace| DiplomaticDeal {
@@ -804,7 +745,6 @@ fn outmatched_major_must_negotiate_peace_with_the_winning_campaign() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut defender = AdvancedAi::new();
     defender.major_war_since = Some(60);
@@ -830,7 +770,6 @@ fn outmatched_major_must_negotiate_peace_with_the_winning_campaign() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut refused = game.clone();
     let mut conqueror = AdvancedAi::new();
@@ -891,7 +830,6 @@ fn a_threatened_science_defender_seeks_peace_without_ending_the_attackers_war() 
         threatened_city,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.major_war_since = Some(60);
@@ -956,7 +894,6 @@ fn advanced_ai_proposes_the_alliance_for_its_victory_plan() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(game.legal_actions(0).iter().any(|action| {
@@ -1006,7 +943,6 @@ fn live_nobel_peace_proposes_an_alliance_without_waiting_for_its_cadence() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: game.turn,
-            rush: false,
         };
         (game, plan)
     };
@@ -1094,7 +1030,6 @@ fn strategic_alliance_skips_an_unmet_major_and_reaches_a_known_one() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Science)
@@ -1537,7 +1472,6 @@ fn live_envoy_bank_spends_past_the_reserve_for_an_active_campaigns_suzerain() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
     assert_eq!(
         live.banked_envoy_liquidity_reserve(&game, 0),
@@ -1802,7 +1736,6 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: vote_game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.advanced_diplomacy(&mut vote_game, 2, &plan);
@@ -1905,7 +1838,6 @@ fn a_spy_posted_to_a_razed_city_does_not_bring_the_server_down() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut game, 0, &plan);
     assert!(game.spies.contains_key(&spy), "the agent survives the raze");
@@ -1969,7 +1901,6 @@ fn science_strategy_uses_an_established_spy_to_steal_a_rival_technology() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut game, 0, &plan);
@@ -2029,7 +1960,6 @@ fn science_strategy_disrupts_a_rival_spaceport_after_mars_launch() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::targeting(VictoryTarget::Science).advanced_spies(&mut game, 0, &plan);
@@ -2088,7 +2018,6 @@ fn a_spy_order_in_flight_is_not_re_sent_to_a_rebuilt_board() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let fresh = game.clone();
 
@@ -2136,91 +2065,6 @@ fn a_spy_order_in_flight_is_not_re_sent_to_a_rebuilt_board() {
     );
     bridged.disable_spy_mission_patience();
     assert!(!bridged.spy_mission_patience);
-}
-
-/// ★★★★ AN APPOINTED OBJECTIVE IS A PERMANENT EXEMPTION FROM PEACE. The
-/// shipped fatigue clause is written `!appointed_objective && fatigued`, so a
-/// campaign that never lands keeps the empire at war for the rest of the
-/// game. Live King seat `civvis-20260826T112920Z`: 172 of 248 turns at war
-/// behind one objective appointed at turn 100 and never taken. See
-/// `AdvancedAi::peace_when_war_does_not_pay`.
-#[test]
-fn a_war_that_takes_nothing_and_cannot_be_paid_for_sues_for_peace() {
-    let (mut game, _second, their_capital) = timed_war_fixture(7);
-    // The rival needs a second city: white peace is not offered to an empire
-    // down to its last one.
-    let their_position = game.cities[&their_capital].pos;
-    found_nearby_test_city(&mut game, 1, their_position);
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    game.turn = 140;
-    // The live shape: a treasury that has been empty for fifty turns.
-    game.players[0].gold = 0.0;
-    game.players[0].gold_per_turn = -11.0;
-
-    // A plan with an APPOINTED objective — the case the shipped clause
-    // exempts from peace forever.
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(their_capital),
-        threatened_city: None,
-        desired_cities: 6,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-
-    // `appointed_objective` reads the war PLAN in its exploit phase, not the
-    // strategic plan's target city: that is the exemption under test.
-    let appointed = |game: &Game| {
-        timed_plan(
-            game,
-            their_capital,
-            crate::name!("bronze_working"),
-            crate::name!("swordsman"),
-            None,
-            None,
-            WarPhase::Exploit,
-        )
-    };
-
-    let mut shipped = AdvancedAi::new();
-    shipped.war_plan = Some(appointed(&game));
-    shipped.major_war_since = Some(game.turn - 40);
-    shipped.last_campaign_progress = game.turn - 40;
-    let mut untouched = game.clone();
-    shipped.advanced_diplomacy(&mut untouched, 0, &plan);
-    assert!(
-        !shipped.peace_offers.contains(&1),
-        "the shipped desk exempts an appointed objective from the fatigue clause"
-    );
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_peace_when_war_does_not_pay();
-    ai.war_plan = Some(appointed(&game));
-    ai.major_war_since = Some(game.turn - 40);
-    ai.last_campaign_progress = game.turn - 40;
-    let mut treated = game.clone();
-    ai.advanced_diplomacy(&mut treated, 0, &plan);
-    assert!(
-        ai.peace_offers.contains(&1),
-        "a forty-turn war that has taken nothing out of an empty treasury sues for peace"
-    );
-
-    // A campaign that is actually progressing keeps its war.
-    let mut moving = AdvancedAi::new();
-    moving.enable_peace_when_war_does_not_pay();
-    moving.war_plan = Some(appointed(&game));
-    moving.major_war_since = Some(game.turn - 40);
-    moving.last_campaign_progress = game.turn;
-    let mut solvent = game.clone();
-    solvent.players[0].gold = 600.0;
-    solvent.players[0].gold_per_turn = 12.0;
-    moving.advanced_diplomacy(&mut solvent, 0, &plan);
-    assert!(
-        !moving.peace_offers.contains(&1),
-        "a paid-for campaign that is still landing blows is not interrupted"
-    );
 }
 
 /// ★★★★ THE LANE IS ASSIGNED, THE BALLOT IS SIZED BY THE WEATHER. The
@@ -2390,7 +2234,6 @@ fn live_science_peace_offer_keeps_the_war_and_threats_until_host_acceptance() {
         threatened_city: Some(ours),
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.major_war_since = Some(60);

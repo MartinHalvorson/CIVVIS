@@ -47,7 +47,6 @@ fn fronts() -> (Game, AdvancedAi) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     });
     (g, ai)
 }

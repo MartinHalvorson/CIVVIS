@@ -83,7 +83,7 @@ RANKING = pathlib.Path("GENE_HEURISTIC_RANKING.md")
 
 #: What a step of the turn does, read off its name, first match first. A step
 #: no rule names is `plan`: it reads the board or keeps a plan (`assess`,
-#: `maintain_war_plan`, `record_culture_curves`). The rules go by the verbs
+#: `maintain_air_surge`, `record_culture_curves`). The rules go by the verbs
 #: the code names its steps with, so a step added tomorrow sorts itself.
 KINDS = [
     ("spend", r"purchase|^buy_|_buys_|spending|upgrade|moderni[sz]e|^fund_|faith_reserve|_floor$|patronizes|band_bank|holds_the_chest"),

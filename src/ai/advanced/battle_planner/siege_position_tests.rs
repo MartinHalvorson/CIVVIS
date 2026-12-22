@@ -39,7 +39,6 @@ fn assault() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     ai.enable_battle_planner_3();

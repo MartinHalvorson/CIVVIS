@@ -74,7 +74,6 @@ impl AdvancedAi {
             // See `advanced/science_seat_campus_before_the_settler.rs`.
             || self.science_seat_takes_the_first_campus(g))
             && g.player_city_ids(pid).len() >= FIRST_CAMPUS_BEFORE_THE_SETTLER_MIN_CITIES
-            && !plan.rush
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid

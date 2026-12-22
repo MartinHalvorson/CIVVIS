@@ -1255,41 +1255,238 @@ class QuickDealsEndsTheLaunchBar(unittest.TestCase):
                       "  body.civ6-frame #launchbar > #tradebtn { display: grid; }\n", self.page)
 
 
-class AWatchedResultReadsTurnThenWinnerAndHow(unittest.TestCase):
-    """A watched game's result card: the turn, then "Civ ✦ Science", then who played it.
+def final_standings_block() -> str:
+    """The watched result's two functions and the table's list of figures, as
+    `app_standings.js` has them."""
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    block = standings[standings.index("function watchedResultHeadline(st, winnerIds, verdict) {"):]
+    return block[:block.index("// --------------------------------------------- a live game shows its standings")]
+
+
+FINAL_STANDINGS_SCENARIOS = r"""
+const escapeAttr = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+  .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const titleCase = n => (n || "").replace(/\b\w/g, c => c.toUpperCase());
+const reportedTurn = st => st.turn;
+let battlefield = false;
+const worldStandingsInPlay = () => !battlefield;
+const metPlayer = player => player.met !== false;
+const playerHudEloValue = player => player.ai_elo ?? null;
+const playerEloLabel = player => player.ai_elo === undefined ? "—" : String(player.ai_elo);
+const playerEloTitle = player => `Elo ${player.ai_elo}`;
+const playerClosestVictory = player => player.closest || null;
+const closestVictoryTurnsLabel = turns => String(turns);
+const closestVictoryTitle = () => "the planner's estimate";
+const CLOSEST_VICTORY_PLAN_CLASS = {science:"science", religious:"religion"};
+const foundedReligionMarker = player => player.founded_religion_exists ? "*" : "";
+const ribbonStat = value => String(Math.round(Number(value) || 0));
+const ribbonScore = ribbonStat;
+const pcol = id => `#00000${id}`, hudJerseyInk = () => "#ffffff";
+const PLAYER_HUD_HEAD_EXPLAIN = {cities:"How many cities this civ holds.", faith:"Faith per turn. * means it founded a religion."};
+const playerHudStats = player => [
+  ["cities", "CITY", player.cities, `Cities controlled: ${player.cities}`],
+  ["population", "POP", 99, "not a column of this table"],
+  ["production", "PROD", player.production, "Production"], ["science", "SCI", player.science, "Science"],
+  ["culture", "CUL", player.culture, "Culture"], ["tourism", "TOUR", player.tourism, "Tourism"],
+  ["faith", "FPT", player.faith, "Faith", foundedReligionMarker(player)], ["gold", "GPT", player.gold, "Gold"],
+  ["military", "MIL", player.military, "Military"], ["suzerain", "SUZ", player.suzerain, "Suzerain"],
+  ["wonders", "WNDR", player.wonders, "Wonders"], ["score", "SCORE", player.score, "Score"],
+];
+__BLOCK__
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const seat = (id, civ, score, more = {}) => ({id, civ, score, alive:true, ai_username:`Agent${id}`, ai_elo:1000 + id,
+  cities:3, production:10, science:10, culture:10, tourism:0, faith:0, gold:5, military:20, suzerain:0, wonders:0, ...more});
+const capital = (owner, founder) => ({is_capital:true, owner, original_owner:founder});
+// Rome won on Science from third on score; Korea leads the score and the
+// science; Egypt founded a religion, lost its capital to Rome and holds
+// Nubia's; Nubia is out of the game; a city-state and the barbarians are no
+// rows of it.
+const st = {turn:187, players:[
+  seat(0, "Rome", 700, {closest:{victory:"science", turns:0}, cities:6}),
+  seat(1, "Korea", 900, {science:44, closest:{victory:"science", turns:12}}),
+  seat(2, "Egypt", 800, {founded_religion_exists:true, faith:31, cities:2}),
+  seat(3, "Nubia", 100, {alive:false, cities:0}),
+  {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
+], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
+
+// The line: turn, star, player and civilization, star, how.
+const line = watchedResultHeadline(st, [0], "Science victory");
+const said = line.replace(/<[^>]+>/g, "");
+check(said === "Turn 187 ✦ Agent0 (Rome) ✦ Science", `the line reads ${said}`);
+check(line.startsWith('<strong class="winner-title"><span class="winner-turn">Turn 187</span>'), "the turn opens the line");
+check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 3, "two stars part it");
+check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
+const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 ✦ &lt;Rome&gt; ✦ Mercy Rule - Science",
+  "a table that names nobody says the civ, escaped, and a notation is kept whole");
+
+// The table.
+const table = finalStandingsMarkup(st, [0]);
+const rows = table.split("<tr").slice(2).map(row => row.replace(/<[^>]+>/g, "|"));
+check(rows.length === 4, `four majors, got ${rows.length}`);
+check(["Korea", "Egypt", "Rome", "Nubia"].every((civ, at) => rows[at].includes(`|${civ}|`)), "rows stand in the order of the final score");
+const heads = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>")).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
+check(heads.join(",") === "Civ,Player,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
+// The winner's row is the one boxed, wherever its score puts it.
+const tagged = table.split("<tr").slice(2).map(row => row.slice(0, row.indexOf(">")));
+check(tagged[2].includes('class="final-winner"') && tagged.filter(tag => tag.includes("final-winner")).length === 1, "only the winner's row is boxed");
+check(tagged[3].includes("final-dead") && !tagged[0].includes("final-dead"), "a defeated civilization's row is marked");
+// The highest figure of a column stands in the tile, ties included, and no
+// tile where the highest is nothing.
+const cell = (row, kind) => { const from = row.indexOf(`<td class="final-stat ${kind}"`); return row.slice(from, row.indexOf("</td>", from)); };
+const byCiv = Object.fromEntries(table.split("<tr").slice(2).map(row => [row.match(/>([A-Z][a-z]+)<\/span>/)[1], row]));
+check(cell(byCiv.Korea, "science").includes('<b class="category-leader">44</b>'), "the highest science is tiled");
+check(!cell(byCiv.Rome, "science").includes("category-leader"), "and no other");
+check(cell(byCiv.Korea, "score").includes('<b class="category-leader">900</b>'), "the highest score is tiled");
+check(["Korea", "Egypt", "Rome", "Nubia"].every(civ => cell(byCiv[civ], "production").includes('<b class="category-leader">10</b>')),
+  "a tie tiles every seat that shares it");
+check(!table.includes('<b class="category-leader">0</b>'), "a column nobody scores in has no leader");
+check(cell(byCiv.Nubia, "elo").includes('<b class="category-leader">1003</b>'), "the highest rating is tiled");
+// The star and the cross, and their unseen slots on the other rows.
+check(cell(byCiv.Egypt, "faith").includes('<span class="founded-religion-marker" title="Founded a religion"'), "a founder's faith carries the star");
+check(cell(byCiv.Korea, "faith").includes('<span class="founded-religion-marker absent" aria-hidden="true">'), "the other rows keep its slot, unseen");
+check(cell(byCiv.Egypt, "cities").includes('<span class="lost-capital-marker" title="Lost its capital"') &&
+  cell(byCiv.Nubia, "cities").includes('<span class="lost-capital-marker" title="Lost its capital"'),
+  "a capital under somebody else is the cross, whatever capital its founder holds instead");
+check(cell(byCiv.Rome, "cities").includes('lost-capital-marker absent') && cell(byCiv.Korea, "cities").includes('lost-capital-marker absent'),
+  "a civilization that holds its own capital has none, whatever else it took");
+check(cell(byCiv.Egypt, "cities").indexOf("<b>2</b>") < cell(byCiv.Egypt, "cities").indexOf("lost-capital-marker"), "the cross follows the count");
+check(byCiv.Korea.includes('<span class="ai-plan science">Science -12</span>') && byCiv.Egypt.includes('<td class="final-closest"') && byCiv.Egypt.includes(">—</td>"),
+  "the closest victory and its turns, or a dash");
+check(!table.includes("|99|") && !table.includes(">99<"), "a figure the table has no column for is not in it");
+
+// Nobody founded and nobody lost: neither mark, and no slot for one.
+const quiet = {turn:5, players:[seat(0, "Rome", 10), seat(1, "Korea", 20)], cities:[capital(0, 0), capital(1, 1)]};
+const plain = finalStandingsMarkup(quiet, [1]);
+check(!plain.includes("founded-religion-marker") && !plain.includes("lost-capital-marker"), "no marks, no slots");
+// An unrated table has no rating column.
+const unrated = {turn:5, players:[{...seat(0, "Rome", 10), ai_elo:undefined}, {...seat(1, "Korea", 20), ai_elo:undefined}], cities:[]};
+check(!finalStandingsMarkup(unrated, [1]).includes(">Elo<") && !finalStandingsMarkup(unrated, [1]).includes("final-stat elo"), "no Elo column without ratings");
+// A seat nobody has met is no row, and an arena has no table.
+const fogged = {turn:5, players:[seat(0, "Rome", 10), {...seat(1, "Korea", 20), met:false}], cities:[]};
+check(!finalStandingsMarkup(fogged, [0]).includes("Korea"), "an unmet seat is not listed");
+battlefield = true;
+check(finalStandingsMarkup(st, [0]) === "", "a Tactics arena gets no table");
+console.log("final standings checks passed");
+"""
+
+
+class AWatchedResultReadsOneLineThenTheFinalStandings(unittest.TestCase):
+    """A watched game's result card: the count, one line, the final standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
-    whatever the win is. then the player line". A played game's card keeps
-    its Victory or Defeat, its "wins" and its verdict.
+    whatever the win is. then the player line". Operator 2026-12-20: "lets
+    refine the between game screen. Turn N (symbol) Player (Civ) (symbol)
+    Victory type. game paused can be moved to be above this. below the line,
+    lets list the players in the final score order. we can place a box around
+    the winner so they stand out. cols can be Civ, Player, Start ELO, now ELO
+    (if we are using these games to update ELO), closest victory-turns,
+    cities, prod, sci, cul, tour, fpt, gpt, mil, suz, wonders, score. we can
+    box the leading cols like we do in the player hud". A played game's card
+    keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
         self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.page = INDEX.read_text(encoding="utf-8")
 
-    def test_the_card_is_turn_winner_star_kind_then_player(self):
+    def test_the_card_is_the_count_the_line_and_the_standings(self):
         headline = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      w.innerHTML = `<div class=\"winner-content\">\n        ${headline}")]
         watched, played = headline.split("\n        : `", 1)
-        self.assertLess(watched.index('class="winner-meta winner-turn">Turn ${reportedTurn(st)}'), watched.index('class="winner-title"'))
-        self.assertIn('${winnerName} <span class="winner-mark" aria-hidden="true">✦</span> '
-                      '<span class="winner-kind">${verdict.replace(/ victory$/, "")}</span></strong>', watched)
+        # The count, which is where Game paused is said, stands over the line.
+        self.assertLess(watched.index('<span class="winner-countdown" id="respawn" role="timer"></span>'),
+                        watched.index("${watchedResultHeadline(st, winnerIds, verdict)}"))
         self.assertNotIn("winner-kicker", watched)
         self.assertNotIn("winner-verdict", watched)
         for kept in ('<span class="winner-kicker">${kicker}</span>', '" wins"', '<span class="winner-verdict">${verdict}</span>'):
             self.assertIn(kept, played)
-        card = self.app[self.app.index("        ${headline}"):self.app.index("${SPEC ? `<span class=\"winner-countdown\"", self.app.index("        ${headline}"))]
-        self.assertLess(card.index("${headline}"), card.index("winner-player"))
-        self.assertIn('${SPEC ? `` : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        card = self.app[self.app.index("        ${headline}"):self.app.index("        ${reignSummary(st)}", self.app.index("        ${headline}"))]
+        # Under the line the standings, where a played card says its turn.
+        self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
+        # One count on the card, and no line of its own for who played it.
+        result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
+        self.assertEqual(result.count('id="respawn"'), 1)
+        self.assertNotIn("Played by", self.app)
+        self.assertNotIn("winner-player", self.app)
 
-    def test_the_star_rides_in_the_line_and_the_band_follows(self):
-        self.assertIn("  .winner-content > .winner-turn { margin: 0 0 12px; }\n", self.page)
+    def test_the_line_and_the_band(self):
+        self.assertIn("  .winner-title .winner-turn { color: #cbd3ce; }\n", self.page)
         self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
-        # With the charts open the verdict folds into a band: the turn and
-        # the line on top, who played it under them.
-        self.assertIn('      "turn   title  title  title   count actions"\n'
-                      '      "player player player player  count choice"\n', self.page)
+        self.assertIn("  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }\n", self.page)
+        # With the charts open the verdict folds into a band: the line takes
+        # its left, and the standings give way to the charts.
+        self.assertIn('      "title  title  title  title   count actions"\n'
+                      '      "title  title  title  title   count choice"\n', self.page)
+        self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
+
+    def test_the_card_is_as_wide_as_the_standings_need(self):
+        # Every watched result with four answers matches the 660px rule, so
+        # the standings' rule has to weigh as much and come after it.
+        narrow = self.page.index("  #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {\n")
+        wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
+        self.assertLess(narrow, wide)
+        # Fifteen columns of a long game's figures ask for about 1,020 px:
+        # measured in Chrome, 2026-12-20, with four digits a yield and five
+        # for the military. At 1010px the last column, the score the rows are
+        # ordered by, was cut by 50 to 75 px in every window.
+        self.assertIn("width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+
+    def test_a_narrower_window_takes_the_room_from_the_gaps_between_columns(self):
+        # A window that cannot give the card its 1080px closes the gaps first,
+        # in two steps, so the table still fits down to a 1280 px window. The
+        # steps come after the rule they narrow, and they leave the star's
+        # slot in the FPT column alone (its rule weighs more).
+        cells = "  .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }\n"
+        first = "  @media (max-width: 1399px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n"
+        second = "  @media (max-width: 1319px) { .final-standings th, .final-standings td { padding-inline: 3px; } }\n"
+        for rule in (cells, first, second):
+            self.assertEqual(self.page.count(rule), 1, rule)
+        self.assertLess(self.page.index(cells), self.page.index(first))
+        self.assertLess(self.page.index(first), self.page.index(second))
+        self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
+
+    def test_the_winner_is_boxed_and_a_leader_tiled(self):
+        self.assertIn("  .final-standings tr.final-winner > * {\n", self.page)
+        self.assertIn("  .final-stat b.category-leader {\n"
+                      "    border-radius: 4px; background: #000000a6; box-shadow: inset 0 0 0 1.5px var(--stat-color);\n", self.page)
+        # The tile is the masthead's.
+        self.assertIn("    border-radius: 4px; background: #000000a6;\n"
+                      "    box-shadow: inset 0 0 0 1.5px var(--stat-color, currentColor);\n", self.page)
+
+    def test_the_star_is_larger_and_the_cross_is_the_size_of_the_figures(self):
+        # Operator 2026-12-20: "make the fpt * bit bigger", "red x can be
+        # normal text size. maybe add a tad of space between the city and
+        # the X".
+        star = self.page[self.page.index("  .final-stat .founded-religion-marker {"):]
+        self.assertIn("font-size: 1.7em;", star[:star.index("}")])
+        cross = self.page[self.page.index("  .final-stat .lost-capital-marker {"):]
+        cross = cross[:cross.index("}")]
+        self.assertIn("margin-left: .3em;", cross)
+        self.assertIn("color: #ff5148;", cross)
+        self.assertNotIn("font-size", cross)
+        self.assertIn("  .final-stat .absent { visibility: hidden; }\n", self.page)
+        # The masthead's own star is the size of its figures, where it was
+        # four fifths of one.
+        masthead = self.page[self.page.index("  #playerhud .founded-religion-marker {"):]
+        self.assertIn("font-size: 1em;", masthead[:masthead.index("}")])
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_line_and_the_table_as_they_are_built(self):
+        done = subprocess.run(
+            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", final_standings_block())],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("final standings checks passed", done.stdout)
+
+    def test_five_seconds_between_games_by_default(self):
+        # Operator 2026-12-20: "lets default back to 5s pause". Three seconds
+        # stays the default between Tactics battles alone.
+        self.assertIn("  const ms = tactics ? 3_000 : 5_000;\n", self.app)
+        self.assertEqual(self.page.count('<option value="5000" selected>5s</option>'), 2)
+        self.assertNotIn('<option value="3000" selected>', self.page)
 
 
 class TheDedicatedDisplayShowsTheHud(unittest.TestCase):

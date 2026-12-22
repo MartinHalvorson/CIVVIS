@@ -38,7 +38,6 @@ impl AdvancedAi {
             || !self.conquest_or_score_seat(g)
             || !g.has_met(pid, rival)
             || g.is_at_war(pid, rival)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city.is_some()
             || g.max_turns.saturating_sub(g.turn) < RESEARCH_PAYBACK_TURNS
@@ -194,7 +193,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 10,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, cid, campus, third)
     }

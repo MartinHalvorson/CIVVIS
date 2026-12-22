@@ -60,7 +60,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: 150,
-        rush: false,
     };
     ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
     (g, ai, plan, first, second)
@@ -260,7 +259,7 @@ fn active_package_keeps_existing_and_queued_bomber_generations() {
         "the final successor queue lost package priority: {value}"
     );
     ai.preempt_margin = 1.25;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&second].queue.first(), Some(&legal_queue));
     g.cities.get_mut(&second).unwrap().queue = vec![Item::Unit {
         unit: name!("bomber"),
@@ -412,7 +411,7 @@ fn reserved_airfield_keeps_priority_after_status_refresh() {
     let value = ai.production_value(&g, 0, cid, &item, &plan, &ai.counts(&g, 0));
     assert!(value > 7000.0, "reserved airfield lost priority: {value}");
     ai.preempt_margin = 1.25;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&item));
 }
 

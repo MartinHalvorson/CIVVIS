@@ -247,7 +247,6 @@ mod tests {
             threatened_city: Some(city),
             desired_cities: 10,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, units)
     }

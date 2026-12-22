@@ -50,7 +50,6 @@ fn fixture_with_players(players: usize) -> (Game, AdvancedAi, StrategicPlan, u32
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, home[0])
 }
@@ -239,7 +238,7 @@ fn legal_holy_site_reservation_survives_production_review() {
         .cloned()
         .expect("defensive source reserved");
     assert!(matches!(item, Item::District { district, .. } if district == "holy_site"));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&item));
 }
 
@@ -501,7 +500,7 @@ fn global_conversion_lead_reserves_supplier_before_home_majority() {
         .cloned()
         .expect("start the defensive chain while the minority source survives");
     assert!(matches!(item, Item::District { district, .. } if district == "holy_site"));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&supplier].queue.first(), Some(&item));
     assert!(
         ai.adopted_faith_threat(&g, 0).is_none(),
@@ -557,7 +556,7 @@ fn founder_supplier_keeps_shrine_through_review_and_recruits_own_defender() {
     };
     ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&shrine));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&shrine));
     let city = g.cities.get_mut(&home).unwrap();
     city.queue.clear();
@@ -619,7 +618,7 @@ fn defensive_infrastructure_precedes_faith_savings_but_purchase_waits() {
                 matches!(&item, Item::District { district, .. } if district == "holy_site")
                     || matches!(&item, Item::Building { building } if building == "shrine")
             );
-            ai.advanced_production(&mut g, 0, &plan, false);
+            ai.advanced_production(&mut g, 0, &plan);
             assert_eq!(g.cities[&home].queue.first(), Some(&item));
 
             // Once infrastructure is ready, low faith still cannot buy a unit.

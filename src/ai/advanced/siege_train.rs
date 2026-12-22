@@ -8,8 +8,8 @@
 //! siege"): on `the_storming` the deployed controller feeds a 520-material
 //! siege train to a 165-material garrison over eleven turns of arrival
 //! spread, takes the city three times in forty assaults, and loses the
-//! position. `rush_siege_step` is the only ring seal in the tree and it is
-//! gated on `plan.rush`; the group mover's role spacing puts shooters at
+//! position. Nothing else in the tree seals a ring; the group mover's role
+//! spacing puts shooters at
 //! their range and melee at one, but nothing decides *when* the train
 //! closes, *which* tiles seal the ring, *what* each arm shoots, or *who*
 //! walks in. The live record is the same shape at two hundred turns.
@@ -30,7 +30,7 @@
 //!   gate is arrival alone — the whole force within reach of the ring —
 //!   because no reinforcement is coming and the shipped posture ladder makes
 //!   the same exception for the same reason.
-//! - **Invest.** Melee take ring tiles in `rush_siege_step`'s spread-first
+//! - **Invest.** Melee take ring tiles in spread-first
 //!   order — a zone of control covers a ring tile and both its ring
 //!   neighbours, so two units three apart seal what two side by side do
 //!   not — generalised to any at-war city. Siege units take a tile at their
@@ -5373,7 +5373,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         }
     }
 
@@ -5385,7 +5384,6 @@ mod tests {
             threatened_city: Some(cid),
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         }
     }
 

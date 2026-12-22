@@ -501,11 +501,11 @@ pub use advanced::victory_portfolio::{
 pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
-    AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ExpansionCensus, ForceDomain,
-    ForceGroup, ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
-    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
-    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
+    AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
+    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant, Kind,
+    Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING,
+    LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY,
+    PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -573,51 +573,6 @@ pub struct ForceReport {
     pub strength_ratio: f64,
 }
 
-/// Observer-only state for one unified, appointed military campaign.
-///
-/// The controller owns the mutable plan. This report exposes both the current
-/// package and cumulative lifecycle counters so evaluators can distinguish a
-/// plan that formed from one that researched, mobilized, declared, and took
-/// its objective quickly. Nothing in play reads this type.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WarPlanReport {
-    pub enabled: bool,
-    /// Whether appointment and launch use the preregistered selective-v2
-    /// policy. The mutable campaign still lives in the same `WarPlan`.
-    pub selective: bool,
-    /// Whether appointment additionally requires the preregistered v3
-    /// ready-force package and short estimated launch window.
-    pub rapid: bool,
-    pub active: bool,
-    pub phase: Option<&'static str>,
-    pub target_player: Option<usize>,
-    pub objective_city: Option<u32>,
-    pub breakthrough_tech: Option<Name>,
-    pub assault_unit: Option<Name>,
-    pub predecessor: Option<Name>,
-    pub breach_unit: Option<Name>,
-    pub required_bodies: usize,
-    pub ready_bodies: usize,
-    pub staged_bodies: usize,
-    pub breach_ready: bool,
-    pub upgrade_gold_reserved: f64,
-    pub appointed_turn: Option<u32>,
-    pub appointments: u32,
-    pub breakthroughs: u32,
-    pub mobilizations: u32,
-    pub declarations: u32,
-    pub complete_package_declarations: u32,
-    pub objectives_captured: u32,
-    pub objectives_captured_within_ten: u32,
-    pub appointment_to_tech_turns: u32,
-    pub tech_to_declaration_turns: u32,
-    pub declaration_to_capture_turns: u32,
-    pub appointment_to_tech_samples: Vec<u32>,
-    pub tech_to_declaration_samples: Vec<u32>,
-    pub declaration_to_capture_samples: Vec<u32>,
-    pub aborts: BTreeMap<&'static str, u32>,
-}
-
 /// Everything an agent is willing to say about its own medium-term
 /// intentions. The spectator HUD reads this to explain *why* a civilization
 /// is doing what it does instead of only showing the outcome; nothing here
@@ -626,10 +581,6 @@ pub struct WarPlanReport {
 pub struct PlanReport {
     pub strategy: &'static str,
     pub victory_target: Option<&'static str>,
-    /// Whether the plan in force is the ancient-rush treatment. Observer-only:
-    /// evaluators use this to measure treatment exposure, never to choose an
-    /// action.
-    pub rush: bool,
     pub target_player: Option<usize>,
     pub target_city: Option<u32>,
     pub threatened_city: Option<u32>,
@@ -657,9 +608,6 @@ pub struct PlanReport {
     /// the town to the first ask only; the retry is white peace.
     pub peace_asks_city: Vec<usize>,
     pub forces: Vec<ForceReport>,
-    /// The one authority spanning target selection, research, production,
-    /// treasury, staging, declaration, and exploitation.
-    pub war: Option<WarPlanReport>,
 }
 
 /// Work one seat may skip because the answer it would get is close to settled.
@@ -758,14 +706,6 @@ pub trait Ai {
         None
     }
 
-    /// How often an adaptive Expansion plan reached the Advanced-production
-    /// dispatcher, and what that newly exposed call actually completed. This
-    /// is observer-only telemetry for the default-off expansion experiments;
-    /// agents without the instrument return `None`.
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        None
-    }
-
     /// Write this agent's reasoning into an observer's log.
     ///
     /// Every seat at a watched table is handed a handle on the *same*
@@ -810,10 +750,6 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
 
     fn review_census(&self) -> Option<crate::strategic::ReviewCensus> {
         (**self).review_census()
-    }
-
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        (**self).expansion_census()
     }
 
     fn attach_journal(&mut self, journal: Journal) {
@@ -3046,16 +2982,6 @@ pub struct BasicAi {
     /// source no longer on the board stops counting. Empty with the gene
     /// off. See `advanced/guns_stay_out_of_reach.rs`.
     unit_lethal_blows: HashMap<u32, HashMap<Pos, Vec<(u32, f64)>>>,
-    /// Melee units the ancient-rush lane wants in hand, or 0 when no rush is
-    /// running. Set once a turn by `AdvancedAi` from its strategic plan.
-    ///
-    /// The standing-army target is `mil_per_city * n_cities`, and
-    /// `mil_per_city` defaults to 1.0 — so a two-city empire wants two
-    /// military units, which is what `rush_census` measures it fielding
-    /// (2.5 melee at turn 50, 1.1 of them near any rival capital). A siege
-    /// needs four. Without this floor the rush plans a war it never builds
-    /// the army for, which is the failure the census caught.
-    pub(crate) rush_military_floor: usize,
     /// Discount motionless Settlers from the expansion gate's in-flight test.
     /// The Civilization VI bridge turns this on; native tournament games leave
     /// it off so their recorded ladders and the frozen `advanced_v1` rating
@@ -4330,7 +4256,6 @@ impl BasicAi {
             frame_own_tiles: HashMap::new(),
             gun_lethal_tiles: HashMap::new(),
             unit_lethal_blows: HashMap::new(),
-            rush_military_floor: 0,
             settler_strand_discount: false,
             settler_backlog_brake: false,
             delegated_wanderer_hold: false,

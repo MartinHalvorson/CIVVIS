@@ -59,7 +59,7 @@ def style() -> str:
 
 
 class ThePage(unittest.TestCase):
-    def test_it_is_under_charts_before_project_chronology_and_general_and_ringed(self):
+    def test_it_is_the_last_page_under_charts_and_ringed(self):
         self.assertIn("<title>Unreviewed Gen AI Charts · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
@@ -69,19 +69,22 @@ class ThePage(unittest.TestCase):
         # Chronology was put after it (operator: "add a project chronology
         # to charts/ at the end for now").
         # And General after that on 2026-12-11 ("Add the live charts for
-        # these over time a new chart/General").
-        self.assertEqual(names[-3:], [("./", "Unreviewed Gen AI Charts"), ("../project-chronology/", "Project Chronology"),
-                                      ("../general/", "General")])
+        # these over time a new chart/General"). The last again since
+        # 2026-12-20, after Project Chronology
+        # (operator: "lets move tournaments under charts/. please
+        # reorder: general, elo rankings, tournaments, win analytics, civ
+        # analytics, civvis ai interpretability, civvis performance, project
+        # chronology, less refined gen ai charts").
+        self.assertEqual(names[-2:], [("../project-chronology/", "Project Chronology"), ("./", "Unreviewed Gen AI Charts")])
         self.assertEqual(
             [name for _, name in names],
-            ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
-             "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology", "General"],
+            ["General", "ELO Rankings", "Tournaments", "Win Analytics", "Civ Analytics", "Civ AI Interpretability",
+             "CIVVIS Performance", "Project Chronology", "Unreviewed Gen AI Charts"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
-        # Civ Analytics since Civ AI Interpretability went under ELO Rankings
-        # (2026-12-10).
-        self.assertIn('<a class="site-link" href="../civ-analytics/" ', nav)
+        # General since 2026-12-20 (Civ Analytics from 2026-12-10).
+        self.assertIn('<a class="site-link" href="../general/" ', nav)
 
     def test_it_opens_on_one_line(self):
         intro = re.search(r'<p class="intro">\s*(.*?)\s*</p>', PAGE, re.S)[1]

@@ -76,6 +76,14 @@ RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
 # channel), and nothing a result of ours publishes is written: no ladder row,
 # no ledger publish, and no win is ever claimed, so no victory film is held.
 #
+# ★ IT IS COUNTED, THOUGH (operator 2026-12-20: "Firaxis self-play should
+# represent the previous potential speed/ability of self-play games within
+# firaxis. say like 6 firaxis ais competing in a hotseat game or whatever").
+# A finished one puts one line on the automated testing record
+# (`hotseat_testing_ledger.py record`, `record_self_play_in_background`): a
+# table with no CIVVIS seat, and how long it took. The website's Firaxis
+# self-play row counts those lines. No rating reads that file.
+#
 # ★ ITS RUNS LIVE BESIDE `control/`, NOT IN IT. Everything that reads the
 # lane's games finds them by listing `control/`: the ledger's sync
 # (`civ6_ladder.py`, `*/summary.json`), the mirror's follower, the desktop
@@ -9933,6 +9941,8 @@ def _play(args: argparse.Namespace) -> int:
               f"{reading['final_turn']}: {reading['play_seconds']} s from the first "
               f"turn, {reading['run_seconds']} s the whole run; "
               f"{run_dir / 'summary.json'}", flush=True)
+        if reading["outcome"]:
+            record_self_play_in_background(run_dir)
         return 0 if reading["outcome"] else 1
 
     # The ladder records itself. This used to be a by-hand step, and the
@@ -9963,6 +9973,34 @@ def _play(args: argparse.Namespace) -> int:
     if outcome.get("kind") == "victory" and outcome.get("team") == outcome.get("local_team"):
         return 0
     return 1
+
+
+def record_self_play_in_background(run_dir: Path) -> subprocess.Popen | None:
+    """Count a finished Firaxis self-play game, without holding the boundary.
+
+    One line on the automated testing record, which the website's Firaxis
+    self-play row counts (`hotseat_testing_ledger.py record <run_dir>`; the
+    line is `hotseat_testing_ledger.firaxis_self_play_row`'s). It is not a
+    result of ours and nothing rates a player from that file. Detached as the
+    lane's own publish below is and for its reasons: its own session, no pipe
+    to this process, a log beside the run. The record is one small file put
+    through the GitHub API, and it is idempotent: a failure is recovered by
+    running the same command again.
+    """
+    log = run_dir / "testing-record.log"
+    command = [sys.executable,
+               str(Path(__file__).resolve().with_name("hotseat_testing_ledger.py")),
+               "record", str(run_dir)]
+    try:
+        with open(log, "ab") as out:
+            return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, start_new_session=True,
+                                    close_fds=True)
+    except OSError as exc:
+        print(f"[self-play] the game could not be put on the testing record (its "
+              f"summary is on disk; `hotseat_testing_ledger.py record {run_dir}` "
+              f"will recover it): {exc}", file=sys.stderr)
+        return None
 
 
 def publish_run_in_background(run_dir: Path) -> subprocess.Popen | None:

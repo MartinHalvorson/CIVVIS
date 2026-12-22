@@ -40,7 +40,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let item = Item::Unit {
         unit: crate::name!("builder"),
@@ -58,14 +57,14 @@ fn the_reserved_builder_survives_review_and_another_uninvested_frame() {
     let mut control = g.clone();
     let mut ordinary = ai.clone();
     ordinary.builder_workforce_reservation.replace(None);
-    ordinary.advanced_production(&mut control, 0, &plan, false);
+    ordinary.advanced_production(&mut control, 0, &plan);
     assert_ne!(control.cities[&cid].queue.first(), Some(&builder));
 
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
     // Observed execution can plan again before EndTurn invests production.
     ai.reserve_higher_level_investment(&mut g, 0, &plan);
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
 }
 
@@ -75,7 +74,7 @@ fn a_previous_turns_uninvested_receipt_does_not_lock_a_builder() {
     ai.reserve_higher_level_investment(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
     g.turn += 1;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
 }
 
@@ -88,6 +87,6 @@ fn a_refused_continuation_is_not_protected_by_its_receipt() {
         .entry(cid)
         .or_default()
         .insert(Game::production_block_key(&builder));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
 }

@@ -284,7 +284,6 @@ impl AdvancedAi {
                 plan.strategy,
                 GrandStrategy::Recovery | GrandStrategy::Conquest
             )
-            || self.war_plan.is_some()
             || g.players.iter().any(|p| {
                 p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
             })

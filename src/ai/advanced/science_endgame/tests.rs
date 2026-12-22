@@ -81,7 +81,6 @@ fn assigned_domination_never_resumes_a_completed_science_launch_chain() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
 
     assert!(!ai.science_endgame_committed(&g, 0));
@@ -297,13 +296,12 @@ fn project_power_for_a_finished_station_leaves_the_other_pad_free_to_accelerate(
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.space_race_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
     assert!(g.city_is_powered(&g.cities[&a]));
     assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
     assert!(!ai.science_endgame_queue_authoritative(&g, 0, b, &project(LOGISTICS)));
     g.host_laser_power_shortfalls.clear();
@@ -494,7 +492,6 @@ fn actual_research_dispatch_skips_old_optional_branches_for_the_launch() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     AdvancedAi::targeting(VictoryTarget::Science).advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("smart_materials"));
@@ -602,7 +599,6 @@ fn completed_expedition_keeps_laser_sprint_without_victory_planning() {
             threatened_city: None,
             desired_cities: 2,
             assessed_turn,
-            rush: false,
         },
     );
     for city in [a, b] {
@@ -622,7 +618,6 @@ fn generic_production_keeps_a_fresh_laser_commitment() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn,
-        rush: false,
     };
 
     ai.space_race_production(&mut g, 0, &plan);
@@ -630,7 +625,7 @@ fn generic_production_keeps_a_fresh_laser_commitment() {
         assert_eq!(g.cities[&city].queue.first(), Some(&project(LASERS[0])));
     }
 
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     for city in [a, b] {
         assert_eq!(
             g.cities[&city].queue.first(),
@@ -811,7 +806,6 @@ fn science_research_runs_ahead_of_launch_construction() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     for tech in [
         "satellites",

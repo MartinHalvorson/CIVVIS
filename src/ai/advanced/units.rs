@@ -1213,11 +1213,6 @@ impl AdvancedAi {
                 return acted;
             }
         }
-        if let Some(acted) = self.timed_war_objective_step(g, pid, uid) {
-            self.ordering(OrderStep::WarObjective);
-            self.force_groups_dirty |= acted;
-            return acted;
-        }
         if !unwanted_settler_adjacent && !holding_threatened_city {
             if let Some(acted) = self.domination_upgrade_return_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::UpgradeReturn);
@@ -1502,10 +1497,6 @@ impl AdvancedAi {
                 self.ordering(OrderStep::DefendHold);
                 return acted;
             }
-            if let Some(acted) = self.war_return_home_step(g, pid, uid) {
-                self.ordering(OrderStep::Staging);
-                return acted;
-            }
             if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
                 self.ordering(OrderStep::DefendHold);
                 return acted;
@@ -1627,15 +1618,6 @@ impl AdvancedAi {
         if (self.victory_planning || self.objective_board) && self.force_groups_dirty {
             self.rebuild_force_groups(g, pid, plan);
             self.force_groups_dirty = false;
-        }
-        // A live rush executes its own siege. See `rush_siege_step`: the
-        // general force-group heuristics assemble the stack correctly and then
-        // will not put it on the city's ring, and four attempts to make them
-        // do so each measured worse.
-        if let Some(acted) = self.rush_siege_step(g, pid, uid, plan) {
-            self.ordering(OrderStep::RushSiege);
-            self.force_groups_dirty = true;
-            return acted;
         }
         // `siege-train` / `anvil`: a force whose objective is a city — an
         // enemy city to take, a city of ours to hold — plays the doctrine for

@@ -54,7 +54,6 @@ fn peace_plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 170,
-        rush: false,
     }
 }
 
@@ -135,7 +134,6 @@ fn a_domination_land_war_sends_spare_cavalry_raiding() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 170,
-            rush: false,
         };
         match case {
             "campaign" => {}
@@ -195,7 +193,6 @@ fn an_investing_siege_keeps_its_cavalry_from_the_raid() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 170,
-            rush: false,
         };
         let raiders = ai.plan_air_surge_raids(&mut g, 0, &plan, &BTreeSet::new());
         assert_eq!(
@@ -294,7 +291,6 @@ fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let raids = ai.plan_air_surge_raids(&mut g, 0, &campaign, &BTreeSet::new());
     assert!(

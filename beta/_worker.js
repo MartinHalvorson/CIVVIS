@@ -4,8 +4,9 @@
 //
 //   /              the STABLE lane — the promoted build, deliberately chosen:
 //                  the viewer at /, the landing page at /home, the pages of
-//                  Charts/ under /charts, Tournaments at /tournaments,
-//                  the native binaries at /download
+//                  Charts/ under /charts (Tournaments among them since
+//                  2026-12-20, at /charts/tournaments; /tournaments
+//                  forwards there), the native binaries at /download
 //   /test/...      the HEAD lane — the same pages, republished automatically
 //                  from the latest main: /test, /test/home, /test/download
 //
@@ -505,7 +506,10 @@ const PAGE_ADDRESS =
 // experiments") and its address followed the name, to /experiments, and on
 // 2026-11-26 it took its name and its address back once more (operator:
 // "change experiments back to tournaments"). So /experiments is one more
-// address it has left, and /tournaments is where it is.
+// address it has left, and /tournaments was where it was until 2026-12-20,
+// when it became a page of Charts/ (operator: "lets move tournaments under
+// charts/") and its address followed the list once more, to
+// /charts/tournaments. So /tournaments is an address it has left as well.
 //
 // AI Interpretability was named Civ AI Interpretability on 2026-11-24
 // (operator: "please change AI interpretability to "Civ AI
@@ -525,6 +529,7 @@ const MOVED = {
   "charts/ai-interpretability": "charts/civ-ai-interpretability",
   experiments: "tournaments",
   "auto-tourneys": "tournaments",
+  tournaments: "charts/tournaments",
   "charts/random-ai-charts": "charts/unreviewed-gen-ai-charts",
 };
 
@@ -534,10 +539,12 @@ const MOVED = {
 // 2026-11-26. A lane pinned to a revision from in between has the page at
 // the address it had then, and the address the page went back to forwards
 // to it, as it did then: the front page, until the name is promoted, has the
-// page at /experiments. This is asked of the address an address's moves end
-// at, once the lane has the page at none of them, so /auto-tourneys reaches
-// /experiments in such a lane as well. Once no lane can be pinned to such a
-// revision the entry can go.
+// page at /experiments. This is asked of every address on the way an
+// address's moves take (the address asked first), once the lane has the
+// page at none of them, so /auto-tourneys reaches /experiments in such a
+// lane as well. Until 2026-12-20 it was asked only of the address the moves
+// end at, which was the address gone back to; the page has moved on from it
+// since. Once no lane can be pinned to such a revision the entry can go.
 const BETWEEN = {
   tournaments: ["auto-tourneys", "experiments"],
 };
@@ -638,8 +645,8 @@ async function simulatorAnswer(request, env, url) {
 /// An address the lane does not list is then one of three things. An address
 /// its page has left (`MOVED`) forwards to the page, when this lane has the
 /// page at an address it moved to since: the first one it lists, following
-/// the moves in order, or else at one it had in between two stays at the
-/// address the moves end at (`BETWEEN`). A folder of the site list (`/charts`) opens the first page the
+/// the moves in order, or else at one it had in between two stays at an
+/// address on the way (`BETWEEN`). A folder of the site list (`/charts`) opens the first page the
 /// lane lists in it, as Charts/ does in the list itself: the folder has no
 /// page of its own. Anything else is a page the lane does not have.
 async function pageAnswer(request, env, url) {
@@ -658,6 +665,7 @@ async function pageAnswer(request, env, url) {
   }
   if (!Array.isArray(pages) || pages.includes(name)) return null;
   let now = name;
+  const way = [name];
   if (Object.hasOwn(MOVED, name)) {
     // Move by move, to the first address this lane has the page at. No
     // address is in the table twice over (a test holds it to that), so the
@@ -665,12 +673,14 @@ async function pageAnswer(request, env, url) {
     for (let moves = 0; Object.hasOwn(MOVED, now) && moves < 16; moves += 1) {
       now = MOVED[now];
       if (pages.includes(now)) return { moved: `${lane}/${now}/` };
+      way.push(now);
     }
   }
-  // Or the lane is from days between two stays at the address the moves end
-  // at (the address asked, when it has none): the page is where it was then.
-  if (Object.hasOwn(BETWEEN, now)) {
-    const away = BETWEEN[now].find((page) => pages.includes(page));
+  // Or the lane is from days between two stays at an address on the way
+  // (the address asked first): the page is where it was then.
+  const back = way.find((address) => Object.hasOwn(BETWEEN, address));
+  if (back !== undefined) {
+    const away = BETWEEN[back].find((page) => pages.includes(page));
     return away ? { moved: `${lane}/${away}/` } : { absent: true };
   }
   if (now !== name) return { absent: true };

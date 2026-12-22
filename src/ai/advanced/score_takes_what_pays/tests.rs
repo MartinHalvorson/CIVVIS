@@ -83,7 +83,6 @@ fn conquest_plan(city: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 10,
         assessed_turn: 60,
-        rush: false,
     }
 }
 

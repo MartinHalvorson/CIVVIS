@@ -33,7 +33,6 @@
 //! - The Tagma timing takes the plan to Conquest.
 //! - It is a `military_civ`: Conquest from t35 at 1.1 times the strongest
 //!   rival.
-//! - The timed war is withheld while the kit is live.
 //! - Apostles evangelize Conquest beliefs.
 //! - Conquest prepends the Chivalry civics to the policy road.
 //!

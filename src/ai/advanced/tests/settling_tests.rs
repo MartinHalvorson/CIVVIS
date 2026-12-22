@@ -907,7 +907,6 @@ fn blocked_land_settler_links_to_one_escort_and_the_escort_leads() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert_eq!(
         ai.settler_escort_step(&mut game, 0, escort, &plan),
@@ -2685,7 +2684,6 @@ fn moving_escort_cannot_keep_a_stalled_settlement_target_forever() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     for attempt in 0..SETTLER_STALL_LIMIT {
         for unit in [settler, escort] {
@@ -2809,7 +2807,6 @@ fn escorted_settler_does_not_follow_its_leader_into_a_visible_capture_envelope()
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let before = game.units[&escort].pos;
     assert!(ai
@@ -3475,7 +3472,6 @@ fn an_owner_with_no_legal_step_releases_the_decision_and_parks_the_site() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
     ai.settler_targets.insert(settler, unroutable);
     ai.builder_targets.insert(builder, home);

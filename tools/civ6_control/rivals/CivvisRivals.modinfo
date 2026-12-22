@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="3">
+  <Properties>
+    <Name>CIVVIS Rivals</Name>
+    <Teaser>Face five CIVVIS playbooks in a regular game of Civilization VI.</Teaser>
+    <Description>Start a new single-player or local Hot Seat game with computer opponents. After a computer turn, open Reports → CIVVIS Rivals to check the connection and explore each playbook. Choose a lineup in Advanced Setup. No separate app or downloads required.</Description>
+    <Authors>CIVVIS</Authors>
+    <EnabledByDefault>1</EnabledByDefault>
+    <CompatibleVersions>1.2,2.0</CompatibleVersions>
+    <AffectsSavedGames>1</AffectsSavedGames>
+  </Properties>
+  <FrontEndActions>
+    <UpdateDatabase id="CivvisRivalsOptions">
+      <File>CivvisSetup.sql</File>
+    </UpdateDatabase>
+  </FrontEndActions>
+  <InGameActions>
+    <UpdateDatabase id="CivvisRivalsStrategies">
+      <Properties><LoadOrder>900</LoadOrder></Properties>
+      <File>CivvisPriorities.sql</File>
+    </UpdateDatabase>
+    <AddGameplayScripts id="CivvisRivalsAI">
+      <File>CivvisRivals.lua</File>
+    </AddGameplayScripts>
+    <AddUserInterfaces id="CivvisRivalsReport">
+      <Properties><Context>InGame</Context></Properties>
+      <File>CivvisReport.xml</File>
+    </AddUserInterfaces>
+  </InGameActions>
+  <Files>
+    <File>CivvisSetup.sql</File>
+    <File>CivvisPriorities.sql</File>
+    <File>CivvisRivals.lua</File>
+    <File>CivvisReport.xml</File>
+    <File>CivvisReport.lua</File>
+  </Files>
+</Mod>

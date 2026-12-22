@@ -74,18 +74,18 @@ say "--- checking ---"
 # of every branch below would otherwise bring them, and since 2026-12-13 (the
 # logs written again) that is 34 GB for a clone that holds the old ones.
 # `fetch_ledger_without_logs` in tools/civvis_collab.py is the same step and says
-# why. A failure here is left to the fetch below.
+# why. Keep the ledger excluded below even if this request fails.
 if ! git -C $REPO config --get remote.origin-ledger.url >/dev/null; then
   git -C $REPO config remote.origin-ledger.url "$(git -C $REPO config --get remote.origin.url)"
   git -C $REPO config remote.origin-ledger.skipFetchAll true
 fi
 git -C $REPO -c gc.auto=0 fetch -q --no-tags --filter=blob:none origin-ledger \
   '+refs/heads/ledger:refs/remotes/origin/ledger' 2>>$LOG \
-  || say "ledger fetch without its logs failed; the fetch of everything may be slow"
+  || say "ledger refresh failed; keeping the previous ledger and syncing code"
 
 # One fetch for the shared object store; every worktree reads the same refs.
 # gc.auto=0 so a fetch can never fork the maintenance process that segfaults here.
-if ! git -C $REPO -c gc.auto=0 fetch -q --prune origin 2>>$LOG; then
+if ! git -C $REPO -c gc.auto=0 -c 'remote.origin.fetch=^refs/heads/ledger' fetch -q --prune origin 2>>$LOG; then
   say "FETCH FAILED -- cannot say anything about sync state"
   exit 1
 fi

@@ -37,7 +37,6 @@ impl AdvancedAi {
                 plan.strategy,
                 GrandStrategy::Science | GrandStrategy::Expansion
             )
-            && !plan.rush
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid
