@@ -420,6 +420,22 @@ class RivalsBuild(unittest.TestCase):
         path = install.MOD_SOURCE / "workshop_rivals_test.lua"
         rt.execute(path.read_text(encoding="utf-8"))
 
+    def test_a_trial_build_is_the_same_mod_and_shares_no_name(self):
+        published, trial = rivals.files(), rivals.trial_files()
+        # Every rule check, on the renamed files.
+        rt = LuaRuntime()
+        rt.globals().built = rt.table_from({**trial, "CivvisSetup.sql": published["CivvisSetup.sql"]})
+        rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
+        self.assertNotIn(rivals.MOD_ID, "".join(trial.values()))
+        self.assertFalse(published.keys() & trial.keys())
+        quoted = re.compile(r"""["'](C(?:IVVIS|ivvis|IVTRY)[A-Za-z0-9_]*)["']|ExposedMembers\.(\w+)|GameEvents\.(Civvis\w+)""")
+        shared = {name for payload in (published,) for text in payload.values()
+                  for found in quoted.findall(text) for name in found if name} & {
+                  name for text in trial.values() for found in quoted.findall(text) for name in found if name}
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK"}, "one lineup setting reaches both")
+        self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
+                         "one build, one stamp")
+
 
 class NativeLists(unittest.TestCase):
     def test_ruleset_filter_and_special_replacements(self):
@@ -453,6 +469,10 @@ class NativeLists(unittest.TestCase):
             """)
             db.executemany("INSERT INTO Types(Type) VALUES (?)", [(key,) for key in available])
             db.executescript(priorities.sql())
+            # A trial build's rows go in beside the published ones.
+            db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
+            self.assertEqual(*(db.execute(f"SELECT count(*) FROM AiFavoredItems WHERE ListType GLOB '{name}_*'").fetchone()
+                               for name in ("CIVVIS", "CIVTRY")))
             items = dict(db.execute("SELECT Item, Value FROM AiFavoredItems WHERE ListType GLOB 'CIVVIS_*'"))
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)
