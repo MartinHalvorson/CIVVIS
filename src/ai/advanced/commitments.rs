@@ -1423,8 +1423,14 @@ impl AdvancedAi {
         // this pass with the movement it has left. Whatever refuses its next
         // step now (a tile that costs more than the point it kept, a retread)
         // answers for the end of this turn's move, not for the road: it keeps
-        // the decision and walks on next turn.
-        let walked = g.units[&uid].moves_left < g.unit_max_moves(uid);
+        // the decision and walks on next turn. Read from the host's own
+        // allowance, which a native board does not have: there a unit that
+        // moved is marked acted and never gets here.
+        let walked = g
+            .host_unit_facts
+            .get(&uid)
+            .and_then(|facts| facts.max_moves)
+            .is_some_and(|full| g.units[&uid].moves_left < full);
         let route_step = g
             .route_step(uid, site, 0)
             .filter(|next| g.can_move(uid, *next));

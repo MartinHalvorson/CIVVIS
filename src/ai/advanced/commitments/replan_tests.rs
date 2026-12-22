@@ -130,6 +130,13 @@ fn an_owner_short_of_movement_on_a_later_frame_keeps_its_destination() {
             Kind::Settle => ai.settler_targets.get(&uid) == Some(&site),
             _ => ai.builder_targets.get(&uid) == Some(&site),
         };
+        std::sync::Arc::make_mut(&mut g.host_unit_facts).insert(
+            uid,
+            crate::game::HostUnitFacts {
+                max_moves: Some(2.0),
+                ..Default::default()
+            },
+        );
         g.units.get_mut(&uid).unwrap().moves_left = 0.5;
         assert_eq!(
             g.route_step(uid, site, 0).map(|step| g.can_move(uid, step)),

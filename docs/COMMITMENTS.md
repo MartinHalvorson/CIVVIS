@@ -385,8 +385,9 @@ route step" and parked the destination for six turns. Replaying 40 live games
 against RHAI v5 through the decider that played them, turns 1–75: 260 Settler
 and 458 Builder releases for that reason, all but 4 of them on a later frame,
 and 238 of the Settlers' 568 changes of destination followed one. Such an
-owner now holds. A native unit that has moved is marked acted and never
-reaches the pass, so no native screen could see this.
+owner now holds, read from the host's exported movement allowance. A native
+unit that has moved is marked acted and a native board has no such allowance,
+so no native screen could see this and no native game changes.
 
 **Same twelve maps, gene off → on** (same seeds; a gene that changes a
 decision changes the game, so these are magnitudes, not a paired test):
