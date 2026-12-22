@@ -65,4 +65,28 @@ assert(active("1,3", "abc") == OWN .. ",other", "a test game reports it")
 assert(active("1,3", "abc", true) == "other", "it sits out a trial against the stock AI")
 assert(active("1,3", "abc", true, "2,4,5") == OWN .. ",other", "and is reported when it plays the rest")
 
+-- What a turn row says of a seat: the plan of the build under test, the plan of
+-- the published copy beside it, and the job, read where each build saves them.
+local reading = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-\nend\n)"))
+local function row(trial, saved)
+	local env = setmetatable({
+		try = function(fn, fallback) local ok, v = pcall(fn); if ok then return v end; return fallback end,
+		cfg = { AiFixTrial = trial }, CivvisSelfPlay = {},
+	}, { __index = _G })
+	local set = assert(loadstring(reading)); setfenv(set, env); set()
+	local out = {}
+	env.CivvisSelfPlay.measure(out, { GetProperty = function(_, key) return saved[key] end })
+	return out
+end
+local both = {
+	CivvisRivalsMemory1 = "holy|holy|0|0", CivvisRivalsHistory1 = "9:FOUND/-,2:SCORE/-",
+	CivvisTrialRivalsMemory1 = "moonshot|moonshot|0|0", CivvisTrialRivalsHistory1 = "40:CAMPUS/EXPAND,2:CAMPUS/-",
+}
+local one = row(nil, both)
+assert(one.fix == "holy|holy|0|0" and one.fix_rest == nil and one.fix_job == "FOUND/-")
+one = row(true, both)
+assert(one.fix == "moonshot|moonshot|0|0" and one.fix_rest == "holy|holy|0|0" and one.fix_job == "CAMPUS/EXPAND")
+one = row(true, {})
+assert(one.fix == nil and one.fix_rest == nil and one.fix_job == nil, "a stock seat has no plan and no job")
+
 print("AI fix seat checks passed")
