@@ -1142,7 +1142,7 @@
       document.getElementById("elo-over-time-note").textContent =
         "An agent\u2019s line steps at each published fit of the simulator\u2019s rating tables (" + count(view.fits)
         + " so far with the Diplomatic victory " + side + ") and holds until the next. A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
-        + (firaxis ? firaxis.days : 7) + " days before it, drawn when they number at least three; the levels are rated from "
+        + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
         + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all. Hover a name in the key to pick its line out.";
     };
     const drawn = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);
