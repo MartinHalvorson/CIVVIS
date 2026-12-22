@@ -938,6 +938,31 @@ else
   echo "   npx is not installed; publishing the viewer scripts as written"
 fi
 
+# The scripts the page names are compiled while they download. A browser
+# compiles a script's functions one at a time, each on the page's own thread
+# the first time it is called, and a visit's first world calls 1,250 of them:
+# 38 ms of the freeze in which that world is drawn, four times that on a slow
+# computer. This line, the first of a script, has Chrome (136 and on) compile
+# all of them on another thread as the script comes in, 21 ms more there and
+# 31 ms less here; other browsers read a comment. The longest freeze of a visit
+# went from 781 to 710 ms with the processor held to a quarter, on first visits
+# and return visits alike (docs/VIEWER_SMOOTHNESS.md). A script the page writes
+# a tag for later (`data-lazy-script`) is left as it is: most visits never run
+# it. After the minifier, which would take the line out with the comments, and
+# before cache_bust.py reads what the files hold.
+python3 - "$out" <<'PY'
+import pathlib, re, sys
+
+out = pathlib.Path(sys.argv[1])
+HINT = "//# allFunctionsCalledOnLoad\n"
+page = (out / "index.html").read_text(encoding="utf-8")
+for name in dict.fromkeys(re.findall(r'<script src="(assets/[^"?#]+\.js)"></script>', page)):
+    script = out / name
+    text = script.read_text(encoding="utf-8")
+    if not text.startswith(HINT):
+        script.write_text(HINT + text, encoding="utf-8")
+PY
+
 # The landing and download pages are lane content too, so the same rule
 # holds: every link between pages stays inside the lane. Head's sources are
 # authored lane-relative already; these needles translate OLDER pinned

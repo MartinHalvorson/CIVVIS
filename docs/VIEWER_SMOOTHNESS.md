@@ -298,6 +298,45 @@ Alternatives considered and set aside on 2026-11-29:
 - Letting the standings or minimap trail the map by a frame on slow machines: breaks the complete-frame rule.
 - Letting the 2D ink lag the turning globe: the globe's surface moves 0.8-1.6 device px a frame at the default spin, enough for units to shimmer against the borders.
 
+### The page's code compiles while it downloads (2026-12-22)
+
+A browser compiles a script's functions one at a time, on the page's own
+thread, the first time each is called. A visit's first world calls 1,250 of
+them, nearly all inside the freeze in which that world is drawn. The first line
+of every script the page names is now `//# allFunctionsCalledOnLoad`, put there
+by `beta/publish.sh` after the minifier: Chrome (136 and on) then compiles the
+whole script on another thread while it comes in. Other browsers read a comment.
+
+| thread, at full speed | before | after |
+|---|---|---|
+| the page's own | 38 ms | 7 ms |
+| the background's (parsing and compiling) | 45 ms | 66 ms |
+
+So the work is about the same in all, and none of it is hidden from a slow
+computer: its page thread is spared four times 31 ms and its background thread
+is asked for four times 21 while the download is still arriving.
+
+The published scripts from a local copy of `/test`, processor held to a quarter,
+the browser closed and opened again between visits, six visits of each in turn:
+
+| | before | after |
+|---|---|---|
+| longest freeze of the visit | 781 ms | 710 ms |
+| all long tasks | 1,574 ms | 1,467 ms |
+| first world | 1,448 ms | 1,369 ms |
+
+The first visit and the five after it all gained. Those runs had the line on
+the three largest scripts; five visits of each with it on all of them measured
+the same, and all of them is the simpler rule. The memory the page's code
+takes did not grow by anything these runs could tell. `app_debugger.js`, which
+the page writes a tag for only on the pages that run it, is left as it was.
+
+The engine has the same cost and no such line. A first visit compiles 4,700 of
+its functions as they are called, 186 ms on the engine's thread at full speed,
+most of it before the first world. WebAssembly's hint for it
+(`metadata.code.compilation_priority`) is still behind an experiment flag in
+Chrome 157.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
