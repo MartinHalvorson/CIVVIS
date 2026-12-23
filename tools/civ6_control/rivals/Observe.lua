@@ -373,6 +373,17 @@ local function spaceRace(s, player, stats)
         return row and read(stats, "GetNumProjectsAdvanced", 0, row.Index) > 0
     end
     s.launched = completed("PROJECT_LAUNCH_EXOPLANET_EXPEDITION")
+    -- The Mars project differs by ruleset. A free technology can skip
+    -- prerequisites, and the shuffled tree has no fixed route to follow.
+    local mars = GameInfo.Projects.PROJECT_LAUNCH_MARS_BASE or GameInfo.Projects.PROJECT_LAUNCH_MARS_HYDROPONICS
+    if mars and mars.PrereqTech == "TECH_NANOTECHNOLOGY" and not s.launched then
+        local shuffled = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER")
+        s.needsMaterials = (not shuffled or tonumber(shuffled) == 0)
+            and trained(player, "TECH_SATELLITES")
+            and trained(player, "TECH_NANOTECHNOLOGY") == false
+            and trained(player, "TECH_COMPOSITES") == false
+            and read(stats, "GetNumProjectsAdvanced", 0, mars.Index) == 0
+    end
     if s.launched then
         s.needsTech = not trained(player, "TECH_OFFWORLD_MISSION")
     elseif completed("PROJECT_LAUNCH_MARS_BASE") then

@@ -441,6 +441,18 @@ class RivalsBuild(unittest.TestCase):
 
 
 class NativeLists(unittest.TestCase):
+    def test_space_research_covers_the_prerequisites_for_nanotechnology(self):
+        techs = json.loads((rivals.DATA / "techs.json").read_text(encoding="utf-8"))
+        # A late technology can be beyond the reach of a scored research
+        # choice. Check the intermediate steps against the technology tree.
+        support = priorities.PRIORITIES["MATERIALS"]
+        self.assertEqual(set(support), {"Technologies"})
+        steps = (*support["Technologies"], "NANOTECHNOLOGY")
+        self.assertEqual(steps[0], "COMBUSTION")
+        for prereq, goal in zip(steps, steps[1:]):
+            self.assertEqual(techs[goal.lower()]["requires"], [prereq.lower()])
+        self.assertIn("NANOTECHNOLOGY", priorities.PRIORITIES["RESEARCH"]["Technologies"])
+
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))
         available = set()
@@ -476,6 +488,16 @@ class NativeLists(unittest.TestCase):
             db.executescript(rivals.trial_files()["CivvisTrialPriorities.sql"])
             self.assertEqual(*(db.execute(f"SELECT count(*) FROM AiFavoredItems WHERE ListType GLOB '{name}_*'").fetchone()
                                for name in ("CIVVIS", "CIVTRY")))
+            for name in ("CIVVIS", "CIVTRY"):
+                research = db.execute("""
+                    SELECT System, Item, Value FROM Strategy_Priorities
+                    JOIN AiLists USING(ListType) JOIN AiFavoredItems USING(ListType)
+                    WHERE StrategyType=?
+                """, (name + "_MATERIALS",))
+                self.assertCountEqual(research, [
+                    ("Technologies", "TECH_" + item, 0)
+                    for item in priorities.PRIORITIES["MATERIALS"]["Technologies"]
+                ])
             items = dict(db.execute("SELECT Item, Value FROM AiFavoredItems WHERE ListType GLOB 'CIVVIS_*'"))
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)

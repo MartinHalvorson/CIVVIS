@@ -494,6 +494,77 @@ local function spaceMilestones()
 end
 spaceMilestones()
 
+-- A leader who earned Nanotechnology directly can skip the usual prerequisites.
+-- Ask only for technologies that still lead somewhere on the normal tech tree.
+local function marsMaterials()
+    local row = world("moonshot")
+    row:addCity()
+    local has = {[7]=true}
+    row.p.tech.HasTech = function(_, i) return has[i] == true end
+    row.info.Technologies.TECH_SATELLITES = {Index=8}
+    row.info.Technologies.TECH_NANOTECHNOLOGY = {Index=9}
+    row.info.Technologies.TECH_COMPOSITES = {Index=10}
+    local mars = {Index=10, PrereqTech="TECH_NANOTECHNOLOGY"}
+    row.info.Projects.PROJECT_LAUNCH_MARS_BASE = mars
+    assert(row:active(1,"PORT") and not row:active(1,"MATERIALS"), "get Satellites first")
+    has[8] = true
+    row:next()
+    assert(row:active(1,"PORT") and row:active(1,"MATERIALS"))
+    row.info.Districts[4] = {DistrictType="DISTRICT_SPACEPORT"}
+    row.p.districts = {{GetType=constant(4)}}
+    row:next()
+    assert(row:active(1,"LAUNCH") and row:active(1,"MATERIALS"))
+    row.p.stats.GetNumProjectsAdvanced = function(_, i) return i==9 and 1 or 0 end
+    row:load()
+    row:next()
+    assert(row:active(1,"RESEARCH") and row:active(1,"MATERIALS"), "Moon complete, still need Mars")
+    has[10] = true
+    row:next()
+    assert(row:active(1,"RESEARCH") and not row:active(1,"MATERIALS"), "Composites already known")
+    has[10],has[9] = nil,true
+    row:next()
+    assert(row:active(1,"LAUNCH") and not row:active(1,"MATERIALS"), "free Nanotechnology")
+    has[9] = nil
+    row.p.stats.GetNumProjectsAdvanced = function(_, i) return i==10 and 1 or 0 end
+    row:next()
+    assert(not row:active(1,"MATERIALS"), "Mars already complete")
+    row.p.stats.GetNumProjectsAdvanced = constant(0)
+    local gc = row.env.GameConfiguration
+    local get = gc.GetValue
+    for _,flag in ipairs({true,1,"1"}) do
+        gc.GetValue = function(k)
+            if k=="GAMEMODE_TREE_RANDOMIZER" then return flag end
+            return get(k)
+        end
+        row:load()
+        row:next()
+        assert(not row:active(1,"MATERIALS"), "Tech and Civic Shuffle")
+    end
+    gc.GetValue = get
+    row.info.Projects.PROJECT_LAUNCH_MARS_BASE = nil
+    row:load()
+    row:next()
+    assert(not row:active(1,"MATERIALS"), "no Mars project")
+    row.info.Projects.PROJECT_LAUNCH_MARS_HYDROPONICS = mars
+    row:next()
+    assert(row:active(1,"LAUNCH") and row:active(1,"MATERIALS"), "original Mars module")
+    row.p.properties.CivvisRivalsMemory1 = "tourist|tourist|1|0"
+    row:next()
+    assert(row:active(1,"STAGE") and not row:active(1,"MATERIALS"), "stay with a cultural plan")
+    row.p.properties = {}
+    mars.PrereqTech = "TECH_CUSTOM"
+    row:next()
+    assert(not row:active(1,"MATERIALS"), "custom project requirement")
+    mars.PrereqTech = "TECH_NANOTECHNOLOGY"
+    row.p.GetTreasury = constant({GetGoldBalance=constant(1), GetGoldYield=constant(1), GetTotalMaintenance=constant(5)})
+    row:next()
+    assert(row:active(1,"CREDIT") and not row:active(1,"MATERIALS"))
+    row.p.districts[2] = {GetType=constant(3),GetDamage=constant(30)}
+    row:next()
+    assert(row:active(1,"GUARD") and not row:active(1,"MATERIALS"))
+end
+marsMaterials()
+
 local function availableCapacity()
     local row = world("tourist")
     row.turn=140

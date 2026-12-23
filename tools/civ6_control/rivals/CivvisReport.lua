@@ -26,7 +26,7 @@ local names = {
     CONGRESS = "Compete in Congress", STATUE = "Pursue the Statue of Liberty",
     MUSTER = "Assemble an army", SIEGE = "Press for capitals", AIR = "Build an air force",
     SCORE = "Build for score", EXPAND = "Settle", GUARD = "Defend cities", TRADE = "Fill trade routes",
-    SCREEN = "Reinforce defenses",
+    SCREEN = "Reinforce defenses", MATERIALS = "Research materials for Mars",
     CREDIT = "Restore income", FLEET = "Protect the coast", DENY_SPACE = "Train spies",
     DENY_FAITH = "Resist conversion", DENY_TOUR = "Defend culture", DENY_VOTE = "Contest the vote",
 }
@@ -43,6 +43,7 @@ local reasons = {
     INDUSTRY = "A research base is ready. Production is the next bottleneck.",
     PORT = "Rocketry is ready. Build or restore a working Spaceport.",
     RESEARCH = "The next step in the space race needs a technology. Increase science output.",
+    MATERIALS = "Satellites are ready. Research the technologies leading to Nanotechnology for Mars.",
     LAUNCH = "A Spaceport is ready. Prioritize launch projects over new wonders.",
     LASER = "The expedition is in flight. Laser projects can speed its arrival.",
     ENVOYS = "Build influence with city-states before the first votes.",

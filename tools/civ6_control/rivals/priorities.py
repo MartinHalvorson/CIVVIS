@@ -198,6 +198,11 @@ PRIORITIES = {
         "PseudoYields": {"SPACE_RACE": 100, "WONDER": -60, "UNIT_SETTLER": -65},
         "Projects": ("TERRESTRIAL_LASER", "ORBITAL_LASER"),
     },
+    # The space plan already favors Nanotechnology. Give research a
+    # nearer target when the Mars technology is still out of reach.
+    "MATERIALS": {
+        "Technologies": ("COMBUSTION", "PLASTICS", "SYNTHETIC_MATERIALS", "COMPOSITES"),
+    },
 }
 
 PREFIXES = {

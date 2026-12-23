@@ -196,9 +196,10 @@ end
 local function response(s, lane, job, guardUntil, screen)
     if s.age < guardUntil then return "GUARD" end
     if s.bankrupt then return "CREDIT" end
-    if job == "STATUE" or job == "PORT" or job == "RESEARCH" or job == "LAUNCH" or job == "LASER" then
-        return nil
+    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then
+        return s.needsMaterials and "MATERIALS" or nil
     end
+    if job == "STATUE" or job == "LASER" then return nil end
     if screen then return "SCREEN" end
     local answer = counter(s, lane)
     if answer then return answer end
