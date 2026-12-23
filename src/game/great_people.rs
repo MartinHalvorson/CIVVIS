@@ -558,6 +558,37 @@ impl GpActivationBlocker<'_> {
     }
 }
 
+/// What a Great Person leaves on the whole empire for good, and the counter
+/// that keeps it.
+const LASTING_EFFECTS: [(&str, &str); 11] = [
+    ("campus_tourism", "great_person:campus_tourism"),
+    (
+        "industrial_zone_tourism",
+        "great_person:industrial_zone_tourism",
+    ),
+    ("oil_per_turn", "great_person:oil_per_turn"),
+    (
+        "strategic_destination_trade_gold",
+        "great_person:strategic_destination_trade_gold",
+    ),
+    (
+        "naval_flanking_bonus_pct",
+        "great_person:naval_flanking_bonus_pct",
+    ),
+    (
+        "naval_ranged_production_pct",
+        "great_person:naval_ranged_production_pct",
+    ),
+    ("libraries_science", "great_person:library_science"),
+    ("universities_science", "great_person:university_science"),
+    ("research_labs_science", "great_person:research_lab_science"),
+    (
+        "space_race_production_pct",
+        "great_person:space_race_production_pct",
+    ),
+    ("workshops_culture", "great_person:workshop_culture"),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct GpMarketCacheKey {
     rules_ptr: usize,
@@ -2039,6 +2070,25 @@ impl Game {
         self.check_religious_victory();
     }
 
+    /// Give a live seat the lasting bonuses of the people it has used, by name.
+    /// Native recruitment adds them one at a time; a board rebuilt from the
+    /// host is told who they were, and may be told again every turn.
+    pub(crate) fn set_used_great_people(&mut self, pid: usize, used: &BTreeSet<String>) {
+        for (effect, counter) in LASTING_EFFECTS {
+            let total: f64 = used
+                .iter()
+                .filter_map(|name| self.rules.great_people.get(name.as_str()))
+                .filter_map(|person| person.effects.get(effect))
+                .sum();
+            let counters = &mut self.players[pid].counters;
+            if total != 0.0 {
+                counters.insert(counter.to_string(), total.round() as i64);
+            } else {
+                counters.remove(counter);
+            }
+        }
+    }
+
     pub(super) fn named_great_person_effect(
         &mut self,
         pid: usize,
@@ -2087,26 +2137,7 @@ impl Game {
                 }
             }
         }
-        for (effect, counter) in [
-            ("campus_tourism", "great_person:campus_tourism"),
-            (
-                "industrial_zone_tourism",
-                "great_person:industrial_zone_tourism",
-            ),
-            ("oil_per_turn", "great_person:oil_per_turn"),
-            (
-                "strategic_destination_trade_gold",
-                "great_person:strategic_destination_trade_gold",
-            ),
-            (
-                "naval_flanking_bonus_pct",
-                "great_person:naval_flanking_bonus_pct",
-            ),
-            (
-                "naval_ranged_production_pct",
-                "great_person:naval_ranged_production_pct",
-            ),
-        ] {
+        for (effect, counter) in LASTING_EFFECTS {
             if let Some(amount) = spec.effects.get(effect) {
                 *self.players[pid]
                     .counters
@@ -2140,13 +2171,13 @@ impl Game {
             }
         }
         if let Some(amount) = spec.effects.get("tech_boosts") {
-            self.grant_random_boosts(pid, *amount as usize, true);
+            self.grant_great_person_boosts(pid, *amount as usize, spec.boost_targets.as_deref());
         }
         if let Some(amount) = spec.effects.get("modern_atomic_tech_boosts") {
-            self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 6);
+            self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 6]);
         }
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
-            self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 5);
+            self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 5]);
         }
         if spec.effects.contains_key("rocketry_boost") {
             self.grant_eureka(pid, crate::name!("rocketry"));
@@ -2158,23 +2189,6 @@ impl Game {
                 .max_by_key(|cid| self.cities[cid].pop)
             {
                 self.cities.get_mut(&cid).unwrap().production += *amount;
-            }
-        }
-        for (effect, counter) in [
-            ("libraries_science", "great_person:library_science"),
-            ("universities_science", "great_person:university_science"),
-            ("research_labs_science", "great_person:research_lab_science"),
-            (
-                "space_race_production_pct",
-                "great_person:space_race_production_pct",
-            ),
-            ("workshops_culture", "great_person:workshop_culture"),
-        ] {
-            if let Some(amount) = spec.effects.get(effect) {
-                *self.players[pid]
-                    .counters
-                    .entry(counter.to_string())
-                    .or_insert(0) += amount.round() as i64;
             }
         }
         if spec.effects.contains_key("free_library") || spec.effects.contains_key("free_university")
@@ -2474,31 +2488,30 @@ impl Game {
         }
     }
 
-    fn grant_random_tech_boosts_in_eras(
+    fn grant_great_person_boosts(
         &mut self,
         pid: usize,
         n: usize,
-        minimum_era: usize,
-        maximum_era: usize,
+        targets: Option<&crate::rules::GreatPersonBoostTargets>,
     ) {
-        for _ in 0..n {
-            let candidates: Vec<Name> = self
-                .rules
-                .techs
-                .iter()
-                .filter(|(name, tech)| {
-                    (minimum_era..=maximum_era).contains(&tech.era)
-                        && !self.players[pid].techs.contains(*name)
-                        && !self.players[pid].boosted_techs.contains(*name)
-                })
-                .map(|(name, _)| *name)
-                .collect();
-            if candidates.is_empty() {
-                return;
+        let Some(targets) = targets else {
+            self.grant_random_boosts(pid, n, true);
+            return;
+        };
+        for &tech in targets.technologies.iter().take(n) {
+            if !self.rules.techs.contains_key(tech) || self.players[pid].techs.contains(&tech) {
+                continue;
             }
-            let name = candidates[self.rng.below(candidates.len())];
-            self.grant_eureka(pid, name);
+            if targets.grant_if_boosted && self.players[pid].boosted_techs.contains(&tech) {
+                self.grant_free_technology(pid, tech);
+            } else {
+                self.grant_eureka(pid, tech);
+            }
         }
+        let random = n.saturating_sub(targets.technologies.len());
+        let eras = targets.eras.unwrap_or([0, usize::MAX]);
+        self.grant_boosts_in_eras(pid, random, true, eras);
+        self.grant_boosts_in_eras(pid, targets.inspirations, false, eras);
     }
 
     // -------------------------------------------------- city-state envoys

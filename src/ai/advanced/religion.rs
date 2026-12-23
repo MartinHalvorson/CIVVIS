@@ -21,9 +21,8 @@
 //! ## What the engine pays for, and what the controller never collects
 //!
 //! - **A wounded spreader is a weaker spreader.** `Game::do_spread` adds
-//!   `spread × foreign_multiplier × hp/100` pressure. A Missionary at 40 hit
-//!   points spends a whole charge for 40% of a charge's pressure. Nothing in
-//!   the controller reads a religious unit's health before spending one.
+//!   `(spread − damage) × foreign_multiplier` pressure. A Missionary at
+//!   40 hit points adds 140 pressure instead of the full 200.
 //! - **Standing still is the only way a religious unit heals.** `end_turn`
 //!   heals a unit only when `!acted`, and `do_move` sets `acted` on every
 //!   step — while `do_fortify`, the military escape hatch, refuses a

@@ -625,3 +625,49 @@ fn an_urgent_denial_needs_the_edge_under_the_gene() {
         "off again: 1.2 times declares"
     );
 }
+
+/// When Diplomatic Victory is disabled in the lobby, passive World Congress
+/// points must never trigger Diplomatic contender elimination, peacetime
+/// contender targeting, Favor-sparing surprise-war blocks, or city liberation.
+#[test]
+fn disabled_diplomatic_victory_silences_phantom_contender_rules() {
+    let (mut g, mut ai) = two_fronts();
+    ai.enable_diplomatic_contender_eliminated();
+    ai.enable_contender_at_peace_is_the_target();
+    ai.enable_favor_spares_the_surprise_war();
+    ai.enable_liberation_funds_the_congress();
+
+    // Seat 2 has 18 DVP and we outgun it; seat 0 captured a city-state town.
+    g.players[2].dvp = 18;
+    let minor = g.players.iter().find(|p| p.is_minor).map(|p| p.id);
+    let minor = match minor {
+        Some(id) => id,
+        None => {
+            let mut m = g.players[1].clone();
+            m.id = g.players.len();
+            m.is_minor = true;
+            g.players.push(m);
+            g.players.len() - 1
+        }
+    };
+    let town = g.found_city_for(minor, (18, 16), None);
+    g.cities.get_mut(&town).unwrap().owner = 0;
+
+    // With Diplomatic Victory enabled, every rule acts.
+    assert!(g.victory_conditions.diplomatic);
+    assert_eq!(ai.diplomatic_contender_to_eliminate(&g, 0), Some(2));
+    assert!(ai.favor_spares_surprise(&g, 0, 2));
+    assert!(ai.liberation_funds_the_congress(&g, 0, town));
+
+    // At peace, contender-at-peace targets seat 2.
+    g.at_war.clear();
+    assert_eq!(ai.diplomatic_contender_at_peace(&g, 0), Some(2));
+
+    // With Diplomatic Victory disabled, none of the four rules fire.
+    g.victory_conditions.diplomatic = false;
+    assert_eq!(ai.diplomatic_contender_at_peace(&g, 0), None);
+    g.at_war.insert((0, 2));
+    assert_eq!(ai.diplomatic_contender_to_eliminate(&g, 0), None);
+    assert!(!ai.favor_spares_surprise(&g, 0, 2));
+    assert!(!ai.liberation_funds_the_congress(&g, 0, town));
+}
