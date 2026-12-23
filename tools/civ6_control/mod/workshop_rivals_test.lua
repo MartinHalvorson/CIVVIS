@@ -368,6 +368,27 @@ duel:next()
 for key in pairs(ids) do duel:active(1,key) end
 assert(scans==1, "one observation across every SQL callback")
 
+-- A rival's cities get their orders once a turn, from the interface, with its plan.
+do
+    local row, calls = world("jack"), {}
+    row.env.ExposedMembers.CivvisRivalsCities=function(id, lane, job, support)
+        assert(row.plan and type(lane)=="string" and type(job)=="string")
+        assert(support==nil or type(support)=="string")
+        calls[#calls+1]=id
+    end
+    row:start(0)
+    assert(#calls==0, "never a human player")
+    row:start(1)
+    assert(#calls==1 and calls[1]==1)
+    row:next()
+    assert(#calls==2)
+    local said={}
+    row.env.print=function(...) said[#said+1]=table.concat({...}," ") end
+    row.env.ExposedMembers.CivvisRivalsCities=function() error("no such city") end
+    row:next()
+    assert(#said==1 and said[1]:find("could not direct cities 1",1,true))
+end
+
 -- A rival's cards are looked at once a turn, by the interface, during its turn.
 do
     local row, calls = world("jack"), {}
