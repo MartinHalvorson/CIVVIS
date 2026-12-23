@@ -74,7 +74,7 @@ From the top:
   most"; "also, add a ranking of the techs in the tree most accelerate
   too. which were more consistently before the others in the tree. which
   were really gotten first?"): the same games, counted here rather than on
-  the page, a table for each level, Diplomatic victory switch and window
+  the page, a table for each level, set of victories allowed and window
   of days the filters offer (`policy_tech`): the techs in the order they
   were really ours (`tech_table`) and the policy cards' win rates span by
   span of ten turns against every game still being played then
@@ -1020,6 +1020,11 @@ POLICY_TECH_READ_AT_PUBLISH = 40
 #: The windows of days the page offers, the newest game's day counting as the
 #: first: `None` is every day.
 WINDOWS = {"7": 7, "30": 30, "all": None}
+#: The sets of victories allowed the page offers, named as `rate_table` names
+#: them: every game, every victory, the Diplomatic off, and the Religious off
+#: as well. Never the last two as one: of the Deity games to 2026-12-22 the
+#: first of them won 36 of 318 and the second 5 of 308.
+SWITCHES = ("any", "on", "off", "religion_off")
 #: Where each tech stands in the tree: `data/techs.json`, by cost.
 TECHS_DATA = pathlib.Path("data/techs.json")
 
@@ -1189,8 +1194,8 @@ def tech_table(games: list[dict], techs: list[str]) -> dict:
 
 
 def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -> dict | None:
-    """The charts of cards and techs, for each level, Diplomatic victory
-    switch (`any`, `on`, `off`) and window of days the page offers, under
+    """The charts of cards and techs, for each level, set of victories
+    allowed (`SWITCHES`) and window of days the page offers, under
     `<level>/<switch>/<days>`; a key whose games are a key's before it reads
     that key (`"same": key`). `None` when no game has a reading.
     `held` is the snapshot, the summaries answering for the games it does
@@ -1228,7 +1233,7 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
             continue
         on = next((switched[tag] for tag in tags if tag in switched), None)
         table = next((meta[tag][2] for tag in tags if tag in meta and meta[tag][2]), None)
-        by_level.setdefault(level, []).append({"won": won, "day": day, "diplo": on, "cohort": cohort(table, day), **found})
+        by_level.setdefault(level, []).append({"won": won, "day": day, "rules": "religion_off" if table == "religion_off" else {True: "on", False: "off"}.get(on), "cohort": cohort(table, day), **found})
     if not by_level:
         return None
     techs = sorted({tech for level in by_level.values() for game in level for tech in game["techs"]}, key=lambda t: (tree.get(t, 999), t))
@@ -1237,11 +1242,11 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
     seen: dict[tuple, str] = {}
     for level, kept in sorted(by_level.items()):
         newest = max(datetime.date.fromisoformat(game["day"]) for game in kept)
-        for switch in ("any", "on", "off"):
+        for switch in SWITCHES:
             for window, length in WINDOWS.items():
                 picked = [
                     game for game in kept
-                    if (switch == "any" or game["diplo"] is (switch == "on"))
+                    if switch in ("any", game["rules"])
                     and (length is None or (newest - datetime.date.fromisoformat(game["day"])).days < length)
                 ]
                 key = f"{level}/{switch}/{window}"
@@ -2044,7 +2049,8 @@ def main(argv: list[str]) -> int:
         if data.get("build_orders"):
             said.append(f"{data['build_orders'].get('games')} build orders")
         if data.get("games"):
-            said.append(f"{len(data['games']['rows'])} games' cities and faith")
+            rows = data["games"]["rows"]  # packed, a game to each ";"
+            said.append(f"{rows.count(';') + 1 if isinstance(rows, str) else len(rows)} games' cities and faith")
         if data.get("policy_tech"):
             said.append(f"{sum(data['policy_tech']['finished'].values())} games' policy cards and techs")
         if data.get("self_play"):
