@@ -1152,7 +1152,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })
@@ -1755,7 +1757,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })

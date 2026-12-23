@@ -7058,6 +7058,16 @@ fn seed_mirrored_suzerainty(
 /// Apply public host measurements after the reconstructed economy and city
 /// roster are complete. Yield differences are stored as corrections so an AI
 /// clone can still measure the effect of a candidate policy or building.
+fn art_object(object: &str) -> Option<crate::name::Name> {
+    match object {
+        "GREATWORKOBJECT_LANDSCAPE" => Some(crate::name!("landscape")),
+        "GREATWORKOBJECT_PORTRAIT" => Some(crate::name!("portrait")),
+        "GREATWORKOBJECT_SCULPTURE" => Some(crate::name!("sculpture")),
+        "GREATWORKOBJECT_RELIGIOUS" => Some(crate::name!("religious")),
+        _ => None,
+    }
+}
+
 fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
