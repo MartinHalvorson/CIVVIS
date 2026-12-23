@@ -15828,8 +15828,12 @@ void main() {
   vMarkSlot = vec3(iMark.xy, 1.);
 }`;
 
+// The squares of a zoomed-in ground: so many texels a side on their sheet, of
+// which so many round the edge repeat what lies past it, for the filter.
+const PLANET_GPU_CLOSE_SLOT = 512, PLANET_GPU_CLOSE_GUTTER = 4, PLANET_GPU_CLOSE_PITCH = PLANET_GPU_CLOSE_SLOT - 2 * PLANET_GPU_CLOSE_GUTTER;
 const PLANET_GPU_MAP_GROUND_FS = `#version 300 es
 precision highp float;
+const float CLOSE_SLOT = ${PLANET_GPU_CLOSE_SLOT}., CLOSE_GUTTER = ${PLANET_GPU_CLOSE_GUTTER}., CLOSE_PITCH = ${PLANET_GPU_CLOSE_PITCH}.;
 in vec3 vPosition;
 flat in vec3 vGround;
 in vec2 vMarkUv;
@@ -15840,6 +15844,11 @@ uniform sampler2D uMarks;
 uniform float uMarkSlot;
 uniform float uMarkAtlas;
 uniform float uInk;
+uniform float uClose;
+uniform float uCloseSide;
+uniform vec2 uCloseSheet;
+uniform sampler2D uClosePlaces;
+uniform sampler2D uCloseInk;
 out vec4 fragColor;
 // The bake stores each face equi-angularly: its texel for a direction sits at
 // 4/pi * atan of that direction's ordinary cube-map coordinate.
@@ -15852,12 +15861,29 @@ vec3 equiangular(vec3 d) {
     return vec3(a.y * k * atan(d.x / a.y), d.y, a.y * k * atan(d.z / a.y));
   return vec3(a.z * k * atan(d.x / a.z), a.z * k * atan(d.y / a.z), d.z);
 }
+// Zoomed in, only the squares on the stage are kept, on one sheet, and
+// uClosePlaces says where on it each is ("Zoomed in, only the squares on the
+// stage are kept", app_setup.js). The faces are planetGpuMapFaceCoords's.
+vec4 closeInk(vec3 n) {
+  vec3 a = abs(n), m;
+  float face;
+  if (a.x >= a.y && a.x >= a.z) { face = n.x > 0. ? 0. : 1.; m = n.x > 0. ? vec3(n.x, -n.z, -n.y) : vec3(-n.x, n.z, -n.y); }
+  else if (a.y >= a.z) { face = n.y > 0. ? 2. : 3.; m = n.y > 0. ? vec3(n.y, n.x, n.z) : vec3(-n.y, n.x, -n.z); }
+  else { face = n.z > 0. ? 4. : 5.; m = n.z > 0. ? vec3(n.z, n.x, -n.y) : vec3(-n.z, -n.x, -n.y); }
+  float texels = max(length(dFdx(n)), length(dFdy(n))) * uCloseSide * CLOSE_PITCH * .6366197723675814;
+  vec2 at = (atan(m.yz / m.x) * .6366197723675814 + .5) * uCloseSide;
+  vec2 square = clamp(floor(at), vec2(0.), vec2(uCloseSide - 1.));
+  vec4 place = texelFetch(uClosePlaces, ivec2(int(square.x + face * uCloseSide), int(square.y)), 0);
+  if (place.a < .5) return vec4(0.);
+  vec2 texel = floor(place.xy * 255. + .5) * CLOSE_SLOT + CLOSE_GUTTER + (at - square) * CLOSE_PITCH;
+  return textureLod(uCloseInk, texel / uCloseSheet, clamp(log2(max(texels, 1e-6)) - 1., 0., 2.));
+}
 void main() {
   vec3 n = normalize(vPosition);
   if (dot(n, uOut) < -.002) discard;
   vec3 colour = vGround;
   if (uInk > .5) {
-    vec4 ink = texture(uLines, equiangular(n), -1.);
+    vec4 ink = uClose > .5 ? closeInk(n) : texture(uLines, equiangular(n), -1.);
     colour = colour * (1. - ink.a) + ink.rgb;
   }
   vec2 markUv = vMarkUv / uMarkAtlas;
@@ -15983,7 +16009,7 @@ function planetGpuMapResources(gpu) {
     return null;
   }
   if (gl.getParameter(gl.MAX_VERTEX_ATTRIBS) < 10 ||
-      gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) < 2) {
+      gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) < 4) {
     PLANET_GPU_MAP_STATS.declined = "too few attributes or texture units";
     return null;
   }
@@ -15994,7 +16020,7 @@ function planetGpuMapResources(gpu) {
   const ground = planetGpuMapProgram(gl, groundLinked,
     ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
      "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
-     "uInk", "uLines", "uMarks"]);
+     "uInk", "uLines", "uMarks", "uClose", "uCloseSide", "uCloseSheet", "uClosePlaces", "uCloseInk"]);
   const ocean = ground && planetGpuMapProgram(gl, oceanLinked, ["uCenter", "uViewport", "uRadius", "uStops"]);
   if (!ground || !ocean) {
     if (ground) gl.deleteProgram(ground.program);
@@ -16146,6 +16172,7 @@ function planetGpuMapGeometry(gl, map) {
   map.bake = null;
   map.marks_ = null;
   map.instances = null;
+  planetGpuCloseDrop(gl, map);
 }
 
 // One face's cells, projected equi-angularly into painter units: Canvas
@@ -16379,10 +16406,10 @@ function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
       g.restore();
     }
   } finally { cx = canvasContext; }
-  for (const {face, rect, x, y, width, height} of patches) {
+  for (const {face, rect, x, y, width, height, at} of patches) {
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-    gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, rect.x0, rect.y0, width, height,
-                     gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.texSubImage2D(at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, at ? at[0] : rect.x0, at ? at[1] : rect.y0,
+                     width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   }
   gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
@@ -16579,10 +16606,11 @@ function planetGpuMapMarks(gl, map, frame) {
   }
   map.marksIdleAt = 0;
   // Nearest power of two to the disc-centre sprite size (.7x-1.4x target quality).
+  // Zoomed in, a landmark is large and few are on the stage: a size that fits.
   const discCentre = frame.radius * map.inradiusMax / PLANET_STRATEGIC_INRADIUS;
-  let slot = 2 ** Math.round(Math.log2(Math.max(1,
-    2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR * PLANET_GPU_MAP_MARK_QUALITY)));
-  slot = Math.max(16, Math.min(128, slot));
+  const texels = 2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR;
+  let slot = map.closeOn ? Math.min(288, 16 * Math.ceil(texels / 16))
+    : Math.max(16, Math.min(128, 2 ** Math.round(Math.log2(Math.max(1, texels * PLANET_GPU_MAP_MARK_QUALITY)))));
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges(), frame.spectator, state.view_player ?? ""].join("|");
   let signature = about + "|" + planetGpuMapMarkDetail(map);
@@ -16721,8 +16749,8 @@ function planetGpuMapMarks(gl, map, frame) {
 // and still be kept: a quarter of the stage, so the camera can turn that far
 // before the marks are chosen again, and a cell's own size beyond that.
 function planetGpuMapStage(frame) {
-  const pad = Math.max(MAPW, MAPH) * .25;
-  const cell = Math.max(48, frame.radius * 4 / Math.max(1, PLANET?.frequency || 1));
+  const pad = Math.max(MAPW, MAPH) * (frame.close ? .08 : .25);
+  const cell = Math.max(48, frame.radius * (frame.close ? 1.6 : 4) / Math.max(1, PLANET?.frequency || 1));
   return {right:[...frame.basis.right], up:[...frame.basis.up], out:[...frame.basis.out],
           radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, pad, reach:pad + cell};
 }
@@ -16845,7 +16873,8 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.
-  const near = planetGpuMapBakeLines(gl, map, frame) || planetGpuMapMarks(gl, map, frame);
+  const unbaked = planetGpuMapBakeLines(gl, map, frame); frame.close = map.closeOn;
+  const near = unbaked || planetGpuMapMarks(gl, map, frame);
   planetGpuMapInstances(gl, map, frame);
   // A browser can accept a context and still refuse a large texture, and a
   // driver can accept every call and still draw nothing: either way the
@@ -16924,6 +16953,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, map.marks);
   gl.uniform1i(ground.at.uMarks, 1);
+  planetGpuCloseBind(gl, ground, map);
   gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, map.cells.length);
   gl.bindVertexArray(null);
   gl.activeTexture(gl.TEXTURE0);

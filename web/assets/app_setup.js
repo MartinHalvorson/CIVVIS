@@ -4218,14 +4218,23 @@ function planetGpuMapBakeLines(gl, map, frame) {
   const whole = !bake || bake.ground !== ground, settling = !whole && planetGpuMapSettling(map), started = performance.now();
   // Half as sharp while the camera moves: a quarter of the painting, so it is
   // ready while it is still of use. The sharp one follows when it stops.
-  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(map.maxCube, sharp / 2)) : sharp;
-  if (faceSize > map.maxCube) { planetGpuMapDropAhead(gl, map); return "zoomed past the bake"; }
+  // Six faces of 2048 are 134 MB with their smaller copies: a lean page, which
+  // is short of memory as a rule, goes over to the squares at half of that size.
+  const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
+  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  // Sharper than six faces can be: the squares on the stage, by themselves.
+  // Until they are painted the faces there are serve, stretched.
+  const far = sharp > most;
+  map.closeOn = far && planetGpuClose(gl, map, frame, {ground, signature}, whole);
+  if (map.closeOn) { planetGpuMapDropAhead(gl, map); return ""; }
+  if (!far) planetGpuCloseIdle(gl, map);
+  if (far && whole) return "zoomed past the bake";
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
     if (!whole) {
       const drift = frame.radius / bake.radius;
-      const renew = bake.signature !== signature || (settling
+      const renew = far && !settling ? false : bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
@@ -4261,6 +4270,185 @@ function planetGpuMapBakeLines(gl, map, frame) {
     const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
   }
   return "";
+}
+// ---- Zoomed in, only the squares on the stage are kept --------------------
+//
+// Six faces sharp enough for a close view would take gigabytes, so past
+// PLANET_GPU_MAP_FACE_MAX the canvas used to ink every tile on the stage on
+// every frame (docs/VIEWER_SMOOTHNESS.md, "Zoomed in, the ground stays on the
+// graphics processor"). The stage holds a few dozen squares of such a face,
+// however close it is. They are painted by the same painters onto one sheet,
+// and the ground's shader asks a small table where on it each square is.
+const PLANET_GPU_CLOSE_IDLE_MS = 8000, PLANET_GPU_CLOSE_STRETCH = 2, PLANET_GPU_CLOSE_AHEAD_PX = 160;
+function planetGpuCloseSide(radius) {
+  return Math.max(2, Math.round(radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY / PLANET_GPU_CLOSE_PITCH));
+}
+// Nine points of a square, as directions.
+function planetGpuClosePoints(square) {
+  if (square.points) return square.points;
+  const {face, a, b, n} = square, points = square.points = [];
+  const axes = [planetGpuMapFaceCoords(face, 1, 0, 0), planetGpuMapFaceCoords(face, 0, 1, 0), planetGpuMapFaceCoords(face, 0, 0, 1)];
+  for (const down of [b, b + .5, b + 1]) for (const along of [a, a + .5, a + 1]) {
+    const s = Math.tan((along / n - .5) * Math.PI / 2), t = Math.tan((down / n - .5) * Math.PI / 2), long = Math.hypot(1, s, t);
+    points.push(axes.map(axis => (axis[0] + s * axis[1] + t * axis[2]) / long));
+  }
+  return points;
+}
+// Whether a square is on the stage, or within `margin` pixels of it.
+function planetGpuCloseShows(square, frame, margin = 0) {
+  const {right, up, out} = frame.basis;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, front = -1;
+  for (const p of planetGpuClosePoints(square)) {
+    const x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+    front = Math.max(front, p[0] * out[0] + p[1] * out[1] + p[2] * out[2]);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (front < -.02) return false;
+  // How far the sphere can bulge past the nine points, and a tile's own bleed.
+  const pad = margin + 8 + frame.radius * .32 / (square.n * square.n), {centerX:cX, centerY:cY, radius:R} = frame;
+  return cX + x1 * R > -pad && cX + x0 * R < MAPW + pad && cY - y0 * R > -pad && cY - y1 * R < MAPH + pad;
+}
+function planetGpuCloseMake(gl, map, frame, want, squares) {
+  const count = squares.filter(square => planetGpuCloseShows(square, frame)).length, most = Math.floor(map.maxTexture / PLANET_GPU_CLOSE_SLOT);
+  // A third more than the stage holds, for those the turning globe brings.
+  const slots = Math.ceil(count * 1.35) + 2, columns = Math.min(most, Math.ceil(Math.sqrt(slots))), rows = Math.min(most, Math.ceil(slots / columns));
+  if (!count || columns * rows < count) return null;
+  const side = squares[0].n, close = {...want, side, faceSize:side * PLANET_GPU_CLOSE_PITCH, radius:frame.radius, planet:map.planet, columns, rows,
+    places:new Map(), free:[], table:new Uint8Array(side * side * 24), tiles:state.map.tiles, turn:state.turn, visible:frame.visible};
+  for (let slot = columns * rows; slot--;) close.free.push(slot);
+  close.ink = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, close.ink);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage2D(gl.TEXTURE_2D, 3, gl.RGBA8, columns * PLANET_GPU_CLOSE_SLOT, rows * PLANET_GPU_CLOSE_SLOT);
+  close.where = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, close.where);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, side * 6, side);
+  return close;
+}
+function planetGpuCloseFree(gl, close) { if (close) { gl.deleteTexture(close.ink); gl.deleteTexture(close.where); } return null; }
+function planetGpuCloseDrop(gl, map) {
+  map.close = planetGpuCloseFree(gl, map.close); map.closeAhead = planetGpuCloseFree(gl, map.closeAhead); map.closeOn = false;
+}
+// Eight seconds without a close view and its memory goes back.
+function planetGpuCloseIdle(gl, map) {
+  if ((map.close || map.closeAhead) && performance.now() - map.closeUsedAt > PLANET_GPU_CLOSE_IDLE_MS) planetGpuCloseDrop(gl, map);
+}
+function planetGpuClosePut(close, square, slot) {
+  const at = (square.b * close.side * 6 + square.face * close.side + square.a) * 4;
+  close.table[at] = slot % close.columns; close.table[at + 1] = Math.floor(slot / close.columns); close.table[at + 3] = slot < 0 ? 0 : 255;
+  if (slot < 0) { close.free.push(close.places.get(square)); close.places.delete(square); } else close.places.set(square, slot);
+  close.moved = true;
+}
+// The part of a square a turn changed, or all of it, as a patch for its sheet.
+function planetGpuClosePatch(map, close, square, box = null) {
+  const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, slot = close.places.get(square);
+  const rect = {x0:Math.max(x, box ? box[0] : x), y0:Math.max(y, box ? box[1] : y),
+                x1:Math.min(x + PLANET_GPU_CLOSE_SLOT, box ? box[2] : Infinity), y1:Math.min(y + PLANET_GPU_CLOSE_SLOT, box ? box[3] : Infinity)};
+  return rect.x1 > rect.x0 && rect.y1 > rect.y0 ? {face:square.face, geometry:planetGpuMapFaceGeometry(map, close, square.face), rect,
+    at:[slot % close.columns * PLANET_GPU_CLOSE_SLOT + rect.x0 - x, Math.floor(slot / close.columns) * PLANET_GPU_CLOSE_SLOT + rect.y0 - y]} : null;
+}
+function planetGpuClosePaint(gl, map, close, patches, frame) {
+  if (!patches.length) return;
+  gl.bindTexture(gl.TEXTURE_2D, close.ink);
+  planetGpuMapPaintPatches(gl, map, patches, close.faceSize, 2 * close.faceSize / (Math.PI * close.radius), planetGpuMapPainterFrame(close, frame));
+  close.stale = true; PLANET_GPU_MAP_STATS.faceBakes += patches.length;
+}
+// Paint the squares of `list` that are not there yet, for `budget` ms, each in
+// the place of one that has left. Answers how many are still missing.
+function planetGpuCloseFill(gl, map, close, list, frame, budget, ahead = false) {
+  const started = performance.now(), missing = list.filter(square => !close.places.has(square));
+  let done = 0;
+  for (const square of missing) {
+    if (done && performance.now() - started > budget) break;
+    if (!close.free.length) for (const kept of [...close.places.keys()]) if (!planetGpuCloseShows(kept, frame, PLANET_GPU_CLOSE_AHEAD_PX)) planetGpuClosePut(close, kept, -1);
+    if (!close.free.length && !ahead) for (const kept of [...close.places.keys()]) if (!planetGpuCloseShows(kept, frame)) planetGpuClosePut(close, kept, -1);
+    if (!close.free.length) break;
+    planetGpuClosePut(close, square, close.free.pop());
+    planetGpuClosePaint(gl, map, close, [planetGpuClosePatch(map, close, square)], frame); done++;
+  }
+  return missing.length - done;
+}
+// What the turns since have changed on the squares there are.
+function planetGpuCloseChanges(gl, map, close, frame) {
+  if (close.tiles === state.map.tiles && close.turn === state.turn && (frame.spectator || close.visible === frame.visible)) return;
+  const dirty = planetGpuMapDirtyCells(map, close, frame), boxes = [], k = 2 * close.faceSize / (Math.PI * close.radius), half = close.faceSize / 2, small = [];
+  if (dirty.size) for (const square of [...close.places.keys()]) {
+    const {face} = square, geometry = planetGpuMapFaceGeometry(map, close, face), pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+    boxes[face] ||= [...dirty].map(index => geometry.byIndex.get(index)?.box).filter(Boolean).map(box => [
+      Math.floor(half + (box[0] - pad) * k), Math.floor(half + (box[1] - pad) * k), Math.ceil(half + (box[2] + pad) * k), Math.ceil(half + (box[3] + pad) * k)]);
+    const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
+    let all = null;
+    for (const box of boxes[face]) {
+      if (box[2] <= x || box[3] <= y || box[0] >= x + PLANET_GPU_CLOSE_SLOT || box[1] >= y + PLANET_GPU_CLOSE_SLOT) continue;
+      all = all ? [Math.min(all[0], box[0]), Math.min(all[1], box[1]), Math.max(all[2], box[2]), Math.max(all[3], box[3])] : box;
+    }
+    if (!all) continue;
+    if (!planetGpuCloseShows(square, frame)) { planetGpuClosePut(close, square, -1); continue; }   // painted again when it comes round
+    const patch = planetGpuClosePatch(map, close, square, all);
+    if (patch.rect.x1 - patch.rect.x0 < PLANET_GPU_CLOSE_SLOT / 2) small.push(patch); else planetGpuClosePaint(gl, map, close, [patch], frame);
+  }
+  planetGpuClosePaint(gl, map, close, small, frame);
+  close.tiles = state.map.tiles; close.turn = state.turn; close.visible = frame.visible;
+}
+// Whether the squares can serve this frame, once what they lack is painted.
+// With no faces to show meanwhile (`bare`) they are all painted at once.
+function planetGpuClose(gl, map, frame, want, bare) {
+  const side = planetGpuCloseSide(frame.radius), started = performance.now();
+  map.closeUsedAt = started;
+  for (const kept of [map.close, map.closeAhead]) if (kept && (kept.ground !== want.ground || kept.planet !== map.planet)) { planetGpuCloseDrop(gl, map); break; }
+  let close = map.close;
+  const settling = planetGpuMapSettling(map) && Boolean(close || !bare);
+  const fits = (made, drift) => Boolean(made && made.signature === want.signature && Math.abs(frame.radius / made.radius - 1) <= drift);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  try {
+    if (fits(close, PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
+    else if (!settling) {
+      // Another zoom: a sheet of its own, a few squares a frame beside this one.
+      if (map.closeAhead && !fits(map.closeAhead, PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
+      const squares = planetGpuMapSquares(side * PLANET_GPU_MAP_SQUARE), ahead = map.closeAhead ||= planetGpuCloseMake(gl, map, frame, want, squares);
+      if (!ahead) return false;
+      const left = planetGpuCloseFill(gl, map, ahead, squares.filter(square => planetGpuCloseShows(square, frame)), frame, close || !bare ? PLANET_GPU_MAP_AHEAD_MS * (close ? 1 : 3) : Infinity);
+      if (left) gpuNeedsSettledPaint = true;
+      else { planetGpuCloseFree(gl, close); close = map.close = ahead; map.closeAhead = null; PLANET_GPU_MAP_STATS.fullBakes++; }
+    }
+    // A still globe gets no more frames by itself: ask for the sharp one.
+    clearTimeout(map.settles);
+    if (settling) map.settles = setTimeout(() => { gpuNeedsSettledPaint = true; }, PLANET_GPU_MAP_SETTLE_MS + 20);
+    const stretch = close ? frame.radius / close.radius : 0;
+    if (!close || close.signature !== want.signature || stretch > PLANET_GPU_CLOSE_STRETCH || stretch * PLANET_GPU_CLOSE_STRETCH < 1) return false;
+    planetGpuCloseChanges(gl, map, close, frame);
+    const squares = planetGpuMapSquares(close.side * PLANET_GPU_MAP_SQUARE);
+    if (planetGpuCloseFill(gl, map, close, squares.filter(square => planetGpuCloseShows(square, frame)), frame, Infinity)) {
+      close.signature = "too few places"; gpuNeedsSettledPaint = true; return false;
+    }
+    // One of those about to come round, so that a drag finds them painted.
+    if (!close.stale && !map.closeAhead) planetGpuCloseFill(gl, map, close, squares.filter(square => planetGpuCloseShows(square, frame, PLANET_GPU_CLOSE_AHEAD_PX)), frame, 0, true);
+    if (close.stale) { gl.bindTexture(gl.TEXTURE_2D, close.ink); gl.generateMipmap(gl.TEXTURE_2D); close.stale = false; }
+    if (close.moved) {
+      gl.bindTexture(gl.TEXTURE_2D, close.where); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, close.side * 6, close.side, gl.RGBA, gl.UNSIGNED_BYTE, close.table);
+      close.moved = false;
+    }
+    return true;
+  } finally {
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
+  }
+}
+// The ground's shader is told of the squares, or given a texel of nothing.
+function planetGpuCloseBind(gl, ground, map) {
+  const close = map.closeOn ? map.close : null;
+  if (!map.closeNone) {
+    map.closeNone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, map.closeNone);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, map.marks);
+  }
+  gl.uniform1f(ground.at.uClose, close ? 1 : 0);
+  gl.uniform1f(ground.at.uCloseSide, close ? close.side : 1);
+  gl.uniform2f(ground.at.uCloseSheet, close ? close.columns * PLANET_GPU_CLOSE_SLOT : 1, close ? close.rows * PLANET_GPU_CLOSE_SLOT : 1);
+  gl.activeTexture(gl.TEXTURE0 + 2); gl.bindTexture(gl.TEXTURE_2D, close ? close.where : map.closeNone); gl.uniform1i(ground.at.uClosePlaces, 2);
+  gl.activeTexture(gl.TEXTURE0 + 3); gl.bindTexture(gl.TEXTURE_2D, close ? close.ink : map.closeNone); gl.uniform1i(ground.at.uCloseInk, 3);
 }
 // The first ground of a world: every face at once, or on a lean page those on
 // the stage.
