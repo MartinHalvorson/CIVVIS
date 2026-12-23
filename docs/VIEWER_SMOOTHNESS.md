@@ -1488,6 +1488,55 @@ Tried and left out:
 - The browser's threshold for optimising a function, from 13 million down to
   200,000: no difference, so little of the time is spent in unoptimised code.
 
+## The engine says which branches are rare (2026-12-23)
+
+The record of games above guides the compiler that makes the module. The
+browser compiles it once more, to machine code, and knew nothing of any of it:
+both sides of every branch were laid out in the way of the common one.
+
+**The change.** A module may carry a section that says, for a branch, whether
+it is likely taken (`metadata.code.branch_hint`). `tools/engine_hints.mjs`
+makes it as the last step of `beta/publish.sh`: it plays one watched game in a
+copy of the finished engine that counts every branch both ways, and names those
+that go one way at least 19 times in 20, if the game came to them 3,000 times.
+That is 32,000 of 387,000 branches. The code is untouched, so the games are the
+same, and the same engine always gets the same section.
+
+Measured on the engine `/test` served that day, already compiled from a record:
+the engine with and without, each in a worker of its own, both at once on the
+same game to turn 170, the middle difference of its pairs:
+
+| | engine's time | pairs |
+|---|---|---|
+| Chrome 157 | -6.4% (-5.6 to -6.7) | 8 |
+| WebKit 27.2 (Safari) | -5.5% (-4.9 to -6.0) | 6 |
+| Firefox 162 (to turn 110, an engine without a record) | -0.4% (-0.1 to -0.9) | 4 |
+
+That was with hints from 1,200 times up. In Node, with Chrome's compiler and
+all of the arms at once, the 3,000 kept gives -5.7% where those give -6.1%, for
+two thirds of the bytes. The first world and the first thirty turns take as
+long as they did, and the module 3 ms more to compile in Chrome and 1 in
+WebKit.
+
+**What it costs.** 130 KB of 16.7 MB, 68 KB of the 4.0 MB that a first visit
+downloads (1.7%), and about 4% more of the difference that a returning one
+does. Counting takes 9 s on an M5 Max, beside the pages while they are filled.
+
+What counts as rare, on an engine without a record (Node, six pairs each; -5.7%
+is what the same hints from two games to turn 165 gave):
+
+| the rarer side, at most | 0.5% | 2% | 5% | 10% | 20% | 35% |
+|---|---|---|---|---|---|---|
+| engine's time | -5.7% | -5.7% | -5.7% | -4.3% | -2.6% | -1.1% |
+
+A branch that goes the other way one time in ten is not rare: the browser moves
+that side out of the way, and going there costs more than it saved.
+
+The section names places in the finished file, so it is made after `wasm-opt`
+and nothing may rewrite the module behind it. When the tool meets an
+instruction it does not know, or Node is missing, the engine is published
+without hints and the run carries a warning.
+
 ## A first map was built as a tree to be written out once (2026-12-22)
 
 A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
