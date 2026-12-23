@@ -50,6 +50,7 @@ use cities::*;
 mod dedication_history;
 mod great_people;
 use great_people::*;
+mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
@@ -1119,6 +1120,13 @@ pub(crate) fn lines_containing<'a>(raw: &'a str, needle: &str) -> std::vec::Into
         .map(|&(start, end)| &raw[start..end])
         .collect::<Vec<_>>()
         .into_iter()
+}
+
+/// The lines of `raw` that contain `needle` and start before byte `end`.
+fn lines_through<'a>(raw: &'a str, needle: &str, end: usize) -> impl Iterator<Item = &'a str> {
+    let ranges = line_ranges_containing_rc(raw, needle);
+    let count = ranges.partition_point(|&(start, _)| start < end);
+    (0..count).map(move |at| &raw[ranges[at].0..ranges[at].1])
 }
 
 /// [`line_ranges_containing`] without the copy: the kept ranges themselves,
@@ -3717,6 +3725,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.great_people_used = great_people_used::before(&raw, best_start);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
@@ -7478,6 +7487,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
             ("great_person_points", BOTH, step_great_person_points),
+            ("great_people_used", BOTH, great_people_used::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),
