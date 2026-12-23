@@ -1317,6 +1317,7 @@ impl Game {
                 }
             }
         }
+        view.concert_halls = self.revealed_concert_halls(pid, &view);
         view
     }
 
@@ -1360,6 +1361,7 @@ impl Game {
             track_war_ledger: self.track_war_ledger,
             planning_role: self.planning_role,
             observed_by: Some(pid),
+            concert_halls: BTreeMap::new(),
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -1376,6 +1378,7 @@ impl Game {
             ai_late_science_pct: self.ai_late_science_pct,
             ai_space_tech_floor: self.ai_space_tech_floor,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
+            ai_statue_opens: self.ai_statue_opens,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,
@@ -1809,7 +1812,7 @@ impl Game {
                 view_cities.insert(city.id, public_city(city));
                 obs_wall.insert(city.id, city.wall_max);
                 if visible.sees_tile(city.pos) {
-                    Arc::make_mut(obs_str_arc).insert(city.id, self.city_strength(city.id));
+                    Arc::make_mut(obs_str_arc).insert(city.id, self.city_banner_strength(city.id));
                 }
             }
         }
@@ -2109,6 +2112,13 @@ impl Game {
                                 p.observed_diplomatic_state.clear();
                                 if let Some(state) = state {
                                     p.observed_diplomatic_state.insert(pid, state.clone());
+                                }
+                            }
+                            let mission = source.diplomatic_missions.get(&pid);
+                            if p.diplomatic_missions.get(&pid) != mission {
+                                p.diplomatic_missions.clear();
+                                if let Some(mission) = mission {
+                                    p.diplomatic_missions.insert(pid, mission.clone());
                                 }
                             }
                         }
@@ -2813,6 +2823,15 @@ impl Game {
             // the live mirror and by a screen's rivals; no other board has it.
             if let Some(state) = source.observed_diplomatic_state.get(&pid) {
                 player.observed_diplomatic_state.insert(pid, state.clone());
+            }
+            // Their Delegation or Embassy with us: the envoy is announced to us
+            // and we answer it (`DiplomacyStatements_Delegation.xml:203`,
+            // `LOC_DIPLO_DELEGATION_CHOICE_POSITIVE`). It lifts their sight of
+            // us, and pays our Diplomatic Quarter. The live mirror fills it in
+            // (`their_delegation`, `their_embassy`). What a rival has at a third
+            // court is on no screen of ours, so it stays out.
+            if let Some(mission) = source.diplomatic_missions.get(&pid) {
+                player.diplomatic_missions.insert(pid, mission.clone());
             }
         }
         player
@@ -8098,6 +8117,8 @@ fn public_city(c: &RememberedCity) -> City {
         keepsakes: Default::default(),
     }
 }
+
+mod concert_halls;
 
 #[cfg(test)]
 mod tests;

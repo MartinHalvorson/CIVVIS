@@ -103,7 +103,7 @@ fn sync_replaces_observations_and_drops_unknown_or_invalid_values() {
 }
 
 #[test]
-fn native_total_does_not_add_model_history_or_policy_twice() {
+fn a_host_figure_replaces_the_model_history_but_not_the_bastions_card() {
     let (snapshot, state) = fixture();
     let mut game = LiveMirror::new(&snapshot, &state, 2, 374202, 250, 0).game;
     let id = named(&game, "Miskolc");
@@ -115,7 +115,10 @@ fn native_total_does_not_add_model_history_or_policy_twice() {
         .policies
         .insert(crate::name!("bastions"));
     assert_eq!(game.policy_effect(owner, "city_ranged"), 5.0);
-    assert_eq!(game.city_ranged_strength(id), 60.0);
+    // The figure the host exports leaves Bastions out: strikes made with the
+    // card land 5 points harder than it says (`docs/FIDELITY.md`, "The
+    // strength a city strikes with").
+    assert_eq!(game.city_ranged_strength(id), 65.0);
     Arc::make_mut(&mut game.observed_city_ranged_strength).remove(&id);
     assert_eq!(
         game.city_ranged_strength(id),

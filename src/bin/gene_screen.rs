@@ -76,6 +76,7 @@
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
+//!               [--rival-statue PCT:FROM-TO]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -127,6 +128,7 @@ use civvis::reasoning::{Journal, Level, Topic};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use serde::{Deserialize, Serialize};
+use sha256::sha256_hex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -159,10 +161,14 @@ mod rival_army;
 mod rival_lanes;
 #[path = "gene_screen/rival_moods.rs"]
 mod rival_moods;
+#[path = "gene_screen/rival_statue.rs"]
+mod rival_statue;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
+#[path = "gene_screen/sha256.rs"]
+mod sha256;
 #[path = "gene_screen/unit_ledger.rs"]
 mod unit_ledger;
 #[cfg(test)]
@@ -1089,6 +1095,9 @@ fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
 /// games that made one, never before turn 179 at Deity. Free to build it, an
 /// oldguard chair held it at the end of 69 of 200 Deity maps; leaving it, our
 /// Diplomatic seat built it in 161 of the same maps instead of 113.
+///
+/// RHAI v5 does build it: 21 of 37 live Immortal and Deity games.
+/// `--rival-statue` ([`rival_statue`]) gives the chairs its pace.
 fn rivals_leave_the_statue(faithful: bool, oldguard: bool) -> bool {
     faithful || oldguard
 }
@@ -2568,86 +2577,6 @@ fn stamp_build(genes: &[Gene]) -> Build {
     build
 }
 
-/// SHA-256 (FIPS 180-4) of `bytes`, lowercase hex.
-///
-/// Written out rather than pulled in: the crate's dependency list is three
-/// entries wide on purpose, and a hash the fleet's Python side already has in
-/// `hashlib` does not justify a fourth. `sha256_matches_the_published_vectors`
-/// pins it against the standard's own test vectors, and the Python side is
-/// held to the same answers.
-fn sha256_hex(bytes: &[u8]) -> String {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-    let mut state: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let mut message = bytes.to_vec();
-    let bit_length = (bytes.len() as u64) * 8;
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
-    }
-    message.extend_from_slice(&bit_length.to_be_bytes());
-    // The padding above makes the length an exact multiple of 64, so both
-    // remainders are empty by construction.
-    let (blocks, _) = message.as_chunks::<64>();
-    for chunk in blocks {
-        let mut w = [0u32; 64];
-        let (words, _) = chunk.as_chunks::<4>();
-        for (index, word) in words.iter().enumerate() {
-            w[index] = u32::from_be_bytes(*word);
-        }
-        for index in 16..64 {
-            let s0 = w[index - 15].rotate_right(7)
-                ^ w[index - 15].rotate_right(18)
-                ^ (w[index - 15] >> 3);
-            let s1 = w[index - 2].rotate_right(17)
-                ^ w[index - 2].rotate_right(19)
-                ^ (w[index - 2] >> 10);
-            w[index] = w[index - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[index - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-        for index in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let choose = (e & f) ^ ((!e) & g);
-            let temp1 = h
-                .wrapping_add(s1)
-                .wrapping_add(choose)
-                .wrapping_add(K[index])
-                .wrapping_add(w[index]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let majority = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(majority);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-        for (slot, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *slot = slot.wrapping_add(value);
-        }
-    }
-    state.iter().map(|word| format!("{word:08x}")).collect()
-}
-
 /// The first line of the JSONL file: the gene order every genome string is
 /// written in, and the profile the games were played at.
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -2869,6 +2798,11 @@ struct Header {
     /// which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_lanes: String,
+    /// ⭐ `--rival-statue` (2026-12-23): the share of games in which the rival
+    /// chairs build the Statue of Liberty and the turns they start from
+    /// ([`rival_statue`]), or empty for never, which every earlier file played.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    rival_statue: String,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3328,6 +3262,9 @@ struct Profile {
     /// ⭐ `--rival-lanes`: the weights each rival chair's lane is drawn from
     /// ([`rival_lanes`]). `None` is the field's own draw.
     rival_lanes: Option<rival_lanes::RivalLanes>,
+    /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
+    /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
+    rival_statue: Option<rival_statue::RivalStatue>,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3715,6 +3652,7 @@ fn play_game_with_target(
         ai_late_science_pct: profile.rival_late_science,
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
+        ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -7168,6 +7106,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_host_tactics != found.rival_host_tactics
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
+                                || first.rival_statue != found.rival_statue
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7274,6 +7213,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.turn_structure.is_empty()
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
+        && header.rival_statue.is_empty()
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8264,6 +8204,12 @@ fn calibration_read(header: &Header) -> String {
     }
     if !header.rival_lanes.is_empty() {
         line.push_str(&format!(", the chairs' lanes at {}", header.rival_lanes));
+    }
+    if !header.rival_statue.is_empty() {
+        line.push_str(&format!(
+            ", the chairs may build the Statue of Liberty at {}",
+            header.rival_statue
+        ));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9458,6 +9404,24 @@ fn main() {
             std::process::exit(2);
         }
     }
+    // ⭐ `--rival-statue PCT:FROM-TO`: see `rival_statue`. Only the handicapped
+    // calibrated chairs leave the Statue alone, so only they can take it up.
+    let rival_statue = text(&args, "--rival-statue").map(|spec| {
+        rival_statue::RivalStatue::parse(&spec).unwrap_or_else(|why| {
+            eprintln!("--rival-statue: {why}");
+            std::process::exit(2);
+        })
+    });
+    if rival_statue.is_some()
+        && (!rivals_leave_the_statue(faithful, oldguard)
+            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
+    {
+        eprintln!(
+            "--rival-statue lets the calibrated chairs build what they leave alone, so it needs \
+             --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -9953,6 +9917,10 @@ fn main() {
             .as_ref()
             .map(rival_lanes::RivalLanes::id)
             .unwrap_or_default(),
+        rival_statue: rival_statue
+            .as_ref()
+            .map(rival_statue::RivalStatue::id)
+            .unwrap_or_default(),
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10035,6 +10003,7 @@ fn main() {
         rival_host_tactics,
         rival_mod,
         rival_lanes,
+        rival_statue,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10369,6 +10338,7 @@ mod tests {
             rival_host_tactics: false,
             rival_mod: String::new(),
             rival_lanes: String::new(),
+            rival_statue: String::new(),
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),

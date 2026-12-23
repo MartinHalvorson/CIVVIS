@@ -893,8 +893,9 @@ The overlay ("WebGL 2 batched globe overlays", app_setup.js) draws the globe's
 wonders, badges, trails, flags, health bars and rim in a few calls, under the
 page's own canvas. It ran on lean pages only, and any other page painted all of
 that. It runs on every page now, once its programs are made (the first script
-makes them, as on a lean page), except where a unit is selected, a search or a
-lens writes on the map, somebody plays, or `?fx=full` asks for the painters.
+makes them, as on a lean page), except where a search or a lens writes on the map
+or `?fx=full` asks for the painters. (Where somebody plays, or has a unit selected:
+"A player's globe", below.)
 
 All of it by the page's own code and art on a turning globe (200 units, 55 cities,
 150 trails, 7 wonders), 1280 x 720 at 1.25 pixels to one, on the 4 GB laptop; a
@@ -942,6 +943,42 @@ pixel each (1 to 4% of the outline's pixels are more than 32 of 255 off).
 
 It costs graphics memory: a second copy of each sheet, 24 MB at most on a page that
 is not lean. Not measured: a whole game on the site.
+
+### A player's globe (2026-12-23)
+
+The overlay stood aside for anybody playing, and for "Watch as". Two things kept it
+out. The line round what is in sight lies under the cities and units, and so does
+all that a selected unit is shown (where it may go, whom it may strike). Both were
+on the page's canvas, which lies over the overlay.
+
+- The line round what is in sight is drawn in the overlay, as a wonder's outline is.
+- A selected unit's tiles stay on the page's canvas and say where they are, as a
+  city's name does (`planetGpuOverlayInkedTile`). A unit on one is painted on that
+  canvas after it, and so is a city, which then says so for the units on it. Land
+  just taken does the same while it glows.
+- A natural wonder out of a player's sight is painted through into its picture.
+
+A turning globe with 80 units, 25 cities, 60 trails and a quarter of 3,800 tiles in
+sight (a line of 794 steps), by the page's own code, 1280 x 720 at 1.25 on the 4 GB
+laptop; a bench page, the arms in both orders:
+
+| | graphics ms a frame over an empty page | frames a second |
+|---|---|---|
+| painted | +18.7 | 38, 56 |
+| **the overlay** | +5.1 | 60 |
+| painted, a unit with 37 tiles to go to selected | +21.6 | 31, 56 |
+| **the overlay**, the same | +2.8 | 60 |
+
+The page's own time is about the same either way, 8 to 11 ms, most of it this
+bench's net of tiles. Mean difference (of 255) from the same painted at four times
+the resolution: 2.7 painted and 2.8 in the overlay with nothing selected, 2.7 and
+2.7 with. The line round what is in sight is 3.4 and 4.4: its corners are a little
+brighter than they should be, on a pixel each. A trail that crosses a selected
+unit's tiles is now under their wash and not over it.
+
+It still stands aside for a search, a lens that writes, a nuclear strike, a unit
+being read, and while a city's or a route's site is picked. Not measured: a whole
+game on the site.
 
 ### Every page stamps its cities (2026-12-23)
 
@@ -1003,9 +1040,9 @@ at four zooms and at 1, 1.25 and 2 device pixels to one, ten in all are more tha
 6% of scale, so a zoom makes one in some thirty frames and not one a frame. A
 flat map turned under its camera is still blurred by the page.
 
-Left: the yield icons cast one blurred shadow a group (`drawYieldPlate`) when
-they are shown, which is not the default. The rule: no `shadowBlur` on the page's
-canvas in anything drawn every frame. Not measured: a whole game on the site.
+The yield icons cast one blurred shadow a group (`drawYieldPlate`) when they were
+shown, until "Tile yields are stamped" below. The rule: no `shadowBlur` on the
+page's canvas in anything drawn every frame. Not measured: a whole game on the site.
 
 ### Measuring on Windows
 
@@ -2796,6 +2833,33 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
   or five presses a page had said 30% slower once and no slower the next time. Leaving
   the globe still in the picture after a press gained nothing and was dropped.
 
+### A heavy one in three (2026-12-23)
+
+With two pictures a turn, a slow computer drew exactly two: a turn was ready again as
+soon as its panels were. At quarter speed the map's picture held the page for about 35
+ms and the panels' for 33, nearly all of that in the standings. So a turn that costs
+more than 22 ms of the page's own work is drawn in three: its map; what stands beside
+it (the minimap, the side panel, the victory tracker); then the standings and all else.
+Only the third is acknowledged. `TURN_FITS_TWO_MS` holds the limit.
+
+| turning globe, medians of 3 to 6 pairs | map moves, a second | 9 in 10 waits under | turns a second |
+|---|---|---|---|
+| quarter speed, lean, 1366×768 | 44.8 → 53.6 | 32 → 27 ms | 19.1 → 17.1 |
+| quarter speed, full effects, 1080p | 21.6 → 29.6 | 59 → 46 ms | 10.7 → 9.9 |
+| a third of full speed, lean | 50.5 → 59.0 | 33 → 25 ms | 20.8 → 19.3 |
+| half speed, lean | 54.8 → 57.6 | 27 → 26 ms | 23.0 → 22.6 |
+| an eighth of full speed, lean | 20.0 → 26.7 | 60 → 49 ms | 10.0 → 8.9 |
+
+- **A phone's size and full speed keep two pictures or one**: they show 60 a second already.
+- **30 ms was tried first** and split too few turns: 55.9 map moves a second at a third
+  of full speed, where 22 gives 59.0. The page's own work is not all a picture costs;
+  the browser's styles, layout and painting come on top.
+- **Nothing is left stale**, as with two: thirty turns of each of two games were drawn
+  again at once after their last picture and 70,000 elements a game compared. Only the
+  clock that counts seconds differed.
+- **A press is answered as soon as before**: 42 presses a page, 72 ms in the middle for
+  both, 74 and 78 (± 3) on average.
+
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
 ## A zoom stalled once, and zoomed in a turn repainted too much (2026-12-23)
@@ -2938,3 +3002,62 @@ in the first frame.
 
 `beta/lean_page_test.py` holds that no picture is painted on the sheet, that each
 is laid in its own place, how many are made in a frame, and what stands in.
+
+## Tile yields are stamped (2026-12-23)
+
+With tile yields shown (Y, or the lens menu), every tile in view had its signs
+painted again on every frame: a plate for each kind with a blurred shadow of its
+own, the icons on it, a ring where the tile is worked, all cut to the tile. On the
+4 GB laptop a standard map seen whole, 1,757 tiles, was a slideshow. A turning
+globe, 1280 by 720 at 1.25, two passes in opposite orders; graphics is over an
+empty page:
+
+| tiles in view | page | before: graphics ms, frames a second, script ms | after |
+|---|---|---|---|
+| 1,757 | ordinary | +560, 1 to 2, 138 to 171 | +4.9, 60, 11 |
+| 1,757 | small computer | +229, 4, 144 to 158 | +4.9, 60, 11 |
+| 341 | ordinary | +180, 4 to 8, 25 to 55 | +4.3, 60, 5 |
+| 341 | small computer | +37, 21 to 23, 21 to 29 | +3.7, 60, 7 |
+
+The last row's "after" is on the page's own canvas, as it is where the overlay
+stands aside; the other three are in the overlay, which runs for anyone watching or
+playing. On the page's
+canvas the 341 tiles are +4.1 and 60 frames a second, and the 1,757 are +7.5 and
+33: there the page's own time, 20 ms, is what is left.
+
+There are only so many different clusters of signs on a map: a kind and how many
+of it. Each is painted once at a size, by the page's own painter, and laid on a
+sheet, and the tiles stamp it (`tileYieldSheet` in `web/assets/app_setup.js`). So
+is a ring of each size. What had to be got right:
+
+- **A clip a tile was four fifths of what was left.** 900 small clips are 31 ms of
+  the graphics process. A tile is cut only where its signs would leave it by more
+  than a pixel.
+- **Made as the time allows**, as flags are, all but the first of each cluster. That
+  one is made at the size of the nearest tile and stands in for the others. After
+  Y is pressed the first frame takes 35 to 80 ms with the whole map in view, and
+  the ones after it 8 to 46 until all are made, about a second.
+- **A small sheet was begun again on every frame.** At 1,024 pixels a side the
+  zoomed-in pictures did not fit, because a shelf was kept for every height. Heights
+  are now rounded, so there are few shelves, and the sheet grows to 2,048 once if it
+  must. A zoom from far to near in two seconds holds 52 to 56 frames a second.
+- **The rings are as fine as the signs.** Their line is a fifth of a pixel from far
+  out. At the page's own fineness they were blurred, and further from the reference
+  in every row.
+
+Against the same tiles painted at three times the resolution, the mean difference
+of an inked pixel in levels of 255, the painter's and then the stamps':
+
+| globe's radius | at 1 | at 1.25 | at 2 |
+|---|---|---|---|
+| 430 | 15.5, 8.3 | 12.8, 7.4 | 8.0, 5.8 |
+| 700 | 8.8, 8.1 | 8.8, 6.2 | 5.0, 5.1 |
+| 1,100 | 9.1, 5.1 | 5.0, 5.3 | 5.2, 3.4 |
+
+(At 2, twice the resolution.) The overlay's picture is the page canvas's to the
+level. One ring in some, from far out, is a little uneven round its line.
+
+The sheet takes 4 MB, or 16 once it has grown, twice where the overlay holds a
+copy, and is let go when yields are switched off. `?fx=full` paints them as before.
+`beta/tile_yield_sheet_test.py` holds all of this but the pixels. Not measured: a
+whole game on the site with yields shown.
