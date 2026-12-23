@@ -118,7 +118,10 @@ local function direct(cities, options)
         GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
         GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end}),
         GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end})}
-    local env = setmetatable({GameInfo = info, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
+    local speeds = options.speed == false and {} or {[-27] = {CostMultiplier = options.speed or 50}}
+    local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds}, {__index = info}),
+        GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
+        Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
         PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
@@ -267,6 +270,21 @@ gets({now = "UNIT_WARRIOR", can = {BUILDER, LIBRARY}, land = bare}, {war = 2}, n
 gets({now = UNIVERSITY, can = {BUILDER}, land = bare}, nil, nil)
 gets({can = {BUILDER, LIBRARY}, land = bare}, {support = "GUARD"}, nil)
 gets({can = {BUILDER, LIBRARY}, land = bare}, {count = 3, turn = 44}, LIBRARY)
+-- The four-city threshold can be reached early. Otherwise count turns played
+-- at this speed, even if the starting era advances the calendar.
+for _, clock in ipairs({{50, 45}, {67, 61}, {100, 90}, {150, 135}, {300, 270}, {false, 90}}) do
+    for _, start in ipairs({1, 160}) do
+        local last = {count = 3, start = start, turn = start + clock[2] - 2, speed = clock[1]}
+        local ready = {count = 3, start = start, turn = last.turn + 1, speed = clock[1]}
+        local early = {count = 4, start = start, turn = start, speed = clock[1]}
+        gets({can = {CAMPUS}, tiles = {1}}, last, nil)
+        gets({can = {CAMPUS}, tiles = {1}}, ready, CAMPUS .. " 1")
+        gets({can = {CAMPUS}, tiles = {1}}, early, CAMPUS .. " 1")
+        gets({can = {BUILDER, LIBRARY}, land = bare}, last, LIBRARY)
+        gets({can = {BUILDER, LIBRARY}, land = bare}, ready, BUILDER)
+        gets({can = {BUILDER, LIBRARY}, land = bare}, early, BUILDER)
+    end
+end
 gets({can = {BUILDER, GROUND}, land = bare}, {job = "LASER"}, GROUND)
 -- Not for land nobody works, that is improved, built on, water, or that nothing fits yet.
 for _, spec in ipairs({{"PLAINS", idle = true}, {"PLAINS", improved = true}, {"PLAINS", district = true}, {"PLAINS", water = true},
