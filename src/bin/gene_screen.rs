@@ -155,10 +155,10 @@ mod one_upgrade_lifts_every_city_tests;
 mod replay;
 #[path = "gene_screen/rival_army.rs"]
 mod rival_army;
-#[path = "gene_screen/rival_moods.rs"]
-mod rival_moods;
 #[path = "gene_screen/rival_lanes.rs"]
 mod rival_lanes;
+#[path = "gene_screen/rival_moods.rs"]
+mod rival_moods;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/seat_fit.rs"]
