@@ -222,9 +222,10 @@ first build that reads the seat list, those games keep it out. An older build
 plays; the run then prints a warning and `live_status.py` files the game
 against `civvis-ai-fix` instead of the stock AI.
 
-**What to change next** comes from `tools/civ6_ai_fix_screen.py`. Seventeen
-Deity games of the build published on 2026-12-22 read no gain (8 wins where
-equal AIs take 8.6), and a test of one new idea takes 20 games. The screen
+**What to change next** comes from `tools/civ6_ai_fix_screen.py`. Twenty
+Deity games of the build published on 2026-12-22 read no gain (10 wins where
+equal AIs take 10.0; cities -1% and science -4% at turn 100, both within the
+noise), and a test of one new idea takes 20 games. The screen
 tests twelve single levers of the game's own AI (`rivals/levers.py`) in the
 same games: each computer seat holds a random half of them, and the report fits
 all twelve together inside each game. CIVVIS AI fix sits out. A lever that

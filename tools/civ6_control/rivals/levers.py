@@ -11,7 +11,7 @@ of each native system, as in `priorities.py`: a per cent change of what the AI
 thinks a yield is worth, not of the yield. The doses are two to four times what
 Firaxis' own strategies use (their middle value is 20 for a yield and 50 for a
 pseudo-yield), because the planner's lists, at Firaxis' size, moved nothing in
-17 games.
+20 games.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Which levers of Civilization VI's own AI make it stronger, in the real game?
 
-CIVVIS AI fix steers the game's AI through its priority lists. Seventeen games
-of the published build (`civ6_ai_fix_bench.py`) read no gain, and testing one
-new idea at a time costs 20 games or more each. This tests all of
+CIVVIS AI fix steers the game's AI through its priority lists. Twenty games of
+the published build (`civ6_ai_fix_bench.py`) read no gain, and testing one new
+idea at a time costs 20 games or more each. This tests all of
 `rivals/levers.py` at once: in every game each computer seat holds a random
 half of the levers from its first turn to its last, so every game tells
 something about every lever.
