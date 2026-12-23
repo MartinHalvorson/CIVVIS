@@ -112,8 +112,13 @@ with fewer than `strategies::PROVISIONAL_TABLES` tables is shown with a `~`.
 Two things keep the published numbers from saying more than the tables do:
 
 - **Bounds.** An entrant that has never lost a table is rated "at least"
-  (`bound: "lower"`, shown with a trailing `+`), and one that has never won is
+  (`bound: "lower"`, shown with a leading `≥`), and one that has never won is
   rated "at most" (`bound: "upper"`, a leading `≤`). The fit can only place such an entrant from one side.
+  Every winner is rated "at least" too in a fit where the Prince reference has
+  won no table (`strategies::bound`, since 2026-12-22). The tables then say our
+  agents stand above Prince and not by how much. The imaginary games put a
+  number on it, and the bootstrap gives that number a margin that is far too
+  small. Differences between two such agents are still measured.
 - **The ladder climbs.** Each rung's handicap contains the one below it, so a
   higher rung cannot truly be easier. Rungs that measure out of order are
   pooled to their weighted mean (`strategies::monotone_ladder`, with Prince
@@ -296,7 +301,8 @@ kept with a chance of three in four, each opt-in taken with one in four), so
 no seat is a roster agent and a table of them says nothing about one. What
 the batches do is move the agents: each published batch may promote genes
 into the defaults, and every Deployment agent plays the defaults. So a rating
-run now follows them. The host's cadence (`elo_cadence.py`) starts a run once
+run now follows them. The tournament host's cadence (`elo_cadence.py`, a script
+on that host and not in this repository) starts a run once
 a continuous batch has been published on `main` since its last run, no sooner
 than six hours after it, and every 48 hours whatever happens; each run is
 smaller than the 48-hour runs were and the window keeps more of them, so the
@@ -304,6 +310,36 @@ window is about as large and its newest tables are hours old, not days. The
 run plays its tables in worker slots borrowed from the same tournament, on
 that batch's build, which is as near to self-play updating the ratings as the
 tables can come.
+
+**From any checkout.** The host's last published run is 2026-12-13's.
+`tools/elo_run.py` plays the same run anywhere: `play` for every scope the site
+shows, a quarter of a full run by default, then `publish` to refit them all and
+append each history point. The 2026-12-22 run (`2026-12-22-67b309b`) was played
+that way on `mbp-m5-pro-64`: a half run, fitted alone, because the window's
+other runs were nine days old or more.
+
+What nine days of new defaults did to the four-player ratings, every victory on.
+The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
+1201 since 2026-11-28, and this run leaves the upper rungs where they were:
+
+| Entrant | 2026-12-13, ten runs | 2026-12-22, this run |
+|---|---|---|
+| `holy` HolyRoller | 1617 ±19 | 1826 ±95 |
+| `forward` ForwardSettle | 1140 ±19 | 1668 ±93 |
+| `swing` SwingVote | 1065 ±22 | 1658 ±95 |
+| `jack` JackOfAllTrades | 1156 ±19 | 1657 ±93 |
+| `tourist` TouristTrap | 1277 ±20 | 1582 ±99 |
+| `moonshot` MoonshotMaven | 1076 ±22 | 1480 ±97 |
+| `siege` SiegeTheDay | 1078 ±22 | 1374 ±96 |
+| Emperor (rung) | 1535 ±28 | 1514 ±117 |
+| Immortal (rung) | 1678 ±24 | 1670 ±97 |
+| Deity (rung) | 1933 ±27 | 1936 ±94 |
+
+The rungs are the simulator's stand-ins for the Firaxis levels, so this says
+nothing about the live game by itself. The margins are wider because the
+Prince reference now wins 14 tables in 973, against about 50 in 600 before. In
+eight of the eleven named setups it won none, and those fits are bounds. To
+measure them from both sides they need a stronger reference than Prince.
 
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
@@ -418,9 +454,9 @@ everything above) and for games with the Diplomatic victory switched off.
   stood in the Diplo off reading with the six-player games, and the
   benchmark's own duels (T9) in none. T11 plays all four kinds, and every
   game of it moves the one rating its kind has.
-- **Kept fresh.** The host's cadence (`elo_cadence.py`, `no_diplo` in
-  `elo.json`) plays the same recipe a second time with `--no-diplo` in every
-  scheduled run and ships both fits in the run's one PR;
+- **Kept fresh.** Every rating run (`tools/elo_run.py`, or the host's cadence
+  with `no_diplo` in its `elo.json`) plays the same recipe a second time with
+  `--no-diplo` and ships both fits in the run's one PR;
   `tools/strategy_elo_history.py append` appends each published fit to its own
   history, and `check` fails a revision whose diplo-off history does not end at
   its published fit, as it does for the stock one.

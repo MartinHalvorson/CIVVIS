@@ -865,6 +865,23 @@ pub fn bootstrap_sd(
         .collect()
 }
 
+/// Which side the tables place an entrant from, when only one: `"lower"` for
+/// "at least", `"upper"` for "at most", `""` for both.
+///
+/// An entrant that never lost, or never won, is placed from one side. So is
+/// every winner once the anchor never won (`anchor_won` is 0): no table says
+/// how far above the anchor it stands, only that it is above, and what puts a
+/// number on the distance is the fit's imaginary games (see [`fit`]).
+pub fn bound(sat: u32, won: u32, anchor_won: u32) -> &'static str {
+    if won == 0 {
+        "upper"
+    } else if won == sat || anchor_won == 0 {
+        "lower"
+    } else {
+        ""
+    }
+}
+
 /// Half-width of the 95% interval in bootstrap deviations: a rating's
 /// margin of error is `MARGIN_Z * sd`.
 pub const MARGIN_Z: f64 = 1.96;
@@ -1294,6 +1311,16 @@ mod tests {
     /// same distance out of either, and out of both together. So when real
     /// tables of the two shapes rate a rung differently (`docs/ELO.md`), the
     /// games differ, not the arithmetic.
+    #[test]
+    fn a_rating_over_an_anchor_that_never_won_is_only_at_least() {
+        assert_eq!(bound(100, 40, 3), "");
+        assert_eq!(bound(100, 40, 0), "lower");
+        assert_eq!(bound(100, 100, 3), "lower");
+        assert_eq!(bound(100, 0, 3), "upper");
+        assert_eq!(bound(100, 0, 0), "upper");
+        assert_eq!(bound(0, 0, 3), "upper", "nothing played yet");
+    }
+
     #[test]
     fn the_fit_reads_one_distance_from_either_shape_of_table() {
         let crowded: Vec<Table> = (0..260)
