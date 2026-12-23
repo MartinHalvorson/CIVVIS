@@ -528,6 +528,38 @@ impl Game {
             .is_ok()
     }
 
+    /// Whether this idle Trader may transfer to `to`: it stands in one of our
+    /// cities with movement left, and `to` is another of them.
+    pub(crate) fn can_transfer_trader(&self, pid: usize, uid: u32, to: u32) -> bool {
+        let Some(unit) = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.owner == pid && unit.kind == "trader" && unit.moves_left > 0.0)
+        else {
+            return false;
+        };
+        let ours = |cid: &u32| self.cities.get(cid).is_some_and(|city| city.owner == pid);
+        self.city_at(unit.pos)
+            .is_some_and(|from| from != to && ours(&from))
+            && ours(&to)
+    }
+
+    pub(super) fn do_transfer_trader(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        to: u32,
+    ) -> Result<(), String> {
+        self.own_unit(pid, uid)?;
+        if !self.can_transfer_trader(pid, uid, to) {
+            return Err("only a Trader with movement left, in one of your cities, can transfer to another of them".into());
+        }
+        let there = self.cities[&to].pos;
+        self.relocate(uid, there);
+        self.units.get_mut(&uid).unwrap().moves_left = 0.0;
+        Ok(())
+    }
+
     pub(super) fn do_trade_route(&mut self, pid: usize, uid: u32, dest: u32) -> Result<(), String> {
         let u = self.own_unit(pid, uid)?;
         if u.kind != "trader" {

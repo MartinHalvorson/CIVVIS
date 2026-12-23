@@ -988,7 +988,6 @@ against the field calibrated to stock Civilization VI
 | Turns spent on the Statue | 26.6 | 21.9 |
 | Lost to a rival's Science victory | 348 | 291 |
 
-Live, an idle Trader reaches the city by `TELEPORT_TO_CITY` and loses one turn.
-The engine has no such order, so both arms of the table ran with a scratch copy
-of it. Without it only a Trader already standing in the Statue's city follows
-the rule, and 11 of 48 paired games differ.
+An idle Trader elsewhere transfers to the city first and loses the rest of its
+turn: `TELEPORT_TO_CITY` in the live game, `Action::TransferTrader` in the
+engine.

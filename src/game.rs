@@ -10045,6 +10045,13 @@ pub enum Action {
         unit: u32,
         city: u32,
     },
+    /// Move an idle Trader to another of this player's cities, whatever the
+    /// distance, for the rest of its turn: Civilization VI's
+    /// `UNITOPERATION_TELEPORT_TO_CITY`.
+    TransferTrader {
+        unit: u32,
+        city: u32,
+    },
     SendEnvoy {
         player: usize,
     },
@@ -10208,6 +10215,7 @@ impl Action {
                 | Action::SlotPolicy { .. }
                 | Action::UnslotPolicy { .. }
                 | Action::TradeRoute { .. }
+                | Action::TransferTrader { .. }
                 | Action::SendEnvoy { .. }
                 | Action::LevyMilitary { .. }
                 | Action::RecruitGreatPerson { .. }

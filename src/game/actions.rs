@@ -1299,6 +1299,7 @@ impl Game {
                 | Action::LinkUnits { .. }
                 | Action::UnlinkUnits { .. }
                 | Action::TradeRoute { .. }
+                | Action::TransferTrader { .. }
                 | Action::BuildRailroad { .. }
                 | Action::Spread { .. }
                 | Action::TheologicalAttack { .. }
@@ -1339,6 +1340,7 @@ impl Game {
             | Action::Upgrade { unit, .. }
             | Action::UnlinkUnits { unit }
             | Action::TradeRoute { unit, .. }
+            | Action::TransferTrader { unit, .. }
             | Action::Spread { unit }
             | Action::TheologicalAttack { unit, .. }
             | Action::CondemnHeretic { unit, .. }
@@ -1530,6 +1532,7 @@ impl Game {
             Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
             Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
             Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
+            Action::TransferTrader { unit, city } => self.do_transfer_trader(pid, *unit, *city),
             Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
             Action::LevyMilitary { player } => self.do_levy_military(pid, *player),
             Action::RecruitGreatPerson { kind } => self.do_recruit_great_person(pid, kind),

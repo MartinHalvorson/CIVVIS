@@ -30832,12 +30832,15 @@ function empireTrade() {
     title: `${cityName(route.origin)} → ${cityName(route.dest)}`, kind: "Active route",
     cls: "filled", note: `Runs until turn ${route.ends}.`,
   }));
+  const traderHome = unit => {
+    const trader = state.units.find(candidate => candidate.id === unit);
+    const home = trader ? state.cities.find(city =>
+      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) : null;
+    return home ? home.name : null;
+  };
   const offers = legalFor("trade_route").map(a => {
-    const trader = state.units.find(unit => unit.id === a.unit);
-    const home = trader ? (state.cities.find(city =>
-      city.pos[0] === trader.pos[0] && city.pos[1] === trader.pos[1]) || {}).name : null;
     return empireCard({
-      title: `${home || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
+      title: `${traderHome(a.unit) || `Trader #${a.unit}`} → ${cityName(a.city)}`, kind: "New route",
       note: "A Trader is standing by.",
       actions: [empireAct(a, "Establish", "primary")],
     });
@@ -30851,6 +30854,14 @@ function empireTrade() {
     `${(me.routes || []).length} of ${me.trade_capacity || 0} capacity used`,
     empireGrid(active, "No route is running."));
   if (offers.length) out += empireGroup("Available routes", "", empireGrid(offers, ""));
+  const transfers = new Map();
+  for (const a of legalFor("transfer_trader")) transfers.set(a.unit, (transfers.get(a.unit) || []).concat(a));
+  if (transfers.size) out += empireGroup("Move a Trader", "A route pays the city it starts from",
+    empireGrid([...transfers].map(([unit, moves]) => empireCard({
+      title: `Trader in ${traderHome(unit) || "a city"}`, kind: "Change home city",
+      note: "Moving takes the rest of the Trader's turn.",
+      actions: moves.map(a => empireAct(a, cityName(a.city))),
+    })), ""));
   if (corporations.length) out += empireGroup("Corporations", "", empireGrid(corporations, ""));
   return out;
 }

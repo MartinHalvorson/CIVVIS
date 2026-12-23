@@ -15,9 +15,8 @@
 //! field calibrated to stock Civilization VI (2026-12-23, seeds 905551000 to
 //! 905551799): wins 441 to 499 of 800 (+7.2 points, z +6.3), all Diplomatic.
 //! The city's Production on the Statue rose from 18 to 23 and the turns spent
-//! on it fell from 27 to 22. The engine has no `TELEPORT_TO_CITY`, so both arms
-//! ran with a scratch copy of it that costs the Trader its turn. A trial on 800
-//! other maps with an instant move read +5.8 (z +4.7).
+//! on it fell from 27 to 22. A trial on 800 other maps with an instant move
+//! read +5.8 (z +4.7).
 //!
 //! **What the gene does**, with the Diplomatic victory on:
 //! - A route out of the wonder's city earns the launch premium: four points of
@@ -25,11 +24,9 @@
 //!   ([`AdvancedAi::route_turns_saved_premium`]).
 //! - An idle Trader in another city of ours goes there first when its best
 //!   route from the wonder's city is worth more than its best from where it
-//!   stands. `civvis_orders` sends `TELEPORT_TO_CITY`
-//!   ([`AdvancedAi::native_wonder_trade_origin`]), which costs the Trader one
-//!   turn. Only the native seat has that order: a simulated Trader walks, and
-//!   turns back at any Barbarian threat, so the simulator plays the first half
-//!   alone.
+//!   stands. The transfer takes the rest of the Trader's turn: the engine's
+//!   `Action::TransferTrader`, and in the live game `TELEPORT_TO_CITY`, which
+//!   `civvis_orders` sends ([`AdvancedAi::native_wonder_trade_origin`]).
 //!
 //! A city attacked in the last four turns, or under 76 Loyalty, calls nobody.
 //! Off, nothing changes.
@@ -99,6 +96,29 @@ impl AdvancedAi {
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid)| cid)
+    }
+
+    /// The city an idle Trader in `from` transfers to on a board the engine
+    /// runs. `None` for a Trader the host holds.
+    pub(super) fn trader_transfers_to_the_wonder(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        from: u32,
+        strategy: GrandStrategy,
+    ) -> Option<u32> {
+        if !self.statue_city_starts_the_routes
+            || g.host_unit_facts.contains_key(&uid)
+            || self.points_wonder_at_head(g, pid, from).is_some()
+        {
+            return None;
+        }
+        let here = self
+            .best_trade_route_destination(g, pid, from, strategy)
+            .map_or(f64::NEG_INFINITY, |(value, _)| value);
+        self.wonder_city_calls_the_trader(g, pid, from, here, strategy)
+            .filter(|city| g.can_transfer_trader(pid, uid, *city))
     }
 
     /// The origin `civvis_orders` sends this idle Trader to by
