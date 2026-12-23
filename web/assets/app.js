@@ -36559,7 +36559,10 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
     cameraZoom = null; draw(); drawMini();
   }
 }
+// Whether the last step moved the camera only because the world turns by itself.
+let worldTurnsAlone = false;
 function advanceUserCameraMotion(now = performance.now()) {
+  worldTurnsAlone = false;
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
   const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));
   cameraMotionLast = now;
@@ -36665,7 +36668,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     // The world's own turn, under everything else here: it is what the camera
     // does when nobody is doing anything with it, and a throw still landing
     // rides on top of it rather than being replaced by it.
-    if (advanceWorldSpin(spinDt)) active = true;
+    if (advanceWorldSpin(spinDt)) active = worldTurnsAlone = true;
     // A globe glides as a turn about a fixed axis rather than as a drift in
     // columns and rows, so it coasts over a pole the same way the drag did.
     const spin = cameraInertia.spin, skyPan = cameraInertia.skyPan;
@@ -36676,7 +36679,7 @@ function advanceUserCameraMotion(now = performance.now()) {
       (skyPan ? Math.hypot(skyPan.vx, skyPan.vy) * planetEarthRadius() : 0) +
       (skyTurn ? Math.hypot(skyTurn.vlongitude, skyTurn.vlatitude) * 80 : 0);
     if (speed > .002) {
-      cameraHandAt = now;
+      cameraHandAt = now; worldTurnsAlone = false;
       const basis = spin && planetBasisNow();
       if (basis) applyPlanetBasis(planetSpin(basis, spin.axis, spin.rate * dt));
       if (skyPan) {
@@ -36715,7 +36718,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     }
     // Not inside the speed test above: a chart let go while it is stretched has
     // no throw left in it at all, and that is precisely when it must spring.
-    if (settleCameraBounce(dt)) active = true;
+    if (settleCameraBounce(dt)) { active = true; worldTurnsAlone = false; }
   }
   return active;
 }
@@ -39694,9 +39697,11 @@ function animTick(now) {
   recordPerformanceFrame(now);
   if (!state) return;
   if (cameraZoom || touchGesture || dragState?.controlled) cameraHandAt = now;
-  const userCameraMoving = advanceUserCameraMotion(now);
+  // A world that turns by itself moves the camera too, and is no hand on it: the
+  // corner chart follows that at its own slower rate (`paintMiniWithCamera`).
+  const viewMoving = advanceUserCameraMotion(now), userCameraMoving = viewMoving && !worldTurnsAlone;
   const followCameraMoving = advanceCameraFollow(now);
-  const cameraMoving = userCameraMoving || followCameraMoving;
+  const cameraMoving = viewMoving || followCameraMoving;
   // The camera has stopped, so the chart gets the frame it was still owed.
   if (!cameraMoving && miniBehindCamera) {
     if (!dragState?.controlled || now - dragState.lastT > HAND_ON_CAMERA_MS) {
