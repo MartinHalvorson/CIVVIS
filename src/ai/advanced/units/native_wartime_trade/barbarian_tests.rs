@@ -70,7 +70,8 @@ fn a_quoted_open_departure_beats_a_richer_intercepted_route() {
     );
     // With no open quote and no actual obstruction a possible interception
     // alone must not idle the Trader.
-    Arc::make_mut(&mut g.blocked_trade_routes).insert((HOME, g.cities[&rear].pos));
+    let blocked = (HOME, g.cities[&rear].pos);
+    Arc::make_mut(&mut g.blocked_trade_routes).insert(blocked);
     assert_eq!(
         ai.trader_departure_destination(&g, 0, origin, GrandStrategy::Expansion),
         TraderDeparture::To(front)
