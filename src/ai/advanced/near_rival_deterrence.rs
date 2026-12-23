@@ -412,7 +412,7 @@ impl AdvancedAi {
             let base_upkeep = g
                 .rules
                 .units
-                .get(&Name::new(&unit))
+                .get(Name::new(&unit))
                 .map_or(0.0, |spec| spec.maintenance);
             let net_upkeep = (base_upkeep - discount).max(0.0) + surcharge;
             if net_upkeep > 0.0
