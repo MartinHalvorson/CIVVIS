@@ -2447,7 +2447,9 @@ impl Session {
         params.turn_structure = game.turn_structure;
         params.map_script = game.map_script;
         params.map_topology = match game.map.topology {
-            crate::world::Topology::Cylinder => MapTopology::Flat,
+            crate::world::Topology::Cylinder | crate::world::Topology::Portals { .. } => {
+                MapTopology::Flat
+            }
             crate::world::Topology::Mobius => MapTopology::Mobius,
             _ => MapTopology::Planet,
         };

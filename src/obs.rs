@@ -1421,6 +1421,9 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "events": recent_events(g, pid, omniscient),
     });
     observation["map"]["tiles"] = Value::Array(tiles);
+    if let Some(zones) = g.map.portal_zones() {
+        observation["map"]["zones"] = json!(zones);
+    }
     observation["units"] = Value::Array(units);
     observation["cities"] = Value::Array(cities);
     if sight_from_tiles {

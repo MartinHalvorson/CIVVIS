@@ -325,13 +325,23 @@ def hourly(source: pathlib.Path, stop: dict) -> dict | None:
         return None
 
 
+@functools.lru_cache(maxsize=4)
+def _benchmark(read, control_read, source: pathlib.Path) -> dict | None:
+    """Cache `control_times.control(source)` across the ~20 calls in one page
+    build, keyed on the live reader functions so test monkeypatches bypass it."""
+    del control_read
+    return read(source)
+
+
 def benchmark(source: pathlib.Path, stop: dict) -> dict | None:
     """The record of the benchmark a stop reads (`"benchmark": "control"` is
     the computer control games of `beta/control_times.py`), or `None` for a
     stop without one, a clone without the record, or a record without a
     week of games."""
     try:
-        record = BENCHMARKS[stop["benchmark"]](source)
+        name = stop["benchmark"]
+        read = BENCHMARKS[name]
+        record = _benchmark(read, control_times.control if name == "control" else None, source)
         return record if record and record["week"]["p"][1] > 0 else None
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
@@ -947,15 +957,18 @@ def rented(source: pathlib.Path, ledger: dict, measured: list[tuple[dict, list[d
         single = sorted(own["scores"], key=lambda reading: reading["read"])[-1]["single_thread"]
         cores, price, spot = entry["cores"], entry["dollars_an_hour"], entry.get("spot_dollars_an_hour")
         seconds = one["seconds"] * single / entry["single_thread"]
-        # The share of cores-times-one-core that busy cores deliver: the
-        # whole, or what the every-core run of the same game reached.
+        # The share of workers-times-one-core that busy cores deliver: the
+        # whole, or what the every-core run of the same game reached per worker
+        # it actually ran (not dividing by idle cores left free for the host).
         part, scaling = 1.0, None
         if entry.get("scaling") == "measured":
             run = next(taken[-1] for stop, taken in measured if "follows" in stop and stop.get("of") == entry["of"])
-            part = min(1.0, (one["seconds"] / run["seconds"]) / run["cores"])
+            used = run.get("workers") or run["cores"]
+            unit = "workers" if run.get("workers") and run["workers"] != run["cores"] else "cores"
+            part = min(1.0, (one["seconds"] / run["seconds"]) / used)
             scaling = {
                 "scaling": share(part),
-                "scaling_sum": f"{figure(60 / run['seconds'])} games a minute ÷ ({run['cores']} cores × 60 s ÷ {figure(one['seconds'])} s)",
+                "scaling_sum": f"{figure(60 / run['seconds'])} games a minute ÷ ({used} {unit} × 60 s ÷ {figure(one['seconds'])} s)",
             }
         a_second = part * cores / seconds
         each = a_second * base

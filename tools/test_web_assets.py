@@ -1050,6 +1050,8 @@ const from = mobiusUnitMapPoint(axial(10, 2), null, null, 0);
 const over = mobiusUnitMapPoint(mobiusFold(axial(11, 2)), from.x, from.y, 0);
 expect(over.turn === 1 && Math.abs(over.x - from.x - S * SQ3) < 1e-6 && Math.abs(over.y - from.y) < 1e-6,
        "one column on, not ten back");
+expect(mobiusMainIsStrip(), "fresh strip opens in 3D");
+MOBIUS_MAIN_STRIP = false;
 // A camera panned past the seam goes on from the far end, turned over, and
 // the drag that took it there is carried with it.
 cam.x = mobiusSeamX(true) + 3 * S * SQ3; cam.y = S * 1.5;
@@ -1059,6 +1061,7 @@ expect(Math.abs(cam.x - (mobiusSeamX(true) + 3 * S * SQ3 - mobiusPeriod())) < 1e
 expect(Math.abs(cam.y - (mobiusMirrorY() - S * 1.5)) < 1e-6, "upside down");
 expect(Math.abs(drag.cx - cam.x - 10) < 1e-6 && Math.abs(drag.cy - cam.y - 20) < 1e-6, "drag carried");
 expect(!mobiusPanCut(), "and no further cut on the sheet");
+MOBIUS_MAIN_STRIP = true;
 // The 3D band stands upright across the front, north at the top and east to
 // the right, nearer the viewer than anything else.
 const point = [0, 0, 0], other = [0, 0, 0];
@@ -1124,6 +1127,88 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("mobius checks passed", done.stdout)
+
+    def test_spin_zoom_and_pick_use_the_same_mirrored_sheet(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        strip = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        spin = app[app.index("function spinAvailable()"):app.index("function updateSpinButton()")]
+        advance = app[app.index("function advanceWorldSpin(dt)"):app.index("const WORLD_SPIN_MAX_STEP_MS")]
+        zoom = app[app.index("function zoomAt("):app.index("function advanceUserCameraMotion(")]
+        check = r"""
+const assert = require("assert/strict"), S = 36, SQ3 = Math.sqrt(3);
+const cam = {x:0, y:0, scale:.2}, key = pos => pos.join(",");
+const window = {};
+const REDUCED_MOTION_QUERY = {matches:false}, tetraNetIsOpen = () => false;
+const mapWrapsX = () => false, draw = () => {}, drawMini = () => {};
+let SPEC = true, WORLD_SPIN = true, cameraFollowManual = false, cameraFlight = null;
+let dragState = null, touchGesture = null, cameraZoom = null, worldSpinPeriodMs = 36000;
+const state = {seed:42, map:{shape:"mobius", width:66, height:35}};
+mobiusSync(state);
+const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-7, a + " differs from " + b);
+if (saved === "0") {
+  assert.ok(!mobiusMainIsStrip() && !spinAvailable());
+  process.exit(0);
+}
+assert.ok(mobiusMainIsStrip() && spinRunning());
+cam.y = S * 3;
+const frame = () => mobiusStripFrame(960, 720, mobiusZoom, mobiusStripPitch);
+const project = (x, y) => mobiusStripPoint(frame(), mobiusStripPhase(), x, y, 0, []);
+const period = mobiusPeriod(), mirror = mobiusMirrorY(), start = project(0, cam.y);
+const reflected = project(0, mirror - cam.y);
+assert.ok(start[1] < reflected[1]);
+for (let lap = 0; lap < 2; ++lap) {
+  for (let step = 0; step < 132; ++step) {
+    // Every half-column passes through the upright front, including odd rows.
+    close(project(-step * period / 132, cam.y)[0], 480);
+    assert.ok(advanceWorldSpin(worldSpinPeriodMs / 132));
+  }
+  close(cam.x, 0);
+  close(cam.y, lap ? S * 3 : mirror - S * 3);
+  project(0, S * 3).forEach((v,i) => close(v, (lap ? start : reflected)[i]));
+}
+for (const hold of [() => dragState = {}, () => cameraFlight = {}, () => state.view_player = 1,
+                    () => REDUCED_MOTION_QUERY.matches = true, () => SPEC = false]) {
+  hold();
+  assert.ok(!advanceWorldSpin(20));
+  dragState = cameraFlight = state.view_player = null;
+  REDUCED_MOTION_QUERY.matches = false; SPEC = true;
+}
+REDUCED_MOTION_QUERY.matches = true;
+zoomAt(1.35);
+close(mobiusZoom, 1.35);
+zoomAt(10);
+close(mobiusZoom, 8);
+zoomAt(.01);
+close(mobiusZoom, 1);
+// The east edge and its west neighbour share both vertices at any phase.
+// The north end of one edge is the south end of the other.
+const cell = (col,row) => ({pos:[col - Math.floor(row/2), row]});
+const [east, west] = mobiusStripCells([cell(65, 2), cell(0, 32)]);
+const entry = {points:[]}, other = {points:[]};
+for (const roll of [0, .64, Math.PI]) for (const phase of [0, .31, Math.PI, 4.5]) {
+  mobiusStripRoll = roll;
+  const f = frame();
+  mobiusProjectColumns(f, phase);
+  mobiusProjectCell(east, entry, f.scale);
+  mobiusProjectCell(west, other, f.scale);
+  for (const [i,j] of [[0,6],[2,8]]) {
+    close(entry.points[i], other.points[j]);
+    close(entry.points[i+1], other.points[j+1]);
+  }
+}
+mobiusStripRoll = 0;
+mobiusProjectColumns(frame(), 0);
+mobiusProjectCell(west, other, frame().scale);
+mobiusStripHits.main = {drawn:[other]};
+assert.deepEqual(mobiusStripHit("main",other.x,other.y), west.tile.pos);
+"""
+        for preference in (None, "0"):
+            storage = "const saved = " + json.dumps(preference) + ", localStorage = {getItem:() => saved};"
+            done = subprocess.run(
+                [NODE, "-"], input=storage + strip + spin + advance + zoom + check,
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
 
     def test_the_flip_button_is_in_the_minimap(self):
         page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
@@ -1270,6 +1355,7 @@ const titleCase = n => (n || "").replace(/\b\w/g, c => c.toUpperCase());
 const reportedTurn = st => st.turn;
 let took = "9.86s";
 const liveClockResult = () => took;
+const finaleCountdownChoiceMarkup = () => "[between games]";
 let battlefield = false;
 const worldStandingsInPlay = () => !battlefield;
 const metPlayer = player => player.met !== false;
@@ -1311,20 +1397,27 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: player and civilization, star, how; then the turn, dot, time.
+// Two lines: the turn, bar, time; then player and civilization, star, how.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Agent0 (Rome) ✦ Science Turn 187 · 9.86s", `the headline reads ${said}`);
-check(line.startsWith('<strong class="winner-title"><span class="winner-who">Agent0 (Rome)</span>'), "the winner opens the headline");
-check(line.endsWith('<span class="winner-turn">Turn 187 · 9.86s</span></strong>'), "the turn and the time are the line under it");
-check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the first line");
+check(said === "Turn 187 | 9.86s Agent0 (Rome) ✦ Science", `the headline reads ${said}`);
+check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
+  "the turn, the bar and the time are the first line, each its own part");
+check(line.includes('<span class="winner-who">Agent0 (Rome)</span>') && line.endsWith('<span class="winner-kind">Science</span></strong>'), "who won it and how are the line under it");
+check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the second line");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").endsWith('<span class="winner-turn">Turn 187</span></strong>'),
-  "a game this page did not time says its turn, with no dot after it");
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
+  "a game this page did not time says its turn, with no bar after it");
 check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "&lt;Rome&gt; ✦ Mercy Rule - Science Turn 9",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; ✦ Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
+
+// The line under the title: the count, the pause that holds it in gold, the wait between games.
+const hold = watchedResultHold();
+const parts = ['id="respawn"', 'class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => hold.indexOf(part));
+check(parts.every(at => at > 0) && parts[0] < parts[1] && parts[1] < parts[2], `the hold reads count, pause, wait: ${hold}`);
+check(hold.includes(">Pause</button>") && !hold.includes("New Game"), "its one button is Pause");
 
 // The table.
 const table = finalStandingsMarkup(st, [0]);
@@ -1378,7 +1471,7 @@ console.log("final standings checks passed");
 
 
 class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
-    """A watched game's result card: the count, two lines, the final standings.
+    """A watched game's result card: two lines, the count and its Pause, the standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
@@ -1391,20 +1484,24 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     cities, prod, sci, cul, tour, fpt, gpt, mil, suz, wonders, score. we can
     box the leading cols like we do in the player hud". Operator 2026-12-23:
     "lets split [it] into 2 lines. top line is player (civ) - victory type.
-    second line is Turn N (dot symbol) 9.86s". A played game's card
-    keeps its Victory or Defeat, its "wins" and its verdict.
+    second line is Turn N (dot symbol) 9.86s", then "lets use | instead of
+    dot on the turn and time line and have the | centered", then "maybe have
+    turn|time on top. then player (civ) victory type. then the countdown pause
+    dropdown time line. we can drop "new game" and have pause / unpause be the
+    gold box. charts, then one more turn can remain at the bottom below the
+    table". A played game's card keeps its Victory or Defeat, its "wins" and
+    its verdict.
     """
 
     def setUp(self):
         self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.page = INDEX.read_text(encoding="utf-8")
 
-    def test_the_card_is_the_count_the_line_and_the_standings(self):
+    def test_the_card_is_the_lines_the_count_and_the_standings(self):
         headline = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      w.innerHTML = `<div class=\"winner-content\">\n        ${headline}")]
         watched, played = headline.split("\n        : `", 1)
-        # The count, which is where Game paused is said, stands over the line.
-        self.assertLess(watched.index('<span class="winner-countdown" id="respawn" role="timer"></span>'),
-                        watched.index("${watchedResultHeadline(st, winnerIds, verdict)}"))
+        # The count, which is where Game paused is said, stands under the lines with its Pause.
+        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()"), watched)
         self.assertNotIn("winner-kicker", watched)
         self.assertNotIn("winner-verdict", watched)
         for kept in ('<span class="winner-kicker">${kicker}</span>', '" wins"', '<span class="winner-verdict">${verdict}</span>'):
@@ -1414,28 +1511,57 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         self.assertIn('${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}', card)
         # One count on the card, and no line of its own for who played it.
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
-        self.assertEqual(result.count('id="respawn"'), 1)
+        self.assertNotIn('id="respawn"', result)
+        self.assertEqual(final_standings_block().count('id="respawn"'), 1)
+        # Under the table Charts, then One more turn, and no New Game anywhere.
+        self.assertIn("? `${gameStatsButton(st)}${oneMoreTurn}`\n", self.app)
+        self.assertNotIn("finale-new-game", self.app)
+        # The wait between games is in the watched card's line, so only a
+        # played card has it at the foot, and a card left with no answers
+        # draws no row for them.
+        self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
+        self.assertIn("        ${winnerActions && `<span class=", result)
+        # A watched draw is held by the same line, and its Pause is labelled at once.
+        draw = self.app[self.app.index('<span class="winner-kicker">Battle drawn</span>'):self.app.index("recordSimulationResult(st, signature, []);")]
+        self.assertIn("${SPEC ? watchedResultHold() : `<button", draw)
+        self.assertIn("      updateSpecPauseButtons();\n", draw)
         self.assertNotIn("Played by", self.app)
         self.assertNotIn("winner-player", self.app)
 
     def test_the_line_and_the_band(self):
-        # The turn and the time are a line of their own under the winner.
+        # The turn and the time are a line of their own over the winner.
         self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
+        # The bar between them is on the card's centre line: equal columns on
+        # its two sides, the turn against it and the time against it. In the
+        # band, which reads from its left, the three follow one another.
+        centred = ("  .winner-title .winner-turn:has(.winner-bar) { display: grid; "
+                   "grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }\n"
+                   "  .winner-turn > :first-child { text-align: right; }\n"
+                   "  .winner-turn > :last-child { text-align: left; }\n")
+        band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
+        for rule in (centred, band):
+            self.assertEqual(self.page.count(rule), 1, rule)
         self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
-        self.assertIn("  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }\n", self.page)
-        # With the charts open the verdict folds into a band: the line takes
-        # its left, and the standings give way to the charts.
-        self.assertIn('      "title  title  title  title   count actions"\n'
-                      '      "title  title  title  title   count choice"\n', self.page)
+        # Pause stands on the same centre line, between equal columns, and is
+        # as wide as Unpause in both its readings.
+        self.assertIn("  .winner-content > .winner-hold {\n"
+                      "    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;", self.page)
+        for rule in ("  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }\n",
+                     "  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }\n",
+                     "  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }\n"):
+            self.assertEqual(self.page.count(rule), 1, rule)
+        # The narrow card's two-line sides come after the rules they weigh as much as.
+        self.assertLess(self.page.index("  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {\n"),
+                        self.page.index("  @container winner-hold (max-width: 560px) {\n"))
+        # With the charts open the verdict folds into a band: the title, the
+        # hold, the answers; and the standings give way to the charts.
+        self.assertIn('      "title hold  actions"\n'
+                      '      "stats stats stats";\n', self.page)
         self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
-        # Every watched result with four answers matches the 660px rule, so
-        # the standings' rule has to weigh as much and come after it.
-        narrow = self.page.index("  #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {\n")
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        self.assertLess(narrow, wide)
         # Fifteen columns of a long game's figures ask for about 1,020 px:
         # measured in Chrome, 2026-12-20, with four digits a yield and five
         # for the military. At 1010px the last column, the score the rows are
@@ -5304,7 +5430,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
 
         The card is built without the charts; its Charts button puts them in
         and takes them out. A watched game's count is the simulation's, so
-        opening the charts holds the result with Pause here."""
+        opening the charts holds the result with Pause."""
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertNotIn("${gameStatsMarkup(st)}", app)
         # Both rows of answers, a watched game's and a played one's.

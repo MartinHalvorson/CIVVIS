@@ -1325,6 +1325,1077 @@
     "turns": 250,
     "city_states": 6
    }
+  },
+  {
+   "kind": "latency",
+   "setup": "standard",
+   "mode": "sequential",
+   "threads": 1,
+   "taken": "2026-12-23T20:25:38Z",
+   "fastest_seconds": 1.865,
+   "fastest": {
+    "seed": 20261122000005,
+    "turn": 126,
+    "victory": "culture",
+    "game_seconds": 1.752
+   },
+   "median_seconds": 3.209,
+   "mean_seconds": 3.109,
+   "mean_game_seconds": 2.993,
+   "mean_cpu_seconds": 3.103,
+   "mean_turns": 174.1,
+   "ms_per_turn": 17.2,
+   "games": [
+    {
+     "seed": 20261122000000,
+     "seconds": 3.436,
+     "game_seconds": 3.32,
+     "cpu_seconds": 3.429,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000001,
+     "seconds": 3.196,
+     "game_seconds": 3.082,
+     "cpu_seconds": 3.19,
+     "turn": 194,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000002,
+     "seconds": 2.853,
+     "game_seconds": 2.738,
+     "cpu_seconds": 2.848,
+     "turn": 171,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000003,
+     "seconds": 3.009,
+     "game_seconds": 2.893,
+     "cpu_seconds": 3.004,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000004,
+     "seconds": 2.939,
+     "game_seconds": 2.825,
+     "cpu_seconds": 2.935,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000005,
+     "seconds": 1.865,
+     "game_seconds": 1.752,
+     "cpu_seconds": 1.861,
+     "turn": 126,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000006,
+     "seconds": 3.647,
+     "game_seconds": 3.533,
+     "cpu_seconds": 3.642,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000007,
+     "seconds": 3.696,
+     "game_seconds": 3.579,
+     "cpu_seconds": 3.688,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000008,
+     "seconds": 3.209,
+     "game_seconds": 3.094,
+     "cpu_seconds": 3.205,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000009,
+     "seconds": 3.408,
+     "game_seconds": 3.287,
+     "cpu_seconds": 3.402,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000010,
+     "seconds": 2.751,
+     "game_seconds": 2.637,
+     "cpu_seconds": 2.746,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000011,
+     "seconds": 3.295,
+     "game_seconds": 3.179,
+     "cpu_seconds": 3.29,
+     "turn": 182,
+     "victory": "science"
+    }
+   ],
+   "seed_base": 20261122000000,
+   "game_args": [],
+   "machine": {
+    "chip": "Apple M4 Max",
+    "cores": 16,
+    "core_levels": [
+     12,
+     4
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 27.2.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "e3b38c49997ae04a4de94ab8751198b0ebd0bdb7",
+    "dirty": false,
+    "binary_sha256": "d8c0acab4758ebbbe055d6fca9ba41cd8468178a5273cd7a2069cc3a043fa5ae"
+   },
+   "played": {
+    "players": 6,
+    "width": 74,
+    "height": 46,
+    "map": "continents",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 9,
+    "turn_structure": null
+   },
+   "conditions": {
+    "quiesced": false,
+    "load_before": 10.9,
+    "others_cpu_cores": 4.2,
+    "top_others": [
+     [
+      "mds_stores",
+      2.0
+     ],
+     [
+      "gene_screen",
+      1.0
+     ],
+     [
+      "Civ6_Exe_Child",
+      0.7
+     ],
+     [
+      "WindowServer",
+      0.2
+     ]
+    ],
+    "cpu_speed_limit": null
+   }
+  },
+  {
+   "kind": "latency",
+   "setup": "standard",
+   "mode": "simultaneous",
+   "threads": 6,
+   "taken": "2026-12-23T20:26:15Z",
+   "fastest_seconds": 1.19,
+   "fastest": {
+    "seed": 20261122000005,
+    "turn": 142,
+    "victory": "culture",
+    "game_seconds": 1.068
+   },
+   "median_seconds": 1.673,
+   "mean_seconds": 1.679,
+   "mean_game_seconds": 1.556,
+   "mean_cpu_seconds": 6.517,
+   "mean_turns": 183.0,
+   "ms_per_turn": 8.5,
+   "games": [
+    {
+     "seed": 20261122000000,
+     "seconds": 1.955,
+     "game_seconds": 1.831,
+     "cpu_seconds": 7.859,
+     "turn": 202,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000001,
+     "seconds": 1.615,
+     "game_seconds": 1.492,
+     "cpu_seconds": 6.066,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000002,
+     "seconds": 1.256,
+     "game_seconds": 1.134,
+     "cpu_seconds": 5.008,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000003,
+     "seconds": 1.572,
+     "game_seconds": 1.449,
+     "cpu_seconds": 6.401,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000004,
+     "seconds": 1.954,
+     "game_seconds": 1.831,
+     "cpu_seconds": 7.555,
+     "turn": 197,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000005,
+     "seconds": 1.19,
+     "game_seconds": 1.068,
+     "cpu_seconds": 4.754,
+     "turn": 142,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000006,
+     "seconds": 1.673,
+     "game_seconds": 1.551,
+     "cpu_seconds": 6.249,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000007,
+     "seconds": 2.065,
+     "game_seconds": 1.934,
+     "cpu_seconds": 7.925,
+     "turn": 202,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000008,
+     "seconds": 1.83,
+     "game_seconds": 1.706,
+     "cpu_seconds": 7.494,
+     "turn": 202,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000009,
+     "seconds": 1.807,
+     "game_seconds": 1.684,
+     "cpu_seconds": 6.724,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000010,
+     "seconds": 1.597,
+     "game_seconds": 1.474,
+     "cpu_seconds": 6.296,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000011,
+     "seconds": 1.635,
+     "game_seconds": 1.513,
+     "cpu_seconds": 5.877,
+     "turn": 179,
+     "victory": "science"
+    }
+   ],
+   "seed_base": 20261122000000,
+   "game_args": [
+    "--turn-structure",
+    "simultaneous"
+   ],
+   "machine": {
+    "chip": "Apple M4 Max",
+    "cores": 16,
+    "core_levels": [
+     12,
+     4
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 27.2.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "e3b38c49997ae04a4de94ab8751198b0ebd0bdb7",
+    "dirty": false,
+    "binary_sha256": "d8c0acab4758ebbbe055d6fca9ba41cd8468178a5273cd7a2069cc3a043fa5ae"
+   },
+   "played": {
+    "players": 6,
+    "width": 74,
+    "height": 46,
+    "map": "continents",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 9,
+    "turn_structure": "simultaneous"
+   },
+   "conditions": {
+    "quiesced": false,
+    "load_before": 8.5,
+    "others_cpu_cores": 3.3,
+    "top_others": [
+     [
+      "mds_stores",
+      1.0
+     ],
+     [
+      "baseline_gene_screen_3562d48f8b",
+      1.0
+     ],
+     [
+      "Civ6_Exe_Child",
+      0.8
+     ],
+     [
+      "WindowServer",
+      0.2
+     ]
+    ],
+    "cpu_speed_limit": null
+   }
+  },
+  {
+   "kind": "latency",
+   "setup": "tennis4",
+   "mode": "sequential",
+   "threads": 1,
+   "taken": "2026-12-23T20:26:35Z",
+   "fastest_seconds": 1.019,
+   "fastest": {
+    "seed": 20261122000005,
+    "turn": 110,
+    "victory": "religious",
+    "game_seconds": 0.908
+   },
+   "median_seconds": 1.981,
+   "mean_seconds": 1.986,
+   "mean_game_seconds": 1.873,
+   "mean_cpu_seconds": 1.983,
+   "mean_turns": 164.2,
+   "ms_per_turn": 11.4,
+   "games": [
+    {
+     "seed": 20261122000000,
+     "seconds": 1.717,
+     "game_seconds": 1.603,
+     "cpu_seconds": 1.714,
+     "turn": 161,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000001,
+     "seconds": 2.14,
+     "game_seconds": 2.027,
+     "cpu_seconds": 2.136,
+     "turn": 176,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000002,
+     "seconds": 1.995,
+     "game_seconds": 1.883,
+     "cpu_seconds": 1.992,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000003,
+     "seconds": 1.981,
+     "game_seconds": 1.867,
+     "cpu_seconds": 1.977,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000004,
+     "seconds": 2.846,
+     "game_seconds": 2.731,
+     "cpu_seconds": 2.841,
+     "turn": 196,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000005,
+     "seconds": 1.019,
+     "game_seconds": 0.908,
+     "cpu_seconds": 1.016,
+     "turn": 110,
+     "victory": "religious"
+    },
+    {
+     "seed": 20261122000006,
+     "seconds": 2.433,
+     "game_seconds": 2.319,
+     "cpu_seconds": 2.429,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000007,
+     "seconds": 2.337,
+     "game_seconds": 2.222,
+     "cpu_seconds": 2.332,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000008,
+     "seconds": 1.832,
+     "game_seconds": 1.721,
+     "cpu_seconds": 1.83,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000009,
+     "seconds": 1.833,
+     "game_seconds": 1.723,
+     "cpu_seconds": 1.83,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000010,
+     "seconds": 1.947,
+     "game_seconds": 1.834,
+     "cpu_seconds": 1.944,
+     "turn": 165,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000011,
+     "seconds": 1.754,
+     "game_seconds": 1.643,
+     "cpu_seconds": 1.752,
+     "turn": 150,
+     "victory": "religious"
+    }
+   ],
+   "seed_base": 20261122000000,
+   "game_args": [
+    "--players",
+    "4",
+    "--width",
+    "60",
+    "--height",
+    "38",
+    "--city-states",
+    "6",
+    "--map",
+    "tenins_ball"
+   ],
+   "machine": {
+    "chip": "Apple M4 Max",
+    "cores": 16,
+    "core_levels": [
+     12,
+     4
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 27.2.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "e3b38c49997ae04a4de94ab8751198b0ebd0bdb7",
+    "dirty": false,
+    "binary_sha256": "d8c0acab4758ebbbe055d6fca9ba41cd8468178a5273cd7a2069cc3a043fa5ae"
+   },
+   "played": {
+    "players": 4,
+    "width": 60,
+    "height": 38,
+    "map": "tenins_ball",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 6,
+    "turn_structure": null
+   },
+   "conditions": {
+    "quiesced": false,
+    "load_before": 8.5,
+    "others_cpu_cores": 3.1,
+    "top_others": [
+     [
+      "baseline_gene_screen_3562d48f8b",
+      1.0
+     ],
+     [
+      "mds_stores",
+      1.0
+     ],
+     [
+      "Civ6_Exe_Child",
+      0.7
+     ],
+     [
+      "WindowServer",
+      0.2
+     ]
+    ],
+    "cpu_speed_limit": null
+   }
+  },
+  {
+   "kind": "latency",
+   "setup": "tennis4",
+   "mode": "simultaneous",
+   "threads": 4,
+   "taken": "2026-12-23T20:26:59Z",
+   "fastest_seconds": 0.938,
+   "fastest": {
+    "seed": 20261122000000,
+    "turn": 149,
+    "victory": "culture",
+    "game_seconds": 0.824
+   },
+   "median_seconds": 1.158,
+   "mean_seconds": 1.238,
+   "mean_game_seconds": 1.121,
+   "mean_cpu_seconds": 3.55,
+   "mean_turns": 165.7,
+   "ms_per_turn": 6.8,
+   "games": [
+    {
+     "seed": 20261122000000,
+     "seconds": 0.938,
+     "game_seconds": 0.824,
+     "cpu_seconds": 2.753,
+     "turn": 149,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000001,
+     "seconds": 1.062,
+     "game_seconds": 0.946,
+     "cpu_seconds": 3.098,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000002,
+     "seconds": 1.226,
+     "game_seconds": 1.11,
+     "cpu_seconds": 3.522,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000003,
+     "seconds": 1.133,
+     "game_seconds": 1.016,
+     "cpu_seconds": 3.293,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000004,
+     "seconds": 1.523,
+     "game_seconds": 1.405,
+     "cpu_seconds": 4.302,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000005,
+     "seconds": 1.066,
+     "game_seconds": 0.951,
+     "cpu_seconds": 2.679,
+     "turn": 139,
+     "victory": "religious"
+    },
+    {
+     "seed": 20261122000006,
+     "seconds": 1.149,
+     "game_seconds": 1.032,
+     "cpu_seconds": 3.297,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000007,
+     "seconds": 1.579,
+     "game_seconds": 1.457,
+     "cpu_seconds": 4.459,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000008,
+     "seconds": 1.444,
+     "game_seconds": 1.326,
+     "cpu_seconds": 4.304,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000009,
+     "seconds": 1.116,
+     "game_seconds": 0.999,
+     "cpu_seconds": 3.151,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000010,
+     "seconds": 1.458,
+     "game_seconds": 1.343,
+     "cpu_seconds": 4.259,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000011,
+     "seconds": 1.158,
+     "game_seconds": 1.043,
+     "cpu_seconds": 3.486,
+     "turn": 162,
+     "victory": "diplomatic"
+    }
+   ],
+   "seed_base": 20261122000000,
+   "game_args": [
+    "--players",
+    "4",
+    "--width",
+    "60",
+    "--height",
+    "38",
+    "--city-states",
+    "6",
+    "--map",
+    "tenins_ball",
+    "--turn-structure",
+    "simultaneous"
+   ],
+   "machine": {
+    "chip": "Apple M4 Max",
+    "cores": 16,
+    "core_levels": [
+     12,
+     4
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 27.2.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "e3b38c49997ae04a4de94ab8751198b0ebd0bdb7",
+    "dirty": false,
+    "binary_sha256": "d8c0acab4758ebbbe055d6fca9ba41cd8468178a5273cd7a2069cc3a043fa5ae"
+   },
+   "played": {
+    "players": 4,
+    "width": 60,
+    "height": 38,
+    "map": "tenins_ball",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 6,
+    "turn_structure": "simultaneous"
+   },
+   "conditions": {
+    "quiesced": false,
+    "load_before": 8.5,
+    "others_cpu_cores": 2.7,
+    "top_others": [
+     [
+      "mds_stores",
+      1.4
+     ],
+     [
+      "Civ6_Exe_Child",
+      0.7
+     ],
+     [
+      "WindowServer",
+      0.2
+     ],
+     [
+      "Terminal",
+      0.2
+     ]
+    ],
+    "cpu_speed_limit": null
+   }
+  },
+  {
+   "kind": "latency",
+   "setup": "duel",
+   "mode": "sequential",
+   "threads": 1,
+   "taken": "2026-12-23T20:27:14Z",
+   "fastest_seconds": 0.321,
+   "fastest": {
+    "seed": 20261122000007,
+    "turn": 79,
+    "victory": "religious",
+    "game_seconds": 0.212
+   },
+   "median_seconds": 0.937,
+   "mean_seconds": 0.877,
+   "mean_game_seconds": 0.767,
+   "mean_cpu_seconds": 0.874,
+   "mean_turns": 162.2,
+   "ms_per_turn": 4.7,
+   "games": [
+    {
+     "seed": 20261122000000,
+     "seconds": 0.737,
+     "game_seconds": 0.629,
+     "cpu_seconds": 0.734,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000001,
+     "seconds": 0.962,
+     "game_seconds": 0.853,
+     "cpu_seconds": 0.959,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000002,
+     "seconds": 1.117,
+     "game_seconds": 1.007,
+     "cpu_seconds": 1.114,
+     "turn": 202,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000003,
+     "seconds": 1.102,
+     "game_seconds": 0.992,
+     "cpu_seconds": 1.099,
+     "turn": 178,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000004,
+     "seconds": 0.726,
+     "game_seconds": 0.617,
+     "cpu_seconds": 0.724,
+     "turn": 131,
+     "victory": "religious"
+    },
+    {
+     "seed": 20261122000005,
+     "seconds": 0.653,
+     "game_seconds": 0.544,
+     "cpu_seconds": 0.651,
+     "turn": 128,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000006,
+     "seconds": 1.414,
+     "game_seconds": 1.301,
+     "cpu_seconds": 1.411,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000007,
+     "seconds": 0.321,
+     "game_seconds": 0.212,
+     "cpu_seconds": 0.318,
+     "turn": 79,
+     "victory": "religious"
+    },
+    {
+     "seed": 20261122000008,
+     "seconds": 0.937,
+     "game_seconds": 0.828,
+     "cpu_seconds": 0.934,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000009,
+     "seconds": 0.822,
+     "game_seconds": 0.713,
+     "cpu_seconds": 0.819,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000010,
+     "seconds": 0.698,
+     "game_seconds": 0.589,
+     "cpu_seconds": 0.695,
+     "turn": 156,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000011,
+     "seconds": 1.034,
+     "game_seconds": 0.924,
+     "cpu_seconds": 1.032,
+     "turn": 182,
+     "victory": "diplomatic"
+    }
+   ],
+   "seed_base": 20261122000000,
+   "game_args": [
+    "--players",
+    "2",
+    "--width",
+    "44",
+    "--height",
+    "26",
+    "--city-states",
+    "3",
+    "--map",
+    "pangaea"
+   ],
+   "machine": {
+    "chip": "Apple M4 Max",
+    "cores": 16,
+    "core_levels": [
+     12,
+     4
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 27.2.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "e3b38c49997ae04a4de94ab8751198b0ebd0bdb7",
+    "dirty": false,
+    "binary_sha256": "d8c0acab4758ebbbe055d6fca9ba41cd8468178a5273cd7a2069cc3a043fa5ae"
+   },
+   "played": {
+    "players": 2,
+    "width": 44,
+    "height": 26,
+    "map": "pangaea",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 3,
+    "turn_structure": null
+   },
+   "conditions": {
+    "quiesced": false,
+    "load_before": 7.7,
+    "others_cpu_cores": 1.9,
+    "top_others": [
+     [
+      "Civ6_Exe_Child",
+      0.8
+     ],
+     [
+      "WindowServer",
+      0.3
+     ],
+     [
+      "Google Chrome Helper (Aperitif Renderer)",
+      0.2
+     ],
+     [
+      "Terminal",
+      0.1
+     ]
+    ],
+    "cpu_speed_limit": null
+   }
+  },
+  {
+   "kind": "latency",
+   "setup": "duel",
+   "mode": "simultaneous",
+   "threads": 2,
+   "taken": "2026-12-23T20:27:25Z",
+   "fastest_seconds": 0.332,
+   "fastest": {
+    "seed": 20261122000011,
+    "turn": 76,
+    "victory": "religious",
+    "game_seconds": 0.22
+   },
+   "median_seconds": 0.846,
+   "mean_seconds": 0.842,
+   "mean_game_seconds": 0.73,
+   "mean_cpu_seconds": 1.48,
+   "mean_turns": 158.4,
+   "ms_per_turn": 4.6,
+   "games": [
+    {
+     "seed": 20261122000000,
+     "seconds": 0.73,
+     "game_seconds": 0.618,
+     "cpu_seconds": 1.295,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000001,
+     "seconds": 0.81,
+     "game_seconds": 0.698,
+     "cpu_seconds": 1.32,
+     "turn": 152,
+     "victory": "religious"
+    },
+    {
+     "seed": 20261122000002,
+     "seconds": 0.839,
+     "game_seconds": 0.728,
+     "cpu_seconds": 1.461,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000003,
+     "seconds": 0.866,
+     "game_seconds": 0.755,
+     "cpu_seconds": 1.56,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000004,
+     "seconds": 1.08,
+     "game_seconds": 0.968,
+     "cpu_seconds": 1.918,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000005,
+     "seconds": 0.965,
+     "game_seconds": 0.852,
+     "cpu_seconds": 1.686,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000006,
+     "seconds": 1.066,
+     "game_seconds": 0.952,
+     "cpu_seconds": 1.943,
+     "turn": 182,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000007,
+     "seconds": 0.783,
+     "game_seconds": 0.672,
+     "cpu_seconds": 1.392,
+     "turn": 144,
+     "victory": "religious"
+    },
+    {
+     "seed": 20261122000008,
+     "seconds": 0.846,
+     "game_seconds": 0.734,
+     "cpu_seconds": 1.491,
+     "turn": 162,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000009,
+     "seconds": 1.013,
+     "game_seconds": 0.901,
+     "cpu_seconds": 1.815,
+     "turn": 180,
+     "victory": "diplomatic"
+    },
+    {
+     "seed": 20261122000010,
+     "seconds": 0.774,
+     "game_seconds": 0.661,
+     "cpu_seconds": 1.354,
+     "turn": 155,
+     "victory": "culture"
+    },
+    {
+     "seed": 20261122000011,
+     "seconds": 0.332,
+     "game_seconds": 0.22,
+     "cpu_seconds": 0.521,
+     "turn": 76,
+     "victory": "religious"
+    }
+   ],
+   "seed_base": 20261122000000,
+   "game_args": [
+    "--players",
+    "2",
+    "--width",
+    "44",
+    "--height",
+    "26",
+    "--city-states",
+    "3",
+    "--map",
+    "pangaea",
+    "--turn-structure",
+    "simultaneous"
+   ],
+   "machine": {
+    "chip": "Apple M4 Max",
+    "cores": 16,
+    "core_levels": [
+     12,
+     4
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 27.2.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "e3b38c49997ae04a4de94ab8751198b0ebd0bdb7",
+    "dirty": false,
+    "binary_sha256": "d8c0acab4758ebbbe055d6fca9ba41cd8468178a5273cd7a2069cc3a043fa5ae"
+   },
+   "played": {
+    "players": 2,
+    "width": 44,
+    "height": 26,
+    "map": "pangaea",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 3,
+    "turn_structure": "simultaneous"
+   },
+   "conditions": {
+    "quiesced": false,
+    "load_before": 7.4,
+    "others_cpu_cores": 2.2,
+    "top_others": [
+     [
+      "rustc",
+      1.0
+     ],
+     [
+      "Civ6_Exe_Child",
+      0.6
+     ],
+     [
+      "WindowServer",
+      0.2
+     ],
+     [
+      "Terminal",
+      0.1
+     ]
+    ],
+    "cpu_speed_limit": null
+   }
   }
  ]
 }

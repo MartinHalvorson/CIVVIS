@@ -13,9 +13,9 @@ if not civvisGame then
 end
 
 -- The technologies a rival still needs past Mars, as far as the tree shows them
--- to that rival (TechTree.lua:1248, :1423). While something on the way is still
--- hidden, everything up to the Information Era counts too: finishing those is
--- what uncovers it. Plain indexes only.
+-- to that rival (TechTree.lua:1248, :1423). If the path is hidden, also
+-- return the visible, unfinished Future Era choices separately from the
+-- Information Era branches. Only plain indexes cross into gameplay.
 local function beyond(id)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
     -- The live tree names a technology by its hash, the player's calls by its index.
@@ -34,9 +34,16 @@ local function beyond(id)
         if info and not techs:HasTech(info.Index) then need(info.Index) break end
     end
     if hidden then
+        local visible = {}
         for row in GameInfo.Technologies() do
-            if row.EraType == "ERA_INFORMATION" then need(row.Index) end
+            if row.EraType == "ERA_INFORMATION" then
+                need(row.Index)
+            elseif row.EraType == "ERA_FUTURE" and not row.Repeatable
+                and techs:IsTechRevealed(row.Index) and not techs:HasTech(row.Index) then
+                visible[#visible+1] = row.Index
+            end
         end
+        return list, visible
     end
     return list
 end

@@ -32,7 +32,7 @@ from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
-PAGE = (BETA / "tournaments.html").read_text(encoding="utf-8")
+PAGE = elo_page.with_scoreboard((BETA / "tournaments.html").read_text(encoding="utf-8"))
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
@@ -211,6 +211,28 @@ class TournamentsPage(unittest.TestCase):
         # A start that is not a date is shown as it is, and no end stays none.
         self.assertEqual(tournaments_page.plain("settler-old"), "settler-old")
         self.assertIsNone(tournaments_page.plain(None))
+        # A game with explicit clocked seconds (e.g. a reloaded -cont run) uses
+        # its clocked play time instead of full wall span across the reload gap.
+        reloaded = [("civvis-20261120T230000Z", {"utc": "2026-11-21T09:00:00Z", "seconds": 900})]
+        self.assertEqual(tournaments_page.durations(reloaded), ("10h 00m", "15m"))
+        # Indefinite (series_size=None) series trim results to the latest 100
+        # and emit results_offset so the UI preserves accurate game numbering.
+        many = [
+            run(f"civvis-t99-20261120T{i // 60:02d}{i % 60:02d}00Z", "win" if i % 2 == 0 else "defeat",
+                "CIVILIZATION_ROME", i % 60,
+                victory="VICTORY_SCIENCE" if i % 2 == 0 else None,
+                utc=f"2026-11-20T{1 + i // 60:02d}:{i % 60:02d}:00Z")
+            for i in range(115)
+        ]
+        indef = tournaments_page.record(
+            many,
+            [{"name": "Ongoing", "conditions": "Lv 8 6P Continents Online",
+              "start": "civvis-t99-", "indefinite": True, "match": MATCH}],
+            ["Rome"],
+        )["running"][0]
+        self.assertEqual(indef["games"], 115)
+        self.assertEqual(len(indef["results"]), 100)
+        self.assertEqual(indef["results_offset"], 15)
 
     def test_a_series_carries_its_games_in_the_order_played(self):
         first, second = self.record()["finished"][0], self.record()["running"][0]
@@ -775,9 +797,8 @@ class TournamentsPage(unittest.TestCase):
         # Since 2026-12-13 the table is a copy of Home's, its scoreboard
         # (operator: "change the elo table in tournaments to be a copy of the
         # elo table on home/"): the title that table's script writes, who is
-        # listed, the way to ELO Rankings, and the block itself, which
-        # `beta/elo_table_test.py` holds to Home's byte for byte. From
-        # 2026-11-28 it was the one table ELO Rankings shows.
+        # listed, the way to ELO Rankings, and the block itself, from the one
+        # source all three pages take it from (`beta/elo_table_test.py`).
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
@@ -1661,7 +1682,7 @@ class Drawn(unittest.TestCase):
         # top of the right, over the benchmark; its table drawn, Home's
         # scoreboard (operator 2026-12-13: "change the elo table in
         # tournaments to be a copy of the elo table on home/";
-        # `beta/elo_table_test.py` holds what it says, and to Home's copy).
+        # `beta/elo_table_test.py` holds what it says).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
           const box = id => document.getElementById(id).getBoundingClientRect();
@@ -1857,7 +1878,11 @@ class Drawn(unittest.TestCase):
           const box = card.querySelector('.tour-hyper-box'), names = box.querySelector('dl');
           const shut = [box.open, box.offsetHeight, reel.offsetHeight];
           box.querySelector('summary').click();
-          await new Promise((done) => setTimeout(done, 200));
+          // The row's height eases to its new one over 0.2 s, and starts to a frame or two after the press.
+          for (let still = 0; still < 6;) {
+            await new Promise((done) => requestAnimationFrame(done));
+            still = reel.getAnimations().length ? 0 : still + 1;
+          }
           return {shut, open: [box.open, box.offsetHeight, reel.offsetHeight], text: names.innerText,
             last: card.querySelector('.tour-body').lastElementChild === box}; })()""")
         self.assertEqual((drawn["shut"][0], drawn["open"][0]), (False, True))
@@ -1865,7 +1890,13 @@ class Drawn(unittest.TestCase):
         grew = drawn["open"][1] - drawn["shut"][1]
         self.assertLess(drawn["shut"][1], 30)
         self.assertGreater(grew, 40)
-        self.assertLess(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
+        # Four heights, each rounded to a whole pixel (`offsetHeight`), so the
+        # two differences may stand two pixels apart with nothing amiss. Held
+        # to under two, this failed on main (run 51411569986) and twice on a
+        # pull request that touched another page, each time "2 not less than 2",
+        # and once at three (run 51419103817): it was read 0.2 s after the press,
+        # while the row was still on its way.
+        self.assertLessEqual(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
         self.assertIn("Lv 8 Deity", drawn["text"])
         self.assertTrue(drawn["last"])
         self.assertEqual(self.dev.console, [])

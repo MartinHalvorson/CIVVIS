@@ -205,5 +205,33 @@ class EveryPageDraws(unittest.TestCase):
                 self.assertEqual(uncaught_problems(dev.console), [])
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the pages' own formatters")
+class Numbers(unittest.TestCase):
+    """The pages that write thousands of numbers group a whole number's digits themselves.
+
+    `toLocaleString` takes the browser about 0.05 ms a number on a slow
+    computer: 4,384 of them were 220 of the 520 ms Civ Analytics took to show
+    anything. The text has to be the same, whatever it is given.
+    """
+
+    def test_a_number_reads_as_the_browser_would_write_it(self):
+        found = 0
+        for name in ("civs.html", "random.html", "tournaments.html", "general.html", "landing.html", "research.html",
+                     "scoreboard/table.js"):
+            source = (BETA / name).read_text(encoding="utf-8")
+            formatters = re.findall(r"^ *const (?:fmt|num|count) = (\(n\) => .*toLocaleString.*);$", source, re.M)
+            self.assertEqual(source.count("toLocaleString("), len(formatters), f"{name}: a number written another way")
+            for formatter in formatters:
+                found += 1
+                self.assertIn("Number.isSafeInteger(", formatter, name)
+                subprocess.run([shutil.which("node"), "-e", """
+const assert = require("node:assert/strict"), ours = FORMATTER, theirs = n => Number(n).toLocaleString("en-US");
+for (const n of [0, 7, 999, 1000, 12345, 999999, 1e6, 1234567890, 2 ** 53 - 1, 2 ** 53, 1e21, -1, -999, -1000, -1234567,
+                 .5, 1234.5678, -9876.54321, "12345", "", "1234.5", Infinity, -Infinity])
+  assert.equal(ours(n), theirs(n), String(n));
+""".replace("FORMATTER", formatter)], check=True)
+        self.assertEqual(found, 12)
+
+
 if __name__ == "__main__":
     unittest.main()

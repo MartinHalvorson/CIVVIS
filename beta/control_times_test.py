@@ -419,6 +419,23 @@ class ThePage(unittest.TestCase):
         turn = dev.evaluate(look)
         self.assertEqual((turn["lines"], turn["ends"][1]), ([3, 3], turn["tiles"][1]))
 
+    def test_a_newest_day_that_stands_alone_has_a_dot_beside_each_label(self):
+        # On 2026-12-22, five days after the last: the seven days' figure was
+        # written at the chart's edge with nothing there.
+        days = [("2026-12-15", [14, 14, 14]), ("2026-12-16", [13, 13, 13]), ("2026-12-17", [13, 14, 15]), ("2026-12-22", [11, 12, 12])]
+        record = control_times.record([row for day, minutes in days for row in played(day, minutes)], 18000.0)
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-control-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        page.write_text(performance_page.fill(PAGE, {"control": record}), encoding="utf-8")
+        dev = pages_draw_test.browser(self)
+        pages_draw_test.opened(dev, page.as_uri(), 1280)
+        seen = dev.evaluate("""(() => { const box = document.getElementById("perf-control"), dots = [...box.querySelectorAll("circle.perf-lately")];
+          const labels = [...box.querySelectorAll("text.perf-now")], x = (node) => node.getBoundingClientRect();
+          return { dots: dots.length, lines: box.querySelectorAll("path.perf-lately").length, labels: labels.length,
+            gap: Math.min(...labels.map((label) => x(label).left)) - x(dots[0]).right }; })()""")
+        self.assertEqual((seen["dots"], seen["lines"], seen["labels"]), (1, 1, 2))
+        self.assertTrue(0 < seen["gap"] < 20, seen["gap"])
+
     def test_a_reading_of_more_than_seven_days_says_how_many(self):
         # The first games ran 250 turns in 39 minutes, the last 180 in 13: three
         # times faster a game and 2.2 times a turn.

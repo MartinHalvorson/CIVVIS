@@ -1745,7 +1745,8 @@ impl AdvancedAi {
             };
             // `the-giant-gets-the-peace-offer`: the war we are losing outright
             // is offered peace too. See `advanced/giant_peace.rs`.
-            let outmatched = outmatched || self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let giant_peace = self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let outmatched = outmatched || giant_peace;
             // An explicit Science seat has no offensive use for a war it did
             // not appoint. Let a threatened city seek a truce before the
             // ordinary power threshold, but let the other side decide.
@@ -1866,8 +1867,27 @@ impl AdvancedAi {
                 }
                 // Tribute needs a rout or a breached home city with an
                 // observed taker. Other reasons still give white peace,
-                // including the ordinary board policy. See the report flag.
-                if (!self.war_policy_via_board && outmatched) || home_front_truce.is_some() {
+                // including an ordinary board-policy offer in an even war.
+                // Under `war-policy-via-board` (live default), restore rout
+                // classification whenever `giant_peace` fires or we are
+                // severely outmatched (`<0.62x`) while cities are falling, a
+                // founded city is already held by the rival, or the board's
+                // peace clause fired against a >=2.5x rival.
+                let rival_holds_our_city = g
+                    .cities
+                    .values()
+                    .any(|city| city.owner == *other && city.original_owner == pid);
+                let board_routed = self.war_policy_via_board
+                    && (giant_peace
+                        || (my_power < g.military_power(*other) * 0.62
+                            && (Self::our_cities_falling(g, pid)
+                                || rival_holds_our_city
+                                || (outmatched
+                                    && g.military_power(*other) >= 2.5 * my_power.max(1.0)))));
+                if (!self.war_policy_via_board && outmatched)
+                    || board_routed
+                    || home_front_truce.is_some()
+                {
                     self.peace_routed.insert(*other);
                 }
                 // `peace-asks-a-city`: a white offer made from strength asks
@@ -1948,11 +1968,12 @@ impl AdvancedAi {
                     unchosen_peace.is_some(),
                     home_front_truce.is_some(),
                 );
+                let give_gold = self.peace_tribute_offer(g, pid, *other);
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
-                        give_gold: 0.0,
+                        give_gold,
                         request_gold,
                         open_borders: false,
                         friendship: false,
@@ -3648,6 +3669,22 @@ impl AdvancedAi {
         let ask = (g.players[other].gold * 0.60).min(240.0).floor();
         if ask >= 25.0 {
             ask
+        } else {
+            0.0
+        }
+    }
+
+    /// Gold tribute attached to a routed peace retry in simulation, matching
+    /// the live order writer's bounded tribute contract (`25%` of treasury,
+    /// capped at `300` Gold). Even turns offer white peace first so a willing
+    /// rival ends the war for free; odd turns attach tribute when routed.
+    pub(crate) fn peace_tribute_offer(&self, g: &Game, pid: usize, other: usize) -> f64 {
+        if !self.peace_routed.contains(&other) || g.turn.is_multiple_of(2) {
+            return 0.0;
+        }
+        let offer = (g.players[pid].gold * 0.25).floor().clamp(0.0, 300.0);
+        if offer >= 25.0 {
+            offer
         } else {
             0.0
         }

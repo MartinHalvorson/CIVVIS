@@ -667,6 +667,49 @@ class TheHeadlessGame(unittest.TestCase):
         self.assertTrue((ROOT / "docs/HEADLESS_BENCHMARK.md").is_file())
         self.assertTrue((ROOT / "tools/headless_benchmark.py").is_file())
 
+    def test_the_first_timing_of_the_standard_game_stands_beside_its_record(self):
+        old, new = self.timed("standard", "sequential", 14.2, 28.106), self.timed("standard", "sequential", 2.0, 3.0, taken="2026-12-23T20:30:00Z", machine={"chip": "Apple M4 Max", "cores": 16})
+        between = self.timed("standard", "sequential", 9.0, 15.0, taken="2026-12-15T05:00:00Z")
+        with tempfile.TemporaryDirectory() as scratch:
+            first = performance_page.headless(self.book(scratch, [old, between, new]))["first"]
+            self.assertEqual(first, {"median": 28.106, "taken": "2026-12-10", "machine": "Apple M5 Max, 18 cores", "times": "9.4x", "a_turn": ""})
+            # The games are shorter now as well, so a turn's own gain is beside it.
+            self.assertEqual(performance_page.headless(self.book(scratch, [old, {**new, "ms_per_turn": 18.0}]))["first"]["a_turn"], "7.2x")
+            # One day's runs, a later run that is no record and another game's
+            # say nothing of how far this one has come.
+            for runs in ([old], [old, {**new, "taken": old["taken"]}], [old, {**new, "fastest_seconds": 15.0}], [old, {**new, "setup": "duel"}], [old, {**new, "median_seconds": 29.0}]):
+                self.assertNotIn("first", performance_page.headless(self.book(scratch, runs)))
+
+    def test_a_latency_is_drawn_to_its_median_and_says_what_it_was_run_on(self):
+        """The bars were the fastest of twelve games alone, a duel won on turn
+        78 in 0.74 s where the median took 3.06; and on a phone the names left
+        them eight pixels."""
+        other = {"chip": "Apple M4 Max", "cores": 16}
+        runs = [self.timed("standard", "sequential", 14.2, 28.106), self.timed("standard", "sequential", 2.0, 4.0, taken="2026-12-23T20:30:00Z", machine=other, ms_per_turn=20.0),
+                self.timed("duel", "simultaneous", 0.5, 1.0, taken="2026-12-23T20:40:00Z", machine=other), self.counted("standard", 31.0), self.counted("duel", 138.0)]
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.headless(self.book(scratch, runs))
+            page = pathlib.Path(scratch) / "page.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"headless": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            for width in (1280, 390, 320):
+                opened(dev, page.as_uri(), width)
+                seen = json.loads(dev.evaluate("""JSON.stringify((() => { const box = document.getElementById("perf-headless-latency-bars");
+                    return { names: [...box.querySelectorAll(".perf-hbars-name")].map((n) => n.textContent), values: [...box.querySelectorAll(".perf-hbars-value")].map((n) => n.textContent),
+                      bars: [...box.querySelectorAll(".perf-hbars-track")].map((t) => { const w = t.getBoundingClientRect().width; return [w, ...[...t.children].map((c) => +(c.getBoundingClientRect().width / w).toFixed(2))]; }),
+                      over: document.documentElement.scrollWidth - innerWidth, said: document.getElementById("perf-headless-behind").textContent.trim(),
+                      keys: [...document.querySelectorAll("#perf-headless-keys li")].map((n) => n.textContent), note: document.getElementById("perf-headless-note").textContent }; })())"""))
+                self.assertEqual(seen["names"], ["6P Continents, a seat at a time", "2P Pangaea duel, every seat at once"])
+                self.assertEqual(seen["values"], ["2.00 s median 4.00 s", "0.50 s median 1.00 s"])
+                for (_, median, fastest), (faded, solid) in zip(seen["bars"], ((1, 0.5), (0.25, 0.125))):
+                    self.assertAlmostEqual(median, faded, delta=0.02)
+                    self.assertAlmostEqual(fastest, solid, delta=0.02)
+                self.assertGreater(min(bar[0] for bar in seen["bars"]), 100, width)
+                self.assertLessEqual(seen["over"], 0, width)
+                self.assertEqual(seen["said"], "The median 6P Continents game is 7x as fast as on Dec 10, a turn 6.5x. It took 28.1 s then and 4.00 s on Dec 23.")
+                self.assertEqual(seen["keys"][-1], "Solid: the fastest of 12 games. Faded: the median")
+                self.assertTrue(seen["note"].startswith("Latency was timed on one Apple M4 Max, 16 cores, throughput on one Apple M5 Max, 18 cores. "), seen["note"])
+
     def test_it_is_two_record_tiles_then_a_bar_for_every_game(self):
         self.assertIn('<section class="res-section" id="perf-headless" aria-labelledby="perf-headless-title" hidden>', PAGE)
         self.assertIn('<h2 class="rank-title" id="perf-headless-title">The headless game: fastest latency and highest throughput</h2>', self.SECTION)
@@ -1057,6 +1100,11 @@ class ThePage(unittest.TestCase):
     def test_a_band_cut_at_the_edge_is_said_in_the_key_not_on_the_plot(self):
         self.assertNotIn("band clipped", PAGE)
         self.assertIn('document.getElementById("perf-control-cut").hidden = !clippedAny;', PAGE)
+
+    def test_keyboard_tooltip_busy_only_days_and_hour_only_tiles_are_handled(self):
+        self.assertIn("event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX", PAGE)
+        self.assertIn("const inspectable = [...new Set([...points.map((d) => d.day), ...busy.map((d) => d.day)])].sort()", PAGE)
+        self.assertIn("if (win() && (HOUR || BATCHES.length)) drawTiles();", PAGE)
 
 
 class TheSiteList(unittest.TestCase):
