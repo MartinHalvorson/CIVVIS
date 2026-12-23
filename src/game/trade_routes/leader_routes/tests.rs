@@ -272,3 +272,32 @@ fn the_route_a_planner_sees_is_the_route_the_city_is_paid() {
         g.players[0].civ = civ.to_string();
     }
 }
+
+/// Peter's routes pay for the destination's lead, a part of three counting as
+/// three: live 2026-12-23, a lead of 1 to 3 paid one more than none, 4 to 6
+/// two more. Nothing at home, or where Russia is ahead.
+#[test]
+fn peters_routes_pay_for_the_lead_of_the_civilization_they_reach() {
+    let (mut g, home, second, abroad) = three_cities("Russia");
+    let learn = |g: &mut Game, pid: usize, techs: usize, civics: usize| {
+        g.players[pid].techs = g.rules.techs.keys().take(techs).copied().collect();
+        g.players[pid].civics = g.rules.civics.keys().take(civics).copied().collect();
+    };
+    learn(&mut g, 0, 10, 10);
+    for (techs, civics, science, culture) in [
+        (10, 10, 0.0, 0.0),
+        (11, 13, 1.0, 1.0),
+        (14, 8, 2.0, 0.0),
+        (9, 17, 0.0, 3.0),
+    ] {
+        learn(&mut g, 1, techs, civics);
+        assert_eq!(
+            extra(&g, home, abroad),
+            pays(0.0, 0.0, 0.0, science, culture, 0.0),
+            "{techs} technologies and {civics} civics against 10 and 10"
+        );
+    }
+    assert_eq!(extra(&g, home, second), Yields::default());
+    led_by(&mut g, 0, "LEADER_SOMEONE_ELSE");
+    assert_eq!(extra(&g, home, abroad), Yields::default());
+}

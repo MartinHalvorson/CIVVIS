@@ -30,6 +30,7 @@ pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod mining_civilizations;
+mod mother_russia;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -2212,6 +2213,7 @@ pub(super) struct CityTileYieldContext {
     has_empire_marsh_or_lake_wonder: bool,
     has_any_city_tile_bonus: bool,
     plain_land_has_bonus: bool,
+    mother_russia: bool,
     empire_marsh_science: f64,
     empire_marsh_production: f64,
     empire_lake_food: f64,
@@ -3128,7 +3130,9 @@ impl Game {
                 ctx.city_mine_quarry_production += e.city_mine_quarry_production;
             }
         }
+        ctx.mother_russia = self.has_mother_russia(pid);
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
+            || ctx.mother_russia
             || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
@@ -3138,6 +3142,7 @@ impl Game {
             || ctx.has_empire_marsh_or_lake_wonder
             || ctx.has_wonder_tile_effects;
         ctx.plain_land_has_bonus = ctx.breathtaking_faith.to_bits() != 0
+            || ctx.mother_russia
             || ctx.fresh_water_tile_food != 0.0
             || ctx.has_active_preserve
             || ctx.has_wonder_tile_effects;
@@ -4038,6 +4043,9 @@ impl Game {
                     yields.production += ctx.city_mine_quarry_production;
                 }
             }
+            if ctx.mother_russia {
+                Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+            }
             return yields;
         }
 
@@ -4063,6 +4071,9 @@ impl Game {
             adjacent_preserve,
             &mut yields,
         );
+        if self.has_mother_russia(pid) {
+            Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+        }
         yields
     }
 

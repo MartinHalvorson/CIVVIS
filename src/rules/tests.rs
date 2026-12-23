@@ -430,9 +430,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // invented flat yield in every city no longer do.
     // 2026-12-23: seven more join, and five who were there leave what they
     // ship in one city (`keeps`): Tesla and Roebling had hurried a Wonder.
+    // 2026-12-23: Russia's note says what its Tundra now pays; the rule is in
+    // `game/city/mother_russia.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:0179b6c7ad5caf8d"
+        "fnv1a64:aceb5c74a24ee617"
     );
 }
 

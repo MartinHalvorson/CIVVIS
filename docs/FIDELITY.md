@@ -951,6 +951,7 @@ AI choosing a destination read the same rule.
 | Pachacuti | a Food for each Mountain of the origin | |
 | Tokugawa | 1 Culture, 1 Science, 2 Gold for each specialty district there | a quarter less of all six |
 | Elizabeth | | from a city-state, 3 Gold for each specialty district of the origin |
+| Peter | | a Science for every three technologies the other civilization is ahead, a Culture for every three civics, a part of three counting as three |
 
 Checked on the routes of seven logged games of 2026-12-22, by taking the plain
 rule from what the host paid:
@@ -973,6 +974,23 @@ modelled: Wilhelmina's Loyalty from her routes at home.
 
 Gitarja's row is with the city yields above: a City Center beside the Coast pays
 2 Faith. All 53 of her logged city readings match.
+
+## Mother Russia (2026-12-23)
+
+`src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
+of 2026-12-23, Russia under Peter:
+
+- **Tundra.** 83 bare Tundra plots of ours pay 1 Food, 1 Production and 1 Faith,
+  14 on Hills 1, 2 and 1; the 38 nobody or somebody else owns pay neither. A City
+  Center on flat Tundra pays 2 Food, 2 Production and 1 Faith: on top of the
+  center's minimum.
+- **Land.** All 56 cities opened on eleven tiles beside the center: the first
+  ring and five of the second, or six where a neighbour held one of the first.
+  In the capitals they were the second-ring tiles border growth prices lowest.
+- **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
+  a part of three counted as three explains 5,154; rounding down, 1,786.
+
+Not modelled: the Blizzard rows of Gathering Storm.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
