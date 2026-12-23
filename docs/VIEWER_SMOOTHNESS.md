@@ -3139,3 +3139,38 @@ The sheet takes 4 MB, or 16 once it has grown, twice where the overlay holds a
 copy, and is let go when yields are switched off. `?fx=full` paints them as before.
 `beta/tile_yield_sheet_test.py` holds all of this but the pixels. Not measured: a
 whole game on the site with yields shown.
+
+## Yields asked every tile for its corners (2026-12-23)
+
+With yields shown, or a city's screen open, or the Settler lens, the page goes over
+every tile in view on each frame (`planetGpuMapNearCells`). It worked out the six
+corners of each, and nearly all were asked for nothing but a middle and an inradius.
+Other layers went over the same list and asked for more than they used: to find the
+natural wonders every tile in view was put in a map by its name, and the line round
+what is in sight looked up every tile's neighbours again on every frame.
+
+- A tile's corners are worked out when something asks for them (`PlanetNearCell`).
+  The tiles are sorted as numbers, with no function asked which of two is nearer.
+- Only the wonders' own tiles are put in that map.
+- The sides along which the line runs are remembered until what is in sight changes
+  (`planetSightSides`). Every player's globe has that line, yields or not.
+- What a tile shows (its signs, its ring, whether it is in sight) is remembered
+  until the state, the worked tiles or the sight changes (`shown` in the yields'
+  sheet, app_setup.js). Nothing changes a tile without a new state.
+
+The page's own time on a turning globe, 4 GB laptop, a real opening world of 3,242
+tiles with a quarter in sight, the page's own code in Node 24, middle of 240 frames,
+three runs each (milliseconds):
+
+| | tiles in view | before | after |
+|---|---|---|---|
+| the list alone, the whole globe | 1,668 | 5.3, 4.5, 6.0 | 0.7, 0.7, 0.7 |
+| with wonders, sight and every inradius | 1,668 | 12.0, 11.7, 8.9 | 3.4, 2.9, 3.5 |
+| the same, zoomed in | 579 | 3.1, 4.4, 5.1 | 0.9, 1.3, 1.0 |
+
+The yields' own step, on a bench page in the browser, 1,757 tiles in the overlay: 8.0
+ms of script to 5.0, and the same picture to the last figure of the comparison.
+Not measured: the two together in a game on the site.
+
+`beta/tiles_in_view_test.py` holds the list to what the canvas's own globe gives,
+tile for tile and in its order, and holds what is asked for to what is used.
