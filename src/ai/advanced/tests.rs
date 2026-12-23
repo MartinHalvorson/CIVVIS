@@ -18607,6 +18607,9 @@ fn a_neighbour_twelve_tiles_east(met: bool) -> Game {
 #[test]
 fn a_host_priced_route_option_is_what_the_trader_chooser_prices() {
     let mut game = Game::new_full(2, 18, 10, 79_002, 200, 0, false);
+    // Two civilizations whose own traits leave a route alone.
+    game.players[0].civ = "Rome".into();
+    game.players[1].civ = "Greece".into();
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)

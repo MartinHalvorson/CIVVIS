@@ -334,10 +334,12 @@ impl Game {
     /// a route abroad.
     pub(crate) fn trade_route_yields_from(&self, owner: usize, origin: u32, dest: u32) -> Yields {
         let mut yields = self.trade_route_yields(owner, dest);
-        if self.cities[&dest].owner != owner {
-            if let Some(origin) = self.cities.get(&origin) {
+        let dest = &self.cities[&dest];
+        if let Some(origin) = self.cities.get(&origin) {
+            if dest.owner != owner {
                 yields.gold += self.desert_origin_route_gold(origin);
             }
+            yields = self.with_leader_route_yields(origin, dest, yields);
         }
         yields
     }
@@ -1295,5 +1297,6 @@ impl Game {
     ];
 }
 
+mod leader_routes;
 #[cfg(test)]
 mod tests;

@@ -755,7 +755,7 @@ fn sized_json(
     out.extend_from_slice(&[0u8; 4]);
     let written = match whole_map {
         Some(text) => text.write_into(value, &mut out),
-        None => serde_json::to_writer(&mut out, value),
+        None => crate::obs::frame_text::write(&mut out, value),
     };
     if let Err(error) = written {
         out.truncate(4);
