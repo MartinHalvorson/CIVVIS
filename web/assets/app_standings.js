@@ -232,19 +232,22 @@ addEventListener("scroll", hideHudExplain, true);
 // The headline is two lines since 2026-12-23 (operator: "top line is player
 // (civ) - victory type. second line is Turn N (dot symbol) 9.86s"): who won it
 // and as which civilization, and how, with the star in the winner's colour
-// between them; under it the turn and the live time the game took. A table that
-// names no players says the civilization alone, and a game this page did not
-// time whole says its turn alone.
+// between them; under it the turn and the live time the game took, parted by a
+// bar that stands on the card's centre line (operator, 2026-12-23: "lets use |
+// instead of dot on the turn and time line and have the | centered"). A table
+// that names no players says the civilization alone, and a game this page did
+// not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
     const name = player.player_username || player.ai_username;
     return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
   }).join(" + ");
-  const took = liveClockResult();
+  const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
+  const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-who">${who}</span> ${star} ` +
     `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span> ` +
-    `<span class="winner-turn">Turn ${reportedTurn(st)}${took ? ` · ${took}` : ""}</span></strong>`;
+    `<span class="winner-turn">${when}</span></strong>`;
 }
 
 // The figures of the standings the table carries, in its order, each under

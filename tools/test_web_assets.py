@@ -1396,16 +1396,17 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: player and civilization, star, how; then the turn, dot, time.
+// Two lines: player and civilization, star, how; then the turn, bar, time.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Agent0 (Rome) ✦ Science Turn 187 · 9.86s", `the headline reads ${said}`);
+check(said === "Agent0 (Rome) ✦ Science Turn 187 | 9.86s", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-who">Agent0 (Rome)</span>'), "the winner opens the headline");
-check(line.endsWith('<span class="winner-turn">Turn 187 · 9.86s</span></strong>'), "the turn and the time are the line under it");
+check(line.endsWith('<span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span></strong>'),
+  "the turn, the bar and the time are the line under it, each its own part");
 check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the first line");
 took = null;
 check(watchedResultHeadline(st, [0], "Science victory").endsWith('<span class="winner-turn">Turn 187</span></strong>'),
-  "a game this page did not time says its turn, with no dot after it");
+  "a game this page did not time says its turn, with no bar after it");
 check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
 check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "&lt;Rome&gt; ✦ Mercy Rule - Science Turn 9",
@@ -1476,8 +1477,9 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     cities, prod, sci, cul, tour, fpt, gpt, mil, suz, wonders, score. we can
     box the leading cols like we do in the player hud". Operator 2026-12-23:
     "lets split [it] into 2 lines. top line is player (civ) - victory type.
-    second line is Turn N (dot symbol) 9.86s". A played game's card
-    keeps its Victory or Defeat, its "wins" and its verdict.
+    second line is Turn N (dot symbol) 9.86s", then "lets use | instead of
+    dot on the turn and time line and have the | centered". A played game's
+    card keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1506,6 +1508,16 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own under the winner.
         self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
+        # The bar between them is on the card's centre line: equal columns on
+        # its two sides, the turn against it and the time against it. In the
+        # band, which reads from its left, the three follow one another.
+        centred = ("  .winner-title .winner-turn:has(.winner-bar) { display: grid; "
+                   "grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }\n"
+                   "  .winner-turn > :first-child { text-align: right; }\n"
+                   "  .winner-turn > :last-child { text-align: left; }\n")
+        band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
+        for rule in (centred, band):
+            self.assertEqual(self.page.count(rule), 1, rule)
         self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
         self.assertIn("  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }\n", self.page)
         # With the charts open the verdict folds into a band: the line takes

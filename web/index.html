@@ -3110,9 +3110,15 @@
      line is Turn N (dot symbol) 9.86s"): the player and its civilization and
      the kind of win, with the star in the winner's colour between them, then
      the turn and the time the game took, smaller. The count to the next game,
-     which is where Game paused is said, stands over both. */
+     which is where Game paused is said, stands over both. The bar between the
+     turn and the time stands on the card's centre line, however long either
+     is (operator 2026-12-23: "lets use | instead of dot on the turn and time
+     line and have the | centered"): equal columns on its two sides. */
   .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
   .winner-title .winner-turn { display: block; margin-top: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
+  .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
+  .winner-turn > :first-child { text-align: right; }
+  .winner-turn > :last-child { text-align: left; }
   .winner-title .winner-mark { display: inline; margin: 0 .12em; font-size: .62em; vertical-align: .14em; }
   /* The star parts the line's two readings, so a dark jersey's is lifted
      toward white until it reads on the card. */
@@ -3272,6 +3278,8 @@
   #winner:has(.game-stats) .winner-kicker { grid-area: kicker; align-self: baseline; }
   #winner:has(.game-stats) .winner-mark { grid-area: mark; align-self: baseline; font-size: 18px; }
   #winner:has(.game-stats) .winner-title { grid-area: title; align-self: baseline; font-size: 27px; }
+  /* The band reads from its left, so the turn, the bar and the time do too. */
+  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }
   #winner:has(.game-stats) .winner-verdict { grid-area: verdict; align-self: baseline; font-size: 16px; }
   #winner:has(.game-stats) .winner-meta { grid-area: turn; }
   #winner:has(.game-stats) .winner-meta.winner-player { grid-area: player; }
