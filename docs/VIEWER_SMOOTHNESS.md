@@ -2475,22 +2475,40 @@ a time. The minimap's ground is looked up the same way.
 
 - Toward the globe's edge a pixel covers several texels, and one of them made
   borders a row of dots. There it reads a copy at half or a quarter of the size.
-- The largest square is 1,536 texels a side, which serves "Watch as". Closer in,
-  with few and large tiles on the stage, the canvas draws as before.
+- What the canvas costs goes by tiles, and this by pixels. The home globe always
+  shows about 1,670 tiles. "Watch as" shows 200 to 900 on bare parchment, and
+  looked up it took 187 ms a turn where the canvas took 158. So a view of fewer
+  than 1,000 known tiles is the canvas's still, and so is one closer than the
+  largest square (1,536 texels a side) serves.
+- On a large screen the looking up is most of what is left: 45 ms a picture at
+  2560×1440 on this machine, before any slowing.
 - Each unit's flag is kept on a small canvas of its own, since one large sheet is
   slow to copy from without a graphics processor.
 - A huge world keeps its own path, and `?map=canvas` still draws everything on the
   canvas, to compare with.
 
-MEASURED
+Chrome with `--disable-gpu` on a busy M5 Max, one game from turn 40 to 110 at top
+speed, old and new page by turns, the middle of 2 to 4 rounds. "Quarter speed"
+slows the page's own thread and not the engine's:
 
-The home globe, "Watch as", the swapped chart, a lens, a closer globe and the
-minimap were compared by eye in one held world, drawn by the canvas, by this and by
-a graphics processor: this one and the graphics processor's look the same.
+| pictures a second, and page work a turn | before | after |
+|---|---|---|
+| home globe, 1366×768, quarter speed | 8.9, 113 ms | 13.6, 74 ms |
+| home globe, 1920×1080, quarter speed | 3.2, 309 ms | 5.7, 174 ms |
+| home globe, 2560×1440, quarter speed | 2.2, 446 ms | 2.9, 350 ms |
+| a closer globe, 1366×768, quarter speed | 3.4, 288 ms | 5.6, 177 ms |
+| "Swap maps", 1366×768, quarter speed | 7.1, 142 ms | 10.6, 94 ms |
+| "Watch as", 1366×768, quarter speed | 9.2, 110 ms | 10.0, 98 ms |
+| home globe, 1920×1080, full speed | 20.5, 84 ms | 40.9, 56 ms |
+| home globe, 1440×900 at two pixels a point, full effects, full speed | 7.3, 134 ms | 11.9, 88 ms |
+
+The home globe, the swapped chart, a lens, a closer globe and the minimap were
+compared by eye in one held world, drawn by the canvas, by this and by a graphics
+processor: this one and the graphics processor's look the same.
 
 Tried and left: software WebGL (above); one path for all tiles of a colour; marking
-which texels have no ink; working out every eighth pixel and stepping between (some
-pixels wrong for a tenth of the time); signed instead of unsigned arrays.
+which texels have no ink; working out every eighth pixel and stepping between (a
+tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
