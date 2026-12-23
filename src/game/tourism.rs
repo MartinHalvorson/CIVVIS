@@ -2011,18 +2011,21 @@ impl Game {
         };
         let is_gaul = self.owns_civ_unique(pid, "Gaul");
         let counters = &player.counters;
-        let (campus, industrial) = if counters.is_empty() {
-            (0, 0)
+        let (campus, industrial, venue) = if counters.is_empty() {
+            (0, 0, 0)
         } else {
+            let (games_campus, venue) = self.world_games_tourism(pid);
             (
                 counters
                     .get("great_person:campus_tourism")
                     .copied()
-                    .unwrap_or(0),
+                    .unwrap_or(0)
+                    + games_campus,
                 counters
                     .get("great_person:industrial_zone_tourism")
                     .copied()
                     .unwrap_or(0),
+                venue,
             )
         };
         let has_imp_culture_tourism =
@@ -2072,13 +2075,24 @@ impl Game {
                     // Tata and Ibuka grant permanent player modifiers. Their district
                     // type tests track completed holdings, including later builds,
                     // replacements and pillaged districts. Use the actual source tile.
-                    if (campus != 0 || industrial != 0) && !city.districts.is_empty() {
+                    // World Games also checks the building in the district's city.
+                    if (campus != 0 || industrial != 0 || venue != 0) && !city.districts.is_empty()
+                    {
                         for (district, &pos) in city.districts.iter() {
                             let fam = self.district_family(*district);
                             let amount = if fam == names.campus {
                                 campus
                             } else if fam == names.industrial_zone {
                                 industrial
+                            } else if venue != 0
+                                && ((fam == crate::name!("entertainment_complex")
+                                    && city.buildings.contains(&crate::name!("stadium")))
+                                    || (fam == crate::name!("water_park")
+                                        && city
+                                            .buildings
+                                            .contains(&crate::name!("aquatics_center"))))
+                            {
+                                venue
                             } else {
                                 continue;
                             };

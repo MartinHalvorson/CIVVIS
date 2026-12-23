@@ -12,6 +12,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod space_race;
+
 const GP_KIND_NAMES: [&str; 9] = [
     "admiral",
     "artist",
@@ -47,6 +50,7 @@ const GP_REQ_TRADE_CITY: u8 = 1 << 3;
 const GP_REQ_LAND_PROMO: u8 = 1 << 4;
 const GP_REQ_LAND_FORMATION: u8 = 1 << 5;
 const GP_REQ_NAVAL_FORMATION: u8 = 1 << 6;
+const GP_REQ_SPACEPORT: u8 = 1 << 7;
 
 #[derive(Clone, Copy, Default)]
 struct GpActivationReqs {
@@ -98,6 +102,15 @@ impl GpActivationReqs {
                 }
                 _ => {}
             }
+        }
+        // `ActionRequiresCompletedDistrictType`: Kwolek and von Braun retire
+        // at a Spaceport. Goddard, who brings Rocketry's Eureka, retires at an
+        // Industrial Zone, before a Spaceport can stand. None of the three
+        // needs a project running.
+        if effects.contains_key("space_race_production_pct")
+            && !effects.contains_key("rocketry_boost")
+        {
+            reqs.flags |= GP_REQ_SPACEPORT;
         }
         reqs
     }
@@ -489,6 +502,7 @@ enum GpActivationBlocker<'a> {
     Live(&'a str),
     NeedsCampus(&'static str),
     NeedsIndustrialZone(&'static str),
+    NeedsSpaceport,
     AlreadyAttractedProphet,
     NoReligionsLeft,
     NeedsHolySiteOrStonehenge,
@@ -510,6 +524,7 @@ impl GpActivationBlocker<'_> {
             Self::NeedsIndustrialZone(role) => {
                 format!("this Great {role} requires an active Industrial Zone")
             }
+            Self::NeedsSpaceport => "this Great Person requires an active Spaceport".into(),
             Self::AlreadyAttractedProphet => {
                 "this civilization has already attracted a Great Prophet".into()
             }
@@ -1751,13 +1766,19 @@ impl Game {
         let has_iz_tourism = (reqs.flags & GP_REQ_IZ_TOURISM) != 0;
         let has_trade_city_req = (reqs.flags & GP_REQ_TRADE_CITY) != 0;
         let has_land_promo = (reqs.flags & GP_REQ_LAND_PROMO) != 0;
+        let needs_spaceport = (reqs.flags & GP_REQ_SPACEPORT) != 0;
+        if needs_spaceport && !self.has_great_person_district(pid, crate::name!("spaceport")) {
+            return Err(GpActivationBlocker::NeedsSpaceport);
+        }
         if !live_named_offer
+            && !needs_spaceport
             && kind == "scientist"
             && !self.has_great_person_district(pid, crate::name!("campus"))
         {
             return Err(GpActivationBlocker::NeedsCampus("Scientist"));
         }
         if !live_named_offer
+            && !needs_spaceport
             && kind == "engineer"
             && !has_wonder_prod
             && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
@@ -2115,6 +2136,9 @@ impl Game {
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
             self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 5);
         }
+        if spec.effects.contains_key("rocketry_boost") {
+            self.grant_eureka(pid, crate::name!("rocketry"));
+        }
         if let Some(amount) = spec.effects.get("city_production") {
             if let Some(cid) = self
                 .player_city_ids(pid)
@@ -2128,6 +2152,10 @@ impl Game {
             ("libraries_science", "great_person:library_science"),
             ("universities_science", "great_person:university_science"),
             ("research_labs_science", "great_person:research_lab_science"),
+            (
+                "space_race_production_pct",
+                "great_person:space_race_production_pct",
+            ),
             ("workshops_culture", "great_person:workshop_culture"),
         ] {
             if let Some(amount) = spec.effects.get(effect) {

@@ -1989,7 +1989,9 @@ fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
     g.process_diplomacy(0);
 
     assert_eq!(g.players[1].grievances.get(&0), Some(&53.0));
-    assert!((g.players[0].diplomatic_favor - 4.47).abs() < 1e-9);
+    // The held Capital costs 5 and 53 Grievances cost nothing, as the live
+    // host charged at 75 (`civvis-t12-20261222T152134Z`, t150).
+    assert_eq!(g.players[0].diplomatic_favor, 5.0);
 }
 
 #[test]
