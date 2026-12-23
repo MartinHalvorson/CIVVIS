@@ -30660,6 +30660,14 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 		for _, threat in ipairs(threats) do
 			local reaches = threatReaches(threat, x, y);
 			if reaches then
+				-- An unlinked Settler can stay behind in the city. A linked
+				-- guard may take it along, so require a positive host read
+				-- (Base/Assets/UI/Panels/UnitPanel.lua:2239). The matching
+				-- rows of an unsafe departure are still held together below.
+				if CivvisBoard.ownCityShelters(pid, x, y)
+						and try(function() return unit:GetFormationUnitCount(); end, nil) == 1 then
+					return;
+				end
 				exposedSettlers[id] = { x = x, y = y, threat = threat };
 				break;
 			end
@@ -30706,9 +30714,10 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- hostile's envelope.  Before falling back to a hold, use the host's own
 	-- one-step path answers to retreat outside every visible combat threat.
 	for settlerId, heldLeg in pairs(held) do
+		heldLeg.sheltered = CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY);
 		local currentThreat = false;
 		for _, threat in ipairs(threats) do
-			if not CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY)
+			if not heldLeg.sheltered
 					and threatReaches(threat, heldLeg.fromX, heldLeg.fromY) then
 				currentThreat = true;
 				break;
@@ -30865,7 +30874,7 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 			return Map.GetPlotDistance(heldLeg.fromX, heldLeg.fromY,
 				heldLeg.threat.x, heldLeg.threat.y);
 		end, -1)) or -1;
-		if currentDistance >= 0 and currentDistance <= 1 then
+		if not heldLeg.sheltered and currentDistance >= 0 and currentDistance <= 1 then
 			local candidates = {};
 			eachUnit(player, function(candidate)
 				local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
