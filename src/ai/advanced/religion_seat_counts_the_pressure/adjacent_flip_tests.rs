@@ -328,7 +328,7 @@ fn a_scout_needs_a_consistent_public_total_and_a_deciding_charge() {
 }
 
 #[test]
-fn no_scout_override_at_sea_when_wounded_or_without_the_pressure_rows() {
+fn a_wounded_scout_must_still_win_the_observed_followers_from_land() {
     let (mut g, ai, uid, target) = sidon();
     let flip = |g: &Game| ai.religion_seat_adjacent_holdout_flip(g, 0, uid, true);
     let pos = g.units[&uid].pos;
@@ -336,10 +336,14 @@ fn no_scout_override_at_sea_when_wounded_or_without_the_pressure_rows() {
     assert_eq!(flip(&g), None);
     let scout = g.units.get_mut(&uid).unwrap();
     scout.host_embarked = Some((pos, false));
-    scout.hp = 90;
+    scout.hp = 80;
     assert_eq!(flip(&g), None, "392 pressure does not overtake 400");
-    g.units.get_mut(&uid).unwrap().hp = 100;
-    assert_eq!(flip(&g), Some(target));
+    g.units.get_mut(&uid).unwrap().hp = 90;
+    assert_eq!(
+        flip(&g),
+        Some(target),
+        "212 + 190 wins four of seven citizens"
+    );
     Arc::make_mut(&mut g.observed_city_faiths).remove(&target);
     assert_eq!(flip(&g), None);
 }

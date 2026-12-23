@@ -111,6 +111,7 @@ import re
 import subprocess
 import sys
 
+import carried_over
 import home_rankings as ranks
 import research_page
 import self_play_hours
@@ -1888,7 +1889,8 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None}
+    by_cohort: dict = {}
     try:
         out["build_orders"] = (research_page.research(source) or {}).get("build_orders")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -1934,9 +1936,15 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no self-play seats ({error})", file=sys.stderr)
     try:
-        out["civs"] = ranks.civs(source)
+        out["civs"] = ranks.civs(source, by_cohort)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"civs_page: no civ records ({error})", file=sys.stderr)
+    try:
+        if out["games"] and out["self_play"]:
+            seats = (out["self_play"].get("civs") or {}).get("rows") or []
+            out["carried"] = carried_over.lessons(out["games"], out["self_play"]["batches"], by_cohort, seats) or None
+    except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, OverflowError) as error:
+        print(f"civs_page: self-play not set against Civilization VI ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
     return out
@@ -1957,9 +1965,11 @@ def for_page(data: dict | None, page: str) -> dict | None:
     """
     if not isinstance(data, dict):
         return data
-    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games` and `self_play`
-    # from the civ slot; drop `policy_tech`, `build_orders`, and `civs` so it
-    # does not embed unused Civ Analytics sections.
+    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games`, `self_play`
+    # and `carried` from the civ slot; drop `policy_tech`, `build_orders`, and
+    # `civs` so it does not embed unused Civ Analytics sections.
+    if "carried" in data and ".carried" not in page:
+        data = {k: v for k, v in data.items() if k != "carried"}
     if 'id="rnd-civs"' in page:
         data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs")}
     games = data.get("games")

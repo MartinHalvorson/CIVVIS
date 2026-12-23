@@ -563,6 +563,7 @@ pub(super) fn dump_mirror(
          \"great_works\":{},\"governors\":{},\"governor_points\":{},\
          \"governor_points_spent\":{},\"governor_points_available\":{},\
          \"empire_yields\":{},\"model_empire_yields\":{},\
+         \"strategic_income_host_minus_model\":{},\
          \"player_extras\":{},\"unused_great_person_faith\":{},\
          \"great_person_points_per_turn\":{},\"unused_great_person_classes\":{},\
          \"host_faith_per_turn\":{},\"climate_phase\":{},\"climate\":{},\
@@ -582,6 +583,8 @@ pub(super) fn dump_mirror(
         game.governor_titles_available(0),
         serde_json::to_string(&empire_yields).unwrap(),
         serde_json::to_string(&model_empire_yields).unwrap(),
+        // How far the host's income of each strategic resource is from ours.
+        serde_json::to_string(&game.observed_strategic_income_adjustments.get(&0)).unwrap(),
         serde_json::to_string(&player_extras).unwrap(),
         game.unused_great_person_faith(0),
         serde_json::to_string(&great_person_points_per_turn).unwrap(),
