@@ -969,6 +969,9 @@ impl Game {
             ch = mix(ch, c.loyalty.to_bits());
             ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
             ch = mix(ch, c.pillaged_buildings.len() as u64);
+            if !c.ruined.is_empty() {
+                ch = mix(ch, c.ruined.len() as u64);
+            }
             ch = mix(
                 ch,
                 u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
@@ -1198,6 +1201,9 @@ impl Game {
                 h = mix(h, c.buildings.len() as u64);
                 h = mix(h, c.districts.len() as u64);
                 h = mix(h, c.pillaged_buildings.len() as u64);
+                if !c.ruined.is_empty() {
+                    h = mix(h, c.ruined.len() as u64);
+                }
                 h = mix(
                     h,
                     u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
@@ -2441,6 +2447,7 @@ impl Game {
             products: Vec::new(),
             building_eras: BTreeMap::new(),
             pillaged_buildings: BTreeSet::new(),
+            ruined: BTreeSet::new(),
             atheist_pressure: starting_atheist_pressure(),
             districts: Districts::default(),
             wonders: BTreeMap::new(),

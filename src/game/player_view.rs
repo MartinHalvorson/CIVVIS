@@ -1317,6 +1317,7 @@ impl Game {
                 }
             }
         }
+        self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
         view
     }
@@ -1810,7 +1811,9 @@ impl Game {
                 if city.owner < has_view_city.len() {
                     has_view_city[city.owner] = true;
                 }
-                view_cities.insert(city.id, public_city(city));
+                let mut shown = public_city(city);
+                self.show_city_religion(&mut shown);
+                view_cities.insert(city.id, shown);
                 obs_wall.insert(city.id, city.wall_max);
                 if visible.sees_tile(city.pos) {
                     Arc::make_mut(obs_str_arc).insert(city.id, self.city_banner_strength(city.id));
@@ -3611,6 +3614,9 @@ impl Game {
                 } else {
                     shared_h.u64(0);
                 }
+                for ruin in &c.ruined {
+                    shared_h.u64((1u64 << 63) ^ u64::from(ruin.id()));
+                }
 
                 // Complete per-city signature: everything local to `cid` plus
                 // its per-city tile epoch, garrison flag, and touching routes.
@@ -3634,6 +3640,9 @@ impl Game {
                 ch.usize(c.pillaged_buildings.len());
                 for &b in &c.pillaged_buildings {
                     ch.u64(u64::from(b.id()));
+                }
+                for ruin in &c.ruined {
+                    ch.u64((1u64 << 63) ^ u64::from(ruin.id()));
                 }
                 ch.usize(c.districts.len());
                 for &(d, ref positions) in &c.districts.0 {
@@ -8095,6 +8104,7 @@ fn public_city(c: &RememberedCity) -> City {
         products: Vec::new(),
         building_eras: Default::default(),
         pillaged_buildings: Default::default(),
+        ruined: Default::default(),
         districts: Default::default(),
         wonders: Default::default(),
         owned_tiles: vec![c.pos],
@@ -8127,7 +8137,9 @@ fn public_city(c: &RememberedCity) -> City {
     }
 }
 
+mod city_religion;
 mod concert_halls;
+mod route_quotes;
 
 #[cfg(test)]
 mod tests;

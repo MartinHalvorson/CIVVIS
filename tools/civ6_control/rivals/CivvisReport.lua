@@ -129,8 +129,8 @@ local reasons = {
     TRADE = "An unused trade route can fund the main plan.",
     FLEET = "The empire is at war and at least half its cities are on the coast.",
     DENY_SPACE = "A rival has reached the Moon or gone farther. Spies can slow the space race.",
-    DENY_FAITH = "Another religion holds at least one in six of this empire's cities.",
-    DENY_VOTE = "A known rival is within four points of a diplomatic victory.",
+    DENY_FAITH = "At least one in six cities follows a rival religion.",
+    DENY_VOTE = "A rival this empire has met is within eight points of diplomatic victory.",
     DENY_TOUR = "A rival is drawing visitors close to the known tourism target. Culture raises the bar.",
 }
 
