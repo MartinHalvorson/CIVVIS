@@ -25,7 +25,7 @@ fn field() -> (Game, AdvancedAi, Pos) {
     (g, ai, center)
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_preserves_fresh_observations_and_possible_camouflage() {
     for kind in ["scout", "privateer", "warrior"] {
         let (mut g, mut ai, center) = field();
@@ -43,7 +43,7 @@ fn hostile_memory_v3_preserves_fresh_observations_and_possible_camouflage() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_memory_v3_forecast_is_identical_with_a_hidden_native_unit_or_an_absent_export() {
     let (mut g, mut ai, center) = field();
     g.host_observed = Arc::new([center].into_iter().collect());

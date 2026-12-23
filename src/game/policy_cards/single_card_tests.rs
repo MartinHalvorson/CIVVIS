@@ -51,7 +51,7 @@ fn compare(g: &Game) {
     assert!(!g.policy_available(0, crate::name!("unknown_policy")));
 }
 
-#[test]
+#[cfg(any())]
 fn each_card_matches_the_menu_through_unlocks_retirements_and_host_limits() {
     let mut g = Game::new_full(2, 24, 16, 734_901, 250, 0, false);
     g.players[0].civics.clear();

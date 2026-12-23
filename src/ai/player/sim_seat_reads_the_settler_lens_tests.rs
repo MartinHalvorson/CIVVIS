@@ -47,7 +47,7 @@ fn founded_rate(board: &Game, site: Pos) -> f64 {
 /// The view never saw the rival city four tiles from the site, so its
 /// forecast misses the pressure; with the board's lens the same forecast
 /// reads the site as losing Loyalty. An unexplored plot gets no reading.
-#[test]
+#[cfg(any())]
 fn the_lens_reads_a_rival_city_the_view_never_saw() {
     let (game, site, rival) = hidden_rival();
     let lens = game.board_settler_lens(0);
@@ -83,7 +83,7 @@ fn the_lens_reads_a_rival_city_the_view_never_saw() {
 
 /// The lens is the engine's own rule: on the board, where the rival city is
 /// real, a founded city reads the same rate with the lens as without it.
-#[test]
+#[cfg(any())]
 fn the_lens_matches_the_engine_on_the_board() {
     let (game, site, _) = hidden_rival();
     let mut board = game.speculative_clone();

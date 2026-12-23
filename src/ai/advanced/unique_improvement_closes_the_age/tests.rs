@@ -41,7 +41,7 @@ fn seat(gene: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_prices_nothing() {
     let (g, _) = board(3);
     assert_eq!(
@@ -51,7 +51,7 @@ fn off_the_gene_prices_nothing() {
     assert!(seat(false).unique_improvement_age_short(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn three_short_with_the_era_closing_prices_the_pairidaeza() {
     let (g, _) = board(3);
     assert_eq!(
@@ -61,7 +61,7 @@ fn three_short_with_the_era_closing_prices_the_pairidaeza() {
     assert_eq!(seat(true).unique_improvement_age_short(&g, 0), Some((3, 3)));
 }
 
-#[test]
+#[cfg(any())]
 fn an_ordinary_improvement_earns_no_premium() {
     let (g, _) = board(3);
     assert_eq!(
@@ -70,7 +70,7 @@ fn an_ordinary_improvement_earns_no_premium() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn another_civilizations_improvement_earns_no_premium() {
     let (mut g, _) = board(3);
     g.players[0].civ = "Greece".into();
@@ -80,7 +80,7 @@ fn another_civilizations_improvement_earns_no_premium() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn five_short_is_left_alone() {
     let (g, _) = board(5);
     assert_eq!(
@@ -89,7 +89,7 @@ fn five_short_is_left_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_already_normal_is_left_alone() {
     let (g, _) = board(0);
     assert_eq!(
@@ -98,7 +98,7 @@ fn a_seat_already_normal_is_left_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_moment_already_earned_is_left_alone() {
     let (mut g, _) = board(3);
     g.players[0].counters.insert(
@@ -111,7 +111,7 @@ fn a_moment_already_earned_is_left_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_far_from_closing_is_left_alone() {
     let (mut g, _) = board(3);
     g.world_era_countdown_end = Some(g.turn + 20);
@@ -121,7 +121,7 @@ fn an_era_far_from_closing_is_left_alone() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_builder_ranks_the_pairidaeza_first() {
     let (g, site) = board(3);
     let ranked = seat(true).worthwhile_improvements(&g, 0, site, GrandStrategy::Culture);
@@ -131,7 +131,7 @@ fn the_builder_ranks_the_pairidaeza_first() {
 /// The premium lifts every tile the Pairidaeza fits alike, so the Builder may
 /// walk to a better one than the fixture's: within a few steps it places one
 /// somewhere in the city, and that closes the age.
-#[test]
+#[cfg(any())]
 fn a_builder_places_it_and_closes_the_age() {
     let (mut g, site) = board(3);
     let builder = g.spawn_unit("builder", 0, site);

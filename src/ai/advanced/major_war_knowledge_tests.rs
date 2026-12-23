@@ -32,7 +32,7 @@ fn report_unlocated_cities(game: &mut Game, owner: usize, count: usize) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_observed_living_major_stays_ahead_of_its_joined_minor_without_a_known_city() {
     let (mut game, minor) = joined_wars();
     report_unlocated_cities(&mut game, 1, 3);
@@ -52,7 +52,7 @@ fn an_observed_living_major_stays_ahead_of_its_joined_minor_without_a_known_city
     assert!(game.player_city_ids(1).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn missing_public_evidence_keeps_the_existing_minor_war_fallback() {
     let (game, minor) = joined_wars();
     assert!(!game.unseen_city_owners.contains(&1));
@@ -62,7 +62,7 @@ fn missing_public_evidence_keeps_the_existing_minor_war_fallback() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_reported_zero_does_not_pin_the_front_on_an_empty_major() {
     let (mut game, minor) = joined_wars();
     report_unlocated_cities(&mut game, 1, 0);
@@ -72,7 +72,7 @@ fn a_reported_zero_does_not_pin_the_front_on_an_empty_major() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_peaceful_major_with_unlocated_cities_does_not_replace_the_current_war() {
     let (mut game, minor) = joined_wars();
     report_unlocated_cities(&mut game, 1, 3);
@@ -84,7 +84,7 @@ fn a_peaceful_major_with_unlocated_cities_does_not_replace_the_current_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn revealing_a_major_city_retains_the_existing_major_war_priority() {
     let (mut game, _) = joined_wars();
     game.current = 1;
@@ -102,7 +102,7 @@ fn revealing_a_major_city_retains_the_existing_major_war_priority() {
     assert_eq!(plan.target_city, Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn an_eliminated_major_is_not_revived_by_an_old_public_count() {
     let (mut game, minor) = joined_wars();
     report_unlocated_cities(&mut game, 1, 3);

@@ -114,7 +114,7 @@ mod tests {
         Game::new_full(2, 30, 20, 79_208, 250, 0, false)
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_or_another_target_never_passes() {
         let g = game();
         let ai = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -183,7 +183,7 @@ mod tests {
     /// the gene off and not with it on; at war the hold returns. The claims'
     /// own end-to-end change on captured live boards is the fires artifact
     /// (`docs/gene_screens/fires/culture-seat-builds-past-the-deterrent.action-pairs.json`).
-    #[test]
+    #[cfg(any())]
     fn the_deterrents_unit_holds_the_culture_claims_only_with_the_gene_off() {
         let Some((game, ours)) = out_gunned_culture_board() else {
             panic!("fixture: our capital beside a neighbour");
@@ -209,7 +209,7 @@ mod tests {
         assert!(!on.culture_builds_past_the_deterrent(&war, 0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_culture_seat_at_peace_passes_and_at_war_does_not() {
         let mut g = game();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);

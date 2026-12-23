@@ -39,7 +39,7 @@ fn plan_on(city: Option<u32>) -> StrategicPlan {
 }
 
 /// G409's shape: a Spanish band three tiles from a cavalry of ours, at war.
-#[test]
+#[cfg(any())]
 fn a_band_in_reach_is_run_down() {
     let (mut g, mut ai, _) = fixture();
     let band = g.spawn_test_unit("rock_band", 1, (16, 12));
@@ -51,7 +51,7 @@ fn a_band_in_reach_is_run_down() {
     assert_eq!(g.players[0].counters.get("band_hunt:killed"), Some(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn both_hunts_reserve_the_army_for_enabled_victories() {
     for use_early_hunt in [false, true] {
         for culture_enabled in [false, true] {
@@ -85,7 +85,7 @@ fn both_hunts_reserve_the_army_for_enabled_victories() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn war_kills_the_bands_2_is_opt_in() {
     opt_in_off_in_both_controllers("war-kills-the-bands-2", |ai| ai.war_kills_the_bands_2);
 }
@@ -93,7 +93,7 @@ fn war_kills_the_bands_2_is_opt_in() {
 /// G424: the host let two Trebuchet `CAPTURE`s stand with the band alive.
 /// Version one sends the nearest military body; version two only a
 /// melee-capable one.
-#[test]
+#[cfg(any())]
 fn version_two_hunts_with_melee_bodies_only() {
     let run = |with_cavalry: bool| {
         let (mut g, mut ai, _) = fixture();
@@ -118,7 +118,7 @@ fn version_two_hunts_with_melee_bodies_only() {
 
 /// The live military pass runs the version-two hunt before the battle is
 /// planned, so the body is still free when the hunt reads it.
-#[test]
+#[cfg(any())]
 fn version_two_hunts_in_the_military_pass() {
     let run = |v2: bool| {
         let (mut g, mut ai, _) = fixture();

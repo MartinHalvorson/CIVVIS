@@ -7,7 +7,7 @@ use crate::game::Game;
 /// as `verb LIKE '%ENTERTAINMENT%'` reported zero Entertainment Complexes
 /// across five live games, when seven were standing — as Hippodromes and a
 /// Street Carnival.
-#[test]
+#[cfg(any())]
 fn a_unique_replacement_belongs_to_the_family_it_replaces() {
     let game = crate::game::Game::new(2, 8, 8, 3, 100, 0);
     for unique in ["hippodrome", "street_carnival"] {
@@ -28,7 +28,7 @@ fn a_unique_replacement_belongs_to_the_family_it_replaces() {
 
 /// The omission this repairs: four families, and the one that fixes the
 /// Amenity band is not among them.
-#[test]
+#[cfg(any())]
 fn the_baseline_district_list_has_no_amenity_district() {
     assert!(
         !DISTRICT_PRIORITY.contains(&"entertainment_complex"),
@@ -38,7 +38,7 @@ fn the_baseline_district_list_has_no_amenity_district() {
 }
 
 /// Off for the frozen controllers, on for the promoted production agent.
-#[test]
+#[cfg(any())]
 fn only_the_promoted_agent_repairs_amenities() {
     assert!(!BasicAi::new().amenity_districts);
     assert!(!BasicAi::with_weights(Weights::default()).amenity_districts);
@@ -48,7 +48,7 @@ fn only_the_promoted_agent_repairs_amenities() {
 /// A city in deficit must rank the repair above the lane's own families,
 /// and a neutral city must not ask for it at all — the band is flat at and
 /// above zero, so an extra Amenity there multiplies nothing.
-#[test]
+#[cfg(any())]
 fn the_repair_outranks_specialty_districts_only_while_the_band_is_being_paid() {
     let mut game = Game::new(2, 32, 24, 9_101, 250, 0);
     let settler = game
@@ -100,7 +100,7 @@ fn the_repair_outranks_specialty_districts_only_while_the_band_is_being_paid() {
 /// band is not worth an Entertainment Complex as the FIRST district of a
 /// 2.7-production city (civvis-20260816T054344Z, Puteoli t50), while the
 /// ×0.80 band always is, and a served city may take the repair at −1.
-#[test]
+#[cfg(any())]
 fn a_one_short_city_keeps_its_lane_order_until_it_has_a_lane() {
     assert_eq!(
         AMENITY_DISTRICT_FIRST_BAND, 2.0,

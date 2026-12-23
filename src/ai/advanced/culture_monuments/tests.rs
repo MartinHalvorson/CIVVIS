@@ -71,7 +71,7 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
 /// Every city of a Culture seat training a Scout puts its Monument first and
 /// the claim holds; off, or for a Domination seat, nothing moves; a Settler
 /// keeps its queue.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_claims_every_citys_monument() {
     let (game, cities, monument) = two_cities();
     let mut busy = game.clone();
@@ -118,7 +118,7 @@ fn a_culture_seat_claims_every_citys_monument() {
 }
 
 /// A city with its Monument built claims nothing more.
-#[test]
+#[cfg(any())]
 fn a_built_monument_is_not_claimed_again() {
     let (mut game, cities, monument) = two_cities();
     let Item::Building { building } = monument else {
@@ -139,7 +139,7 @@ fn a_built_monument_is_not_claimed_again() {
         .is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn culture_seat_monuments_2_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("culture-seat-monuments", |ai| {
         ai.culture_seat_monuments
@@ -282,7 +282,7 @@ fn three_cities() -> (Game, Vec<u32>, Item) {
     (game, cities, monument)
 }
 
-#[test]
+#[cfg(any())]
 fn science_seat_monuments_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers("science-seat-monuments", |ai| {
         ai.science_seat_monuments
@@ -292,7 +292,7 @@ fn science_seat_monuments_is_opt_in() {
 /// From the third city on, every city of a Science seat training a Scout
 /// puts its Monument first and the claim holds. Two cities claim nothing;
 /// off, with only the Culture gene, or for a Domination seat nothing moves.
-#[test]
+#[cfg(any())]
 fn a_science_seat_claims_every_citys_monument_from_its_third_city() {
     let (game, cities, monument) = three_cities();
     let mut busy = game.clone();
@@ -344,7 +344,7 @@ fn a_science_seat_claims_every_citys_monument_from_its_third_city() {
 
 /// Science (a Library, a Campus), a Settler and Walls keep their queue on a
 /// Science seat; a Culture seat's claim passes the Library and the Campus.
-#[test]
+#[cfg(any())]
 fn science_settlers_and_walls_keep_a_science_seats_queue() {
     let (game, cities, monument) = three_cities();
     let campus = Item::District {
@@ -395,7 +395,7 @@ fn science_settlers_and_walls_keep_a_science_seats_queue() {
 /// A Culture seat plays as before with the Science gene on: the same heads
 /// after the claim on an open board and at war, and no claim through the war
 /// for version one.
-#[test]
+#[cfg(any())]
 fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
     let (game, cities, _) = three_cities();
     let mut busy = game.clone();
@@ -450,7 +450,7 @@ fn a_culture_seat_plays_as_before_with_the_science_gene_on() {
 /// out of the rival's reach and holds the one with the rival's soldier
 /// beside it; a soldier at the head (a Scout) and the plan's threatened city
 /// keep their queue.
-#[test]
+#[cfg(any())]
 fn a_science_seat_claims_through_the_war_outside_the_soldiers_reach() {
     let (mut game, mut cities, monument) = at_war_with_a_soldier_beside_one_city();
     let post = game

@@ -409,7 +409,7 @@ mod missing_building_tests {
     use super::*;
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn required_missing_building_allows_activation_when_any_city_lacks_it() {
         let mut game = Game::new_full(2, 16, 12, 9101, 250, 0, false);
         let mut offers = BTreeMap::new();

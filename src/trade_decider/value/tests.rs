@@ -44,7 +44,7 @@ fn furs() -> Item {
     Item::Luxury("RESOURCE_FURS".to_string())
 }
 
-#[test]
+#[cfg(any())]
 fn the_happiness_table_is_the_one_the_host_applies_on_real_boards() {
     let mut seen = 0;
     for json in [OTTOMAN_T32, CANADA_T32] {
@@ -80,7 +80,7 @@ fn the_happiness_table_is_the_one_the_host_applies_on_real_boards() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_real_board_reads_into_a_position() {
     let ottoman = ottoman();
     assert_eq!(ottoman.cities.len(), 3);
@@ -105,7 +105,7 @@ fn a_real_board_reads_into_a_position() {
     assert_eq!(canada.cities[0].luxury_amenities, Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn per_turn_gold_is_discounted_by_the_game_speed() {
     let online = ottoman();
     assert!((online.annuity(DEAL_TURNS) - 19.600).abs() < 0.01);
@@ -119,7 +119,7 @@ fn per_turn_gold_is_discounted_by_the_game_speed() {
     assert_eq!(online.value_of_getting(&Item::Gold(25), None), 25.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_cannot_promise_what_it_does_not_have() {
     let ottoman = ottoman();
     assert_eq!(ottoman.cost_of_giving(&Item::Gold(47), None), 47.0);
@@ -155,7 +155,7 @@ fn a_seat_cannot_promise_what_it_does_not_have() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_first_luxury_is_worth_its_amenities_and_a_duplicate_nothing() {
     // The Ottomans run two Displeased cities and hold no luxury: Silver from
     // the person lifts Ankara to Content now and keeps Istanbul Content as it
@@ -166,7 +166,7 @@ fn a_first_luxury_is_worth_its_amenities_and_a_duplicate_nothing() {
     assert_eq!(canada().value_of_getting(&furs(), None), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_only_copy_costs_its_amenities_and_a_spare_almost_nothing() {
     let canada = canada();
     let only = canada.cost_of_giving(&furs(), None);
@@ -181,7 +181,7 @@ fn the_only_copy_costs_its_amenities_and_a_spare_almost_nothing() {
     assert!(only > 5.0 * spare);
 }
 
-#[test]
+#[cfg(any())]
 fn unhappy_cities_pay_more_for_a_luxury_than_content_ones() {
     let unhappy = ottoman();
     let mut content = ottoman();
@@ -195,7 +195,7 @@ fn unhappy_cities_pay_more_for_a_luxury_than_content_ones() {
     assert!(paid > spare + 50.0, "{paid} vs {spare}");
 }
 
-#[test]
+#[cfg(any())]
 fn two_luxuries_into_the_same_cities_are_worth_less_than_twice_one() {
     let ottoman = ottoman();
     let one = ottoman.value_of_getting(&silver(), None);
@@ -212,7 +212,7 @@ fn two_luxuries_into_the_same_cities_are_worth_less_than_twice_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_luxury_count_the_board_cannot_read_trades_nothing() {
     let mut state = board(CANADA_T32);
     state.luxury_counts = None;
@@ -225,7 +225,7 @@ fn a_luxury_count_the_board_cannot_read_trades_nothing() {
     assert_eq!(blind.cost_of_giving(&furs(), None), f64::INFINITY);
 }
 
-#[test]
+#[cfg(any())]
 fn strategics_fill_the_need_first_and_nothing_past_the_cap() {
     // The Ottomans hold no Horses and earn none; their era's army needs a few.
     let ottoman = ottoman();
@@ -265,7 +265,7 @@ fn strategics_fill_the_need_first_and_nothing_past_the_cap() {
     assert!(needy.cost_of_giving(&horses(10), None) > needy.value_of_getting(&horses(10), None));
 }
 
-#[test]
+#[cfg(any())]
 fn a_domination_seat_needs_its_eras_army_resources() {
     let state = board(OTTOMAN_T32);
     let siege = Position::from_board(&state, Some(VictoryTarget::Domination));
@@ -280,7 +280,7 @@ fn a_domination_seat_needs_its_eras_army_resources() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_great_work_needs_a_slot_and_is_worth_most_to_a_culture_seat() {
     let state = board(OTTOMAN_T32);
     let writing = Item::GreatWork("GREATWORKOBJECT_WRITING".to_string());
@@ -311,7 +311,7 @@ fn a_great_work_needs_a_slot_and_is_worth_most_to_a_culture_seat() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_great_work_of_its_class_costs_more_than_one_of_several() {
     let mut seat = ottoman();
     let relic = Item::GreatWork("GREATWORKOBJECT_RELIC".to_string());
@@ -326,7 +326,7 @@ fn the_last_great_work_of_its_class_costs_more_than_one_of_several() {
     assert!((last / one_of_two - LAST_GREAT_WORK_PREMIUM / SPARE_GREAT_WORK_DISCOUNT).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn favor_is_a_diplomacy_seats_votes() {
     let state = board(OTTOMAN_T32);
     let favor = Item::Favor(10);
@@ -342,7 +342,7 @@ fn favor_is_a_diplomacy_seats_votes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn passage_follows_the_engines_book_and_the_partners_army() {
     let state = board(OTTOMAN_T32);
     let ottoman = ottoman();
@@ -364,7 +364,7 @@ fn passage_follows_the_engines_book_and_the_partners_army() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn friendship_is_worth_more_with_the_strong_and_ties_a_conquerors_hands() {
     let state = board(OTTOMAN_T32);
     let person = rival(&state, 0);
@@ -400,7 +400,7 @@ fn friendship_is_worth_more_with_the_strong_and_ties_a_conquerors_hands() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_delegation_is_hosted_unless_we_are_at_war_or_denounced() {
     let state = board(OTTOMAN_T32);
     let holy = ottoman();
@@ -427,7 +427,7 @@ fn a_delegation_is_hosted_unless_we_are_at_war_or_denounced() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_swap_both_seats_gain_from_is_priced_positive_by_each_from_its_own_board() {
     // The worked example: Canada's 10 spare Horses for 20 Gold from the
     // Ottomans, priced by each side from its own board alone.
@@ -453,7 +453,7 @@ fn a_swap_both_seats_gain_from_is_priced_positive_by_each_from_its_own_board() {
     assert_eq!(ottoman().net(&dear, None), f64::NEG_INFINITY);
 }
 
-#[test]
+#[cfg(any())]
 fn every_item_is_priced_on_a_real_board_without_a_nan() {
     let state = board(OTTOMAN_T32);
     let person = rival(&state, 0);

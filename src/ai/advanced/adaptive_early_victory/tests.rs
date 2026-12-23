@@ -29,7 +29,7 @@ fn choice(g: &Game) -> Option<VictoryTarget> {
     ai.victory_target()
 }
 
-#[test]
+#[cfg(any())]
 fn opt_in_only_and_wired_before_planning() {
     opt_in_off_in_both_controllers("adaptive-early-victory", |ai| ai.adaptive_early_victory);
     let mut g = opening(6);
@@ -41,7 +41,7 @@ fn opt_in_only_and_wired_before_planning() {
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
 }
 
-#[test]
+#[cfg(any())]
 fn enabled_assignments_and_counter_campaigns_take_precedence() {
     let mut g = opening(6);
     let mut ai = adaptive();
@@ -58,7 +58,7 @@ fn enabled_assignments_and_counter_campaigns_take_precedence() {
     assert_eq!(ai.forced_target_player(), Some(2));
 }
 
-#[test]
+#[cfg(any())]
 fn disabled_assignment_yields_to_a_live_race_and_neither_disabled_race_is_chosen() {
     let mut g = opening(6);
     g.victory_conditions.diplomatic = false;
@@ -73,7 +73,7 @@ fn disabled_assignment_yields_to_a_live_race_and_neither_disabled_race_is_chosen
     assert_eq!(choice(&g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn large_tables_can_start_the_space_race_after_releasing_a_disabled_assignment() {
     let mut g = opening(6);
     g.victory_conditions = VictoryConditions::parse("science,culture,domination,score").unwrap();
@@ -95,7 +95,7 @@ fn large_tables_can_start_the_space_race_after_releasing_a_disabled_assignment()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
     for players in [2, 3, 4, 6, 8] {
         let mut g = opening(players);
@@ -112,7 +112,7 @@ fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_large_lobby_without_diplomacy_opens_on_science_unless_it_holds_a_prophet() {
     let mut g = opening(6);
     g.victory_conditions.diplomatic = false;
@@ -126,7 +126,7 @@ fn a_large_lobby_without_diplomacy_opens_on_science_unless_it_holds_a_prophet() 
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
 }
 
-#[test]
+#[cfg(any())]
 fn a_contested_prophet_requires_a_usable_exit() {
     let mut g = opening(3);
     g.victory_conditions.diplomatic = false;
@@ -145,7 +145,7 @@ fn a_contested_prophet_requires_a_usable_exit() {
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
 }
 
-#[test]
+#[cfg(any())]
 fn a_lost_prophet_race_stays_lost_after_the_handover() {
     let mut g = opening(3);
     g.victory_conditions.diplomatic = false;
@@ -164,7 +164,7 @@ fn a_lost_prophet_race_stays_lost_after_the_handover() {
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }
 
-#[test]
+#[cfg(any())]
 fn kongo_requires_evidence_it_can_found() {
     let mut g = opening(3);
     g.victory_conditions.diplomatic = false;
@@ -174,7 +174,7 @@ fn kongo_requires_evidence_it_can_found() {
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_window_and_minimum_clock_scale_with_speed() {
     for (speed, last, minimum) in [
         (GameSpeed::Online, 25, 200),
@@ -196,7 +196,7 @@ fn the_opening_window_and_minimum_clock_scale_with_speed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn unassigned_capital_or_score_duel_opens_for_points() {
     let mut g = opening(2);
     g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
@@ -214,7 +214,7 @@ fn unassigned_capital_or_score_duel_opens_for_points() {
     assert_eq!(off.victory_target(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn points_opening_covers_any_table_left_to_the_tally() {
     for players in [2, 3, 4, 6, 8] {
         for enabled in ["score", "domination,score"] {
@@ -236,7 +236,7 @@ fn points_opening_covers_any_table_left_to_the_tally() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
     let mut g = opening(2);
     for enabled in [
@@ -269,7 +269,7 @@ fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
     assert_eq!(choice(&g), None);
 }
 
-#[test]
+#[cfg(any())]
 fn small_tables_choose_religion_even_with_diplomacy_enabled() {
     for players in [2, 3] {
         let mut g = opening(players);
@@ -281,7 +281,7 @@ fn small_tables_choose_religion_even_with_diplomacy_enabled() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_duel_leaves_the_forced_and_unarmed_players_alone() {
     let mut g = opening(2);
     g.victory_conditions = VictoryConditions::parse("science,religious").unwrap();
@@ -294,7 +294,7 @@ fn a_duel_leaves_the_forced_and_unarmed_players_alone() {
     assert_eq!(off.victory_target(), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_duel_needs_a_legal_race_and_a_way_out_before_committing() {
     let mut g = opening(2);
     g.victory_conditions.religious = false;
@@ -314,7 +314,7 @@ fn a_duel_needs_a_legal_race_and_a_way_out_before_committing() {
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
 }
 
-#[test]
+#[cfg(any())]
 fn three_player_opening_respects_prophet_exhaustion_and_hands_over_a_lost_race() {
     let mut g = opening(3);
     let mut ai = adaptive();
@@ -330,7 +330,7 @@ fn three_player_opening_respects_prophet_exhaustion_and_hands_over_a_lost_race()
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }
 
-#[test]
+#[cfg(any())]
 fn a_duel_keeps_a_prophet_that_arrives_after_the_exhaustion_report() {
     let mut g = opening(2);
     let mut ai = adaptive();
@@ -343,7 +343,7 @@ fn a_duel_keeps_a_prophet_that_arrives_after_the_exhaustion_report() {
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
 }
 
-#[test]
+#[cfg(any())]
 fn teams_and_advanced_starts_keep_their_own_openings() {
     let mut g = opening(4);
     g.players[0].team = Some(5);

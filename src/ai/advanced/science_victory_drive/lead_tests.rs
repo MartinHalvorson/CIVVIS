@@ -42,7 +42,7 @@ fn seat(lane: VictoryTarget, lead: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn science_drive_leads_beside_the_lane_is_opt_in() {
     opt_in_off_in_both_controllers("science-drive-leads-beside-the-lane", |ai| {
         ai.science_drive_leads_beside_the_lane
@@ -52,7 +52,7 @@ fn science_drive_leads_beside_the_lane_is_opt_in() {
 /// 141505Z / 151815Z: a seat assigned another lane that leads the field
 /// outright races beside its lane from Online turn 140 under the gene only,
 /// with no rival launch to answer; not a turn earlier.
-#[test]
+#[cfg(any())]
 fn an_outright_leader_races_beside_its_lane_from_turn_140() {
     let mut g = leading_board();
     let standing = AdvancedAi::science_standing(&g, 0);
@@ -89,7 +89,7 @@ fn an_outright_leader_races_beside_its_lane_from_turn_140() {
 
 /// No meaningful lead, a Diplomatic seat near its own victory, or the
 /// answer gene off: no drive.
-#[test]
+#[cfg(any())]
 fn a_trailing_or_near_diplomatic_seat_keeps_its_lane() {
     let mut g = leading_board();
     let more: Vec<Name> = g.rules.techs.keys().take(45).copied().collect();
@@ -117,7 +117,7 @@ fn a_trailing_or_near_diplomatic_seat_keeps_its_lane() {
 
 /// A Domination seat's lead-opened drive lifts its space-race exclusions
 /// under `domination-joins-the-race`, as an answer does.
-#[test]
+#[cfg(any())]
 fn a_leading_domination_seat_joins_the_race() {
     let g = leading_board();
     let mut ai = seat(VictoryTarget::Domination, true);

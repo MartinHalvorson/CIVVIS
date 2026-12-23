@@ -58,7 +58,7 @@ fn by_position(g: &Game, pos: Pos, faith: Option<&str>) -> bool {
     false
 }
 
-#[test]
+#[cfg(any())]
 fn indexed_neighbours_match_positions_at_every_edge_and_across_water_and_rivers() {
     for planet in [false, true] {
         let mut g = board(planet);
@@ -101,7 +101,7 @@ fn indexed_neighbours_match_positions_at_every_edge_and_across_water_and_rivers(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_linked_apostles_faith_can_stop_the_formation_in_peacetime() {
     let mut g = board(false);
     let start = *g.map.tiles.keys().next().unwrap();

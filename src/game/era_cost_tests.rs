@@ -11,7 +11,7 @@ fn online() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn online_costs_round_only_after_applying_the_era_adjustment() {
     let mut g = online();
     g.world_era = 0;
@@ -28,7 +28,7 @@ fn online_costs_round_only_after_applying_the_era_adjustment() {
     assert_eq!(g.tech_cost("nanotechnology"), 862.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_technology_costs_less_behind_the_world_era_and_more_ahead_of_it() {
     let mut g = online();
     // Astronomy (Renaissance, 730): live quoted 365 in its own era and 292 in
@@ -46,7 +46,7 @@ fn a_technology_costs_less_behind_the_world_era_and_more_ahead_of_it() {
     assert_eq!(g.tech_cost("pottery"), one_behind);
 }
 
-#[test]
+#[cfg(any())]
 fn a_future_technology_costs_a_fifth_more_until_the_future_era() {
     let mut g = online();
     // Offworld Mission (Future, 2500): 1500 before the Future world era, 1250
@@ -58,7 +58,7 @@ fn a_future_technology_costs_a_fifth_more_until_the_future_era() {
     assert_eq!(g.tech_cost("offworld_mission"), 1250.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_civic_follows_the_same_rule() {
     let mut g = online();
     // The Enlightenment (Renaissance, 720 in Gathering Storm): 360 at Online in

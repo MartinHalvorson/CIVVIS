@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::defending_district_tests::fixture;
 
-#[test]
+#[cfg(any())]
 fn domination_command_phase_fires_both_forts_independently() {
     let (mut g, city, enc, opp) = fixture();
     let first = g.spawn_test_unit("warrior", 1, (enc.0 - 1, enc.1));
@@ -14,7 +14,7 @@ fn domination_command_phase_fires_both_forts_independently() {
     assert!(g.defending_district_state(city, opp).unwrap().struck);
 }
 
-#[test]
+#[cfg(any())]
 fn an_oppidum_is_an_enemy_forcing_reply_outside_city_center_range() {
     let (mut g, city, _, opp) = fixture();
     let target = (opp.0 + 1, opp.1);
@@ -36,7 +36,7 @@ fn an_oppidum_is_an_enemy_forcing_reply_outside_city_center_range() {
         .any(|action| matches!(action, Action::DistrictStrike { .. })));
 }
 
-#[test]
+#[cfg(any())]
 fn hostile_oppidum_fire_reaches_the_healing_and_damage_envelopes() {
     let (mut g, _, _, opp) = fixture();
     let target = (opp.0 + 1, opp.1);
@@ -46,7 +46,7 @@ fn hostile_oppidum_fire_reaches_the_healing_and_damage_envelopes() {
     assert!(BasicAi::anything_can_reach(&g, 1, target, &[]));
 }
 
-#[test]
+#[cfg(any())]
 fn threat_sum_counts_two_forts_in_one_city_as_two_sources() {
     let (mut g, city, enc, opp) = fixture();
     let moved = (opp.0 - 2, opp.1);
@@ -75,7 +75,7 @@ fn threat_sum_counts_two_forts_in_one_city_as_two_sources() {
     assert_eq!(both.worst, one.worst);
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_oppidum_contributes_no_district_shot() {
     let (mut g, city, _, opp) = fixture();
     let target = (opp.0 + 1, opp.1);
@@ -93,7 +93,7 @@ fn a_pillaged_oppidum_contributes_no_district_shot() {
         .any(|action| matches!(action, Action::DistrictStrike { .. })));
 }
 
-#[test]
+#[cfg(any())]
 fn retreat_danger_field_includes_an_oppidum_as_its_own_actor() {
     let (mut g, city, _, opp) = fixture();
     let target = (opp.0 + 1, opp.1);

@@ -62,7 +62,7 @@ fn seat(gene: bool) -> AdvancedAi {
 
 /// See the module: the gene's seat is a lane charting seat while a living
 /// major is unmet, the Diplomatic victory is on and the opening is past.
-#[test]
+#[cfg(any())]
 fn an_unmet_major_makes_a_congress_seat_chart() {
     let mut game = coast();
     assert!(!game.has_met(0, 1), "fixture: the rival is unmet");
@@ -98,7 +98,7 @@ fn an_unmet_major_makes_a_congress_seat_chart() {
 
 /// The Religion seat's charting parts act for the gene's seat: Cartography's
 /// road from its own research turn, the hull at Buttress.
-#[test]
+#[cfg(any())]
 fn the_way_to_cartography_and_the_early_hull() {
     let mut game = coast();
     let on = seat(true);

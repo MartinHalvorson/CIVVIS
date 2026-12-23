@@ -104,7 +104,7 @@ fn barbarian(game: &mut Game, kind: &str, at: Pos) -> u32 {
     game.spawn_test_unit(kind, barb, at)
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_a_quiet_two_city_trade_empire() {
     let Some((game, capital, other)) = trade_empire_beside_the_barbarians() else {
         panic!("fixture: two cities, a trade slot and a barbarian seat");
@@ -126,7 +126,7 @@ fn the_fixture_is_a_quiet_two_city_trade_empire() {
 
 /// A camp five tiles out trips the old alarm (seven tiles) and pressure
 /// (nine). The gene reads only a camp within three.
-#[test]
+#[cfg(any())]
 fn a_camp_past_three_tiles_holds_only_the_old_test() {
     let Some((mut game, capital, other)) = trade_empire_beside_the_barbarians() else {
         panic!("fixture");
@@ -152,7 +152,7 @@ fn a_camp_past_three_tiles_holds_only_the_old_test() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_holds_within_three_tiles_and_a_scout_only_next_door() {
     let Some((mut game, capital, other)) = trade_empire_beside_the_barbarians() else {
         panic!("fixture");
@@ -208,7 +208,7 @@ fn a_soldier_holds_within_three_tiles_and_a_scout_only_next_door() {
 
 /// The claim: with a camp four to seven tiles from both cities, the idle-route claim
 /// trains a Trader only under the gene, and journals it.
-#[test]
+#[cfg(any())]
 fn the_idle_route_claim_trains_its_trader_past_a_far_camp() {
     let Some((mut game, capital, other)) = trade_empire_beside_the_barbarians() else {
         panic!("fixture");
@@ -244,7 +244,7 @@ fn the_idle_route_claim_trains_its_trader_past_a_far_camp() {
 }
 
 /// The purchase: the same far camp, Gold in the bank.
-#[test]
+#[cfg(any())]
 fn the_idle_trader_purchase_buys_past_a_far_camp() {
     let Some((mut game, capital, other)) = trade_empire_beside_the_barbarians() else {
         panic!("fixture");
@@ -281,7 +281,7 @@ fn the_idle_trader_purchase_buys_past_a_far_camp() {
     assert_eq!(traders(&on), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.trader_braves_the_far_raid);

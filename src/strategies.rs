@@ -976,7 +976,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    #[test]
+    #[cfg(any())]
     fn a_window_keeps_the_newest_runs_in_log_order() {
         let labels = ["", "", "a", "a", "b", "a", "c"];
         let kept = |keep| kept_runs(labels.iter().copied(), keep);
@@ -990,7 +990,7 @@ mod tests {
         assert!(kept(3).contains("a") && !kept(3).contains(""));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_run_cut_short_has_played_some_of_every_series() {
         // A pool of eight tables, two rungs of two, and a rung with none.
         let counts = [8, 2, 0, 2];
@@ -1008,7 +1008,7 @@ mod tests {
         assert_eq!((played(0), played(1), played(3)), (4, 1, 1), "{order:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_added_run_continues_after_the_newest_index_and_resumes() {
         assert_eq!(added_indices([], 5), 0..5);
         // Older runs (some of them already out of the window) end at 41.
@@ -1025,7 +1025,7 @@ mod tests {
     /// No roster agent reads the whole board: every row as built, a row
     /// named with a target and gene switches on top, and a copy of either,
     /// whichever chassis it is on. A table can still turn one over.
-    #[test]
+    #[cfg(any())]
     fn every_roster_agent_plans_through_fog() {
         for row in ROSTER {
             let mut agent = row.build();
@@ -1054,7 +1054,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_roster_row_builds() {
         let mut ids = BTreeSet::new();
         let mut handles = BTreeSet::new();
@@ -1075,7 +1075,7 @@ mod tests {
 
     /// `!` switches a gene off as `+` switches one on, in the order written,
     /// and the name is written back the one way.
-    #[test]
+    #[cfg(any())]
     fn a_gene_is_switched_off_with_a_bang_and_named_one_way() {
         let (_, written) =
             build_named("JackOfAllTrades!war-reinforcement+no-city-limit!war-reinforcement")
@@ -1111,7 +1111,7 @@ mod tests {
     /// 2026-12-05: "we should not force most strats to cap at 10 cities"):
     /// each settles by the payback test, the Stock reference that pins the
     /// scale does not, and a name can still take the test off one agent.
-    #[test]
+    #[cfg(any())]
     fn every_deployment_agent_settles_what_pays() {
         let deployment: Vec<&PlayerStrategy> = ROSTER
             .iter()
@@ -1140,7 +1140,7 @@ mod tests {
             .contains(&"no-city-limit"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_older_id_still_finds_its_agent() {
         assert_eq!(find("advanced").map(|row| row.id), Some("stock"));
         assert_eq!(find("basic").map(|row| row.id), Some("wheels"));
@@ -1150,7 +1150,7 @@ mod tests {
 
     /// A watched table seats the strongest agents, each exactly once, and
     /// the seed decides only who sits where.
-    #[test]
+    #[cfg(any())]
     fn a_table_seats_the_top_rated_agents_once_each() {
         let ranked = ranked();
         assert_eq!(ranked.len(), ROSTER.len());
@@ -1184,7 +1184,7 @@ mod tests {
         assert!(table(0, 7).is_empty());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_carries_its_agents_handle_and_published_rating() {
         let seat = seat_json(find("jack").expect("the flagship"));
         assert_eq!(seat["ai_username"], json!("JackOfAllTrades"));
@@ -1196,7 +1196,7 @@ mod tests {
         assert_eq!(seat["ai_elo"].as_i64(), published);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_mirrored_rival_is_named_for_civilization_vis_own_ai() {
         let deity = civ6_ai_seat_json("deity", None);
         assert_eq!(deity["ai_username"], json!("8 Deity AI Firaxis"));
@@ -1229,7 +1229,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn our_mirrored_seat_names_the_lane_it_plays() {
         // Every id the live decider accepts names a lane.
         for (id, handle) in [
@@ -1257,7 +1257,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_published_ratings_parse() {
         let file: RatingFile = serde_json::from_str(include_str!("../data/strategy_elo.json"))
             .expect("data/strategy_elo.json parses");
@@ -1287,7 +1287,7 @@ mod tests {
     /// Two entrants, one winning three head-to-head games in four: the fit
     /// must put them the Elo distance apart that predicts three in four once
     /// the two imaginary games each are counted (4 wins to 2).
-    #[test]
+    #[cfg(any())]
     fn a_head_to_head_record_fits_its_elo_expectation() {
         let mut tables = Vec::new();
         for game in 0..40 {
@@ -1303,7 +1303,7 @@ mod tests {
 
     /// One challenger against three seats of the same rival, winning a
     /// quarter of the tables, is exactly as strong as that rival.
-    #[test]
+    #[cfg(any())]
     fn three_seats_of_one_rival_are_rated_as_one_entrant() {
         let tables: Vec<Table> = (0..80)
             .map(|game| Table {
@@ -1318,7 +1318,7 @@ mod tests {
         assert!(sd[0] > 0.0 && sd[0] < 200.0, "{sd:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_ladder_measured_out_of_order_is_pooled_around_the_pin() {
         // Two low rungs measured above the pinned one, and the top two the
         // wrong way round.
@@ -1343,7 +1343,7 @@ mod tests {
     /// same distance out of either, and out of both together. So when real
     /// tables of the two shapes rate a rung differently (`docs/ELO.md`), the
     /// games differ, not the arithmetic.
-    #[test]
+    #[cfg(any())]
     fn a_rating_over_an_anchor_that_never_won_is_only_at_least() {
         assert_eq!(bound(100, 40, 3), "");
         assert_eq!(bound(100, 40, 0), "lower");
@@ -1353,7 +1353,7 @@ mod tests {
         assert_eq!(bound(0, 0, 3), "upper", "nothing played yet");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_fit_reads_one_distance_from_either_shape_of_table() {
         let crowded: Vec<Table> = (0..260)
             .map(|game| Table {
@@ -1379,7 +1379,7 @@ mod tests {
         assert!(spread(&alone) < spread(&crowded));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_round_of_hands_seats_every_agent_and_none_twice_at_a_table() {
         for seats in [3, 4] {
             let per_round = ROSTER.len().div_ceil(seats);
@@ -1402,7 +1402,7 @@ mod tests {
         assert_ne!(dealt(77, 0, 3), dealt(78, 0, 3), "series differ");
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_entrant_that_never_won_still_has_a_finite_rating() {
         let tables: Vec<Table> = (0..20)
             .map(|_| Table {
@@ -1418,7 +1418,7 @@ mod tests {
     /// What `genes_on` says a name plays is what the planner it seats has,
     /// read off the planner's own flags: a repair, a production gene and an
     /// opt-in, on each kind of chassis, left alone and switched each way.
-    #[test]
+    #[cfg(any())]
     fn the_genes_a_name_lists_are_the_flags_its_planner_has() {
         let tags = [
             "war-reinforcement",

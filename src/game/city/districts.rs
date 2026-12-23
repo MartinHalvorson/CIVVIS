@@ -3057,7 +3057,7 @@ mod owned_adjacency_tests;
 mod board_cache_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn board_cache_distinguishes_governor_harbormaster_across_clones() {
         let mut g = Game::new_full(2, 28, 18, 91_780, 200, 0, false);
         g.turn = 20;

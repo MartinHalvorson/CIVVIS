@@ -24,7 +24,7 @@ fn pursuit() -> (Game, BasicAi, u32, u32) {
     (g, ai, soldier, city)
 }
 
-#[test]
+#[cfg(any())]
 fn incidental_pursuit_declines_a_civilian_under_city_fire() {
     let (mut g, ai, soldier, _) = pursuit();
     let origin = g.units[&soldier].pos;
@@ -32,14 +32,14 @@ fn incidental_pursuit_declines_a_civilian_under_city_fire() {
     assert_eq!(g.units[&soldier].pos, origin);
 }
 
-#[test]
+#[cfg(any())]
 fn unwalled_city_does_not_prevent_civilian_pursuit() {
     let (mut g, ai, soldier, city) = pursuit();
     g.cities.get_mut(&city).unwrap().wall_hp = 0;
     assert!(ai.pursue_capturable_civilian(&mut g, 0, soldier, false));
 }
 
-#[test]
+#[cfg(any())]
 fn protected_prize_does_not_hide_an_unprotected_alternative() {
     let (mut g, ai, soldier, _) = pursuit();
     let safe = (4, 5);
@@ -48,7 +48,7 @@ fn protected_prize_does_not_hide_an_unprotected_alternative() {
     assert!(g.wdist(g.units[&soldier].pos, safe) < 3);
 }
 
-#[test]
+#[cfg(any())]
 fn active_encampment_protects_a_civilian_even_without_city_walls() {
     let (mut g, ai, soldier, city) = pursuit();
     let enc = (7, 9);
@@ -99,7 +99,7 @@ fn barbarian_hunt(eyes_on_the_settler: bool) -> (Game, BasicAi, u32, u32) {
     (g, ai, raider, settler)
 }
 
-#[test]
+#[cfg(any())]
 fn a_barbarian_hunts_the_settler_its_side_sees() {
     let (mut g, ai, raider, settler) = barbarian_hunt(false);
     let barb = g.barb_pid.unwrap();

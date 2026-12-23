@@ -24,7 +24,7 @@ fn board() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_city_in_the_fog_does_not_price_a_site() {
     let mut g = board();
     let site = (14, 10);

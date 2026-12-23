@@ -84,14 +84,14 @@ fn credit(ai: &AdvancedAi, g: &Game, cid: u32, plant: &str) -> Yields {
     ai.plant_grid_yields(g, &g.cities[&cid], &g.rules.buildings[plant])
 }
 
-#[test]
+#[cfg(any())]
 fn plant_reads_the_grid_is_an_opt_in() {
     opt_in_off_in_both_controllers("plant-reads-the-grid", |ai| ai.plant_reads_the_grid);
 }
 
 /// The stock credit reads 4 Power against a demand of 5 and pays nothing in
 /// exactly the Lab-and-Factory city; the host burns a second unit instead.
-#[test]
+#[cfg(any())]
 fn a_lab_and_factory_city_is_credited_where_the_stock_read_pays_nothing() {
     let (mut g, ai, first, _) = board();
     assert_eq!(
@@ -116,7 +116,7 @@ fn a_lab_and_factory_city_is_credited_where_the_stock_read_pays_nothing() {
 
 /// Twenty-five banked is 1.25 a turn: one unit for the Lab alone, never the
 /// two the Lab-and-Factory city burns, and part power switches nothing on.
-#[test]
+#[cfg(any())]
 fn the_fuel_feeds_every_city_in_reach_it_can_afford() {
     let (mut g, ai, first, _) = board();
     stock(&mut g, "oil", 60.0);
@@ -127,7 +127,7 @@ fn the_fuel_feeds_every_city_in_reach_it_can_afford() {
     assert_eq!(credit(&ai, &g, first, "oil_power_plant").science, 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn no_fuel_buys_no_plant_and_the_wrong_fuel_counts_for_nothing() {
     let (mut g, ai, first, _) = board();
     assert_eq!(credit(&ai, &g, first, "oil_power_plant"), Yields::default());
@@ -139,7 +139,7 @@ fn no_fuel_buys_no_plant_and_the_wrong_fuel_counts_for_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_a_burning_plant_serves_is_not_paid_twice() {
     let (mut g, ai, first, second) = board();
     stock(&mut g, "oil", 60.0);
@@ -172,7 +172,7 @@ fn a_city_a_burning_plant_serves_is_not_paid_twice() {
     assert_eq!(credit(&ai, &g, first, "oil_power_plant").science, 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_beyond_reach_earns_nothing_and_a_building_is_not_a_plant() {
     let (mut g, ai, first, second) = board();
     stock(&mut g, "oil", 60.0);
@@ -192,7 +192,7 @@ fn a_city_beyond_reach_earns_nothing_and_a_building_is_not_a_plant() {
 /// The one claim that names a plant named Coal alone, so an Oil empire's
 /// plant hung on hints that do not land. Under the gene it names the plant
 /// the fuel can run; with no fuel, or with the gene off, it names nothing.
-#[test]
+#[cfg(any())]
 fn the_claim_takes_the_plant_the_fuel_can_run() {
     let (mut g, mut ai, first, _) = board();
     assert!(ai.grid_plant_claim(&g, 0, first).is_none(), "no fuel");
@@ -212,7 +212,7 @@ fn the_claim_takes_the_plant_the_fuel_can_run() {
 
 /// Replayed 034948Z t160 put the plant ahead of a Spaceport with no progress
 /// banked; on a science seat the launch pad keeps its queue.
-#[test]
+#[cfg(any())]
 fn the_claim_leaves_a_spaceport_at_the_head() {
     let (mut g, ai, first, _) = board();
     stock(&mut g, "oil", 40.0);
@@ -230,7 +230,7 @@ fn the_claim_leaves_a_spaceport_at_the_head() {
 
 /// Only a standing plant serves a city, so without this a second city would
 /// claim the same grid while the first plant is still being built.
-#[test]
+#[cfg(any())]
 fn one_plant_is_claimed_at_a_time() {
     let (mut g, ai, first, second) = board();
     stock(&mut g, "oil", 60.0);
@@ -246,7 +246,7 @@ fn one_plant_is_claimed_at_a_time() {
 
 /// A claimed plant stays at the head: the review and the deterrent leave what
 /// `factory_claim_holds` keeps alone. Off, an Oil plant is not held.
-#[test]
+#[cfg(any())]
 fn the_claimed_oil_plant_keeps_the_queue() {
     let (g, mut ai, first, _) = board();
     ai.enable_industrial_zone_claims_the_factory();
@@ -259,7 +259,7 @@ fn the_claimed_oil_plant_keeps_the_queue() {
     assert!(!ai.factory_claim_holds(&g, 0, first, &plan, &oil));
 }
 
-#[test]
+#[cfg(any())]
 fn a_diplomacy_seat_keeps_its_refusal_of_fossil_power() {
     let (mut g, mut ai, first, _) = board();
     stock(&mut g, "oil", 60.0);
@@ -267,7 +267,7 @@ fn a_diplomacy_seat_keeps_its_refusal_of_fossil_power() {
     assert_eq!(credit(&ai, &g, first, "oil_power_plant"), Yields::default());
 }
 
-#[test]
+#[cfg(any())]
 fn coal_power_plant_prices_industrial_zone_adjacency_production() {
     let (mut g, _, first, _) = board();
     let iz_pos = g

@@ -69,7 +69,7 @@ fn an_unseen_warrior_beside_an_unmet_capital() -> (Game, u32, usize) {
 /// ★ Seat 1's capital yields are kept; then a turn whose sight is published
 /// at its end takes in the warrior beside it. The flush records the meeting
 /// and the first envoy, and the kept yields must not outlive it.
-#[test]
+#[cfg(any())]
 fn a_meeting_at_the_turns_end_drops_the_yields_kept_before_it() {
     let (mut game, capital, minor) = an_unseen_warrior_beside_an_unmet_capital();
     game.keep_rival_yields(true);

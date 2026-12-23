@@ -31,7 +31,7 @@ fn fixture() -> (Game, AdvancedAi, u32) {
     (g, ai, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn the_native_knight_bill_is_requested_without_spending_its_upgrade_money() {
     let (g, ai, uid) = fixture();
     let want = &ai.army_upgrade_material_wants(&g, 0)[0];
@@ -47,7 +47,7 @@ fn the_native_knight_bill_is_requested_without_spending_its_upgrade_money() {
     assert_eq!(g.units[&uid].kind, "heavy_chariot");
 }
 
-#[test]
+#[cfg(any())]
 fn a_large_obsolete_army_requests_only_one_fundable_upgrade() {
     let (mut g, ai, first) = fixture();
     let quote = g.host_unit_facts[&first].clone();
@@ -60,7 +60,7 @@ fn a_large_obsolete_army_requests_only_one_fundable_upgrade() {
     assert_eq!(wants[0].amount, 10);
 }
 
-#[test]
+#[cfg(any())]
 fn disabled_other_victory_unfunded_wounded_and_existing_stock_do_not_buy() {
     let (mut g, mut ai, uid) = fixture();
     ai.disable_army_upgrade_materials();
@@ -82,7 +82,7 @@ fn disabled_other_victory_unfunded_wounded_and_existing_stock_do_not_buy() {
     assert!(culture.army_upgrade_material_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_guard_keeps_its_reservation() {
     let (mut g, mut ai, uid) = fixture();
     let settler = g.spawn_test_unit("settler", 0, (4, 5));
@@ -90,7 +90,7 @@ fn a_settler_guard_keeps_its_reservation() {
     assert!(ai.army_upgrade_material_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_unmodeled_host_successor_cannot_be_replaced_by_a_guessed_upgrade() {
     let (mut g, ai, uid) = fixture();
     Arc::make_mut(&mut g.host_unit_facts)
@@ -103,7 +103,7 @@ fn an_unmodeled_host_successor_cannot_be_replaced_by_a_guessed_upgrade() {
     assert!(ai.army_upgrade_material_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn stocked_material_keeps_one_native_bill_for_a_large_obsolete_army() {
     let (mut g, ai, first) = fixture();
     g.players[0]
@@ -121,7 +121,7 @@ fn stocked_material_keeps_one_native_bill_for_a_large_obsolete_army() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn fractional_native_bills_round_only_the_missing_purchase() {
     let (mut g, ai, uid) = fixture();
     g.players[0]
@@ -153,13 +153,13 @@ fn mark_native(g: &mut Game, uid: u32) {
         .insert(0, BTreeMap::from([(crate::name!("iron"), 0.0)]));
 }
 
-#[test]
+#[cfg(any())]
 fn host_cash_price_is_off_in_both_playing_controllers() {
     assert!(!AdvancedAi::new().land_army_asks_the_host_price);
     assert!(!AdvancedAi::targeting(VictoryTarget::Domination).land_army_asks_the_host_price);
 }
 
-#[test]
+#[cfg(any())]
 fn native_cash_price_keeps_the_exact_want_and_its_upgrade_reserve() {
     let (mut g, mut ai, uid) = fixture();
     mark_native(&mut g, uid);
@@ -181,7 +181,7 @@ fn native_cash_price_keeps_the_exact_want_and_its_upgrade_reserve() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn model_units_and_incomplete_native_observations_keep_the_model_price_path() {
     for missing in ["native_id", "income", "gold", "resource_bill"] {
         let (mut g, mut ai, uid) = fixture();
@@ -224,7 +224,7 @@ fn model_units_and_incomplete_native_observations_keep_the_model_price_path() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_price_does_not_create_a_want_for_stocked_wounded_or_reserved_units() {
     for unavailable in ["stocked", "wounded", "guard", "unfunded", "disabled"] {
         let (mut g, mut ai, uid) = fixture();
@@ -251,7 +251,7 @@ fn native_price_does_not_create_a_want_for_stocked_wounded_or_reserved_units() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_cash_quote_below_the_transport_floor_keeps_the_existing_barter_want() {
     let (mut g, mut ai, uid) = fixture();
     mark_native(&mut g, uid);

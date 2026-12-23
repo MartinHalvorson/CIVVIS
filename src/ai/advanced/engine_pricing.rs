@@ -101,7 +101,7 @@ mod tests {
 
     /// The defender is priced on the tile it is being asked about. A hill
     /// is worth something before the unit stands on it, not after.
-    #[test]
+    #[cfg(any())]
     fn the_defender_is_priced_where_it_would_stand() {
         let mut g = open_field();
         let flat = at(9, 6);

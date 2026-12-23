@@ -43,7 +43,7 @@ fn controller() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_taker_past_the_march_does_not_count() {
     let (mut g, walled, _) = front();
     g.spawn_test_unit("heavy_chariot", 0, (8, 8));

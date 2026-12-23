@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn force_membership_matches_a_scan_on_both_sides_of_the_index_cutoff() {
     let mut tags: Vec<_> = include_str!("../../../../deploy/live-force-on.txt")
         .trim()

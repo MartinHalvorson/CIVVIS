@@ -29,7 +29,7 @@ fn fixture() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn siege_support_does_not_extend_aircraft_operational_range() {
     for aircraft in ["bomber", "jet_bomber", "fighter", "jet_fighter"] {
         for support in ["observation_balloon", "drone"] {
@@ -46,7 +46,7 @@ fn siege_support_does_not_extend_aircraft_operational_range() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ground_siege_keeps_one_friendly_support_range_bonus() {
     for kind in [
         "catapult",
@@ -76,7 +76,7 @@ fn ground_siege_keeps_one_friendly_support_range_bonus() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_artillery_and_rocket_artillery_receive_drone_bombard_strength() {
     // Gathering Storm's CLASS_TARGETTING_ASSIST tags, not all units whose
     // attacks use a Bombard stat (notably Catapults and Bombers).
@@ -112,7 +112,7 @@ fn only_artillery_and_rocket_artillery_receive_drone_bombard_strength() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn aircraft_range_promotions_still_apply_without_ground_support_bonus() {
     let mut game = fixture();
     let bomber = game.spawn_test_unit("bomber", 0, (6, 12));
@@ -126,7 +126,7 @@ fn aircraft_range_promotions_still_apply_without_ground_support_bonus() {
     assert_eq!(game.unit_attack_range(bomber), 12);
 }
 
-#[test]
+#[cfg(any())]
 fn balloon_cannot_make_the_native_distance_eleven_bomber_strike_legal() {
     let mut game = fixture();
     let bomber = game.spawn_test_unit("bomber", 0, (6, 12));

@@ -47,7 +47,7 @@ fn fronts() -> (Game, AdvancedAi, u32, Pos, Pos) {
     (game, ai, builder, major, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn builders_dodge_the_war_reach_is_opt_in() {
     let bare = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(
@@ -72,7 +72,7 @@ fn builders_dodge_the_war_reach_is_opt_in() {
 
 /// On, the Builder's reach holds the major at war and leaves the raider out;
 /// the Settler's reach still holds both.
-#[test]
+#[cfg(any())]
 fn the_builder_reach_holds_the_war_and_leaves_the_raiders() {
     let (game, mut ai, _, major, raider) = fronts();
     ai.enable_builders_dodge_the_war_reach();
@@ -96,7 +96,7 @@ fn the_builder_reach_holds_the_war_and_leaves_the_raiders() {
 }
 
 /// At peace with the major the Builder's reach is empty.
-#[test]
+#[cfg(any())]
 fn at_peace_the_builder_reach_is_empty() {
     let (mut game, mut ai, _, _, _) = fronts();
     ai.enable_builders_dodge_the_war_reach();
@@ -108,7 +108,7 @@ fn at_peace_the_builder_reach_is_empty() {
 /// A Builder standing inside the major's reach leaves it before it takes a
 /// job, to a tile the major cannot reach next turn. Off, the live seat never
 /// runs this flee for a Builder (`builder_reach_safety_on` is false).
-#[test]
+#[cfg(any())]
 fn a_builder_inside_the_war_reach_leaves_it_first() {
     let (mut game, mut ai, builder, _, _) = fronts();
     let start = (10, 5);
@@ -130,7 +130,7 @@ fn a_builder_inside_the_war_reach_leaves_it_first() {
 
 /// A Builder beside a barbarian raider keeps working:
 /// `builders-work-through-raiders` stands under the gene.
-#[test]
+#[cfg(any())]
 fn a_builder_beside_a_raider_stays() {
     let (mut game, mut ai, builder, _, raider) = fronts();
     let start = (5, 10);

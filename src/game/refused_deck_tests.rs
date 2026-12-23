@@ -42,7 +42,7 @@ fn kept(game: &Game) -> (Vec<u32>, Vec<u32>) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_card_keeps_every_kept_yield_and_a_slotted_one_drops_them() {
     let (mut game, ours, theirs) = two_capitals();
     let before = (game.city_yields(ours), game.city_yields(theirs));

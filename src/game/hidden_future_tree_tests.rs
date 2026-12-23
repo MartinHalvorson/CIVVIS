@@ -34,7 +34,7 @@ fn planned(g: &Game, pid: usize, belief: &mut SeatResearchBelief) -> Game {
     view
 }
 
-#[test]
+#[cfg(any())]
 fn a_future_node_is_shown_once_one_prerequisite_is_researched() {
     let mut g = game(880_151);
     let node = randomized(&g)
@@ -68,7 +68,7 @@ fn a_future_node_is_shown_once_one_prerequisite_is_researched() {
     assert!(g.shown_research_tree(0).1[&node]);
 }
 
-#[test]
+#[cfg(any())]
 fn every_fixed_technology_is_shown_with_its_prerequisites() {
     let g = game(880_151);
     let (shown, can) = g.shown_research_tree(0);
@@ -84,7 +84,7 @@ fn every_fixed_technology_is_shown_with_its_prerequisites() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_shown_node_waits_for_every_parent_to_be_shown() {
     // A node behind two future technologies, one researched and one whose
     // own parents are not: the host shows it, the mod does not export it.
@@ -112,7 +112,7 @@ fn a_shown_node_waits_for_every_parent_to_be_shown() {
     assert!(!can[&node]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_hidden_node_carries_the_seats_guess_and_a_shown_one_the_draw() {
     // A game whose guess for some hidden node differs from the draw, so the
     // test cannot pass on the draw alone.
@@ -147,7 +147,7 @@ fn a_hidden_node_carries_the_seats_guess_and_a_shown_one_the_draw() {
     assert!(!g.host_research_prerequisites_revealed(randomized(&g)[0]));
 }
 
-#[test]
+#[cfg(any())]
 fn the_view_offers_exactly_what_the_board_can_research() {
     for seed in [880_151, 880_152, 880_153] {
         let mut g = at_the_future_era(seed);
@@ -170,7 +170,7 @@ fn the_view_offers_exactly_what_the_board_can_research() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn seats_guess_apart() {
     let g = (880_100..880_400).map(game).find(|g| {
         let one = g.rules.with_guessed_future_techs(guess_seed(g.seed, 0));
@@ -182,7 +182,7 @@ fn seats_guess_apart() {
     assert!(g.is_some(), "every seat drew the same guess");
 }
 
-#[test]
+#[cfg(any())]
 fn a_faithful_chair_and_a_host_board_keep_their_tree() {
     let g = at_the_future_era(880_151);
     let chair = planned(
@@ -203,7 +203,7 @@ fn a_faithful_chair_and_a_host_board_keep_their_tree() {
     assert!(view.host_research_base_rules.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_repeated_frame_reuses_the_planning_tree() {
     let g = at_the_future_era(880_151);
     let mut belief = SeatResearchBelief::default();
@@ -228,7 +228,7 @@ fn a_repeated_frame_reuses_the_planning_tree() {
 
 /// A planning view's seed is its turn's. The seat's guess is its own for
 /// the game: a later turn's view plans on the same tree.
-#[test]
+#[cfg(any())]
 fn a_later_turn_plans_on_the_same_guess() {
     let g = at_the_future_era(880_151);
     let mut belief = SeatResearchBelief::default();

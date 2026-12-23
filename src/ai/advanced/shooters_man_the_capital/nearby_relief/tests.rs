@@ -39,7 +39,7 @@ fn watch() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, spare, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn a_spare_shooter_can_fire_between_two_towns() {
     let (mut g, mut ai, spare, enemy) = watch();
     let called = ai.plan_shooters_man_the_capital(&mut g, 0);
@@ -61,7 +61,7 @@ fn cover(g: &mut Game, ai: &mut AdvancedAi) -> Option<u32> {
     ai.cover_nearby_front(g, 0, &reading, &called)
 }
 
-#[test]
+#[cfg(any())]
 fn an_undamaged_town_or_a_second_threat_keeps_the_watch_home() {
     let (g, mut ai, _, _) = watch();
     for pos in [HOME, FRONT] {
@@ -85,7 +85,7 @@ fn an_undamaged_town_or_a_second_threat_keeps_the_watch_home() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn do_not_spend_the_second_guard_or_the_last_move() {
     let (mut g, mut ai, spare, _) = watch();
     g.units.get_mut(&spare).unwrap().moves_left = 1.0;

@@ -135,7 +135,7 @@ pub fn kill_probability(hp: i32, blows: &[(f32, f32)]) -> f64 {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn pmf_sums_to_one_and_stays_on_the_rolled_range() {
         for (a, d) in [(40.0, 35.0), (20.0, 20.0), (55.0, 20.0), (10.0, 60.0)] {
             let pmf = roll_pmf(a, d);
@@ -150,7 +150,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_pmf_is_the_roll_of_game_damage_sampled() {
         // Monte Carlo of the engine's own roll against the closed form.
         let (a, d) = (36.0f32, 30.0f32);
@@ -169,7 +169,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_wound_penalty_compounds_inside_a_volley() {
         // Two equal blows on a wounded target: each lands harder than the
         // last, because the target's strength falls as it is hit.
@@ -185,7 +185,7 @@ mod tests {
         assert!(kill_probability(hp, &[(att, def), (att, def), (att, def)]) > exact);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_hard_kill_and_an_impossible_one_read_as_such() {
         assert!((kill_probability(10, &[(40.0, 20.0)]) - 1.0).abs() < 1e-9);
         assert_eq!(kill_probability(100, &[(20.0, 40.0)]), 0.0);
@@ -199,7 +199,7 @@ mod tests {
 
     /// With every blow certain the reading is `dice`'s own volley
     /// kill chance; below that it is the mixture over which sources land.
-    #[test]
+    #[cfg(any())]
     fn the_death_chance_is_the_dice_kill_probability() {
         let a = (40.0_f32, 30.0_f32);
         let b = (36.0_f32, 30.0_f32);

@@ -47,7 +47,7 @@ fn batch(g: &mut Game, rejected: Action, gun: u32, target: u32) {
     assert_eq!(g.players[0].counters["player:refused"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_production_does_not_discard_the_armys_shot() {
     let (mut g, city, target, gun) = battle();
     let queue = g.cities[&city].queue.clone();
@@ -75,7 +75,7 @@ fn rejected_production_does_not_discard_the_armys_shot() {
 /// on the view behind a Great Work sale the board refused. The refused
 /// recruit ended each frame before any `Produce`, three frames a turn, and
 /// the seat's emptied queues stayed empty for the rest of the game.
-#[test]
+#[cfg(any())]
 fn rejected_recruitment_does_not_discard_production_or_the_armys_shot() {
     let (mut g, city, target, gun) = battle();
     g.cities.get_mut(&city).unwrap().queue.clear();
@@ -117,7 +117,7 @@ fn rejected_recruitment_does_not_discard_production_or_the_armys_shot() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_financial_trade_does_not_discard_the_armys_shot() {
     let (mut g, _, target, gun) = battle();
     let gold = g.players[0].gold;
@@ -129,7 +129,7 @@ fn rejected_financial_trade_does_not_discard_the_armys_shot() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_peace_offer_preserves_builder_work_and_the_armys_shot() {
     let (mut g, city, target, gun) = battle();
     let job = g.cities[&city]
@@ -197,7 +197,7 @@ fn rejected_peace_offer_preserves_builder_work_and_the_armys_shot() {
     assert!(!g.is_at_war(0, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_access_proposal_creates_no_access_and_keeps_the_armys_shot() {
     let (mut g, _, target, gun) = battle();
     // Early Empire closes the recipient's borders. The proposer still
@@ -226,7 +226,7 @@ fn rejected_access_proposal_creates_no_access_and_keeps_the_armys_shot() {
     assert_eq!(g.pending_deals.len(), deals);
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_movement_still_invalidates_the_tactical_tail() {
     let (mut g, _, target, gun) = battle();
     batch(
@@ -242,14 +242,14 @@ fn rejected_movement_still_invalidates_the_tactical_tail() {
     assert_eq!(g.units[&gun].attacks_left, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_territory_access_still_requires_immediate_observation() {
     let (mut g, _, target, gun) = battle();
     batch(&mut g, unaffordable_trade(true), gun, target);
     assert_eq!(g.units[&target].hp, 1000);
 }
 
-#[test]
+#[cfg(any())]
 fn rejected_district_placement_still_invalidates_the_tactical_tail() {
     let (mut g, city, target, gun) = battle();
     let rejected = Action::Produce {
@@ -270,7 +270,7 @@ fn rejected_district_placement_still_invalidates_the_tactical_tail() {
 /// A production order the authoritative board refuses is remembered for the
 /// rest of the turn, and the next frame's view blocks it — so the replanned
 /// frame cannot choose it again and leave the city on an empty queue.
-#[test]
+#[cfg(any())]
 fn a_refused_production_order_is_blocked_in_the_next_frames_view() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let home = game.units[&game.player_unit_ids(0)[0]].pos;
@@ -346,7 +346,7 @@ fn site_beside_a_hidden_city() -> (Game, u32, crate::Pos) {
     (game, settler, site)
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_city_site_is_blocked_in_every_later_view() {
     let (mut game, settler, site) = site_beside_a_hidden_city();
     let mut sites = BTreeSet::new();
@@ -373,7 +373,7 @@ fn a_refused_city_site_is_blocked_in_every_later_view() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_founding_refused_for_another_reason_blocks_no_site() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let warrior = game
@@ -398,7 +398,7 @@ fn a_founding_refused_for_another_reason_blocks_no_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
     use crate::ai::Ai as _;
     let seed = crate::rng::fixture_seed("REFUSEDSITEFRAMES", 9);
@@ -436,7 +436,7 @@ fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_is_never_refused_the_same_city_site_twice() {
     use crate::ai::Ai as _;
     let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 9);

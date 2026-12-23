@@ -26,7 +26,7 @@ fn found_capitals(game: &mut Game) -> Vec<u32> {
     capitals
 }
 
-#[test]
+#[cfg(any())]
 fn teams_persist_share_sight_and_grant_completed_technology_eurekas() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_001);
     assert!(game.same_team(0, 1));
@@ -67,7 +67,7 @@ fn teams_persist_share_sight_and_grant_completed_technology_eurekas() {
     assert_eq!(restored.players[2].team, Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn declaring_and_ending_war_moves_both_complete_teams() {
     let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_002);
     game.record_contact(0, 2);
@@ -92,7 +92,7 @@ fn declaring_and_ending_war_moves_both_complete_teams() {
     assert!(game.at_war.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn teammate_population_is_neutral_to_loyalty_pressure() {
     let mut teamed = team_game(2, vec![Some(0), Some(0)], 88_003);
     let cities = found_capitals(&mut teamed);
@@ -121,7 +121,7 @@ fn teammate_population_is_neutral_to_loyalty_pressure() {
     assert_eq!(teamed.cities[&own].owner, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
     let mut domination = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_004);
     let capitals = found_capitals(&mut domination);

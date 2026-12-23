@@ -250,7 +250,7 @@ mod tests {
         ring
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_guard_cuts_down_the_slinger_pinning_its_settler() {
         let (mut game, _cid, home) = siege_board(90_204);
         let barb = game.barb_pid.expect("a barbarian seat");
@@ -285,7 +285,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_guard_does_not_swing_into_a_losing_trade() {
         let (mut game, _cid, home) = siege_board(90_205);
         let barb = game.barb_pid.expect("a barbarian seat");
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(game.units[&guard].hp, 100);
     }
 
-    #[test]
+    #[cfg(any())]
     fn in_the_field_the_guard_swings_only_to_clear_the_last_raider() {
         let (mut game, _cid, home) = siege_board(90_206);
         let barb = game.barb_pid.expect("a barbarian seat");

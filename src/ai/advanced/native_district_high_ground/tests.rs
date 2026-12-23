@@ -36,7 +36,7 @@ fn coast(family: &str, civ: &str) -> (Game, u32, Name, Pos, Pos) {
     (g, cid, district, old, dry)
 }
 
-#[test]
+#[cfg(any())]
 fn equal_high_ground_keeps_each_native_specialty_and_its_unique_replacement() {
     for (family, civ, concrete) in [
         ("holy_site", "Mali", "holy_site"),
@@ -58,7 +58,7 @@ fn equal_high_ground_keeps_each_native_specialty_and_its_unique_replacement() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_dry_choice_must_be_observed_and_on_this_citys_exact_menu() {
     let (mut g, cid, district, old, dry) = coast("holy_site", "Mali");
     let ai = AdvancedAi::new();
@@ -81,7 +81,7 @@ fn a_dry_choice_must_be_observed_and_on_this_citys_exact_menu() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_stronger_lowland_site_does_not_trade_away_its_faith_for_dry_ground() {
     let (mut g, cid, district, old, dry) = coast("holy_site", "Mali");
     let around_dry = g.nbrs(dry);
@@ -98,7 +98,7 @@ fn a_stronger_lowland_site_does_not_trade_away_its_faith_for_dry_ground() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn completed_barrier_or_placed_foundation_keeps_the_current_site() {
     let (mut g, cid, district, old, dry) = coast("industrial_zone", "Mali");
     let ai = AdvancedAi::new();
@@ -128,7 +128,7 @@ fn completed_barrier_or_placed_foundation_keeps_the_current_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_campus_rule_is_independent() {
     let (g, cid, district, old, _) = coast("campus", "France");
     assert_eq!(

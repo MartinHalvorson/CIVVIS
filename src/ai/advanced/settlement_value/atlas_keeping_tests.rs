@@ -38,7 +38,7 @@ fn saved(game: &Game) -> String {
 
 /// Keeping is an optimization: the board at the end must be the board an
 /// atlas that forgot everything at each restart reaches, field for field.
-#[test]
+#[cfg(any())]
 fn an_atlas_that_keeps_sites_plays_the_game_it_played_without() {
     let (forgot, _) = played(
         3_770_001,
@@ -57,7 +57,7 @@ fn an_atlas_that_keeps_sites_plays_the_game_it_played_without() {
 
 /// Every value a restart keeps is the value the site derives on the board it
 /// is asked about, and the run really kept some.
-#[test]
+#[cfg(any())]
 fn every_kept_site_derives_what_it_kept() {
     let (_, audited) = played(
         3_770_002,

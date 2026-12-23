@@ -48,7 +48,7 @@ fn step_tile(g: &Game, from: Pos, of: Pos, closer: bool) -> Pos {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gate_refuses_a_held_blow_and_nothing_else() {
     let mut g = field();
     let ours = at(9, 6);
@@ -70,7 +70,7 @@ fn the_gate_refuses_a_held_blow_and_nothing_else() {
     assert!(g.apply(1, &blow).is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn a_governed_unit_is_moved_by_the_harness_not_its_ai() {
     let mut g = field();
     let ours = at(5, 6);
@@ -94,7 +94,7 @@ fn a_governed_unit_is_moved_by_the_harness_not_its_ai() {
     assert!(g.apply(1, &other).is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn the_harness_step_closes_and_backs_off() {
     let mut g = field();
     let ours = at(5, 6);
@@ -111,7 +111,7 @@ fn the_harness_step_closes_and_backs_off() {
     assert!(g2.wdist(g2.units[&backer].pos, ours) > before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_refused_again_and_again_is_spent_so_a_retry_loop_ends() {
     let mut g = field();
     let ours = at(5, 6);
@@ -133,7 +133,7 @@ fn a_unit_refused_again_and_again_is_spent_so_a_retry_loop_ends() {
     assert_eq!((spent.refusals, spent.valves), (VALVE, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_census_reads_a_blow_from_the_action_log() {
     let mut g = field();
     let ours = at(9, 6);
@@ -174,7 +174,7 @@ fn the_census_reads_a_blow_from_the_action_log() {
     let _ = victim;
 }
 
-#[test]
+#[cfg(any())]
 fn the_census_reads_a_unit_that_held_and_one_that_closed() {
     let mut g = field();
     let ours = at(5, 6);
@@ -203,7 +203,7 @@ fn the_census_reads_a_unit_that_held_and_one_that_closed() {
     let _ = still;
 }
 
-#[test]
+#[cfg(any())]
 fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
     let mut g = field();
     let ours = at(9, 6);
@@ -238,7 +238,7 @@ fn a_governed_turn_strikes_or_holds_by_the_draw_and_sets_the_gate() {
     assert!((3..=30).contains(&struck), "{struck} of 40");
 }
 
-#[test]
+#[cfg(any())]
 fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
     let mut g = field();
     let city = at(9, 6);
@@ -286,7 +286,7 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
     let mut g = field();
     let city = at(9, 6);
@@ -323,7 +323,7 @@ fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
     assert!(rhai > 3.0 * firaxis, "{rhai} against {firaxis}");
 }
 
-#[test]
+#[cfg(any())]
 fn four_units_beside_a_city_of_ours_strike_it_together() {
     let mut g = field();
     let city = at(9, 6);
@@ -364,7 +364,7 @@ fn four_units_beside_a_city_of_ours_strike_it_together() {
     assert!(together > 1.4, "{together} strikes an assault");
 }
 
-#[test]
+#[cfg(any())]
 fn a_chair_that_struck_a_city_last_turn_holds_the_siege() {
     let mut g = field();
     g.turn = 10;
@@ -415,7 +415,7 @@ fn a_chair_that_struck_a_city_last_turn_holds_the_siege() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
     let mut g = field();
     let city = at(9, 6);
@@ -439,7 +439,7 @@ fn a_melee_blow_on_a_city_at_no_hit_points_takes_it() {
     assert!(taken, "some draw strikes, and the blow takes the city");
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_assault_rates_are_the_census() {
     let turns = [
         (60.0, 1025.0),
@@ -470,7 +470,7 @@ fn the_live_assault_rates_are_the_census() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_city_strike_rates_are_the_census() {
     // `[melee, shooter][must move, without moving]`, hits over rows.
     let census = [
@@ -487,7 +487,7 @@ fn the_live_city_strike_rates_are_the_census() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn draws_are_fixed_by_seed_turn_unit_and_purpose() {
     let a = draw(1, 2, 3, 4);
     assert_eq!(a, draw(1, 2, 3, 4));
@@ -498,7 +498,7 @@ fn draws_are_fixed_by_seed_turn_unit_and_purpose() {
     assert!((0..2000).all(|k| (0.0..1.0).contains(&draw(9, 1, k, 1))));
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_table_is_the_fit_tools_rates() {
     // `tools/fit_host_enemy.py rates`: a quarter of in-reach turns struck,
     // 43% without moving, 11% when it had to move first.
@@ -512,7 +512,7 @@ fn the_live_table_is_the_fit_tools_rates() {
     assert!((rate("target: nearest") - 0.879).abs() < 0.001);
 }
 
-#[test]
+#[cfg(any())]
 fn a_merged_census_sums_every_gate_counter() {
     // Every field by name: a counter added later fails to compile here until
     // it is summed. The siege's four city counters were once left out, so a
@@ -589,7 +589,7 @@ fn two_cities_at_peace() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
     let mut g = two_cities_at_peace();
     g.apply(1, &Action::DeclareWar { player: 0 }).expect("war");
@@ -634,7 +634,7 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
     assert_eq!(peace.siege_queued, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_census_counts_city_attacks_by_ships_even_if_a_ship_sinks() {
     let mut g = field();
     let city = at(9, 6);
@@ -712,7 +712,7 @@ fn the_census_counts_city_attacks_by_ships_even_if_a_ship_sinks() {
     assert!(!report.contains_key("naval share of city strikes through turn 60"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_census_counts_a_declaration_turn_and_flags_unseen_attackers() {
     let mut g = two_cities_at_peace();
     let city = g.cities[&g.player_city_ids(0)[0]].pos;

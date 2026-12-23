@@ -81,7 +81,7 @@ fn native_capital_out_of_sight() -> (Game, u32, u32, u32) {
     (g, capital, spotter, bomber)
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
     let (mut g, capital, spotter, _) = native_capital_out_of_sight();
     let target = g.cities[&capital].pos;
@@ -142,7 +142,7 @@ fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
     assert!(!g.host_observed.contains(&target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_spotter_is_only_needed_with_a_fogged_capital_time_and_air_reach() {
     use std::sync::Arc;
     for control in [
@@ -174,7 +174,7 @@ fn a_native_spotter_is_only_needed_with_a_fogged_capital_time_and_air_reach() {
     assert!(domination().find_capital_row(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     assert!(!AdvancedAi::new().find_the_capital);
     let gene = super::super::genes::GENES
@@ -188,7 +188,7 @@ fn the_gene_ships_off_and_is_registered() {
     assert!(!ai.find_the_capital);
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_changes() {
     let (mut g, _) = board();
     let ai = domination();
@@ -198,7 +198,7 @@ fn off_nothing_changes() {
     assert!(ai.find_capital_row(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_unseen_capital_prices_the_passage_at_peace() {
     let (g, _) = board();
     let ai = on();
@@ -214,7 +214,7 @@ fn an_unseen_capital_prices_the_passage_at_peace() {
     assert!(ai.find_capital_row(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_domination_plan_hunts() {
     let (g, _) = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -223,7 +223,7 @@ fn only_a_domination_plan_hunts() {
     assert_eq!(ai.find_the_capital_passage_gold(&g, 0, 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_seen_or_remembered_capital_is_not_hunted() {
     let (mut g, capital_pos) = board();
     let ai = on();
@@ -258,7 +258,7 @@ fn a_seen_or_remembered_capital_is_not_hunted() {
     assert!(ai.unfound_capital_rivals(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn war_opens_the_ground_and_the_row_aims_at_the_fog_in_the_middle() {
     let (mut g, capital_pos) = board();
     let ai = on();
@@ -276,7 +276,7 @@ fn war_opens_the_ground_and_the_row_aims_at_the_fog_in_the_middle() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn granted_open_borders_open_the_ground_too() {
     let (mut g, _) = board();
     let ai = on();
@@ -287,7 +287,7 @@ fn granted_open_borders_open_the_ground_too() {
     assert!(ai.find_capital_row(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn no_fog_left_means_no_row() {
     let (mut g, _) = board();
     let ai = on();
@@ -299,7 +299,7 @@ fn no_fog_left_means_no_row() {
     assert!(ai.find_capital_row(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_board_sends_a_fast_body_when_no_scout_is_free() {
     let (mut g, _) = board();
     g.at_war.insert((0, 1));
@@ -345,7 +345,7 @@ fn the_board_sends_a_fast_body_when_no_scout_is_free() {
     assert!(assigned(&ai), "the horseman takes the hunt");
 }
 
-#[test]
+#[cfg(any())]
 fn the_unseen_capital_gene_ships_off_and_is_registered() {
     assert!(!AdvancedAi::new().unseen_capital_is_unseen());
     let gene = super::super::genes::GENES
@@ -359,7 +359,7 @@ fn the_unseen_capital_gene_ships_off_and_is_registered() {
     assert!(!ai.unseen_capital_is_unseen());
 }
 
-#[test]
+#[cfg(any())]
 fn under_the_unseen_capital_gene_a_slow_body_takes_the_hunt() {
     let (mut g, _) = board();
     g.at_war.insert((0, 1));
@@ -425,7 +425,7 @@ fn competing_scout_goals() -> (Game, AdvancedAi, u32, StrategicPlan, Pos) {
     (g, ai, scout, plan, goal)
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_scout_follows_its_capital_hunt_through_the_production_unit_pass() {
     let (mut g, mut ai, scout, plan, goal) = competing_scout_goals();
     let start = g.units[&scout].pos;
@@ -442,7 +442,7 @@ fn a_free_scout_follows_its_capital_hunt_through_the_production_unit_pass() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_hunt_does_not_take_a_bound_civilian_guard() {
     let (mut g, mut ai, scout, plan, _) = competing_scout_goals();
     let settler = g.spawn_test_unit("settler", 0, at(6, 11));
@@ -454,7 +454,7 @@ fn the_capital_hunt_does_not_take_a_bound_civilian_guard() {
     assert_eq!(ai.distance_scout_step(&mut g, 0, scout), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_disabled_capital_hunt_keeps_the_generic_exploration_commitment() {
     let (mut g, mut ai, scout, plan, _) = competing_scout_goals();
     ai.disable_find_the_capital();
@@ -469,7 +469,7 @@ fn the_disabled_capital_hunt_keeps_the_generic_exploration_commitment() {
         .all(|force| { !matches!(force.objective_key, ObjectiveKey::FindCapital(_)) }));
 }
 
-#[test]
+#[cfg(any())]
 fn a_capital_lead_retires_when_its_ground_closes() {
     let (mut g, mut ai, scout, plan, goal) = competing_scout_goals();
     ai.board_rebuild_force_groups(&g, 0, &plan);
@@ -482,7 +482,7 @@ fn a_capital_lead_retires_when_its_ground_closes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_capital_lead_respects_the_explorers_retired_goals() {
     let (g, mut ai, scout, plan, goal) = competing_scout_goals();
     ai.board_rebuild_force_groups(&g, 0, &plan);

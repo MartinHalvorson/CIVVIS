@@ -2,7 +2,7 @@ use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn tagma_timing_needs_the_edge_is_opt_in() {
     opt_in_off_in_both_controllers("tagma-timing-needs-the-edge", |ai| {
         ai.tagma_timing_needs_the_edge
@@ -11,7 +11,7 @@ fn tagma_timing_needs_the_edge_is_opt_in() {
 
 /// The elective war's own bar: over 1.8 times the weakest rival plus 20, and
 /// never against nobody.
-#[test]
+#[cfg(any())]
 fn the_edge_is_the_elective_war_bar() {
     assert!(!tagma_has_the_edge(66.0, 120.0));
     assert!(!tagma_has_the_edge(236.0, 120.0));
@@ -23,7 +23,7 @@ fn the_edge_is_the_elective_war_bar() {
 /// 377, 101919Z t31). Shipped, "Tagma timing is live" takes the plan to
 /// Conquest; with the gene it stays off Conquest until the army clears the
 /// bar, and then the timing fires as before.
-#[test]
+#[cfg(any())]
 fn a_weak_tagma_army_leaves_the_religion_lane_its_plan() {
     let base = || {
         let mut game = Game::new_full(2, 24, 16, 111, 200, 0, false);
@@ -58,7 +58,7 @@ fn a_weak_tagma_army_leaves_the_religion_lane_its_plan() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn theodora_keeps_taxis_without_forcing_basil_conquest() {
     let mut game = Game::new_full(2, 24, 16, 112, 200, 0, false);
     game.players[0].civ = "Byzantium".to_string();

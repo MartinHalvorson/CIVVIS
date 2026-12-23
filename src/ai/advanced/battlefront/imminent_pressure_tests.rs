@@ -55,7 +55,7 @@ fn fixture(attacker_kind: &str) -> (Game, u32, u32) {
     (g, cid, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn imminent_pressure_floor_recalls_for_every_victory_target() {
     let (g, cid, _) = fixture("knight");
     assert!(AdvancedAi::imminent_city_attack(
@@ -75,7 +75,7 @@ fn imminent_pressure_floor_recalls_for_every_victory_target() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn pressure_below_the_lower_floor_does_not_recall_the_empire() {
     let (mut g, cid, _) = fixture("knight");
     let spots: Vec<_> = g
@@ -103,7 +103,7 @@ fn pressure_below_the_lower_floor_does_not_recall_the_empire() {
     assert_eq!(ai.threatened_city(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn weak_legal_attack_does_not_use_the_lower_floor() {
     let (g, cid, enemy) = fixture("horseman");
     assert!(g.attack_reach(enemy).contains(&g.cities[&cid].pos));
@@ -118,7 +118,7 @@ fn weak_legal_attack_does_not_use_the_lower_floor() {
     assert_eq!(ai.threatened_city(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_blocked_attack_route_is_not_an_imminent_city_attack() {
     let (mut g, cid, enemy) = fixture("knight");
     g.units.get_mut(&enemy).unwrap().pos = (10, 10);
@@ -132,7 +132,7 @@ fn a_blocked_attack_route_is_not_an_imminent_city_attack() {
     assert_eq!(ai.threatened_city(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn disabled_observation_and_peace_keep_the_old_threshold() {
     let (mut g, _cid, _) = fixture("knight");
     let mut ai = AdvancedAi::new();

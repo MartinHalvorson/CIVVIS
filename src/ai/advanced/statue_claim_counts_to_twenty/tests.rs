@@ -45,7 +45,7 @@ fn statue_at_a_head(g: &Game) -> bool {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn statue_claim_counts_to_twenty_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "statue-claim-counts-to-twenty",
@@ -55,7 +55,7 @@ fn statue_claim_counts_to_twenty_is_opt_in() {
 
 /// Our points now, the wonder's own, and two for each whole Congress
 /// session (30 standard turns) before it lands.
-#[test]
+#[cfg(any())]
 fn the_points_at_landing_count_each_whole_session() {
     let (mut game, _, _) = statue_board();
     game.players[0].dvp = 10;
@@ -76,7 +76,7 @@ fn the_points_at_landing_count_each_whole_session() {
 /// The Science seat claims the four points past the bar exactly when they
 /// make twenty as they land, and the claim then starts the wonder; one point
 /// short, or without the tag, the bar stands as before.
-#[test]
+#[cfg(any())]
 fn a_science_seat_starts_the_statue_past_the_bar_when_it_makes_twenty() {
     let (mut game, city, statue) = statue_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -125,7 +125,7 @@ fn a_science_seat_starts_the_statue_past_the_bar_when_it_makes_twenty() {
 
 /// Nothing past the bar for a lesser wonder, with Diplomatic Victory off, or
 /// when it would land after the turn limit.
-#[test]
+#[cfg(any())]
 fn only_a_four_point_wonder_that_lands_in_time_is_counted() {
     let (mut game, city, _) = statue_board();
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);

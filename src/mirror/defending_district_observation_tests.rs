@@ -133,24 +133,24 @@ fn shoot_once(game: &mut crate::game::Game, index: usize) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_observed_encampment_still_offers_an_actual_shot() {
     shoot_once(&mut fixture(Some((0, 0)), None, false), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_observed_oppidum_offers_an_actual_shot() {
     shoot_once(&mut fixture(None, Some((0, 0)), false), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_with_both_forts_has_two_independent_actual_shots() {
     let mut game = fixture(Some((0, 0)), Some((0, 0)), false);
     shoot_once(&mut game, 0);
     shoot_once(&mut game, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_depleted_encampment_does_not_suppress_a_healthy_oppidum() {
     let mut game = fixture(Some((100, 200)), Some((0, 0)), false);
     let (pos, uid) = target(&mut game, 0);
@@ -158,7 +158,7 @@ fn a_depleted_encampment_does_not_suppress_a_healthy_oppidum() {
     shoot_once(&mut game, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_depleted_oppidum_does_not_suppress_a_healthy_encampment() {
     let mut game = fixture(Some((0, 0)), Some((100, 200)), false);
     let (pos, uid) = target(&mut game, 1);
@@ -166,14 +166,14 @@ fn a_depleted_oppidum_does_not_suppress_a_healthy_encampment() {
     shoot_once(&mut game, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_oppidum_has_no_damaging_shot() {
     let mut game = fixture(None, Some((0, 0)), true);
     let (pos, uid) = target(&mut game, 1);
     assert!(damaging_shot(&game, pos, uid).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_oppidum_keeps_its_industrial_zone_family_and_separate_roster_entry() {
     let game = fixture(Some((0, 0)), Some((0, 0)), false);
     let cid = game

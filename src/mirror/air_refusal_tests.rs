@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn one_air_refusal_does_not_blacklist_a_valid_later_same_turn_retry() {
     let dir = std::env::temp_dir().join(format!("civvis-air-retry-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

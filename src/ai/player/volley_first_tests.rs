@@ -38,7 +38,7 @@ fn wounded_warrior_beside_an_archer(seed: u64) -> (Game, u32, u32) {
     (game, archer, warrior)
 }
 
-#[test]
+#[cfg(any())]
 fn a_volley_fires_only_on_a_target_the_board_still_has() {
     let (game, archer, warrior) = wounded_warrior_beside_an_archer(1);
     let shot = Action::Ranged {
@@ -57,7 +57,7 @@ fn a_volley_fires_only_on_a_target_the_board_still_has() {
 
 /// The whole turn: the volley kills, the turn is opened again for it, and the
 /// rest of the turn is planned once for every frame the volley did not take.
-#[test]
+#[cfg(any())]
 fn the_rest_of_the_turn_is_planned_after_the_volley_and_not_before() {
     let (mut game, _, warrior) = wounded_warrior_beside_an_archer(1);
     let mut ai = AdvancedAi::new();

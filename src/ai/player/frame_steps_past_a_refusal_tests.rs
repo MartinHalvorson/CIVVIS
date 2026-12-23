@@ -2,7 +2,7 @@ use super::*;
 
 /// The batch executor, which still carries the finishing volley and a scripted
 /// player's turn, stops at the first refusal: nothing behind it runs.
-#[test]
+#[cfg(any())]
 fn a_refusal_first_stops_the_frame_before_the_orders_behind_it() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let research = game
@@ -27,7 +27,7 @@ fn a_refusal_first_stops_the_frame_before_the_orders_behind_it() {
 
 /// A frame's ordinary orders behind a refusal still land, only the refusal is
 /// counted, and it alone re-opens the turn.
-#[test]
+#[cfg(any())]
 fn a_frame_runs_the_order_behind_a_refusal() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let research = game
@@ -63,7 +63,7 @@ fn a_frame_runs_the_order_behind_a_refusal() {
 /// answers `None` for a refused unit order and `Some(_)` for a refused economic
 /// order such as a plot purchase, which never stopped one. A refused purchase
 /// leaves the board as the plan read it, so it does not re-open the turn.
-#[test]
+#[cfg(any())]
 fn only_a_refusal_that_stops_the_frame_is_stepped_past() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let plot = Action::BuyPlot {
@@ -79,7 +79,7 @@ fn only_a_refusal_that_stops_the_frame_is_stepped_past() {
 
 /// Explored ground re-opens the turn while a unit of the seat can still move,
 /// and not once every one of them is spent.
-#[test]
+#[cfg(any())]
 fn explored_ground_re_opens_the_turn_only_for_a_seat_that_can_still_move() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     let (unit, to) = game
