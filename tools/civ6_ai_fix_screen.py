@@ -8,7 +8,7 @@ new idea at a time costs 20 games or more each. This tests all of
 half of the levers from its first turn to its last, so every game tells
 something about every lever.
 
-    python3 tools/civ6_ai_fix_screen.py run --games 12   # play them, one after another
+    python3 tools/civ6_ai_fix_screen.py run --games 24   # play them, one after another
     python3 tools/civ6_ai_fix_screen.py run --games 2 --plan   # print the commands only
     python3 tools/civ6_ai_fix_screen.py report           # read every game on this host
 
@@ -23,6 +23,11 @@ holding it adds to a seat that holds an average half of the others. One reading
 in twenty lies outside its 95% interval by chance alone and there are twelve
 levers, so a lever that stands out here is a candidate for a test of its own,
 not a result.
+
+How many games it takes, from 150 random deals over 18 recorded Deity games:
+20 games see (80% power) a lever that is worth 14% more cities at turn 75, 18%
+at turn 100, or 19% more science at turn 100. With 12 games those are 22%, 29%
+and 30%.
 
 A game counts only when the game itself says that it asked for each lever the
 seat was dealt and for no other. It starts nothing while the operator's halt is
@@ -230,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
     one = sub.add_parser("run", help="play screen games one after another")
-    one.add_argument("--games", type=int, default=12)
+    one.add_argument("--games", type=int, default=24)
     one.add_argument("--first", type=int, default=0, help="number of the first game (to go on with a series)")
     one.add_argument("--seed", type=int, default=0, help="which random deal of the levers")
     one.add_argument("--difficulty", default="DIFFICULTY_DEITY")

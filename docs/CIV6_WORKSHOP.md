@@ -231,7 +231,7 @@ all twelve together inside each game. CIVVIS AI fix sits out. A lever that
 stands out there goes into the mod's priorities and then through `--trial`.
 
 ```sh
-python3 tools/civ6_ai_fix_screen.py run --games 12
+python3 tools/civ6_ai_fix_screen.py run --games 24
 python3 tools/civ6_ai_fix_screen.py report
 ```
 
