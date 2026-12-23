@@ -847,6 +847,7 @@ impl Game {
                 .expect("both combatants exist at the blow");
             let dmg_out = damage(att, ds, &mut self.rng);
             let dmg_in = damage(ds, att, &mut self.rng);
+            let (dmg_out, dmg_in) = settle_melee(dmg_out, d.hp, dmg_in, attacker.hp);
             self.apply_unit_damage(uid, did, dmg_out);
             self.apply_unit_damage(did, uid, dmg_in);
             let d_dead = self.units[&did].hp <= 0;

@@ -2370,6 +2370,15 @@
       gamesBox.append(b);
     }
     const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
+    // The newest day on the page. A level's windows count back from its own
+    // newest game, so "Last 7" of one not played of late is an older week:
+    // Lv 4's was December 8 to 13 on the 23rd. Its dates then say so.
+    const NEWEST = Math.max(...(GAMES ? GAMES.rows.map((r) => isoDay(GAMES.first) + r[DAY]) : []), ...(SELF ? SELF.batches.map((b) => isoDay(b.to)) : []));
+    const isBehind = (iso) => NEWEST - isoDay(iso) >= 2;
+    const backFrom = (n, unit, newest) => {
+      const iso = new Date((isoDay(GAMES.first) + newest) * 864e5).toISOString().slice(0, 10);
+      return isBehind(iso) ? "the " + n + " " + unit + " to " + day(iso) : "the last " + n + " " + unit;
+    };
     // A tally is {key: [games, wins]}; `add` counts one game into it.
     const add = (tally, key, won, games = 1) => {
       const t = tally[key] || (tally[key] = [0, 0]);
@@ -2594,10 +2603,12 @@
     };
     // The 95% range (Wilson's) of a share of games, in percent: what the
     // figure could be with more of them.
+    // The range of none ends at nought and of all at 100 exactly: rounding left
+    // 20 won of 20 a hair under 100%, which read as below a par of 100%.
     const rangeOf = (value, n) => {
       const q = value / 100, z = 1.96, d = 1 + z * z / n, c = q + z * z / (2 * n);
       const h = z * Math.sqrt(q * (1 - q) / n + z * z / (4 * n * n));
-      return [Math.max(0, 100 * (c - h) / d), Math.min(100, 100 * (c + h) / d)];
+      return [value > 0 ? Math.max(0, 100 * (c - h) / d) : 0, value < 100 ? Math.min(100, 100 * (c + h) / d) : 100];
     };
     const ranging = (value, n) => { const [lo, hi] = rangeOf(value, n); return "95% range " + Math.round(lo) + "–" + Math.round(hi) + "%"; };
     // The top of a scale for shares of games: the least of these that holds
@@ -2725,6 +2736,11 @@
       const clear = full.length > 1 && ["clear", "bare"].includes(verdict(weeks, key, ranged, full[0], full[full.length - 1]));
       return { from: from[0], to: to[0], fig: to, clear, many: full.length > 1, was: (say) => (clear ? ", from " + say(from[0]) : "") };
     };
+    // A share of the newest games in words. A few dozen with no change to tell
+    // are a count: 8 of 12 read "67%", and 3 wars in 20 games "15%".
+    const asCount = ({ fig: [, n], clear }) => !clear && n < 3 * FEW;
+    const countOf = ({ to, fig: [, n] }) => String(Math.round(to * n / 100));
+    const inNewest = (said) => (asCount(said) ? countOf(said) + " of its newest " + said.fig[1] : Math.round(said.to) + "% of its newest") + " games";
     // One small chart: `series` are [name, ink, key] over the weeks, on one
     // scale from 0 to `top`; `say` words a figure for the tooltip, and `unit`
     // follows each tick but the 0.
@@ -3139,9 +3155,7 @@
       // nearly all are of weeks in which nothing was won (par 3%).
       const costs = withOne && without && Math.min(withOne[1], without[1]) >= FEW && rangeOf(without[0], without[1])[1] < without.par;
       answer("civ-faith-says", [
-        // A dozen games with no change to tell are a count: 8 of 12 read "67%".
-        lately && "CIVVIS has a religion by turn " + FOUNDED_BY + " in " + (!lately.clear && lately.fig[1] < 3 * FEW ? Math.round(lately.to * lately.fig[1] / 100) + " of its newest " + lately.fig[1]
-          : whole(lately.to) + " of its newest") + " games" + lately.was(whole) + ".",
+        lately && "CIVVIS has a religion by turn " + FOUNDED_BY + " in " + inNewest(lately) + lately.was(whole) + ".",
         lately && costs && "With one it won " + whole(withOne[0]) + ", without " + whole(without[0]) + ".",
       ].filter(Boolean).join(" "));
       grid.replaceChildren(
@@ -3257,8 +3271,9 @@
         ["We won", ENDED, byScience, "", "we won with a Science victory"],
         ["A rival won", SPACE_LOST, (r) => r[SPACE_LOST] > 0, "", "a rival won with a Science victory"]].filter(([, field]) => field >= 0);
       const far = steps.filter(([, , , did]) => did).map(([, , hit, did]) => did + fmt(got(hit)));
-      says.textContent = "A rival won the space race " + plural(got((r) => r[SPACE_LOST] > 0), "time", "times") + (ENDED < 0 ? "" : ", CIVVIS " + fmt(got(byScience)))
-        + ". Of " + plural(rows.length, "game", "games") + ", CIVVIS " + far.join(" and ") + ".";
+      const lost = got((r) => r[SPACE_LOST] > 0);
+      says.textContent = "Of " + plural(rows.length, "game", "games") + ", " + (lost ? "a rival won the space race in " + fmt(lost) : "no rival won the space race")
+        + (ENDED < 0 ? "" : (lost ? " and CIVVIS in " : "; CIVVIS did in ") + fmt(got(byScience))) + (ENDED < 0 ? ". CIVVIS " : ". It ") + far.join(" and ") + ".";
       grid.replaceChildren(
         bars("How far the space race got", "Share of the games, every week",
           steps.map(([label, , hit, , words]) => ({ label, words, share: [100 * got(hit) / rows.length, rows.length], ink: label === "A rival won" ? RIVAL_INK : CIVVIS_INK })),
@@ -3611,7 +3626,7 @@
       const strength = ran(weeks, "army100"), struck = ran(weeks, "invaded", true);
       answer("civ-army-says", [
         strength && "Our army is " + share(strength.to) + " of the strongest rival’s at turn 100" + strength.was(share) + ".",
-        struck && "Of the games not invaded by turn 50, " + share(struck.to) + " were by turn 99" + struck.was(share) + ".",
+        struck && "Of our newest " + (asCount(struck) ? struck.fig[1] + " " : "") + "games not invaded by turn 50, " + (asCount(struck) ? countOf(struck) : share(struck.to)) + (asCount(struck) && countOf(struck) === "1" ? " was" : " were") + " by turn 99" + struck.was(share) + ".",
       ].filter(Boolean).join(" "));
       const opened = SETTLER_ARMY < 0 ? [] : rows.filter((r) => r[SETTLER_ARMY] >= 0);
       const settled = (lo, hi) => opened.filter((r) => r[SETTLER_ARMY] >= lo && r[SETTLER_ARMY] < hi);
@@ -3735,7 +3750,7 @@
       const found = ran(weeks, "seen"), opened = ran(weeks, "wars", true), robbed = ran(weeks, "pillaged", true);
       answer("civ-raids-says", [
         found && "CIVVIS had seen " + share(found.to) + " of its met rivals’ cities by turn 100.",
-        opened && robbed && "It opened a war in " + share(opened.to) + " of its games and pillaged in " + share(robbed.to) + ".",
+        opened && robbed && "It opened a war in " + inNewest(opened) + " and pillaged in " + (asCount(robbed) ? countOf(robbed) : share(robbed.to)) + ".",
       ].filter(Boolean).join(" "));
       const edgeTop = ceiling(Math.max(0, ...weeks.filter((w) => w.edge).map((w) => w.edge[0])), 20, 20);
       const passedTop = ceiling(Math.max(0, ...weeks.filter((w) => w.passed).map((w) => w.passed[0])), 2, 2);
@@ -3836,7 +3851,7 @@
       const dealt = seats.map(([name, lane]) => [name, rows.filter((r) => r[VICTORY] === lane && r[DAY] > newest - 14).length]).sort((a, b) => b[1] - a[1]);
       const named = (some, unit = "") => some.map(([name, n], i) => (!i ? "" : i < some.length - 1 ? ", " : " and ") + name + " (" + fmt(n) + (i ? "" : unit) + ")").join("");
       const [plenty, scarce] = [dealt.filter(([, n]) => n >= 2 * FEW), dealt.filter(([, n]) => n < 2 * FEW)];
-      const twoWeeks = " in the last two weeks";
+      const twoWeeks = " in " + backFrom("two", "weeks", newest);
       answer("civ-volume-says", plenty.length ? "Enough games to read, ten a week: " + named(plenty, twoWeeks) + "." + (scarce.length ? " Too few: " + named(scarce) + "." : "")
         : "No seat plays enough to read, ten games a week: " + named(scarce, twoWeeks) + ".");
       const games = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) + " games a day";
@@ -3923,11 +3938,15 @@
       const winners = [["CIVVIS", late.filter((r) => r[WON])], ["Rivals", late.filter((r) => !r[WON] && r[ENDED] > 0)]]
         .sort((a, b) => b[1].length - a[1].length).map(([who, rs]) => {
           const kinds = names.map((name, i) => [name, rs.filter((r) => r[ENDED] === i + 1).length]).sort((a, b) => b[1] - a[1]);
-          return [who, 100 * rs.length / late.length, kinds.length && kinds[0][1] ? kinds[0][0] : null];
+          // Of a few wins no victory is the usual one, unless it was every one:
+          // a rival's only win at Lv 4 was "most often by a Culture victory".
+          const [kind, times] = kinds[0] || ["", 0];
+          const how = !times ? "" : rs.length >= FEW ? ", most often by a " : rs.length > 1 && times === rs.length ? ", each by a " : "";
+          return [who, 100 * rs.length / late.length, how && how + kind + " victory"];
         });
       if (late.length >= FEW) {
-        answer("civ-ends-says", winners.map(([who, won, how], i) => (i && who === "Rivals" ? "rivals" : who) + (i ? " " : " won ") + pct(won) + (i ? "" : " of the last 28 days’ " + fmt(late.length) + " games")
-          + (how ? ", most often by a " + how + " victory" : "")).join("; ") + ".");
+        answer("civ-ends-says", winners.map(([who, won, how], i) => (i && who === "Rivals" ? "rivals" : who) + (i ? " " : " won ") + pct(won) + (i ? "" : " of " + fmt(late.length) + " games in " + backFrom(28, "days", newest))
+          + how).join("; ") + ".");
       }
       const panels = [];
       for (const [seat, weeks, rival, key] of seats) {
@@ -4487,7 +4506,7 @@
         b.title = b.disabled ? "The self-play figures here are not split by the victories allowed." : "";
       }
       const c = counted();
-      const span = c.from && c.to ? " · " + days(c) : "";
+      const span = c.from && c.to ? " · " + days(c) + (isBehind(c.to) ? ", none since" : "") : "";
       document.getElementById("rnd-civ-counted").textContent = pick.games === "self"
         ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " · par 16.7%, one seat in six"
         : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + " AI" + span

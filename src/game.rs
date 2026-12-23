@@ -1196,21 +1196,79 @@ const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
 /// after it expires the Scout goes back to looking for a new target.
 const BARBARIAN_SCOUT_ALERT_TURNS: u32 = 15;
 
-/// Combat Strength a unit loses to its wounds: a point for each ten hit points
-/// lost, halves rounded down. The host's previews name it: 0 at 95, 1 at 94 and
-/// at 85, 2 at 84, 9 at 5, 10 at 4, and so on at every value between.
+/// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
+/// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
+/// at 85, 2 at 84) and strikes with the fraction: over 2,120 live previews the
+/// damage it names is this formula's to the point in 93%, and in 83% with the
+/// printed number (`docs/FIDELITY.md`, "The host's blow").
 #[inline]
 pub fn wounded_penalty(hp: i32) -> f64 {
-    f64::from((104 - hp.clamp(0, 100)) / 10)
+    f64::from(100 - hp.clamp(0, 100)) / 10.0
 }
 
 pub fn effective_strength(base: f64, hp: i32) -> f64 {
     (base - wounded_penalty(hp)).max(0.0)
 }
 
+/// What the host rolls for a blow between equals: a whole number, each of
+/// [`BLOW_FACES`] equally likely from [`BLOW_LOW`] up, so 24 to 35 and never 36
+/// (shipped `COMBAT_BASE_DAMAGE` 24, `COMBAT_MAX_EXTRA_DAMAGE` 12). Of 1,154
+/// live blows brought to even strengths each face came up 77 to 106 times and
+/// 36 five times.
+pub const BLOW_LOW: f64 = 24.0;
+pub const BLOW_FACES: u32 = 12;
+/// The highest face, and the mean of them all.
+pub const BLOW_HIGH: f64 = 35.0;
+pub const BLOW_MEAN: f64 = 29.5;
+/// The lowest and the highest blow as shares of the mean one.
+pub const BLOW_LOW_SHARE: f64 = BLOW_LOW / BLOW_MEAN;
+pub const BLOW_HIGH_SHARE: f64 = BLOW_HIGH / BLOW_MEAN;
+/// The natural logarithm of 1.04: a point of strength is 4% more damage,
+/// compounding (shipped `COMBAT_POWER_SCALING` 0.04).
+const LN_BLOW_STEP: f64 = 0.039_220_713_153_281_33;
+
+/// How much harder than an even blow one lands at these strengths.
+#[inline]
+pub fn blow_scale(att: f64, def: f64) -> f64 {
+    ((att - def) * LN_BLOW_STEP).exp()
+}
+
+/// The mean blow, before any rounding or clamp.
+#[inline]
+pub fn blow_centre(att: f64, def: f64) -> f64 {
+    BLOW_MEAN * blow_scale(att, def)
+}
+
+/// One roll of the blow's die.
+#[inline]
+fn blow_roll(rng: &mut Rng) -> f64 {
+    BLOW_LOW
+        + rng
+            .uniform(0.0, f64::from(BLOW_FACES))
+            .floor()
+            .min(BLOW_HIGH - BLOW_LOW)
+}
+
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
-    let d = 30.0 * ((att - def) / 25.0).exp() * rng.uniform(0.8, 1.2);
+    let d = blow_scale(att, def) * blow_roll(rng);
     (d.round() as i32).clamp(1, 100)
+}
+
+/// The damage each side of a melee exchange really takes, `(to the defender,
+/// to the attacker)`: one that would kill both kills one. The side carried
+/// further past its last hit point dies and the other stands on 1. All 12 live
+/// previews of such an exchange say so, and after a live melee kill the other
+/// side stood on exactly 1 in 24 fights and on 2, 3 or 5 in 9. No tie has been
+/// seen; one goes to the defender here.
+pub fn settle_melee(dealt: i32, defender_hp: i32, taken: i32, attacker_hp: i32) -> (i32, i32) {
+    let (past_defender, past_attacker) = (dealt - defender_hp, taken - attacker_hp);
+    if past_defender < 0 || past_attacker < 0 {
+        (dealt, taken)
+    } else if past_defender > past_attacker {
+        (dealt, attacker_hp - 1)
+    } else {
+        (defender_hp - 1, taken)
+    }
 }
 
 /// The most one blow takes from a city: its whole health. A unit has 100
@@ -1234,16 +1292,16 @@ pub const MILITARY_TREASURY_SHARE: f64 = 0.0835;
 /// [`damage`] for a blow on a city: the same roll and the same draw, capped
 /// at [`CITY_BLOW_CAP`] instead of a unit's 100.
 pub fn damage_to_city(att: f64, def: f64, rng: &mut Rng) -> i32 {
-    let d = 30.0 * ((att - def) / 25.0).exp() * rng.uniform(0.8, 1.2);
+    let d = blow_scale(att, def) * blow_roll(rng);
     (d.round() as i32).clamp(1, CITY_BLOW_CAP)
 }
 
-/// [`damage`] with its uniform factor taken at its mean: the blow a
+/// [`damage`] with its roll taken at its mean: the blow a
 /// controller should expect without consuming the game RNG or rounding to a
 /// particular roll. Stated here, beside the roll it is the centre of, so the
 /// two cannot drift.
 pub fn expected_damage(att: f64, def: f64) -> f64 {
-    (30.0 * ((att - def) / 25.0).exp()).clamp(1.0, 100.0)
+    blow_centre(att, def).clamp(1.0, 100.0)
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

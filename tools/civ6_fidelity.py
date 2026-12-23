@@ -1704,7 +1704,7 @@ ENGINE_PARAMETERS = {
     "CITY_POP_PER_AMENITY": 2,  # game.rs city_amenities_required
     "CITY_AMENITIES_FOR_FREE": 0,  # ceil(pop/2), no free Amenity in GS
     "CITY_MIN_RANGE": 3,  # game.rs can_found_city (wdist < 4)
-    "COMBAT_BASE_DAMAGE": 24,  # game.rs damage: 30 * U(0.8,1.2) == 24 * U(1.0,1.5)
+    "COMBAT_BASE_DAMAGE": 24,  # game.rs BLOW_LOW
     "COMBAT_CORPS_STRENGTH_MODIFIER": 10,  # game.rs unit_formation_bonus
     "COMBAT_ARMY_STRENGTH_MODIFIER": 17,
     "COMBAT_AMPHIBIOUS_ATTACK_PENALTY": -10,  # attacks while embarked
@@ -1798,9 +1798,8 @@ ENGINE_PARAMETERS = {
     "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
-    # game.rs `damage`: 30 * exp((att - def) / 25) * U(0.8, 1.2), clamped.
-    # 30 * 0.8 is the base 24 and 30 * 1.2 is 24 + the 12 of extra, and
-    # dividing the strength difference by 25 is the same as scaling it by 0.04.
+    # game.rs `damage`: the base 24 and one of twelve whole extras, 0 to 11,
+    # times 1.04 for every point of strength difference, clamped.
     "COMBAT_MAX_EXTRA_DAMAGE": 12,
     "COMBAT_MINIMUM_DAMAGE": 1,
     "COMBAT_MAX_HIT_POINTS": 100,

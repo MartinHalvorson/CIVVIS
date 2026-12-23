@@ -6,6 +6,10 @@
 //! `state` it was asked on, before any order of that frame, so the board
 //! rebuilt from that state is the one the host read. `--audit-previews` prints
 //! one JSON line a blow and then a summary line.
+//!
+//! The host prints whole strengths and strikes with the fractions behind them,
+//! so ours are rounded to be compared. Where both agree the damage it names is
+//! compared too (`blows`): the middle of its roll, 30, at those strengths.
 
 use super::*;
 
@@ -144,6 +148,7 @@ pub(super) fn audit_previews(
     let mut compared = 0usize;
     let mut same = [0usize; 2];
     let mut gap = [0.0f64; 2];
+    let mut blows = [0usize; 2];
     let mut skipped: std::collections::BTreeMap<&str, usize> = Default::default();
     let mut end = 0;
     for line in raw.split_inclusive('\n') {
@@ -221,10 +226,19 @@ pub(super) fn audit_previews(
             Err(reason) => *skipped.entry(reason).or_default() += 1,
             Ok((host, uid, ranged, kind, (civs, hp, formation, stand), theirs, ours)) => {
                 compared += 1;
+                let printed = ours.map(f64::round);
                 for side in 0..2 {
-                    let off = ours[side] - theirs[side];
+                    let off = printed[side] - theirs[side];
                     same[side] += usize::from(off.abs() < 0.5);
                     gap[side] += off.abs();
+                }
+                let dealt = number(host, "damage_to_defender");
+                let blow = (30.0 * civvis::game::blow_scale(ours[0], ours[1]))
+                    .round()
+                    .clamp(1.0, 100.0);
+                if kind != "city" && printed == theirs {
+                    blows[0] += 1;
+                    blows[1] += usize::from(dealt == Some(blow));
                 }
                 println!(
                     "{}",
@@ -239,7 +253,8 @@ pub(super) fn audit_previews(
                         "ground": stand,
                         "ranged": ranged,
                         "host": theirs,
-                        "model": ours,
+                        "model": printed,
+                        "damage": [dealt, Some(blow)],
                         "attacker_text": host.get("attacker_modifier_text"),
                         "defender_text": host.get("defender_modifier_text"),
                     })
@@ -253,6 +268,7 @@ pub(super) fn audit_previews(
             "compared": compared,
             "same": same,
             "gap": gap,
+            "blows": blows,
             "skipped": skipped,
         })
     );
