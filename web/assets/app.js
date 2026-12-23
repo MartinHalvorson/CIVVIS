@@ -2135,6 +2135,7 @@ const PLAYER_HUD_MIN_HEIGHT = PLAYER_HUD_CHROME_HEIGHT + PLAYER_HUD_MIN_ROWS * P
 // This bounds the height the table picks for itself; a dragged edge still
 // answers to the map alone, because that one is the viewer's own call.
 const PLAYER_HUD_DEFAULT_MAP_SHARE = .42;
+let playerHudMapShare = PLAYER_HUD_DEFAULT_MAP_SHARE; // more on a phone (`settlePhoneStage`)
 // The masthead opens on a row a civilization up to six and ends under the
 // last one it shows: a stock six-seat world is all on show, and a larger one
 // opens on the top six of whatever order its table is sorted by (operator
@@ -39558,6 +39559,7 @@ catch (_) {}
 // A phone's deck covers its map, so it is opened when it is wanted and never
 // by having been left open.
 if (savedSidebarCollapsed === "1" || window.CIVVIS_PHONE) togglePanel(true, false);
+if (window.CIVVIS_PHONE_STAGE) settlePhoneStage();
 else if (savedSidebarCollapsed === "0") togglePanel(false, false);
 else if (window.matchMedia("(max-width: 720px)").matches) togglePanel(true, false);
 resize();

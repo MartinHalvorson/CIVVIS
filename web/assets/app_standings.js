@@ -356,7 +356,7 @@ function finalStandingsMarkup(st, winnerIds) {
 // keep it, and either panel still closes for the rest of this page's life.
 let liveStandingsShown = false;
 function showLiveStandings() {
-  if (liveStandingsShown || window.CIVVIS_PHONE_STAGE) return;
+  if (liveStandingsShown) return;
   liveStandingsShown = true;
   const hidden = ["players", "victory"].filter(name => !OVERLAY_VISIBILITY[name]);
   if (!hidden.length) return;
@@ -386,6 +386,7 @@ function showLiveStandings() {
 // other half of the reason. At 390 by 844 with the panels hidden and the
 // standings still being built, the page's own thread had 39% less to do.
 const PHONE_PANELS = ["players", "victory", "minimap"];
+// They are up only while they are read, and take what they need of the map.
 const PHONE_STANDINGS_SHARE = .66;
 // Whether this page is arranged so now. A game begun on it is played in Civ
 // VI's frame or in the debugger's, and each of those arranges itself.
@@ -415,6 +416,7 @@ function syncPhoneButtons() {
 function settlePhoneStage() {
   const watching = phoneStage();
   for (const name of PHONE_PANELS) OVERLAY_VISIBILITY[name] = !watching;
+  playerHudMapShare = watching ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
   applyOverlayVisibility();
 }
 // Who the strip says is ahead: by win odds, as the standings' own column has
@@ -441,6 +443,7 @@ function drawPhoneBar() {
   if (pause.hidden === SPEC) pause.hidden = !SPEC;
 }
 if (window.CIVVIS_PHONE_STAGE) {
+  liveStandingsShown = true; // a live game opens none of them on a phone either
   for (const button of document.querySelectorAll("[data-phone-sheet]"))
     button.addEventListener("click", () => {
       const name = button.dataset.phoneSheet;
@@ -613,9 +616,7 @@ function playerHudRowPitch() {
 // The height the seats take by default: a row each up to six, in whole rows
 // no taller than the map's share.
 function playerHudSeatHeight(seats, mapHeight) {
-  // On a phone they are up only while they are read, and take what they need.
-  const share = window.CIVVIS_PHONE_STAGE && phoneStage() ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
-  const room = Math.floor((mapHeight * share - playerHudChrome) /
+  const room = Math.floor((mapHeight * playerHudMapShare - playerHudChrome) /
     playerHudRowPitch());
   return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));
 }
