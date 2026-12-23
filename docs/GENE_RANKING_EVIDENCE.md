@@ -161,6 +161,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 |---|---:|---:|---:|---|
 | `air-surge` | +44 | 17.10% | 15.35% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `suzerain-cards` | +42 | 17.09% | 16.25% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
+| `nusantara-reads-the-coast` | +35 | 17.02% | 16.55% | `2026-12-23-standard-continuous-60000-total-seats-20261222T195437Z-c903.json` |
 | `lane-policy-deck` | +29 | 16.96% | 16.37% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `research-tier-premium` | +29 | 16.95% | 16.38% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `wonder-prereq-reach` | +29 | 16.96% | 16.38% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
