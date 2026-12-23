@@ -170,7 +170,10 @@ local function cities(s, player, teamFaiths)
             end
         end
     end
-    s.conversionRisk = converted > 0 and 3 * converted >= s.cities
+    -- One city in six. A third came too late: in a trial game a founder of six
+    -- cities reached it 15 turns before the other religion won the game, and had
+    -- lost its first city 34 turns before that.
+    s.conversionRisk = converted > 0 and 6 * converted >= s.cities
     local districts = read(player, "GetDistricts")
     if districts and districts.Members then
         for _, district in districts:Members() do

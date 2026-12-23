@@ -162,7 +162,9 @@ local function counter(s, lane)
         if risk > top then best, top = key, risk end
     end
     if s.founded and s.conversionRisk then consider("holy", "DENY_FAITH", 85) end
-    if s.rivalDvp and s.rivalDvp >= s.goal - 4 and lane ~= "swing" then
+    -- One session can be worth six points and the next is 20 turns away
+    -- (Online): favor saved only from the last four points on comes too late.
+    if s.rivalDvp and s.rivalDvp >= s.goal - 8 and lane ~= "swing" then
         consider("swing", "DENY_VOTE", 80 + 3 * (4 + s.rivalDvp - s.goal))
     end
     if s.rivalSpace and not s.spyBlocked and not s.queuedSpy and (s.spies or 0) < math.min(2, s.spyCapacity or 2) then
@@ -191,6 +193,19 @@ local function canRepay(s, lane)
     return par > alternative + citizen
 end
 
+-- The simulator stops at a core of six by turn 45 (Online). In the real game
+-- the later winners are the seats with the most cities at turns 75 to 100, and
+-- the stock AI has six by turn 75 without being asked.
+local function wantsCity(s, lane)
+    return s.age < 200 and s.era <= 4 and s.cities + s.walkers < (lane == "tourist" and 8 or 10)
+end
+
+-- A war with nobody near is no reason to stay home. An exposed seat, or one with
+-- an enemy in sight, answers with GUARD or SCREEN before it thinks of settling.
+local function canTravel(s)
+    return s.cities > 0 and (not s.atWar or s.nearby == 0)
+end
+
 -- One short-term priority. Do not compound every possible alarm on a single
 -- build queue. Under attack even a space bid steps aside, but retains its lane.
 local function response(s, lane, job, guardUntil, screen)
@@ -207,17 +222,24 @@ local function response(s, lane, job, guardUntil, screen)
     -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
     -- counts toward the target. Leave a paid first Campus and a Prophet race
     -- alone. Civ VI still evaluates sites and decides where to send the unit.
-    local goal = lane == "tourist" and 4 or 6
     local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
-    if not reserved and not s.atWar and s.canSettle and not s.queuedSettler then
-        if s.age < 90 and s.era <= 2 and s.cities + s.walkers < goal and s.walkers <= 1 then
-            return "EXPAND"
-        end
-        if lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
-    end
+    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
+    local another = ready and wantsCity(s, lane) and s.walkers <= 1
+    if another and s.age < 90 then return "EXPAND" end
+    if ready and lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
+    -- After the opening a Trader costs less than a city and pays at once.
     if s.tradeGap > 0 then return "TRADE" end
+    if another then return "EXPAND" end
     return nil
+end
+
+-- How to vote on the resolution that gives or takes two Diplomatic Victory
+-- points. "Against" takes them from whoever leads, so never while leading. A
+-- seat on the diplomatic path votes for itself until somebody is nearly there.
+local function opposes(s, lane)
+    local leader = s.rivalDvp or 0
+    return leader > s.dvp and leader >= (lane == "swing" and s.goal - 6 or 0.4 * s.goal)
 end
 
 local function plan(s, old)
@@ -242,8 +264,14 @@ local function plan(s, old)
     end
     local screen = exposed or enemy > 0 or near >= 2 or (near > 0 and thin)
     local support = response(s, lane, job, guardUntil, screen)
+    -- A settling party that starts while the only city has one citizen never asks
+    -- for its Settler: Civ VI waits 11 turns, gives it up and starts another. So
+    -- the second party waits for the second citizen and gets the first Settler.
+    local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
+        or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     return {
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
+        settling = settling, opposes = opposes(s, lane),
         since = lane == old.lane and old.since or s.age,
     }
 end
