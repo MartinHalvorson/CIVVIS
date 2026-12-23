@@ -548,7 +548,9 @@ function civ6UnitIconSprite(type, color) {
   const cacheKey = `${index}|${color}`, cached = lruCanvasGet(CIV6_UNIT_ICON_CACHE, cacheKey);
   if (cached) return cached;
   const sprite = document.createElement("canvas"); sprite.width = sprite.height = CIV6_UNIT_ICON_CELL;
-  const g = sprite.getContext("2d");
+  // Kept in memory: a flag's picture is painted there (`unitFlagMakingContext`), and
+  // each would otherwise wait 5 ms for this to come back from the graphics processor.
+  const g = sprite.getContext("2d", {willReadFrequently:true});
   const sx = (index % CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL, sy = Math.floor(index / CIV6_UNIT_ICON_COLUMNS) * CIV6_UNIT_ICON_CELL;
   g.drawImage(CIV6_UNIT_ICON_ATLAS, sx, sy, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL, 0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
   g.globalCompositeOperation = "source-in"; g.fillStyle = color; g.fillRect(0, 0, CIV6_UNIT_ICON_CELL, CIV6_UNIT_ICON_CELL);
@@ -14789,7 +14791,7 @@ function civ6UnitFlagPlate(style, color) {
   const sx = CIV6_FLAG_PLATE_STYLES.indexOf(style) * cell;
   const plate = document.createElement("canvas");
   plate.width = plate.height = cell;
-  const g = plate.getContext("2d");
+  const g = plate.getContext("2d", {willReadFrequently:true});   // as `civ6UnitIconSprite`'s
   g.drawImage(CIV6_FLAG_PLATE_ATLAS, sx, 0, cell, cell, 0, 0, cell, cell);
   g.globalCompositeOperation = "multiply";
   g.fillStyle = color;

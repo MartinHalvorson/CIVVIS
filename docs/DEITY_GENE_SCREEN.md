@@ -25,8 +25,14 @@ definitions and flags.
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 1200 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
-| `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
+| `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:85,culture:5,own-choice:10 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
+
+Note on `deity-no-diplo-religion`: refitted on 2026-12-23. Snapshots before that
+day played rivals that launched at a median turn 160 to 171, where real ones do
+at 195. A measured seat won almost nothing there, so read their win and
+turn-margin columns as unproven and replay a close call before acting on it.
+See [`docs/GENE_SCREEN.md`](GENE_SCREEN.md), "Rivals on the real economy".
 
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80
