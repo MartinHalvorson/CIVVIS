@@ -5556,6 +5556,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- `ZoneDistrict` asks for a plot only where the row says
+		-- `RequiresPlacement`. The City Center's says 0, so its repair is
+		-- ordered by type alone, and probing it for ground would refuse it.
+		if not alreadyPlaced then
+			local district = try(function() return GameInfo.Districts[row.Type]; end, nil);
+			local needs = district ~= nil and district.RequiresPlacement;
+			alreadyPlaced = district ~= nil and (needs == false or needs == 0);
+		end
 		local where, offered, offeredPlots = nil, 0, nil;
 		if not alreadyPlaced then
 			where, offered, offeredPlots = productionPlot(city,
