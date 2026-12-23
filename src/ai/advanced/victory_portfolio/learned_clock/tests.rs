@@ -181,11 +181,16 @@ fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
     short.players[5].alive = false;
     assert!(fitted_for(&short), "a seat lost is still a seat dealt");
 
-    let unlisted = (2..=12).find(|seats| !TABLES.iter().any(|shape| shape.0 == *seats));
-    if let Some(unlisted) = unlisted {
-        assert!(!fitted_for(&Game::new_with(table(
-            unlisted, "online", 250, "prince"
-        ))));
+    // A size or a difficulty the record does not carry the fit to.
+    for seats in (2..=12).filter(|seats| !TABLES.iter().any(|shape| shape.0 == *seats)) {
+        let unlisted = Game::new_with(table(seats, "online", 250, "prince"));
+        assert!(!fitted_for(&unlisted), "{seats} seats");
+    }
+    for (level, rung) in crate::civ6::DIFFICULTIES.iter().enumerate() {
+        if !TABLES.iter().any(|shape| shape.2 == level) {
+            let unlisted = Game::new_with(table(6, "online", 250, rung.civvis));
+            assert!(!fitted_for(&unlisted), "{}", rung.civvis);
+        }
     }
     let other_map = Game::new_with(GameOptions {
         speed: "online".into(),

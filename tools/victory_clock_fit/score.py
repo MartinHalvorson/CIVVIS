@@ -11,7 +11,9 @@ beside the forecaster's alone, which is how to tell that the checked-in table ha
     python3 tools/victory_clock_fit/score.py fresh.jsonl
 
 With `--write`, the scores are also kept in `fresh.json` beside the table, as the record of
-the last time the table was checked against games played after it was fitted.
+the last time the table was checked against games played after it was fitted. Games of several
+tables are scored a field at a time, and every table but the stock one together as
+`other_tables`.
 """
 import json
 import os
@@ -158,8 +160,12 @@ def main():
     games = C.load(paths)
     fields = sorted(set(games.field))
     record = {}
-    for field in fields:
-        of_field = games.field == field
+    groups = [(field, games.field == field) for field in fields]
+    # Every table but the stock one together, when more than one was played: a field of a
+    # few games says little by itself.
+    if len(fields) > 1 and (~games.stock).any():
+        groups.append(("other_tables", ~games.stock))
+    for field, of_field in groups:
         rows = of_field[games.sample["game"]]
         before, after = measure(games, games.published, rows), measure(games, engine(games), rows)
         show(f"{field}: {int(of_field.sum())} games, the forecaster alone", before)

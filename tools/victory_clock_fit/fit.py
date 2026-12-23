@@ -17,8 +17,11 @@ five by seed, and each game is scored by clocks fitted on the other four parts, 
 clocks the forecaster alone gives; the table that ships is fitted on every game. A shape is
 published to (`TABLES` and `MIRROR_TABLES` in clock_model.rs) when the games of its size, of
 its speed and of its difficulty were each closer to their real endings by the fitted clocks
-than by the forecaster's. A road keeps its fitted clock only if enough games were won by it at
-a size the fit is carried to. The record of all of it is `clock_model.json`.
+than by the forecaster's, and each two of its three values were played together. That last
+is waived for a kind of pair (a size with a speed, say) when the engine's own games show it
+is not needed: every pair's games scored by clocks fitted on games that never had the two
+together, and still the closer. A road keeps its fitted clock only if enough games were won
+by it at a size the fit is carried to. The record of all of it is `clock_model.json`.
 
 Games of another pool (`--field screen`) are scored and never fitted on.
 """
@@ -66,7 +69,8 @@ MIRROR_HIDDEN = {regime: 0 for regime in HIDDEN}
 FOLDS = 5
 # A size, a speed or a difficulty is carried when at least this many of its games were scored
 # and the fitted clocks were the closer on them; a shape is published to when its three are
-# carried and every two of them were played together in at least FEWEST_TOGETHER games.
+# carried and every two of them were played together in at least FEWEST_TOGETHER games,
+# unless that kind of pair was shown not to need it (`pairs_apart`).
 FEWEST_GAMES = 40
 FEWEST_TOGETHER = 8
 
@@ -219,26 +223,43 @@ def carried(scores):
             and after["soonest"] < before["soonest"])
 
 
+# The three pairs of axes a shape's values come in, and where a game keeps each axis.
+KINDS = ("seats with speed", "seats with difficulty", "speed with difficulty")
+OF_GAME = {"seats": "players", "speed": "speed", "difficulty": "difficulty"}
+
+
 def pairs(seats, speed, level):
-    """The three pairs of one shape's values, as the record keys them."""
+    """The three pairs of one shape's values, as the record keys them, in the order of KINDS."""
     return (f"seats {seats}, {speed}", f"seats {seats}, {level}", f"{speed}, {level}")
+
+
+def closer_apart(scores):
+    """Whether a kind of pair was shown not to need playing together: its games, scored by
+    clocks fitted on games none of which had the two values together, were the closer by the
+    fitted clocks, by more than the games' own spread allows for chance."""
+    gain = scores["interval"]
+    return (scores["games"] >= FEWEST_GAMES and gain["winner_mean"]["gain"][0] > 0
+            and gain["soonest_mean"]["gain"][0] > 0)
 
 
 def published_shapes(rule, limits, levels):
     """The shapes a record's rule publishes to, as [seats, turn limit, level]: every size,
-    speed and difficulty carried, and every two of the three played together."""
+    speed and difficulty carried, and each two of the three played together unless that kind
+    of pair was shown not to need it."""
+    needed = [KINDS.index(kind) for kind in rule["together_needed"]]
     out = []
     for seats in rule["seats"]:
         for speed in rule["speeds"]:
             for level in rule["difficulties"]:
-                if all(rule["together"].get(pair, 0) >= rule["fewest_together"]
-                       for pair in pairs(seats, speed, level)):
+                met = pairs(seats, speed, level)
+                if all(rule["together"].get(met[kind], 0) >= rule["fewest_together"] for kind in needed):
                     out.append([seats, limits[speed], levels.index(level)])
     return out
 
 
-def tables(corpus, fitted, axes):
-    """The rule the fit is published by, and the shapes it comes to."""
+def tables(corpus, fitted, axes, apart=None):
+    """The rule the fit is published by, and the shapes it comes to. `apart` is the study of
+    pairs never played together (`pairs_apart`), where one was made."""
     limits = {game["speed"]: int(game["pace"]) for game in corpus.games}
     keep = {axis: [value for value, scores in axes[axis].items() if carried(scores)]
             for axis in ("seats", "speed", "difficulty")}
@@ -251,9 +272,59 @@ def tables(corpus, fitted, axes):
             "speeds": sorted(keep["speed"], key=lambda name: limits[name]),
             "difficulties": sorted(keep["difficulty"], key=C.LEVELS.index),
             "fewest_games": FEWEST_GAMES, "fewest_together": FEWEST_TOGETHER,
+            "together_needed": [kind for kind in KINDS
+                                if apart is None or kind not in apart or not closer_apart(apart[kind])],
             "together": together, "turn_limits": limits}
     rule["published"] = published_shapes(rule, limits, C.LEVELS)
     return rule
+
+
+def pair_parts(corpus, mine, kind):
+    """For one kind of pair, the part each game's pair of values falls in: a pair's games are
+    all in one part, the pairs with the most games dealt first to whichever part has the
+    fewest, so the parts come out even. The stock table's own pair is in none (-1): most of
+    the games are of it, and it is fitted on every time. So is a game that is not `mine`."""
+    first, second = (OF_GAME[axis] for axis in kind.split(" with "))
+    stock = dict(zip(("players", "pace", "difficulty"), C.STOCK))
+    stock["speed"] = next(name for name, limit in C.SPEED_LIMITS.items() if limit == stock["pace"])
+    keys = [(game[first], game[second]) for game in corpus.games]
+    counts = {}
+    for key, fitted in zip(keys, mine):
+        if fitted and key != (stock[first], stock[second]):
+            counts[key] = counts.get(key, 0) + 1
+    part_of, sizes = {}, [0] * FOLDS
+    for key in sorted(counts, key=lambda key: (-counts[key], str(key))):
+        part_of[key] = sizes.index(min(sizes))
+        sizes[part_of[key]] += counts[key]
+    return np.array([part_of.get(key, -1) if fitted else -1 for key, fitted in zip(keys, mine)])
+
+
+def pairs_apart(corpus, mine, weight, hidden, regimes, jobs, log):
+    """Whether the fit carries to a shape whose values it never saw together. For each kind
+    of pair in turn, the games of a pair are scored by clocks fitted on games none of which
+    had the two values together (each value alone they did have)."""
+    out = {}
+    game_of = corpus.sample["game"]
+    for kind in KINDS:
+        part = pair_parts(corpus, mine, kind)
+        if (part >= 0).sum() < FEWEST_GAMES:
+            continue
+        # Fifteen fits, each from the two starts and the sixty epochs a weight is chosen
+        # with: a little further from the games than the shipped fit, never closer.
+        fitted, _ = fit_parts(corpus, mine, part, weight, hidden, regimes, jobs, lambda line: None,
+                              whole=False, how={"seeds": CHOOSING_SEEDS, "epochs": 60})
+        turns = {regime: np.full(len(game_of), np.nan) for regime in regimes}
+        for k, trained in enumerate(fitted):
+            for regime, model in trained.items():
+                sid, left = predicted(corpus, model, regime, (part == k)[game_of])
+                turns[regime][sid] = left
+        out[kind] = scored(corpus, assemble(corpus, turns, regimes), part >= 0,
+                           f"{kind}, never fitted on together", log)
+        keys = {(game[OF_GAME[kind.split(' with ')[0]]], game[OF_GAME[kind.split(' with ')[1]]])
+                for game, k in zip(corpus.games, part) if k >= 0}
+        out[kind]["pairs"] = len(keys)
+        log(f"  {len(keys)} pairs; {'the fit carries: these need not be played together' if closer_apart(out[kind]) else 'the fit does not carry: these must be played together'}")
+    return out
 
 
 def loss(measured):
@@ -316,17 +387,18 @@ _STUDY = {}
 
 def _fit_part(k):
     """One part's models (every game's, for `None`), and what the fit had to say."""
-    corpus, mine, part, weight, hidden, regimes = _STUDY["args"]
+    corpus, mine, part, weight, hidden, regimes, how = _STUDY["args"]
     said = []
     games = mine if k is None else mine & (part != k)
-    return fit_models(corpus, games, weight, hidden=hidden, only=regimes, log=said.append), said
+    return fit_models(corpus, games, weight, hidden=hidden, only=regimes, log=said.append, **how), said
 
 
-def fit_parts(corpus, mine, part, weight, hidden, regimes, jobs, log):
-    """The models of every part and of all the games together, `jobs` of them at a time. A
-    fit is seeded, so the answer is the same however many are made at once."""
-    _STUDY["args"] = (corpus, mine, part, weight, hidden, regimes)
-    tasks = list(range(FOLDS)) + [None]
+def fit_parts(corpus, mine, part, weight, hidden, regimes, jobs, log, whole=True, how=None):
+    """The models of every part and (with `whole`) of all the games together, `jobs` of them
+    at a time. A fit is seeded, so the answer is the same however many are made at once.
+    `how` is passed to `fit_models`: the starts and the epochs of a study that fits many."""
+    _STUDY["args"] = (corpus, mine, part, weight, hidden, regimes, how or {})
+    tasks = list(range(FOLDS)) + ([None] if whole else [])
     if jobs > 1:
         with multiprocessing.get_context("fork").Pool(min(jobs, len(tasks))) as pool:
             made = pool.map(_fit_part, tasks)
@@ -337,7 +409,7 @@ def fit_parts(corpus, mine, part, weight, hidden, regimes, jobs, log):
             else f"part {k + 1} of {FOLDS}: fitting on the other parts")
         for line in said:
             log(line)
-    return [models for models, _ in made[:-1]], made[-1][0]
+    return [models for models, _ in made[:FOLDS]], made[-1][0] if whole else None
 
 
 def scored(corpus, apart, games, name, log):
@@ -355,9 +427,10 @@ def scored(corpus, apart, games, name, log):
     return out
 
 
-def study(corpus, mine, weight, hidden, log, jobs=1):
+def study(corpus, mine, weight, hidden, log, jobs=1, pairs=False):
     """One fit: every game of `mine` scored by clocks fitted without its part, the table
-    fitted on all of them, the shapes it is published at and the roads it keeps."""
+    fitted on all of them, the shapes it is published at and the roads it keeps. With
+    `pairs`, the study of values never played together is made too, and read by the rule."""
     part = C.fold(corpus.seed, FOLDS)
     game_of = corpus.sample["game"]
     regimes = eligible(corpus, mine)
@@ -394,7 +467,9 @@ def study(corpus, mine, weight, hidden, log, jobs=1):
             log(f"  {axis} {value}: {scores['games']} games, winner's clock {b['winner']:.1f} -> {a['winner']:.1f}, "
                 f"soonest {b['soonest']:.1f} -> {a['soonest']:.1f} (bias {b['bias']:+.1f} -> {a['bias']:+.1f}), "
                 f"named {b['right']:.2f} -> {a['right']:.2f}{'' if carried(scores) else '  NOT CARRIED'}")
-    rule = tables(corpus, mine, held["by_axis"])
+    if pairs:
+        held["pairs_apart"] = pairs_apart(corpus, mine, weight, hidden, kept, jobs, log)
+    rule = tables(corpus, mine, held["by_axis"], held.get("pairs_apart"))
     log(f"published to {len(rule['published'])} shapes: seats {rule['seats']}, "
         f"speeds {rule['speeds']}, difficulties {rule['difficulties']}")
     shapes = {tuple(shape) for shape in rule["published"]}
@@ -441,7 +516,7 @@ def main():
         weight = choose_weight(corpus, fitted & (C.fold(corpus.seed, FOLDS) != 0),
                                [0.02, 0.03, 0.05, 0.08, 0.12, 0.2], log)
     log(f"censored weight {weight}")
-    record, apart = study(corpus, fitted, weight, HIDDEN, log, args.jobs)
+    record, apart = study(corpus, fitted, weight, HIDDEN, log, args.jobs, pairs=True)
     held = record["held_out"]
     held["stock"] = scored(corpus, apart, fitted & corpus.stock, "the stock table", log)
     held["other_tables"] = scored(corpus, apart, fitted & ~corpus.stock, "every other table", log)
@@ -471,6 +546,11 @@ def main():
             f"of their own: {summary(host, every)}")
         record["mirror"], _ = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs)
         record["mirror"]["corpus"]["own_turn_limit"] = int(host.own_limit.sum())
+        # Why a mirrored game has a fit of its own: the same boards by the fit of the engine's
+        # own games, whose seats it has all of where a mirror has one and the rest by report.
+        record["mirror"]["held_out"]["played_fit"] = scored(
+            host, clocks(host, record["models"]), every,
+            "mirrored games, by the fit of the engine's own games", log)
     if args.write:
         emit.write(record, JSON_PATH, RUST_PATH)
         log(f"wrote {JSON_PATH} and {RUST_PATH}")

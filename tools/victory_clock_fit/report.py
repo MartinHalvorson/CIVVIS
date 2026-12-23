@@ -94,12 +94,41 @@ def models(part):
               f"{model['seed'] if model['hidden'] else '-'} | {model['sigma']:.3f} |")
 
 
+def gathered(scores):
+    """One group's headline figures on one line of a table."""
+    b, a, gain = scores["before"], scores["after"], scores["interval"]
+    return (f"{scores['games']} | {b['winner_mean']:.1f} | {a['winner_mean']:.1f} | "
+            f"{gain['winner_mean']['gain'][0]:.1f} to {gain['winner_mean']['gain'][1]:.1f} | "
+            f"{b['phases']['all']['mean']:.1f} | {a['phases']['all']['mean']:.1f} | "
+            f"{gain['soonest_mean']['gain'][0]:.1f} to {gain['soonest_mean']['gain'][1]:.1f} | "
+            f"{b['phases']['all']['right']:.0%} | {a['phases']['all']['right']:.0%}")
+
+
+GATHERED = ("Games | Winner's clock, before | after | 95% taken off | Soonest clock, before | after | "
+            "95% taken off | Winner and road named, before | after")
+
+
+def pairs_apart(part):
+    """The study the rule reads: pairs of values scored by clocks that never saw them together."""
+    apart = part["held_out"].get("pairs_apart")
+    if not apart:
+        return
+    print("### Values never fitted on together\n")
+    print(f"| Pair | Pairs | {GATHERED} |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    for kind, scores in apart.items():
+        print(f"| A {kind.replace(' with ', ' with a ')} | {scores['pairs']} | {gathered(scores)} |")
+    print()
+
+
 def rule(part):
     made = part["tables"]
+    needed = made["together_needed"]
     print(f"Majors {made['seats']}; speeds {made['speeds']}; difficulties {made['difficulties']}; "
-          f"a value is carried on {made['fewest_games']} games or more, and every two of a shape's "
-          f"three were played together in {made['fewest_together']} games or more. "
-          f"Shapes: {made['published']}.")
+          f"a value is carried on {made['fewest_games']} games or more. "
+          + (f"Played together in {made['fewest_together']} games or more: {', '.join(needed)}. "
+             if needed else "No two values have to have been played together. ")
+          + f"Shapes: {made['published']}.")
     print(f"Games won by each regime's road at a size carried to: "
           f"{json.dumps(part['won_at_size'], sort_keys=True)}; "
           f"{part['fewest_winning_games']} or more keep the fitted clock.")
@@ -120,6 +149,7 @@ def main():
         print(f"### By {name.lower()}\n")
         print(axis(record, levels, key, name))
         print()
+    pairs_apart(record)
     for pool, scores in sorted(held["pools"].items()):
         headline(scores, f"The {pool} pool, never fitted on")
     print(f"### Published to {len(record['tables']['published'])} shapes\n")
@@ -139,6 +169,10 @@ def main():
             print(f"### By {name.lower()}\n")
             print(axis(mirror, levels, key, name))
             print()
+    print("### The same boards by the fit of the engine's own games\n")
+    print(f"| {GATHERED} |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    print(f"| {gathered(mirror['held_out']['played_fit'])} |\n")
     print(f"### Published to {len(mirror['tables']['published'])} shapes\n")
     rule(mirror)
     print("\n### The shipped models\n")
