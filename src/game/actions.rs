@@ -969,7 +969,10 @@ impl Game {
             ch = mix(ch, c.loyalty.to_bits());
             ch = mix(ch, c.occupied_from.unwrap_or(usize::MAX) as u64);
             ch = mix(ch, c.pillaged_buildings.len() as u64);
-            ch = mix(ch, u64::from(c.encampment_pillaged));
+            ch = mix(
+                ch,
+                u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
+            );
             let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
                 let mut col = c.pos.0 + (c.pos.1 >> 1);
                 if col < 0 {
@@ -1195,7 +1198,10 @@ impl Game {
                 h = mix(h, c.buildings.len() as u64);
                 h = mix(h, c.districts.len() as u64);
                 h = mix(h, c.pillaged_buildings.len() as u64);
-                h = mix(h, u64::from(c.encampment_pillaged));
+                h = mix(
+                    h,
+                    u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
+                );
                 h = mix(h, c.pressure.len() as u64);
                 for (rel, &val) in &c.pressure {
                     h = mix(h, rel.len() as u64);
@@ -2449,6 +2455,7 @@ impl Game {
             encampment_extra_strikes_used: 0,
             encampment_last_attacked: 0,
             encampment_pillaged: false,
+            center_pillaged: false,
             defending_districts: Vec::new(),
             last_attacked: 0,
             pressure: BTreeMap::new(),
@@ -3412,22 +3419,11 @@ impl Game {
                     return None;
                 }
                 let family = self.district_family(district);
-                let building_tourism = city
-                    .buildings
-                    .iter()
-                    .filter(|building| !city.pillaged_buildings.contains(*building))
-                    .filter(|building| {
-                        self.rules.buildings[building]
-                            .district
-                            .is_some_and(|family| self.district_is_family(district, family))
-                    })
-                    .filter_map(|building| {
-                        self.rules.buildings[building]
-                            .effects
-                            .get("rock_concert_tourism")
-                            .copied()
-                    })
-                    .fold(0.0_f64, f64::max);
+                // A decision view holds no rival buildings, but the seat can read
+                // them off any district it has revealed.
+                let building_tourism = self
+                    .concert_building_tourism(city, district)
+                    .max(self.concert_halls.get(&position).copied().unwrap_or(0.0));
                 // SelectedUnit_Expansion2.lua:65-70 uses the RockBand component's
                 // activation highlights. An affirmative native venue remains usable
                 // when public foreign-city data omits its buildings. Estimate its

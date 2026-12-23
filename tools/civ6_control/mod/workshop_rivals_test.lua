@@ -582,9 +582,9 @@ local function availableCapacity()
     local row = world("tourist")
     row.turn=140
     row:addCity(124)
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),CountOutgoingRoutes=constant(1)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),GetNumOutgoingRoutes=constant(1)})
     assert(not row:active(1,"TRADE"), "a trader is already being built")
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),CountOutgoingRoutes=constant(1)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),GetNumOutgoingRoutes=constant(1)})
     row:next()
     assert(row:active(1,"TRADE"))
     row.info.Units[4]={UnitType="UNIT_TRADER"}
@@ -615,7 +615,7 @@ local function spyMenus()
     row.p.met[3]=true
     row.players[3].stats.GetNumProjectsAdvanced=constant(1)
     row.p.GetSpyCapacity=constant(2)
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),CountOutgoingRoutes=constant(0)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),GetNumOutgoingRoutes=constant(0)})
     row.env.MilitaryFormationTypes={STANDARD_MILITARY_FORMATION=0}
     local first,second=row:addCity():GetBuildQueue(),row:addCity():GetBuildQueue()
     local checks,wrong=0,0

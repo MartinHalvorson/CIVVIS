@@ -11975,6 +11975,27 @@ impl AdvancedAi {
         )
     }
 
+    /// The seats that run the rules written for a Domination seat's army and
+    /// treasury: a Domination target, and the Score target of a two-player
+    /// game that only Conquest and the tally can end.
+    /// `stalled-conquest-takes-science` moves a quiet duel from the first to
+    /// the second at a quarter of a normal game. The rival, the war it may
+    /// still declare and the unit bill are the same on both sides of that
+    /// turn, so a rule that answers those must not ask for Domination alone.
+    /// A rule that picks a target, declares a war or presses a siege should.
+    /// Narrower than [`Self::conquest_or_score_seat`], which opens the economy
+    /// rules to a Score seat in any lobby.
+    fn conquest_or_duel_tally_seat(&self, g: &Game, pid: usize) -> bool {
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Domination) => true,
+            Some(VictoryTarget::Score) => {
+                Self::conquest_or_tally_only(g)
+                    && duel_lead_keeps_the_offensive::two_major_world(g, pid)
+            }
+            _ => false,
+        }
+    }
+
     fn victory_strategy_enabled(g: &Game, strategy: GrandStrategy) -> bool {
         match strategy {
             GrandStrategy::Science => g.victory_conditions.science,
@@ -17274,6 +17295,9 @@ impl AdvancedAi {
             return;
         };
         let current = g.cities.get(city).and_then(|city| city.queue.first());
+        if current.is_some_and(|item| Self::repairs_the_city_center(g, *city, item)) {
+            return;
+        }
         let fortification = !matches!(defence, Item::Unit { .. } | Item::Formation { .. })
             && Self::active_queue_answers_siege(g, defence);
         if current == Some(defence)
@@ -21151,7 +21175,10 @@ impl AdvancedAi {
                 self.district_production_value(&frame, district, pos)
             }
             Item::Repair { repair, .. } => {
-                if repair == "district" {
+                if Self::repairs_the_city_center(g, cid, item) {
+                    // Nothing else the city could build outlives its fall.
+                    15_000.0
+                } else if repair == "district" {
                     1_500.0 + if threatened { 300.0 } else { 0.0 }
                 } else {
                     1_050.0 + if threatened { 180.0 } else { 0.0 }

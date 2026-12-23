@@ -2340,6 +2340,12 @@ function planetEmpireGroundSpots(cells, spacing) {
 // without a bead, and a unit that stands over a city's name is drawn over it.
 // ("Every page's globe is drawn by the graphics processor" in
 // docs/VIEWER_SMOOTHNESS.md.)
+//
+// And whoever is looking: a player's own globe, and a side's that is watched, have
+// the line round what is in sight drawn here too, under all that stands on it.
+// What a selected unit may do stays on the page's canvas. Its tiles say where they
+// are, as a name does, and what stands on one is painted there after it.
+// ("A player's globe" in docs/VIEWER_SMOOTHNESS.md.)
 const PLANET_GPU_OVERLAY_STATS = {
   frames: 0, wonders: 0, badges: 0, tails: 0, units: 0, health: 0, yields: 0, rims: 0, uploads: 0,
 };
@@ -2410,7 +2416,7 @@ function planetGpuOverlayHolds(sheet) {
   return s.active && ((s.unitSheet === sheet && s.unit.count > 0) || (s.citySheet === sheet && s.city.count > 0) ||
                       (s.yieldSheet === sheet && s.yields.count > 0));
 }
-function planetGpuOverlayBegin(gpu, spectator) {
+function planetGpuOverlayBegin(gpu) {
   const s = planetGpuOverlayState;
   s.active = false; s.paused = false; s.gpu = null; s.overlay = null;
   s.city.count = 0; s.unit.count = 0; s.tail.count = 0; s.cuts = false; s.cutTo = null;
@@ -2418,9 +2424,9 @@ function planetGpuOverlayBegin(gpu, spectator) {
   s.citySheet = null; s.unitSheet = null; s.wonderSheet = null; s.rim = null;
   s.yields.count = 0; s.yieldSheet = null;
   s.ink.length = 0;
-  if (!unitFlagFineness() || !spectator || !gpu || gpu.lost || gpu.soft || !(gpu.width > 0 && gpu.height > 0)) return false;
+  if (!unitFlagFineness() || !gpu || gpu.lost || gpu.soft || !(gpu.width > 0 && gpu.height > 0)) return false;
   if (mapLens && (mapLens === "settler" || planetLensWrites(gpu.map))) return false;
-  if (sel || mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
+  if (mapSearchQuery || mapSearchCivId || state?.arena_flags?.length ||
       unitIntelLayers().length || sitePick || routePreviewNow() || anim.blasts.length)
     return false;
   const ov = planetGpuOverlayResources(gpu);
@@ -2437,10 +2443,20 @@ function planetGpuOverlayPause(pause) {
 function planetGpuOverlayInked(left, top, width, height) {
   if (planetGpuOverlayActive()) planetGpuOverlayState.ink.push(left, top, left + width, top + height);
 }
-// Whether the page's canvas holds a name or a plate within `r` of this point.
-function planetGpuOverlayOnInk(x, y, r) {
+// A whole tile, with the half of a line along its border that is outside it.
+function planetGpuOverlayInkedTile(points) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const {x, y} of points) {
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }
+  planetGpuOverlayInked(left - 2, top - 2, right - left + 4, bottom - top + 4);
+}
+// Whether the page's canvas holds a name, a plate or a marked tile within `r` of
+// this point; `first`: only among that many numbers of the list.
+function planetGpuOverlayOnInk(x, y, r, first = planetGpuOverlayState.ink.length) {
   const ink = planetGpuOverlayState.ink;
-  for (let i = 0; i < ink.length; i += 4)
+  for (let i = 0; i < first; i += 4)
     if (x + r > ink[i] && x - r < ink[i + 2] && y + r > ink[i + 1] && y - r < ink[i + 3]) return true;
   return false;
 }
@@ -2505,13 +2521,16 @@ function planetGpuOverlayQueueWonder(sheet, picture, x, y, w, h) {
   planetGpuOverlayState.wonderSheet = sheet;
   planetGpuOverlayQueueSprite(planetGpuOverlayState.wonder, sheet, picture, x, y, w, h, 1);
 }
-// The outlines of the natural wonders: `drawPlanetNaturalWonderPerimeters`'
-// own segments and lanes, each segment a line with round ends as the canvas
-// draws it, less the end that the one before it has where it starts. False when
-// they have to be painted on the page's canvas.
+// The outlines of the natural wonders (`drawPlanetNaturalWonderPerimeters`).
+// False when they have to be painted on the page's canvas.
 function planetGpuOverlayQueueWonderEdges(byWeight, lanes) {
+  return !planetGpuOverlayState.wonderOnPage && planetGpuOverlayQueueEdges(byWeight, lanes);
+}
+// A painter's own segments and lanes, each segment a line with round ends as the
+// canvas draws it, less the end that the one before it has where it starts.
+function planetGpuOverlayQueueEdges(byWeight, lanes) {
   const s = planetGpuOverlayState;
-  if (!planetGpuOverlayActive() || s.wonderOnPage) return false;
+  if (!planetGpuOverlayActive()) return false;
   const joined = new Map();
   for (const [weight, segments] of byWeight) {
     const ends = new Set(segments.map(([, , bx, by]) => `${bx},${by}`));
@@ -3230,10 +3249,10 @@ function wonderPictureStep(scale, fine) {
   return ladder ** Math.ceil(Math.log(Math.max(.25, scale * DPR)) / Math.log(ladder) - 1e-9);
 }
 // The picture of one wonder at `scale`, or null when the sheet cannot hold it.
-function wonderPicture(feature, entries, scale) {
+function wonderPicture(feature, entries, scale, through = 1) {
   const sheet = wonderPictureSheet, fine = Math.max(1, unitFlagFineness());
   const step = wonderPictureStep(scale, fine);
-  const key = `${feature}|${entries.length}|${step}|${LITF}|${fine}`;
+  const key = `${feature}|${entries.length}|${step}|${LITF}|${fine}|${through}`;
   const held = sheet.places.get(key);
   if (held) return held;
   // Room in eights of a picture's half, so that wonders of a few sizes share a shelf.
@@ -3254,6 +3273,7 @@ function wonderPicture(feature, entries, scale) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.beginPath(); g.rect(place.x, place.y, side, side); g.clip();
   g.setTransform(made, 0, 0, made, place.x + half, place.y + half);
+  g.globalAlpha = through;    // out of a player's sight it is painted through, a shape at a time
   cx = g;
   try { paintNaturalWonder(feature, 0, 0, entries); } finally { cx = page; g.restore(); }
   const picture = {x: place.x, y: place.y, side, half: half / made};
@@ -3273,13 +3293,14 @@ function wonderPicture(feature, entries, scale) {
     }
     const wonders = [...buildPlanetNaturalWonderPlacements(cells).values()].map(({feature, entries}) => ({
       feature, entries, scale: mean(entries, planetStrategicScale),
+      through: mean(entries, entry => planetStrategicAlpha(entry, visible, spectator)),
       x: mean(entries, entry => entry.center.x), y: mean(entries, entry => entry.center.y)}));
     // A sheet wiped for a later picture has lost the earlier ones: ask again.
     let pictures = [null], wiped = wonderPictureSheet.wiped;
-    const asked = wonders.map(({feature, entries, scale}) => `${feature} ${entries.length} ${wonderPictureStep(scale, unitFlagFineness())}`).join();
+    const asked = wonders.map(({feature, entries, scale, through}) => `${feature} ${entries.length} ${through} ${wonderPictureStep(scale, unitFlagFineness())}`).join();
     for (let tries = 0; tries < 2 && wonderPictureSheet.overfull !== asked; tries++) {
       wiped = wonderPictureSheet.wiped;
-      pictures = wonders.map(wonder => wonderPicture(wonder.feature, wonder.entries, wonder.scale));
+      pictures = wonders.map(wonder => wonderPicture(wonder.feature, wonder.entries, wonder.scale, wonder.through));
       if (wiped === wonderPictureSheet.wiped) break;
     }
     if (wiped !== wonderPictureSheet.wiped || pictures.includes(null)) {

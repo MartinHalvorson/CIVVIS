@@ -729,9 +729,11 @@ impl BasicAi {
         // entirely: Mohenjo-Daro left three districts and their buildings
         // pillaged while its queue remained empty for the rest of the game.
         let repair_rank = |item: &Item| match item {
-            Item::Repair { repair, .. } if repair == "district" => 0,
-            Item::Repair { .. } => 1,
-            _ => 2,
+            // A ruined City Center locks its own buildings and heals nothing.
+            Item::Repair { repair, pos } if repair == "district" && *pos == g.cities[&cid].pos => 0,
+            Item::Repair { repair, .. } if repair == "district" => 1,
+            Item::Repair { .. } => 2,
+            _ => 3,
         };
         if let Some(repair) = g
             .producible_repairs(pid, cid)

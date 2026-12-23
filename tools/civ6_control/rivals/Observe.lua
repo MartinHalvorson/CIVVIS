@@ -109,7 +109,7 @@ local function forces(s, player)
     end
     local trade = read(player, "GetTrade")
     s.tradeGap = read(trade, "GetOutgoingRouteCapacity", 0)
-        - math.max(traders, read(trade, "CountOutgoingRoutes", 0))
+        - math.max(traders, read(trade, "GetNumOutgoingRoutes", 0))
     local diplo = player:GetDiplomacy()
     s.spyCapacity = read(diplo, "GetSpyCapacity")
     s.spies = s.spies + read(diplo, "GetNumSpiesOffMap", 0)

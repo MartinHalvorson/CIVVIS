@@ -1094,6 +1094,50 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## A ruined City Center (2026-12-23)
+
+In 17 of the 28 logged games that passed turn 150, cities of ours went from full
+health to 0 of 200 between two turns, with no attack logged: 80 cities, the
+first at t140. No log names the weapon, but rivals' nuclear devices fit: a rival
+was at war with us on all 66 of those turns, and the ground stayed closed for as
+long as the fallout of a nuclear (10 turns) or thermonuclear (20) device lasts.
+On that turn, in all 80:
+
+- the City Center reads pillaged, and its walls are gone;
+- some or all of the city's buildings are pillaged (all of them in 32);
+- 70 cities lose population, the middle one about a third;
+- three in four of the districts beside the city are pillaged, half of those two
+  tiles out.
+
+After it the city heals nothing. **The City Center has to be repaired**, by
+ordering `DISTRICT_CITY_CENTER` again. The host lists it once the fallout is gone
+(9 turns after the strike in 10 cities, 19 in 11), at 27 Production on Online,
+which is the whole of `Districts.Cost` 54: nothing was ever paid towards it,
+where any other pillaged district has three quarters of its price in the bank.
+In 6,536 readings of a pillaged City Center building in a ruined city, the host
+never offered one: the center comes first.
+
+We were offered the repair on 392 city-turns and ordered it on none. Of the 80
+cities 44 were lost and 36 were still in ruins at the end. Three things stood in
+the way:
+
+| Where | What |
+|---|---|
+| `mirror/cities.rs` | The board keeps a City Center on the city and not on a tile, and dropped the row that says it is pillaged |
+| `Game::producible_repairs` | Looked at the city's districts only, so neither the center nor a building in it was ever offered |
+| `CivvisControlAgent.lua`, `buildParams` | Asked for a plot, and the City Center has none to give (`RequiresPlacement` is 0; `ZoneDistrict` in `ProductionPanel.lua` orders it by type alone) |
+
+**Conquest breaks center buildings too**, and those could not be repaired either,
+here or in the simulator. All 4 cities we took that kept a Monument, Granary or
+Water Mill had it pillaged. The host offered the repair on 180 of 182 readings,
+at a quarter of the price, and three Monuments stayed broken for 39, 50 and 64
+turns.
+
+`City::center_pillaged` holds the ruin. Only the live board sets it so far: the
+simulator's own nuclear strike still leaves the City Center standing and the
+city's health as it was. Not known: what health a city has the turn its center
+is repaired, since none ever was.
+
 ## The strength a city fights with (2026-12-23)
 
 The district's `GetDefenseStrength` is what a city's banner prints, and what
