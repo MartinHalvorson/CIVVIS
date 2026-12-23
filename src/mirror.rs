@@ -47,6 +47,7 @@ pub(crate) use board::*;
 mod capital_identity;
 mod cities;
 use cities::*;
+mod city_power;
 mod dedication_history;
 mod great_people;
 use great_people::*;
@@ -7485,6 +7486,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             // before host-to-model city and empire calibration below, or a
             // later flood invalidates the correction measured on the old map.
             ("host_climate", BOTH, step_host_climate),
+            ("city_power", BOTH, city_power::apply),
             ("observed_host_metrics", BOTH, step_observed_host_metrics),
             ("loyalty_doomed_sites", BOTH, step_loyalty_doomed_sites),
         ],
