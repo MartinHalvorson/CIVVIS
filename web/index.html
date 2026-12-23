@@ -6860,16 +6860,16 @@
   html.phone #zoomctl-main > button, html.phone #spin-wrap { flex: 0 0 44px; }
   html.phone #spin-wrap { width: 44px; height: 44px; }
 
-  html.phone-stage body:not(.civ6-frame) {
+  html.phone-stage body:not(.playing-solo) {
     display: block;
     --phone-top: max(6px, env(safe-area-inset-top)); --phone-bottom: max(6px, env(safe-area-inset-bottom));
     --phone-left: max(6px, env(safe-area-inset-left)); --phone-right: max(6px, env(safe-area-inset-right));
     --phone-strip: 46px; --phone-dock: 62px;
   }
-  html.phone-stage body:not(.civ6-frame) #maparea {
+  html.phone-stage body:not(.playing-solo) #maparea {
     height: 100%; --phone-dock: max(62px, var(--panel-control-height, 62px));
   }
-  html.phone-stage body:not(.civ6-frame) #phonebar {
+  html.phone-stage body:not(.playing-solo) #phonebar {
     position: absolute; z-index: 14; top: var(--phone-top); left: var(--phone-left); right: var(--phone-right);
     display: flex; height: var(--phone-strip); overflow: hidden;
     border: 1px solid #41484c; border-radius: 13px; background: #090b0de8; box-shadow: 0 12px 26px #0006;
@@ -6888,19 +6888,19 @@
   #phone-pause { flex: 0 0 56px; padding: 0; border-left: 1px solid #ffffff14; font-size: 18px; }
   #phone-pause[hidden] { display: none; }
 
-  html.phone-stage body:not(.civ6-frame) #maparea #map-controls-dock {
+  html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock {
     left: var(--phone-left); right: var(--phone-right); bottom: var(--phone-bottom);
   }
-  html.phone-stage body:not(.civ6-frame) #zoomctl { width: 100%; }
-  html.phone-stage body:not(.civ6-frame) #zoomctl-main { width: 100%; gap: 0; padding: 4px; }
-  html.phone-stage body:not(.civ6-frame) #zoomctl :is(#mapareaset, #collapsepause, .overlay-close) { display: none; }
-  html.phone-stage body:not(.civ6-frame) #zoomctl-main > button,
-  html.phone-stage body:not(.civ6-frame) #spin-wrap { flex: 1 1 44px; min-width: 44px; width: auto; height: 52px; }
-  html.phone-stage body:not(.civ6-frame) #spin { width: 100%; height: 100%; }
-  html.phone-stage body:not(.civ6-frame) #zoomctl-main > .phone-button { display: block; }
+  html.phone-stage body:not(.playing-solo) #zoomctl { width: 100%; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main { width: 100%; gap: 0; padding: 4px; }
+  html.phone-stage body:not(.playing-solo) #zoomctl :is(#mapareaset, #collapsepause, .overlay-close) { display: none; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main > button,
+  html.phone-stage body:not(.playing-solo) #spin-wrap { flex: 1 1 44px; min-width: 44px; width: auto; height: 52px; }
+  html.phone-stage body:not(.playing-solo) #spin { width: 100%; height: 100%; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main > .phone-button { display: block; }
   /* Each button is its picture over its name. */
-  html.phone-stage body:not(.civ6-frame) #zoomctl-main button { position: relative; padding-bottom: 15px; }
-  html.phone-stage body:not(.civ6-frame) #zoomctl-main [data-phone-label]::after {
+  html.phone-stage body:not(.playing-solo) #zoomctl-main button { position: relative; padding-bottom: 15px; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after {
     content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
     border-radius: 0; background: none; color: #b8c7c0;
     font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
@@ -6909,57 +6909,57 @@
     display: block; width: 21px; height: 21px; margin: 0 auto;
     fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
   }
-  html.phone-stage body:not(.civ6-frame) #compass::before { inset: 4px auto auto 50%; width: 27px; height: 27px; margin-left: -13.5px; }
-  html.phone-stage body:not(.civ6-frame) #compass-needle,
-  html.phone-stage body:not(.civ6-frame) #spin-globe { top: 18px; }
-  html.phone-stage body:not(.civ6-frame) #paneltoggle { font-size: 0; }
-  html.phone-stage body:not(.civ6-frame) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
-  html.phone-stage body:not(.civ6-frame):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  html.phone-stage body:not(.playing-solo) #compass::before { inset: 4px auto auto 50%; width: 27px; height: 27px; margin-left: -13.5px; }
+  html.phone-stage body:not(.playing-solo) #compass-needle,
+  html.phone-stage body:not(.playing-solo) #spin-globe { top: 18px; }
+  html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
+  html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
+  html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
   /* The button whose panel is up is the one that puts it away again. */
   html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
-  html.phone-stage body:not(.sidebar-hidden) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
+  html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
 
   /* A panel, up. */
-  html.phone-stage body:not(.civ6-frame) #maparea :is(#playerhud, #victoryhud, .minimap-frame) {
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) {
     z-index: 13; top: auto; left: var(--phone-left); right: var(--phone-right);
     bottom: calc(var(--phone-bottom) + var(--phone-dock) + 6px);
     max-height: calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px);
     animation: phone-sheet .18s ease-out;
   }
-  html.phone-stage body:not(.civ6-frame) #maparea .minimap-frame { margin-inline: auto; }
-  html.phone-stage body:not(.civ6-frame) #maparea .widget-drag-handle::before,
-  html.phone-stage body:not(.civ6-frame) #maparea :is(#playerhud, #victoryhud) .hud-fold { display: none; }
-  html.phone-stage body:not(.civ6-frame) #maparea .minimap-swap { min-height: 44px; padding: 0 12px; font-size: var(--type-small); }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-inline: auto; }
+  html.phone-stage body:not(.playing-solo) #maparea .widget-drag-handle::before,
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud) .hud-fold { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-swap { min-height: 44px; padding: 0 12px; font-size: var(--type-small); }
   /* The strip says the turn, and the deck holds the speed and the setup, so
      the standings have the width the turn box takes elsewhere. Their rows are
      a finger tall. */
-  html.phone-stage body:not(.civ6-frame) #maparea #playerhud {
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud {
     grid-template-columns: minmax(0, 1fr); --hud-row-height: 44px; --hud-close-gutter: 4px;
   }
-  html.phone-stage body:not(.civ6-frame) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
-  html.phone-stage body:not(.civ6-frame) #maparea #playerhud > .player-standings { grid-column: 1; }
-  html.phone-stage body:not(.civ6-frame) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
   /* Every road at once, in as many columns as its own fitter picks. */
-  html.phone-stage body:not(.civ6-frame) #maparea #victoryhud { height: 264px; }
-  html.phone-stage body:not(.civ6-frame) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
-  html.phone-stage body:not(.civ6-frame) #maparea #victoryhud .victory-ribbon {
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud .victory-ribbon {
     width: 100%; min-height: 100%; grid-template-columns: repeat(var(--vt-columns, 3), minmax(0, 1fr));
     grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
   }
-  html.phone-stage body:not(.civ6-frame) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
   @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    html.phone-stage body:not(.civ6-frame) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
   }
 
   /* The deck lies over the map between the strip and the bar, either way up. */
-  html.phone-stage body:not(.civ6-frame) #side,
-  html.phone-stage body:not(.civ6-frame) #side.sidebar-width-custom {
+  html.phone-stage body:not(.playing-solo) #side,
+  html.phone-stage body:not(.playing-solo) #side.sidebar-width-custom {
     position: fixed; width: min(420px, calc(100% - var(--phone-left) - var(--phone-right))); min-width: 0; flex-basis: auto;
     inset: calc(var(--phone-top) + var(--phone-strip) + 6px) auto calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left);
     height: auto; max-height: none; border: 1px solid #40584f; border-radius: 16px;
   }
-  html.phone-stage body.sidebar-hidden:not(.civ6-frame) #side { transform: translateX(calc(-100% - 60px)); opacity: 0; visibility: hidden; }
+  html.phone-stage body.sidebar-hidden:not(.playing-solo) #side { transform: translateX(calc(-100% - 60px)); opacity: 0; visibility: hidden; }
   html.phone-stage #side-resize-handle { display: none; }
   html.phone-stage #side :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 44px; }
   html.phone #winner :is(button, select) { min-height: 44px; }
@@ -6970,11 +6970,13 @@
 
   /* On its side a phone is wide and short: neither bar needs all of it. */
   @media (orientation: landscape) {
-    html.phone-stage body:not(.civ6-frame) #phonebar { right: auto; width: min(380px, 52%); }
-    html.phone-stage body:not(.civ6-frame) #maparea #map-controls-dock { right: auto; width: min(420px, 60%); }
+    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(380px, 52%); }
+    html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock { right: auto; width: min(420px, 60%); }
     /* The ground beside the bar is the chart's, and six rows fit above it. */
-    html.phone-stage body:not(.civ6-frame) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
-    html.phone-stage body:not(.civ6-frame) #maparea #playerhud { --hud-row-height: 34px; }
+    html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
+    /* The result card is taller than the screen: it scrolls inside itself. */
+    html.phone-stage #winner:not(:has(.game-stats)) { top: 50%; max-height: calc(100% - 12px); padding-block: 8px; overflow-y: auto; }
   }
 </style>
 <script>

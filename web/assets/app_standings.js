@@ -387,10 +387,10 @@ function showLiveStandings() {
 // standings still being built, the page's own thread had 39% less to do.
 const PHONE_PANELS = ["players", "victory", "minimap"];
 const PHONE_STANDINGS_SHARE = .66;
-// Whether this page is arranged so now. A game being played on it has an
-// arrangement of its own (`civ6-frame`), phone or not.
+// Whether this page is arranged so now. A game begun on it is played in Civ
+// VI's frame or in the debugger's, and each of those arranges itself.
 function phoneStage() {
-  return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("civ6-frame");
+  return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("playing-solo");
 }
 function phonePanelsAway() {
   return phoneStage() && !OVERLAY_VISIBILITY.players && !OVERLAY_VISIBILITY.victory &&

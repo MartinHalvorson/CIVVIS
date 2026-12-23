@@ -16167,7 +16167,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
     // lives there; a phone keeps the map, and a player's own choice survives.
     // Applying the default does not persist a choice.
     assert!(EMBEDDED_INDEX.contains(
-        "togglePanel(chosen ? chosen === \"closed\" : window.matchMedia(\"(max-width: 720px)\").matches, false);"
+        "togglePanel(chosen ? chosen === \"closed\" : window.CIVVIS_PHONE || window.matchMedia(\"(max-width: 720px)\").matches, false);"
     ));
     // The debugger opens straight onto the game: no card stands in front of
     // it (operator, 2026-11-21: "remove the warning on the AI debugger").

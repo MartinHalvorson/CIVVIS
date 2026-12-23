@@ -2171,3 +2171,37 @@ these were tried or worked out, and left out:
 
 `beta/globe_patches_test.py` turns a globe of 900 tiles through 400 random turns
 and flicks, and asks each time that every tile on this side is as it is now.
+
+## A phone opens on the map (2026-12-22)
+
+Operator, on civvis.ai on a phone: "with limited screen real estate, maybe we
+want to sometimes hide some menus?" Upright, the standings and the victory
+tracker covered the top 340 of 844 pixels. On its side the deck was open and the
+map had a third of the screen. No control in sight was 44 pixels both ways, and
+the map was drawn at three pixels to a point.
+
+A phone (`CIVVIS_PHONE`: a coarse pointer, and a screen no more than 500 pixels
+the short way) now opens on the map alone, between a strip that says the turn
+and who leads and a bar of buttons. The standings, the victory tracker, the
+minimap and the deck each rise from the bar, one at a time, and are not built
+while they are away. The map is drawn at two pixels to a point, "2x" in
+Performance Options, where Native still draws every pixel the screen has. A game
+one plays, a framed page and `?display=dedicated` keep their arrangements.
+
+Measured at 390 by 844 and DPR 3 in Chrome on an M5 Pro, old and new at the same
+moment from pages served from disk, six windows of 4 s at 2 turns/s (the middle
+one, as a share of one core):
+
+| | before | after |
+|---|---|---|
+| the page's own work | 23.0% | 11.8% |
+| the page's process | 62.5% | 48.5% |
+| the GPU's process | 32.0% | 18.5% |
+| map canvas, pixels | 1.78 million | 1.32 million |
+
+The canvas is smaller though the map has 1.7 times the height it had. At Max
+speed both played some 37 turns in 4 s, near 60 frames a second. That is a
+phone's size and not a phone: heat, battery and a phone's own GPU are unmeasured.
+
+`beta/phone_page_test.py` opens the page at three phones' sizes and works it by
+touch.
