@@ -521,6 +521,70 @@ fn a_seat_two_roads_short_waits_behind_its_soonest_road() {
     }
 }
 
+/// With more things of the player's own at once than read closer on every
+/// road, the fit speaks only where the forecaster has a clock of its own: a
+/// road the forecaster has none for keeps none, as many at once as the
+/// record carries so, and the forecaster's clocks stand past that.
+#[test]
+fn many_things_set_at_once_show_the_fit_only_where_the_forecaster_has_a_clock() {
+    let mut g = late_board();
+    g.start_era = 2;
+    g.max_turns = 400;
+    g.required_victory_types = 2;
+    for id in 0..6 {
+        g.players[id].team = Some(id / 2);
+    }
+    let four = [
+        (learned_clock::Setting::StartEra, 2),
+        (learned_clock::Setting::LongerTurnLimit, 1),
+        (learned_clock::Setting::VictoriesNeeded, 2),
+        (learned_clock::Setting::Teams, 1),
+    ];
+    let carried = four
+        .iter()
+        .all(|setting| clock_model::SET_UP_READS.contains(setting));
+    let at_once = clock_model::SET_UP_TOGETHER_WHERE_PRICED;
+    assert!(at_once >= clock_model::SET_UP_TOGETHER);
+    assert_eq!(
+        learned_clock::fitted_for(&g),
+        carried && four.len() <= at_once
+    );
+    let yields = empire_yields(&g, 0);
+    let forecasts = AdvancedAi::forecast_portfolio(&g, 0, YieldGrowth::EXPECTED);
+    let fitted = learned_clock::fitted_clocks(&g, 0, yields, &forecasts);
+    let only_priced = four.len() > clock_model::SET_UP_TOGETHER;
+    let now = f64::from(g.turn);
+    for (slot, forecast) in forecasts.iter().enumerate() {
+        let shown = published(&g, forecast.target);
+        let fit = fitted
+            .iter()
+            .find(|&&(at, _)| at == slot)
+            .map(|&(_, turns)| turns);
+        let priced = forecast.finish_turn.is_some();
+        match fit {
+            Some(turns) if learned_clock::fitted_for(&g) && (priced || !only_priced) => {
+                assert_eq!(
+                    shown.finish_turn,
+                    Some(now + turns),
+                    "{:?}",
+                    forecast.target
+                );
+            }
+            _ => assert_eq!(&shown, forecast, "{:?}", forecast.target),
+        }
+    }
+    // A road the fit has a clock for and the forecaster, here by hand, none.
+    let &(slot, turns) = fitted.first().expect("a road with a fitted clock");
+    let mut by_hand = forecasts.clone();
+    by_hand[slot].finish_turn = None;
+    by_hand[slot].optimistic_finish_turn = None;
+    learned_clock::publish(&g, 0, yields, &mut by_hand);
+    assert_eq!(
+        by_hand[slot].finish_turn,
+        (learned_clock::fitted_for(&g) && !only_priced).then_some(now + turns)
+    );
+}
+
 /// A game set up unlike any recorded one keeps the forecaster's clocks:
 /// here three majors on a map no number of majors is dealt by default.
 #[test]
