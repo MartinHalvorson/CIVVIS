@@ -2749,6 +2749,55 @@ tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
+## Safari copies the whole canvas (2026-12-23)
+
+Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
+Playwright's build, headless, on an M5 Max) showed a page twice as busy: a turn cost
+the page's thread 28 ms against 12, and one picture in ten took it over 18.
+
+A sample of its processes says why. WebKit keeps a page's canvases in another process.
+To hand WebGL any part of one it copies all of it back, and the page waits. A turn does
+that about ten times: 4 to 5 patches of ground, 4 to 5 marks. For one patch of 128
+pixels, painted and handed over:
+
+| on a canvas of | WebKit, as a canvas | WebKit, read out first | Chrome, as a canvas | Chrome, read out first |
+|---|---|---|---|---|
+| 512 | 0.95 ms | 0.45 ms | 0.01 ms | 0.04 ms |
+| 2,048 | 7.65 ms | 0.45 ms | 0.01 ms | 0.04 ms |
+| 128, kept in memory | 0.10 ms | 0.10 ms | 0.02 ms | 0.03 ms |
+
+**The change** (`planetGpuMapHolds`, `planetGpuMapPaintPatches` in `web/assets/app.js`):
+in a browser whose `navigator.vendor` is Apple's, which is Safari and every browser on an
+iPhone, a patch of ground is read out by itself (`getImageData`) and sent as pixels, and
+the canvas the marks are painted on is kept in memory (`willReadFrequently`). Other
+browsers keep what they had. In play, turns 30-90, pages by turns, the middle visit:
+
+| WebKit | page's thread a turn | 9 in 10 pictures under | map pictures a second |
+|---|---|---|---|
+| 1440x900 at two pixels to a point (7 pairs) | 28.5 → 24.8 ms | 18 → 14 ms | 60 → 61 |
+| 2560x1440 at two (4 pairs) | 42.0 → 36.3 ms | 30 → 26 ms | 43.7 → 47.8 |
+| 390x844 at three, a phone's (4 pairs) | 22.7 → 20.9 ms | 15 → 14 ms | 60 → 61 |
+| lean effects (7 rounds) | 17.2 → 17.2 ms | 10 → 10 ms | 60 → 60 |
+
+Both ways were sent to spare textures and read back: 633 patches, 54 million pixels,
+none more than one step of 255 apart.
+
+- Chrome with the same change: 11.8 → 17.1 ms a turn. It is not for every browser.
+- The ground's canvas kept in memory as well: 4.5 → 5.6 ms a turn in WebKit, whose
+  processor then paints it.
+- Firefox 162 with lean effects: no difference. Its full effects cannot be judged
+  headless, where it draws the whole window in software; a page that slow turns lean by
+  itself (28 → 105 pictures a second).
+- The rules that fetch a hovered page ahead cost WebKit's page 2.4% of its time, as a
+  pattern or as a list of addresses. Left.
+- Left in WebKit: painting the panels (10% of the page's thread), styles (10%), layout
+  (5%), and eight waits a turn for new flags' pictures (1.1 ms).
+
+To measure there: `pip install playwright`, `playwright install webkit`, a hook on
+`requestAnimationFrame` that sums the page's time by picture, and macOS's `sample` on the
+`WebContent` process for the names. Its clock ticks in whole milliseconds, so only sums
+say anything.
+
 ## A panel's edge restyled the page (2026-12-23)
 
 Every button of a playing game was pressed on a page held to quarter speed (172 of

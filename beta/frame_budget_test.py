@@ -1427,7 +1427,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertIn('const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;', res)
         self.assertIn('faceCanvas.getContext("2d", bakeOpts)', res)
         self.assertIn('patchCanvas.getContext("2d", bakeOpts)', res)
-        self.assertIn('markCanvas.getContext("2d", bakeOpts)', res)
+        self.assertIn('markCanvas.getContext("2d", readOut ? {willReadFrequently: true} : bakeOpts)', res)
         lines = function("app_setup.js", "planetGpuMapBakeLines")
         self.assertIn("if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;", lines)
         self.assertIn("if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;", lines)
