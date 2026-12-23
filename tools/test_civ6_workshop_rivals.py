@@ -490,6 +490,18 @@ class NativeLists(unittest.TestCase):
                 WHERE StringValue='CivvisRivalsActive' AND ConditionFunction='Call Lua Function'
             """))
             self.assertEqual(plans, {i: "CIVVIS_" + key for i, key in enumerate(priorities.PRIORITIES, 1)})
+            # Mathematics and Diplomatic Service can arrive after ENVOYS
+            # gives way to CONGRESS. Keep the Quarter and both buildings.
+            for stage in ("ENVOYS", "CONGRESS"):
+                with self.subTest(stage=stage):
+                    targets = set(db.execute("""
+                        SELECT System, Item FROM Strategy_Priorities
+                        JOIN AiLists USING(ListType) JOIN AiFavoredItems USING(ListType)
+                        WHERE StrategyType = ?
+                    """, ("CIVVIS_" + stage,)))
+                    self.assertIn(("Districts", "DISTRICT_DIPLOMATIC_QUARTER"), targets)
+                    self.assertIn(("Buildings", "BUILDING_CONSULATE"), targets)
+                    self.assertIn(("Buildings", "BUILDING_CHANCERY"), targets)
 
 
 if __name__ == "__main__":

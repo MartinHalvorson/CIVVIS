@@ -508,6 +508,22 @@ def _behind(rows: list[dict], every_core: list[dict]) -> dict | None:
     return {"taken": max(timed), "times": speedup_timeline.times(record["games_per_minute"] / max(before))}
 
 
+def _then(rows: list[dict], every_core: list[dict]) -> None:
+    """Gives the standard game its run of the day the other games were
+    counted (`throughput_then`), where its record is newer than all of
+    theirs. That one is counted every six hours and they were counted once,
+    so the records alone set a new simulator's six players beside an old
+    one's duel. The run is its newest up to that day, not its best: the one
+    of the build they were counted on, or the nearest to it."""
+    record = next((row for row in rows if row["key"] == STANDARD and row["throughput"]), None)
+    others = [row["throughput"]["taken"] for row in rows if row["key"] != STANDARD and row["throughput"]]
+    if not record or not others or record["throughput"]["taken"] <= max(others):
+        return
+    before = [run for run in every_core if str(run.get("taken") or "")[:10] <= max(others)]
+    if before:
+        record["throughput_then"] = _throughput(max(before, key=lambda run: str(run["taken"])))
+
+
 def headless(source: pathlib.Path) -> dict | None:
     """The headless benchmark, for the page (operator 2026-12-09: "we should
     visibly benchmark headless game fastest latency and highest
@@ -524,6 +540,9 @@ def headless(source: pathlib.Path) -> dict | None:
     every-core runs are the games-per-minute ledger's as well as this one's,
     since that test is this figure on that game, and the best self-play
     benchmark hour is one more (`_hour`).
+
+    `throughput_then` is the standard game's own run of the day the others
+    were counted, where its record is newer than all of theirs (`_then`).
 
     `latency` is the fastest game of all, with the `key` and `name` of its
     game and its `mode`, and `throughput` the most games a second of all,
@@ -563,6 +582,7 @@ def headless(source: pathlib.Path) -> dict | None:
         if quickest is None and most is None:
             return None
         shown = {"rows": rows, "latency": quickest, "throughput": most}
+        _then(rows, standard)
         behind = _behind(rows, standard)
         if behind:
             shown["behind"] = behind

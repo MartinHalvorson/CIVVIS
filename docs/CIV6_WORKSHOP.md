@@ -222,6 +222,22 @@ first build that reads the seat list, those games keep it out. An older build
 plays; the run then prints a warning and `live_status.py` files the game
 against `civvis-ai-fix` instead of the stock AI.
 
+**What to change next** comes from `tools/civ6_ai_fix_screen.py`. Twenty
+Deity games of the build published on 2026-12-22 read no gain (10 wins where
+equal AIs take 10.0; cities -1% and science -4% at turn 100, both within the
+noise), and a test of one new idea takes 20 games. The screen
+tests twelve single levers of the game's own AI (`rivals/levers.py`) in the
+same games: each computer seat holds a random half of them, and the report fits
+all twelve together inside each game. A thirteenth lever is an
+order, not a list: it moves a seat's expensive research to what a launch needs.
+CIVVIS AI fix sits out. A lever that
+stands out there goes into the mod's priorities and then through `--trial`.
+
+```sh
+python3 tools/civ6_ai_fix_screen.py run --games 24
+python3 tools/civ6_ai_fix_screen.py report
+```
+
 **Why Strongest exists.** 260 of the ladder's six-player Deity games since
 2026-11-01 that an opponent won were drawn at random and 251 could be read
 (2026-12-22). In the 146 with stock opponents and every victory enabled:

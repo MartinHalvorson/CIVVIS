@@ -719,6 +719,8 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "let TMAP = new Map([['0,0', t0], ['1,0', t1], ['2,0', t2]]);\n"
             "const gMap = { cells: [{},{},{}], cellKeys: ['0,0','1,0','2,0'], dynamicBuffer: {}, marks_: null, instances: null };\n"
             "const frame = { scale: 1, visible: new Set(['0,0','1,0','2,0']), spectator: true };\n"
+            + function("app_palette.js", "withGaps") + function("app_palette.js", "tilesBefore")
+            + "let SIGHT_MOVED = null;\n" + function("app_palette.js", "sightMoved")
             + function("app.js", "planetGpuMapInstances")
             + "planetGpuMapInstances(gl, gMap, frame);\n"
             "const groundAfter1 = groundCalls;\n"

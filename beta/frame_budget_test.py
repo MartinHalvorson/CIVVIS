@@ -73,6 +73,12 @@ def function(script: str, name: str) -> str:
     return text[start:text.index("\n}\n", start)]
 
 
+def lined_up_lists() -> str:
+    """What the page's caches ask of this turn's tiles and sight against the last's."""
+    text = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+    return text[text.index("function sameTilePosition("):text.index("function nextTileIndex(")]
+
+
 def node(script: str):
     out = subprocess.run(["node", "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
@@ -967,6 +973,7 @@ class TurningWorldGarbage(unittest.TestCase):
             "    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n")
         block = source[start:end]
         out = node(
+            lined_up_lists() +
             "let colourings = 0;\n"
             "const planetMiniCellColor = (tile, visible, spectator) => { colourings++;"
             " return tile ? [tile.v, visible.has(tile.k) ? 1 : 0, spectator ? 1 : 0] : null; };\n"
@@ -989,6 +996,40 @@ class TurningWorldGarbage(unittest.TestCase):
         self.assertEqual([step["recoloured"] for step in out],
                          [True, False, False, True, False, True, True, True, False])
         self.assertTrue(all(step["right"] for step in out))
+
+    def test_a_seat_s_minimap_colours_only_what_was_found_changed_or_seen(self):
+        """`adoptTiles` hands a seat's view the list before with the new tiles in it."""
+        source = function("app.js", "drawPlanetMini")
+        last = "    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n"
+        block = source[source.index("  const coloured = index.coloured;"):source.index(last) + len(last)]
+        out = node(
+            lined_up_lists() +
+            "let coloured_ = [];\n"
+            "const key = pos => pos.join(',');\n"
+            "const planetMiniCellColor = (tile, visible) => { coloured_.push(tile ? key(tile.pos) : null);"
+            " return tile ? [tile.v, visible.has(key(tile.pos)) ? 1 : 0, 0] : [0, 0, 9]; };\n"
+            "const index = {entries: Array.from({length:8}, (_, i) => ({key: i + ',0'}))};\n"
+            "const spectator = false, tile = (i, v = 1) => ({pos:[i, 0], v});\n"
+            "let state, TMAP, visible, tiles = null;\n"
+            "const turn = (next, added, changed, seen) => {\n"
+            "  if (tiles) Object.defineProperties(next, {_prevTiles:{value:tiles}, _changedIndices:{value:changed},"
+            " _before:{value:added ? withGaps(tiles, added) : tiles}, _added:{value:added}});\n"
+            "  tiles = next; state = {map:{tiles}}; TMAP = new Map(tiles.map(t => [key(t.pos), t])); visible = new Set(seen.map(i => i + ',0'));\n"
+            "  coloured_ = [];\n" + block +
+            "  return {coloured: coloured_, right: index.entries.every(e => { const t = TMAP.get(e.key);"
+            " return JSON.stringify(e.color) === JSON.stringify(t ? [t.v, visible.has(e.key) ? 1 : 0, 0] : [0, 0, 9]); })}; };\n"
+            "const [a, c, e] = [tile(1), tile(3), tile(5)];\n"
+            "const out = [turn([a, c, e], undefined, [], [1])];\n"
+            "const b = tile(2), f = tile(6), c2 = tile(3, 2);\n"
+            "out.push(turn([a, b, c2, e, f], [1, 4], [1, 2, 4], [2, 6]));\n"   # found two, one changed, 1 left sight
+            "out.push(turn([a, b, c2, e, f], undefined, [], [2, 5]));\n"       # only sight moved
+            "out.push(turn([a, b, c2, e, f], undefined, [], [2, 5]));\n"       # nothing at all
+            "console.log(JSON.stringify(out));")
+        self.assertTrue(all(step["right"] for step in out))
+        self.assertEqual(len(out[0]["coloured"]), 8)
+        self.assertEqual(sorted(set(out[1]["coloured"])), ["1,0", "2,0", "3,0", "6,0"])
+        self.assertEqual(sorted(out[2]["coloured"]), ["5,0", "6,0"])
+        self.assertEqual(out[3]["coloured"], [])
 
 
 class ChartClock(unittest.TestCase):
@@ -1808,7 +1849,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         fs = app_src[app_src.index("const PLANET_GPU_MAP_GROUND_FS ="):app_src.index("const PLANET_GPU_MAP_OCEAN_VS =")]
         self.assertIn("if (uInk > .5)", fs)
         self.assertIn("dFdx(markUv)", fs)
-        self.assertIn("if (vMarkSlot.z > .5)", fs)
+        self.assertIn("if (vMarkSlot.z > 0.)", fs)
         self.assertIn("textureGrad(uMarks, markUv, markDx, markDy)", fs)
         out = node(
             "let lean = true; const leanEffects = () => lean;\n"
@@ -1830,7 +1871,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "let state = {turn: 1}, TMAP = new Map([['0,0', {c: '#112233'}], ['1,0', {c: '#112233'}]]);\n"
             "const map = { cells: [{}, {}], cellKeys: ['0,0', '1,0'], dynamicBuffer: {}, marks_: null, instances: null };\n"
             "const frame = { scale: 1, visible: new Set(['0,0', '1,0']), spectator: true };\n"
-            + function("app.js", "planetGpuMapInstances") + "\n}\n"
+            + lined_up_lists() + function("app.js", "planetGpuMapInstances") + "\n}\n"
             "planetGpuMapInstances(glBuf, map, frame);\n"
             "const after1 = {bufData, bufSub};\n"
             "state = {turn: 2}; TMAP = new Map([['0,0', {c: '#112233'}], ['1,0', {c: '#112233'}]]);\n"
@@ -1904,7 +1945,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
             "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
             "let PLANET_MINI_BG = null;\n"
-            + function("app.js", "drawPlanetMini") + "\n}\n"
+            + lined_up_lists() + function("app.js", "drawPlanetMini") + "\n}\n"
             "drawPlanetMini();\n"
             "const mini1 = {bgFills, mainDraws};\n"
             "state = {view_player: null, cities: []}; TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"

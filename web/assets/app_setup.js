@@ -3338,6 +3338,135 @@ function wonderPicture(feature, entries, scale) {
   };
 }
 
+// ---- Zoomed in, a lean page stamps a tile's landmark from a picture too
+//
+// Zoomed past what the ground's bake can hold, every tile on the stage is inked
+// by the canvas on every frame: its hill, woods, mine or badge as shapes inside
+// a clip of its own hex, some sixty calls each (docs/VIEWER_SMOOTHNESS.md,
+// "Zoomed in, the landmarks were painted again on every frame").
+//
+// The pictures are the GPU globe's own marks: the same painter, asked again
+// when the same key changes (`planetGpuMapMarkKeys`). The sheet is a grid of
+// equal squares, as large as the zoom asks and as small as it takes for every
+// landmark on the stage to have one, so none is left to be painted by hand.
+// All that are missing are painted before any is stamped: writing to a canvas
+// already drawn from in this frame makes the browser copy it, 16 MB a time.
+const MARK_PICTURE_STEP = 1.25, MARK_REFRESH_MS = 3, MARK_SHEET_SIDE = 2048, MARK_SHEET_IDLE_MS = 8000;
+const markSheet = {
+  canvas: null, context: null, places: new Map(), free: [], next: 0, side: 0, step: 0, asked: NaN,
+  capacity: 0, frame: 0, keys: null, light: {}, usedAt: 0, timer: 0, painted: 0, begun: 0, entries: [], items: [],
+};
+const markPictureSide = step => 2 * (Math.ceil(PLANET_GPU_MAP_MARK_HALF * MARK_PICTURE_STEP ** step) + 1);
+// A new grid for `count` landmarks, of which the largest is `exact` steps.
+function beginMarkSheet(exact, count) {
+  const sheet = markSheet;
+  let step = Math.round(exact), across;
+  for (;; step--) {
+    across = Math.floor(MARK_SHEET_SIDE / markPictureSide(step));
+    if (across * across >= count * 1.15 || step < -12) break;
+  }
+  if (!sheet.canvas) {
+    sheet.canvas = document.createElement("canvas");
+    sheet.canvas.width = sheet.canvas.height = MARK_SHEET_SIDE;
+    sheet.context = sheet.canvas.getContext("2d");
+  }
+  sheet.places.clear(); sheet.free.length = sheet.next = 0;
+  Object.assign(sheet, {step, asked: exact, side: markPictureSide(step), capacity: across * across});
+  sheet.context.setTransform(1, 0, 0, 1, 0, 0);
+  sheet.context.clearRect(0, 0, MARK_SHEET_SIDE, MARK_SHEET_SIDE);
+  sheet.begun++;
+}
+// Eight seconds without a zoomed-in frame and the sheet's memory goes back.
+function markSheetIdle() {
+  const sheet = markSheet, left = sheet.usedAt + MARK_SHEET_IDLE_MS - performance.now();
+  if (left > 0) { sheet.timer = setTimeout(markSheetIdle, left + 50); return; }
+  if (sheet.canvas) sheet.canvas.width = sheet.canvas.height = 1;
+  sheet.places.clear(); sheet.entries.length = sheet.items.length = 0;
+  Object.assign(sheet, {timer: 0, canvas: null, context: null, keys: null, asked: NaN, capacity: 0});
+}
+function paintMarkPicture(item, place, step, context) {
+  const g = markSheet.context, page = cx, {x, y} = place, made = MARK_PICTURE_STEP ** step, side = markPictureSide(step);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(x, y, markSheet.side, markSheet.side);
+  g.save();
+  g.beginPath(); g.rect(x, y, side, side); g.clip();
+  g.setTransform(made, 0, 0, made, x + side / 2, y + side / 2);
+  cx = g;
+  try {
+    drawPlanetStrategicMark(item.tile, item.tileKey, context.cityTiles, context.campSet, context.districtBuildings);
+  } finally { cx = page; g.restore(); }
+  markSheet.painted++;
+  return {x, y, side, half: side / 2 / made, step};
+}
+// What stamps the landmarks of this frame's `cells`: told a cell, it draws the
+// tile's picture. Null when the page is not a lean one.
+function planetMarkStamper(cells, visible, spectator) {
+  if (!leanEffects()) return null;
+  const sheet = markSheet, now = performance.now(), log = Math.log(MARK_PICTURE_STEP);
+  const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
+                 shouldDrawResourceBadges(), spectator, state.view_player ?? ""].join("|");
+  let keys = sheet.keys;
+  if (!keys || keys.state !== state || keys.visible !== visible || keys.about !== about)
+    keys = sheet.keys = {state, visible, about,
+                         ...planetGpuMapMarkKeys({visible, spectator}, keys?.about === about ? keys : null)};
+  const detail = about + "|" + planetGpuMapMarkDetail(sheet.light);
+  const moving = Boolean(PLANET_GPU?.map && planetGpuMapSettling(PLANET_GPU.map));
+  const frame = ++sheet.frame, {entries, items} = sheet;
+  sheet.usedAt = now;
+  if (!sheet.timer) sheet.timer = setTimeout(markSheetIdle, MARK_SHEET_IDLE_MS + 50);
+  let count = 0, largest = 0;
+  for (const entry of cells) {
+    const tileKey = PLANET_GPU_MARK_TILES.get(entry.tile)?.tileKey ?? key(entry.tile.pos);
+    const item = keys.byIndex[keys.indexByKey.get(tileKey)];
+    if (!item || planetCellInradius(entry) < 2) continue;
+    entries[count] = entry; items[count++] = item;
+    largest = Math.max(largest, planetStrategicScale(entry));
+  }
+  if (count) {
+    const exact = Math.log(largest * DPR) / log;
+    // Under a moving zoom the pictures are stretched or shrunk up to twofold.
+    if (count > sheet.capacity || !(Math.abs(exact - sheet.asked) <= (moving ? 3 : .75))) beginMarkSheet(exact, count);
+  }
+  const missing = [];
+  for (let i = 0; i < count; i++) {
+    const item = items[i], old = sheet.places.get(item.tileKey);
+    const step = Math.min(sheet.step, Math.round(Math.log(planetStrategicScale(entries[i]) * DPR) / log));
+    if (old) {
+      old.used = frame;
+      if (old.key === item.markKey && old.detail === detail) {
+        // A tile that nears the edge of the world shrinks; its picture follows
+        // in steps, a few milliseconds a frame, so that it does not sparkle.
+        const off = old.step - step;
+        if (moving ? Math.abs(off) <= 3 : off >= 0 && off <= 2) continue;
+        if (performance.now() - now > MARK_REFRESH_MS) continue;
+      }
+      sheet.places.set(item.tileKey, {...paintMarkPicture(item, old, step, keys.context), key: item.markKey, detail, used: frame});
+    } else missing.push(item, step);
+  }
+  // The tiles that have left the stage give their squares to those that came.
+  if (missing.length / 2 > sheet.free.length + sheet.capacity - sheet.next)
+    for (const [tileKey, picture] of sheet.places)
+      if (picture.used !== frame) { sheet.places.delete(tileKey); sheet.free.push({x: picture.x, y: picture.y}); }
+  const across = Math.floor(MARK_SHEET_SIDE / sheet.side);
+  for (let i = 0; i < missing.length; i += 2) {
+    const item = missing[i];
+    let place = sheet.free.pop();
+    if (!place) { const n = sheet.next++; place = {x: n % across * sheet.side, y: Math.floor(n / across) * sheet.side}; }
+    sheet.places.set(item.tileKey, {...paintMarkPicture(item, place, missing[i + 1], keys.context), key: item.markKey, detail, used: frame});
+  }
+  return (entry, tileKey) => {
+    const picture = sheet.places.get(tileKey);
+    if (picture?.used !== frame) return;                 // bare ground, or a sliver at the edge of the world
+    const {center} = entry, half = picture.half * planetStrategicScale(entry);
+    cx.save();
+    cx.globalAlpha = planetStrategicAlpha(entry, visible, spectator); // out of sight is faint: a picture serves both
+    planetPath(cx, entry.points); cx.clip();
+    cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
+                 center.x - half, center.y - half, half * 2, half * 2);
+    cx.restore();
+  };
+}
+
 // ---- Active movement tails resolve their planet cells once per turn
 //
 // `state.unit_move_trails` carries up to ~512 routes while only the last
@@ -4085,6 +4214,48 @@ function planetWorkedTileSet(cities) {
 
 // ---- The globe's painted ground, a square at a time ------------------------
 
+// Roads, cliffs and rivers are drawn in groups of one weight and one shade. A
+// patch meets the groups in another order than a whole face: a fixed one keeps
+// the same ink on top where two of them overlap.
+function planetGroupsInOrder(groups) {
+  return [...groups.byWeight.values()].sort((a, b) => a.weight - b.weight || a.alpha - b.alpha);
+}
+
+// Whether the ground of a known tile, `across`, changes when the tile next to
+// it is found. Until then its inks took that side for foreign, dry, roadless
+// and, under ice, frozen over.
+function planetGpuMapFoundShows(tile, across) {
+  if (!across) return false;
+  const water = isWater(tile);
+  return (across.owner != null && across.owner === tile.owner) || (hasRoad(across) && hasRoad(tile)) ||
+    (water ? !isWater(across) : Boolean(across.river_edges?.some(Boolean))) ||
+    (across.feature === "ice" && tile.feature !== "ice") || (across.feature === "volcanic_soil" && isVolcano(tile.feature));
+}
+
+// The cells to paint again when `tileKey` comes into sight or leaves it: its
+// own, and the water its cliffs stand in.
+function planetGpuMapSightTouches(map, tileKey, dirty) {
+  const index = map.cellIndex.get(tileKey), cell = map.cells[index];
+  if (index === undefined || !planetGpuMapSightShows(tileKey, cell)) return;
+  dirty.add(index);
+  TMAP.get(tileKey).cliff_edges?.forEach((cliff, side) => {
+    const foot = cliff ? map.cellIndex.get(cell.nbrs[side]) : undefined;
+    if (foot !== undefined) dirty.add(foot);
+  });
+}
+
+// Whether the painted ground of a cell looks different in and out of sight.
+// Only what `planetStrategicAlpha` fades there does: roads, coasts, cliffs,
+// rivers, ice, volcanic soil and fallout, each drawn by its own cell with that
+// cell's own sight. The terrain under them is dimmed by the graphics processor.
+function planetGpuMapSightShows(tileKey, cell) {
+  const tile = TMAP.get(tileKey);
+  if (!tile) return false;
+  if (hasRoad(tile) || tile.feature === "ice" || tile.feature === "volcanic_soil" || tile.fallout_until) return true;
+  if (tile.river_edges?.some(Boolean) || tile.cliff_edges?.some(Boolean)) return true;
+  return !isWater(tile) && cell.nbrs.some(neighbour => { const across = TMAP.get(neighbour); return across && isWater(across); });
+}
+
 // The six faces are painted and kept in squares of at most this many texels a
 // side (docs/VIEWER_SMOOTHNESS.md, "A zoom painted the whole globe in one
 // frame"): what is off the stage waits until it is on it, and a sharper ground
@@ -4218,14 +4389,23 @@ function planetGpuMapBakeLines(gl, map, frame) {
   const whole = !bake || bake.ground !== ground, settling = !whole && planetGpuMapSettling(map), started = performance.now();
   // Half as sharp while the camera moves: a quarter of the painting, so it is
   // ready while it is still of use. The sharp one follows when it stops.
-  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(map.maxCube, sharp / 2)) : sharp;
-  if (faceSize > map.maxCube) { planetGpuMapDropAhead(gl, map); return "zoomed past the bake"; }
+  // Six faces of 2048 are 134 MB with their smaller copies: a lean page, which
+  // is short of memory as a rule, goes over to the squares at half of that size.
+  const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
+  const sharp = planetGpuMapFaceSize(frame.radius), faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  // Sharper than six faces can be: the squares on the stage, by themselves.
+  // Until they are painted the faces there are serve, stretched.
+  const far = sharp > most;
+  map.closeOn = far && planetGpuClose(gl, map, frame, {ground, signature}, whole || frame.radius / bake.radius > PLANET_GPU_MAP_MOVING_STRETCH);
+  if (map.closeOn) { planetGpuMapDropAhead(gl, map); return ""; }
+  if (!far) planetGpuCloseIdle(gl, map);
+  if (far && whole) return "zoomed past the bake";
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
     if (!whole) {
       const drift = frame.radius / bake.radius;
-      const renew = bake.signature !== signature || (settling
+      const renew = far && !settling ? false : bake.signature !== signature || (settling
         ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1) && started - (bake.madeAt ?? -Infinity) > PLANET_GPU_MAP_MOVING_REBAKE_MS
         : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
       if (renew) {
@@ -4262,6 +4442,202 @@ function planetGpuMapBakeLines(gl, map, frame) {
   }
   return "";
 }
+// ---- Zoomed in, only the squares on the stage are kept --------------------
+//
+// Six faces sharp enough for a close view would take gigabytes, so past
+// PLANET_GPU_MAP_FACE_MAX the canvas used to ink every tile on the stage on
+// every frame (docs/VIEWER_SMOOTHNESS.md, "Zoomed in, the ground stays on the
+// graphics processor"). The stage holds a few dozen squares of such a face,
+// however close it is. They are painted by the same painters onto one sheet,
+// and the ground's shader asks a small table where on it each square is.
+const PLANET_GPU_CLOSE_IDLE_MS = 8000, PLANET_GPU_CLOSE_STRETCH = 2, PLANET_GPU_CLOSE_AHEAD_PX = 160;
+// The most squares a stage is given, a megabyte each. A screen of 1080 lines
+// asks for 30 to 40, one of four times the pixels for 90 to 175: past this
+// they are made coarser until they are no more than this.
+const PLANET_GPU_CLOSE_MOST = 96, PLANET_GPU_CLOSE_MOST_LEAN = 48;
+function planetGpuCloseSide(radius) {
+  return Math.max(2, Math.round(radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY / PLANET_GPU_CLOSE_PITCH));
+}
+// Nine points of a square, as directions.
+function planetGpuClosePoints(square) {
+  if (square.points) return square.points;
+  const {face, a, b, n} = square, points = square.points = [];
+  const axes = [planetGpuMapFaceCoords(face, 1, 0, 0), planetGpuMapFaceCoords(face, 0, 1, 0), planetGpuMapFaceCoords(face, 0, 0, 1)];
+  for (const down of [b, b + .5, b + 1]) for (const along of [a, a + .5, a + 1]) {
+    const s = Math.tan((along / n - .5) * Math.PI / 2), t = Math.tan((down / n - .5) * Math.PI / 2), long = Math.hypot(1, s, t);
+    points.push(axes.map(axis => (axis[0] + s * axis[1] + t * axis[2]) / long));
+  }
+  return points;
+}
+// Whether a square is on the stage, or within `margin` pixels of it.
+function planetGpuCloseShows(square, frame, margin = 0) {
+  const {right, up, out} = frame.basis;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, front = -1;
+  for (const p of planetGpuClosePoints(square)) {
+    const x = p[0] * right[0] + p[1] * right[1] + p[2] * right[2], y = p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+    front = Math.max(front, p[0] * out[0] + p[1] * out[1] + p[2] * out[2]);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (front < -.02) return false;
+  // How far the sphere can bulge past the nine points, and a tile's own bleed.
+  const pad = margin + 8 + frame.radius * .32 / (square.n * square.n), {centerX:cX, centerY:cY, radius:R} = frame;
+  return cX + x1 * R > -pad && cX + x0 * R < MAPW + pad && cY - y0 * R > -pad && cY - y1 * R < MAPH + pad;
+}
+function planetGpuCloseMake(gl, map, stage, want, radius) {
+  const across = Math.floor(map.maxClose / PLANET_GPU_CLOSE_SLOT), lean = typeof leanEffects === "function" && leanEffects();
+  if (!(across > 0)) return null;
+  const frame = {...stage, radius}, most = Math.min(lean ? PLANET_GPU_CLOSE_MOST_LEAN : PLANET_GPU_CLOSE_MOST, across * across), shown = side =>
+    planetGpuMapSquares(side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)).length;
+  let side = planetGpuCloseSide(radius), count = shown(side);
+  while (count > most && side > 2) count = shown(side = Math.max(2, Math.min(side - 1, Math.round(side * Math.sqrt(most / count)))));
+  // Some more than the stage holds, for those the turning globe brings.
+  const slots = Math.ceil(count * 1.25) + 5, columns = Math.min(across, Math.ceil(Math.sqrt(slots))), rows = Math.min(across, Math.ceil(slots / columns));
+  if (!count || columns * rows < count) return null;
+  const close = {...want, side, faceSize:side * PLANET_GPU_CLOSE_PITCH, radius, planet:map.planet, columns, rows,
+    places:new Map(), free:[], table:new Uint8Array(side * side * 24), tiles:state.map.tiles, turn:state.turn, visible:frame.visible};
+  for (let slot = columns * rows; slot--;) close.free.push(slot);
+  close.ink = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, close.ink);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage2D(gl.TEXTURE_2D, 3, gl.RGBA8, columns * PLANET_GPU_CLOSE_SLOT, rows * PLANET_GPU_CLOSE_SLOT);
+  close.where = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, close.where);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, side * 6, side);
+  return close;
+}
+function planetGpuCloseFree(gl, close) { if (close) { gl.deleteTexture(close.ink); gl.deleteTexture(close.where); } return null; }
+function planetGpuCloseDrop(gl, map) {
+  map.close = planetGpuCloseFree(gl, map.close); map.closeAhead = planetGpuCloseFree(gl, map.closeAhead); map.closeOn = false;
+}
+// Eight seconds without a close view and its memory goes back.
+function planetGpuCloseIdle(gl, map) {
+  if ((map.close || map.closeAhead) && performance.now() - map.closeUsedAt > PLANET_GPU_CLOSE_IDLE_MS) planetGpuCloseDrop(gl, map);
+}
+function planetGpuClosePut(close, square, slot) {
+  const at = (square.b * close.side * 6 + square.face * close.side + square.a) * 4;
+  close.table[at] = slot % close.columns; close.table[at + 1] = Math.floor(slot / close.columns); close.table[at + 3] = slot < 0 ? 0 : 255;
+  if (slot < 0) { close.free.push(close.places.get(square)); close.places.delete(square); } else close.places.set(square, slot);
+  close.moved = true;
+}
+// The part of a square a turn changed, or all of it, as a patch for its sheet.
+function planetGpuClosePatch(map, close, square, box = null) {
+  const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, slot = close.places.get(square);
+  const rect = {x0:Math.max(x, box ? box[0] : x), y0:Math.max(y, box ? box[1] : y),
+                x1:Math.min(x + PLANET_GPU_CLOSE_SLOT, box ? box[2] : Infinity), y1:Math.min(y + PLANET_GPU_CLOSE_SLOT, box ? box[3] : Infinity)};
+  return rect.x1 > rect.x0 && rect.y1 > rect.y0 ? {face:square.face, geometry:planetGpuMapFaceGeometry(map, close, square.face), rect,
+    at:[slot % close.columns * PLANET_GPU_CLOSE_SLOT + rect.x0 - x, Math.floor(slot / close.columns) * PLANET_GPU_CLOSE_SLOT + rect.y0 - y]} : null;
+}
+function planetGpuClosePaint(gl, map, close, patches, frame) {
+  if (!patches.length) return;
+  gl.bindTexture(gl.TEXTURE_2D, close.ink);
+  planetGpuMapPaintPatches(gl, map, patches, close.faceSize, 2 * close.faceSize / (Math.PI * close.radius), planetGpuMapPainterFrame(close, frame));
+  close.stale = true; PLANET_GPU_MAP_STATS.faceBakes += patches.length;
+}
+// Paint the squares of `list` that are not there yet, for `budget` ms, each in
+// the place of one that has left. Answers how many are still missing.
+function planetGpuCloseFill(gl, map, close, list, frame, budget, ahead = false) {
+  const started = performance.now(), missing = list.filter(square => !close.places.has(square));
+  let done = 0;
+  for (const square of missing) {
+    if (done && performance.now() - started > budget) break;
+    if (!close.free.length) for (const kept of [...close.places.keys()]) if (!planetGpuCloseShows(kept, frame, PLANET_GPU_CLOSE_AHEAD_PX)) planetGpuClosePut(close, kept, -1);
+    if (!close.free.length && !ahead) for (const kept of [...close.places.keys()]) if (!planetGpuCloseShows(kept, frame)) planetGpuClosePut(close, kept, -1);
+    if (!close.free.length) break;
+    planetGpuClosePut(close, square, close.free.pop());
+    planetGpuClosePaint(gl, map, close, [planetGpuClosePatch(map, close, square)], frame); done++;
+  }
+  return missing.length - done;
+}
+// What the turns since have changed on the squares there are.
+function planetGpuCloseChanges(gl, map, close, frame) {
+  if (close.tiles === state.map.tiles && close.turn === state.turn && (frame.spectator || close.visible === frame.visible)) return;
+  const dirty = planetGpuMapDirtyCells(map, close, frame), boxes = [], k = 2 * close.faceSize / (Math.PI * close.radius), half = close.faceSize / 2, small = [];
+  if (dirty.size) for (const square of [...close.places.keys()]) {
+    const {face} = square, geometry = planetGpuMapFaceGeometry(map, close, face), pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+    boxes[face] ||= [...dirty].map(index => geometry.byIndex.get(index)?.box).filter(Boolean).map(box => [
+      Math.floor(half + (box[0] - pad) * k), Math.floor(half + (box[1] - pad) * k), Math.ceil(half + (box[2] + pad) * k), Math.ceil(half + (box[3] + pad) * k)]);
+    const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER, y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
+    let all = null;
+    for (const box of boxes[face]) {
+      if (box[2] <= x || box[3] <= y || box[0] >= x + PLANET_GPU_CLOSE_SLOT || box[1] >= y + PLANET_GPU_CLOSE_SLOT) continue;
+      all = all ? [Math.min(all[0], box[0]), Math.min(all[1], box[1]), Math.max(all[2], box[2]), Math.max(all[3], box[3])] : box;
+    }
+    if (!all) continue;
+    if (!planetGpuCloseShows(square, frame)) { planetGpuClosePut(close, square, -1); continue; }   // painted again when it comes round
+    const patch = planetGpuClosePatch(map, close, square, all);
+    if (patch.rect.x1 - patch.rect.x0 < PLANET_GPU_CLOSE_SLOT / 2) small.push(patch); else planetGpuClosePaint(gl, map, close, [patch], frame);
+  }
+  planetGpuClosePaint(gl, map, close, small, frame);
+  close.tiles = state.map.tiles; close.turn = state.turn; close.visible = frame.visible;
+}
+// Whether the squares can serve this frame, once what they lack is painted.
+// Squares of another zoom are stretched until the camera stops, or until they
+// are twice too coarse; shrunk past half they would no longer cover the stage.
+// Then the faces serve, and where they cannot (`bare`: there are none, or none
+// near this zoom) the squares are all painted at once: a frame inked by the
+// canvas costs several times that.
+function planetGpuClose(gl, map, frame, want, bare, again = false) {
+  const started = performance.now();
+  map.closeUsedAt = started;
+  for (const kept of [map.close, map.closeAhead]) if (kept && (kept.ground !== want.ground || kept.planet !== map.planet)) { planetGpuCloseDrop(gl, map); break; }
+  let close = map.close;
+  const settling = planetGpuMapSettling(map);
+  const fits = (made, drift) => Boolean(made && made.signature === want.signature && Math.abs(frame.radius / made.radius - 1) <= drift);
+  const serves = () => Boolean(close && close.signature === want.signature && frame.radius / close.radius * PLANET_GPU_CLOSE_STRETCH >= 1);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  try {
+    if (fits(close, PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
+    else if (!settling || bare && !serves() || serves() && frame.radius / close.radius > PLANET_GPU_CLOSE_STRETCH) {
+      // Another zoom: a sheet of its own, a few squares a frame beside this one.
+      // With the camera drawing back and nothing else to show, one for a wider
+      // view than this: it will do for the rest of the way, or most of it.
+      if (map.closeAhead && !fits(map.closeAhead, settling ? .6 : PLANET_GPU_MAP_REBAKE_DRIFT)) map.closeAhead = planetGpuCloseFree(gl, map.closeAhead);
+      const ahead = map.closeAhead ||= planetGpuCloseMake(gl, map, frame, want, settling && bare && !serves() ? frame.radius / 1.5 : frame.radius);
+      if (!ahead) return false;
+      const left = planetGpuCloseFill(gl, map, ahead, planetGpuMapSquares(ahead.side * PLANET_GPU_MAP_SQUARE).filter(square => planetGpuCloseShows(square, frame)), frame, serves() ? PLANET_GPU_MAP_AHEAD_MS : bare ? Infinity : 3 * PLANET_GPU_MAP_AHEAD_MS);
+      if (left) gpuNeedsSettledPaint = true;
+      else { planetGpuCloseFree(gl, close); close = map.close = ahead; map.closeAhead = null; PLANET_GPU_MAP_STATS.fullBakes++; }
+    }
+    // A still globe gets no more frames by itself: ask for the sharp one.
+    clearTimeout(map.settles);
+    if (settling) map.settles = setTimeout(() => { gpuNeedsSettledPaint = true; }, PLANET_GPU_MAP_SETTLE_MS + 20);
+    if (!serves()) return false;
+    planetGpuCloseChanges(gl, map, close, frame);
+    const squares = planetGpuMapSquares(close.side * PLANET_GPU_MAP_SQUARE);
+    if (planetGpuCloseFill(gl, map, close, squares.filter(square => planetGpuCloseShows(square, frame)), frame, Infinity)) {
+      // Drawn back so far that the stage holds more of them than the sheet.
+      close.signature = "too few places"; gpuNeedsSettledPaint = true;
+      return bare && !again && planetGpuClose(gl, map, frame, want, bare, true);
+    }
+    // One of those about to come round, so that a drag finds them painted.
+    if (!close.stale && !map.closeAhead) planetGpuCloseFill(gl, map, close, squares.filter(square => planetGpuCloseShows(square, frame, PLANET_GPU_CLOSE_AHEAD_PX)), frame, 0, true);
+    if (close.stale) { gl.bindTexture(gl.TEXTURE_2D, close.ink); gl.generateMipmap(gl.TEXTURE_2D); close.stale = false; }
+    if (close.moved) {
+      gl.bindTexture(gl.TEXTURE_2D, close.where); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, close.side * 6, close.side, gl.RGBA, gl.UNSIGNED_BYTE, close.table);
+      close.moved = false;
+    }
+    return true;
+  } finally {
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
+  }
+}
+// The ground's shader is told of the squares, or given a texel of nothing.
+function planetGpuCloseBind(gl, ground, map) {
+  const close = map.closeOn ? map.close : null;
+  if (!map.closeNone) {
+    map.closeNone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, map.closeNone);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, map.marks);
+  }
+  gl.uniform1f(ground.at.uClose, close ? 1 : 0);
+  gl.uniform1f(ground.at.uCloseSide, close ? close.side : 1);
+  gl.uniform2f(ground.at.uCloseSheet, close ? close.columns * PLANET_GPU_CLOSE_SLOT : 1, close ? close.rows * PLANET_GPU_CLOSE_SLOT : 1);
+  gl.activeTexture(gl.TEXTURE0 + 2); gl.bindTexture(gl.TEXTURE_2D, close ? close.where : map.closeNone); gl.uniform1i(ground.at.uClosePlaces, 2);
+  gl.activeTexture(gl.TEXTURE0 + 3); gl.bindTexture(gl.TEXTURE_2D, close ? close.ink : map.closeNone); gl.uniform1i(ground.at.uCloseInk, 3);
+}
 // The first ground of a world: every face at once, or on a lean page those on
 // the stage.
 function planetGpuMapPaintFaces(gl, map, bake, frame, painter) {
@@ -4292,6 +4668,40 @@ function planetGpuMapPaintFaces(gl, map, bake, frame, painter) {
   return painted;
 }
 
+// A field is one of sixteen: four widths by four heights, tilts and crops. Side
+// by side they still differ, and those of one kind share a picture.
+function farmLot({pos}) {
+  return Math.floor(hash2(pos[0] * 23 + 3, pos[1] * 29 + 11) * 4) * 4 + Math.floor(hash2(pos[0] * 37 + 7, pos[1] * 13 + 5) * 4);
+}
+// Deals the pictures of a sheet to the tiles that are to have one. `looks` says
+// where the picture of each mark key is and how many tiles show it. One that
+// nobody shows any more is kept until its place is wanted: fog comes and goes
+// over the same tiles every turn. Answers what has yet to be painted.
+function planetGpuMapMarkDeal(marks, wanted) {
+  const {looks, slotOf, keyOf} = marks, now = new Map(), dirtyItems = [];
+  for (const item of wanted) now.set(item.tileKey, item.markKey);
+  let moved = 0;
+  for (const [tileKey, markKey] of keyOf) {
+    if (now.get(tileKey) === markKey) continue;
+    looks.get(markKey).uses--; keyOf.delete(tileKey); slotOf.delete(tileKey); moved++;
+  }
+  for (const item of wanted) {
+    if (keyOf.has(item.tileKey)) continue;
+    let look = looks.get(item.markKey);
+    if (!look) {
+      looks.set(item.markKey, look = {slot:planetGpuMapMarkPlace(marks), uses:0});
+      item.slot = look.slot; dirtyItems.push(item);
+    }
+    look.uses++; keyOf.set(item.tileKey, item.markKey); slotOf.set(item.tileKey, look.slot); moved++;
+  }
+  return {dirtyItems, moved};
+}
+function planetGpuMapMarkPlace(marks) {
+  if (marks.next < marks.capacity) return marks.next++;
+  for (const [markKey, look] of marks.looks) if (!look.uses) { marks.looks.delete(markKey); return look.slot; }
+  return marks.next++;                                    // never: a sheet has a place for every look
+}
+
 // The marks' sheet of another size or detail, made the same way: a row of
 // sprites at a time beside the sheet in use, which it then replaces. A mark
 // that changes meanwhile is put right by the turn's own update afterwards.
@@ -4305,12 +4715,13 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
   if (ahead && (ahead.signature !== want.signature || ahead.asked !== want.asked)) { planetGpuMapDropMarksAhead(gl, map); ahead = null; }
   if (!ahead) {
     ahead = map.marksAhead = {...want, slot:plan.size, atlas:plan.atlas, capacity:plan.capacity, context:map.markContext, stage,
-      slotOf:new Map(), keyOf:new Map(), free:[], next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
+      slotOf:new Map(), keyOf:new Map(), looks:new Map(), next:0, serial:(map.marks_?.serial || 0) + 1, fresh:false, texture:planetGpuMapTexture(gl, gl.TEXTURE_2D)};
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ahead.atlas, ahead.atlas, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
   // The first marks of a zoom from afar are missed until they are there.
   const budget = PLANET_GPU_MAP_AHEAD_MS * (map.marks_ && planetGpuMapSettling(map) ? 1 : 3);
-  const size = ahead.slot, columns = ahead.atlas / size, left = wanted.filter(item => !ahead.slotOf.has(item.tileKey));
+  const size = ahead.slot, columns = ahead.atlas / size, asked = new Map(wanted.map(item => [item.markKey, item]));
+  const left = [...asked.values()].filter(item => !ahead.looks.has(item.markKey));
   gl.bindTexture(gl.TEXTURE_2D, ahead.texture);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   let done = 0;
@@ -4321,7 +4732,7 @@ function planetGpuMapMarksAhead(gl, map, want, {wanted, plan, stage}, context) {
       map.markCanvas.width = row.length * size; map.markCanvas.height = size;
       row.forEach((item, at) => {
         planetGpuMapPaintMark(ahead, item, context, at * size, 0);
-        ahead.slotOf.set(item.tileKey, ahead.next + at); ahead.keyOf.set(item.tileKey, item.markKey);
+        ahead.looks.set(item.markKey, {slot:ahead.next + at, uses:0});
       });
       gl.texSubImage2D(gl.TEXTURE_2D, 0, column * size, Math.floor(ahead.next / columns) * size, gl.RGBA, gl.UNSIGNED_BYTE, map.markCanvas);
       ahead.next += row.length; done += row.length;
