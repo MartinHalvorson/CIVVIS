@@ -468,6 +468,8 @@ impl WonderPlacement {
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod vietnam_tests;
 
 impl Game {
     pub(crate) fn excavation_sites(&self, pid: usize) -> Vec<(Pos, String)> {
@@ -1462,7 +1464,7 @@ impl Game {
 
         if !skip_fresh {
             let player_civ = self.players[city.owner].civ.as_str();
-            let vietnam_specialty = player_civ == "Vietnam" && spec.specialty;
+            let vietnam_specialty = player_civ == "Vietnam" && spec.is_land_specialty();
             let gaul_specialty = player_civ == "Gaul" && spec.specialty;
             let has_foundations = !foundations.is_empty();
 
@@ -1742,7 +1744,7 @@ impl Game {
         let names = DistrictSiteNames::get();
         let player = &self.players[city.owner];
         let bits = self.player_tech_civic_bits(city.owner);
-        let vietnam_specialty = player.civ == "Vietnam" && spec.specialty;
+        let vietnam_specialty = player.civ == "Vietnam" && spec.is_land_specialty();
         let gaul_specialty = player.civ == "Gaul" && spec.specialty;
         let has_mining = self.has_tech_with_bits(city.owner, bits, names.mining);
         let has_bronze_working = self.has_tech_with_bits(city.owner, bits, names.bronze_working);

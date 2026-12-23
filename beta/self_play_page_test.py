@@ -21,6 +21,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -28,6 +29,9 @@ import urllib.request
 
 import self_play_page
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+import evidence_floor  # noqa: E402
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -430,14 +434,19 @@ class Repository(unittest.TestCase):
             "Around the default genome": "2026-08-24",
             "Continuous batches": "2026-08-25",
             "The batch rule": "2026-08-25",
-            "Hysteresis": "2026-09-09",
+            "A margin to change": "2026-09-09",
+            "Three sets of victories": "2026-12-12",
+            "The big cut": "2026-12-17",
+            "The evidence rule": "2026-12-22",
         })
         self.assertEqual([mark["date"] for mark in self.record["milestones"]], sorted(mark["date"] for mark in self.record["milestones"]))
-        # The three no report can date, each held to its document's sentence.
+        # The five no report can date, each held to its document's sentence.
         said = " ".join(SCREEN_DOC.split())
         self.assertIn(f"Since {self_play_page.BATCH_RULE} every default is decided by the batch rule", said)
         self.assertIn(f"A reselection has hysteresis (operator, {self_play_page.HYSTERESIS})", said)
         self.assertIn(f"was removed on {self_play_page.LEAGUE_RETIRED}", " ".join(LEAGUE_DOC.split()))
+        self.assertIn(f"**The big cut ({self_play_page.THE_CUT}).** Over that day and the next the pool went from 1,258 genes to 828.", said)
+        self.assertIn(f"**One floor decides** ({self_play_page.EVIDENCE_RULE}).", said)
         # What the league's genome was is its last champion's own file.
         champion = json.loads((ROOT / self_play_page.CHAMPION).read_text(encoding="utf-8"))
         self.assertEqual(marks["The league retires"]["note"],
@@ -450,8 +459,14 @@ class Repository(unittest.TestCase):
         # A note's figures are the ledger's.
         rules, shape = LEDGER["rules"], LEDGER["screen"]
         self.assertEqual(marks["The batch rule"]["note"], f"The last {rules['batch_rule_window']} batches decide every default.")
-        self.assertIn(f"above +{rules['retained_selection_min_average']} wins per 10,000 seats", marks["Hysteresis"]["note"])
-        self.assertIn(f"below −{-rules['retained_selection_off_below']}.", marks["Hysteresis"]["note"])
+        self.assertIn(f"above +{rules['retained_selection_min_average']} wins per 10,000 seats", marks["A margin to change"]["note"])
+        self.assertIn(f"below −{-rules['retained_selection_off_below']}.", marks["A margin to change"]["note"])
+        # The cut is what the reports either side of it drew from, and the
+        # evidence rule's games and margin are the rule's own.
+        self.assertRegex(marks["The big cut"]["note"], r"^The pool goes from 1,258 genes to 828\. ")
+        self.assertEqual((self_play_page.EVIDENCE_GAMES, 2.0), (evidence_floor.WINDOW_GAMES, evidence_floor.Z_BAR))
+        self.assertIn("The last 3 batches now only propose a change. It is made when the newest 200,000 games", marks["The evidence rule"]["note"])
+        self.assertIn(self_play_page.VICTORY_SETS, said)
         self.assertEqual(marks["One screen"]["note"],
                          f"{shape['players']} seats on Continents {shape['width']}×{shape['height']}, {shape['turns']} turns at Online speed, every victory open.")
         self.assertEqual(marks["Around the default genome"]["note"], "A gene on by default stays on 75% of the time; any other turns on 25%.")
@@ -560,7 +575,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["lines"], 2)
         self.assertGreater(seen["bars"], 60)
         self.assertEqual(seen["values"], [f"{totals['genes']:,} in the pool", f"{now['on']:,} on by default"])
-        self.assertEqual(seen["marks"], [mark["title"] for mark in self.record["milestones"]])
+        # The newest four changes of the format are open and numbered on the
+        # chart, over their own days; the others are under a fold.
+        titles = [mark["title"] for mark in self.record["milestones"]]
+        self.assertEqual(seen["marks"], titles[-4:] + titles[:-4])
         # Screens alone to begin with, the genome that ships now over them.
         self.assertEqual(seen["rows"], totals["screens"] + 1)
         changed = sum(any(row["genome"].get(key) for key in ("turned_on", "turned_off", "upgraded"))
@@ -570,9 +588,27 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["first"][1], "The genome that ships now")
         self.assertEqual(seen["first"][4], f"{now['on']:,}")
         newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
-        self.assertEqual(seen["second"][:5], [newest["date"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
+        self.assertEqual(seen["second"][:5], [newest["started"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
+
+    def test_the_newest_changes_of_the_format_are_numbered_on_the_chart_and_the_others_folded(self):
+        # Until 2026-12-23 the list ended on 2026-09-09: a pool that fell by
+        # a third in a day, and the rule that decides every default, were
+        # said nowhere.
+        for width in (1440, 390, 305):
+            self.section(width)
+            seen = self.dev.evaluate("""(() => { const box = document.getElementById("self-play"), svg = box.querySelector(".sp-plot svg");
+              const early = box.querySelector("[data-early]"), numbers = [...svg.querySelectorAll(".sp-mark-n")];
+              return {open: [...box.querySelectorAll("[data-marks] li")].map((li) => [li.querySelector(".sp-n").textContent, li.querySelector("b").textContent]),
+                early: [early.open, early.querySelectorAll("li").length, early.querySelectorAll(".sp-n").length],
+                numbers: numbers.map((n) => n.textContent), places: numbers.map((n) => n.getBoundingClientRect()).map((r) => [r.left, r.right])}; })()""")
+            titles = [mark["title"] for mark in self.record["milestones"]]
+            self.assertEqual(seen["open"], [[str(i + 1), name] for i, name in enumerate(titles[-4:])], width)
+            self.assertEqual(seen["early"], [False, len(titles) - 4, 0], width)
+            self.assertEqual(seen["numbers"], ["1", "2", "3", "4"], width)
+            for before, after in zip(seen["places"], seen["places"][1:]):
+                self.assertLess(before[1], after[0], width)
 
     def test_each_line_s_last_figure_stands_level_with_its_end(self):
         # "828 in the pool" stood over the line's peak of 1,290, as if it
@@ -715,6 +751,18 @@ class Drawn(unittest.TestCase):
         self.assertIn(f"Games {chain[-1]['games']:,}", said["before"])
         self.assertTrue(said["first"].startswith(chain[0]["date"]), said["first"])
         self.assertTrue(said["gone"])
+
+    def test_the_list_says_when_a_tournament_began_newest_first(self):
+        """The rows stand in the order they began. Until 2026-12-23 each said
+        the day its report was published: 94 of 206 said another day than
+        they were played on, and the days ran back and forth down the list."""
+        self.section(1440)
+        said = self.dev.evaluate("[...document.querySelectorAll('#self-play [data-tournaments] .sp-day')].map((td) => td.textContent)")
+        self.assertGreater(len(said), 100)
+        self.assertEqual([len(day) for day in said if len(day) not in (10, 16)], [])
+        self.assertEqual(said, sorted(said, reverse=True))
+        began = self.record["lanes"]["started"]
+        self.assertTrue(self.dev.evaluate("document.querySelector('#self-play [data-lanes-sub]').textContent").startswith(f"Batch of {began}, "))
 
     def test_no_window_hides_a_figure_of_a_tournament(self):
         # Until 2026-12-22 a phone's table was scrolled sideways for who won

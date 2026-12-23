@@ -429,3 +429,95 @@ fn ownership_reconciliation_does_not_reassess_other_cached_stages() {
         assert!(ai.sieges[&cid].taker.is_none());
     }
 }
+
+#[test]
+fn active_siege_member_protects_damage_budget_domination_besiegers() {
+    let (mut g, cid) = walled_city();
+    g.map_script = crate::setup::MapScript::LandOnly;
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    let target = g.cities[&cid].pos;
+    let post = at_distance(&g, cid, 2)
+        .into_iter()
+        .find(|pos| g.line_of_sight_from(*pos, target))
+        .expect("a firing tile");
+    let archer = g.spawn_unit("archer", 0, post);
+    let mut ai = AdvancedAi::targeting(crate::ai::VictoryTarget::Domination);
+    ai.enable_siege_positive_damage_budget();
+    ai.force_groups = vec![group(&g, archer, cid)];
+    ai.sieges.insert(
+        cid,
+        Siege {
+            stage: SiegeStage::Reduce,
+            taker: None,
+            entered: g.turn,
+            assessed: g.turn,
+            posts: BTreeMap::from([(archer, post)]),
+            short_since: None,
+        },
+    );
+    assert!(
+        ai.active_siege_member(&g, 0, archer),
+        "siege-positive-damage-budget on Domination must keep healthy siege members active"
+    );
+    // A distant reinforcement still marching outside the staging ring is not yet
+    // on a siege post and must retain full rotation/healing protection.
+    let far_pos = at_distance(&g, cid, STAGING_FAR + 2)[0];
+    let reinforcement = g.spawn_unit("archer", 0, far_pos);
+    ai.force_groups[0].units.push(reinforcement);
+    assert!(
+        !ai.active_siege_member(&g, 0, reinforcement),
+        "a distant reinforcement outside STAGING_FAR keeps full rotation and healing protection"
+    );
+    ai.victory_target = Some(crate::ai::VictoryTarget::Science);
+    assert!(
+        !ai.active_siege_member(&g, 0, archer),
+        "non-Domination lanes preserve conquest_gates_open so home defense stays in charge"
+    );
+}
+
+#[test]
+fn non_gun_staging_unit_refuses_lethal_shared_danger_step() {
+    let (mut g, cid) = walled_city();
+    g.map_script = crate::setup::MapScript::LandOnly;
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let city_pos = g.cities[&cid].pos;
+    let start = at_distance(&g, cid, STAGING_FAR + 2)[0];
+    let warrior = g.spawn_unit("warrior", 0, start);
+    g.units.get_mut(&warrior).unwrap().hp = 50;
+    let next = march_step(&g, warrior, city_pos, STAGING_FAR).expect("a staging march step");
+    // Place visible heavy enemy shooters in reach of `next` (within sight of
+    // `start`, range 2) so stepping onto `next` is lethal under shared-danger.
+    let mut placed = 0;
+    for pos in g.wring(next, 2) {
+        if placed == 3 {
+            break;
+        }
+        if g.wdist(pos, start) <= 2
+            && g.city_at(pos).is_none()
+            && g.unit_ids_at(pos).is_empty()
+            && g.map.get(pos).is_some()
+        {
+            g.spawn_unit("field_cannon", 1, pos);
+            placed += 1;
+        }
+    }
+    assert!(placed >= 2);
+    let mut ai = AdvancedAi::targeting(crate::ai::VictoryTarget::Domination);
+    ai.enable_siege_positive_damage_budget();
+    ai.enable_shared_danger();
+    assert!(ai.step_is_lethal(&g, 0, warrior, next));
+    let city = CityView::of(&g, cid).unwrap();
+    let plan = plan_against(&g, cid);
+    ai.siege_stage_step(&mut g, 0, warrior, &city, &plan);
+    assert_ne!(
+        g.units[&warrior].pos, next,
+        "a non-gun staging unit must not march onto a lethal tile under shared-danger"
+    );
+}
