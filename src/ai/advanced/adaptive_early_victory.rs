@@ -27,6 +27,7 @@ impl AdvancedAi {
             || self.victory_target.is_some()
             || self.forced_target_player.is_some()
             || g.world_era > 1
+            || self.production_first_holds_the_lane(g)
             || g.is_arena()
         {
             return;

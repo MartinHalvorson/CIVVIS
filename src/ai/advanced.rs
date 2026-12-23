@@ -6662,6 +6662,8 @@ pub struct AdvancedAi {
     /// border tile of two or more Production beside a city working a poorer
     /// one. See `advanced/gold_buys_the_production_tile.rs`. Off by default.
     gold_buys_the_production_tile: bool,
+    /// `production-first`. See `advanced/production_first.rs`. Off by default.
+    production_first: bool,
     /// `korea-mines-beside-the-seowon`: Korea's Builders price a Mine +1
     /// Science and a Farm +1 Food per adjacent own Seowon (Three Kingdoms).
     /// See `advanced/korea_mines_beside_the_seowon.rs`. Off by default.
@@ -10333,6 +10335,8 @@ mod gold_buys_the_opening_builder;
 /// beside a city working a poorer one. See
 /// `advanced/gold_buys_the_production_tile.rs`.
 mod gold_buys_the_production_tile;
+/// `production-first`: see `advanced/production_first.rs`.
+mod production_first;
 /// `good-land-lifts-the-city-target`: the city target rises to at most twelve
 /// for good seats the empire can hold. See
 /// `advanced/good_land_lifts_the_city_target.rs`.
@@ -23655,6 +23659,7 @@ impl AdvancedAi {
         // turn, and the ground its soldiers hold. Exact no-op with the gene
         // off.
         self.observe_fresh_wars(g, pid);
+        self.production_first_leans_the_citizens(g, pid);
         self.observe_prophet_offer(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See

@@ -343,7 +343,10 @@ impl AdvancedAi {
                 }
                 _ => None,
             };
-            let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
+            let production_technology_goal = self
+                .production_first_tech_goal(g, pid)
+                .map(Name::new)
+                .or_else(|| self.named_production_technology_goal(g, pid, plan));
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
             // `education-follows-the-library`: `None` with the gene off. See
             // `research/domination_education.rs`.
