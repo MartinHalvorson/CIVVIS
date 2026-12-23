@@ -3308,3 +3308,28 @@ processor and every stroke on the page's canvas was compared, and the only ones 
 are lines that lay off the stage. Not measured: a browser, or a game on the site.
 
 `beta/tiles_in_view_test.py` holds this shorter list to the canvas's own placing.
+
+## Yields made every layer go over every tile (2026-12-23)
+
+Over the graphics processor's globe the page goes over a few hundred tiles on each
+frame, those its own layers need (`planetGpuMapOverlayCells`). With yields shown it went
+over every tile in view, some 1,700, and so did the wonders, the line round what is in
+sight and the rest. A city's screen did it too, for that city's thirty tiles.
+
+The yields go over the tiles that show some by themselves now (`showing`, in the yields'
+sheet, app_setup.js), and the other layers keep the short list. What a tile shows is
+still worked out when it comes into view, once a state; one that shows nothing is not
+placed again. With a city's screen open only that city's tiles are looked at. A chart, a
+lens that needs every tile and `?fx=full` are as they were.
+
+Measured as in the section above, 150 to 200 frames a run, before and after in turn:
+
+| the page's whole map frame, a turning globe on the 4 GB laptop | before | after |
+|---|---|---|
+| yields on, the whole world, three runs | 10.4, 10.4, 10.3 ms | 6.2, 6.6, 5.0 ms |
+| yields on, zoomed in, six runs | 4.5, 3.9, 3.6, 3.4, 3.4, 4.0 ms | 1.9, 3.0, 2.6, 2.7, 2.4, 3.3 ms |
+| a city's screen, zoomed in, six runs | 4.0, 3.0, 3.0, 3.5, 2.2, 3.1 ms | 2.5, 1.9, 1.8, 2.0, 3.3, 2.1 ms |
+
+What is drawn is the same: over 100 settled frames of each of six views, everything sent
+to the graphics processor and every stroke and stamp on the page's canvas was compared,
+and nothing differs but the order. Not measured: a browser, or a game on the site.
