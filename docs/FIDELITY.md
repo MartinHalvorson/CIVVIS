@@ -447,7 +447,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
-| `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ |
+| `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
 | `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all |
 | `BonusMinorStartingUnits` (8 gated rows) | 2 Warriors, +1/rung from Emperor | ✅ exact, but **in code**, not in the ladder |
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
@@ -588,8 +588,8 @@ is worth the whole technology like any other.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **150 of Gathering Storm's 212 individuals**
-(65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **181 of Gathering Storm's 212 individuals**
+(150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -615,7 +615,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 150.
+and **are** audited — the audit reports 0 divergent fields.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -629,10 +629,9 @@ Depth is worth more than per-individual completeness *because* of the Faith
 conversion above: an individual who delivers half their kit still keeps the
 class earning Great People, while a missing one turns the whole class's output
 into Faith. Where only part of a kit is modelled, the missing part is a row in
-the triage table below — Douglas MacArthur pays his 1 Oil per turn but not his
-free Tank; Ferdinand Magellan pays his 300 Gold but not the luxury under his
-feet; Alfred Nobel grants his Modern/Atomic Eureka but not his 100 Great
-Person points.
+the triage table below — Ferdinand Magellan pays his 300 Gold but not the
+luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
+his 100 Great Person points.
 
 ### How a Great Scientist picks Eurekas
 
@@ -715,43 +714,69 @@ block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
 expansions alone would misclassify people supplied by the packs.
 
-### The 62 remaining individuals
+### What a person hands over, and the speed of the game (2026-12-23)
 
-Grouped by the one thing each would need. This is the follow-up work; the
-count in each row is how many individuals that one predicate would unlock.
+Of the people on offer in 60 logged games, the roster did not know 55% of the
+Engineers, 50% of the Generals, 44% of the Admirals, 29% of the Merchants and
+19% of the Scientists. #8788 adds 31 of them. `gifts` on a row names what an
+amount cannot: a unit (the owner's own version, with its first promotion where
+`Experience` is -1), buildings, and the district the person retires in. The code is `src/game/great_people/gifts.rs`; what lasts is in
+`LASTING_EFFECTS`.
+
+Eleven people already here gave a stand-in and now give what they ship:
+
+| person | gave | gives |
+|---|---|---|
+| Jakob Fugger | 240 Gold | 200 Gold (and his 2 Envoys, as before) |
+| Adam Smith | 420 Gold | 500 Gold, 1 Governor title |
+| Melitta Bentz | a Trade Route | and 25% more Tourism over Trade Routes |
+| Joan of Arc | a promotion | a Relic |
+| John Monash | an Army | a promotion |
+| Dwight Eisenhower | an Army | 5% Production toward military units |
+| Douglas MacArthur | 1 Oil a turn | and a Tank |
+| Ahmad Shah Massoud | an Army | a Modern AT |
+| Chester Nimitz | an Armada | a Submarine, 1 Oil a turn, 20% toward naval raiders |
+| Clancy Fernando | an Armada | a naval promotion |
+| Carl Sagan | 4 Science a Research Lab | 3,000 Production into a Space Race project |
+
+**One-time grants follow the game's speed.** Their rows are marked
+`ScaleByGameSpeed`, and the logs are all Online, which halves them: Adam
+Smith's and John Jacob Astor's 500 Gold paid 250, Piero de' Bardi's 200 paid
+100, and Imhotep's 175 took Angkor Wat from 152 to 306 with 67 of the city's
+own. The simulator paid the full amount at every speed.
+
+`KeepOverflow` is 0 on every Production row, and Sergei Korolev and Carl Sagan
+lose what the project does not need. A Wonder Engineer keeps it: both charges
+fire at once here, where a player would carry the second to another Wonder.
+
+Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
+seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
+unit its owner can train, without the +1 Movement; bonus-experience abilities
+are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
+her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
+slots, and the district slot of Bi Sheng and Ada Lovelace.
+
+### The 31 remaining individuals
+
+Grouped by the one thing each would need.
 
 | engine surface still needed | n | individuals |
 |---|---:|---|
-| **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez (com), Antonio Jose de Sucre (com), Gregor MacGregor (com), Santiago Marino (com), Mariano Montilla (com), Antonio Narino (com), Francisco de Paula Santander (com), Manuel Piar (com), Jose Felix Ribas (com), Rafael Urdaneta (com) |
-| A free unit of a named type, placed on the person's tile or in a city | 9 | Gustavus Adolphus (gen), Rani Lakshmibai (gen), Samori Toure (gen), Dandara (gen), Tupac Amaru (gen), Francis Drake (adm), Yi Sun-sin (adm), Franz von Hipper (adm), Hanno the Navigator (adm) |
-| Tourism from trade routes, adjacency or Great Works | 3 | Sarah Breedlove (mer), Kenzo Tange (eng), Mary Leakey (sci) |
-| A named unit ability or aura (flanking, plunder, healing, ocean travel, capture) | 4 | Georgy Zhukov (gen), Rajendra Chola (adm), Leif Erikson (adm), Boudica (gen) |
-| One free promotion for a **naval** unit (`land_unit_promotion_level` has no sea counterpart) | 4 | Artemisia (adm), Himerios (adm), Laskarina Bouboulina (adm), Sergei Gorshkov (adm) |
-| A free building outside the Library/University families | 3 | James of St. George (eng), James Watt (eng), Giovanni de' Medici (mer) |
-| A one-off yield that is not Gold (Faith, Science, Culture) | 3 | Colaeus (mer), Hildegard of Bingen (sci), Margaret Mead (sci) |
-| An extra district slot, or extra regional-building range | 3 | Bi Sheng (eng), Ada Lovelace (eng), Joseph Paxton (eng) |
-| City Loyalty per turn | 3 | Aethelflaed (gen), Jose de San Martin (gen), Sudirman (gen) |
-| One-time Space Race production | 1 | Sergei Korolev (eng) |
-| A Corporation product granted to a city — `resources.json` already carries Toys, Cosmetics, Jeans and Perfume as virtual luxuries, so this is the grant, not the resource | 2 | John Spilsbury (mer), Helena Rubinstein (mer) |
-| An adjacent-terrain or adjacent-feature yield paid on activation | 2 | Galileo Galilei (sci), Janaki Ammal (sci) |
-| City Appeal | 2 | Alvar Aalto (eng), Charles Correa (eng) |
-| Every Eureka in one era, or a free technology | 2 | Abdus Salam (sci), Grace Hopper (adm) |
+| **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel Piar, Jose Felix Ribas, Rafael Urdaneta |
+| Something one city keeps: Loyalty a turn, Appeal, Housing and Amenities, regional range, a district slot | 8 | Aethelflaed, Jose de San Martin, Sudirman (gen); Alvar Aalto, Charles Correa, Jane Drew, Joseph Paxton (eng); Ibn Khaldun (sci) |
+| A named unit ability or aura (flanking, naval combat, ocean travel, capture) | 4 | Georgy Zhukov, Boudica (gen); Rajendra Chola, Leif Erikson (adm) |
+| A Corporation product granted to a city | 2 | John Spilsbury, Helena Rubinstein (mer) |
 | Suzerainty over, or absorption of, a city-state | 2 | Matthew Perry (adm), Stamford Raffles (mer) |
-| War weariness | 2 | Trung Trac (gen), Joaquim Marques Lisboa (adm) |
+| Units on enemy districts | 1 | Tupac Amaru (gen) |
+| Tourism from adjacency | 1 | Kenzo Tange (eng) |
 | A culture bomb trigger | 1 | Mimar Sinan (eng) |
 | Aerodrome air slots | 1 | Marina Raskova (gen) |
 | Buying out the wonder under construction | 1 | Shah Jahan (eng) |
-| Diplomatic visibility | 1 | Mary Katherine Goddard (mer) |
-| Governor titles | 1 | Irene of Athens (mer) |
-| Housing and Amenities from a Great Person in one city | 1 | Jane Drew (eng) |
-| Yields scaled by a city's Happiness, and district Housing/Amenities | 1 | Ibn Khaldun (sci) |
 
-Two entries in that table would also **correct** individuals CIVVIS already
-ships under a substituted effect: Jane Drew's row is the housing/amenity
-primitive John Roebling actually has in Gathering Storm (CIVVIS pays him
-`wonder_production: 1000`), and the regional-range row is Nikola Tesla's real
-ability (CIVVIS pays him `wonder_production: 750`). Building either predicate
-should re-check the incumbent at the same time.
+Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
+and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
+(Loyalty), Levi Strauss and Estee Lauder (products), Charles Darwin (Science
+from a natural wonder).
 
 ### The roster is drawn by (era, id), and adding rows moves two draws
 
@@ -768,10 +793,10 @@ Adding 82 rows moves exactly two first draws:
 | scientist | `hypatia` (classical) | `aryabhata` | `aryabhata` < `euclid` < `hypatia` < `zhang_heng`, all four Classical |
 | artist | `donatello` (renaissance) | `andrey_rublev` | `andrey_rublev` < `donatello`, both Renaissance |
 
-Every other class keeps its opening pick: `bhasa` (writer), `confucius`
-(prophet), `hannibal_barca` (general), `gaius_duilius` (admiral), `imhotep`
-(engineer), `marcus_licinius_crassus` (merchant), `antonio_vivaldi`
-(musician). No ordering keeps all draws stable — a longer queue is the point of
+Every other class kept its opening pick: `bhasa` (writer), `confucius`
+(prophet), `hannibal_barca` (general), `antonio_vivaldi` (musician). #8788
+moved three more: `artemisia` ahead of `gaius_duilius`, `bi_sheng` of `imhotep`
+and `colaeus` of `marcus_licinius_crassus`. No ordering keeps all draws stable — a longer queue is the point of
 the change — and there is no tie-break available that would preserve them
 without inventing a rule Firaxis does not ship.
 
@@ -793,8 +818,8 @@ being rebuilt, and `Game::set_used_great_people` sets the same counters native
 recruitment adds to (`LASTING_EFFECTS`). One-time gifts (Eurekas, buildings,
 Gold, envoys) are not repeated: the host's own readings already hold them.
 
-Still missing: people not in `data/great_people.json`. James Watt (+2
-Production on every Factory) was used in 4 of those 65 games.
+James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
+the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
 ### ⚠ The recruitment choosers, and the belief-chooser shape
 
@@ -1324,6 +1349,34 @@ gives Ecstatic a +10% yield bonus where `Happinesses.NonFoodYieldModifier`
 ships +20. Both readings were used to "correct" already-correct engine code.
 Cite a table and a column, not a sentence.
 
+## Closed: villages, camps and kills pay by game speed
+
+2026-12-23, from 60 logged Online games: our Gold and Faith before and after
+each reward. Online pays half, and the half is rounded down. The simulator paid
+the Standard amount at every speed, except for God of War.
+
+| reward | Standard | logged at Online |
+|---|---|---|
+| Village Gold | 40 / 75 / 120 | 20, 37 (no 120 seen) |
+| Village Faith | 20 / 60 / 100 | 10, 30 (no 100 seen) |
+| Village strategic resources | 20 | 10 Iron, twice |
+| Camp, Prince / King / Emperor / Immortal / Deity | 50 / 45 / 40 / 35 / 30 | 25 / 22 / 20 / 17 / 15 |
+| Kill, 50% of the dead unit's Strength | Galley 15, Musketman 27.5 | 7, 13 |
+
+A kill's percentage is of the base Strength the host shows for the dead unit in
+that fight, not the number on its card. That explains 36 of 36 logged kills: a
+three-unit Artillery Army counts 77, a Battleship Fleet 70, and a Courser or
+Warrior killed at sea its era's embarked Strength, 35 and 15. Terrain, wounds
+and promotions do not count. `Game::strength_a_kill_pays_on` is that number and
+`Game::one_time_yield` the speed and rounding. Native Conquest and the Boarding
+and Trehsool Mukh promotions use the same modifier effect as God of War, so
+they follow it; no log shows them.
+
+Paid in full, as before: Favor, experience, Envoys and Governor titles, which
+carry no speed marker. Initiation Rites' 50 Faith carries none either, and no
+logged seat of ours has held it. Not modelled: Julius Caesar's 300 to 700 Gold
+for a captured city and Gorgo's Culture for kills.
+
 ## Closed: Barbarian camps belong to their tribes
 
 `Base/Assets/Gameplay/Data/Barbarians.xml` ships three tribes: `TRIBE_NAVAL`
@@ -1421,6 +1474,27 @@ from a unit ten or more points stronger and lost 0.08 units a blow; it now
 takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
+
+## Measured: England, Workshop of the World (2026-12-23)
+
+From the rows of `TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`, read against one
+live game led by Victoria (Age of Steam).
+
+| Rule | Shipped | Ours before | Seen in the game |
+|---|---|---|---|
+| Production toward buildings | +20%, Industrial Zone only | +20%, every building | not logged |
+| A powered building | 4 more of each yield Power adds | nothing | Factory 3 dark, 10 powered (3 + 3 + 4) |
+| Iron and Coal | 2 more a source | nothing | first Iron source 4, a Mine 4 more; Coal under a district 5 |
+| Military Engineer | twice as fast, 2 more charges | 40% of a district for each charge | not logged |
+| A charge on a district | 20% (`District_BuildChargeProductions`) | 20%, England 40% | not logged |
+| Victoria, Age of Steam | +10% Production for each of Workshop, Factory, Power Plant | nothing | yes, by the city's own "+N% from Modifiers" |
+
+A simulated England is led by the other Victoria, so Age of Steam applies on
+the live board alone. Her +2 Production on strategic resources is not modelled:
+the live board reads each plot's yield from the host.
+
+The gap between our city yields and the host's over her logged game falls from
+248 to 45.
 
 ## Resolved: buying a tile with Gold
 
@@ -2173,7 +2247,7 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | Desert Folklore | Holy Sites +1 Faith per adjacent Desert | `PANTHEON_HOLY_SITE_ADJACENCY`, one loop in `district_adjacency` |
 | Dance of the Aurora | …per adjacent Tundra | same predicate, second row |
 | Sacred Path | …per adjacent Rainforest | same predicate, third row |
-| God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site | `kill_rewards`, beside the identical promotion arm |
+| God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
 | God of Healing | +30 healing on and beside your own Holy Site | `pantheon_holy_site_heal`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
 | City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |

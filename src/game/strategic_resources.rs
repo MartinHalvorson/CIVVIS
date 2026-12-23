@@ -118,6 +118,18 @@ impl Game {
                 }))
     }
 
+    /// `TRAIT_ACCUMULATE_MORE_COAL` and `_IRON`: 2 more from each source
+    /// England works, one under a district or a City Center included.
+    #[inline]
+    fn england_source_bonus(&self, pid: usize, resource: Name, names: &StrategicNames) -> f64 {
+        if (resource == names.iron || resource == names.coal) && self.players[pid].civ == "England"
+        {
+            2.0
+        } else {
+            0.0
+        }
+    }
+
     /// A strategic resource under a district accumulates as if it were
     /// improved, from the turn the district is placed until it is pillaged.
     /// Only one placed before the resource was revealed can stand on it. See
@@ -342,13 +354,10 @@ impl Game {
         } else {
             0.0
         };
-        let great_person = if resource == names.oil && !player.counters.rules().is_empty() {
-            player
-                .counters
-                .rules()
-                .get("great_person:oil_per_turn")
-                .copied()
-                .unwrap_or(0) as f64
+        let great_person = if resource == names.oil {
+            self.great_person_bonus(pid, "great_person:oil_per_turn")
+        } else if resource == names.coal {
+            self.great_person_bonus(pid, "great_person:coal_per_turn")
         } else {
             0.0
         };
@@ -357,7 +366,7 @@ impl Game {
         } else {
             0.0
         };
-        improved * (base + extra)
+        improved * (base + extra + self.england_source_bonus(pid, resource, names))
             + government_bonus
             + governor_accumulation
             + spaceport
@@ -713,13 +722,10 @@ impl Game {
             } else {
                 0.0
             };
-            let great_person = if resource == names.oil && !player.counters.rules().is_empty() {
-                player
-                    .counters
-                    .rules()
-                    .get("great_person:oil_per_turn")
-                    .copied()
-                    .unwrap_or(0) as f64
+            let great_person = if resource == names.oil {
+                self.great_person_bonus(pid, "great_person:oil_per_turn")
+            } else if resource == names.coal {
+                self.great_person_bonus(pid, "great_person:coal_per_turn")
             } else {
                 0.0
             };
@@ -731,7 +737,8 @@ impl Game {
             } else {
                 0.0
             };
-            out[i] = improved[i] * (base[i] + extra)
+            out[i] = improved[i]
+                * (base[i] + extra + self.england_source_bonus(pid, resource, names))
                 + government_bonus
                 + governor_accumulation[i]
                 + spaceport

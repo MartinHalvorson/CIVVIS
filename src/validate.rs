@@ -827,6 +827,30 @@ fn people(check: &mut Check) {
         if spec.charges == 0 && spec.effects.is_empty() {
             check.warn(&subject, "has no charges and no effects");
         }
+        if let Some(gifts) = &spec.gifts {
+            let rules = check.rules;
+            for (named, known) in [
+                (
+                    &gifts.district,
+                    gifts
+                        .district
+                        .is_none_or(|n| rules.districts.contains_key(n)),
+                ),
+                (
+                    &gifts.unit,
+                    gifts.unit.is_none_or(|n| rules.units.contains_key(n)),
+                ),
+            ] {
+                if let Some(name) = named.filter(|_| !known) {
+                    check.error(&subject, format!("gives {name:?}, which no rule defines"));
+                }
+            }
+            for &building in &gifts.buildings {
+                if !rules.buildings.contains_key(building) {
+                    check.error(&subject, format!("gives an unknown building {building:?}"));
+                }
+            }
+        }
     }
 
     for (id, spec) in &check.rules.governors.clone() {
@@ -847,7 +871,7 @@ fn people(check: &mut Check) {
     // engine that reads it, or the civilization silently has no ability at
     // all — a misspelt key is indistinguishable from a fair one until someone
     // measures a whole game against the note in the ruleset.
-    const CIV_EFFECTS: [&str; 40] = [
+    const CIV_EFFECTS: [&str; 42] = [
         "city_food",
         "city_production",
         "city_gold",
@@ -857,6 +881,8 @@ fn people(check: &mut Check) {
         "unit_production_pct",
         "settler_production_pct",
         "building_production_pct",
+        "industrial_zone_building_production_pct",
+        "military_engineer_production_pct",
         "district_production_pct",
         "encampment_district_production_pct",
         "holy_site_district_production_pct",

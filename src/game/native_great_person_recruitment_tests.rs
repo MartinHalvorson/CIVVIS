@@ -18,12 +18,9 @@ fn recruit(game: &mut Game, kind: &str) -> Result<(), String> {
 
 #[test]
 fn native_gp_unknown_merchant_does_not_pay_crassus_gold() {
-    let mut game = native_offer("merchant", "sarah_breedlove");
-    assert!(!game.rules.great_people.contains_key("sarah_breedlove"));
-    assert_eq!(
-        game.current_great_person("merchant").unwrap().0,
-        "marcus_licinius_crassus"
-    );
+    let mut game = native_offer("merchant", "stamford_raffles");
+    assert!(!game.rules.great_people.contains_key("stamford_raffles"));
+    assert_eq!(game.current_great_person("merchant").unwrap().0, "colaeus");
     assert!(game.legal_actions(0).iter().any(|action| matches!(
         action, Action::RecruitGreatPerson { kind } if kind == "merchant"
     )));
@@ -41,7 +38,7 @@ fn native_gp_unknown_merchant_does_not_pay_crassus_gold() {
     assert!(game.retired_great_people.is_empty());
     assert_eq!(
         game.live_great_person_offer_individual(0, "merchant"),
-        Some("sarah_breedlove")
+        Some("stamford_raffles")
     );
     assert!(!game.great_person_class_offered_now(0, "merchant"));
 }
@@ -213,6 +210,7 @@ fn native_gp_headless_merchant_keeps_immediate_retirement() {
     let mut game = native_offer("merchant", "masaru_ibuka");
     game.players[0].live_great_person_offers = None;
     game.players[0].live_great_person_offer_individuals.clear();
+    game.retired_great_people.insert("colaeus".into());
     recruit(&mut game, "merchant").unwrap();
     assert_eq!(game.players[0].gold, 380.0);
     assert_eq!(game.players[0].great_people, ["marcus_licinius_crassus"]);
