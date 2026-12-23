@@ -43,6 +43,7 @@
 //! `docs/PRODUCTION_FIRST.md`; `production_curve` is the instrument.
 
 use super::*;
+pub(super) use crews::Job;
 use returns::Works;
 
 mod crews;

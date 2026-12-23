@@ -286,7 +286,7 @@ fn a_builder_works_its_way_through_the_jobs() {
         Some(best.at),
         "nothing pays more a turn than the best job underfoot"
     );
-    let mut bound = ai.clone();
+    let mut bound = armed();
     bound.builder_targets.insert(u32::MAX, best.at);
     assert_eq!(
         bound.production_first_job(&game, 0, uid).map(|job| job.at),

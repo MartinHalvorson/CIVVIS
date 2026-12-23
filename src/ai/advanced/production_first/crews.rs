@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::OnceCell;
 
 /// How far from its city a citizen works.
 const WORK_RADIUS: i32 = 3;
@@ -28,7 +29,7 @@ const STRATEGIC: f64 = 1.0;
 
 /// A tile a Builder could improve, the best improvement for it and its gain.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Job {
+pub(in crate::ai::advanced) struct Job {
     pub(super) at: Pos,
     pub(super) lay: Name,
     pub(super) gain: f64,
@@ -48,20 +49,28 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
             held.extend(tile.resource);
         }
     }
-    let mut cheered: Vec<f64> = cities
-        .iter()
-        .map(|cid| returns::cheer(g, *cid, 1.0, returns::LEARNING))
-        .collect();
-    cheered.sort_by_shared(|a, b| b.total_cmp(a));
-    let luxury: f64 = cheered.iter().take(LUXURY_REACH).sum();
+    // Read only for a tile that needs them: most steps price neither.
+    let luxury = OnceCell::new();
+    let cheered = || -> f64 {
+        let mut cheered: Vec<f64> = cities
+            .iter()
+            .map(|cid| returns::cheer(g, *cid, 1.0, returns::LEARNING))
+            .collect();
+        cheered.sort_by_shared(|a, b| b.total_cmp(a));
+        cheered.iter().take(LUXURY_REACH).sum()
+    };
     let mut found = Vec::new();
     for cid in &cities {
         let city = &g.cities[cid];
-        let worked = &g.city_citizen_plan(*cid).worked_tiles;
-        let poorest = worked
-            .iter()
-            .map(|pos| price(g.workable_tile_yields(*pos)))
-            .fold(f64::INFINITY, f64::min);
+        let plan = OnceCell::new();
+        let worked = || &plan.get_or_init(|| g.city_citizen_plan(*cid)).worked_tiles;
+        let poorest = OnceCell::new();
+        let find_poorest = || {
+            worked()
+                .iter()
+                .map(|pos| price(g.workable_tile_yields(*pos)))
+                .fold(f64::INFINITY, f64::min)
+        };
         for pos in &city.owned_tiles {
             let tile = &g.map.tiles[pos];
             if g.wdist(city.pos, *pos) > WORK_RADIUS
@@ -77,7 +86,7 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                 let deposit = &g.rules.resources[&kind];
                 match deposit.class.as_str() {
                     _ if deposit.improvement != lay.as_str() => 0.0,
-                    "luxury" => luxury,
+                    "luxury" => *luxury.get_or_init(cheered),
                     "strategic" => STRATEGIC,
                     _ => 0.0,
                 }
@@ -87,13 +96,14 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
                 .into_iter()
                 .map(|lay| {
                     let adds = price(g.improvement_yield_change(pid, *pos, lay));
-                    let collected = if worked.contains(pos) {
+                    let collected = if worked().contains(pos) {
                         adds
                     } else {
                         // A citizen moves here once it beats the poorest tile.
-                        (price(g.workable_tile_yields(*pos)) + adds - poorest)
-                            .max(0.0)
-                            .min(adds)
+                        (price(g.workable_tile_yields(*pos)) + adds
+                            - poorest.get_or_init(find_poorest))
+                        .max(0.0)
+                        .min(adds)
                     };
                     let housing = 0.5 * g.rules.improvements[&lay].housing;
                     Job {
@@ -148,7 +158,21 @@ fn best_run(
 
 impl AdvancedAi {
     /// The job Builder `uid` should do or walk to next.
-    pub(super) fn production_first_job(&self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
+    ///
+    /// The jobs are listed once a turn and again after each one done: listing
+    /// them asks every city where its citizens stand, and a Builder's step
+    /// does not change the answer.
+    pub(super) fn production_first_job(&mut self, g: &Game, pid: usize, uid: u32) -> Option<Job> {
+        let listed = match self.production_first_jobs.take() {
+            Some((turn, listed)) if turn == g.turn => listed,
+            _ => jobs(g, pid),
+        };
+        let job = self.production_first_pick(g, pid, uid, &listed);
+        self.production_first_jobs = Some((g.turn, listed));
+        job
+    }
+
+    fn production_first_pick(&self, g: &Game, pid: usize, uid: u32, listed: &[Job]) -> Option<Job> {
         let unit = &g.units[&uid];
         let here = unit.pos;
         let avoided = self
@@ -169,8 +193,9 @@ impl AdvancedAi {
         let walk = Self::settle_sooner_walk_flood(g, uid, SEARCH);
         let moves = g.unit_max_moves(uid).max(1.0);
         // Each job with the turn it would be done on.
-        let mut open: Vec<(f64, Job)> = jobs(g, pid)
-            .into_iter()
+        let mut open: Vec<(f64, Job)> = listed
+            .iter()
+            .copied()
             .filter(|job| !taken.contains(&job.at))
             .filter(|job| {
                 reach
@@ -220,6 +245,7 @@ impl AdvancedAi {
             return Some(self.builder_step_toward_job(g, pid, uid, job.at));
         }
         self.builder_targets.remove(&uid);
+        self.production_first_jobs = None;
         g.apply(
             pid,
             &Action::Improve {
