@@ -690,6 +690,23 @@ impl AdvancedAi {
         } else {
             priorities
         };
+        // SCRATCH `byprice`: after the first two Apostles of the game, buy whichever spreader moves more
+        // pressure per Faith at today's quotes; save for nothing, and let no cap hold a payable Missionary.
+        let by_price = offensive
+            && crate::game::scratch_gift::active("byprice", g.turn)
+            && g.is_handicap_exempt(pid)
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && g.previous_unit_copies(pid, "apostle") >= 2;
+        let by_price_missionary = by_price
+            && self
+                .religion_seat_apostle_price(g, pid, &religion)
+                .is_none_or(|apostle| {
+                    g.player_city_ids(pid)
+                        .into_iter()
+                        .filter_map(|cid| g.unit_purchase_cost(pid, cid, "missionary", "faith"))
+                        .min_by(f64::total_cmp)
+                        .is_some_and(|missionary| 300.0 / missionary >= 470.0 / apostle)
+                });
         // See `advanced/religion_seat_spends_the_bank.rs`: with the bank two
         // Apostles deep, the corps caps no longer stop a spreader.
         let deep_bank = self.religion_seat_bank_is_deep(g, pid, offensive, &religion);
@@ -698,7 +715,17 @@ impl AdvancedAi {
         } else {
             priorities
         };
+        let priorities: &[&str] = if by_price && !inquisitor_corps_short {
+            if by_price_missionary {
+                &["missionary", "apostle", "guru"]
+            } else {
+                &["apostle", "missionary", "guru"]
+            }
+        } else {
+            priorities
+        };
         if apostle_led
+            && !by_price
             && !home_under_pressure
             && !match_point_defense
             && !Self::religious_veto_spends(veto.as_ref())
@@ -724,7 +751,10 @@ impl AdvancedAi {
                 "inquisitor" => inquisitors,
                 _ => 0,
             };
-            if current >= cap && !(deep_bank && matches!(*unit, "apostle" | "missionary")) {
+            if current >= cap
+                && !(deep_bank && matches!(*unit, "apostle" | "missionary"))
+                && !(by_price_missionary && *unit == "missionary")
+            {
                 continue;
             }
             // The ordinary buffer is useful while safely building toward a

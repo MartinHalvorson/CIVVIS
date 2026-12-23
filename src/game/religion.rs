@@ -1234,6 +1234,9 @@ impl Game {
             pressure *=
                 1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
         }
+        if self.is_handicap_exempt(unit.owner) {
+            pressure *= 1.0 + crate::game::scratch_gift::amount("spread", self.turn) / 100.0;
+        }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,
             "missionary" => 0.10,

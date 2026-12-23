@@ -511,7 +511,9 @@ impl Game {
                 // make one of those derived fronts violate a peace treaty.
                 // The principal declaration was checked above; every expanded
                 // attacker/ally pair needs the same protection independently.
-                if self.peace_treaty_until(attacker, defender).is_some() {
+                if self.peace_treaty_until(attacker, defender).is_some()
+                    || self.scratch_peace(attacker, defender)
+                {
                     continue;
                 }
                 let front = pair(attacker, defender);
@@ -559,6 +561,13 @@ impl Game {
         Ok(())
     }
 
+    /// SCRATCH `peace`: no major may open a war on the measured seat.
+    fn scratch_peace(&self, pid: usize, other: usize) -> bool {
+        crate::game::scratch_gift::active("peace", self.turn)
+            && self.is_handicap_exempt(other)
+            && !self.is_handicap_exempt(pid)
+    }
+
     pub(crate) fn host_blocks_war(&self, pid: usize, other: usize) -> bool {
         self.host_war_blocks.contains(&(pid, other, self.turn))
     }
@@ -587,7 +596,7 @@ impl Game {
         pid: usize,
         other: usize,
     ) -> Result<(), String> {
-        if self.host_blocks_war(pid, other)
+        if self.scratch_peace(pid, other) || self.host_blocks_war(pid, other)
             || self.host_war_type_permission(pid, other, "surprise_war") == Some(false)
         {
             return Err("host forbids declaring war this turn".into());
@@ -606,7 +615,7 @@ impl Game {
         other: usize,
         casus_belli: &str,
     ) -> Result<(), String> {
-        if self.host_blocks_war(pid, other) {
+        if self.scratch_peace(pid, other) || self.host_blocks_war(pid, other) {
             return Err("host forbids declaring war this turn".into());
         }
         let Some(profile) = casus_belli_profile(casus_belli) else {

@@ -4,6 +4,7 @@ use serde::ser::SerializeMap;
 #[cfg(test)]
 mod favor_migration_tests;
 mod host_policy_windows;
+pub mod scratch_gift;
 #[cfg(test)]
 mod host_trade_tests;
 mod native_settlement_loyalty;
@@ -11305,6 +11306,8 @@ pub struct HostMirror {
     /// resolution. Empty everywhere else: nothing changes. Not carried in a
     /// save.
     pub congress_host_joiners: BTreeSet<usize>,
+    /// SCRATCH: rival victories `onlyus` refused: seat -> (turn, type).
+    pub blocked_wins: BTreeMap<usize, (u32, String)>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
@@ -12729,6 +12732,7 @@ impl From<GameSer> for Game {
                 lump_quote_viewer: None,
                 observed_builders_avoid_mountains: false,
                 congress_host_joiners: BTreeSet::new(),
+                blocked_wins: BTreeMap::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
@@ -13562,6 +13566,7 @@ impl Game {
                 lump_quote_viewer: None,
                 observed_builders_avoid_mountains: false,
                 congress_host_joiners: BTreeSet::new(),
+                blocked_wins: BTreeMap::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
@@ -14237,6 +14242,12 @@ impl Game {
     /// major, else 1. Always 1 when the option is unset, which every live game
     /// and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
+        if scratch_gift::active("space", self.turn)
+            && Self::is_space_project(project)
+            && self.is_handicap_exempt(pid)
+        {
+            return scratch_gift::amount("space", self.turn) / 100.0;
+        }
         match self.ai_space_project_cost_pct {
             Some(pct) if Self::is_space_project(project) && self.calibrated_rival_seat(pid) => {
                 f64::from(pct) / 100.0
@@ -14411,6 +14422,9 @@ impl Game {
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
+        if !scratch_gift::gifts().is_empty() && self.is_handicap_exempt(pid) {
+            return scratch_gift::yields(self.turn);
+        }
         // A seat dealt its own cheat level converts that level's percentage,
         // whole: the calibration knobs below are the undealt rival field's.
         if !self.seat_cheat_levels.is_empty() && self.seat_cheat_level(pid).is_some() {

@@ -1409,7 +1409,7 @@ impl Game {
     /// for `unit`. Spies use `previous_spies` (covering the Intelligence
     /// Agency grant and older saves); Naturalists and Rock Bands also check
     /// their legacy `purchased:*` counters for save/test compatibility.
-    pub(in crate::game) fn previous_unit_copies(&self, pid: usize, unit: &str) -> i64 {
+    pub(crate) fn previous_unit_copies(&self, pid: usize, unit: &str) -> i64 {
         if unit == "spy" {
             return self.previous_spies(pid);
         }

@@ -1556,8 +1556,8 @@ const LIVE_PACE_GAME_TURN: u32 = 150;
 /// ⭐ THE TRACE MARKS (`--trace`, 2026-10-31), in raw game turns: the turns
 /// the live fidelity census reads a rival at (`events.jsonl` `kind: "state"`
 /// rows, first frame of the turn), plus the decades between them.
-const TRACE_TURNS: [u32; 15] = [
-    10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200, 225,
+const TRACE_TURNS: [u32; 16] = [
+    10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200, 225, 250,
 ];
 
 /// One major's economy at one [`TRACE_TURNS`] mark: what the live seat's
@@ -3739,6 +3739,11 @@ fn play_game_with_target(
     }
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
+    // SCRATCH `settlers`: that many more Settlers beside each measured seat's own first one.
+    let extra = civvis::game::scratch_gift::amount("settlers", 1) as usize;
+    for index in (0..profile.players).filter(|&index| rival_chair(index).is_none()) {
+        world.scratch_settlers(index, extra);
+    }
     // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
     // player attachments, which the engine's consumers already sum.
     let rival_bundles = profile.rival_mod.as_deref().and_then(rival_mod_bundles);
@@ -4098,6 +4103,12 @@ fn play_game_with_target(
             eprintln!("cannot write {path}: {error}");
         }
     }
+    eprintln!(
+        "SCRATCH {}",
+        serde_json::json!({"seed": seed, "turn": world.turn, "winner": world.winner,
+            "type": world.victory_type, "blocked": world.blocked_wins, "seats": measured,
+            "alive": measured.iter().map(|&p| world.players[p].alive).collect::<Vec<_>>()})
+    );
     let secs = started.elapsed().as_secs_f64();
     let cpu_secs = cpu_started
         .zip(thread_cpu_seconds())

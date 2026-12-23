@@ -569,7 +569,11 @@ impl Game {
                 .map_or(0.0, |spec| spec.ai_combat_strength);
         }
         if !self.takes_handicap(pid) {
-            return 0.0;
+            return if self.is_handicap_exempt(pid) {
+                crate::game::scratch_gift::amount("combat", self.turn)
+            } else {
+                0.0
+            };
         }
         let diff_bytes = self.difficulty.as_bytes();
         if diff_bytes == b"deity" {

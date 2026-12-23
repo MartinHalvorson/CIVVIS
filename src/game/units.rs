@@ -83,6 +83,16 @@ impl Game {
         charges
     }
 
+    /// SCRATCH: `n` more Settlers on the tile of this seat's first unit.
+    pub fn scratch_settlers(&mut self, pid: usize, n: usize) {
+        let Some(pos) = self.units.values().find(|u| u.owner == pid).map(|u| u.pos) else {
+            return;
+        };
+        for _ in 0..n {
+            self.spawn_unit("settler", pid, pos);
+        }
+    }
+
     /// `pub(crate)` for `oracle.rs`, which places units directly the same way
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
     pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {

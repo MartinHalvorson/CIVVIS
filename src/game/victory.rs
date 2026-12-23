@@ -1024,6 +1024,20 @@ impl Game {
         if self.is_finished() || self.play_on_blocks(pid, vtype) {
             return false;
         }
+        if crate::game::scratch_gift::active("onlyus", self.turn)
+            && vtype != "score"
+            && !self.is_handicap_exempt(pid)
+            && self
+                .players
+                .iter()
+                .any(|player| player.alive && self.is_handicap_exempt(player.id))
+        {
+            let turn = self.turn;
+            self.blocked_wins
+                .entry(pid)
+                .or_insert_with(|| (turn, vtype.to_string()));
+            return false;
+        }
         self.winner = Some(pid);
         self.victory_type = Some(vtype.to_string());
         let winners = self.team_members(pid);

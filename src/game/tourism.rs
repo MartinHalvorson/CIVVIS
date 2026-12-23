@@ -2463,9 +2463,17 @@ impl Game {
             }
         }
         (
-            (tourism + holy_city_tourism) * global_multiplier,
-            film_studio_bonus * global_multiplier,
+            (tourism + holy_city_tourism) * global_multiplier * self.scratch_tourism(pid),
+            film_studio_bonus * global_multiplier * self.scratch_tourism(pid),
         )
+    }
+
+    fn scratch_tourism(&self, pid: usize) -> f64 {
+        if self.is_handicap_exempt(pid) {
+            1.0 + crate::game::scratch_gift::amount("tourism", self.turn) / 100.0
+        } else {
+            1.0
+        }
     }
 
     pub(super) fn tourism_components_per_turn(&self, pid: usize) -> (f64, f64) {
