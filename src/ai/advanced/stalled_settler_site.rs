@@ -130,6 +130,18 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<(Pos, f64)> {
+        self.stalled_settler_site_preferring(g, pid, uid, None)
+    }
+
+    /// Prefer an accepted site only after it clears the same guards and
+    /// value floor as every other candidate on this board.
+    pub(super) fn stalled_settler_site_preferring(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        accepted: Option<Pos>,
+    ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
         let visible = self.battlefront_visibility(g, pid);
         self.settler_legal_sites_within(g, pid, uid, STALLED_SETTLER_RADIUS)
@@ -168,7 +180,12 @@ impl AdvancedAi {
                     self.settle_value(g, pid, pos) - STALLED_SETTLER_TILE_PRICE * walk as f64,
                 ))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .max_by(|a, b| {
+                (Some(a.0) == accepted)
+                    .cmp(&(Some(b.0) == accepted))
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| b.0.cmp(&a.0))
+            })
     }
 
     /// The stalled walk's turn, when it has come: `Some(acted)` when the
