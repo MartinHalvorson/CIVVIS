@@ -33,8 +33,7 @@ impl Game {
     fn unit_resistance(&self, unit: &Unit, effect: Name) -> i32 {
         self.rules.units[unit.kind]
             .effects
-            .get(effect.as_str())
-            .copied()
+            .get_name(effect)
             .unwrap_or(0.0) as i32
     }
 
