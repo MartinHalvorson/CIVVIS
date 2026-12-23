@@ -2232,6 +2232,9 @@ def project_buildings(database: Database) -> dict[str, dict]:
         if row.get("PrereqDistrict"):
             district = slug(row["PrereqDistrict"], "DISTRICT_")
             entry["district"] = DISTRICT_ALIASES.get(district, district)
+        # "Tier1".."Tier3" on the Government Plaza's buildings; absent elsewhere.
+        if tier := row.get("GovernmentTierRequirement"):
+            entry["government_tier"] = number(tier.removeprefix("Tier"))
         if gpp.get(name):
             entry["great_person_points"] = gpp[name]
         if works.get(name):
@@ -2946,7 +2949,14 @@ def ours_buildings() -> dict[str, dict]:
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
         }
-        for key in ("tech", "civic", "district", "great_person_points", "great_work_slots"):
+        for key in (
+            "tech",
+            "civic",
+            "district",
+            "government_tier",
+            "great_person_points",
+            "great_work_slots",
+        ):
             if entry.get(key):
                 row[key] = entry[key]
         # The Palace is placed, never produced, and CIVVIS prices it
