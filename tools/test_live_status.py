@@ -621,6 +621,13 @@ class FromALedgerTree(unittest.TestCase):
         self.assertIn("off [diplomatic, religious]  0/2", live_status.text(state))
         self.assertIn("| diplomatic, religious | 0 / 2 |", live_status.markdown(state))
 
+    def test_a_game_against_our_own_mod_names_the_build(self):
+        from civ6_control import rival_mods
+        for mod_id, name in ((rival_mods.OWN_MOD_ID, rival_mods.OWN_NAME),
+                             (rival_mods.TRIAL_MOD_ID, rival_mods.TRIAL_NAME)):
+            seat = {"rival_mods": [mod_id]}
+            self.assertEqual(live_status.opponent_name({"seat": seat}), name)
+
     def test_opponent_is_the_counted_segments_own_readback(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
