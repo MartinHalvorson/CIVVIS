@@ -110,10 +110,10 @@ class CiScopeTests(unittest.TestCase):
         self.assertIn(
             'git diff --no-renames --name-only -z "$base..HEAD"', action
         )
-        # Both jobs that ask the question ask it through that one action.
+        # The four jobs that ask the question ask it through that one action.
         workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertEqual(
-            workflow.count("uses: ./.github/actions/rust-gate-scope"), 2
+            workflow.count("uses: ./.github/actions/rust-gate-scope"), 4
         )
         self.assertNotIn("tools/ci_scope.py --paths0", workflow)
         self.assertTrue(

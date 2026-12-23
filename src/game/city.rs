@@ -43,6 +43,8 @@ mod rivers;
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
 pub(crate) use yield_sources::BuildingYieldTable;
+/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
+mod leader_yields;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BuilderCandsTlsKey {
@@ -819,11 +821,13 @@ struct CivCityYields {
     city_science: f64,
     city_culture: f64,
     city_faith: f64,
+    science_pct: f64,
     happy_science_pct: f64,
     happy_production_pct: f64,
     has_platos_republic: bool,
     is_mali: bool,
     is_gaul: bool,
+    leader: Option<leader_yields::LeaderYields>,
 }
 
 /// ★ A pantheon's improvement bonus is a plot yield in Civilization VI: every
@@ -1675,9 +1679,10 @@ impl WorkedYieldTables {
                 has_platos_republic: spec.ability == "platos_republic",
                 is_mali: cname.as_str() == "Mali",
                 is_gaul: cname.as_str() == "Gaul",
+                leader: leader_yields::LeaderYields::of_civ(cname.as_str()),
                 ..CivCityYields::default()
             };
-            let mut any = c.has_platos_republic || c.is_mali || c.is_gaul;
+            let mut any = c.has_platos_republic || c.is_mali || c.is_gaul || c.leader.is_some();
             if !spec.effects.is_empty() {
                 for (key, value) in spec.effects.iter_named() {
                     if key == names.city_food {
@@ -1697,6 +1702,9 @@ impl WorkedYieldTables {
                         any = true;
                     } else if key == names.city_faith {
                         c.city_faith = value;
+                        any = true;
+                    } else if key == names.science_pct {
+                        c.science_pct = value;
                         any = true;
                     } else if key == names.happy_science_pct {
                         c.happy_science_pct = value;
@@ -6824,14 +6832,14 @@ impl Game {
             }
             if city.buildings.contains(&names.art_museum)
                 || city.buildings.contains(&names.archaeological_museum)
+                || self.players[city.owner]
+                    .great_work_pieces
+                    .iter()
+                    .any(|piece| piece.doubles_tourism)
             {
-                let pieces = self.housed_great_work_pieces(city.owner);
-                let (_, theming_culture, _) = self.city_theming(
-                    city.owner,
-                    cid,
-                    pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
-                );
-                ys.culture += theming_culture;
+                if let Some(pieces) = self.housed_great_work_pieces(city.owner).get(&cid) {
+                    ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
+                }
             }
         }
     }
@@ -7800,10 +7808,12 @@ impl Game {
         }
         // A civilization whose signature ability is a flat yield in every city
         // pays it here, once per city, alongside the policy that does the same.
+        let mut civ_science_pct = 0.0;
         let mut happy_science = 0.0;
         let mut happy_production = 0.0;
         let mut civ_platos_republic = false;
         let mut civ_is_mali = false;
+        let mut leader = None;
         if is_major && uses_civ6 {
             if let Some(Some(cy)) = civ_idx.and_then(|idx| tables.civ_city_yields.get(idx)) {
                 ys.food += cy.city_food;
@@ -7812,10 +7822,14 @@ impl Game {
                 ys.science += cy.city_science;
                 ys.culture += cy.city_culture;
                 ys.faith += cy.city_faith;
+                civ_science_pct = cy.science_pct;
                 happy_science = cy.happy_science_pct;
                 happy_production = cy.happy_production_pct;
                 civ_platos_republic = cy.has_platos_republic;
                 civ_is_mali = cy.is_mali;
+                leader = cy
+                    .leader
+                    .and_then(|row| self.leader_yields(city.owner, row));
             }
         }
         let cs_mask = match precomputed_cs_mask {
@@ -7887,6 +7901,9 @@ impl Game {
             } else {
                 (derived_incoming_routes, derived_incoming_foreign_routes)
             };
+        if let Some(row) = leader {
+            self.add_leader_yields(row, city, &mut ys);
+        }
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
@@ -8001,6 +8018,9 @@ impl Game {
             pct.science += gov.science_pct;
             pct.culture += gov.culture_pct;
         }
+        if let Some(row) = leader {
+            self.add_leader_yield_pct(row, city, &mut pct);
+        }
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
             if let Some(fp) = fast_policies {
@@ -8097,6 +8117,7 @@ impl Game {
         // then +10% at Ecstatic. Like every other city-yield modifier, these
         // are terms in Civ VI's one additive percentage sum, not a chained
         // multiplier over the ordinary +10% / +20% Happiness bonus.
+        pct.science += civ_science_pct;
         if happy_science != 0.0 || happy_production != 0.0 {
             let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
             pct.science += scottish_happiness * happy_science;
@@ -8169,9 +8190,14 @@ impl Game {
         }
         ys.food = apply(ys.food, pct.food);
         ys.gold = apply(ys.gold, pct.gold);
+        ys.faith = apply(ys.faith, pct.faith);
+        if let Some(row) = leader {
+            let share = self.faith_to_science_and_culture(row, city, ys.faith);
+            ys.science += share;
+            ys.culture += share;
+        }
         ys.science = apply(ys.science, pct.science);
         ys.culture = apply(ys.culture, pct.culture);
-        ys.faith = apply(ys.faith, pct.faith);
         if apply_observation && !self.observed_city_yield_adjustments.is_empty() {
             if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
                 ys.add(*adjustment);
@@ -9626,7 +9652,7 @@ mod adj_yield_mask_tests {
     }
 
     #[test]
-    fn city_yields_follow_a_mexico_city_regional_workshop() {
+    fn city_yields_follow_a_factory_mexico_city_stretches() {
         let mut game = Game::new_full(2, 28, 20, 780, 250, 2, false);
         let settler = *game
             .units
@@ -9644,9 +9670,9 @@ mod adj_yield_mask_tests {
                 !game.rules.is_water(t)
                     && t.terrain != crate::name!("mountain")
                     && t.owner_city.is_none()
-                    && game.wdist(p0, t.pos) == 4
+                    && game.wdist(p0, t.pos) == 9
             })
-            .expect("nearby second city site")
+            .expect("second city site past a Factory's own reach")
             .pos;
         game.found_city_for(0, p1, None);
         let c1 = *game
@@ -9660,9 +9686,11 @@ mod adj_yield_mask_tests {
             .iter()
             .copied()
             .find(|&pos| {
-                pos != p1 && !game.rules.is_water(&game.map.tiles[&pos]) && game.wdist(p0, pos) <= 3
+                pos != p1
+                    && !game.rules.is_water(&game.map.tiles[&pos])
+                    && (7..=9).contains(&game.wdist(p0, pos))
             })
-            .expect("IZ plot within 3 tiles of c0");
+            .expect("IZ plot 7 to 9 tiles from c0");
         game.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
         game.cities
             .get_mut(&c1)
@@ -9684,13 +9712,13 @@ mod adj_yield_mask_tests {
             .get_mut(&c1)
             .unwrap()
             .buildings
-            .push(crate::name!("workshop"));
+            .push(crate::name!("factory"));
         let after = game.city_yields(c0);
         let fresh = game.city_yields_inner(c0, None, false);
         assert_eq!(after.production.to_bits(), fresh.production.to_bits());
         assert!(
             after.production > before.production,
-            "a Workshop in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
+            "a Factory in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
         );
     }
 }
