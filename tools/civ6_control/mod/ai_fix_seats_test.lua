@@ -116,10 +116,9 @@ end
 env = screen(nil)
 assert(env.GameEvents.CivvisTrialLever.call(1, 1) == false, "no lever outside a screen")
 
--- Research. Every seat dealt a hand follows the mod's own orders, Rocketry first
--- and only off a technology that costs 1000; a seat with lever m goes for the
--- University and the Research Lab first and starts at 120. The rule itself is
--- tested on the subscriber's files (workshop_research_test.lua).
+-- Research. Every seat dealt a hand follows the mod's own orders: the University
+-- and the Research Lab, then the launches, off any technology from a cost of 120.
+-- The rule itself is tested on the subscriber's files (workshop_research_test.lua).
 local names = { "MINING", "WRITING", "IRON_WORKING", "EDUCATION", "CASTLES", "CHEMISTRY", "ROCKETRY", "LASERS",
 	"SATELLITES", "NANOTECHNOLOGY", "SEASTEADS", "SMART_MATERIALS", "CYBERNETICS" }
 local costs = { 50, 50, 120, 390, 390, 1370, 1480, 1850, 1850, 2155, 2200, 2300, 2200 }
@@ -161,12 +160,12 @@ local toMars = { MINING, WRITING, EDUCATION, CHEMISTRY, ROCKETRY, SATELLITES, NA
 local seats = { player(CASTLES, { MINING, IRON }), player(CASTLES, { MINING, IRON }), player(LASERS, { MINING, WRITING }),
 	player(LASERS, { MINING, WRITING }), player(IRON, { MINING }), player(MINING, {}), player(CYBER, toMars),
 	player(LASERS, { MINING }), player(-1, { MINING, WRITING }) }
-env, saved = screen(";1=am;2=b;3=m;4=;5=m;6=m;7=c;9=m;", info, seats, nodes)
+env, saved = screen(";1=a;2=b;3=;5=c;6=;7=c;9=;", info, seats, nodes)
 env.GameConfiguration = { GetValue = function() return nil end }
 local function turn(id) env.GameEvents.PlayerTurnStartComplete.call(id); return (saved[id] or {}).CivvisTrialOrders end
-assert(turn(1) == "set 1 kept 0 lost 0" and seats[1].now == WRITING, "m: off Castles, to the University's first step")
+assert(turn(1) == "set 1 kept 0 lost 0" and seats[1].now == WRITING, "off Castles, to the University's first step")
 assert(saved[1].CivvisTrialPath == 1, "Iron Working is not on the way to Mars, Mining is")
-assert(turn(2) == "set 0 kept 0 lost 0" and seats[2].now == CASTLES, "without m the early ones stay the AI's own")
+assert(turn(2) == "set 1 kept 0 lost 0" and seats[2].now == WRITING, "whatever levers it holds")
 assert(turn(1) == "set 1 kept 1 lost 0", "an order that stands is not given twice")
 seats[1].now = CASTLES
 assert(turn(1) == "set 2 kept 1 lost 1" and seats[1].now == WRITING, "one the AI drops is counted and given again")
@@ -176,9 +175,9 @@ seats[1].has[EDUCATION], seats[1].now = true, CASTLES
 turn(1); assert(seats[1].now == CHEMISTRY, "then the Research Lab")
 seats[1].has[CHEMISTRY], seats[1].now = true, CASTLES
 turn(1); assert(seats[1].now == ROCKETRY, "then the launches")
-turn(3); assert(seats[3].now == EDUCATION, "m: schools before Rocketry")
-turn(4); assert(seats[4].now == ROCKETRY, "without m: Rocketry, as in the mod")
-turn(5); assert(seats[5].now == WRITING, "m starts at 120")
+turn(3); assert(seats[3].now == EDUCATION, "schools before Rocketry")
+assert(turn(4) == nil and seats[4].now == LASERS, "a seat outside the deal is left alone")
+turn(5); assert(seats[5].now == WRITING, "from a cost of 120 on")
 turn(6); assert(seats[6].now == MINING, "and leaves the first technologies alone")
 turn(7); assert(seats[7].now == SEASTEADS, "past Mars every seat follows this game's own tree")
 assert(turn(8) == nil and seats[8].now == LASERS, "a seat that was dealt nothing is left alone")

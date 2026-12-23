@@ -148,4 +148,22 @@ h:start(1)
 assert(techs.now == CYBER, "past the last launch it is left alone")
 assert(turn(CYBER, upTo(SEASTEADS, true)).orders == 0, "without the interface nothing past Mars is ordered")
 assert(turn(CYBER, upTo(SEASTEADS, true), {interface=function() return {} end}).orders == 0, "nor when it has no answer")
+-- Before the launches: the ships that carry Settlers, the University, Crossbowmen
+-- and the Research Lab. Castles, Rocketry's neighbour in cost, leads to none of them.
+names = {"MINING", "SAILING", "WRITING", "SHIPBUILDING", "MACHINERY", "EDUCATION", "CHEMISTRY", "ROCKETRY", "CASTLES"}
+costs = {50, 50, 50, 200, 300, 390, 1370, 1480, 390}
+local SAILING, WRITING, SHIPS, MACHINERY, SCHOOL, LAB, SPACE, CASTLES = 2, 3, 4, 5, 6, 7, 8, 9
+before = {[SHIPS]={SAILING}, [MACHINERY]={MINING}, [SCHOOL]={WRITING}, [LAB]={SCHOOL}, [SPACE]={MINING}, [CASTLES]={MINING}}
+techs, h = turn(CASTLES, {true})
+for _, goal in ipairs({SAILING, SHIPS, WRITING, SCHOOL, MACHINERY, LAB, SPACE}) do
+    assert(techs.now == goal, names[goal] .. " comes next, not " .. names[techs.now])
+    techs.has[goal], techs.now, h.turn = true, CASTLES, h.turn + 1
+    h:start(1)
+end
+assert(techs.now == CASTLES and techs.orders == 7, "nothing left that a launch needs")
+assert(turn(WRITING, {true}).orders == 0, "the first technologies stay the AI's own choice")
+assert(turn(-1, {true}).orders == 0, "an idle rival picks its own first ones")
+assert(turn(-1, {true, true}).now == SHIPS, "from Shipbuilding on it is told")
+assert(turn(MACHINERY, {true, true}).now == SHIPS, "Machinery waits for Shipbuilding and the University")
+assert(turn(CASTLES, {true}, {mode="siege"}).orders == 0, "a conqueror keeps its weapons research")
 print("AI fix research orders passed")

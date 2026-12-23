@@ -1,12 +1,22 @@
--- What a space race needs. The game's own AI researches everything: 16 of 19
--- recorded science winners held all 77 technologies when they won, and the
--- launches up to Mars rest on 55 of them, half the total cost. So a rival on an
--- expensive technology that the next launch does not need is put on the cheapest
--- one that it does. This is the choice a player makes on the research screen:
--- only a technology the game lets this rival research now, and nothing is given.
+-- What a space race needs, in order. The game's own AI researches everything: 16
+-- of 19 recorded science winners held all 77 technologies when they won, and the
+-- launches up to Mars rest on 55 of them, half the total cost. So a rival on a
+-- technology past the first cheap ones that its next goal does not need is put on
+-- the cheapest one that it does. This is the choice a player makes on the research
+-- screen: only a technology the game lets this rival research now, and nothing is
+-- given.
 --
--- One launch at a time, Rocketry first: the spaceport takes about 14 turns, and
--- the later launches' technologies are finished meanwhile.
+-- The University and the Research Lab come first, because the science they add
+-- pays for the rest. In 110 recorded seats Education came on turn 61 and
+-- Chemistry on turn 120 (Online), with 71% and 55% of the science spent on other
+-- things. Shipbuilding goes before them, for Settlers cannot cross water without
+-- it, and Machinery between them, so that a scholar still has Crossbowmen: the
+-- two delay the rest by about two turns.
+--
+-- Then one launch at a time, Rocketry first: the spaceport takes about 14 turns,
+-- and the later launches' technologies are finished meanwhile.
+local goals = {"TECH_SHIPBUILDING", "TECH_EDUCATION", "TECH_MACHINERY", "TECH_CHEMISTRY",
+    "TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}
 local launches
 local function toMars()
     if launches then return launches end
@@ -15,7 +25,7 @@ local function toMars()
         before[row.Technology] = before[row.Technology] or {}
         table.insert(before[row.Technology], row.PrereqTech)
     end
-    for _, launch in ipairs({"TECH_ROCKETRY", "TECH_SATELLITES", "TECH_NANOTECHNOLOGY"}) do
+    for _, goal in ipairs(goals) do
         local found = {}
         local function need(name)
             local info = GameInfo.Technologies[name]
@@ -23,7 +33,7 @@ local function toMars()
             found[info.Index] = info
             for _, prereq in ipairs(before[name] or {}) do need(prereq) end
         end
-        need(launch)
+        need(goal)
         table.insert(stages, found)
     end
     launches = stages
@@ -40,7 +50,7 @@ local function pastMars(id)
     return found
 end
 
-local function nextLaunch(id, techs)
+local function nextGoal(id, techs)
     for _, stage in ipairs(toMars()) do
         for index in pairs(stage) do
             if not techs:HasTech(index) then return stage end
@@ -49,10 +59,10 @@ local function nextLaunch(id, techs)
     return pastMars(id)
 end
 
--- Early technologies are cheap and feed growth. They stay the AI's own choice.
-local expensiveTech = 1000
+-- The first technologies are cheap and feed growth. They stay the AI's own choice.
+local expensiveTech = 120
 local function researchOrder(id, techs)
-    local needed, now = nextLaunch(id, techs), techs:GetResearchingTech()
+    local needed, now = nextGoal(id, techs), techs:GetResearchingTech()
     local current = now and now >= 0 and GameInfo.Technologies[now]
     if current and (needed[now] or current.Cost < expensiveTech) then return nil end
     local best
