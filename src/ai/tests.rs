@@ -5932,7 +5932,9 @@ fn an_unmet_city_state_sends_a_scout_on_a_long_contact_sweep() {
     game.apply(0, &Action::FoundCity { unit: settler })
         .expect("the clear home tile is a legal capital");
     let contact = *ray.last().expect("twenty-tile ray");
-    game.cities.get_mut(&minor_city).unwrap().pos = contact;
+    let city = game.cities.get_mut(&minor_city).unwrap();
+    city.pos = contact;
+    city.owned_tiles = vec![contact];
     game.map.tiles.get_mut(&contact).unwrap().owner_city = Some(minor_city);
     for player in game.players.iter_mut() {
         player.met.clear();
