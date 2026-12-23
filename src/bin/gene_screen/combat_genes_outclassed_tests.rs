@@ -154,6 +154,7 @@ fn profile(recipe: &Recipe) -> Profile {
         rival_host_tactics: true,
         rival_mod: None,
         rival_lanes: None,
+        rival_no_era_boosts: false,
         chair_tactics_census: false,
         seat_civ: recipe.seat_civ.map(str::to_string),
         rival_chairs: recipe.rival_chairs,
