@@ -3430,13 +3430,15 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
         }
         return;
       }
+      // A path a trail, not a path a colour: one path spread over the globe is
+      // painted as a mask the size of its bounds on some graphics processors,
+      // 20 ms a frame for 150 trails on the 4 GB laptop against under 2 so.
       let opened = false;
       for (const group of kept.groups) {
         const alpha = unitAlpha * group.alpha * 0.78;
         if (!(alpha > 0)) continue;
-        let hasSeg = false;
         for (const cells of group.trails) {
-          let prev = null, drawing = false;
+          let prev = null, drawing = false, hasSeg = false;
           for (let i = 0; i < cells.length; i++) {
             const cell = cells[i];
             const center = cell && cellByKey.centerOf(cell);
@@ -3456,11 +3458,11 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
             }
             prev = center;
           }
-        }
-        if (hasSeg) {
-          cx.globalAlpha = alpha;
-          cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
-          cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+          if (hasSeg) {
+            cx.globalAlpha = alpha;
+            cx.strokeStyle = group.trim; cx.lineWidth = 2.2; cx.stroke();
+            cx.strokeStyle = group.color; cx.lineWidth = 1.1; cx.stroke();
+          }
         }
       }
       if (opened) cx.restore();
@@ -3824,19 +3826,19 @@ function drawFlatMiniTiles(tiles, layout, visible) {
         const alpha = unitAlpha * group.alpha * 0.78;
         if (!(alpha > 0)) continue;
         if (!opened) { cx.save(); cx.lineCap = "round"; cx.lineJoin = "round"; opened = true; }
-        cx.beginPath();
-        for (const path of group.paths) {
+        cx.globalAlpha = alpha;
+        for (const path of group.paths) { // a path a trail, as on the globe
           let nearX = cam.x, nearY = cam.y;
+          cx.beginPath();
           for (let i = 0; i < path.length; i++) {
             const point = unitMapPoint(path[i], nearX, nearY);
             nearX = point.x; nearY = point.y;
             const [px, py] = mapPointToView(point);
             if (i) cx.lineTo(px, py + 7); else cx.moveTo(px, py + 7);
           }
+          cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
+          cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
         }
-        cx.globalAlpha = alpha;
-        cx.strokeStyle = group.trim; cx.lineWidth = 2.4; cx.stroke();
-        cx.strokeStyle = group.color; cx.lineWidth = 1.2; cx.stroke();
       }
       if (opened) cx.restore();
       return;
