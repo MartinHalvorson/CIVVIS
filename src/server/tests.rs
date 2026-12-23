@@ -12247,7 +12247,7 @@ fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     let guard = reasoning
         .find("if (inClosedSidebarSection(el)) return;")
         .expect("closed-section guard");
-    let built = reasoning.find("el.innerHTML = thoughts.map").expect("rows");
+    let built = reasoning.find("writeListRows(el, thoughts.map").expect("rows");
     assert!(absorbed < guard && guard < built);
 
     let events = EMBEDDED_INDEX
@@ -12260,7 +12260,7 @@ fn closed_sidebar_sections_build_their_rows_only_when_opened() {
     let guard = events
         .find("if (inClosedSidebarSection(el)) return;")
         .expect("closed-section guard");
-    let built = events.find("el.innerHTML = events.map").expect("rows");
+    let built = events.find("writeListRows(el, events.map").expect("rows");
     assert!(label < guard && guard < built);
 
     // Opening a section answers now, not on the next turn.
