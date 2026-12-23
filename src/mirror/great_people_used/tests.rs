@@ -80,3 +80,20 @@ fn a_used_scientist_pays_every_turn_on_rebuild_and_on_sync() {
     mirror.sync(&ground(113), &state(113, &["james_watt", "euclid"]), 0);
     assert_eq!(science(&mirror), science(&nobody));
 }
+
+#[test]
+fn the_space_race_people_we_used_speed_up_a_rebuilt_boards_projects() {
+    let rate = |used: &[&str]| {
+        let mirror = LiveMirror::new(&ground(210), &state(210, used), 2, 0, 250, 0);
+        let city = mirror
+            .game
+            .city_at(crate::hex::offset_to_axial(1, 1))
+            .unwrap();
+        let project = crate::game::Item::Project {
+            project: crate::name!("launch_mars_colony"),
+        };
+        mirror.game.item_prod_mult(0, city, Some(&project))
+    };
+    let gained = rate(&["wernher_von_braun", "robert_goddard"]) - rate(&[]);
+    assert!((gained - 1.2).abs() < 1e-9, "+100% and +20%, got {gained}");
+}
