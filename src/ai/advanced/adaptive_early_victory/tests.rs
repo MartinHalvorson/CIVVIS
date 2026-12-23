@@ -430,3 +430,37 @@ fn teams_and_advanced_starts_keep_their_own_openings() {
     g.world_era = 2;
     assert_eq!(choice(&g), None);
 }
+
+/// Live `civvis-t12-20261222T165539Z-cont1`: dealt Religion with Religion and
+/// Diplomacy off, a seat opens on Science. The decider that resumed the game
+/// at turn 156 must open on it again, not play on with no victory.
+#[test]
+fn a_decider_restarted_after_the_opening_makes_the_same_choice() {
+    let mut g = opening(6);
+    lobby(&mut g, "domination,science,culture,score");
+    g.difficulty = "emperor".into();
+    let first = choice(&g);
+    assert_eq!(first, Some(VictoryTarget::Science));
+
+    g.turn = 156;
+    g.world_era = 4;
+    assert_eq!(choice(&g), None, "a seat that was there from turn one");
+    let mut resumed = AdvancedAi::targeting(VictoryTarget::Religion);
+    resumed.enable_adaptive_early_victory();
+    resumed.skip_opening_book();
+    resumed.release_disabled_target(&g);
+    resumed.choose_early_victory(&g, 0);
+    assert_eq!(resumed.victory_target(), first);
+}
+
+#[test]
+fn a_restarted_decider_keeps_an_open_assignment() {
+    let mut g = opening(6);
+    g.turn = 156;
+    let mut resumed = AdvancedAi::targeting(VictoryTarget::Culture);
+    resumed.enable_adaptive_early_victory();
+    resumed.skip_opening_book();
+    resumed.release_disabled_target(&g);
+    resumed.choose_early_victory(&g, 0);
+    assert_eq!(resumed.victory_target(), Some(VictoryTarget::Culture));
+}

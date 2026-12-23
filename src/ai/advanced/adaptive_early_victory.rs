@@ -25,6 +25,14 @@
 //!   time to pay off.
 //!
 //! Once assigned, leave other changes to the existing handovers.
+//!
+//! **A resumed game (2026-12-23).** The choice was open only in the first
+//! tenth of the clock, and a decider restarted later remembers no choice. In
+//! `civvis-t12-20261222T165539Z-cont1` (Emperor, dealt Religion with Religion
+//! and Diplomacy off, resumed at turn 156) the seat, replayed, has no victory
+//! at all to the last turn on record, so every rule that asks for a target is
+//! off. A controller that first sees a game after its first turn now makes the
+//! opening's choice on whatever turn it arrives.
 
 use super::*;
 
@@ -35,8 +43,9 @@ const CRUSADE_MAJORS: usize = 4;
 
 impl AdvancedAi {
     /// Called after releasing any assignment the lobby disabled, before the
-    /// first reader of the target. Also serves a controller restarted in the
-    /// opening. Never redirect an enabled assignment or a counter-campaign.
+    /// first reader of the target. Also serves a controller restarted at any
+    /// turn, which has lost the choice the first one made. Never redirect an
+    /// enabled assignment or a counter-campaign.
     pub(super) fn choose_early_victory(&mut self, g: &Game, pid: usize) {
         if !self.adaptive_early_victory
             || !self.victory_planning
@@ -48,14 +57,18 @@ impl AdvancedAi {
             self.leave_a_contested_religion(g, pid);
             return;
         }
-        if g.world_era > 1 || g.is_arena() {
+        let resumed = self.joined_after_the_opening;
+        if (g.world_era > 1 && !resumed) || g.is_arena() {
             return;
         }
         // Use the game's clock. Durations such as a trade agreement scale
-        // differently. Enter only during the first tenth and leave at least
-        // four fifths of a normal game on the lobby's clock in total.
+        // differently. Enter only during the first tenth, or on arriving in a
+        // resumed game, and leave at least four fifths of a normal game on the
+        // lobby's clock in total.
         let normal = g.game_speed.turn_limit();
-        if g.turn > normal / 10 || g.turn_limit().is_none_or(|end| end < 4 * normal / 5) {
+        if (g.turn > normal / 10 && !resumed)
+            || g.turn_limit().is_none_or(|end| end < 4 * normal / 5)
+        {
             return;
         }
         let us = &g.players[pid];

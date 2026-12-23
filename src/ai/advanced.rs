@@ -5795,6 +5795,10 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// This controller first saw the game after its first turn: a decider
+    /// restarted on a resumed game. Set by [`Self::skip_opening_book`], read
+    /// by `choose_early_victory`.
+    joined_after_the_opening: bool,
     // ---- append: e-f ------------------------------------------------
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
@@ -11089,8 +11093,11 @@ impl AdvancedAi {
     /// The scripted opening is already behind this agent. See
     /// [`BasicAi::skip_opening_book`]: a persistent decider restarted
     /// mid-game must not hand the whole empire to the opening-book governor.
+    /// Nor may it play on with no victory because the turn to choose one is
+    /// past: see `choose_early_victory`.
     pub fn skip_opening_book(&mut self) {
         self.base.skip_opening_book();
+        self.joined_after_the_opening = true;
     }
 
     /// Whether the scripted opening has been played or skipped. See
