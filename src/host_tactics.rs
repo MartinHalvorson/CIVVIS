@@ -148,13 +148,13 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
 /// These rates count a unit in reach over open ground, and the board refuses
 /// many of those (rough ground, a zone of control). Drawn on exact reach at
 /// face value they gave 0.13 strikes on our cities a war turn against the live
-/// 0.43 by land units (0.55 with ships, which no chair sails here), so the
-/// draw counts open reach and divides by the share that was exact.
+/// 0.43 by land units (0.55 including ships), so the draw counts open
+/// reach and divides by the share that was exact.
 ///
 /// The two factors are dials. `close_factor` puts as many of a chair's soldiers
 /// within three tiles of our cities as live (2.06 a rival on a war turn);
-/// `assault_factor` lands as many strikes on them. `docs/CHEAT_SCALE.md` has
-/// the check of the whole field against the live games.
+/// `assault_factor` adjusts how often they strike. `docs/CHEAT_SCALE.md`
+/// compares the resulting attacks, including the gap at sea.
 pub const RHAI_RATES: HostRates = HostRates {
     assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
     strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
