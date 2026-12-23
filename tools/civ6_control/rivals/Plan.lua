@@ -316,6 +316,10 @@ local function plan(s, old)
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
         lane = lane, opening = opening, job = job, support = support, guardUntil = guardUntil,
         settling = settling,
+        -- A single discovery can win without changing the plan for cities or
+        -- troops. Respect a player's choice of a different specialist.
+        lastPoint = s.enabled.swing and s.goal > 1 and s.dvp == s.goal - 1
+            and (s.mode == "swing" or not victories[s.mode]),
         since = lane == old.lane and old.since or s.age,
     }
 end
