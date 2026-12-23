@@ -4180,6 +4180,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
     Gene { tag: "deity-culture-lane-takes-science", field: "deity_culture_lane_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_deity_culture_lane_takes_science, disable: AdvancedAi::disable_deity_culture_lane_takes_science },
     // ---- append: e-f ------------------------------------------------
+    // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
+    // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
+    // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.
+    // One Gold gift is worth three points at most; our Open Borders are three
+    // more and free, and we never offered them outside an alliance. Live only:
+    // a native board carries no host reading. Needs `tribute-buys-the-
+    // friendship-2` or `tribute-warms-the-neighbour`, which send the gift.
+    // Opt-in; see `bin/civvis_orders/friend_price.rs`.
+    Gene { tag: "friend-gift-grants-borders", field: "friend_gift_grants_borders", kind: Kind::OptIn, enable: AdvancedAi::enable_friend_gift_grants_borders, disable: AdvancedAi::disable_friend_gift_grants_borders },
     // Live 6P RHAI v5, 2026-12-20..21 (68 games): 266 of 308 first contacts
     // ended their turn Neutral and most read Unfriendly the turn after, for
     // good; a rival that was ever a declared friend went to war with us 22

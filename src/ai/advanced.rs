@@ -5790,6 +5790,10 @@ pub struct AdvancedAi {
     /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
+    /// grants our Open Borders too. See
+    /// `bin/civvis_orders/friend_price.rs`. Off by default.
+    friend_gift_grants_borders: bool,
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
     friend_gift_expected: std::cell::Cell<Option<usize>>,

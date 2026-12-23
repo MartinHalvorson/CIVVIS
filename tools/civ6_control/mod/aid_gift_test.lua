@@ -267,13 +267,13 @@ local aidAt = assert(src:find('if kind == "aid_gift" then', 1, true))
 local sellAt = assert(src:find('if kind == "sell" then', aidAt, true))
 local aidArm = src:sub(aidAt, sellAt - 1)
 check("aid arm calls exact submitter", aidArm:find(
-	"pcall(submitAidGift, subject, amount)", 1, true) ~= nil, true)
+	"pcall(submitAidGift, subject, amount, borders)", 1, true) ~= nil, true)
 check("aid arm opens no UI session",
 	aidArm:find("DiplomacyManager.RequestSession", 1, true) == nil, true)
 check("aid arm does not negotiate a price",
 	aidArm:find("DealProposalAction.EQUALIZE", 1, true) == nil, true)
 check("gift helper uses normal proposal",
-	src:find("local function submitAidGift(subject, asked)", 1, true) ~= nil
+	src:find("local function submitAidGift(subject, asked, borders)", 1, true) ~= nil
 		and src:find("DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, pid, subject);", 1, true) ~= nil,
 	true)
 check("test reaches actual order handler",

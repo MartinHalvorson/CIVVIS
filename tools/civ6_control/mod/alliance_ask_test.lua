@@ -46,6 +46,7 @@ print = function(line)
 			or line:find('"kind":"peace_', 1, true)
 			or line:find('"kind":"orphan_', 1, true)
 			or line:find('"kind":"alliance_', 1, true)
+			or line:find('"kind":"borders_', 1, true)
 			or line:find('"kind":"counter_', 1, true)) then
 		events[#events + 1] = line
 	end
@@ -195,6 +196,9 @@ local function fixture(opts)
 		GetPossibleDealItems = function(pid, subject, kind)
 			if kind == DealItemTypes.RESOURCES then
 				return { { ForType = 12, MaxAmount = 3, IsValid = true } }
+			end
+			if kind == DealItemTypes.AGREEMENTS and not opts.noBorders then
+				return { { SubType = DealAgreementTypes.OPEN_BORDERS, Duration = 30, IsValid = true } }
 			end
 			return {}
 		end,
@@ -438,6 +442,52 @@ local _, shieldGone = fixture({ stateIndex = 1 })
 check("without ShieldAllies the economic alliance stays off the lane",
 	select(2, alliance(shieldGone, 11, "ALLIANCE_ECONOMIC")), "alliance_off_lane")
 CivvisControlConfig.VictoryLane = "diplomatic"
+
+-- ── `friend-gift-grants-borders`: a gift that grants our Open Borders is an
+-- agreement too, so it goes out in a session and is held and refused as one ──
+local function bordersGift(p, subject, gold)
+	return applyOrder(p, 7, { kind = "aid_gift", subject = tostring(subject), verb = "TRIBUTE_BORDERS", x = tostring(gold) }, TURN)
+end
+TURN = 200
+CivvisControlConfig.AllianceCounterHoldSeconds = nil
+local grant, grantPlayer = fixture()
+ok, why = bordersGift(grantPlayer, 11, 10)
+check("the grant is submitted", ok, true)
+check("it carries our Gold", grant.items[1] and grant.items[1].kind .. grant.items[1].amount, "gold10")
+check("and our Open Borders", grant.items[2] and grant.items[2].subType .. grant.items[2].owner, "open_borders7")
+check("for the entry's thirty turns", grant.items[2] and grant.items[2].duration, 30)
+check("in a MAKE_DEAL session", sessions.requested[#sessions.requested].kind, "MAKE_DEAL")
+check("of its own kind", trade.sessions[11] and trade.sessions[11].kind, "borders")
+check("nothing goes out before the session opens", #grant.sends, 0)
+check("it goes out after the frame's unit orders", trade.sessionOrder({ kind = "aid_gift", verb = "TRIBUTE_BORDERS" }), true)
+check("a Gold gift does not wait", trade.sessionOrder({ kind = "aid_gift", verb = "TRIBUTE" }), false)
+check("a friendship does not join it", select(2, applyOrder(grantPlayer, 7,
+	{ kind = "friendship", subject = "11" }, TURN)), "friendship_deal_open")
+onStatement(7, 11, { StatementType = "MAKE_DEAL", SessionID = 970 })
+check("the grant is PROPOSED", grant.sends[1] and grant.sends[1][1], "proposed")
+onStatement(11, 7, { StatementType = "MAKE_DEAL", SessionID = 970, DealAction = DealProposalAction.ACCEPTED })
+check("an accepted grant is accepted back", grant.sends[2] and grant.sends[2][1], "accepted")
+check("the grant's answer is in the ledger", eventField(lastEvent("borders_response"), "submitted"), "true")
+check("its session is closed", trade.sessions[11], nil)
+check("and the friendship may be asked", ({ applyOrder(grantPlayer, 7,
+	{ kind = "friendship", subject = "11" }, TURN) })[1], true)
+check("one gift a rival in thirty turns", select(2, bordersGift(grantPlayer, 11, 10)), "aid_gift_cooldown")
+-- Refused: the rival's counter is waited for and refused, as an alliance's is.
+local cold, coldPlayer = fixture({ stateIndex = 2 })
+bordersGift(coldPlayer, 12, 40)
+onStatement(7, 12, { StatementType = "MAKE_DEAL", SessionID = 971 })
+onStatement(12, 7, { StatementType = "MAKE_DEAL", SessionID = 971, DealAction = DealProposalAction.REJECTED })
+check("a refused grant waits for the counter", eventField(lastEvent("deal_session"), "phase"), "counter_wait")
+onStatement(12, 7, { StatementType = "MAKE_DEAL", SessionID = 971, StatementSubType = "POSITIVE" })
+check("and refuses it", cold.sends[2] and cold.sends[2][1], "rejected")
+check("then forgets the session", trade.sessions[12], nil)
+-- The host does not offer the item: the Gold was priced beside it, so none goes.
+local barred, barredPlayer = fixture({ noBorders = true })
+local asks = #sessions.requested
+ok, why = bordersGift(barredPlayer, 13, 40)
+check("no borders to give, no gift", why, "deal_item_refused:OPEN_BORDERS")
+check("and no session", #sessions.requested, asks)
+check("the working deal is cleared", barred.cleared, "outgoing")
 
 if failures > 0 then
 	realPrint(failures .. " failure(s)")

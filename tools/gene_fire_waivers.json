@@ -22,5 +22,7 @@
     "    --json docs/gene_screens/fires/<tag>.json",
     "-- then DELETE the entry here, or the stale-waiver check fails."
   ],
-  "waivers": {}
+  "waivers": {
+    "friend-gift-grants-borders": "Live only: it acts inside the live bridge's gift (`civvis_orders::friend_price`), on the host's attitude rules and opinion rows, which a native board never carries, so no simulator screen can fire it. Its live record is the `borders_response` event in the ledger."
+  }
 }

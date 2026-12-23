@@ -113,6 +113,12 @@ impl AdvancedAi {
         self.friend_gift_expected.set(seat);
     }
 
+    /// Whether that gift grants our Open Borders too
+    /// (`friend-gift-grants-borders`).
+    pub fn friend_gift_grants_borders_enabled(&self) -> bool {
+        self.friend_gift_grants_borders
+    }
+
     /// Whether host player `player` was sent a gift inside the retry window.
     pub fn friend_gift_sent_lately(&self, player: usize, turn: u32) -> bool {
         self.friend_gifts_sent

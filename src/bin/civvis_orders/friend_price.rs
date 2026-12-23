@@ -21,6 +21,17 @@
 //! planner sees the treasury without that Gold, and the friendship ask to a
 //! Neutral rival waits for the gift (`AdvancedAi::expect_friend_gift`). A
 //! frame without the rules keeps the older pickers.
+//!
+//! `friend-gift-grants-borders` (opt-in): the same deal also grants our Open
+//! Borders, once Early Empire is known. The host scores them +3
+//! ([`BORDERS_OPINION`]) and they cost no Gold, so the gift reaches six points
+//! and pays only for those the borders leave. Counted on the boards of the
+//! same 98 games, one deal a rival in 30 turns: 0.22 friends a game by turn 60
+//! at Emperor and above against 0.04 for Gold alone, 0.73 against 0.16 by turn
+//! 100. No borders were ever granted outside an alliance, so what a Neutral or
+//! an Unfriendly rival answers is unknown; both sold us theirs (5 of 5 and 42
+//! of 46). The deal goes through a session (`TRIBUTE_BORDERS` in the mod): the
+//! host answered no agreement sent without one.
 
 use super::Order;
 use civvis::mirror::{StateRival, StateSnapshot};
@@ -36,12 +47,22 @@ const GIFT_GOLD_COUNTED: f64 = 100.0;
 /// the points promised at 35 Gold a point and 98% at 40.
 const GIFT_MARGIN: f64 = 8.0 / 7.0;
 
+/// Opinion the host adds while we grant a rival Open Borders at peace
+/// (`Leaders.xml`: `STANDARD_DIPLOMATIC_OPEN_BORDERS`, `InitialValue` 3). It
+/// read +3 the same turn on all 33 grants of 2026-12-20 to 22.
+const BORDERS_OPINION: f64 = 3.0;
+/// Gold beside a grant that needs none. RHAI values our borders at 0 from
+/// Neutral and -5 from Unfriendly (`RH_Diplomacy.xml`, `Worth`).
+const BORDERS_GOLD: i64 = 10;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Gift {
     /// The host's player number.
     pub player: usize,
     pub gold: i64,
     pub neutral: bool,
+    /// Our Open Borders go with the Gold.
+    pub borders: bool,
 }
 
 fn whole_gift(points: f64, gold_per_point: f64) -> i64 {
@@ -50,9 +71,11 @@ fn whole_gift(points: f64, gold_per_point: f64) -> i64 {
 }
 
 /// The gift this frame's board calls for, or why none. `tried` names the
-/// rivals already sent one lately.
+/// rivals already sent one lately; `grants_borders` is
+/// `friend-gift-grants-borders`.
 pub(super) fn choose(
     state: &StateSnapshot,
+    grants_borders: bool,
     tried: impl Fn(usize) -> bool,
 ) -> Result<Gift, &'static str> {
     let Some(rules) = state.attitude_rules.as_ref() else {
@@ -66,7 +89,13 @@ pub(super) fn choose(
     ) else {
         return Err("friend_gift_hold:no_rules");
     };
-    if state.gold_per_turn.is_some_and(|income| income < 0.0) {
+    let grants_borders = grants_borders
+        && state
+            .civics
+            .iter()
+            .any(|civic| civic == "CIVIC_EARLY_EMPIRE");
+    let deficit = state.gold_per_turn.is_some_and(|income| income < 0.0);
+    if deficit && !grants_borders {
         return Err("friend_gift_hold:deficit");
     }
     let points_max = (GIFT_GOLD_COUNTED / price).floor();
@@ -86,6 +115,7 @@ pub(super) fn choose(
             return None;
         }
         let total: f64 = reasons.iter().map(|reason| reason.score).sum();
+        let borders = grants_borders && rival.open_borders_granted == Some(false);
         // Past the cooling line first; else the least that may still warm.
         let aims = if neutral {
             [Some(cools_to + 1.0), Some(warms_from)]
@@ -93,12 +123,23 @@ pub(super) fn choose(
             [Some(warms_at), None]
         };
         aims.into_iter().flatten().find_map(|aim| {
-            let points = aim - total;
-            let gold = whole_gift(points, price);
-            (points > 0.0 && points <= points_max && gold <= state.gold).then_some(Gift {
+            let short = aim - total;
+            let points = if borders {
+                short - BORDERS_OPINION
+            } else {
+                short
+            };
+            let gold = if points <= 0.0 {
+                BORDERS_GOLD.min(state.gold)
+            } else {
+                whole_gift(points, price)
+            };
+            let affordable = gold > 0 && gold <= state.gold && (points <= 0.0 || !deficit);
+            (short > 0.0 && points <= points_max && affordable).then_some(Gift {
                 player: rival.player,
                 gold,
                 neutral,
+                borders,
             })
         })
     };
@@ -154,7 +195,14 @@ pub(super) fn append(gift: Gift, orders: &mut Vec<Order>) -> Result<(), &'static
         Order {
             kind: "aid_gift",
             subject: Some(player),
-            verb: Some("TRIBUTE".to_string()),
+            verb: Some(
+                if gift.borders {
+                    "TRIBUTE_BORDERS"
+                } else {
+                    "TRIBUTE"
+                }
+                .to_string(),
+            ),
             pos: Some((gift.gold as i32, 0)),
         },
     );
@@ -197,7 +245,81 @@ mod tests {
     }
 
     fn sent(state: &StateSnapshot) -> Result<(usize, i64), &'static str> {
-        choose(state, |_| false).map(|gift| (gift.player, gift.gold))
+        choose(state, false, |_| false).map(|gift| (gift.player, gift.gold))
+    }
+
+    /// The gift with `friend-gift-grants-borders` on: Gold, and whether our
+    /// borders go with it.
+    fn sent_with_borders(state: &StateSnapshot) -> Result<(i64, bool), &'static str> {
+        choose(state, true, |_| false).map(|gift| (gift.gold, gift.borders))
+    }
+
+    fn borders_open_to_grant(gold: i64, mood: &str, opinion: f64) -> StateSnapshot {
+        let mut state = rhai(gold, vec![rival(1, mood, opinion)]);
+        state.civics = vec!["CIVIC_EARLY_EMPIRE".into()];
+        state.rivals[0].open_borders_granted = Some(false);
+        state
+    }
+
+    #[test]
+    fn our_borders_carry_three_of_the_points() {
+        let board = borders_open_to_grant;
+        // Over the cooling line on the borders alone, with a token of Gold.
+        assert_eq!(
+            sent_with_borders(&board(300, "NEUTRAL", -2.0)),
+            Ok((10, true))
+        );
+        assert_eq!(sent_with_borders(&board(4, "NEUTRAL", -2.0)), Ok((4, true)));
+        assert!(sent_with_borders(&board(0, "NEUTRAL", -2.0)).is_err());
+        // Six points short: Gold buys the three the borders leave.
+        assert_eq!(
+            sent_with_borders(&board(300, "NEUTRAL", -5.0)),
+            Ok((110, true))
+        );
+        assert_eq!(
+            sent_with_borders(&board(300, "UNFRIENDLY", 4.0)),
+            Ok((110, true))
+        );
+        assert!(sent_with_borders(&board(300, "UNFRIENDLY", 3.0)).is_err());
+        assert_eq!(
+            sent_with_borders(&board(20, "UNFRIENDLY", 7.0)),
+            Ok((10, true))
+        );
+        // The Gold for +1 is not there: the borders alone reach -5.
+        assert_eq!(
+            sent_with_borders(&board(50, "NEUTRAL", -8.0)),
+            Ok((10, true))
+        );
+        // A grant that crosses no line is not sent.
+        assert!(sent_with_borders(&board(50, "NEUTRAL", -5.0)).is_err());
+        assert!(sent_with_borders(&board(300, "NEUTRAL", -12.0)).is_err());
+        assert!(sent_with_borders(&board(300, "NEUTRAL", 1.0)).is_err());
+    }
+
+    #[test]
+    fn borders_are_granted_only_when_they_can_be() {
+        let ready = borders_open_to_grant(300, "NEUTRAL", -2.0);
+        // Off, the same board is the Gold gift it always was.
+        assert_eq!(sent(&ready), Ok((1, 110)));
+        assert_eq!(choose(&ready, false, |_| false).unwrap().borders, false);
+        // No Early Empire, or a grant that stands or was not read: Gold only.
+        let mut early = ready.clone();
+        early.civics.clear();
+        assert_eq!(sent_with_borders(&early), Ok((110, false)));
+        for granted in [Some(true), None] {
+            let mut state = ready.clone();
+            state.rivals[0].open_borders_granted = granted;
+            assert_eq!(sent_with_borders(&state), Ok((110, false)));
+        }
+        // A deficit keeps the Gold, not the borders.
+        let mut poor = ready.clone();
+        poor.gold_per_turn = Some(-1.0);
+        assert_eq!(sent_with_borders(&poor), Ok((10, true)));
+        poor.rivals = borders_open_to_grant(300, "NEUTRAL", -5.0).rivals;
+        assert!(sent_with_borders(&poor).is_err());
+        let mut war = ready;
+        war.rivals[0].at_war = true;
+        assert!(sent_with_borders(&war).is_err());
     }
 
     #[test]
@@ -255,7 +377,7 @@ mod tests {
     #[test]
     fn a_gift_waits_out_a_deficit_a_paid_rival_and_a_weaker_one() {
         let mut state = rhai(300, vec![rival(1, "UNFRIENDLY", 7.0)]);
-        assert!(choose(&state, |player| player == 1).is_err());
+        assert!(choose(&state, false, |player| player == 1).is_err());
         state.gold_per_turn = Some(-1.0);
         assert_eq!(sent(&state), Err("friend_gift_hold:deficit"));
         state.gold_per_turn = Some(1.0);
@@ -285,6 +407,7 @@ mod tests {
             player: 2,
             gold: 80,
             neutral,
+            borders: false,
         };
         for kind in ["delegation", "friendship", "sell", "peace"] {
             let mut orders = vec![order(kind, 2)];
@@ -299,5 +422,12 @@ mod tests {
         assert_eq!(kinds, ["aid_gift", "produce"], "first, and no market round");
         assert_eq!(orders[0].verb.as_deref(), Some("TRIBUTE"));
         assert_eq!(orders[0].pos, Some((80, 0)));
+        let mut orders = Vec::new();
+        let grant = Gift {
+            borders: true,
+            ..gift(true)
+        };
+        assert!(append(grant, &mut orders).is_ok());
+        assert_eq!(orders[0].verb.as_deref(), Some("TRIBUTE_BORDERS"));
     }
 }

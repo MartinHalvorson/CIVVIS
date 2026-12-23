@@ -112,6 +112,15 @@ waiting = true
 check("the frame waits for the gift's answer", frames.contactWaits(7), true)
 waiting = false
 check("and opens once it is in", frames.contactWaits(7), false)
+-- A gift with our borders in it opens a session, registered before the engine
+-- shows it: the friendship's frame waits for that too.
+frames.contact = { subject = 11, polls = 0, gift = true, turn = 60 }
+CivvisTrade.sessions[11] = { kind = "borders", turn = 60 }
+check("the frame waits for the borders session", frames.contactWaits(7), true)
+CivvisTrade.sessions[11].turn = 59
+check("not for an earlier turn's", frames.contactWaits(7), false)
+CivvisTrade.sessions[11] = nil
+check("and opens once it closes", frames.contactWaits(7), false)
 frames.contact = { subject = 11, polls = 0 }
 frames.current = 4
 check("a mission's own frame keeps its cap", frames.why(), nil)

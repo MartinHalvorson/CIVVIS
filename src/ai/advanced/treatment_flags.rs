@@ -445,6 +445,10 @@ impl AdvancedAi {
         /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
+        /// cold rival grants our Open Borders too; see
+        /// `bin/civvis_orders/friend_price.rs`.
+        friend_gift_grants_borders => enable_friend_gift_grants_borders, disable_friend_gift_grants_borders;
         /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
         /// as Neutral is asked for a friendship too; see
         /// `advanced/friendship_asks_the_neutral.rs`.
