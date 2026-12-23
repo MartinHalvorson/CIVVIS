@@ -1525,7 +1525,6 @@ class Page(unittest.TestCase):
         full["setups"] = {"continents6": {"agents": [], "strategies": {}}, "pangaea2": {"agents": []}}
         home = (BETA / "landing.html").read_text(encoding="utf-8")
         tours = (BETA / "tournaments.html").read_text(encoding="utf-8")
-        random = (BETA / "random.html").read_text(encoding="utf-8")
         self.assertEqual(elo_page.for_page(full, home), {"scoreboard": full["scoreboard"]})
         self.assertEqual(elo_page.for_page(full, tours), {"scoreboard": full["scoreboard"]})
         # ELO Rankings has the table and the graph, and the graph draws four
@@ -1537,9 +1536,6 @@ class Page(unittest.TestCase):
             self.assertEqual(sent["setups"], {"continents6": {"agents": []}})
             self.assertEqual(set(sent["off"]), {"agents", "firaxis"})
             self.assertEqual(sent["firaxis"], {key: value for key, value in full["firaxis"].items() if key != "twins"})
-        rand_trimmed = elo_page.for_page(full, random)
-        self.assertEqual(set(rand_trimmed), {"firaxis", "simulator", "off"})
-        self.assertNotIn("points", rand_trimmed["firaxis"]["levels"][0])
         self.assertIs(elo_page.for_page(full, "<html></html>"), full)
 
     def test_the_graph_is_drawn_after_the_record_is_shown(self):

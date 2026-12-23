@@ -415,6 +415,29 @@ five copies of a rival is the shape that read our own rungs 100 to 180 low
 Diplomatic victory on and off as the benchmark deals them. They no longer do:
 [Diplomatic victory on and off](#diplomatic-victory-on-and-off).
 
+**By games won (2026-12-23).** The two readings above are not on one scale:
+the simulator's levels stand at the newest fit and the real ones at the fits
+of the days their games were played, and on 2026-12-23 an agent's rating moved
+200 to 600 points in one refit. So the comparison is now of games won, one
+CIVVIS strategy against five rivals of a level, on 6P Continents at Online
+speed: `strategy_elo --one-seat`, 1,152 games with the live seat's rules on
+(`--rules`), beside the real games of the 30 days before each kind's newest.
+
+| Level | Real, every victory | Simulated | Real, Diplomatic off | Simulated |
+|---|---|---|---|---|
+| Lv 8 Deity | 60 of 160 (38%) | 4% | 35 of 313 (11%) | 2% |
+| Lv 7 Immortal | 10 of 31 (32%) | 13% | 10 of 50 (20%) | 14% |
+| Lv 6 Emperor | 25 of 31 (81%) | 65% | 23 of 52 (44%) | 63% |
+| Lv 5 King | 22 of 27 (81%) | 99% | 22 of 32 (69%) | 99% |
+| Lv 4 Prince | 27 of 27 | 98% | 33 of 33 | 99% |
+
+The simulated rates are MoonshotMaven's and HolyRoller's, weighed by the real
+games of each. Deity is where the two part: the simulated rivals launch at a
+median turn 173 and win 374 of 384 games. Our seat never won a simulated game by
+Diplomacy, on any level, where 109 of its 144 real wins with it allowed came
+that way. Unreviewed Gen AI Charts draws it
+(`data/research/simulated_levels.json`).
+
 **Elo over time.** Every published fit is a point in
 `data/strategy_elo_history.json` (`tools/strategy_elo_history.py`: the
 rating run appends one before it commits, `backfill` rebuilt the fits since
