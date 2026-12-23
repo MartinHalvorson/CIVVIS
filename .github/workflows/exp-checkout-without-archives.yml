@@ -1,0 +1,108 @@
+# An experiment, not for merge (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"). One runner, the arms one after the other: what `actions/checkout`
+# costs with the whole tree and without the two evidence directories, nine days
+# after #7559 asked the same of a tree a third smaller. The second half asks it
+# of the checkouts that bring the history without its files, as
+# `overwrite-guard` and `rust-quality` do.
+name: exp-checkout-without-archives
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/exp-checkout-without-archives.yml
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: A1 the whole tree
+        uses: actions/checkout@v4
+        with:
+          path: arm
+      - run: du -sm arm arm/.git; find arm -path arm/.git -prune -o -type f -print | wc -l; rm -rf arm
+      - name: B1 without the archives
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - run: du -sm arm arm/.git; ls arm/docs/eval; find arm -path arm/.git -prune -o -type f -print | wc -l; rm -rf arm
+      - name: A2 the whole tree
+        uses: actions/checkout@v4
+        with:
+          path: arm
+      - run: rm -rf arm
+      - name: B2 without the archives
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - run: rm -rf arm
+      - name: A3 the whole tree
+        uses: actions/checkout@v4
+        with:
+          path: arm
+      - run: rm -rf arm
+      - name: B3 without the archives
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - run: rm -rf arm
+      - name: C1 the history without its files, the whole tree
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          filter: blob:none
+          fetch-depth: 0
+      - run: du -sm arm arm/.git; rm -rf arm
+      - name: D1 the history without its files, without the archives
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          filter: blob:none
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - run: du -sm arm arm/.git; rm -rf arm
+      - name: C2 the history without its files, the whole tree
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          filter: blob:none
+          fetch-depth: 0
+      - run: rm -rf arm
+      - name: D2 the history without its files, without the archives
+        uses: actions/checkout@v4
+        with:
+          path: arm
+          filter: blob:none
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
