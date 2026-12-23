@@ -41,7 +41,26 @@ import threading
 import time
 import urllib.request
 
+from changed_paths import untouched
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+#: Everything this runs on: the page it opens is written below. Two minutes of
+#: a hosted runner, the longest of the page tests by three times, and 6 of the
+#: 600 pull requests merged before 2026-12-23 changed any of it. A pull
+#: request that changes none stands it down (`changed_paths.py`); a push to
+#: `main` always runs it, and so does a developer's machine.
+#: `debugger_inputs_test.py` holds the list to what is read.
+INPUTS = ("web/assets/app_debugger.js", "docs/SIM_DEBUGGER.md",
+          "beta/debugger_test.py", "beta/verify.py", "beta/changed_paths.py")
+
+
+def shipped(name: str) -> pathlib.Path:
+    """A file of the repository this test reads, which has to be listed."""
+    assert name in INPUTS, f"{name} is read here: list it in INPUTS"
+    return ROOT / name
+
 
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>bar</title>
 <style>
@@ -6380,10 +6399,13 @@ def check_thought_exercises_tracking(bar: Bar, address: str) -> None:
 
 
 def main() -> int:
-    here = pathlib.Path(__file__).resolve().parent
+    if untouched(*INPUTS):
+        print("not run: this pull request changes nothing the debugger test runs on "
+              f"({', '.join(INPUTS)}). A push to main runs it.")
+        return 0
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-debugger-"))
     profile = fresh_profile("civvis-debugger-profile-")
-    shutil.copy(here.parent / "web" / "assets" / "app_debugger.js", stage / "app_debugger.js")
+    shutil.copy(shipped("web/assets/app_debugger.js"), stage / "app_debugger.js")
     (stage / "index.html").write_text(PAGE, encoding="utf-8")
     port = free_port()
     server = socketserver.TCPServer(("127.0.0.1", port), functools.partial(Quiet, directory=str(stage)))
@@ -6485,7 +6507,7 @@ def main() -> int:
               "ranking's best first, found by a word and shown on or off; one picked makes the branch with that "
               "gene switched, both halves played on from the turn, and head to head says the turn it first "
               "changed a move and puts both halves there.")
-        doc = " ".join((here.parent / "docs" / "SIM_DEBUGGER.md").read_text(encoding="utf-8").split())
+        doc = " ".join(shipped("docs/SIM_DEBUGGER.md").read_text(encoding="utf-8").split())
         check_one_screen_and_two_change_places_in_one_move(bar, doc)
         print("Branch holds the window as it stands while the halves load unseen and shows the two screens once, "
               "with everything they are drawn from there and each looking where the one screen looked; closing a "
