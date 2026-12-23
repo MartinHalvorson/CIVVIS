@@ -147,7 +147,7 @@
     "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
     "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
     "7": "100 Lv 8 Deity games, no Diplo allowed",
-    "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
+    "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels",
     "9": "Top Non-Cheating AI Mods (T13), wins by player"
   },
   "hyperparameters": {
@@ -258,7 +258,7 @@
     },
     "8": {
       "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
-      "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind",
+      "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
       "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
       "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
       "Civ": "Random each game, every civ equally likely",
@@ -474,7 +474,7 @@
       "match": {},
       "hyperparameters": {
         "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
-        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind",
+        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
         "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
         "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
         "Civ": "Random each game, every civ equally likely",
@@ -492,7 +492,7 @@
           "name": "T11: 6P Continents, every victory type",
           "description": "T11 · 6P Continents, every victory",
           "idea": "Every victory type allowed; one launch in five.",
-          "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, every victory type",
+          "conditions": "Lv 4-8 6P Continents Online, 1 CIVVIS + 5 AI, every victory type",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
           "prefix": "civvis-t11-",
@@ -507,7 +507,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: one T11 launch in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "All: Science, Culture, Domination, Religious, Diplomatic and Score",
             "Civ": "Random each game, every civ equally likely",
@@ -525,7 +525,7 @@
           "name": "T11: 6P Continents, Diplomatic victory off",
           "description": "T11 · 6P Continents, no Diplomatic",
           "idea": "The Diplomatic victory off; one launch in five.",
-          "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic victory",
+          "conditions": "Lv 4-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic victory",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
           "prefix": "civvis-t11-",
@@ -540,7 +540,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: one T11 launch in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "Science, Culture, Domination, Religious and Score; Diplomatic off",
             "Civ": "Random each game, every civ equally likely",
@@ -558,7 +558,7 @@
           "name": "T11: 6P Continents, Diplomatic and Religious victories off",
           "description": "T11 · 6P Continents, no Diplomatic or Religious",
           "idea": "The Diplomatic and the Religious victories off; one launch in five.",
-          "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
+          "conditions": "Lv 4-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
           "prefix": "civvis-t11-",
@@ -573,7 +573,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: one T11 launch in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
             "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
             "Victory types": "Science, Culture, Domination and Score; Diplomatic and Religious off",
             "Civ": "Random each game, every civ equally likely",
@@ -591,7 +591,7 @@
           "name": "T11: 2P Pangaea Duel, Domination and Score",
           "description": "T11 · 2P Pangaea Duel, Domination",
           "idea": "One CIVVIS agent against one Firaxis AI on a Duel-size Pangaea; two launches in five.",
-          "conditions": "Lv 6-8 2P Pangaea Duel Online, 1 CIVVIS + 1 AI, only Domination and Score",
+          "conditions": "Lv 4-8 2P Pangaea Duel Online, 1 CIVVIS + 1 AI, only Domination and Score",
           "start": "civvis-t11-",
           "end": "civvis-t12-",
           "prefix": "civvis-t11-",
@@ -611,7 +611,7 @@
           },
           "hyperparameters": {
             "Games": "Indefinite: two T11 launches in five",
-            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each; some at Lv 5 King and Lv 4 Prince since 2026-12-08",
             "Players": "2: 1 CIVVIS agent + 1 Firaxis AI",
             "Victory types": "Domination, with Score deciding at turn 250",
             "Civ": "Random each game, every civ equally likely",
