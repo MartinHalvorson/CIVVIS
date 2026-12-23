@@ -3984,6 +3984,181 @@ function drawFlatFogBatch(onscreen, visSet) {
     }
   }
 }
+// The fog over ground explored but not in sight, and the edge of the known world.
+function drawFlatVeil({hiddenMap, onscreen, tiles, visSet}) {
+  drawFlatFogBatch(onscreen, visSet);
+  // The frontier is the longest continuous line on
+  // the map and it was the one that did not flow: surveyed land simply stopped
+  // against blank vellum on a hard hex sawtooth. Each unexplored cell that
+  // touches a known tile now washes parchment a little way past its own border,
+  // and the overlapping halos dissolve the boundary the way an antique map
+  // fades from surveyed coast into empty paper. Feathering outward from the
+  // unknown side, rather than inward per edge, is what keeps it a soft front
+  // instead of a row of chevrons.
+  if (hiddenMap.cells.length) {
+    const haloed = new Set();
+    for (const t of tiles) {
+      for (let i = 0; i < 6; i++) {
+        const nq = t.pos[0] + DIRS[i][0], nr = t.pos[1] + DIRS[i][1];
+        if (!hiddenMapCellAt(nq, nr, hiddenMap.open)) continue;
+        const hk = nq + "," + nr;
+        if (haloed.has(hk)) continue;
+        haloed.add(hk);
+        const [px, py] = hexXY(nq, nr);
+        // reach varies per cell, so the front is an irregular fade rather than
+        // a regular scallop — the give-away that it is still a hex grid
+        const rr2 = S * (1.12 + 0.34 * hash2(nq * 13 + 5, nr * 7 + 2));
+        const g = cx.createRadialGradient(px, py, S * 0.5, px, py, rr2);
+        g.addColorStop(0, "rgba(199,181,138,.95)");
+        g.addColorStop(0.55, "rgba(199,181,138,.5)");
+        g.addColorStop(1, "rgba(199,181,138,0)");
+        cx.fillStyle = g;
+        cx.beginPath(); cx.arc(px, py, rr2, 0, 7); cx.fill();
+      }
+    }
+    // A fine engraved survey line sits over the soft paper fade. It gives the
+    // frontier a deliberate hand-drawn edge without outlining every hidden
+    // hex, and disappears one segment at a time as that ground is explored.
+    drawHiddenMapFrontier(tiles);
+  }
+}
+// --- The ground of a flat map, held as a picture ----------------------------
+//
+// A unit's walk is ten or more frames, and the camera glides after most turns.
+// Every one of those frames used to paint the whole chart again: the parchment,
+// the terrain, the borders, the rivers and every mark on the land, to move a
+// few tokens. Now the ground is painted once, on a sheet a little wider than
+// the view, and the frames that follow show the sheet where the camera has got
+// to and paint what moves over it. The fog and the edge of the known world lie
+// over the marks that move, so they are a second sheet, clear without fog.
+//
+// Only the animation loop shows a sheet painted earlier (`drawAnimationFrame`).
+// Every other `draw` paints from the state, so whatever asks for one (a new
+// turn, a lens, a switch, art that has just arrived) is never shown old ground.
+// A computer that paints the ground inside a frame anyway is left to do it.
+const FLAT_SHEET_PAD = 64, FLAT_SHEET_STRETCH = 1.1, FLAT_SHEET_WORTH_MS = 5;
+// `moving` is null outside the animation loop, and inside it whether the camera is.
+const flatGround = {
+  moving: null, picture: null, veil: null, drawn: null, state: null, view: "",
+  x: 0, y: 0, scale: 1, pad: 0, cost: 0, shown: false, served: 0, last: null, now: null,
+};
+function drawAnimationFrame(cameraMoving) {
+  const began = performance.now();
+  flatGround.moving = cameraMoving; flatGround.shown = false; flatGround.last = flatGround.now; flatGround.now = null;
+  try { draw(); } finally { flatGround.moving = null; }
+  if (!flatGround.now) dropFlatSheets();
+  // The pace follows what frames cost, and these cost a fraction of the last.
+  if (flatGround.shown) drawCost = Math.min(drawCost, 1.5 * (performance.now() - began));
+}
+function flatWorldTransform() {
+  const SC = DPR * cam.scale;
+  cx.setTransform(SC, 0, 0, SC * cameraTiltProjection(), DPR * MAPW / 2, DPR * MAPH / 2);
+}
+// The ground under this frame: a sheet if one serves, or painted on the page.
+function flatGroundFor(now0) {
+  flatGround.now = {x: cam.x, y: cam.y, scale: cam.scale, at: performance.now()};
+  const held = heldFlatGround(now0);
+  if (held) return held;
+  const began = performance.now(), drawn = drawFlatGround(now0);
+  flatGround.cost = performance.now() - began;
+  return drawn;
+}
+function heldFlatGround(now0) {
+  const {moving, served} = flatGround;
+  const walking = anim.moves.size > 0 || anim.slotMoves.size > 0;
+  if (moving !== null && flatSheetServes()) {
+    flatGround.shown = true; flatGround.served++;
+    return showFlatSheet("picture");
+  }
+  flatGround.drawn = null; flatGround.served = 0;
+  // A turn is painted on a sheet for the walk that follows it. Where turns come
+  // so fast that nobody saw the last walk, the sheet would be thrown away.
+  if (moving === null && !(walking && served)) return null;
+  if (flatGround.cost < FLAT_SHEET_WORTH_MS || (moving && !flatSheetWouldLast())) return null;
+  // Fallout breathes, so ground that carries some is painted every time.
+  if (state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;
+  Object.assign(flatGround, {state, view: flatSheetView(), x: cam.x, y: cam.y, scale: cam.scale,
+                             pad: Math.ceil(FLAT_SHEET_PAD * DPR)});
+  const began = performance.now();
+  const drawn = paintFlatSheet("picture", () => drawFlatGround(now0));
+  flatGround.cost = performance.now() - began;
+  paintFlatSheet("veil", () => {
+    cx.setTransform(1, 0, 0, 1, 0, 0);
+    cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);
+    flatWorldTransform();
+    drawFlatVeil(drawn);
+  });
+  flatGround.drawn = drawn;
+  return showFlatSheet("picture");
+}
+// The painters measure the view by MAPW and MAPH and paint through `cx`, so a
+// sheet is a wider view about the same point.
+function paintFlatSheet(name, paint) {
+  const page = cx, width = MAPW, height = MAPH, {pad} = flatGround;
+  const canvas = flatGround[name] ||= document.createElement("canvas");
+  if (canvas.width !== cv.width + 2 * pad || canvas.height !== cv.height + 2 * pad) {
+    canvas.width = cv.width + 2 * pad; canvas.height = cv.height + 2 * pad;
+  }
+  cx = canvas.getContext("2d"); MAPW += 2 * pad / DPR; MAPH += 2 * pad / DPR;
+  try { return paint(); } finally { cx = page; MAPW = width; MAPH = height; }
+}
+function flatSheetView() {
+  return [cam.rot, cam.tilt, DPR, MAPW, MAPH, cv.width, cv.height, mapLens].join();
+}
+// Where the sheet lies on the page now: its scale, and its top left corner.
+function flatSheetPlace() {
+  const k = cam.scale / flatGround.scale, SC = DPR * cam.scale;
+  const wx = wrapX(flatGround.x) - cam.x, wy = wrapY(flatGround.y) - cam.y;
+  const x = DPR * MAPW / 2 * (1 - k) + SC * (COSR * wx - SINR * wy) - k * flatGround.pad;
+  const y = DPR * MAPH / 2 * (1 - k) + SC * (SINR * wx + COSR * wy) * YS * cameraTiltProjection() - k * flatGround.pad;
+  // An unscaled sheet stays sharp on whole pixels.
+  return k === 1 ? [k, Math.round(x), Math.round(y), wx, wy] : [k, x, y, wx, wy];
+}
+function flatSheetServes() {
+  if (!flatGround.drawn || flatGround.state !== state || flatGround.view !== flatSheetView()) return false;
+  if (cam.x === flatGround.x && cam.y === flatGround.y && cam.scale === flatGround.scale) return true;
+  if (!flatGround.moving) return false;
+  const [k, x, y, wx, wy] = flatSheetPlace();
+  if (k > FLAT_SHEET_STRETCH || k < 1 / FLAT_SHEET_STRETCH) return false;
+  if (x > 0 || y > 0 || x + k * flatGround.picture.width < cv.width || y + k * flatGround.picture.height < cv.height) return false;
+  return !flatSeamInView(wx, wy);
+}
+// A world that comes round is drawn in the copy nearest the camera, so its seam
+// moves with the camera, and a sheet's own seam must stay out of the view.
+function flatSeamInView(wx = 0, wy = 0) {
+  const across = MAPW / (2 * cam.scale), down = MAPH / (2 * cam.scale * YS * cameraTiltProjection());
+  const reachX = Math.abs(COSR) * across + Math.abs(SINR) * down + Math.abs(wx) + 2 * S;
+  const reachY = Math.abs(SINR) * across + Math.abs(COSR) * down + Math.abs(wy) + 2 * S;
+  return (mapWrapsX() && reachX >= WW() / 2) || (mapWrapsY() && reachY >= WH() / 2);
+}
+// A sheet costs more than a view, so one is made only for a camera slow enough
+// to use it for a few frames, at the pace those frames will have.
+const FLAT_SHEET_LASTS_MS = 60;
+function flatSheetWouldLast() {
+  const {last, now} = flatGround;
+  if (!last || flatSeamInView()) return false;
+  const pace = FLAT_SHEET_LASTS_MS / Math.max(1, now.at - last.at);
+  const px = Math.hypot(wrapX(last.x) - cam.x, wrapY(last.y) - cam.y) * cam.scale;
+  return px * pace < FLAT_SHEET_PAD && Math.abs(Math.log(cam.scale / last.scale)) * pace < Math.log(FLAT_SHEET_STRETCH);
+}
+function showFlatSheet(name) {
+  const [k, x, y] = flatSheetPlace();
+  cx.setTransform(k, 0, 0, k, x, y);
+  cx.drawImage(flatGround[name], 0, 0);
+  flatWorldTransform();
+  // The last frame of a glide is painted again, sharp, once the camera rests.
+  if (cam.x !== flatGround.x || cam.y !== flatGround.y || cam.scale !== flatGround.scale) gpuNeedsSettledPaint = true;
+  return flatGround.drawn;
+}
+function showFlatVeil(ground) {
+  if (flatGround.drawn === ground) showFlatSheet("veil");
+  else drawFlatVeil(ground);
+}
+// A globe needs no sheets, and two of a large screen are tens of megabytes.
+function dropFlatSheets() {
+  for (const name of ["picture", "veil"]) if (flatGround[name]) { flatGround[name].width = 0; flatGround[name] = null; }
+  flatGround.drawn = null;
+}
 function strokeFlatHexBatch(onscreen, color) {
   if (!onscreen.length) return;
   cx.strokeStyle = color;
