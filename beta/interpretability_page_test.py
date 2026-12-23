@@ -315,6 +315,34 @@ class TheGenePool(unittest.TestCase):
         self.assertLessEqual(len(said), interpretability_page.DESCRIPTION_LIMIT + 1)
         self.assertTrue(said.endswith("word…"))
 
+    @staticmethod
+    def priced(folder: pathlib.Path, day: str, sets: dict | None, indent: int | None = None) -> None:
+        """A batch's report with what each rule was worth in each set."""
+        table = None if sets is None else {off: {"games": games, "genes": [
+            {"tag": tag, "win_delta_pp": worth, "win_se_pp": error} for tag, (worth, error) in genes.items()]} for off, (games, genes) in sets.items()}
+        (folder / f"{day}-standard-continuous-600-total-seats-{day.replace('-', '')}T010000Z-ab12.json").write_text(
+            json.dumps({"genes": [{"tag": "a"}], "genes_by_mask": table, "kind": "gene_screen_analysis"}, indent=indent), encoding="utf-8")
+
+    def test_a_rule_is_priced_apart_for_the_diplomatic_victory_over_a_week_of_batches(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            source = pathlib.Path(scratch)
+            folder = source / interpretability_page.REPORTS
+            folder.mkdir(parents=True)
+            self.assertIsNone(interpretability_page.apart(source))
+            # Laid out as the reports were until 2026-12-17, and as they are since.
+            self.priced(folder, "2026-12-20", {"none": (100, {"a": (1.0, 1.0), "gone": (1.0, 1.0)}), "diplomatic": (100, {"a": (4.0, 1.0)}),
+                                               "diplomatic+religious": (90, {"a": (6.0, 1.0)})}, indent=2)
+            self.priced(folder, "2026-12-14", {"none": (100, {"a": (4.0, 0.5)}), "diplomatic": (100, {"a": (5.0, None)}), "religious": (100, {"a": (99.0, 0.1)})})
+            # A batch of one set, and one more than a week before the newest.
+            self.priced(folder, "2026-12-19", None)
+            self.priced(folder, "2026-12-13", {"none": (100, {"a": (50.0, 0.1)}), "diplomatic": (100, {"a": (50.0, 0.1)})})
+            found = interpretability_page.apart(source)
+        self.assertEqual((found["from"], found["to"], found["games"]), ("2026-12-14", "2026-12-20", [200, 290]))
+        # Each weighed by its error: (1/1 + 4/0.25) / (1/1 + 1/0.25), and the
+        # two sets with Diplomatic off together. A rule priced in one kind of
+        # game alone has nothing to be set against.
+        self.assertEqual(found["rules"], {"a": [3.4, round(5 ** -0.5, 3), 5.0, round(2 ** -0.5, 3)]})
+
     def test_no_ranking_is_no_genes(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertIsNone(interpretability_page.genes(pathlib.Path(tmp)))
@@ -616,7 +644,11 @@ class Drawn(unittest.TestCase):
         # The rules that do nothing are the wars; one in ten is not sorted yet.
         idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 200), 2), 50.0, "", 0.2, -1 if i % 20 in (0, 19) else 1] for i in range(200)]
         rows = [["helps-most", 1, 3.0, 100.0, "It helps.", 0.2, 0], ["helps-too", 1, 1.2, 100.0, "", 0.2, 0], ["hurts", 0, -0.9, 0.0, "", 0.2, 0], *idle]
-        record["genes"] = {"seats": 180000, "on": sum(row[1] for row in rows), "bar": 3.66, "subjects": ["Settling", "War and army", "Religion"], "rows": rows}
+        # Three worth something else where Diplomatic is allowed, one of them
+        # on either side of nought; the one that hurts is the same in both.
+        rows, priced = interpretability_page.depending(rows, {"helps-most": [5.0, 0.2, 2.0, 0.1], "helps-too": [-1.0, 0.2, 2.5, 0.1], "hurts": [-0.9, 0.2, -0.8, 0.1],
+                                                              "idle-0": [0.0, 0.2, 1.5, 0.1], "idle-1": [0.8, 0.2, 0.0, 0.1], "retired": [9.0, 0.1, 0.0, 0.1]}, 3.66)
+        record["genes"] = {"apart": {"from": "2026-12-17", "to": "2026-12-23", "games": [1000, 2000], "priced": priced}, "seats": 180000, "on": sum(row[1] for row in rows), "bar": 3.66, "subjects": ["Settling", "War and army", "Religion"], "rows": rows}
         page = cls.stage / "index.html"
         page.write_text(interpretability_page.fill(PAGE, record), encoding="utf-8")
         cls.address = page.as_uri()
@@ -727,6 +759,26 @@ class Drawn(unittest.TestCase):
                 self.assertAlmostEqual(row["dot"], row["zero"] + worth * per, delta=1.5)
                 self.assertAlmostEqual(row["range"][1] - row["range"][0], 2 * margin * per, delta=1.5)
                 self.assertTrue(-1 <= row["range"][0] and row["range"][1] <= row["wide"] + 1, (width, row))
+
+    def test_the_rules_that_depend_on_the_diplomatic_victory_are_told_and_drawn(self):
+        for width in (1440, 360):
+            self.opened(width)
+            said, rows = json.loads(self.read("""JSON.stringify([document.getElementById("int-apart-say").textContent, [...document.querySelectorAll(".int-apart")].map((row) => {
+                const wide = row.querySelector(".int-subject-track").getBoundingClientRect();
+                const mid = (node) => { const r = node.getBoundingClientRect(); return (r.left + r.right) / 2 - wide.left; };
+                const [off, allowed] = row.querySelectorAll(".int-subject-dot");
+                return [row.querySelector("code").textContent, row.querySelector(".int-apart-figures").textContent, mid(row.querySelector(".int-subject-zero")), mid(allowed), mid(off), row.scrollWidth > row.clientWidth + 1];
+            })])"""))
+            self.assertEqual(said, "What 3 of 5 rules are worth depends on whether a Diplomatic victory is allowed. 1 helps in one kind of game and costs wins in the other.")
+            # The widest apart first.
+            self.assertEqual([(name, figures, out) for name, figures, *_, out in rows],
+                             [("helps-too", "\u22121.00 / +2.50", False), ("helps-most", "+5.00 / +2.00", False), ("idle-0", "0.00 / +1.50", False)], width)
+            per = (rows[1][3] - rows[1][2]) / 5
+            self.assertGreater(per, 15, width)
+            for (_, _, zero, allowed, off, _), (a, b) in zip(rows, ((-1, 2.5), (5, 2), (0, 1.5))):
+                self.assertAlmostEqual(allowed, zero + a * per, delta=1.5)
+                self.assertAlmostEqual(off, zero + b * per, delta=1.5)
+        self.assertTrue(self.read("document.getElementById('int-apart-more').hidden"))
 
     def test_picking_a_subject_leaves_its_rules(self):
         self.opened(1440)
