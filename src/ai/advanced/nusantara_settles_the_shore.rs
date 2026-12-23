@@ -5,8 +5,8 @@
 //! Nusantara pays Campuses, Holy Sites, Industrial Zones and Theater Squares
 //! +1 per two adjacent Coast or Lake tiles. `data/civs.json` carries only a
 //! placeholder for both, so sites were ranked as if Indonesia were landlocked.
-//! `nusantara-reads-the-coast` re-ranks district tiles inside a city, and it
-//! cannot help a city founded inland.
+//! The engine now pays the district points (`LeaderAdjacency`), which cannot
+//! help a city founded inland.
 //!
 //! Live Deity Indonesia, 17 games, 97 foundings from t20: 54 on the shore and
 //! 43 inland. 27 of the inland cities had a legal shore plot within two tiles
@@ -25,8 +25,8 @@
 //! [`NUSANTARA_FRESH_WATER_TILES`]; a shore seat with fresh water always earns
 //! it, and a Lake gives both. 25 of the 27 cases above survive this rule.
 //!
-//! The headless game does not model Great Nusantara, so a paired sim read can
-//! show harm but not the benefit. Off, and for any other civilization, nothing
+//! The headless game does not model the City Center's Faith, so a paired sim
+//! read can show harm but not that benefit. Off, and for any other civilization, nothing
 //! here runs.
 
 use super::AdvancedAi;
