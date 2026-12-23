@@ -316,7 +316,11 @@ tables can come.
 shows, a quarter of a full run by default, then `publish` to refit them all and
 append each history point. The 2026-12-22 run (`2026-12-22-67b309b`) was played
 that way on `mbp-m5-pro-64`: a half run, fitted alone, because the window's
-other runs were nine days old or more.
+other runs were nine days old or more. Its two duel setups have 1,800 tables
+each. A duel table seats two players and not six, so 360 of them left margins
+of 150 Elo, and the leader of the duel fit is the rival that `--agents
+strongest` seats (`tools/civ6_hotseat.py`). A run now seats as many players in
+a duel setup as in a six-player one.
 
 What nine days of new defaults did to the four-player ratings, every victory on.
 The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and

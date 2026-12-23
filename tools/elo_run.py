@@ -5,8 +5,8 @@
     elo_run.py play    [--share N] [--jobs J]       build the rater and play the tables
     elo_run.py publish [--keep K]                   refit every scope, append its history point
 
-A full run is 720 tables in each named setup and, for the stock game and the
-same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
+A full run is 720 tables in each six-player setup and, since a table there seats
+three times as many, 2,160 in each duel setup. For the stock game and the same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
 twice that at Immortal and four times at Deity. `--share 4`, the default, plays
 a quarter of it. Every count is a total under the run's label (`--label`, by
 default today's date and the revision), so a run that was stopped is resumed
@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -29,7 +30,7 @@ import strategy_elo_history as history  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RATER = "target/release/strategy_elo"
-SETUP_TABLES, POOL_TABLES, RUNG_TABLES = 720, 1920, 360
+SETUP_SEATS, POOL_TABLES, RUNG_TABLES = 4320, 1920, 360
 #: The stock game, then the same one with the Diplomatic victory off.
 STOCK = [[], ["--no-diplo"]]
 
@@ -39,10 +40,20 @@ def scopes() -> list[list[str]]:
     return STOCK + [["--setup", name.replace("_", "-")] for name in history.SETUPS]
 
 
+def setup_tables(name: str) -> int:
+    """Tables that seat as many players in a duel setup as in a six-player one.
+
+    360 duel tables put two agents 115 Elo apart with margins of 150 (2026-12-22),
+    and the leader there is the rival `--agents strongest` seats.
+    """
+    return SETUP_SEATS // int(re.match(r"[a-z]+(\d+)", name).group(1))
+
+
 def plays(label: str, share: int, jobs: int) -> list[list[str]]:
     """The rater's arguments for one run, a setup to a line, the long four-player pair last."""
     run = ["--run", label, "--jobs", str(jobs)]
-    out = [scope + run + ["--add-games", str(SETUP_TABLES // share)] for scope in scopes() if scope not in STOCK]
+    out = [scope + run + ["--add-games", str(setup_tables(scope[1]) // share)]
+           for scope in scopes() if scope not in STOCK]
     for scope in STOCK:
         rung = RUNG_TABLES // share
         out.append(scope + run + ["--add-games", str(POOL_TABLES // share), "--add-rung-games", str(rung)])

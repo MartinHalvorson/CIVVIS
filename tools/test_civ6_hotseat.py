@@ -3232,6 +3232,8 @@ class DuelUnderYourNameTest(unittest.TestCase):
             self.assertEqual(hotseat.main(list(flags)), 0)
         return run.call_args.args[0]
 
+    # Not the agent the published fit of this setup happens to rate highest.
+    @patch.object(hotseat, "PUBLISHED_ELO", Path("/no-published-fit/strategy_elo.json"))
     def test_a_duel_is_two_players_on_a_duel_map_against_the_strongest(self) -> None:
         args = self.started_with("--duel", "--name", "dev", "--leader", "LEADER_GILGAMESH")
         self.assertEqual((args.players, args.map_size, args.map), (2, "MAPSIZE_DUEL", "Pangaea.lua"))
@@ -4084,6 +4086,8 @@ class SelfPlayTableTest(unittest.TestCase):
             self.assertEqual(hotseat.main(list(flags)), 0)
         return run.call_args.args[0]
 
+    # Not the agent the published fit of this setup happens to rate highest.
+    @patch.object(hotseat, "PUBLISHED_ELO", Path("/no-published-fit/strategy_elo.json"))
     def test_self_play_seats_civvis_on_every_seat(self) -> None:
         args = self.started_with("--duel", "--self-play", "--leader", "LEADER_GILGAMESH")
         self.assertEqual((args.players, args.civvis_seats, args.map_size), (2, 2, "MAPSIZE_DUEL"))

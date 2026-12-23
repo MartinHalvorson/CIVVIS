@@ -36,6 +36,11 @@ class RatingRun(unittest.TestCase):
         for step in full:
             self.assertEqual(step[step.index("--run") + 1], "x")
 
+    def test_every_setup_seats_as_many_players(self):
+        steps = [step for step in elo_run.plays("x", 1, 1) if "--setup" in step]
+        self.assertEqual({(step[1][:-len(step[1].lstrip("abcdefghijklmnopqrstuvwxyz"))], count(step, "--add-games"))
+                          for step in steps}, {("continents", 720), ("pangaea", 2160)})
+
     def test_the_rater_knows_every_setup_and_flag(self):
         source = (elo_run.ROOT / "src/bin/strategy_elo.rs").read_text(encoding="utf-8")
         steps = elo_run.plays("x", 1, 1) + elo_run.fits(1)
