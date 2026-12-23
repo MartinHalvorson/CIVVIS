@@ -784,6 +784,7 @@ impl Game {
         }
         if self.has_tourism_trade_route(source, target) {
             percent += 25.0
+                + self.leader_route_tourism_pct(source)
                 + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"))
                 + self.great_person_bonus(source, "great_person:trade_partner_tourism_pct");
         }
@@ -2040,6 +2041,10 @@ impl Game {
         };
         let mut seaside_resort_mult: Option<f64> = None;
         let mut owner_era = None;
+        let mut wonder_factor = None;
+        for site in self.bakuhan_tourism_sites(pid) {
+            Self::add_tourism_source(&mut tourism, &mut by_tile, site, 1.0);
+        }
         let tiles_slice = self.map.tiles.values().as_slice();
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
@@ -2048,6 +2053,8 @@ impl Game {
                     let city_tourism_start = tourism;
                     if !city.wonders.is_empty() {
                         let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                        let factor =
+                            *wonder_factor.get_or_insert_with(|| self.wonder_tourism_factor(pid));
                         for (wonder, position) in &city.wonders {
                             // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
                             // for each personal era past the Wonder's unlock. A capture
@@ -2057,7 +2064,7 @@ impl Game {
                                 &mut tourism,
                                 &mut by_tile,
                                 *position,
-                                2.0 + age as f64,
+                                (2.0 + age as f64) * factor,
                             );
                         }
                     }
@@ -2676,6 +2683,8 @@ impl Game {
         out
     }
 }
+
+mod leaders;
 
 #[cfg(test)]
 mod housed_works_tests;

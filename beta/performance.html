@@ -1506,7 +1506,7 @@
            on it with the next publish (`docs/CONTROL_GAME_TIME.md`). -->
       <section class="res-section" id="perf-control" aria-labelledby="perf-control-title" hidden>
         <h2 class="rank-title" id="perf-control-title">CIVVIS computer control: game speed over time</h2>
-        <p class="rank-sub">One game with CIVVIS at the controls of Civilization VI itself, timed end to end: launch, setup, play to a victory, result. Lower is faster.</p>
+        <p class="rank-sub"><b class="perf-says" id="perf-control-say"></b>One game with CIVVIS at the controls of Civilization VI itself, timed end to end: launch, setup, play to a victory, result. Lower is faster.</p>
         <div class="res-controls">
           <!-- What the chart times: a whole game, or one turn of it, which
                does not move with how long the games happened to run. -->
@@ -2806,12 +2806,21 @@
       const machine = (speed && speed.machine) || {};
       const title = (key) => way(key) + (key === "all_cores" && machine.chip ? ", " + text(machine.chip).replace(/^Apple /, "") + (machine.cores ? ", all " + machine.cores + " cores" : "") : "");
       // The pace a line has kept, in words.
-      const paced = (pace) => {
-        const said = el("span");
-        if (!pace || !pace.days) return said.append(pace && pace.readings > 1 ? "Readings on one day so far." : "One reading so far."), said;
+      const paced = (line, ended) => {
+        const said = el("span"), pace = line.pace, last = line.points[line.points.length - 1].taken;
+        if (!pace || !pace.days) {
+          const timed = line.points.filter((point) => !point.worked);
+          return said.append(timed.length > 1 ? "Readings on one day so far." : timed.length ? "Timed once, on " + day(timed[0].taken) + "." + (line.points.length > 1 ? " Ring: the estimate before it." : "") : "One reading so far."), said;
+        }
+        // A pace is of the days it was kept over. A line that stopped weeks
+        // before the chart's end says when it did, and one that has stood
+        // still says since when, in place of a halving that is over.
+        const stopped = stamp(ended) - stamp(last) > 14 * DAY_MS;
+        const over = " in " + text(pace.over) + (stopped ? " to " + day(last) : "");
+        const halving = (every, turn) => (stopped ? "" : DAY_ONLY.test(String(pace.still)) ? ", no faster since " + day(pace.still) : turn ? every + text(turn) : "");
         if (pace.steady) said.append("Steady over " + text(pace.over) + ": " + text(pace.first) + " then, " + text(pace.last) + " now.");
-        else if (pace.slower) said.append(el("b", "", text(pace.slower) + " slower"), " in " + text(pace.over) + (pace.doubles ? ", doubling every " + text(pace.doubles) : "") + ".");
-        else said.append(el("b", "", text(pace.times) + " faster"), " in " + text(pace.over) + (pace.halves ? ", halving every " + text(pace.halves) : "") + ".");
+        else if (pace.slower) said.append(el("b", "", text(pace.slower) + " slower"), over + halving(", doubling every ", pace.doubles) + ".");
+        else said.append(el("b", "", text(pace.times) + " faster"), over + halving(", halving every ", pace.halves) + ".");
         return said;
       };
       const holder = document.getElementById("perf-trends");
@@ -2829,7 +2838,7 @@
         for (const line of row.lines) {
           const pace = el("p", "perf-trend-pace");
           if (row.lines.length > 1) pace.append(el("i", MARKS[line.kind] || ""), (LINES[line.kind] || text(line.kind)) + ": ");
-          pace.append(paced(line.pace));
+          pace.append(paced(line, row.lines.map((one) => String(one.points[one.points.length - 1].taken)).sort().pop()));
           panel.append(pace);
         }
         const plot = el("div", "perf-trend-plot");
@@ -2890,7 +2899,10 @@
             if (points.length > 1) {
               // The days' line stops where no games were played, as it does
               // on the chart of those days alone.
-              const joined = (i) => i && !(line.kind === "days" && placed(points[i][2]) - placed(points[i - 1][2]) > 3 * DAY_MS);
+              // An estimate and the timing that replaced it, of one day, are
+              // not a move from the one to the other.
+              const joined = (i) => i && !(line.kind === "days" && placed(points[i][2]) - placed(points[i - 1][2]) > 3 * DAY_MS)
+                && !(points[i - 1][2].worked && !points[i][2].worked && points[i][2].taken === points[i - 1][2].taken);
               const drawn = svg("path", { d: points.map(([px, py], i) => (joined(i) ? "L" : "M") + px.toFixed(1) + "," + py.toFixed(1)).join(""), fill: "none", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
               drawn.style.stroke = colour;
               root.append(drawn);
@@ -3431,6 +3443,19 @@
       };
       const cstate = { measure: "game" };
 
+      // The answer to the chart's own question: since when the time it shows
+      // has stood still (`control_times.still`), or how far it has come.
+      const answerControl = () => {
+        const turn = cstate.measure === "turn", of = MEASURES[cstate.measure], one = turn ? "turn" : "game";
+        const held = control.still && typeof control.still === "object" ? control.still[cstate.measure] : null;
+        const then = first && of.p(first), now = of.p(week);
+        // Two times of one unit say it once: 11.8 to 13.8 min.
+        const apart = (low, high) => (low.split(" ")[1] === high.split(" ")[1] ? low.split(" ")[0] : low) + " to " + high;
+        document.getElementById("perf-control-say").textContent = held && DAY_ISO.test(String(held.since)) && Number(held.low) > 0
+          ? "No faster since " + day(held.since) + ": each week’s median " + one + " has taken " + apart(of.words(held.low), of.words(held.high)) + "."
+          : then && now && then[1] > now[1] ? "The median " + one + " is " + faster(then[1] / now[1]) + " as fast as when the record began." : "";
+      };
+
       // The tiles: the benchmark's reading, the same per turn, the newest
       // day, and where the record began.
       const tiles = document.getElementById("perf-control-tiles");
@@ -3730,8 +3755,10 @@
         for (const b of measures) b.setAttribute("aria-pressed", String(b === button));
         cstate.measure = button.dataset.measure;
         hideTip();
+        answerControl();
         drawControlPlot();
       });
+      answerControl();
       document.getElementById("perf-control").hidden = false;
       drawControl = drawControlPlot;
 
