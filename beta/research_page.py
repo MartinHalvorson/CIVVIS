@@ -1130,6 +1130,41 @@ def dealt_odds(own: dict, held: dict) -> float:
     return min(1.0, 2 * min(sum(ways[won:]), sum(ways[:won + 1])) / deals)
 
 
+def spread(owns: dict[str, dict], held: dict, least: int = BUILD_STANDS) -> dict:
+    """Whether the choices of `owns`, each its games and wins in every
+    cohort, won unlike one another: `tested`, how many had `least` games;
+    `odds`, how often luck alone would put their rates, all together, so far
+    from their pars; and `clear`, those past what luck gives any of so many
+    (`dealt_odds`, a 5% chance shared over them), the unlikeliest first.
+
+    The first question has an answer sooner than the second: on 2026-12-23
+    the 17 civs with 30 Deity games spread wider than luck does but once in
+    150, and none of the 17 was past the bar on its own. `odds` is a
+    chi-square's: each choice's wins less those at par, squared, over what
+    dealing its cohorts' wins at random gives that (hypergeometric), which
+    comes to 1 a choice. Shuffling the wins 3,000 times read 0.007 where
+    this read 0.0065."""
+    tested = {name: own for name, own in owns.items() if sum(n for n, _ in own.values()) >= least}
+    total = counted = 0.0
+    for own in tested.values():
+        gap = luck = 0.0
+        for key, (n, wins) in own.items():
+            games, won = held[key]
+            gap += wins - n * won / games
+            luck += n * (won / games) * (1 - won / games) * (games - n) / max(1, games - 1)
+        if luck > 0:
+            total += gap * gap / luck
+            counted += 1
+    odds = None
+    if counted > 1:
+        # Wilson and Hilferty's: the cube root of a chi-square over its
+        # degrees of freedom is close to normal.
+        small = 2 / (9 * counted)
+        odds = float(f"{math.erfc(((total / counted) ** (1 / 3) - 1 + small) / math.sqrt(2 * small)) / 2:.2g}")
+    found = sorted((dealt_odds(own, held), name) for name, own in tested.items())
+    return {"least": least, "tested": len(tested), "odds": odds, "clear": [name for chance, name in found if chance * len(found) < 0.05]}
+
+
 def standing(root: dict, least: int = BUILD_STANDS) -> dict:
     """Which openings win more or less often than luck gives: `tested`, how
     many openings with `least` games or more (and as many without) were
