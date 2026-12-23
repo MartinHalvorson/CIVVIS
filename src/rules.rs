@@ -1963,6 +1963,9 @@ pub enum AdjacencyCount {
     Pamukkale,
     /// `district`: every standing district or City Center.
     District,
+    /// Coast and lake tiles, which Civilization VI calls one terrain. No
+    /// district lists it; Indonesia's own rule counts it.
+    Coast,
     CityCenter,
     Wonder,
     /// `coast_resource` or `sea_resource`.
@@ -3646,7 +3649,7 @@ impl Rules {
     /// The base family `district` replaces, following the chain. The
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
-    fn district_family_of(&self, district: Name) -> Name {
+    pub(crate) fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {
             let Some(parent) = self

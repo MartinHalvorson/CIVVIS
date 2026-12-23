@@ -552,6 +552,32 @@ That gap has a cost on the record: #2049 read the compiled cache directly to
 get around this, bypassing the ruleset refusal, and shipped Vanilla belief
 values as Gathering Storm. #2050 retracted them the next day.
 
+## Six leaders' own district adjacency (2026-12-23)
+
+`MODIFIER_PLAYER_CITIES_*_ADJACENCY` rows on six civilizations' traits, with the
+ordinary rules `ExcludedAdjacencies` takes away from them. We modelled Gaul's
+only, so the other six were sited and paid by the ordinary rules.
+
+| Civilization | Districts | Pays | In place of |
+|---|---|---|---|
+| Japan | Campus, Holy Site, Commercial Hub, Harbor, Theater Square, Industrial Zone | 1 a district beside it | the ordinary 1/2 |
+| Poland | Holy Site | 1 a district beside it | the ordinary 1/2 |
+| Brazil | Campus, Holy Site, Commercial Hub, Theater Square | 1 a rainforest | the Campus's 1/2 |
+| Netherlands | Campus, Theater Square, Industrial Zone | 2 on a river | |
+| Khmer | Holy Site | 2 on a river | |
+| Indonesia | Campus, Holy Site, Theater Square, Industrial Zone | 1 for two coast tiles | |
+
+Fitted on the live logs, district by district, as what the host paid less what
+the model expected. All 26 of Tokugawa's districts in
+`civvis-t12-20261222T202908Z` fit a whole point in place of the half, and none
+fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
+2 more (doubled under a card), and no dry one was.
+
+One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
+site calculator and the settling scan. Not modelled: Theodora's Farms and
+Ludwig's Wonders, because a player here is a civilization and not a leader, and
+the Food that Khmer Holy Sites mirror from their Faith.
+
 ## The Great Person roster
 
 `data/great_people.json` holds **150 of Gathering Storm's 212 individuals**
