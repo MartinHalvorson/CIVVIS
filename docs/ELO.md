@@ -426,17 +426,21 @@ speed: `strategy_elo --one-seat`, 1,152 games with the live seat's rules on
 
 | Level | Real, every victory | Simulated | Real, Diplomatic off | Simulated |
 |---|---|---|---|---|
-| Lv 8 Deity | 60 of 160 (38%) | 45% | 35 of 313 (11%) | 2% |
-| Lv 7 Immortal | 10 of 31 (32%) | 59% | 10 of 50 (20%) | 23% |
-| Lv 6 Emperor | 25 of 31 (81%) | 84% | 23 of 52 (44%) | 50% |
-| Lv 5 King | 22 of 27 (81%) | 100% | 22 of 32 (69%) | 100% |
+| Lv 8 Deity | 60 of 160 (38%) | 53% | 35 of 313 (11%) | 15% |
+| Lv 7 Immortal | 10 of 31 (32%) | 76% | 10 of 50 (20%) | 34% |
+| Lv 6 Emperor | 25 of 31 (81%) | 86% | 23 of 52 (44%) | 75% |
+| Lv 5 King | 22 of 27 (81%) | 100% | 22 of 32 (69%) | 98% |
 | Lv 4 Prince | 27 of 27 | 100% | 33 of 33 | 99% |
 
 The simulated rates are MoonshotMaven's and HolyRoller's, weighed by the real
-games of each. The rivals are the `stock` agent with the level's bonuses. With
-the Diplomatic victory off its Deity is the harder one: it launches at a median
-turn 176, the real one at 186. With it allowed our seat wins by Diplomacy
-before that, in the simulator (278 of 416 wins) as in the game (109 of 144).
+games of each. The rivals are the `stock` agent with the level's bonuses, and
+no free boosts at a new era (#8891). Before that change the simulator's Deity
+rivals launched at a median turn 176, and our seat won 45% of its games with
+every victory allowed and 2% with the Diplomatic one off. They now launch at
+188 and the real ones at 186: the simulator's Deity is no longer the harder
+under either table, and with every victory allowed it is the easier. Our seat
+wins by Diplomacy in the simulator (291 of 446 wins) as in the game (109 of
+144).
 Unreviewed Gen AI Charts draws it (`data/research/simulated_levels.json`).
 
 **The seat must vote.** An agent with a victory of its own that is not
