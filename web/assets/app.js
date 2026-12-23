@@ -15456,6 +15456,7 @@ function createPlanetGpu() {
     canvas, gl, program:null, linking:program, buffer:gl.createBuffer(),
     meshState:null, vertices:0, width:0, height:0, maxWidth, maxHeight,
     needsFullClear:true, surfaceRect:null, lost:false,
+    overlay:PLANET_GPU_EARLY?.gl === gl ? PLANET_GPU_EARLY.overlay : null,
   };
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault();

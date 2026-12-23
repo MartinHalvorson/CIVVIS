@@ -135,7 +135,7 @@ console.log(JSON.stringify({linkedEarly, after: calls}));
 PAGE = r"""
 const assert = require("node:assert/strict");
 const page = __PAGE__, log = [], timers = [], waited = [], contexts = [];
-let now = 0, linked = false, failed = false, serial = 0;
+let now = 0, linked = false, failed = false, caught = false, serial = 0;
 globalThis.setTimeout = (run, ms = 0) => { timers.push({at: now + ms, run}); return timers.length; };
 const pass = ms => { for (const end = now + ms;;) { timers.sort((a, b) => a.at - b.at); if (!timers.length || timers[0].at > end) { now = end; return; } const next = timers.shift(); now = next.at; next.run(); } };
 class Surface {}
@@ -167,12 +167,15 @@ function context(options) {
     uniform1i(at, unit) { assert.equal(at.program, state.program); (state.units ??= {})[at.uniform] = unit; },
     drawArrays(mode, first, count) { drew(mode, first, count, 1); }, drawArraysInstanced(mode, first, count, many) { drew(mode, first, count, many); },
     flush() { log.push({flush: name}); },
+    uniform2f(at, x, y) { assert.equal(at.program, state.program); if (at.uniform === "uViewport") at.program.over = [x, y]; },
+    fenceSync: () => ({fence: ++serial, after: draws().length}), deleteSync() {},
+    getSyncParameter(fence, what) { assert.equal(what, "SYNC_STATUS"); return caught ? "SIGNALED" : "UNSIGNALED"; },
   };
   const drew = (mode, first, count, many) => {
     // Every corner drawn is inside its buffer: outside it a browser draws nothing, and nothing is made ready.
     for (const [buffer, stride, offset, n, at] of state.array.reads) { const last = state.array.layout[at][1] ? many - 1 : first + count - 1; assert.ok(last * stride + offset + 4 * n <= buffer.size, `attribute ${at} past its buffer`); }
     log.push({drew: [mode, first, count, many], program: state.program.program, layout: JSON.stringify(state.array.layout), depth: state.depth, writes: state.writes,
-              tested: state.enabled.has("DEPTH_TEST"), blended: state.enabled.has("BLEND"), size: state.size, on: name, units: {...state.units}});
+              tested: state.enabled.has("DEPTH_TEST"), blended: state.enabled.has("BLEND"), over: state.program.over, size: state.size, on: name, units: {...state.units}});
   };
   return new Proxy(gl, {get: (target, key) => key in target ? target[key] : key in answers ? answers[key] : /^[A-Z][A-Z0-9_]*$/.test(key) ? (key === "TEXTURE0" ? 0 : key) : typeof key === "string" ? (...given) => { if (/^link/.test(key)) log.push({linked: given[0].program, on: name}); } : undefined});
 }
@@ -277,7 +280,8 @@ class TheFirstScriptMakesThemReady(unittest.TestCase):
         scripts = re.findall(r'<script src="/assets/(\w+\.js)"></script>', index)
         self.assertEqual(scripts[0], "app_palette.js")
         self.assertLess(scripts.index("app_palette.js"), scripts.index("app.js"))
-        for name in ("PLANET_GPU_MAP_GROUND_VS =", "PLANET_GPU_MAP_OCEAN_FS =", "function planetGpuMapLink("):
+        for name in ("PLANET_GPU_MAP_GROUND_VS =", "PLANET_GPU_MAP_OCEAN_FS =", "function planetGpuMapLink(",
+                     "const PLANET_GPU_OVERLAY_QUAD_VS =", "function planetGpuOverlayResources("):
             self.assertIn(name, early())
             self.assertNotIn(name, read(APP) + read(SETUP))
 
@@ -290,7 +294,7 @@ class TheFirstScriptMakesThemReady(unittest.TestCase):
         self.assertIn('canvas.getContext("webgl2", planetGpuContextOptions(antialias))', function("createPlanetGpu"))
 
     def test_linked_and_drawn_with_once_without_waiting_and_the_globe_takes_the_surface(self):
-        for lean in ("", "memory", "full"):
+        for lean in ("", "full"):
             page("""
 assert.equal(contexts.length, 1); assert.equal(links().length, 2); assert.equal(contexts[0].options.antialias, !leanEffects());
 pass(400); assert.equal(draws().length, 0); assert.deepEqual(waited, []);
@@ -312,6 +316,44 @@ assert.equal(ground.layout, JSON.stringify(map.groundVao.layout)); assert.equal(
 // Another world, and a minute: the surface stays.
 world(); pass(200000); assert.equal(contexts[0].lost, false); assert.equal(links().length, 3); assert.equal(draws().length, 2);
 """, lean=lean)
+
+    def test_a_lean_page_then_makes_the_overlays_three_one_at_a_time(self):
+        page("""
+linked = true; pass(1000);
+// The globe's two, then flags and badges alone until the graphics process is done with them.
+assert.equal(contexts[0].options.antialias, false); assert.equal(links().length, 5); assert.equal(draws().length, 3); assert.deepEqual(waited, []);
+caught = true; pass(1000); assert.equal(draws().length, 5); assert.deepEqual(timers.map(timer => timer.at), [120000], "still asking");
+const [quad, tail, rim] = draws().slice(2), overlay = PLANET_GPU_EARLY.overlay;
+assert.deepEqual([quad, tail, rim].map(entry => entry.program), ["quad", "tail", "rim"].map(name => overlay[name].program.program));
+assert.deepEqual([quad.drew, tail.drew, rim.drew], [["TRIANGLE_STRIP", 0, 4, 1], ["TRIANGLE_STRIP", 0, 4, 1], ["TRIANGLE_STRIP", 0, 4, 1]]);
+// Laid over what is there, as a frame draws them, and each sent off at once.
+for (const {tested, blended, over} of [quad, tail, rim]) assert.deepEqual([tested, blended, over], [false, true, [1, 1]]);
+for (const entry of [quad, tail, rim]) assert.deepEqual(log[log.indexOf(entry) + 1], {flush: 1});
+assert.deepEqual([quad, tail, rim].map(entry => entry.layout), [overlay.quadVao, overlay.tailVao, overlay.rimVao].map(array => JSON.stringify(array.layout)));
+// The globe has them from its first frame, and nothing is made twice.
+const [gpu, map] = world(); assert.ok(map); assert.equal(gpu.overlay, overlay); assert.equal(planetGpuOverlayResources(gpu), overlay);
+assert.equal(links().length, 6); assert.equal(draws().length, 5); assert.deepEqual(waited, []);
+""", lean="memory")
+
+    def test_a_page_that_is_not_lean_never_makes_them(self):
+        page("""caught = linked = true; pass(100000); assert.equal(links().length, 2); assert.equal(PLANET_GPU_EARLY.overlay, null); assert.equal(world()[0].overlay, null);""")
+
+    def test_a_globe_that_comes_meanwhile_sees_to_the_rest(self):
+        page("""
+linked = true; pass(1000); assert.equal(draws().length, 3);
+const [gpu] = world(); caught = true; pass(5000);
+assert.equal(draws().length, 3, "the script went on with a surface it had given away");
+assert.equal(planetGpuOverlayResources(gpu), null); assert.equal(planetGpuOverlayResources(gpu), null); assert.ok(planetGpuOverlayResources(gpu));
+assert.equal(draws().length, 5); assert.equal(links().length, 6);
+""", lean="memory")
+        # Not begun: the globe's frames link them, as they always did.
+        page("""pass(100); const [gpu] = world(); assert.equal(gpu.overlay, null); assert.equal(planetGpuOverlayResources(gpu), null); assert.equal(gpu.overlay.state, "linking");""", lean="memory")
+
+    def test_the_deck_asks_for_nothing_right_before_a_frame_but_the_globes_own(self):
+        page("""caught = linked = true; pass(25); assert.equal(draws().length, 2); drawSide(true); drawSide(true); assert.equal(links().length, 2); assert.equal(draws().length, 2);""", lean="memory")
+
+    def test_overlay_programs_that_do_not_link_are_given_up(self):
+        page("""failed = linked = true; pass(1000); assert.equal(draws().length, 0); assert.equal(PLANET_GPU_EARLY.overlay.state, "failed"); assert.deepEqual(timers.map(timer => timer.at), [120000]);""", lean="memory")
 
     def test_a_world_that_comes_first_draws_once_as_the_globe_is_made(self):
         page("""
