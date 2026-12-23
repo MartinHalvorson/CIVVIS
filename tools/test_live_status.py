@@ -10,6 +10,7 @@ to `beta/home_rankings.tournament_series` itself rather than restated.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import gzip
 import io
 import json
@@ -494,6 +495,15 @@ class FromALedgerTree(unittest.TestCase):
         self.assertIn("| rival AI |", live_status.markdown(state))
         # Without a reader the section is absent, not empty.
         self.assertNotIn("opponents", live_status.status(ROWS, since=None, genes_section=None))
+
+    def test_a_silent_host_opens_the_report_with_its_reason(self):
+        rows = [{"utc": "2026-12-17T01:42:09Z"}, {"utc": "2026-12-16T23:00:00Z"}, {}]
+        at = lambda day, hour: dt.datetime(2026, 12, day, hour, tzinfo=dt.timezone.utc)  # noqa: E731
+        self.assertIsNone(live_status.quiet_line(rows, at(17, 4)))
+        self.assertIsNone(live_status.quiet_line([], at(17, 4)))
+        said = live_status.quiet_line(rows, at(19, 13), "its screen is locked; unlock it")
+        self.assertEqual(said, "⛔ NO LIVE GAME HAS ENDED FOR 59.3 h (the last at 2026-12-17T01:42Z): "
+                               "its screen is locked; unlock it")
 
     def test_an_idle_live_screen_is_the_first_thing_said(self):
         """The screen compared nothing for a day and only a supervisor's log

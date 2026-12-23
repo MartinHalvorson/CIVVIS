@@ -170,6 +170,15 @@ difference.
 
 ## Gotchas, each measured once
 
+- **Games stop for hours without a sound.** From 2026-12-13 to 12-23 the live
+  Mac went without a game for 110 hours in outages of over an hour, against
+  4.6 hours in all shorter gaps together. The operator's halts were 24.5 of
+  them, the computer being off or hung about 43, and a **locked screen 42**:
+  the games were turned on while it was locked, and every attempt waited.
+  `civvis-games on` and `status` now say so, the ladder keeper names the lock
+  and stops restarting a supervisor that only waits for it, and
+  `live_status.py` opens with the hours since the last game ended. Unlock the
+  Mac after a halt; nothing here may do it.
 - `tools/ops/civvis-verified-head-launcher.sh` UNSETS `CIVVIS_WITH`,
   `CIVVIS_WITHOUT`, `CIVVIS_WITH_FILE` and now `CIVVIS_SCREEN_GENE` before
   handing over; only the policy file's honoured keys survive. Use the screen

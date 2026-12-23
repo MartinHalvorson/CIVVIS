@@ -10406,11 +10406,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     ap = build_parser()
     args = ap.parse_args(raw_argv)
+    apply_tree_mod_arms(args)
     try:
         live_screen.arms_of(args.screen_gene, args.screen_arm)
     except ValueError as exc:
         ap.error(str(exc))
-    apply_tree_mod_arms(args)
     if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
     if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):

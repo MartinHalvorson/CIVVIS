@@ -652,6 +652,32 @@ def by_day(counted: list[dict]) -> list[dict]:
     return [{"day": day, **record(group)} for day, group in sorted(days.items())]
 
 
+#: Hours without a finished game that the report opens with. A game takes 10 to
+#: 60 minutes, and a build between two games up to 25.
+QUIET_HOURS = 3.0
+
+
+def quiet_line(rows: list[dict], now: dt.datetime, why: str | None = None) -> str | None:
+    """That no game has ended for a while, first in the report: 42 hours went
+    by at a locked screen (2026-12-17) with nothing but a day's idle share to
+    show for it. `why` is this computer's own answer, when it plays the games."""
+    ends = [end for end in (parse_utc(row.get("utc")) for row in rows) if end is not None]
+    hours = (now - max(ends)).total_seconds() / 3600 if ends else 0.0
+    if hours < QUIET_HOURS:
+        return None
+    return (f"⛔ NO LIVE GAME HAS ENDED FOR {hours:.1f} h (the last at {max(ends):%Y-%m-%dT%H:%MZ})"
+            + (f": {why}" if why else ""))
+
+
+def why_quiet() -> str | None:
+    """Why the computer this runs on starts no game, as far as it can tell."""
+    from civ6_control import gamelock, macos_window  # noqa: PLC0415 - read only on a host that plays
+    held = gamelock.standing_hold() or gamelock.verification_intent_description()
+    if held:
+        return held
+    return "its screen is locked; unlock it" if macos_window.screen_locked() else None
+
+
 def throughput(rows: list[dict], since: str | None, through: dt.datetime | None) -> dict:
     """Finished games per UTC day and the share of wall time no game ran.
 
@@ -1842,8 +1868,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.markdown:
         print(markdown(state), end="")
     else:
-        if live_screen.SLOT.is_file():  # this computer plays the games: its slot, before the next one starts
-            print("".join(f"{line}\n" for line in live_screen.check()[1]), end="")
+        plays = live_screen.SLOT.is_file()  # this computer plays the games: its own slot and its own reasons
+        quiet = quiet_line(rows, dt.datetime.now(dt.timezone.utc), why_quiet() if plays else None)
+        print("".join(f"{line}\n" for line in [quiet, *(live_screen.check()[1] if plays else [])] if line), end="")
         print(text(state), end="")
     return 0
 
