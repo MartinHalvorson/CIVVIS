@@ -14054,7 +14054,9 @@ function radialSprite(stops) {
   const D = 64;
   const c = document.createElement("canvas");
   c.width = c.height = D;
-  const g = c.getContext("2d");
+  // In memory, as a lean page's mark sheet is: kept on the graphics processor,
+  // it was read back from there for every shadow (docs/VIEWER_SMOOTHNESS.md).
+  const g = c.getContext("2d", {willReadFrequently:true});
   const rg = g.createRadialGradient(D / 2, D / 2, 1, D / 2, D / 2, D / 2);
   for (const [at, col] of stops) rg.addColorStop(at, col);
   g.fillStyle = rg; g.fillRect(0, 0, D, D);
@@ -16291,14 +16293,19 @@ function planetGpuMapDirtyCells(map, bake, frame) {
       if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile)) touch(key(tile.pos));
       if (tile === old) continue;
       if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) touch(key(tile.pos), tile, old);
-      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
+      else if (before && tile) {
+        const index = map.cellIndex.get(pos); if (index === undefined) continue;
+        dirty.add(index);
+        for (const neighbour of map.cells[index].nbrs) if (planetGpuMapFoundShows(tile, TMAP.get(neighbour))) dirty.add(map.cellIndex.get(neighbour));
+      } else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
     }
     if (before) for (const tileKey of before.keys()) touch(tileKey);
     map.falloutIndices = fallout;
   }
   if (!frame.spectator && bake.visible !== frame.visible) {
-    for (const tileKey of frame.visible) if (!bake.visible?.has(tileKey)) touch(tileKey);
-    for (const tileKey of bake.visible || []) if (!frame.visible.has(tileKey)) touch(tileKey);
+    const sight = tileKey => planetGpuMapSightTouches(map, tileKey, dirty);
+    for (const tileKey of frame.visible) if (!bake.visible?.has(tileKey)) sight(tileKey);
+    for (const tileKey of bake.visible || []) if (!frame.visible.has(tileKey)) sight(tileKey);
   }
   return dirty;
 }
@@ -16312,6 +16319,8 @@ function planetGpuMapDirtyCells(map, bake, frame) {
 // touching rectangles (including any the merged box now touches), so no
 // pixel is painted twice. A busy face gets one whole paint as before.
 const PLANET_GPU_MAP_INK_REACH = .25;
+// A cliff's foot stands .3 of a cell out in the water: a patch asks this far for ink.
+const PLANET_GPU_MAP_CLIFF_REACH = .35;
 function planetGpuMapDirtyRects(geometry, dirty, size, k) {
   const rects = [];
   const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
@@ -16366,7 +16375,7 @@ function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
   g.clearRect(0, 0, canvas.width, canvas.height);
   try {
     for (const {geometry, rect, x, y, width, height} of patches) {
-      const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+      const pad = geometry.reach * PLANET_GPU_MAP_CLIFF_REACH;
       const entries = planetGpuMapFaceEntries(map, geometry, [
         (rect.x0 - size / 2) / k - pad, (rect.y0 - size / 2) / k - pad,
         (rect.x1 - size / 2) / k + pad, (rect.y1 - size / 2) / k + pad]);
@@ -23100,7 +23109,7 @@ function drawPlanetStrategicRoads(cells, visible, spectator) {
   if (!groups.byWeight.size) return;
   cx.save(); cx.lineCap = "round"; cx.lineJoin = "round";
   for (const [width, color, alpha] of [[5.6, "#2b2015", .4], [3.0, "#c0a67e", .85]]) {
-    for (const group of groups.byWeight.values()) {
+    for (const group of planetGroupsInOrder(groups)) {
       cx.strokeStyle = color; cx.lineWidth = width * group.weight;
       cx.globalAlpha = alpha * group.alpha * prominence;
       cx.beginPath();
@@ -23277,7 +23286,7 @@ function drawPlanetStrategicCliffs(cells, visible, spectator) {
       group.cliffs.push([a.x, a.y, b.x, b.y, nx, ny]);
     }
   }
-  drawCliffEscarpments(groups.byWeight.values());
+  drawCliffEscarpments(planetGroupsInOrder(groups));
 }
 
 function drawPlanetStrategicRivers(cells, visible, spectator) {
@@ -23307,7 +23316,7 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
   for (const [color, width, alpha] of [
     ["#173f58", 7.2, .72], ["#429bca", 4.6, .98], ["#c3eff8", 1.15, .58],
   ]) {
-    for (const group of groups.byWeight.values()) {
+    for (const group of planetGroupsInOrder(groups)) {
       cx.strokeStyle = color; cx.lineWidth = width * group.weight;
       cx.globalAlpha = alpha * group.alpha;
       cx.beginPath();
