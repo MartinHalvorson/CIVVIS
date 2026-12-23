@@ -297,15 +297,17 @@ def genes(source: pathlib.Path) -> dict | None:
 
 
 def apart(source: pathlib.Path) -> dict | None:
-    """What each rule was worth where a Diplomatic victory was allowed and
-    where it was off, over the batches of the last `WEEK` days: `{"from",
-    "to", "games": [allowed, off], "rules": {tag: [worth, error, worth,
-    error]}}`, in percentage points of win rate.
+    """What each rule was worth under each set of victories dealt by the
+    batches of the last `WEEK` days: `{"from", "to", "masks", "games",
+    "rules": {tag: [worth, error, ...]}}`, in percentage points of win rate.
 
     A batch has dealt its games three sets of victories in turn since
-    2026-12-12, two of them with the Diplomatic victory off, and its report
-    prices every rule within each (`genes_by_mask`). A batch alone knows a
-    rule there to a point or so; a week of them to 0.13. They are weighed by
+    2026-12-12 — `"none"` (every victory allowed), `"diplomatic"` (Diplomatic
+    off, Religious allowed) and `"diplomatic+religious"` (both off) — and its
+    report prices every rule within each (`genes_by_mask`). Keeping the three
+    sets separate stops Religious-victory rules from being averaged across
+    games where Religion is on and games where it is off. A batch alone knows
+    a rule there to a point or so; a week of them to 0.13. They are weighed by
     their errors. The ranking (`genes`) adds all three together: a rule worth
     eight points in one kind of game and nothing in the other reads as five
     there, and one that helps in one and hurts in the other as nought."""
@@ -317,7 +319,9 @@ def apart(source: pathlib.Path) -> dict | None:
     if not found:
         return None
     since = max(found.values()) - datetime.timedelta(days=WEEK - 1)
-    sums, games, days = {}, [0, 0], []
+    order = ("none", "diplomatic", "diplomatic+religious")
+    index = {mask: i for i, mask in enumerate(order)}
+    sums, games, days = {}, [0, 0, 0], []
     for path, day in found.items():
         if day < since:
             continue
@@ -327,11 +331,11 @@ def apart(source: pathlib.Path) -> dict | None:
         text = path.read_text(encoding="utf-8")
         opens = PRICED.search(text)
         sets = json.JSONDecoder().raw_decode(text, opens.end())[0] if opens else None
-        if not sets or "none" not in sets or not any("diplomatic" in off.split("+") for off in sets):
+        if not sets or "none" not in sets or not any(mask in sets for mask in order[1:]):
             continue
         days.append(day.isoformat())
         for off, priced in sets.items():
-            side = 0 if off == "none" else 1 if "diplomatic" in off.split("+") else None
+            side = index.get(off)
             if side is None:
                 continue
             games[side] += priced["games"]
@@ -339,26 +343,52 @@ def apart(source: pathlib.Path) -> dict | None:
                 worth, error = gene.get("win_delta_pp"), gene.get("win_se_pp")
                 if worth is None or not error:
                     continue
-                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0])
+                into = sums.setdefault(gene["tag"], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
                 into[2 * side] += worth / error ** 2
                 into[2 * side + 1] += 1 / error ** 2
     if not days:
         return None
-    return {"from": min(days), "to": max(days), "games": games,
-            "rules": {tag: [round(a / aw, 3), round(aw ** -0.5, 3), round(b / bw, 3), round(bw ** -0.5, 3)]
-                      for tag, (a, aw, b, bw) in sums.items() if aw and bw}}
+    kept = [i for i, count in enumerate(games) if count > 0]
+    if len(kept) < 2:
+        return None
+    return {
+        "from": min(days),
+        "to": max(days),
+        "masks": [order[i] for i in kept],
+        "games": [games[i] for i in kept],
+        "rules": {
+            tag: [
+                val
+                for i in kept
+                for val in (round(vals[2 * i] / vals[2 * i + 1], 3), round(vals[2 * i + 1] ** -0.5, 3))
+            ]
+            for tag, vals in sums.items()
+            if all(vals[2 * i + 1] for i in kept)
+        },
+    }
 
 
 def depending(rows: list, rules: dict, bar: float) -> tuple[list, int]:
-    """`rows` with a rule's two worths (`apart`) after its subject, where they
-    stand further apart than `bar` errors of their difference: further than
-    any of this many rules would by luck. The rest are sent without, and
-    counted: how many of the rows were priced in both kinds of game."""
+    """`rows` with a rule's per-mask worths (`apart`) after its subject, where
+    any pair of masks stands further apart than `bar` errors of their
+    difference: further than any of this many rules would by luck. The rest
+    are sent without, and counted: how many of the rows were priced in every
+    kind of game."""
     out, priced = [], 0
     for row in rows:
         held = rules.get(row[0])
         priced += held is not None
-        out.append([*row, held] if held and abs(held[0] - held[2]) > bar * math.hypot(held[1], held[3]) else row)
+        differs = False
+        if held:
+            count = len(held) // 2
+            for i in range(count):
+                for j in range(i + 1, count):
+                    if abs(held[2 * i] - held[2 * j]) > bar * math.hypot(held[2 * i + 1], held[2 * j + 1]):
+                        differs = True
+                        break
+                if differs:
+                    break
+        out.append([*row, held] if differs else row)
     return out, priced
 
 
