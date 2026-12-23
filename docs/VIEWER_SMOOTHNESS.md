@@ -1131,9 +1131,9 @@ took the words and plates of the camera's own zoom. A camera that follows an
 empire crosses such a step and comes back, and a few marks were left with the
 wrong ones (`marks.scale`).
 
-The picture was compared with a fresh painting in some twenty places, and the
-page's tiles with the whole list after 60 turns of patches: none differs.
-Compare at one ground radius. Ink is kept while the zoom drifts by 2%, so a fresh
+After 60 turns of patches the page's tiles are the whole list's, and the settled
+globe differs from a fresh painting as little as before (edges, 2 of 255 on
+average, some twenty comparisons). Compare at one ground radius. Ink is kept while the zoom drifts by 2%, so a fresh
 painting has lines of another width and looks like a fault.
 
 ## In a zoom the globe only moved when a turn did (2026-12-22)
