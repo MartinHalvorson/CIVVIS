@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""Tests for `tools/deity_gene_screen.py`."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+TOOLS = Path(__file__).resolve().parent
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import deity_gene_screen as dgs  # noqa: E402
+
+
+def _make_header(
+    genes: list[str],
+    screened: list[str] | None = None,
+    turns: int = 120,
+    rivals: str = "firaxis-faithful",
+    rival_mod: str = "rhai-5-live",
+) -> dict:
+    return {
+        "kind": "header",
+        "genes": genes,
+        "screened": screened if screened is not None else [],
+        "players": 6,
+        "turns": turns,
+        "start_seed": 92000000,
+        "difficulty": "deity",
+        "rivals": rivals,
+        "handicap": "rivals",
+        "rival_chairs": 5,
+        "rival_mod": rival_mod,
+        "build": {
+            "commit": "abcdef1234567890",
+            "genes_sha256": "1111222233334444",
+            "binary_sha256": "5555666677778888",
+        },
+    }
+
+
+def _make_game_rows(
+    seed: int,
+    *,
+    genome: str = "101",
+    win: bool = False,
+    alive: bool = True,
+    turn: int = 120,
+    victory: str = "score",
+    score: int = 300,
+    best_rival_score: int = 1000,
+    rival_victory: str = "score",
+    cities_lost: int = 0,
+    cities_lost_100: int | None = None,
+    cities_taken: int = 0,
+    units_killed: int = 20,
+    units_lost: int = 10,
+    capital_held: bool = True,
+    trace: list[dict] | None = None,
+) -> list[dict]:
+    if trace is None:
+        trace = [
+            {"turn": 80, "alive": alive, "production": 50.0 if alive else 0.0, "cities": 4 if alive else 0},
+            {"turn": 100, "alive": alive, "production": 80.0 if alive else 0.0, "cities": 5 if alive else 0},
+        ]
+    measured = {
+        "kind": "game",
+        "seed": seed,
+        "arm": 0,
+        "seat": 0,
+        "genome": genome,
+        "win": win,
+        "winner": 0 if win else 1,
+        "victory": victory,
+        "turn": turn,
+        "score": score,
+        "score_share": score / max(1, score + best_rival_score),
+        "alive": alive,
+        "cities_lost": cities_lost,
+        "cities_taken": cities_taken,
+        "units_killed": units_killed,
+        "units_lost": units_lost,
+        "capital_held": capital_held,
+        "trace": trace,
+    }
+    if cities_lost_100 is not None:
+        measured["cities_lost_100"] = cities_lost_100
+    rival = {
+        "kind": "rival",
+        "seed": seed,
+        "arm": 0,
+        "seat": 1,
+        "genome": "",
+        "win": not win,
+        "winner": 0 if win else 1,
+        "victory": rival_victory,
+        "turn": turn,
+        "score": best_rival_score,
+        "score_share": best_rival_score / max(1, score + best_rival_score),
+        "alive": True,
+    }
+    return [measured, rival]
+
+
+def _write_jsonl(path: Path, header: dict, rows: list[dict]) -> Path:
+    lines = [json.dumps(header)] + [json.dumps(r) for r in rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+class TestProfilesAndCliArgs(unittest.TestCase):
+    def test_expected_profiles_exist_with_calibrated_flags(self) -> None:
+        self.assertEqual(
+            set(dgs.PROFILES.keys()),
+            {"rhai-5-live", "deity-no-diplo-religion", "deity-duel-domination"},
+        )
+        rhai = dgs.PROFILES["rhai-5-live"]
+        self.assertIn("--rival-mod", rhai.gene_screen_args)
+        self.assertIn("rhai-5-live", rhai.gene_screen_args)
+        self.assertIn("--rival-host-tactics", rhai.gene_screen_args)
+        self.assertIn("1200", rhai.gene_screen_args)
+        self.assertIn("120", rhai.gene_screen_args)
+        self.assertIn("--trace", rhai.gene_screen_args)
+
+        nodip = dgs.PROFILES["deity-no-diplo-religion"]
+        self.assertIn("domination,science,culture,score", nodip.gene_screen_args)
+        self.assertIn("--rival-rung", nodip.gene_screen_args)
+        self.assertIn("--rival-pace", nodip.gene_screen_args)
+
+        duel = dgs.PROFILES["deity-duel-domination"]
+        self.assertIn("pangaea", duel.gene_screen_args)
+        self.assertIn("domination,score", duel.gene_screen_args)
+        self.assertIn("--players", duel.gene_screen_args)
+        self.assertIn("2", duel.gene_screen_args)
+
+    def test_profile_cli_overrides_do_not_mutate_profile(self) -> None:
+        prof = dgs.PROFILES["rhai-5-live"]
+        original = prof.gene_screen_args
+        overridden = dgs.profile_cli_args(
+            prof,
+            turns=250,
+            difficulty="immortal",
+            target_mix="science,domination",
+            extra_args=["--seat-civ", "Rome"],
+        )
+        self.assertEqual(prof.gene_screen_args, original)
+        self.assertEqual(overridden[overridden.index("--turns") + 1], "250")
+        self.assertEqual(overridden[overridden.index("--difficulty") + 1], "immortal")
+        self.assertEqual(overridden[overridden.index("--target-mix") + 1], "science,domination")
+        self.assertIn("--seat-civ", overridden)
+        self.assertIn("Rome", overridden)
+
+
+class TestVersionFamiliesAndGenomes(unittest.TestCase):
+    def test_build_families_and_toggle_replaces_active_sibling(self) -> None:
+        tags = [
+            "battle-planner",
+            "battle-planner-2",
+            "battle-planner-3",
+            "settle-sooner",
+            "raids-cut-tourism",
+            "connect-the-luxury",
+            "connect-the-luxury-2",
+            "duel-war-learns-the-castle-2",
+            "duel-war-learns-the-castle-3",
+        ]
+        fams = dgs.build_families(tags)
+        self.assertEqual(
+            fams["battle-planner"],
+            ("battle-planner", "battle-planner-2", "battle-planner-3"),
+        )
+        self.assertEqual(
+            fams["duel-war-learns-the-castle-2"],
+            ("duel-war-learns-the-castle-2", "duel-war-learns-the-castle-3"),
+        )
+        self.assertNotIn("settle-sooner", fams)
+
+        baseline = ["battle-planner-3", "connect-the-luxury", "raids-cut-tourism"]
+        toggled, was_on, replaced = dgs.toggle_gene_in_genome(baseline, "battle-planner", fams)
+        self.assertFalse(was_on)
+        self.assertEqual(replaced, ["battle-planner-3"])
+        self.assertIn("battle-planner", toggled)
+        self.assertNotIn("battle-planner-3", toggled)
+
+        toggled_off, was_on_2, replaced_2 = dgs.toggle_gene_in_genome(baseline, "raids-cut-tourism", fams)
+        self.assertTrue(was_on_2)
+        self.assertEqual(replaced_2, [])
+        self.assertNotIn("raids-cut-tourism", toggled_off)
+
+    def test_apply_genome_bundle_and_validation(self) -> None:
+        fams = dgs.build_families(["bp", "bp-2", "alpha", "beta"])
+        baseline = ["bp-2", "alpha"]
+        treated, replaced = dgs.apply_genome_bundle(baseline, ["bp", "beta"], ["alpha"], fams)
+        self.assertEqual(set(treated), {"bp", "beta"})
+        self.assertEqual(replaced, ["bp-2"])
+
+        with self.assertRaises(ValueError):
+            dgs.apply_genome_bundle(baseline, ["alpha"], ["alpha"], fams)
+        with self.assertRaises(ValueError):
+            dgs.apply_genome_bundle(baseline, ["bp", "bp-2"], [], fams)
+
+    def test_expand_random_screen_genes_includes_default_on_siblings(self) -> None:
+        fams = dgs.build_families(["bp", "bp-2", "bp-3", "solo"])
+        expanded = dgs.expand_random_screen_genes(["bp", "solo"], ["bp-3"], fams)
+        self.assertEqual(expanded, ["bp", "bp-2", "bp-3", "solo"])
+
+
+class TestMetricExtraction(unittest.TestCase):
+    def test_extracts_all_graded_metrics_for_win_elim_rival_win_and_duel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            header = _make_header(["g1", "g2"], turns=250)
+            rows: list[dict] = []
+            # Seed 1: our Science win at t170
+            rows.extend(
+                _make_game_rows(
+                    1,
+                    win=True,
+                    alive=True,
+                    turn=170,
+                    victory="science",
+                    score=900,
+                    best_rival_score=1000,
+                    cities_taken=2,
+                    units_killed=30,
+                    units_lost=10,
+                    trace=[
+                        {"turn": 80, "alive": True, "production": 90.0},
+                        {"turn": 100, "alive": True, "production": 145.5},
+                    ],
+                )
+            )
+            # Seed 2: eliminated between t80 and t90 (game ran to t200)
+            rows.extend(
+                _make_game_rows(
+                    2,
+                    win=False,
+                    alive=False,
+                    turn=200,
+                    victory="science",
+                    rival_victory="science",
+                    score=60,
+                    best_rival_score=1200,
+                    cities_lost=4,
+                    cities_lost_100=3,
+                    units_killed=12,
+                    units_lost=0,
+                    capital_held=False,
+                    trace=[
+                        {"turn": 80, "alive": True, "production": 25.0},
+                        {"turn": 90, "alive": False, "production": 0.0},
+                        {"turn": 100, "alive": False, "production": 0.0},
+                    ],
+                )
+            )
+            # Seed 3: alive loss to rival Science victory at t180
+            rows.extend(
+                _make_game_rows(
+                    3,
+                    win=False,
+                    alive=True,
+                    turn=180,
+                    victory="science",
+                    rival_victory="science",
+                    score=500,
+                    best_rival_score=1000,
+                    cities_lost=1,
+                    cities_lost_100=0,
+                    cities_taken=1,
+                    units_killed=15,
+                    units_lost=5,
+                    trace=[
+                        {"turn": 80, "alive": True, "production": 60.0},
+                        {"turn": 100, "alive": True, "production": 110.0},
+                    ],
+                )
+            )
+            _write_jsonl(path, header, rows)
+            _, records = dgs.extract_game_records(path)
+            self.assertEqual(len(records), 3)
+
+            r1, r2, r3 = records
+            self.assertEqual(r1.metrics["win_pp"], 100.0)
+            self.assertAlmostEqual(r1.metrics["turn_margin"], 80.0)
+            self.assertAlmostEqual(r1.metrics["score_ratio"], 0.9)
+            self.assertAlmostEqual(r1.metrics["t100_production"], 145.5)
+            self.assertAlmostEqual(r1.metrics["kd_ratio"], 3.0)
+
+            self.assertEqual(r2.metrics["alive_t80_pp"], 100.0)
+            self.assertEqual(r2.metrics["alive_t100_pp"], 0.0)
+            self.assertEqual(r2.death_turn, 90)
+            self.assertAlmostEqual(r2.metrics["turn_margin"], -160.0)
+            self.assertAlmostEqual(r2.metrics["cities_lost_100"], 3.0)
+            self.assertAlmostEqual(r2.metrics["cities_lost"], 4.0)
+            self.assertAlmostEqual(r2.metrics["t100_production"], 0.0)
+            self.assertAlmostEqual(r2.metrics["kd_ratio"], 12.0)  # div by max(1, 0)
+
+            self.assertEqual(r3.metrics["win_pp"], 0.0)
+            self.assertAlmostEqual(r3.metrics["turn_margin"], -70.0)
+            self.assertEqual(r3.rival_victory, "science")
+            self.assertEqual(r3.rival_win_turn, 180)
+            self.assertAlmostEqual(r3.metrics["cities_taken"], 1.0)
+
+
+class TestStatisticsAndInversions(unittest.TestCase):
+    def test_paired_delta_and_lower_is_better_orientation(self) -> None:
+        on_scores = {i: 0.50 + 0.01 * (i % 4) for i in range(20)}
+        off_scores = {i: 0.40 + 0.01 * (i % 4) for i in range(20)}
+        d = dgs.paired_metric_delta("score_ratio", on_scores, off_scores, bootstrap_samples=500)
+        self.assertAlmostEqual(d.delta, 0.10, places=6)
+        self.assertEqual(d.se, 0.0)
+        self.assertEqual(d.p_beneficial, 1.0)
+
+        # Noisy beneficial reduction in cities_lost_100 (negative delta is good!)
+        on_lost = {i: float(1 if i % 3 == 0 else 0) for i in range(30)}
+        off_lost = {i: float(2 + (i % 2)) for i in range(30)}
+        d_lost = dgs.paired_metric_delta("cities_lost_100", on_lost, off_lost, bootstrap_samples=800)
+        self.assertLess(d_lost.delta, -1.0)
+        self.assertLess(d_lost.z, -5.0)
+        self.assertGreater(d_lost.signed_z, 5.0)
+        self.assertGreater(d_lost.p_beneficial, 0.99)
+        self.assertLess(d_lost.ci95_high, 0.0)
+
+    def test_spearman_rank_correlation(self) -> None:
+        self.assertAlmostEqual(dgs.spearman_rank_correlation([1, 2, 3, 4], [10, 20, 30, 40]), 1.0)
+        self.assertAlmostEqual(dgs.spearman_rank_correlation([1, 2, 3, 4], [40, 30, 20, 10]), -1.0)
+        self.assertIsNone(dgs.spearman_rank_correlation([1, 2], [2, 1]))
+
+    def test_orthogonal_hadamard_and_plackett_burman_foldover_matrices(self) -> None:
+        for order, k in ((4, 3), (8, 7), (12, 11), (16, 15)):
+            with self.subTest(order=order, k=k):
+                mat, design = dgs.foldover_design_matrix(order, k, seed=12345)
+                self.assertEqual(design, f"orthogonal-hadamard-{order}")
+                self.assertEqual(len(mat), order)
+                for c in range(k):
+                    self.assertEqual(sum(row[c] for row in mat), 0)
+                    for c2 in range(k):
+                        dot = sum(row[c] * row[c2] for row in mat)
+                        self.assertEqual(dot, order if c == c2 else 0)
+
+        # Fallback when k >= blocks or non-Hadamard block count
+        mat_fb, design_fb = dgs.foldover_design_matrix(6, 5, seed=99)
+        self.assertEqual(design_fb, "balanced-random-foldover")
+        self.assertEqual(len(mat_fb), 6)
+        for c in range(5):
+            self.assertEqual(sum(row[c] for row in mat_fb), 0)
+
+    def test_prince_ranking_parser_reads_real_ranking_table(self) -> None:
+        entries = dgs.parse_prince_ranking(dgs.DEFAULT_RANKING)
+        self.assertGreater(len(entries), 800)
+        bp = entries["battle-planner"]
+        self.assertFalse(bp.default_on)
+        self.assertGreater(bp.diff_pp or 0.0, 0.0)
+        self.assertGreater(bp.p_positive_pct or 0.0, 95.0)
+
+        rct = entries["raids-cut-tourism"]
+        self.assertTrue(rct.default_on)
+        self.assertLess(rct.diff_pp or 0.0, 0.0)
+
+    def test_inversion_and_agreement_classification(self) -> None:
+        profile = dgs.PROFILES["rhai-5-live"]
+        prince_good = dgs.PrinceRankingEntry(
+            rank=20, tag="prince-star", description="", versions="1 | 1",
+            default_on=False, p_positive_pct=99.0, batch_deltas=(10, 10, 10), diff_pp=0.60,
+        )
+        prince_bad = dgs.PrinceRankingEntry(
+            rank=810, tag="prince-dud", description="", versions="1 | 1",
+            default_on=True, p_positive_pct=3.0, batch_deltas=(-10, -10, -10), diff_pp=-0.45,
+        )
+
+        # Strong negative on Deity -> INVERSION (strong) vs prince_good
+        hurt_deltas = {
+            "alive_t80_pp": dgs.MetricDelta("alive_t80_pp", 40, 40, True, 60, 80, -20, 8, -2.5, -35, -5, 0.01),
+            "alive_t100_pp": dgs.MetricDelta("alive_t100_pp", 40, 40, True, 45, 65, -20, 8, -2.5, -35, -5, 0.01),
+            "cities_lost_100": dgs.MetricDelta("cities_lost_100", 40, 40, True, 2.5, 1.8, 0.7, 0.3, 2.33, 0.1, 1.3, 0.01),
+            "score_ratio": dgs.MetricDelta("score_ratio", 40, 40, True, 0.20, 0.26, -0.06, 0.025, -2.4, -0.11, -0.01, 0.01),
+            "win_pp": dgs.MetricDelta("win_pp", 40, 40, True, 0, 0, 0, 0, 0, 0, 0, 0.5),
+        }
+        v_inv = dgs.summarize_gene_verdict(profile, hurt_deltas, prince_good)
+        self.assertTrue(v_inv["inverted"])
+        self.assertEqual(v_inv["prince_vs_deity"], "INVERSION (strong)")
+        self.assertEqual(v_inv["deity_signal"], "hurts")
+
+        # Same hurt_deltas vs prince_bad -> AGREE (strong)
+        v_agree = dgs.summarize_gene_verdict(profile, hurt_deltas, prince_bad)
+        self.assertFalse(v_agree["inverted"])
+        self.assertEqual(v_agree["prince_vs_deity"], "AGREE (strong)")
+
+        # Flat noise -> unresolved (never falsely labeled inverted)
+        flat_deltas = {
+            "alive_t80_pp": dgs.MetricDelta("alive_t80_pp", 40, 40, True, 79, 80, -1, 5, -0.2, -11, 9, 0.42),
+            "alive_t100_pp": dgs.MetricDelta("alive_t100_pp", 40, 40, True, 61, 62, -1, 6, -0.17, -13, 11, 0.43),
+            "cities_lost_100": dgs.MetricDelta("cities_lost_100", 40, 40, True, 1.9, 1.85, 0.05, 0.3, 0.17, -0.5, 0.6, 0.43),
+            "score_ratio": dgs.MetricDelta("score_ratio", 40, 40, True, 0.22, 0.225, -0.005, 0.02, -0.25, -0.04, 0.03, 0.40),
+            "win_pp": dgs.MetricDelta("win_pp", 40, 40, True, 0, 0, 0, 0, 0, 0, 0, 0.5),
+        }
+        v_flat = dgs.summarize_gene_verdict(profile, flat_deltas, prince_good)
+        self.assertFalse(v_flat["inverted"])
+        self.assertEqual(v_flat["prince_vs_deity"], "unresolved")
+
+
+class TestEndToEndAnalyzeAndModes(unittest.TestCase):
+    def test_paired_and_paired_random_and_random_analysis_and_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            genes = ["settle-sooner", "raids-cut-tourism"]
+            hdr = _make_header(genes, screened=genes, turns=120)
+
+            base_rows, arm_ss_rows, arm_rct_rows = [], [], []
+            for s in range(100, 120):
+                base_alive = (s % 2 == 0)
+                base_rows.extend(
+                    _make_game_rows(
+                        s, genome="01", alive=base_alive, score=220 if base_alive else 70,
+                        cities_lost=1 if base_alive else 4, cities_lost_100=1 if base_alive else 4,
+                    )
+                )
+                # settle-sooner ON hurts survival & score (creates inversion vs Prince!)
+                ss_alive = (s % 4 == 0)
+                arm_ss_rows.extend(
+                    _make_game_rows(
+                        s, genome="11", alive=ss_alive, score=170 if ss_alive else 55,
+                        cities_lost=2 if ss_alive else 5, cities_lost_100=2 if ss_alive else 5,
+                    )
+                )
+                # raids-cut-tourism turned OFF hurts -> meaning ON helps (also inversion vs Prince!)
+                rct_off_alive = (s % 5 == 0)
+                arm_rct_rows.extend(
+                    _make_game_rows(
+                        s, genome="00", alive=rct_off_alive, score=150 if rct_off_alive else 50,
+                        cities_lost=2 if rct_off_alive else 5, cities_lost_100=2 if rct_off_alive else 5,
+                    )
+                )
+
+            base_path = _write_jsonl(root / "base.jsonl", hdr, base_rows)
+            ss_path = _write_jsonl(root / "ss.jsonl", hdr, arm_ss_rows)
+            rct_path = _write_jsonl(root / "rct.jsonl", hdr, arm_rct_rows)
+
+            manifest = {
+                "profile": "rhai-5-live",
+                "mode": "paired",
+                "games": 20,
+                "start_seed": 100,
+                "baseline_jsonl": str(base_path),
+                "arms": [
+                    {"tag": "settle-sooner", "jsonl": str(ss_path), "baseline_was_on": False, "replaced_siblings": []},
+                    {"tag": "raids-cut-tourism", "jsonl": str(rct_path), "baseline_was_on": True, "replaced_siblings": []},
+                ],
+            }
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            json_out = root / "report.json"
+            md_out = root / "report.md"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = dgs.main([
+                    "analyze",
+                    "--manifest", str(manifest_path),
+                    "--bootstrap", "300",
+                    "--json", str(json_out),
+                    "--markdown", str(md_out),
+                ])
+            self.assertEqual(rc, 0)
+            rep = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual(rep["profile"], "rhai-5-live")
+            by_tag = {r["tag"]: r for r in rep["results"]}
+            # settle-sooner ON hurt -> negative delta on alive_t100_pp
+            self.assertLess(by_tag["settle-sooner"]["metrics"]["alive_t100_pp"]["delta"], -10.0)
+            self.assertTrue(by_tag["settle-sooner"]["verdict"]["inverted"])
+            # raids-cut-tourism ON helped (baseline was ON, arm was OFF & worse) -> positive delta
+            self.assertGreater(by_tag["raids-cut-tourism"]["metrics"]["alive_t100_pp"]["delta"], 10.0)
+            self.assertTrue(by_tag["raids-cut-tourism"]["verdict"]["inverted"])
+            md_text = md_out.read_text(encoding="utf-8")
+            self.assertIn("INVERSION", md_text)
+            self.assertIn("`settle-sooner`", md_text)
+            self.assertIn("`raids-cut-tourism`", md_text)
+
+            # Random multi-gene screen analysis on combined rows
+            rand_path = _write_jsonl(root / "random.jsonl", hdr, base_rows + arm_ss_rows + arm_rct_rows)
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = dgs.main([
+                    "analyze",
+                    "--profile", "rhai-5-live",
+                    "--random", str(rand_path),
+                    "--bootstrap", "200",
+                ])
+            self.assertEqual(rc2, 0)
+            self.assertIn("`settle-sooner`", buf2.getvalue())
+
+            # Paired-random foldover blocks
+            pr_manifest = {
+                "profile": "rhai-5-live",
+                "mode": "paired-random",
+                "games": 20,
+                "start_seed": 100,
+                "genes": ["settle-sooner", "raids-cut-tourism"],
+                "baseline_tags": ["raids-cut-tourism"],
+                "blocks": [
+                    {
+                        "block": 0,
+                        "start_seed": 100,
+                        "games": 20,
+                        "genome_a": ["settle-sooner"],
+                        "genome_b": ["raids-cut-tourism"],
+                        "jsonl_a": str(arm_ss_rows and ss_path),
+                        "jsonl_b": str(base_path),
+                    }
+                ],
+            }
+            pr_rep = dgs.analyze_manifest(pr_manifest, dgs.parse_prince_ranking(), bootstrap_samples=200)
+            self.assertEqual(len(pr_rep["results"]), 2)
+            pr_by_tag = {r["tag"]: r for r in pr_rep["results"]}
+            self.assertEqual(pr_by_tag["settle-sooner"]["pairs"], 20)
+            self.assertLess(pr_by_tag["settle-sooner"]["metrics"]["score_ratio"]["delta"], 0.0)
+            self.assertGreater(pr_by_tag["raids-cut-tourism"]["metrics"]["score_ratio"]["delta"], 0.0)
+
+    def test_dry_run_all_modes_with_stub_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub_bin = root / "gene_screen"
+            stub_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            stub_bin.chmod(0o755)
+            for mode, extra in (
+                ("paired", ["--genes", "settle-sooner,battle-planner"]),
+                ("bundle", ["--with", "settle-sooner", "--without", "raids-cut-tourism"]),
+                ("paired-random", ["--genes", "settle-sooner,raids-cut-tourism", "--blocks", "4"]),
+                ("random", ["--genes", "battle-planner,settle-sooner"]),
+            ):
+                with self.subTest(mode=mode):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        rc = dgs.main([
+                            "run",
+                            "--profile", "rhai-5-live",
+                            "--mode", mode,
+                            "--games", "8",
+                            "--binary", str(stub_bin),
+                            "--dry-run",
+                            *extra,
+                        ])
+                    self.assertEqual(rc, 0)
+                    out = buf.getvalue()
+                    self.assertIn("DRY RUN:", out)
+                    self.assertIn("--rival-mod rhai-5-live", out)
+                    if mode == "random":
+                        # battle-planner should auto-expand to include battle-planner-3!
+                        self.assertIn("battle-planner-3", out)
+
+    def test_baseline_loaders_resume_check_profiles_and_adhoc_arm_cli(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(dgs.main(["profiles"]), 0)
+        for name in ("rhai-5-live", "deity-no-diplo-religion", "deity-duel-domination"):
+            self.assertIn(name, buf.getvalue())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Plain tag list with comments
+            txt = root / "tags.txt"
+            txt.write_text("# comment\nalpha, beta # inline\ngamma\n", encoding="utf-8")
+            self.assertEqual(dgs.load_baseline_genome(txt), ["alpha", "beta", "gamma"])
+
+            # Run summary JSON format
+            summary = root / "summary.json"
+            summary.write_text(
+                json.dumps({
+                    "genome_treatments": {
+                        "production_on": ["prod-a"],
+                        "treatments": ["opt-b", "prod-a"],
+                    }
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(dgs.load_baseline_genome(summary), ["prod-a", "opt-b"])
+
+            # Resume check on partial vs complete JSONL
+            hdr = _make_header(["alpha"], turns=120)
+            p_jsonl = _write_jsonl(root / "arm.jsonl", hdr, _make_game_rows(10) + _make_game_rows(11))
+            self.assertTrue(dgs._jsonl_has_seeds(p_jsonl, 10, 2))
+            self.assertFalse(dgs._jsonl_has_seeds(p_jsonl, 10, 3))
+            self.assertFalse(dgs._jsonl_has_seeds(root / "missing.jsonl", 10, 1))
+
+            # Fallback alive_at_turn when trace is absent
+            row_no_trace = {"turn": 120, "alive": False, "trajectory": [{"turn": 80, "cities": 2}, {"turn": 100, "cities": 0}]}
+            self.assertTrue(dgs._alive_at_turn(row_no_trace, 80))
+            self.assertFalse(dgs._alive_at_turn(row_no_trace, 100))
+
+            # Ad-hoc `analyze --baseline --arm TAG=PATH`
+            base_path = _write_jsonl(
+                root / "base.jsonl", hdr,
+                _make_game_rows(10, score=200, alive=True) + _make_game_rows(11, score=200, alive=True),
+            )
+            arm_path = _write_jsonl(
+                root / "arm_a.jsonl", hdr,
+                _make_game_rows(10, score=300, alive=True) + _make_game_rows(11, score=320, alive=True),
+            )
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc = dgs.main([
+                    "analyze",
+                    "--profile", "rhai-5-live",
+                    "--baseline", str(base_path),
+                    "--arm", f"settle-sooner={arm_path}",
+                    "--baseline-genome", str(txt),
+                    "--bootstrap", "100",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("`settle-sooner`", buf2.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

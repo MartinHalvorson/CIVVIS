@@ -235,7 +235,10 @@ Everything the old roadmap called planned has shipped and then some:
 
    | file | merges touching it | why it is contended |
    |---|---:|---|
-   | `src/ai/advanced.rs` | 34% | size — 28.8k lines, and its struct alone is 7.9k |
+   | `src/ai/advanced.rs` | 34% (8% on 2026-12-22) | size — 28.8k lines, and its struct alone is 7.9k |
+
+   Since 2026-12-22 the check reads 1,000 merges, not 200. At this pace 200 is
+   13 hours, and the row passed one night and failed the next.
 
    On 2026-09-11, the same check removes `src/bin/civvis_orders.rs`
    from this target table: its current 200-merge touch rate is 4%, below the

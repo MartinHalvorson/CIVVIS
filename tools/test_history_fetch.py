@@ -159,11 +159,11 @@ class WhatEachJobReads(unittest.TestCase):
         self.assertEqual(len(git), len(ran), ran[:3])
         self.assertTrue(git)
         for argv in git:
-            # The newest merges by name, and the paths one merge changed:
+            # The newest merges by name, and the paths those merges changed:
             # commits and directories. Neither is a file's content.
-            self.assertIn(argv[:2], (["log", argv[1]], ["show", "--name-only"]), argv)
-            if argv[0] == "log":
-                self.assertEqual(argv[2], "--format=%H", argv)
+            asked = tuple(argv[:len(conflict_hotspots.TOUCHED_BY)])
+            if asked != conflict_hotspots.TOUCHED_BY:
+                self.assertEqual([argv[0], argv[2]], ["log", "--format=%H"], argv)
             self.assertFalse(any(":" in word and not word.startswith("--") for word in argv), argv)
 
     def test_the_inventory_reads_the_files_branches_change_and_they_are_under_the_limit(self):
@@ -305,11 +305,15 @@ class ACheckoutWithoutTheFiles(unittest.TestCase):
         def asked(clone):
             at = self.clones[clone]
             newest = self.git("log", "origin/main", "--format=%H", "-5", at=at, lazy=False).split()
+            together = self.git(*conflict_hotspots.TOUCHED_BY, *self.merges, at=at, lazy=False)
             return newest, [self.git("show", "--name-only", "--format=", "-m", "--first-parent", sha, at=at, lazy=False)
-                            for sha in self.merges]
-        newest, paths = asked("none")
+                            for sha in self.merges], together
+        newest, paths, together = asked("none")
         self.assertEqual(newest[0], self.front)
         self.assertEqual(paths, ["docs/note-2.md\nsrc/lib.rs", "docs/note-1.md\nsrc/lib.rs"])
+        # `touched_by`, the one command the check asks for every merge at once.
+        self.assertEqual([block.split() for block in together.split("\0")[1:]],
+                         [[sha, *changed.split()] for sha, changed in zip(self.merges, paths)])
         self.assertEqual(asked("none"), asked("full"))
         # A file's content as it once was is another matter: not there, and
         # not asked for. (`--modes` asks, and is given it, a request a file.)
