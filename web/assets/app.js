@@ -32454,6 +32454,8 @@ function drawUbar() {
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>🔥 Pillage</button>`;
     if (a.type === "repair_improvement")
       h += `<button onclick='send(${JSON.stringify(a)})'>⚒ Repair improvement</button>`;
+    if (a.type === "clear_contamination")
+      h += `<button onclick='send(${JSON.stringify(a)})'>☢ Clear contamination</button>`;
     if (a.type === "coastal_raid")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☠ Coastal raid @ ${a.target.join(",")}</button>`;
     if (a.type === "air_rebase")
