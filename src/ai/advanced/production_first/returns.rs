@@ -170,7 +170,7 @@ pub(super) fn builder_jobs(g: &Game, pid: usize) -> Vec<f64> {
 }
 
 /// The yield `more` Amenities would free in `cid`.
-fn cheer(g: &Game, cid: u32, more: f64, learning: f64) -> f64 {
+pub(super) fn cheer(g: &Game, cid: u32, more: f64, learning: f64) -> f64 {
     let factor = |surplus: i64| match surplus {
         5.. => 1.2,
         3..=4 => 1.1,
