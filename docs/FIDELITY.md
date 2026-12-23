@@ -1084,6 +1084,93 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## The strength a city fights with (2026-12-23)
+
+The district's `GetDefenseStrength` is what a city's banner prints, and what
+the mod exports as `defense`. It is not what a blow on the city meets. Over 60 logged
+games, 456 previews of a blow on a City Center or an Encampment list what the
+host adds, and the banner of the state before leaves out three of them:
+
+| Part | On the banner | In the blow |
+|---|---|---|
+| Ten less than the strongest unit its owner built, or the garrison if more | yes | yes |
+| 3 a level of standing walls, 2 a district, 3 the Palace, 5 Victor, cards | yes | yes |
+| "Ideal Terrain" +3 on hills, "Unfavorable Terrain" −2 on floodplains | no | yes |
+| "Damaged district", up to −10 | no | yes |
+| "Combat Strength bonus due to difficulty", +0 at Prince to +4 at Deity | no | yes |
+
+Of the first blows of a turn on a city whose banner the state carried, every
+unhurt city (61 of 61) met the blow at its banner, its ground and its
+difficulty bonus, to the point. A hurt one was off by its wounds alone.
+
+A live board fought against the banner. A Deity city on hills defended with 7
+fewer than the host gave it, and a city down to its last health with up to 10
+more. The simulator had the ground and the wounds and never gave a rival's city
+the difficulty bonus, which its units had.
+
+**The garrison counts wounded.** It is the unit's own Combat, 10 more for a
+corps and 17 for an army, less a tenth of a point for each hit point lost: right
+to the point on 3,887 of 4,006 city-turns of ours with one unit inside. Where
+the unit was below 80 hit points and decided the figure, that is 222 of 276;
+its full strength, which we used, is 6 of 276. Promotions, governments and the
+difficulty bonus of the unit are not in it. A unit in an Encampment holds it the
+same way ("Garrisoned Carolean", +10), and ours did not count.
+
+Wounds are taken as the fraction and not as the whole number the preview
+prints, as for a unit ("The host's blow"). Where the two differ by enough to
+tell, 19 previews miss the fraction by 0.45 of a hit point and the whole number
+by 0.61, which leans that way and does not settle it.
+
+`Game::city_banner_strength` is the banner and `Game::city_strength` the blow's.
+`observed_city_strength` holds banners, from the host or from a player's own
+view of the board.
+
+## What a unit brings against a city (2026-12-23)
+
+`PreviewCombat` has 158 previews of our units attacking a rival's city in the
+60 games. Our figure for the attacker was wrong in every one that named a bonus
+decided by whose city it is:
+
+| What the host names | Previews | Wrong here | After |
+|---|---|---|---|
+| "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 0 |
+| Wars of Religion, +4 | 4 | 4 | 0 |
+
+`matchup_bonus` had both, and the rest of its kind (an Emergency's target loses
+2 or 3, Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+Encampment was fought without them. `matchup_bonus_against_player` is the part
+that asks only for the owner, and every attack on a city or an Encampment reads
+it: melee, ranged and from the air, the fight model's bases included. No log has
+a preview of an aircraft over a city; its bonuses are the ones the same
+abilities give every other unit.
+
+Still missing from units everywhere, not only at a city: the Garde Impériale's
++10 on its capital's continent (`GARDE_CONTINENT_COMBAT`) and the Spear of
+Fionn's +5.
+
+## The strength a city strikes with (2026-12-23)
+
+The host gives no preview of a city's strike, but it often previews one of our
+units on the same target in the same turn, and that preview has the target's
+whole defence. The damage the city then did says what it struck with. That
+reads 1,193 of our own strikes in the 60 games, against the `ranged_strength`
+the mod exports for the city:
+
+| What | Read | Was here |
+|---|---|---|
+| Wounds of the city | 1.15 points fewer (95% of resamples 0.69 to 1.59) for each point "Damaged district" takes off its defence | nothing |
+| A ship as the target | +0.4 points on 142 strikes in 29 games, none missing | 17 fewer |
+| Bastions | +5.1 points with the card in 214 strikes, +0.7 without | counted in the simulator, missing on a live board |
+
+So a city strikes with its wounds, ten points at the most, strikes a ship as
+hard as a soldier, and has the 5 of Bastions on top of the figure the host
+prints. With those in, 745 strikes whose target could not have died sit 0.65
+points above the rule, half of which is the middle of the roll (30 against the
+mean of 29.5).
+
+An Encampment takes the same rule by its own wounds. That is by likeness: the
+logs hold too few of its strikes to read.
+
 ## Flanking and Support (2026-12-23)
 
 Both are +2 for each fighter beside the target, with Military Tradition. In the

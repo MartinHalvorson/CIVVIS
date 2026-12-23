@@ -1809,7 +1809,7 @@ impl Game {
                 view_cities.insert(city.id, public_city(city));
                 obs_wall.insert(city.id, city.wall_max);
                 if visible.sees_tile(city.pos) {
-                    Arc::make_mut(obs_str_arc).insert(city.id, self.city_strength(city.id));
+                    Arc::make_mut(obs_str_arc).insert(city.id, self.city_banner_strength(city.id));
                 }
             }
         }
