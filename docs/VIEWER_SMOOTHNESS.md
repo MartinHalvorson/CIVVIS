@@ -337,6 +337,46 @@ most of it before the first world. WebAssembly's hint for it
 (`metadata.code.compilation_priority`) is still behind an experiment flag in
 Chrome 157.
 
+### The globe's programs are ready before its first world (2026-12-22)
+
+The globe is drawn by two programs. A browser compiles one when it is linked,
+and the graphics driver makes the rest of it at the first draw that uses it. On
+the 4 GB laptop below, a world opened in a page that had already drawn one
+waited 20 to 68 ms for the graphics process after its first frame, and a page's
+very first world 180 to 320, once 728: that difference is the driver's part, and the link
+is another 180 to 300. The deck already linked both ahead of the globe
+("compile while the first world's panels are drawn", `app_setup.js`), but the
+panels take less time than they did, and nothing had drawn with them.
+
+The page's first script does both now (`PLANET_GPU_EARLY`, `app_palette.js`),
+while `app.js` is still on its way: it makes the globe's own surface, one pixel
+large, links the two programs there, asks every 25 ms whether they are done
+(`COMPLETION_STATUS_KHR`, which does not wait) and draws once with each.
+`createPlanetGpu` takes the surface over. A page with no such surface (opened
+in the background, or `?map=canvas`) links from the deck as before, and makes
+the first draw as the globe's resources are made, so that the driver works
+while the page paints the ground.
+
+The site's own opening world at 1511 x 772, whole globe, with the page's own
+surface, hand-over and painters on a bench page, and 130 ms of nothing for the
+panels; a new browser each time, old and new in turn:
+
+| the first world's frame, without the panels | before (8 runs) | after (7 runs) |
+|---|---|---|
+| median | 1,100 ms | 624 ms |
+| all | 826 to 1,747 | 591 to 960 |
+
+The early start holds the page for 50 to 157 ms, nearly all of it the making of
+the surface, which the first render paid for before; the draw holds it for 5 to
+8, and came 350 to 560 after the start. An old boot profile of this laptop has
+1.8 s between that script and the globe's first frame. The picture is the same
+to the last bit. A whole visit was not measured.
+
+Tried on the way: compiling them in a worker on a surface of its own. The link
+was then found in the browser's cache in some runs and not in others (it lets
+go of that cache when memory is short), and the driver's part was only kept
+while the worker's own programs lived.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
